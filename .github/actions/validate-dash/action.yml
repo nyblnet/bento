@@ -790,3 +790,16 @@ runs:
       # escaping hold at the paint site. Every row has a control.
       shell: bento-step {0}
       run: node scripts/test-dash-attrs.ts
+
+    - name: dash — grid rows and columns insert and delete
+      # Insert/delete rows and columns on a grid: cells, sizes, every formula
+      # and name in the workbook, and placed tables move together; undo is
+      # exact; a cut through a table is refused; a growing table makes room.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift.ts
+
+    - name: dash — a grid shift reaches every replica
+      # A row insert reaches another replica, and a concurrent edit still
+      # converges — measured, because the snapshot fallback did neither.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift-sync.ts
