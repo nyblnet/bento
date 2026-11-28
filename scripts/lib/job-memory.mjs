@@ -22,14 +22,33 @@
 //
 // RSS sums count a page shared by two processes twice, so the weights err high;
 // on a machine compressing memory they read low, which is why the larger of the
-// last two is kept. The budget is half the machine's memory unless --memory
-// (or BENTO_CHECK_MEMORY_MB) says otherwise. A step bigger than the whole
+// last two is kept. The budget is three quarters of the memory available when
+// the run starts (macOS: free, inactive, speculative and purgeable pages; the
+// rest of the machine's processes keep theirs), at most half the machine's,
+// unless --memory (or BENTO_CHECK_MEMORY_MB) says otherwise. A step bigger than the whole
 // budget runs alone. Waiters are served in order, so a large step is never
 // starved by a stream of small ones.
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { freemem, totalmem } from 'node:os'
 import { join } from 'node:path'
+
+const MB = 2 ** 20
+/** MB the machine could give a run now: macOS counts reclaimable pages that os.freemem() leaves out. */
+export function availableMb(vmStat = null) {
+  if (process.platform === 'darwin' || vmStat) {
+    try {
+      const t = vmStat ?? execFileSync('vm_stat', { encoding: 'utf8' })
+      const page = Number(/page size of (\d+) bytes/.exec(t)?.[1]) || 4096
+      const n = (k) => Number(new RegExp(`Pages ${k}:\\s+(\\d+)`).exec(t)?.[1]) || 0
+      return Math.round((n('free') + n('inactive') + n('speculative') + n('purgeable')) * page / MB)
+    } catch { /* fall through */ }
+  }
+  return Math.round(freemem() / MB)
+}
+/** The default budget: 3/4 of what is available, at most half the machine, at least 2 GB. */
+export const defaultBudgetMb = (avail = availableMb(), total = totalmem() / MB) => Math.round(Math.max(2048, Math.min(total / 2, avail * 0.75)))
 
 function alive(pid) { try { process.kill(pid, 0); return true } catch { return false } }
 

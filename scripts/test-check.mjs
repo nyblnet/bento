@@ -397,6 +397,9 @@ jobs:
       const peak = w.stop()
       ok(peak >= 290 && peak < 1200, `a step's peak is measured from its process tree (a child holding 300 MB read as ${peak} MB)`)
     }
+    const vm = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:      64000.\nPages active:   999999.\nPages inactive:  128000.\nPages speculative: 0.\nPages purgeable:  64000.\n'
+    ok(J.availableMb(vm) === 4000 && J.defaultBudgetMb(4000, 131072) === 3000 && J.defaultBudgetMb(400000, 131072) === 65536 && J.defaultBudgetMb(100, 131072) === 2048,
+      'the default budget: 3/4 of the free, inactive, speculative and purgeable pages, at most half the machine, at least 2 GB')
     ok(J.weightOf(J.measured(J.measured(null, 2000, 4), 600, 1)) === 600 && J.weightOf(J.measured(null, 2000, 4)) === 500 && J.weightOf(undefined) === null,
       'a step\'s weight is per run (its peak over the runs it had at once), the larger of its last two, null until measured')
     const dir = mkdtempSync(join(tmpdir(), 'bento-mem-'))

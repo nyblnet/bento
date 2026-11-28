@@ -50,8 +50,8 @@
 // --jobs N           steps at once (default: the cores). In a release or full run
 //                    this is ONE budget of slots shared with the mutants inside
 //                    the steps (scripts/lib/job-slots.mjs).
-// --memory MB        the memory budget of a release or full run (default: half the
-//                    machine's memory; BENTO_CHECK_MEMORY_MB): each step holds its
+// --memory MB        the memory budget of a release or full run (default: 3/4 of the
+//                    available memory, capped at half the machine's; BENTO_CHECK_MEMORY_MB): each step holds its
 //                    measured peak against it (scripts/lib/job-memory.mjs)
 // --only A,B         only steps whose id, name or script contains A or B (with a full run)
 // --logs DIR         each step's output (default: a new folder under the cache)
@@ -77,12 +77,12 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir, totalmem } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
-import { acquireMemory, makeMemory, measured, sampler, weightOf } from './lib/job-memory.mjs'
+import { acquireMemory, defaultBudgetMb, makeMemory, measured, sampler, weightOf } from './lib/job-memory.mjs'
 import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
@@ -510,7 +510,7 @@ process.on('exit', () => { if (slotEnv.BENTO_JOB_SLOTS) rmSync(slotEnv.BENTO_JOB
 // ...and memory: each step holds its measured per-run peak against MEMORY_MB, as
 // does every further mutant run inside it (scripts/lib/job-memory.mjs). Every
 // run measures every step's process tree, so the weights are what was seen.
-const MEMORY_MB = opts.memory || Number(process.env.BENTO_CHECK_MEMORY_MB) || Math.round(totalmem() / 2 / 2 ** 20)
+const MEMORY_MB = opts.memory || Number(process.env.BENTO_CHECK_MEMORY_MB) || defaultBudgetMb()
 const memEnv = opts.affected && !opts.release ? {} : makeMemory(join(CACHE, 'slots', `mem-${process.pid}`), MEMORY_MB)
 process.on('exit', () => { if (memEnv.BENTO_JOB_MEMORY) rmSync(memEnv.BENTO_JOB_MEMORY, { recursive: true, force: true }) })
 const memory = readJson(join(CACHE, 'memory.json')) ?? {}
