@@ -135,6 +135,9 @@ const MUTANTS = [
     ],
     expect: 'the engine loads the manifest under the library\'s CSP' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-offline.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 if (process.argv.includes('--mutants')) {
   const only = process.argv.slice(process.argv.indexOf('--mutants') + 1)

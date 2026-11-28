@@ -136,6 +136,9 @@ const MUTANTS = [
     expect: ['[D7b] windowed, a document open'],
   },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-host.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 if (args.includes('--mutants')) {
   const names = args.slice(args.indexOf('--mutants') + 1).filter((a) => !a.startsWith('--'))

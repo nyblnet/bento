@@ -135,6 +135,11 @@ const MUTANTS = [
   { name: 'a script-free unlisted page is loud (the build\'s 404 page)', row: 'unlisted-404-build', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (false) {' },
   { name: 'an unlisted page is quiet even with a script', row: 'unlisted-404-build-script', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (!obs.flags?.length && !listedPath(list, origin, obs.url)) {' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS).
+// manifest.json edits anchor in the copy the browser rig rewrites first (it re-points the
+// tripwire script at the fixture site, and throws if the manifest no longer has that shape).
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-webext-tripwire-mutants.mjs', MUTANTS.map((m) => ({ name: m.name, edits: m.build ? homeWebSrc(m.build) : [m.edits ?? { file: m.file, from: m.from, to: m.to }].flat().map((e) => ({ ...e, file: `home/webext/${e.file}`, derived: e.file === M })) })))
 
 // A run that never reached the browser (a local port taken between freePorts and listen) is
 // run again, at most twice: it judged nothing, so it is neither red nor green.

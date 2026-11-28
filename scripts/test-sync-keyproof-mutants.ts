@@ -144,6 +144,10 @@ const MUTANTS: Array<{ name: string; edits: Edit[] }> = [
   { name: 'a member copy does not prove its device key', edits: [{ file: SS,
     from: '    if (c.v === 2 && c.invite) return cachedMemberIdentity(this.store.doc.docId) ?? null\n', to: '' }] },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-sync-keyproof-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: m.edits })))
 
 function tree(): string {
   const d = realpathSync(mkdtempSync(join(tmpdir(), 'keyproof-mutant-')))

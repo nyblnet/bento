@@ -275,6 +275,10 @@ const MUTANTS: Mutant[] = [
   del('the tail may be any length', '  if (!(tail instanceof Uint8Array) || tail.length !== USER_HANDLE_TAIL) return null\n'),
   { name: 'a handle routes by its last 32 bytes', from: '  return handle.slice(0, USER_HANDLE_BYTES - USER_HANDLE_TAIL)\n', to: '  return handle.slice(USER_HANDLE_TAIL)\n' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-roster-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'roster.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'roster.ts'}`, from: f, to: t }))] })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'roster-mutant-'))

@@ -734,6 +734,10 @@ const MUTANTS: Mutant[] = [
     from: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map(linkOut)\n",
     to: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map((l) => ({ ...linkOut(l), cns: undefined, sig: undefined }))\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-directory-mutants.ts', MUTANTS.flatMap((m) => [m, ...(m.also ?? [])].map((e, i) => ({ name: i ? `${m.name} (also ${i})` : m.name, edits: [{ file: `server/directory/src/${m.file}`, from: e.from, to: e.to }] }))))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'directory-mutant-'))

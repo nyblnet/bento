@@ -179,6 +179,10 @@ const MUTANTS: Mutant[] = [
   { name: 'a new anchor for a pub is not a change', row: '[tofu]', file: PORT,
     from: '    const changed = (prevPub !== undefined && prevPub.anchor !== anchor) || ', to: '    const changed = ' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-identityport-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? PORT}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? PORT}`, from: f, to: t, elsewhere: [PORT, ID, ROS, DEV].filter((x) => x !== (m.file ?? PORT)).map((x) => `kernel/src/${x}`) }))] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'identityport-mut-'))

@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// Every text mutant's anchor is still in its target, exactly once.
+//
+//   node scripts/test-mutant-anchors.mjs
+//
+// WHY. Mutant suites are full tier: the quick check never runs them. A change
+// that rewrites a mutant's target text leaves the mutant unable to apply, and
+// its suite goes red (NOT APPLIED) only at the next release check. That
+// happened (2026-11-28): #998 rewrote home/web/src/library.ts and
+// test-home-web-host's store-entry-by-docid mutant lost its anchor, on main,
+// unseen. This rig runs no mutant: it asks each suite for its edits
+// (scripts/lib/mutant-anchors.mjs: the suite prints them and exits before
+// running anything) and checks each `from` occurs exactly once in the working
+// tree's file, applying a mutant's edits in order as its suite does. A mutant
+// whose anchor is not there exactly once is a FAIL here, per change.
+//
+// Every rig that defines text MUTANTS must be listed in SUITES and call
+// anchors(): a suite added without it fails here too.
+
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { TARGETS } from './lib/mutant-anchors.mjs'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
+
+/** The suites (named here, so a change to one plans this rig). Their targets: TARGETS. */
+const SUITES = [
+  'scripts/test-devices-mutants.ts', 'scripts/test-directory-mutants.ts', 'scripts/test-directory-ses-mutants.ts',
+  'scripts/test-docstore-port-mutants.ts', 'scripts/test-gate1-mutants.ts', 'scripts/test-identityport-mutants.ts',
+  'scripts/test-kx-mode-mutants.ts', 'scripts/test-link-mutants.ts', 'scripts/test-rk-mutants.ts',
+  'scripts/test-roster-mutants.ts', 'scripts/test-sync-keyproof-mutants.ts', 'scripts/test-webauthn-mutants.ts',
+  'scripts/test-home-web-build-mutants.mjs', 'scripts/test-home-web-mutants.mjs', 'scripts/test-home-web-offline.mjs',
+  'scripts/test-webext-tripwire-mutants.mjs', 'scripts/test-home-web-host.mjs', 'scripts/test-home-web-live.mjs',
+  'scripts/test-home-web-writeback.mjs', 'scripts/test-home-status-sign.mjs', 'scripts/test-home-web-404.mjs',
+  'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts',
+]
+
+console.log('every rig that defines text mutants is checked')
+const rigs = readdirSync(join(root, 'scripts')).filter((f) => /^test-.*\.(ts|mjs)$/.test(f)).map((f) => `scripts/${f}`)
+for (const f of rigs) {
+  const t = readFileSync(join(root, f), 'utf8')
+  if (f === 'scripts/test-mutant-anchors.mjs' || f === 'scripts/test-check.mjs') continue
+  if (!/\bconst MUTANTS\b/.test(t) || !/\bfrom: ['"`]/.test(t)) continue
+  ok(SUITES.includes(f) && /\banchors\(/.test(t), `${f} defines text mutants and hands its anchors over`)
+}
+
+const ask = (suite) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [join(root, suite)], { env: { ...process.env, BENTO_MUTANT_ANCHORS: '1', NODE_NO_WARNINGS: '1' } })
+  let out = '', err = ''
+  c.stdout.on('data', (x) => { out += x }); c.stderr.on('data', (x) => { err += x })
+  const t = setTimeout(() => c.kill('SIGKILL'), 60_000)
+  c.on('close', (status) => { clearTimeout(t); resolve({ status, out, err }) })
+})
+const count = (text, from) => {
+  if (from && typeof from === 'object') return [...text.matchAll(new RegExp(from.regex, from.flags.includes('g') ? from.flags : from.flags + 'g'))].length
+  return text.split(from).length - 1
+}
+const replaceOnce = (text, from, to) => (from && typeof from === 'object' ? text.replace(new RegExp(from.regex, from.flags.replace('g', '')), () => to) : text.replace(from, () => to))
+
+console.log('\neach mutant\'s anchor occurs exactly once in its target')
+const answers = await Promise.all(SUITES.map((s) => ask(s)))
+let mutants = 0
+const derived = []
+SUITES.forEach((suite, i) => {
+  const r = answers[i]
+  const line = r.out.split('\n').find((l) => l.startsWith('BENTO_MUTANT_ANCHORS '))
+  if (!line) { ok(false, `${suite} printed its anchors (exit ${r.status}: ${(r.err || r.out).trim().split('\n').slice(-2).join(' | ').slice(0, 200)})`); return }
+  const { mutants: list } = JSON.parse(line.slice('BENTO_MUTANT_ANCHORS '.length))
+  const bad = []
+  for (const m of list) {
+    mutants++
+    const texts = new Map()
+    for (const e of m.edits) {
+      if (e.from === null || e.from === undefined) continue // an append: no anchor
+      if (e.derived) { derived.push(`${suite}: ${m.name} (${e.file})`); continue }
+      const unlisted = [e.file, ...(e.elsewhere ?? [])].filter((f) => !TARGETS.some((x) => (x.endsWith('/') ? f.startsWith(x) : f === x)))
+      if (unlisted.length) { bad.push(`${m.name}: target ${unlisted.join(', ')} is not in mutant-anchors.mjs TARGETS (so a change to it would not plan this check)`); continue }
+      const read = (f) => { if (!texts.has(f)) texts.set(f, existsSync(join(root, f)) ? readFileSync(join(root, f), 'utf8') : null); return texts.get(f) }
+      let file = e.file, t = read(file)
+      if (t === null) { bad.push(`${m.name}: no file ${e.file}`); continue }
+      let n = count(t, e.from)
+      if (n !== 1 && e.elsewhere) {
+        // its suite places it in another file it is found in: exactly one of them
+        const hits = e.elsewhere.filter((f) => read(f) !== null && count(read(f), e.from) === 1)
+        if (n === 0 && hits.length === 1) { file = hits[0]; t = read(file); n = 1 }
+      }
+      if (n !== 1) { bad.push(`${m.name}: "${String(e.from.regex ?? e.from).slice(0, 60).replace(/\n/g, '\\n')}" occurs ${n} times in ${e.file}${e.elsewhere ? ' (nor once in exactly one of the others)' : ''}`); continue }
+      texts.set(file, replaceOnce(t, e.from, e.to))
+    }
+  }
+  ok(list.length > 0 && bad.length === 0, `${suite}: ${list.length} mutants, every anchor exactly once${bad.length ? `; ${bad.length} not: ${bad.slice(0, 4).join('; ')}` : ''}`)
+})
+if (derived.length) console.log(`  note  ${derived.length} edit(s) anchor in a copy their rig rewrites first, not checked here: ${derived.join('; ')}`)
+ok(mutants > 500, `the anchors are read (${mutants} mutants; this check is what stops a vacuous green)`)
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

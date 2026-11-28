@@ -119,6 +119,9 @@ const MUTANTS = [
   { name: 'served-checked-after-signing', file: REL, from: '  try { servedListCheck({ site, opts: homeWeb, releaseKey: releasePublicKey }) }', to: '  try { }',
     expect: 'no published list and no --home-web-first' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-build-mutants.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: m.file, from: m.from, to: m.to }] })))
 
 const only = process.argv.slice(2)
 const esbuild = path.join(ROOT, 'slides/node_modules/.bin/esbuild')

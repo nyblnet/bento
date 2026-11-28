@@ -16457,8 +16457,9 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   bytes**, with their own reads, rather than on every source its build reads:
   an edit that builds to the same shell (a comment, a type) no longer reruns
   every browser rig of that app. An edit that changes the shell reruns them
-  all, as it must. Only those steps: a step that reads a shell without booting
-  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  all, as it must. Only those steps: the rule is that the step needs a
+  browser (check-plan.mjs shellKeyed). A step that reads a shell but needs no
+  browser, or that also scans sources (test-frame-sandbox.mjs reads every app's and
   kernel's sources by a computed path the import graph cannot see; marked
   `sources: true`), stays keyed on its sources. Security's probe for this, an
   unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
