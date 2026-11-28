@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// Browser mutants side by side, without false kills.
+//
+//   const verdicts = await guardedKills(mutants, (m) => runOnce(m), { jobs })
+//   // runOnce resolves { killed, note }: killed only when the mutant was applied,
+//   // the run failed, and the FAILING ROW IS THE MUTANT'S JUDGED ROW
+//
+// A browser rig run beside others is slower, and a timing row can go red from
+// load alone. Red on the judged row is what a kill means, so load could fake a
+// kill. Hence:
+//   1. every mutant runs once, `jobs` at a time;
+//   2. each one red there runs AGAIN, side by side: a kill counts only when two
+//      independent runs both went red on its judged row;
+//   3. every other one (green in the first run, or red only once) runs ALONE,
+//      one at a time, and that run decides it. A survivor is never decided
+//      under load.
+// A run that does not count (one red of two) is reported, so a flaky judged row
+// shows up instead of hiding.
+//
+// BENTO_MUTANT_JOBS sets `jobs` (1: one at a time, no guard needed, as before).
+
+export const mutantJobs = (fallback = 4) => Math.max(1, Number(process.env.BENTO_MUTANT_JOBS) || fallback)
+
+async function pool(items, n, fn) {
+  const out = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i) }
+  }))
+  return out
+}
+
+/** Each mutant's verdict: { killed, how, runs: [{ killed, note, alone }] }, in the input order. */
+export async function guardedKills(mutants, runOnce, { jobs = mutantJobs() } = {}) {
+  if (jobs <= 1) {
+    return pool(mutants, 1, async (m) => { const r = await runOnce(m); return { killed: r.killed, how: 'one at a time', runs: [{ ...r, alone: true }] } })
+  }
+  const first = await pool(mutants, jobs, (m) => runOnce(m))
+  const redOnce = mutants.map((_, i) => i).filter((i) => first[i].killed)
+  const second = await pool(redOnce, jobs, (i) => runOnce(mutants[i]))
+  const verdicts = mutants.map((_, i) => ({ killed: false, how: '', runs: [{ ...first[i], alone: false }] }))
+  redOnce.forEach((i, k) => {
+    verdicts[i].runs.push({ ...second[k], alone: false })
+    if (second[k].killed) { verdicts[i].killed = true; verdicts[i].how = 'red on its row in two runs side by side' }
+  })
+  // survivors, and kills seen only once, are decided alone
+  for (let i = 0; i < mutants.length; i++) {
+    if (verdicts[i].killed) continue
+    const r = await runOnce(mutants[i])
+    verdicts[i].runs.push({ ...r, alone: true })
+    verdicts[i].killed = r.killed
+    verdicts[i].how = r.killed
+      ? (verdicts[i].runs.length === 3 ? 'red on its row alone (red only once of two side by side)' : 'red on its row alone')
+      : 'not red on its row, run alone'
+  }
+  return verdicts
+}
