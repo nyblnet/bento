@@ -19,14 +19,29 @@
 // shows up instead of hiding.
 //
 // BENTO_MUTANT_JOBS sets `jobs` (1: one at a time, no guard needed, as before).
+// Under check.mjs the runs beyond the first draw from its machine-wide slots.
 
-export const mutantJobs = (fallback = 4) => Math.max(1, Number(process.env.BENTO_MUTANT_JOBS) || fallback)
+import { acquireSlot, slotsDir } from './job-slots.mjs'
 
-async function pool(items, n, fn) {
+// Under check.mjs's shared budget (scripts/lib/job-slots.mjs) up to 8 at once,
+// each beyond the first only while it holds a slot; by hand, BENTO_MUTANT_JOBS or 4.
+export const mutantJobs = (fallback = 4) => Math.max(1, Number(process.env.BENTO_MUTANT_JOBS) || (slotsDir() ? 8 : fallback))
+
+/** n workers over items; worker 0 runs on the step's own slot, every other one takes a shared slot per run. */
+export async function pool(items, n, fn) {
   const out = new Array(items.length)
   let next = 0
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async () => {
-    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i) }
+  const shared = !!slotsDir()
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async (_, w) => {
+    while (next < items.length) {
+      if (shared && w > 0) {
+        const release = await acquireSlot()
+        // (another worker may have taken the last item while this one waited)
+        if (next >= items.length) { release(); break }
+        const i = next++
+        try { out[i] = await fn(items[i], i) } finally { release() }
+      } else { const i = next++; out[i] = await fn(items[i], i) }
+    }
   }))
   return out
 }

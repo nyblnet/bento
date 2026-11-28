@@ -47,7 +47,9 @@
 // --dry-run          with --affected or --release: print the plan, run nothing
 // --head REV         with --dry-run: plan REF...REV on REV's tree (no working tree)
 // --no-cache         run every step (passes are still remembered)
-// --jobs N           steps at once (default: the cores for --affected, half for a full run, at most 8)
+// --jobs N           steps at once (default: the cores). In a release or full run
+//                    this is ONE budget of slots shared with the mutants inside
+//                    the steps (scripts/lib/job-slots.mjs).
 // --only A,B         only steps whose id, name or script contains A or B (with a full run)
 // --logs DIR         each step's output (default: a new folder under the cache)
 // --json FILE        write the run's result as JSON (the sweep reads it)
@@ -77,6 +79,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
+import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
 
@@ -449,6 +452,7 @@ async function runStepOnce(c, key) {
     // kill cache in a release or full run, the since-tag rule in a release run
     ...(opts.affected && !opts.release || !opts.cache ? {} : { BENTO_MUTANT_CACHE: join(CACHE, 'mutants') }),
     ...(opts.release && opts.cache ? { BENTO_MUTANT_SINCE: ref, BENTO_MUTANT_SINCE_LABEL: opts.ref } : {}),
+    ...slotEnv,
     GITHUB_WORKSPACE: ROOT, RUNNER_TEMP: tmp,
     PATH: `${join(ROOT, 'scripts', 'ci')}:${process.env.PATH}`,
   }
@@ -456,7 +460,10 @@ async function runStepOnce(c, key) {
   const release = await acquire(reads, writesOf(s))
   let r
   try {
-    r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], { cwd: join(ROOT, s.wd), env: stepEnv, log, timeout: RUN_TIER === 'fast' ? 180_000 : 45 * 60_000, group: true })
+    const freeSlot = slotEnv.BENTO_JOB_SLOTS ? await acquireSlot(slotEnv.BENTO_JOB_SLOTS, SLOTS) : () => {}
+    try {
+      r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], { cwd: join(ROOT, s.wd), env: stepEnv, log, timeout: RUN_TIER === 'fast' ? 180_000 : 45 * 60_000, group: true })
+    } finally { freeSlot() }
   } finally { release() }
   if (r.leftover) leftovers.push(label(s))
   rmSync(tmp, { recursive: true, force: true })
@@ -474,6 +481,14 @@ async function runStepOnce(c, key) {
 }
 
 const deadline = () => Number(process.env.BENTO_QUICK_DEADLINE || (opts.affected && !opts.release ? 45 : 1e9)) * 1000
+// ONE MACHINE-WIDE JOB BUDGET (a release or full run): SLOTS slots, the cores by
+// default (--jobs sets it). Each step holds one while it runs, and a mutant suite
+// inside a step draws one for every further mutant it runs at once
+// (scripts/lib/job-slots.mjs, scripts/lib/mutant-guard.mjs pool): no more
+// steps-times-mutants at once.
+const SLOTS = opts.jobs || CORES
+const slotEnv = opts.affected && !opts.release ? {} : makeSlots(join(CACHE, 'slots', `run-${process.pid}`), SLOTS)
+process.on('exit', () => { if (slotEnv.BENTO_JOB_SLOTS) rmSync(slotEnv.BENTO_JOB_SLOTS, { recursive: true, force: true }) })
 const timesUpdate = {}
 const leftovers = []
 
@@ -557,7 +572,8 @@ async function pool(items, n, fn) {
 if (!chosen.length) {
   console.log(`\nnothing to run${opts.affected ? ': the diff reaches no fast step' : ''} (${since()})`)
 } else {
-  const workers = opts.jobs || (opts.affected && !opts.release ? CORES : Math.max(2, Math.min(8, Math.floor(CORES / 2))))
+  // (a release or full run: one budget of SLOTS for steps and the mutants inside them)
+  const workers = opts.affected && !opts.release ? opts.jobs || CORES : SLOTS
   // builds first, in parallel with everything that needs none
   for (const a of builds) provide(`build:${a}`)
   if (opts.release) {
