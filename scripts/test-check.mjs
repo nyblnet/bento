@@ -287,11 +287,40 @@ jobs:
     ok(/no row of the unmutated run matches/.test(throws(() => sectionsFor('a row that does not exist', rows))), 'a judged row the unmutated run never printed is an error (the suite goes red)')
     ok(/red unmutated/.test(throws(() => sectionsFor('a row red unmutated', rows))), 'a judged row that is red unmutated is an error: a mutant turning it red would prove nothing')
     ok(/outside every keyed section/.test(throws(() => sectionsFor('outside every section', rows))), 'a judged row outside every keyed section is an error')
+    const sub = rowsOf('=== row {library-byte}\n=== library-byte: the rig\'s own header\n  FAIL  mismatch (got ok)\n=== row {frame-csp}\n  ok    fine', { subheaders: true })
+    ok(sub[0].key === 'library-byte' && !sub[0].ok && sub[1].key === 'frame-csp', 'with subheaders, a rig\'s own header inside a keyed row keeps the row\'s key (the tripwire rig)')
     ok(JSON.stringify(parseOnly('t2, nope', ['builds', 't2']).unknown) === '["nope"]', 'a section key the rig does not have is reported')
     const r = spawnSync(process.execPath, [join(root, 'scripts/test-home-web.mjs')], { env: { ...process.env, BENTO_HW_ONLY: 'no-such-section' }, encoding: 'utf8', timeout: 60_000 })
     ok(r.status === 1 && /BENTO_HW_ONLY names no section of this rig: no-such-section/.test(r.stdout), `the rig refuses a section it does not have, before building anything (exit ${r.status})`)
     const suite = readFileSync(join(root, 'scripts/test-home-web-mutants.mjs'), 'utf8')
     ok(/sectionsFor\(m\.expect, rows\)/.test(suite) && /rows = rowsOf\(c\.stdout/.test(suite) && /the unmutated rig passes every row/.test(suite), 'the home/web mutant suite derives each mutant\'s sections from its unmutated run of every row')
+  }
+
+  console.log('\nbrowser mutants side by side: the false-kill guard')
+  {
+    const { guardedKills } = await import('./lib/mutant-guard.mjs')
+    // a scripted rig: each mutant's runs answer in turn, and every run records how many were running
+    const script = { twice: [true, true], flaky: [true, false, false], late: [false, true], survivor: [false, false] }
+    const calls = []
+    let active = 0
+    const once = async (m) => {
+      active++
+      const k = calls.filter((c) => c.m === m).length
+      calls.push({ m, active })
+      await new Promise((r) => setTimeout(r, 5))
+      active--
+      return { killed: script[m][k] }
+    }
+    const v = await guardedKills(Object.keys(script), once, { jobs: 4 })
+    const by = Object.fromEntries(Object.keys(script).map((m, i) => [m, v[i]]))
+    ok(by.twice.killed && by.twice.runs.length === 2 && by.twice.runs.every((r) => !r.alone), 'red on its row twice side by side: a kill, with no run alone')
+    ok(!by.flaky.killed && by.flaky.runs.length === 3 && by.flaky.runs[2].alone, 'red once side by side, then not red alone: NOT a kill (the false kill the guard stops)')
+    ok(by.late.killed && by.late.runs.length === 2 && by.late.runs[1].alone, 'not red side by side, red alone: a kill, decided alone')
+    ok(!by.survivor.killed && by.survivor.runs.at(-1).alone, 'a survivor is decided by a run alone')
+    const alone = calls.filter((c, i) => i >= calls.length - 3)
+    ok(alone.every((c) => c.active === 1) && calls.slice(0, 4).some((c) => c.active > 1), `runs alone really are alone (in flight: ${calls.map((c) => c.active).join(',')})`)
+    const one = await guardedKills(['a'], async () => ({ killed: true }), { jobs: 1 })
+    ok(one[0].killed && one[0].runs.length === 1, 'one at a time (BENTO_MUTANT_JOBS=1) needs no guard: one run each')
   }
 
   console.log('\nrelease.mjs waits for a green sweep')
