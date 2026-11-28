@@ -43,7 +43,8 @@ jobs:
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-        run: scripts/ci/zone-gate '^(server/|scripts/test-(signin|directory)-|\.github/checks/ci-share\.yml$|scripts/ci/zone-gate$)'
+        # home/web (its bento/id agent too) and the stubs its rigs run against are this zone's too (share-home-identity, share-home-web-live)
+        run: scripts/ci/zone-gate '^(server/|home/web/|scripts/test-(signin|directory)-|scripts/test-home-web-identity|scripts/test-home-web-live\.mjs$|scripts/test-id-origins|scripts/check-home-web-hosting|scripts/lib/(id-|directory-keys-pin|relay-(route\.mjs|harness\.ts)$)|\.github/checks/ci-share\.yml$|scripts/ci/zone-gate$)'
 
   share-directory-mutants:
     needs: share-gate
@@ -173,8 +174,13 @@ jobs:
     # by W renews the 24-hour countersign; "Confirm it's you" a day before the
     # 7-day cap; incident records and revocations end the sign-in; only the
     # sign-in host's own window is heard; the policy allows the release channel
-    # and the directory and requires Trusted Types. Each rule has a mutant that
-    # turns its row red.
+    # and the directory and requires Trusted Types. bento/id starts only once
+    # the kill switch has answered, stops with the page (in every tab of the
+    # build; a stop for another build is ignored), asks the status again before
+    # every hourly check-in, checks in only when the release channel answered,
+    # and a sign-in or sign-out in one tab shows in the others at once. Each rule
+    # has a mutant that turns its row red. Before them: bento/id's origins are
+    # one set (scripts/lib/id-origins.mjs), every copy pinned to it.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -190,6 +196,10 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned
+        run: node scripts/test-id-origins.mjs
+      - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned, with mutants
+        run: node scripts/test-id-origins.mjs --mutants
       - name: bento/id agent in bento/home, Playwright headless shell
         run: node scripts/test-home-web-identity.mjs
       - name: bento/id agent in bento/home, Google Chrome
@@ -219,12 +229,49 @@ jobs:
       - name: bento/id directory mail mutants, each red on its row
         run: node scripts/test-directory-ses-mutants.ts
 
+  share-home-web-live:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # bento/home's --live build (home/web/build.mjs): the frame's connect-src
+    # gains exactly one relay origin. Policy rows use REAL sockets against a
+    # local server (Playwright's routeWebSocket replaces WebSocket in the page,
+    # so a routed socket never meets the CSP); routed rows serve the REAL relay
+    # Room (scripts/lib/relay-route.mjs over scripts/lib/relay-harness.ts) and
+    # count what a shell attempts, with a positive control that routing sees a
+    # socket from the sandboxed frame. Headless shell, Google Chrome and WebKit,
+    # then Firefox, then every mutant red on its row.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the bundler and the browser test runtime
+        run: |
+          npm ci --prefix slides
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit firefox
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: live sessions in bento/home, Playwright headless shell
+        run: node scripts/test-home-web-live.mjs
+      - name: live sessions in bento/home, Google Chrome
+        run: node scripts/test-home-web-live.mjs --chrome
+      - name: live sessions in bento/home, WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-home-web-live.mjs
+      - name: live sessions in bento/home, Firefox
+        run: BENTO_BROWSER=firefox node scripts/test-home-web-live.mjs
+      - name: live-session mutants, each red on its row
+        run: node scripts/test-home-web-live.mjs --mutants
+
   share-directory-lever:
     needs: share-gate
     if: needs.share-gate.outputs.run == 'true'
     # The incident lever (SD5): the real worker, Roster and ObIndex objects on
-    # a hand clock with a throwaway lever key. Certificates enrolled at
-    # bento/home's request inside [t0, t1] are revoked (sticky, by 'incident'),
+    # a hand clock with a throwaway lever key. Certificates whose ceremony was
+    # inside [t0, t1] at bento/home's request are revoked (sticky, by
+    # 'incident'; the kernel's leverCovers decides, held to every row of
+    # kernel/fixtures/lever-v1.json),
     # nothing outside it and no ob 0 or absent ob; a waiting ob=1 change is
     # voided with nobody suspended and no cooldown, a hold respected; "Revert
     # this change" suspends the passkey a change ADDED (an l link the kernel
