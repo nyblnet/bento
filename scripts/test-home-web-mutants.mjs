@@ -149,10 +149,25 @@ if (plan.some((p) => !p.d.skip)) {
   ok(c.status === 0 && rows.length > 0 && rows.every((r) => r.ok), `the unmutated rig passes every row (${rows.filter((r) => r.ok).length}/${rows.length}${c.status ? `; exit ${c.status}` : ''})`)
 }
 const force = process.env.HW_MUTANTS_FORCE_ONLY
+// each mutant's sections, from the control
+const sectionsOf = new Map()
 for (const { m, d } of plan) {
   if (d.skip) continue
-  let sections
-  try { sections = force ? force.split(',') : sectionsFor(m.expect, rows) } catch (e) { ok(false, `${m.name}: its judged row is not in the unmutated run: ${e.message}`); continue }
+  try { sectionsOf.set(m.name, force ? force.split(',') : sectionsFor(m.expect, rows)) } catch (e) { ok(false, `${m.name}: its judged row is not in the unmutated run: ${e.message}`) }
+}
+// EACH SECTION SET ALONE, UNMUTATED. A mutant runs its section(s) alone, while the
+// control ran them all together; if a section ever depended on an earlier one, a
+// row red only when run alone would count as a kill. So every set the plan uses
+// runs once alone, unmutated, and must pass every row.
+for (const set of new Set([...sectionsOf.values()].map((x) => x.join(',')))) {
+  const r = spawnSync(process.execPath, [RIG], { env: { ...base, BENTO_HW_ONLY: set }, encoding: 'utf8', timeout: 600_000 })
+  const rs = rowsOf(r.stdout ?? '')
+  ok(r.status === 0 && rs.length > 0 && rs.every((x) => x.ok), `sections ${set} alone, unmutated: every row passes (${rs.filter((x) => x.ok).length}/${rs.length}${r.status ? `; exit ${r.status}` : ''})`)
+}
+for (const { m, d } of plan) {
+  if (d.skip) continue
+  const sections = sectionsOf.get(m.name)
+  if (!sections) continue
   const env = { ...base, BENTO_HW_ONLY: sections.join(',') }
   if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
   if (m.dist) env.BENTO_HOME_WEB_DIST_MUTANT = JSON.stringify(m.dist)

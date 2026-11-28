@@ -16103,10 +16103,19 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   (`TW_ROWS`). test-home-web-build.mjs is not split: the whole rig takes 4.6 s
   and its sections share setup. Its 33 mutants, each in its own copy of the
   tree with no browser and nothing timed, now run four at a time.
-- **Steps that boot a built shell are keyed on the shell's bytes**, with their
-  own reads, rather than on every source its build reads: an edit that builds
-  to the same shell (a comment, a type) no longer reruns every browser rig of
-  that app. An edit that changes the shell reruns them all, as it must.
+- **Steps that boot a built shell in a browser are keyed on the shell's
+  bytes**, with their own reads, rather than on every source its build reads:
+  an edit that builds to the same shell (a comment, a type) no longer reruns
+  every browser rig of that app. An edit that changes the shell reruns them
+  all, as it must. Only those steps: a step that reads a shell without booting
+  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  kernel's sources by a computed path the import graph cannot see; marked
+  `sources: true`), stays keyed on its sources. Security's probe for this, an
+  unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
+  bytes unchanged and must still rerun that rig red; test-check.mjs holds it.
+- Each section set a mutant uses also runs once alone, unmutated, and must pass,
+  so a section that came to depend on an earlier one could not turn an
+  alone-red row into a kill.
 - Measured at a load of about 5 to 7: test-home-web-mutants 844 s to 219 s
   (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
   to 53 s (33/33).

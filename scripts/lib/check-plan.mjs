@@ -397,6 +397,7 @@ export const ARTIFACTS = [
   { rig: 'test-shell-standalone.mjs', builds: () => APPS, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read)' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
+  { rig: 'test-frame-sandbox.mjs', sources: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes' },
 ]
 
 /** Every app's build inputs: the app's folder (not its outputs) and everything its code imports. */
@@ -463,6 +464,7 @@ export function annotate(catalog, graph) {
     // what the step reads itself, apart from the sources of the shells it reads
     // (check.mjs keys such a step on the built shell's bytes, not its sources)
     step.ownReads = new Map(reads)
+    step.sourceKeyed = !!mapped?.sources
     // a built shell is two edges away: from the rig to the shell, from the shell to its sources
     for (const a of shellApps) for (const [f, d] of builds.get(a)) if (!reads.has(f) || reads.get(f) > d + 2) reads.set(f, d + 2)
     step.reads = reads
@@ -511,6 +513,18 @@ export function planFor(root, ref, head = null) {
   if (!ownApps.length && sharedHit) wantBuilds.add(REPRESENTATIVE)
   return { root, ref, head, changed, graph, catalog, rigs, builds, wantBuilds: [...wantBuilds] }
 }
+
+/**
+ * The files a step's result key is made of. A step that boots a built shell in
+ * a browser is keyed on its own reads (and, in check.mjs, the shell's bytes):
+ * what it judges is the shell. Every other step, including one that reads a
+ * shell without booting it or that also scans sources (`sources: true` in
+ * ARTIFACTS), is keyed on everything it reads, the build's sources included.
+ */
+export function shellKeyed(step) {
+  return !!step.builds?.length && step.needs?.includes('browser') && !step.sourceKeyed && !step.needs.some((p) => p.startsWith('sealtest:'))
+}
+export const keyFiles = (step) => (shellKeyed(step) ? step.ownReads : step.reads)
 
 /** Short reasons, one per changed file nobody reads (docs, assets): ignored by the plan. */
 export function unread(plan) {

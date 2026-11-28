@@ -19,7 +19,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { planFor, previousTag, setupOf } from './lib/check-plan.mjs'
+import { keyFiles, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
@@ -195,6 +195,27 @@ jobs:
     ok(previousTag(tmp, 'spaces', rel) === 'spaces-v0.1.0', 'an app\'s tags carry its prefix (spaces-v…), and slides\' bare v… are not its')
     ok(previousTag(tmp, 'dash', rel) === null, 'no earlier tag: null, so the release check refuses rather than guessing')
     git('checkout', '-q', '--detach', base)
+  }
+
+  console.log('\nonly a step that boots a shell in a browser is keyed on the shell\'s bytes')
+  {
+    const { p, by } = planOf(() => put('docs/notes.md', 'x\n'))
+    const shell = by('shell'), ui = by('node scripts/test-ui-browser.mjs')
+    ok(!shellKeyed(shell) && keyFiles(shell).has('slides/src/main.ts'), 'a step that reads a built shell without a browser keeps the build\'s sources in its key')
+    ok(shellKeyed(ui) && !keyFiles(ui).has('slides/src/main.ts'), 'a step that boots the shell in a browser is keyed on the shell, not its sources')
+    // security's probe (#1009 R1): an unused, unsandboxed iframe appended to slides/src/main.ts
+    git('checkout', '-q', '--detach', base)
+    const before = keyOf(keyFiles(shell).keys(), workBlobs(tmp), { sig: shell.signature })
+    put('slides/src/main.ts', readFileSync(join(tmp, 'slides/src/main.ts'), 'utf8') + 'export function probeUnusedFrame() { return document.createElement("iframe") }\n')
+    const after = keyOf(keyFiles(shell).keys(), workBlobs(tmp), { sig: shell.signature })
+    ok(before !== after, 'the probe in slides/src/main.ts changes that step\'s key, so it reruns (it is never cached green)')
+    git('checkout', '-q', '--', '.')
+    void p
+  }
+  {
+    const v = treeView(root), g = buildGraph(v), c = loadCatalog(v); annotate(c, g)
+    const fs = c.steps.find((x) => x.scripts?.includes('scripts/test-frame-sandbox.mjs'))
+    ok(!!fs && !shellKeyed(fs) && keyFiles(fs).has('slides/src/main.ts') && keyFiles(fs).has('kernel/src/anim.ts'), 'test-frame-sandbox (it scans every app\'s and kernel\'s sources) is keyed on them, slides/src/main.ts and kernel/src included')
   }
 
   console.log('\nthe result cache keys on content')

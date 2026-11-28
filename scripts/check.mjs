@@ -75,7 +75,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, defaultRef, planFor, previousTag, unread } from './lib/check-plan.mjs'
+import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
@@ -257,12 +257,15 @@ const browserVersion = /playwright@([\d.]+)/.exec(plan.catalog.steps.map((s) => 
 const jsdomVersion = /jsdom@([\d.]+)/.exec(plan.catalog.steps.map((s) => s.run).join('\n'))?.[1] ?? null
 const buildKey = (a) => keyOf(plan.builds.get(a).keys(), blobs, { build: a, tools: TOOLS })
 /**
- * A step that reads a built shell (and no sealed test shell) is keyed on the
- * shell's BYTES and its own reads, not on every source the build reads: an
- * edit that builds to the same shell (a comment, a type) leaves every rig that
- * only boots the shell cached. Its build is made (or restored) first.
+ * A step that BOOTS a built shell in a browser (and no sealed test shell, and
+ * no source scan) is keyed on the shell's BYTES and its own reads, not on every
+ * source the build reads: an edit that builds to the same shell (a comment, a
+ * type) leaves every rig that only boots the shell cached. Its build is made
+ * (or restored) first. Any other step keeps its sources in its key.
  */
 async function shellKeys(s, ns) {
+  // (only a step that boots the shell in a browser: scripts/lib/check-plan.mjs shellKeyed)
+  if (!shellKeyed(s)) return null
   const apps = ns.filter((p) => p.startsWith('build:')).map((p) => p.slice(6))
   if (!apps.length || ns.some((p) => p.startsWith('sealtest:'))) return null
   const out = []
