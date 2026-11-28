@@ -23,14 +23,32 @@
 //                            it each of those REFUSES the build.
 //   --key <jwk.json>         TEST SEAM, --dev only: verify with this public key
 //                            instead of the release key. Rigs only.
+//   --save-cap <bytes>       TEST SEAM, --dev only: the largest save the library
+//                            takes from a document (default and ceiling: the
+//                            largest file it opens). Rigs only, so the cap has a row.
 //   --check                  run every check below and stop: nothing is written.
-//   --identity               --dev only: add the bento/id agent (src/identity.ts):
-//                            the library then also talks to the directory and
-//                            opens the sign-in host. Refused in a production
-//                            build until the directory's keys are pinned for
-//                            release. It needs
+//   --identity               add the bento/id agent (src/identity.ts): the
+//                            library then also talks to the directory and
+//                            opens the sign-in host. A PRODUCTION identity
+//                            build carries the kernel's pinned directory keys
+//                            (kernel/src/directory-keys.ts) and nothing else,
+//                            and only for the library at https://home.bento.page:
+//                            without pinned keys it is refused ("no pinned
+//                            directory keys"). A --dev build may instead pass
 //   --directory-keys <json>  --dev only: the directory's public keys, {"<kid>":
 //                            "<raw P-256 point, base64url>"}, pinned into the build.
+//                            Refused in a production build, with or without
+//                            --identity: a production key comes from the kernel.
+//   --live                   --dev only: the frame's connect-src gains exactly one
+//                            relay origin (as wss: and https:, the second for its
+//                            encrypted blobs), so a document can join its live
+//                            session from the frame. The library's policy and
+//                            both pages' bytes are unchanged. Off by default:
+//                            whether a production build turns it on is the
+//                            maintainer's. NOTE: no released shell connects from
+//                            the frame yet (kernel/src/net.ts sandboxed()).
+//   --sync-origin <origin>   --live only: that relay (default wss://sync.bento.page,
+//                            the shipped one). wss:// or ws:// and an origin only.
 //
 // Every bundled history must verify against the key the build carries, be for
 // an app the library knows, and be the only one for its app; otherwise the
@@ -60,6 +78,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { libraryPolicyParts, writeOffline, SW_PATH } from './offline.mjs'
+// bento/id's origins, written once: the agent (src/identity.ts) bundles the same module
+import { DIRECTORY_ORIGIN, HOME_ORIGIN } from '../../scripts/lib/id-origins.mjs'
+import { pinnedDirectoryKeys, directoryKeysShape, DIRECTORY_KEYS_MODULE } from '../../scripts/lib/directory-keys-pin.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '../..')
@@ -76,7 +97,7 @@ const origin = (u, what) => {
   if (x.origin !== u.replace(/\/$/, '')) die(`${what} must be an origin (scheme, host, port), not ${u}`)
   return x.origin
 }
-const libraryOrigin = origin(opt('library-origin', 'https://home.bento.page'), '--library-origin')
+const libraryOrigin = origin(opt('library-origin', HOME_ORIGIN), '--library-origin')
 const frameArg = opt('frame-origin')
 if (!frameArg) die('--frame-origin is required (the frame site is a separate domain; it is the maintainer\'s to choose)')
 const frameOrigin = origin(frameArg, '--frame-origin')
@@ -90,6 +111,11 @@ const dev = args.includes('--dev')
 const devOnly = (what) => { if (!dev) die(`${what}: refused in a production build (a development build passes --dev)`) }
 if (process.env.BENTO_HOME_WEB_MUTANT) devOnly('BENTO_HOME_WEB_MUTANT is set')
 if (opt('key')) devOnly('--key replaces the release key')
+const saveCap = opt('save-cap') === undefined ? 0 : Number(opt('save-cap'))
+if (opt('save-cap') !== undefined) {
+  devOnly('--save-cap lowers the largest save the library takes')
+  if (!Number.isInteger(saveCap) || saveCap < 1) die('--save-cap needs a positive whole number of bytes')
+}
 const histories = many('history')
 if (!histories.length) {
   devOnly('no --history: a production build bundles the published history of every published app')
@@ -131,21 +157,58 @@ if (keyFile) {
   }
 }
 
-// --- identity (bento/id): --dev only until the directory's keys are pinned --------
+// --- identity (bento/id) ------------------------------------------------------------
+// A production identity build pins the KERNEL's directory keys and only those,
+// for the library at its one origin. --directory-keys (a file) stays a
+// development seam: refused in production, with or without --identity.
 const identity = args.includes('--identity')
-const DIRECTORY_ORIGIN = 'https://id.bento.page'
 let directoryKeys = null
-if (identity) devOnly('--identity adds the bento/id agent, whose directory keys are not pinned for release')
+let directoryKeySource = null
 if (opt('directory-keys')) devOnly('--directory-keys pins directory keys that are not the released ones')
+if (identity && !dev && libraryOrigin !== HOME_ORIGIN) die(`--identity: a production identity build is for the library at ${HOME_ORIGIN} only, not ${libraryOrigin}`)
 if (identity) {
   const f = opt('directory-keys')
-  if (!f) die('--identity needs --directory-keys <json> (the directory keys the build pins)')
-  directoryKeys = JSON.parse(fs.readFileSync(f, 'utf8'))
-  const ok = directoryKeys && typeof directoryKeys === 'object' && !Array.isArray(directoryKeys) && Object.keys(directoryKeys).length > 0 &&
-    Object.entries(directoryKeys).every(([k, v]) => /^[a-z0-9][a-z0-9-]{0,62}$/.test(k) && typeof v === 'string' && /^[A-Za-z0-9_-]{87}$/.test(v))
-  if (!ok) die(`${f} is not {"<kid>": "<raw P-256 point, base64url>"}`)
-  console.warn('home/web build: IDENTITY build (bento/id agent, --dev): development only until the directory keys are pinned for release')
+  if (f) {
+    directoryKeys = JSON.parse(fs.readFileSync(f, 'utf8'))
+    if (!directoryKeysShape(directoryKeys)) die(`${f} is not {"<kid>": "<raw P-256 point, base64url>"}`)
+    directoryKeySource = 'file'
+    console.warn('home/web build: IDENTITY build with a --directory-keys file (--dev): development only')
+  } else {
+    let pinned
+    try { pinned = await pinnedDirectoryKeys(root) } catch (e) { die(`--identity: ${e.message}`) }
+    if (!pinned.keys) die(`--identity: no pinned directory keys (${pinned.none}). A production identity build carries only the kernel's pinned keys${dev ? '; a development build may pass --directory-keys <json>' : ''}`)
+    directoryKeys = pinned.keys
+    directoryKeySource = DIRECTORY_KEYS_MODULE
+  }
 } else if (opt('directory-keys')) die('--directory-keys needs --identity')
+
+// --- live sessions: --dev only until the maintainer rules on a production default ----
+// A document names its relay in its own collab.room (kernel/src/sync/online.ts),
+// so the frame's connect-src is what holds it to this one: a document naming any
+// other host is refused by the browser. Nothing a document or the library posts
+// reaches this setting, and the kernel's localStorage override is unreachable
+// from the opaque frame.
+const live = args.includes('--live')
+if (live) devOnly('--live lets documents join their live session from the frame; a production default is the maintainer\'s ruling')
+const syncOrigins = (() => {
+  if (!live) { if (opt('sync-origin')) die('--sync-origin needs --live'); return null }
+  const u = opt('sync-origin', 'wss://sync.bento.page')
+  let x
+  try { x = new URL(u) } catch { die(`--sync-origin is not a URL: ${u}`) }
+  if (x.protocol !== 'wss:' && x.protocol !== 'ws:') die(`--sync-origin must be wss:// (or ws:// for a local relay), not ${u}`)
+  if (x.username || x.password) die(`--sync-origin must not carry userinfo (user@), not ${u}`)
+  // The host goes into a CSP source expression verbatim, and a WHATWG URL host
+  // keeps '*', ';' and ',' (a wildcard source, or a new directive). Only a plain
+  // lowercase DNS name or an IPv4 / bracketed IPv6 literal is a relay host.
+  const dnsName = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/
+  const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/
+  const ipv6 = /^\[[0-9a-f:.]+\]$/
+  if (!(dnsName.test(x.hostname) || ipv4.test(x.hostname) || ipv6.test(x.hostname))) die(`--sync-origin host must be a plain DNS name or an IP literal (no '*', ';', ','), not ${u}`)
+  if (`${x.protocol}//${x.host}`!== u.replace(/\/$/, '') || !x.hostname) die(`--sync-origin must be an origin (scheme, host, port), not ${u}`)
+  const http = (x.protocol === 'wss:' ? 'https://' : 'http://') + x.host
+  return { ws: `${x.protocol}//${x.host}`, http }
+})()
+if (live) console.warn(`home/web build: LIVE build (--dev): documents join their live session through ${syncOrigins.ws}`)
 
 const esbuild = process.env.ESBUILD || path.join(root, 'slides/node_modules/.bin/esbuild')
 if (!fs.existsSync(esbuild)) die(`esbuild not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
@@ -184,6 +247,7 @@ const defines = {
   __FRAME_URL__: `${frameOrigin}/frame.html`,
   __RELEASE_BASE__: releaseBase,
   __SIGNED_BASE__: SIGNED_BASE,
+  __SAVE_CAP__: saveCap,
 }
 function bundle(entry, extra = {}) {
   const outfile = path.join(tmp, path.basename(entry) + '.js')
@@ -258,7 +322,9 @@ oneScript(frameHtml, frameJs, 'frame page')
 // one script is this page's own, and blob: for the verified blocks it writes.
 // Document resources follow the served-path policy every host uses
 // (kernel/src/gate1.ts hostPolicy), with connect-src narrowed to the release
-// channel: no relay, no directory in stage 1.
+// channel, plus, in a --live build, the one relay origin (wss: for the session,
+// https: for its encrypted blobs; CSP3's https-to-wss matching is not relied on).
+// Never the directory.
 const framePolicy = [
   'sandbox allow-scripts allow-popups allow-modals',
   "default-src 'none'",
@@ -267,7 +333,7 @@ const framePolicy = [
   'img-src data: blob: https:',
   'media-src data: blob: https:',
   'font-src data: blob:',
-  `connect-src ${releaseBase}`,
+  `connect-src ${releaseBase}${live ? ` ${syncOrigins.ws} ${syncOrigins.http}` : ''}`,
   'frame-src https:',
   "object-src 'none'",
   "base-uri 'none'",
@@ -328,7 +394,10 @@ fs.writeFileSync(path.join(out, 'frame/_headers'),
 
 const historyBytes = historyTexts.reduce((n, t) => n + Buffer.byteLength(JSON.stringify(t)), 0)
 const info = {
-  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity,
+  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity,
+  // where the pinned directory keys came from (the kernel's module, or a --dev file) and their kids
+  ...(identity ? { directoryKeySource, directoryKids: Object.keys(directoryKeys) } : {}),
+  live, syncOrigin: live ? syncOrigins.ws : null,
   histories: histories.map((h) => path.relative(root, h)),
   bytes: {
     library: Buffer.byteLength(libHtml),
