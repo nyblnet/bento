@@ -44,6 +44,12 @@
 //       asked for after an open-incident run is voided, a missed certificate revoked
 //   L14 (M2) a certificate signed out before the lever becomes the incident's
 //   L15 (M3) a junk check-in never reads the global incident records
+//   LV  (security's F2 on #1001, A6) kernel/fixtures/lever-v1.json row by row:
+//       for every row with a directory record, the lever marks the planted
+//       record exactly when the kernel's leverCovers says the incident covers
+//       it (the ceremony decides, never the enrolment's loggedAt or a renewal)
+//   L18 a ceremony just before t1, logged after midnight: the run's day range
+//       reaches the day the enrolment was indexed under
 //   L16 (M4) the revert's guards (last-live, hold, pending, 30 days), the void's
 //       F2 end, an id in both stores, a future t0, an early run, signIncident's
 //       to <= issuedAt; N4 a void owed to a failed mail; N5 the script's exit
@@ -62,7 +68,7 @@ import { DEV_ROUTE, buildDevMail } from '../server/directory/src/devdrill.js'
 import { DEV_MAILS } from '../server/directory/src/mail.js'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildRos, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
-import { buildDeviceCert, buildWren, verifyInc } from '../kernel/src/devices.ts'
+import { buildDeviceCert, buildWren, leverCovers, verifyInc, type Incident } from '../kernel/src/devices.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1416,6 +1422,64 @@ rmSync(keyDir, { recursive: true, force: true })
   row('L17', s.j.state === 'revoked' && s.j.by === 'incident' && s.j.incident === 'inc-xa', `its status names the first incident (${JSON.stringify([s.j.state, s.j.by, s.j.incident])})`)
   now += MIN
   for (const id of ['inc-xa', 'inc-xb']) ok((await lever({ op: 'close', id, t0: ta, t1: now })).status === 200, `close ${id}`)
+}
+
+// L18: the lever keys on the ceremony, and the day index on when the enrolment
+// was LOGGED, up to a challenge's life later: a ceremony 30 s before midnight,
+// logged 20 s after it, in an incident that ends 10 s before midnight
+{
+  const Dx = Math.ceil((now + 30 * DAY) / DAY) * DAY
+  const yan = 'yan@example.com', Y1 = await Authn.make()
+  now = Dx - 2 * HOUR
+  ok((await setup(yan, Y1)).status === 200, 'yan is set up')
+  now = Dx - 30_000
+  const ch = await chOf(yan)
+  now = Dx + 20_000
+  const YB = await Browser.make()
+  const ye = await enrol(yan, YB, Y1, { ch })
+  ok(ye.status === 200 && ch.at === Dx - 30_000, `yan enrols: the ceremony before midnight, logged after it (${err(ye)})`)
+  now = Dx + MIN
+  const t0 = Dx - 10 * MIN, t1 = Dx - 10_000
+  ok((await lever({ op: 'open', id: 'inc-y', t0 })).status === 200, 'open inc-y')
+  ok((await lever({ op: 'close', id: 'inc-y', t0, t1 })).status === 200, 'close inc-y')
+  const r = await sweep('inc-y', t0, t1, 50)
+  const rec = (await storeOf(yan)).get(`wd:${YB.pub}`) as Record<string, unknown>
+  row('L18', r.done && r.totals.certificates === 1 && rec?.revokedBy === 'incident' && rec?.incident === 'inc-y',
+    `the run reaches the next day's index and revokes it (${JSON.stringify(r.totals)}, ${rec?.revokedBy})`)
+}
+
+// LV: kernel/fixtures/lever-v1.json, row by row, against the lever in a Roster object
+{
+  type LvRow = { about: string; cert: { kind: string; via: string; ceremonyAt: number }; watt: { ob: number; loggedAt: number }
+    incident: { from: number; to: number | null }; covered: boolean; record: { ob: number; ceremonyAt: number; loggedAt: number; renewedAt: number } | null }
+  const fx = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../kernel/fixtures/lever-v1.json'), 'utf8')) as { rows: LvRow[] }
+  // past every ceremony in the fixture, so an open row's run can end at now (a run's t1 is never after now)
+  now = Math.max(now + DAY, ...fx.rows.map((f) => f.cert.ceremonyAt + DAY))
+  let withRecord = 0, agree = 0
+  for (const [i, f] of fx.rows.entries()) {
+    const kernelSays = leverCovers(f.cert as never, f.watt as never, { id: `lv-${i}`, from: f.incident.from, to: f.incident.to, issuedAt: now, kid: 'dir-1' } as Incident)
+    row('LV', kernelSays === f.covered, `kernel leverCovers agrees with row ${i} (${f.about})`)
+    if (!f.record) continue
+    withRecord++
+    const email = `lv${i}@example.com`, A = await Authn.make()
+    ok((await setup(email, A)).status === 200, `${email} is set up`)
+    const pub = b64uEnc(crypto.getRandomValues(new Uint8Array(65))), certHash = b64uEnc(crypto.getRandomValues(new Uint8Array(32)))
+    await plant(email, (st) => {
+      st.set(`wd:${pub}`, { certHash, signer: A.pub, assertion: null, ceremonyAt: f.record!.ceremonyAt, rq: f.record!.ob === 1 ? H : '', ob: f.record!.ob,
+        loggedAt: f.record!.loggedAt, renewedAt: f.record!.renewedAt, revokedAt: null })
+      st.set(`wh:${certHash}`, pub)
+    })
+    const open = f.incident.to === null
+    const r = await ROSTER.get(await addressKey(email)).fetch('https://roster/lever', {
+      method: 'POST', body: JSON.stringify({ id: `lv-${i}`, t0: f.incident.from, t1: open ? now : f.incident.to, open, op: 'lever' }),
+    })
+    const rec = (await storeOf(email)).get(`wd:${pub}`) as Record<string, unknown>
+    const marked = rec?.revokedBy === 'incident' && rec?.incident === `lv-${i}`
+    if (r.status === 200 && marked === f.covered) agree++
+    row('LV', r.status === 200 && marked === f.covered, `the lever ${f.covered ? 'marks' : 'leaves'} row ${i}'s record (${f.about}; status ${r.status}, marked ${marked})`)
+  }
+  console.log(`lever-v1: ${agree} of ${withRecord} rows with a record agree with the kernel (${fx.rows.length} rows)`)
+  ok(withRecord >= 10 && agree === withRecord, `lever-v1: every row with a record agrees (${agree} of ${withRecord})`)
 }
 
 // nothing raw at rest in the lever's stores

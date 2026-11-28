@@ -6,8 +6,11 @@
 // account that had an event asked for at bento/home's request (ob = 1) in the
 // window, it:
 //
-//   1. revokes each browser certificate enrolled at bento/home's request in
-//      the window (`loggedAt` in [t0, t1], `ob` exactly 1). The mark is
+//   1. revokes each browser certificate whose ceremony was in the window and
+//      was logged at bento/home's request (`ceremonyAt` in [t0, t1], `ob`
+//      exactly 1): the kernel's leverCovers decides, the same predicate every
+//      peer judges an incident by, never the record's enrolment `loggedAt`
+//      or a renewal. A run over an open incident names its own t1. The mark is
 //      sticky (revokedBy 'incident'): no later undo, re-add or new head brings
 //      the certificate back. A peer that is offline still accepts it until
 //      its last countersign expires, 24 hours at most;
@@ -57,8 +60,9 @@
 
 import { b64uDec, verifyStatementSig, sha256b64u } from '../../../kernel/src/statements.ts'
 import { buildRos, parseRos, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
+import { leverCovers } from '../../../kernel/src/devices.ts'
 import { HOME_ORIGIN } from './passkey.js'
-import { INCIDENT_ENROL } from './browsers.js'
+import { BROWSER_LIMITS, INCIDENT_ENROL } from './browsers.js'
 import { voidLink } from './links.js'
 import { dayOf, putIncident, shardPage, signIncident, spendLeverNonce, storedIncidents } from './obindex.js'
 import { HOW, fingerprint, mintToken, named, notify, ownNonce, rosterLines, voidLines, when } from './roster.js'
@@ -146,7 +150,10 @@ export async function leverRoute(req, env, json) {
   // run / plan: one page of accounts, from the cursor
   if (!rec) return json(404, { error: 'no-incident' })
   if (c.t0 < rec.from || c.t1 > now) return json(400, { error: 'window' })
-  const last = dayOf(c.t1)
+  // the day index holds an account under the day its enrolment was LOGGED, up
+  // to a challenge's life after the ceremony the lever keys on: a ceremony
+  // just before t1 may be logged on the next day
+  const last = dayOf(Math.min(c.t1 + BROWSER_LIMITS.challengeTtlMs, now))
   const m = CURSOR.exec(c.cursor)
   let day = m ? m[1] : dayOf(c.t0), after = m?.[2] ?? ''
   if (day < dayOf(c.t0) || day > last) return json(400, { error: 'cursor' })
@@ -216,14 +223,18 @@ export async function leverOp(obj, a, now) {
   const owe = (await s.get(oweKey)) ?? { voids: [] }
   const address = (await parseRos(head.ros)).value.address
 
-  // 1. every browser certificate enrolled at bento/home's request in the window,
-  // one signed out (or otherwise revoked) before the lever included: its mark
-  // becomes the incident's, so whoever judges a statement it signed sees the
-  // incident (security's M2 on #984). A certificate another incident marked keeps that mark.
+  // 1. every browser certificate the incident covers (kernel leverCovers: its
+  // ceremony in the window, ob 1; never the enrolment's loggedAt, never a
+  // renewal), one signed out (or otherwise revoked) before the lever included:
+  // its mark becomes the incident's, so whoever judges a statement it signed
+  // sees the incident (security's M2 on #984). A certificate another incident
+  // marked keeps that mark. Every wd: record is a wdev. (a browser enrolment).
   const wds = await s.list({ prefix: 'wd:' })
   const hits = []
+  const incident = { from: a.t0, to: a.t1 } // the run's window: an open incident's run still names its t1
   for (const [key, rec] of wds) {
-    if (rec.ob === 1 && inWin(rec.loggedAt) && rec.revokedBy !== 'incident') hits.push([key, rec])
+    if (rec.revokedBy === 'incident' || !Number.isSafeInteger(rec.ceremonyAt)) continue
+    if (leverCovers({ kind: 'wdev', via: 'passkey', ceremonyAt: rec.ceremonyAt }, { ob: rec.ob }, incident)) hits.push([key, rec])
   }
   counts.certificates = hits.length
   // marked by an earlier run of this incident whose mail did not go (a hold, or the mailer): still this incident's to mail
@@ -351,7 +362,7 @@ export async function leverRevert(obj, th, now, origin, out) {
   const s = obj.state.storage
   const rv = await s.get(`rv:${th}`)
   if (!rv) {
-    const e = await obj.endedAnswer(th)
+    const e = await obj.endedAnswer(th, now)
     return e ? out(409, e) : out(400, { error: 'invalid' })
   }
   if (now >= rv.exp) {
@@ -398,7 +409,7 @@ export async function leverRevert(obj, th, now, origin, out) {
     return out(503, { error: 'mail' })
   }
   const atHead = await s.get('head')
-  if (atHead.hash !== cur.hash || (await s.get('pend')) || !(await s.get(`rv:${th}`))) { await obj.dropHold(hold); return out(409, (await obj.endedAnswer(th)) ?? { error: 'superseded' }) }
+  if (atHead.hash !== cur.hash || (await s.get('pend')) || !(await s.get(`rv:${th}`))) { await obj.dropHold(hold); return out(409, (await obj.endedAnswer(th, now)) ?? { error: 'superseded' }) }
   if ((await s.get('hold'))?.id !== hold) return out(409, { error: 'busy' })
   await obj.link(lRos, { auth: 'l', cause: await sha256b64u(cited.ros), requestedAt: now, now, kind: 'revert',
     extra: { cited: { prevRos: before.ros, ros: cited.ros, rip: cited.rip, ripSig: cited.ripSig }, incident: rv.id } })
