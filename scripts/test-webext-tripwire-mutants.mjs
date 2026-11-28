@@ -98,14 +98,9 @@ const plan = MUTANTS.filter((x) => !PICK || x.name.includes(PICK)).map((m) => ({
 for (const { m, d } of plan) if (d.skip) scope.notRerun(m.name, d.why)
 if (plan.every((p) => p.d.skip)) { console.log(scope.summary()); process.exit(0) }
 const rows = [...new Set(plan.filter((p) => !p.d.skip).map((p) => p.m.row))]
-console.log(`control: rows ${rows.join(', ')} unmutated`)
-const control = run({ TW_ROWS: rows.join(',') })
-if (control.status !== 0) {
-  console.log(control.stdout.split('\n').filter((l) => /FAIL|checks passed/.test(l)).join('\n'))
-  console.error('FAIL: the rows are red without a mutant, so no mutant result means anything')
-  process.exit(1)
-}
-console.log(`  ok    ${control.stdout.trim().split('\n').at(-1)}`)
+// (the control runs beside the mutants' first round: its verdict still gates the
+// whole suite below, and under load it can only fail, never pass a mutant)
+console.log(`control: rows ${rows.join(', ')} unmutated, beside the first round`)
 // One mutant run, asynchronously (the guard runs several at once), with the
 // same retry as run() for a rig that never started.
 const runAsync1 = (env) => new Promise((resolve) => {
@@ -128,7 +123,16 @@ const todo = plan.filter((p) => !p.d.skip)
 const ran = todo.length
 const jobs = mutantJobs(4)
 const t0 = Date.now()
+// (run1 is synchronous: the control goes through the async runner)
+const controlRun = runAsync({ TW_ROWS: rows.join(',') })
 const verdicts = await guardedKills(todo.map((p) => p.m), once, { jobs })
+const control = await controlRun
+if (control.status !== 0) {
+  console.log(control.stdout.split('\n').filter((l) => /FAIL|checks passed/.test(l)).join('\n'))
+  console.error('FAIL: the rows are red without a mutant, so no mutant result means anything')
+  process.exit(1)
+}
+console.log(`  ok    ${control.stdout.trim().split('\n').at(-1)}`)
 todo.forEach(({ m, d }, i) => {
   const v = verdicts[i]
   scope.record(d, v.killed)
