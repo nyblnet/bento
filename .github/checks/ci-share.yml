@@ -43,6 +43,7 @@ jobs:
           LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+        # home/web (its bento/id agent too) and the stubs its rigs run against are this zone's too (share-home-identity, share-home-web-live)
         run: scripts/ci/zone-gate '^(server/|home/web/|scripts/test-(signin|directory)-|scripts/test-home-web-identity|scripts/test-home-web-live\.mjs$|scripts/test-id-origins|scripts/check-home-web-hosting|scripts/lib/(id-|directory-keys-pin|relay-(route\.mjs|harness\.ts)$)|\.github/checks/ci-share\.yml$|scripts/ci/zone-gate$)'
 
   share-directory-mutants:
