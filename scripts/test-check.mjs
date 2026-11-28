@@ -391,7 +391,7 @@ jobs:
     // and measured for real: a child holding 300 MB is seen holding it
     {
       const smp = J.sampler(100)
-      const c = spawn(process.execPath, ['-e', 'const b = Buffer.alloc(300 * 2 ** 20, 1); setTimeout(() => b.length, 1500)'], { stdio: 'ignore' })
+      const c = spawn(process.execPath, ['-e', 'const b = Buffer.alloc(300 * 2 ** 20, 1); setTimeout(() => b.length, 700)'], { stdio: 'ignore' })
       const w = smp.watch(c.pid)
       await new Promise((r) => c.on('close', r))
       const peak = w.stop()
@@ -404,7 +404,7 @@ jobs:
       'a step\'s weight is per run (its peak over the runs it had at once), the larger of its last two, null until measured')
     const dir = mkdtempSync(join(tmpdir(), 'bento-mem-'))
     const keep = Object.fromEntries(['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N'].map((k) => [k, process.env[k]]))
-    const soon = (p, ms = 300) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))])
+    const soon = (p, ms = 150) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))])
     try {
       const env = J.makeMemory(join(dir, 'm'), 1000)
       const d = env.BENTO_JOB_MEMORY
