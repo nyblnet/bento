@@ -153,7 +153,7 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
   {
     const hosting = (dir) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/check-home-web-hosting.mjs'), dir], { encoding: 'utf8' })
     const h = hosting(p.out)
-    ok(h.status === 0 && /over 6 paths/.test(h.stdout), `check-home-web-hosting passes over the production identity build (exit ${h.status}: ${h.stdout.trim().split('\n').pop()})`)
+    ok(h.status === 0 && /over 7 paths/.test(h.stdout), `check-home-web-hosting passes over the production identity build (exit ${h.status}: ${h.stdout.trim().split('\n').pop()})`)
     for (const [rule, edit] of [
       ['home-coop', (d) => { const f = path.join(d, 'library/_headers'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll('same-origin-allow-popups', 'same-origin')) }],
       ['home-framing', (d) => { const f = path.join(d, 'library/_headers'); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replaceAll("; frame-ancestors 'none'", '')) }],
@@ -165,13 +165,14 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
       const r = hosting(d)
       ok(r.status === 1 && r.stdout.includes(`FAIL  ${rule}:`), `check-home-web-hosting: a build that breaks ${rule} fails on it (exit ${r.status})`)
     }
-    // a page in the tree that _headers does not name (a 404 page added later, say) is served with no policy at all
+    // a page in the tree that _headers does not name (a page added later, say) is served with no policy at all
+    // (the library's own 404.html is ruled since #979, so the unruled page is another name)
     {
       const d = path.join(work, 'hosting-unruled-html')
       fs.cpSync(p.out, d, { recursive: true })
-      fs.writeFileSync(path.join(d, 'library/404.html'), '<!doctype html><title>404</title>')
+      fs.writeFileSync(path.join(d, 'library/unruled.html'), '<!doctype html><title>unruled</title>')
       const r = hosting(d)
-      ok(r.status === 1 && r.stdout.includes('FAIL  home-framing: /404.html (404.html) is served with no _headers rule'),
+      ok(r.status === 1 && r.stdout.includes('FAIL  home-framing: /unruled.html (unruled.html) is served with no _headers rule'),
         `check-home-web-hosting: an .html file in the tree with no _headers rule fails home-framing (exit ${r.status})`)
     }
   }
