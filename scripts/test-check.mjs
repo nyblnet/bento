@@ -344,6 +344,39 @@ jobs:
     ok(one[0].killed && one[0].runs.length === 1, 'one at a time (BENTO_MUTANT_JOBS=1) needs no guard: one run each')
   }
 
+  console.log('\none machine-wide job budget: steps and the mutants inside them share it')
+  {
+    const { acquireSlot, makeSlots } = await import('./lib/job-slots.mjs')
+    const dir = mkdtempSync(join(tmpdir(), 'bento-slots-'))
+    const env = makeSlots(join(dir, 's'), 3)
+    const keep = { d: process.env.BENTO_JOB_SLOTS, n: process.env.BENTO_JOB_SLOTS_N }
+    Object.assign(process.env, env)
+    try {
+      const { pool } = await import('./lib/mutant-guard.mjs')
+      // two "steps" hold two of the three slots; a suite inside a third step runs 6 mutants with 4 workers
+      const stepA = await acquireSlot(), stepB = await acquireSlot()
+      let active = 0, peak = 0
+      const run = async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 40)); active-- }
+      const p1 = pool([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 4, run)
+      await new Promise((r) => setTimeout(r, 60))
+      const peakWhileFull = peak
+      stepA(); stepB()
+      await p1
+      ok(peakWhileFull === 2, `while the other steps hold the slots, the suite runs its own mutant plus the one free slot (${peakWhileFull} at once)`)
+      ok(peak === 4, `when the steps finish, it widens into their slots, up to its workers (${peak} at once: its own run + 3 slots)`)
+      // a slot whose owner died is taken back
+      mkdirSync(join(env.BENTO_JOB_SLOTS, 'slot-0'), { recursive: true }); writeFileSync(join(env.BENTO_JOB_SLOTS, 'slot-0', 'pid'), '999999')
+      mkdirSync(join(env.BENTO_JOB_SLOTS, 'slot-1'), { recursive: true }); writeFileSync(join(env.BENTO_JOB_SLOTS, 'slot-1', 'pid'), String(process.pid))
+      mkdirSync(join(env.BENTO_JOB_SLOTS, 'slot-2'), { recursive: true }); writeFileSync(join(env.BENTO_JOB_SLOTS, 'slot-2', 'pid'), String(process.pid))
+      const got = await Promise.race([acquireSlot(), new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof got === 'function', 'a slot whose owner died is taken back')
+    } finally {
+      if (keep.d === undefined) delete process.env.BENTO_JOB_SLOTS; else process.env.BENTO_JOB_SLOTS = keep.d
+      if (keep.n === undefined) delete process.env.BENTO_JOB_SLOTS_N; else process.env.BENTO_JOB_SLOTS_N = keep.n
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
   console.log('\nrelease.mjs waits for a green sweep')
   {
     const rel = readFileSync(join(root, 'scripts/release.mjs'), 'utf8')
