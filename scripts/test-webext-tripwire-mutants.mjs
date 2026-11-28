@@ -144,7 +144,7 @@ const run = (env) => { let r = run1(env); for (let i = 0; i < 2 && !started(r); 
 const PICK = process.env.TW_ONLY_MUTANT // a substring of a mutant's name, to re-run one
 // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
 const scope = await mutantScope({ suite: 'scripts/test-webext-tripwire-mutants.mjs', rigs: ['scripts/test-webext-tripwire-browser.mjs'] })
-const plan = MUTANTS.filter((x) => !PICK || x.name.includes(PICK)).map((m) => ({ m, d: scope.decide(m, [m.edits ?? { file: m.file }].flat().map((e) => `home/webext/${e.file}`)) }))
+const plan = MUTANTS.filter((x) => !PICK || x.name.includes(PICK)).map((m) => ({ m, d: scope.decide(m, m.build ? m.build.map((e) => `home/web/src/${e.file}`) : [m.edits ?? { file: m.file }].flat().map((e) => `home/webext/${e.file}`)) }))
 for (const { m, d } of plan) if (d.skip) scope.notRerun(m.name, d.why)
 if (plan.every((p) => p.d.skip)) { console.log(scope.summary()); process.exit(0) }
 const rows = [...new Set(plan.filter((p) => !p.d.skip).map((p) => p.m.row))]
