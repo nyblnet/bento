@@ -14,14 +14,19 @@
 // run without the section of its row cannot show that row red (red elsewhere
 // or green: the suite goes red).
 
-/** The rows of a run: [{ key, ok, text }], `key` the section's braced key (null before any). */
-export function rowsOf(output) {
+/**
+ * The rows of a run: [{ key, ok, text }], `key` the section's braced key (null
+ * before any). A header with no braced key ends the section, unless
+ * `subheaders` (a rig whose own headers sit inside its keyed rows, as the
+ * tripwire rig's do).
+ */
+export function rowsOf(output, { subheaders = false } = {}) {
   const rows = []
   let key = null
   for (const line of output.split('\n')) {
     const h = /^=== .*\{([\w-]+)\}\s*$/.exec(line)
     if (h) { key = h[1]; continue }
-    if (/^=== /.test(line)) { key = null; continue }
+    if (/^=== /.test(line)) { if (!subheaders) key = null; continue }
     const r = /^\s+(ok|FAIL)\s+(.*)$/.exec(line)
     if (r) rows.push({ key, ok: r[1] === 'ok', text: r[2] })
   }

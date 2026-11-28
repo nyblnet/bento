@@ -17,11 +17,13 @@
  * worker without navigation preload (security ruling #954 C1), whose rows the
  * tripwire alone cannot hold.
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mutantScope } from './lib/mutant-scope.mjs'
+import { guardedKills, mutantJobs } from './lib/mutant-guard.mjs'
+import { rowsOf } from './lib/row-map.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RIG = path.join(ROOT, 'scripts/test-webext-tripwire-browser.mjs')
@@ -154,21 +156,39 @@ if (control.status !== 0) {
   process.exit(1)
 }
 console.log(`  ok    ${control.stdout.trim().split('\n').at(-1)}`)
-let failures = 0, ran = 0
-for (const { m, d } of plan) {
-  if (d.skip) continue
-  ran++
-  const r = run(m.build ? { TW_ROWS: m.row, TW_BUILD_MUTANT: JSON.stringify(m.build) } : { TW_ROWS: m.row, TW_MUTANT: JSON.stringify(m.edits ?? { file: m.file, from: m.from, to: m.to }) })
+// One mutant run, asynchronously (the guard runs several at once), with the
+// same retry as run() for a rig that never started.
+const runAsync1 = (env) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [RIG], { env: { ...process.env, ...env } })
+  let stdout = '', stderr = ''
+  c.stdout.on('data', (x) => { stdout += x }); c.stderr.on('data', (x) => { stderr += x })
+  const t = setTimeout(() => c.kill('SIGKILL'), 600000)
+  c.on('close', (status, signal) => { clearTimeout(t); resolve({ status, signal, stdout, stderr }) })
+})
+async function runAsync(env) { let r = await runAsync1(env); for (let i = 0; i < 2 && !started(r); i++) r = await runAsync1(env); return r }
+// a kill is the mutant applied, the run red, and a FAIL in the mutant's own row
+async function once(m) {
+  const r = await runAsync(m.build ? { TW_ROWS: m.row, TW_BUILD_MUTANT: JSON.stringify(m.build) } : { TW_ROWS: m.row, TW_MUTANT: JSON.stringify(m.edits ?? { file: m.file, from: m.from, to: m.to }) })
   const applied = /mutant applied to/.test(r.stdout)
-  const red = r.status === 1 && /FAIL/.test(r.stdout)
-  const okay = applied && red
-  scope.record(d, okay)
-  if (!okay) failures++
-  const fail = r.stdout.split('\n').find((l) => /FAIL/.test(l))?.trim() ?? ''
-  console.log(`  ${okay ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${!applied ? 'NOT APPLIED' : red ? 'red' : 'GREEN'}${fail ? `: ${fail.slice(5, 120)}` : ''}`)
-  // a run that is neither red nor clean says why (a crash or a timeout is not a pass, and not a red row either)
-  if (!okay) console.log(`        exit ${r.status} ${r.signal ?? ''} ${r.error?.message ?? ''} | ${(r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400)}`)
+  const onRow = rowsOf(r.stdout, { subheaders: true }).filter((x) => x.key === m.row && !x.ok)
+  return { killed: applied && r.status === 1 && onRow.length > 0, applied, status: r.status, signal: r.signal, fail: onRow[0]?.text ?? '', tail: (r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400) }
 }
+let failures = 0
+const todo = plan.filter((p) => !p.d.skip)
+const ran = todo.length
+const jobs = mutantJobs(4)
+const t0 = Date.now()
+const verdicts = await guardedKills(todo.map((p) => p.m), once, { jobs })
+todo.forEach(({ m, d }, i) => {
+  const v = verdicts[i]
+  scope.record(d, v.killed)
+  if (!v.killed) failures++
+  const last = v.runs.at(-1)
+  const flaky = v.runs.filter((r) => r.killed).length && v.runs.some((r) => !r.killed) ? ` (runs: ${v.runs.map((r) => `${r.killed ? 'red' : 'not red'}${r.alone ? ' alone' : ''}`).join(', ')})` : ''
+  console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${!last.applied ? 'NOT APPLIED' : v.killed ? `red: ${v.how}` : `not red on its row: ${v.how}`}${last.fail ? `: ${last.fail.slice(0, 110)}` : ''}${flaky}`)
+  if (!v.killed) console.log(`        exit ${last.status} ${last.signal ?? ''} | ${last.tail}`)
+})
+console.log(`  note  ${ran} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((n, v) => n + v.runs.length, 0)} runs`)
 console.log(`\n${ran - failures}/${ran} mutants red on their row`)
 if (scope.summary()) console.log(scope.summary())
 process.exit(failures ? 1 : 0)

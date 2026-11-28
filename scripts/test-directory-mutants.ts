@@ -757,9 +757,9 @@ function rig(d: string, f: string): Promise<{ stdout: string; stderr: string }> 
  * clock, so they cannot disturb each other: the job outgrew 30 minutes run one
  * after another). A rig with no count line crashed, and proves nothing.
  */
-async function run(d: string) {
-  const rs = await Promise.all(RIGS.map((f) => rig(d, f)))
-  return RIGS.map((f, i) => {
+async function run(d: string, rigs: string[] = RIGS) {
+  const rs = await Promise.all(rigs.map((f) => rig(d, f)))
+  return rigs.map((f, i) => {
     const r = rs[i]
     const m = /^(\d+) passed, (\d+) failed$/m.exec(r.stdout)
     // a crash proves nothing, so say where it happened
@@ -767,6 +767,19 @@ async function run(d: string) {
     return { f, passed: m ? Number(m[1]) : null, failed: m ? Number(m[2]) : null }
   })
 }
+
+// Which rigs judge a mutant, by the file it edits. A mutant is killed when any
+// row of its rigs goes red, so running fewer rigs can only LOSE a kill (the
+// mutant reads as surviving and this suite goes red), never fake one: a wrong
+// entry here is loud. Files not listed run every rig. test-directory-roster.ts
+// (2.4 s, 672 rows) is most of a mutant's time; the browsers and retire routes
+// are judged in test-directory-browsers.ts (0.6 s).
+const JUDGED_BY: Record<string, string[]> = {
+  'roster.js': ['test-directory-roster.ts'],
+  'browsers.js': ['test-directory-browsers.ts'],
+  'retire.js': ['test-directory-browsers.ts'],
+}
+for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 
 // --shard k/n runs the mutants whose index is k-1 modulo n, so n shards together run every one exactly once
 const args = process.argv.slice(2)
@@ -803,7 +816,7 @@ for (const { m, d: dec } of plan) {
   ok(n === 1, `applies exactly once: ${m.name} (found ${ns.join(', ')})`)
   if (n === 1) {
     writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), src))
-    const rs = await run(d)
+    const rs = await run(d, JUDGED_BY[m.file] ?? RIGS)
     scope.record(dec, rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0))
     ok(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0), `killed: ${m.name} (${rs.map((r) => `${r.f} ${r.failed === null ? 'CRASHED' : `${r.failed} failed`}`).join(', ')})`)
   }
