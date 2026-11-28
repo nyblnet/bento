@@ -64,10 +64,13 @@ const count = (text, from) => {
 const replaceOnce = (text, from, to) => (from && typeof from === 'object' ? text.replace(new RegExp(from.regex, from.flags.replace('g', '')), () => to) : text.replace(from, () => to))
 
 console.log('\neach mutant\'s anchor occurs exactly once in its target')
-const answers = await Promise.all(SUITES.map((s) => ask(s)))
+// only a suite that has the call is asked: one without it would run its mutants (red above already)
+const asked = SUITES.filter((s) => existsSync(join(root, s)) && /\banchors\(/.test(readFileSync(join(root, s), 'utf8')))
+ok(asked.length === SUITES.length, `every listed suite exists and has the call (${SUITES.length - asked.length} not: ${SUITES.filter((s) => !asked.includes(s)).join(', ')})`)
+const answers = await Promise.all(asked.map((s) => ask(s)))
 let mutants = 0
 const derived = []
-SUITES.forEach((suite, i) => {
+asked.forEach((suite, i) => {
   const r = answers[i]
   const line = r.out.split('\n').find((l) => l.startsWith('BENTO_MUTANT_ANCHORS '))
   if (!line) { ok(false, `${suite} printed its anchors (exit ${r.status}: ${(r.err || r.out).trim().split('\n').slice(-2).join(' | ').slice(0, 200)})`); return }
