@@ -1448,6 +1448,24 @@ rmSync(keyDir, { recursive: true, force: true })
     `the run reaches the next day's index and revokes it (${JSON.stringify(r.totals)}, ${rec?.revokedBy})`)
 }
 
+// L1 for changes: a member change asked for at bento/home's request at exactly
+// t0 is in the window (the certificates' t0 is LV's and L1's rows above)
+{
+  now += 10 * DAY
+  const zed = 'zed@example.com', Z1 = await Authn.make(), Z2 = await Authn.make()
+  ok((await setup(zed, Z1)).status === 200, 'zed is set up')
+  now += HOUR
+  const tz = now
+  const zr = await request(zed, Z1, { add: Z2, rq: H })
+  ok(zr.status === 202, `zed's ob=1 add waits (${zr.status})`)
+  now += 10 * MIN
+  ok((await lever({ op: 'open', id: 'inc-z', t0: tz })).status === 200, 'open inc-z')
+  const r = await sweep('inc-z', tz, now, 50)
+  row('L1', r.done && r.totals.voids === 1 && !(await current(zed)).pending, `a change asked for at exactly t0 is voided (${JSON.stringify(r.totals)})`)
+  now += MIN
+  ok((await lever({ op: 'close', id: 'inc-z', t0: tz, t1: now })).status === 200, 'close inc-z')
+}
+
 // LV: kernel/fixtures/lever-v1.json, row by row, against the lever in a Roster object
 {
   type LvRow = { about: string; cert: { kind: string; via: string; ceremonyAt: number }; watt: { ob: number; loggedAt: number }

@@ -661,7 +661,7 @@ const MUTANTS: Mutant[] = [
   { name: 'SD4a: any consent key that asks skips the wait', file: 'roster.js', from: 'const waived = !!cosign || (ckAsk && ripeAt(since, signer.pub, now))', to: 'const waived = !!cosign || ckAsk' },
   { name: 'SD4a: the asker\'s ripeness read from its created', file: 'roster.js', from: 'const waived = !!cosign || (ckAsk && ripeAt(since, signer.pub, now))', to: 'const waived = !!cosign || (ckAsk && ripeAt(since, signer.pub, 2 * now - next.created))' },
   { name: 'SD4a: the co-signer\'s ripeness measured at the ripening, not the request', file: 'consent.js', from: "if (!ripeAt(since, co.pub, at)) return no('cosign-unripe')", to: "if (!ripeAt(since, co.pub, at + ROSTER_WAIT_MS)) return no('cosign-unripe')" },
-  { name: 'SD4a: the co-sign is not stored in the link', file: 'roster.js', from: '...(p.cosign ? { cosign: p.cosign } : {}) } })', to: '} })' },
+  { name: 'SD4a: the co-sign is not stored in the link', file: 'roster.js', from: '...(p.cosign ? { cosign: p.cosign } : {}), rq: p.rq', to: 'rq: p.rq' },
   { name: 'SD4a: a consent key\'s proof is not stored in the link', file: 'roster.js', from: "...(p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { credId: p.credId, assertion: p.assertion })", to: '...({ credId: p.credId, assertion: p.assertion })' },
   { name: 'SD4a: the served link drops the co-sign', file: 'consent.js', from: '    if (l.cosign !== undefined) out.cosign = l.cosign\n', to: '' },
   { name: 'SD4a: a void\'s evidence keeps only an assertion', file: 'roster.js', from: "voided: { ros: p.ros, signer: target, ...(p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion }) }", to: 'voided: { ros: p.ros, signer: target, assertion: p.assertion }' },

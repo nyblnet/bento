@@ -15400,8 +15400,11 @@ replaced before this shipped.
 ## 2026-11-22 — bento/id directory: the incident lever (SD5)
 
 - **What it does.** A maintainer-run command over a window [t0, t1] revokes
-  every browser certificate enrolled at bento/home's request in the window
-  (`ob` exactly 1, `loggedAt` in [t0, t1] inclusive), voids a waiting member
+  every browser certificate whose ceremony was in the window at bento/home's
+  request (`ob` exactly 1, `ceremonyAt` in [t0, t1] inclusive: the kernel's
+  `leverCovers`, the predicate every peer judges an incident by, so the two
+  cannot disagree; never the record's enrolment `loggedAt` or a renewal, and
+  `kernel/fixtures/lever-v1.json` holds both to the same rows), voids a waiting member
   change asked for at bento/home's request in the window (as a Cancel: nobody
   suspended, no cooldown, a hold respected), mails each affected address once
   with a "Revert this change" link for each change in the window that took

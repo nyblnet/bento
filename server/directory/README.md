@@ -483,9 +483,11 @@ maintainer pulls the lever. Over that window, for every account with an event
 asked for at bento/home's request (`ob` = 1, `rq` = bento/home as the sign-in
 host reported it), it:
 
-1. revokes each browser certificate enrolled at bento/home's request in the
-   window (`loggedAt` in [t0, t1], both ends included; `ob` exactly 1, so a
-   record with `ob` 0 or none is untouched). One already signed out is
+1. revokes each browser certificate whose ceremony was in the window at
+   bento/home's request (`ceremonyAt` in [t0, t1], both ends included; `ob`
+   exactly 1, so a record with `ob` 0 or none is untouched). The kernel's
+   `leverCovers` decides, as every peer does: never the enrolment's
+   `loggedAt` or a renewal. One already signed out is
    included: its mark becomes the incident's and keeps its earlier time. The
    mark is sticky (`revokedBy: 'incident'`): no undo, re-add or new head
    brings it back. A
