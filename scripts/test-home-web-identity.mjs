@@ -174,6 +174,8 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   await ctx.route(`${DIR}/**`, async (route) => {
     const r = route.request()
     st.dirHits.push(new URL(r.url()).pathname)
+    st.dirFrom ??= []
+    st.dirFrom.push((() => { try { return r.frame().page() } catch { return null } })())
     const a = await st.dir.handle({ method: r.method(), path: new URL(r.url()).pathname, origin: r.headers().origin, body: r.postData() })
     return route.fulfill({ status: a.status, headers: a.headers, body: a.body })
   })
@@ -1045,21 +1047,28 @@ const ROWS = {
     await b.goto(HOME + '/')
     const bIn = await until(async () => { const x = await b.evaluate(() => [document.getElementById('id-box').dataset.ready, document.getElementById('id-box').dataset.state]); return x[0] === '1' && x[1] })
     await sleep(300)
-    const n = st.dirHits.length
+    const W0 = (await held(st)).held?.Wpub
+    const n = st.dirHits.length, n0 = st.dir.log.length
     await b.click('#id-out')
     const t0 = Date.now()
     const aNone = await until(async () => (await box(st)).state === 'none', 1000)
     const ms = Date.now() - t0
     // since #978 a sign-out retires the old key at the directory (/v1/home/retire and its
     // challenge): that is the sign-out's own request, not a check-in; anything else is a FAIL
+    await sleep(200)   // the retirement is not waited for: let it land before counting
     const between = st.dirHits.slice(n)
     const hits = between.filter((p) => !p.startsWith('/v1/home/retire')).length
+    const fromA = st.dirFrom.slice(n).filter((pg) => pg !== b).length
+    const rets = st.dir.log.slice(n0).filter((x) => x.k === 'retire')
     const h = await held(st)
     await close(st)
     return [
       [bIn === 'signed-in', `positive control: tab B opens signed in (${bIn})`],
       [!!aNone, `tab B signs out, and tab A shows signed out within 1 s (${aNone ? ms + ' ms' : 'still ' + (await Promise.resolve('signed in'))})`],
       [hits === 0, `no request to the directory in between but the sign-out's retirement (${hits}: ${between.join(' ') || 'none'})`],
+      [fromA === 0, `every one of them came from tab B, the tab that signed out: tab A sent nothing (${fromA})`],
+      [rets.length >= 1 && rets.every((x) => x.ok && x.W === W0 && x.successor === null),
+        `each retirement is a verified wret. for the key B held, without a successor (${JSON.stringify(rets.map((x) => [x.ok, x.W === W0, x.successor]))})`],
       [!h.held, 'the store is empty'],
     ]
   },
@@ -1324,6 +1333,7 @@ const MUTANTS = {
   'retire-through-host': ['a new ceremony retires the old key; a failed one retires nothing', [
     A('identity.ts', '      if (prev && prev.Wpub !== held.Wpub) void this.retire(prev)\n',
       "      if (prev && prev.Wpub !== held.Wpub) win.postMessage({ t: 'retire', W: prev.Wpub }, SIGNIN_ORIGIN)\n")]],
+  'retire-from-other-tab': ["another tab signing out shows here at once, with no check-in", [A('identity.ts', '    const { held, last } = await this.store.get()\n    this.last = last\n    this.held = null\n', '    const { held, last } = await this.store.get()\n    this.last = last\n    const prev = this.held\n    this.held = null\n    if (!held && prev) void this.retire(prev)\n')]],
   'retired-soft': ['a key the directory says is retired ends the sign-in; another tab\'s newer record stays', [
     A('identity.ts', "r.refused === 'revoked' || r.refused === 'retired' || r.refused === 'unknown'", "r.refused === 'revoked' || r.refused === 'unknown'")]],
   'coop-same-origin': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
