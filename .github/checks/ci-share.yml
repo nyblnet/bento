@@ -195,6 +195,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned
+        run: node scripts/test-id-origins.mjs
       - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned, with mutants
         run: node scripts/test-id-origins.mjs --mutants
       - name: bento/id agent in bento/home, Playwright headless shell
