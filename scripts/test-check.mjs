@@ -25,6 +25,10 @@ import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// This rig runs inside a release check, whose job slots (BENTO_JOB_SLOTS) and mutant
+// cache it would otherwise inherit: its own pools then queued for the busy run's
+// slots (788 s once, 7 s alone). It tests those mechanisms with its own.
+for (const k of ['BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS']) delete process.env[k]
 let checks = 0
 let failures = 0
 function ok(cond, msg) {
