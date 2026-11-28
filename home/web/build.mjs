@@ -34,6 +34,16 @@
 //                            release. It needs
 //   --directory-keys <json>  --dev only: the directory's public keys, {"<kid>":
 //                            "<raw P-256 point, base64url>"}, pinned into the build.
+//   --live                   --dev only: the frame's connect-src gains exactly one
+//                            relay origin (as wss: and https:, the second for its
+//                            encrypted blobs), so a document can join its live
+//                            session from the frame. The library's policy and
+//                            both pages' bytes are unchanged. Off by default:
+//                            whether a production build turns it on is the
+//                            maintainer's. NOTE: no released shell connects from
+//                            the frame yet (kernel/src/net.ts sandboxed()).
+//   --sync-origin <origin>   --live only: that relay (default wss://sync.bento.page,
+//                            the shipped one). wss:// or ws:// and an origin only.
 //
 // Every bundled history must verify against the key the build carries, be for
 // an app the library knows, and be the only one for its app; otherwise the
@@ -155,6 +165,34 @@ if (identity) {
   console.warn('home/web build: IDENTITY build (bento/id agent, --dev): development only until the directory keys are pinned for release')
 } else if (opt('directory-keys')) die('--directory-keys needs --identity')
 
+// --- live sessions: --dev only until the maintainer rules on a production default ----
+// A document names its relay in its own collab.room (kernel/src/sync/online.ts),
+// so the frame's connect-src is what holds it to this one: a document naming any
+// other host is refused by the browser. Nothing a document or the library posts
+// reaches this setting, and the kernel's localStorage override is unreachable
+// from the opaque frame.
+const live = args.includes('--live')
+if (live) devOnly('--live lets documents join their live session from the frame; a production default is the maintainer\'s ruling')
+const syncOrigins = (() => {
+  if (!live) { if (opt('sync-origin')) die('--sync-origin needs --live'); return null }
+  const u = opt('sync-origin', 'wss://sync.bento.page')
+  let x
+  try { x = new URL(u) } catch { die(`--sync-origin is not a URL: ${u}`) }
+  if (x.protocol !== 'wss:' && x.protocol !== 'ws:') die(`--sync-origin must be wss:// (or ws:// for a local relay), not ${u}`)
+  if (x.username || x.password) die(`--sync-origin must not carry userinfo (user@), not ${u}`)
+  // The host goes into a CSP source expression verbatim, and a WHATWG URL host
+  // keeps '*', ';' and ',' (a wildcard source, or a new directive). Only a plain
+  // lowercase DNS name or an IPv4 / bracketed IPv6 literal is a relay host.
+  const dnsName = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/
+  const ipv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/
+  const ipv6 = /^\[[0-9a-f:.]+\]$/
+  if (!(dnsName.test(x.hostname) || ipv4.test(x.hostname) || ipv6.test(x.hostname))) die(`--sync-origin host must be a plain DNS name or an IP literal (no '*', ';', ','), not ${u}`)
+  if (`${x.protocol}//${x.host}`!== u.replace(/\/$/, '') || !x.hostname) die(`--sync-origin must be an origin (scheme, host, port), not ${u}`)
+  const http = (x.protocol === 'wss:' ? 'https://' : 'http://') + x.host
+  return { ws: `${x.protocol}//${x.host}`, http }
+})()
+if (live) console.warn(`home/web build: LIVE build (--dev): documents join their live session through ${syncOrigins.ws}`)
+
 const esbuild = process.env.ESBUILD || path.join(root, 'slides/node_modules/.bin/esbuild')
 if (!fs.existsSync(esbuild)) die(`esbuild not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
 
@@ -267,7 +305,9 @@ oneScript(frameHtml, frameJs, 'frame page')
 // one script is this page's own, and blob: for the verified blocks it writes.
 // Document resources follow the served-path policy every host uses
 // (kernel/src/gate1.ts hostPolicy), with connect-src narrowed to the release
-// channel: no relay, no directory in stage 1.
+// channel, plus, in a --live build, the one relay origin (wss: for the session,
+// https: for its encrypted blobs; CSP3's https-to-wss matching is not relied on).
+// Never the directory.
 const framePolicy = [
   'sandbox allow-scripts allow-popups allow-modals',
   "default-src 'none'",
@@ -276,7 +316,7 @@ const framePolicy = [
   'img-src data: blob: https:',
   'media-src data: blob: https:',
   'font-src data: blob:',
-  `connect-src ${releaseBase}`,
+  `connect-src ${releaseBase}${live ? ` ${syncOrigins.ws} ${syncOrigins.http}` : ''}`,
   'frame-src https:',
   "object-src 'none'",
   "base-uri 'none'",
@@ -287,6 +327,18 @@ const framePolicy = [
 ].join('; ')
 
 const headers = (rules) => rules.map(([p, hs]) => `${p}\n${Object.entries(hs).map(([k, v]) => `  ${k}: ${v}`).join('\n')}`).join('\n') + '\n'
+// a meta CSP cannot carry frame-ancestors; the header (a direct visit to /404.html) adds it
+const NOT_FOUND_POLICY = "default-src 'none'; base-uri 'none'; form-action 'none'"
+const NOT_FOUND_HTML = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${NOT_FOUND_POLICY}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found · bento/home</title>
+<h1>Not found</h1>
+<p>There is no page at this address.</p>
+<p><a href="/">Open bento/home</a></p>
+`
 const common = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -305,9 +357,17 @@ fs.mkdirSync(path.join(out, 'library'), { recursive: true })
 fs.mkdirSync(path.join(out, 'frame'), { recursive: true })
 fs.writeFileSync(path.join(out, 'library/index.html'), libHtml)
 const offline = writeOffline({ here, libDir: path.join(out, 'library'), libJs, bundle, common })
+// The library host answers every path it does not serve with this page and status 404
+// (security ruling #956 D1): never index.html, so a link to any other path is not the
+// library's code. Script-free, no handler, no shadow root, nothing loaded: the tripwire
+// records such a page at an unlisted path quietly. Its header rule names /404.html only;
+// a `/*` rule would be appended to every path's headers, the pinned `/` included.
+const notFoundHeaders = { 'Content-Security-Policy': `${NOT_FOUND_POLICY}; frame-ancestors 'none'`, ...common }
+fs.writeFileSync(path.join(out, 'library/404.html'), NOT_FOUND_HTML)
 fs.writeFileSync(path.join(out, 'library/_headers'),
   '# bento/home library: every path it serves. Generated by home/web/build.mjs.\n' +
-  headers([['/', libraryHeaders], ['/index.html', libraryHeaders], ...offline.rules]))
+  '# Unknown paths: serve 404.html with status 404 (never index.html).\n' +
+  headers([['/', libraryHeaders], ['/index.html', libraryHeaders], ...offline.rules, ['/404.html', notFoundHeaders]]))
 fs.writeFileSync(path.join(out, 'frame/frame.html'), frameHtml)
 fs.writeFileSync(path.join(out, 'frame/_headers'),
   '# bento/home frame site: ONE static path. Generated by home/web/build.mjs.\n' +
@@ -318,6 +378,7 @@ fs.writeFileSync(path.join(out, 'frame/_headers'),
 const historyBytes = historyTexts.reduce((n, t) => n + Buffer.byteLength(JSON.stringify(t)), 0)
 const info = {
   libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity,
+  live, syncOrigin: live ? syncOrigins.ws : null,
   histories: histories.map((h) => path.relative(root, h)),
   bytes: {
     library: Buffer.byteLength(libHtml),
