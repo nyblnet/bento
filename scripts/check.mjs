@@ -50,6 +50,9 @@
 // --jobs N           steps at once (default: the cores). In a release or full run
 //                    this is ONE budget of slots shared with the mutants inside
 //                    the steps (scripts/lib/job-slots.mjs).
+// --memory MB        the memory budget of a release or full run (default: half the
+//                    machine's memory; BENTO_CHECK_MEMORY_MB): each step holds its
+//                    measured peak against it (scripts/lib/job-memory.mjs)
 // --only A,B         only steps whose id, name or script contains A or B (with a full run)
 // --logs DIR         each step's output (default: a new folder under the cache)
 // --json FILE        write the run's result as JSON (the sweep reads it)
@@ -74,11 +77,12 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { availableParallelism, tmpdir } from 'node:os'
+import { availableParallelism, tmpdir, totalmem } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
-import { cacheRoot, cached, commitLabel, keyOf, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
+import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
+import { acquireMemory, makeMemory, measured, sampler, weightOf } from './lib/job-memory.mjs'
 import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
@@ -91,7 +95,7 @@ const HERE = process.platform === 'darwin' ? 'macos' : process.platform === 'win
 // ---------------------------------------------------------------- options
 
 const argv = process.argv.slice(2)
-const opts = { affected: false, ref: '', dryRun: false, head: '', deep: false, cache: true, jobs: 0, only: '', logs: '', json: '', rerun: false, release: '', since: '' }
+const opts = { affected: false, ref: '', dryRun: false, head: '', deep: false, cache: true, jobs: 0, memory: 0, only: '', logs: '', json: '', rerun: false, release: '', since: '' }
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]
   if (a === '--affected') {
@@ -102,6 +106,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--deep') opts.deep = true
   else if (a === '--no-cache') opts.cache = false
   else if (a === '--jobs') opts.jobs = Number(argv[++i]) || usage('--jobs needs a number')
+  else if (a === '--memory') opts.memory = Number(argv[++i]) || usage('--memory needs a number of MB')
   else if (a === '--only') opts.only = argv[++i] ?? usage('--only needs text')
   else if (a === '--logs') opts.logs = resolve(argv[++i] ?? usage('--logs needs a folder'))
   else if (a === '--json') opts.json = resolve(argv[++i] ?? usage('--json needs a file'))
@@ -304,11 +309,12 @@ const stepKey = async (s) => {
 // ---------------------------------------------------------------- processes
 
 /** Run a command; resolves { code, ms, out } with the output in `log`. */
-function run(cmd, args, { cwd = ROOT, env = {}, log, timeout = 0, group = false } = {}) {
+function run(cmd, args, { cwd = ROOT, env = {}, log, timeout = 0, group = false, onSpawn = null } = {}) {
   return new Promise((done) => {
     const t = Date.now()
     // a step runs in a process group of its own, so what it leaves running can be stopped after it
     const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: group })
+    if (onSpawn && child.pid) onSpawn(child.pid)
     const chunks = []
     child.stdout.on('data', (d) => chunks.push(d))
     child.stderr.on('data', (d) => chunks.push(d))
@@ -452,7 +458,9 @@ async function runStepOnce(c, key) {
     // kill cache in a release or full run, the since-tag rule in a release run
     ...(opts.affected && !opts.release || !opts.cache ? {} : { BENTO_MUTANT_CACHE: join(CACHE, 'mutants') }),
     ...(opts.release && opts.cache ? { BENTO_MUTANT_SINCE: ref, BENTO_MUTANT_SINCE_LABEL: opts.ref } : {}),
-    ...slotEnv,
+    ...slotEnv, ...memEnv,
+    ...(memEnv.BENTO_JOB_MEMORY ? { BENTO_JOB_RUN_MB: String(Math.ceil(stepMb(s))) } : {}),
+    BENTO_JOB_RUNS_FILE: join(tmp, 'runs'),
     GITHUB_WORKSPACE: ROOT, RUNNER_TEMP: tmp,
     PATH: `${join(ROOT, 'scripts', 'ci')}:${process.env.PATH}`,
   }
@@ -461,9 +469,19 @@ async function runStepOnce(c, key) {
   let r
   try {
     const freeSlot = slotEnv.BENTO_JOB_SLOTS ? await acquireSlot(slotEnv.BENTO_JOB_SLOTS, SLOTS) : () => {}
+    const freeMem = await acquireMemory(stepMb(s), memEnv.BENTO_JOB_MEMORY, MEMORY_MB)
+    let watch = null
     try {
-      r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], { cwd: join(ROOT, s.wd), env: stepEnv, log, timeout: RUN_TIER === 'fast' ? 180_000 : 45 * 60_000, group: true })
-    } finally { freeSlot() }
+      r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], { cwd: join(ROOT, s.wd), env: stepEnv, log, timeout: RUN_TIER === 'fast' ? 180_000 : 45 * 60_000, group: true, onSpawn: (pid) => { watch = sampling.watch(pid) } })
+    } finally { freeMem(); freeSlot() }
+    if (watch) {
+      // its peak, per run of the mutant runs it had going at once (BENTO_JOB_RUNS_FILE)
+      const peak = watch.stop()
+      let runs = 1
+      try { runs = Number(readFileSync(join(tmp, 'runs'), 'utf8')) || 1 } catch { /* not a mutant pool */ }
+      if (peak > 0) memoryUpdate[s.signature] = measured(memory[s.signature], peak, runs)
+      r.peakMb = peak; r.runs = runs
+    }
   } finally { release() }
   if (r.leftover) leftovers.push(label(s))
   rmSync(tmp, { recursive: true, force: true })
@@ -477,7 +495,7 @@ async function runStepOnce(c, key) {
     try { remember(CACHE, key, { id: s.id, ms: r.ms, commit: LABEL }) } catch { /* cache is best-effort */ }
   }
   timesUpdate[s.signature] = r.ms
-  return report(c, { status, ms: r.ms, note, out: r.out, log })
+  return report(c, { status, ms: r.ms, note, out: r.out, log, peakMb: r.peakMb, runs: r.runs })
 }
 
 const deadline = () => Number(process.env.BENTO_QUICK_DEADLINE || (opts.affected && !opts.release ? 45 : 1e9)) * 1000
@@ -489,12 +507,23 @@ const deadline = () => Number(process.env.BENTO_QUICK_DEADLINE || (opts.affected
 const SLOTS = opts.jobs || CORES
 const slotEnv = opts.affected && !opts.release ? {} : makeSlots(join(CACHE, 'slots', `run-${process.pid}`), SLOTS)
 process.on('exit', () => { if (slotEnv.BENTO_JOB_SLOTS) rmSync(slotEnv.BENTO_JOB_SLOTS, { recursive: true, force: true }) })
+// ...and memory: each step holds its measured per-run peak against MEMORY_MB, as
+// does every further mutant run inside it (scripts/lib/job-memory.mjs). Every
+// run measures every step's process tree, so the weights are what was seen.
+const MEMORY_MB = opts.memory || Number(process.env.BENTO_CHECK_MEMORY_MB) || Math.round(totalmem() / 2 / 2 ** 20)
+const memEnv = opts.affected && !opts.release ? {} : makeMemory(join(CACHE, 'slots', `mem-${process.pid}`), MEMORY_MB)
+process.on('exit', () => { if (memEnv.BENTO_JOB_MEMORY) rmSync(memEnv.BENTO_JOB_MEMORY, { recursive: true, force: true }) })
+const memory = readJson(join(CACHE, 'memory.json')) ?? {}
+const memoryUpdate = {}
+const sampling = sampler()
+/** What a step holds per run, in MB: its measured weight, or an equal share until it is measured. */
+const stepMb = (s) => weightOf(memory[s.signature]) ?? MEMORY_MB / SLOTS
 const timesUpdate = {}
 const leftovers = []
 
 function report(c, r) {
   const s = c.step
-  const res = { id: s.id, job: s.job, name: s.name, label: label(s), tier: s.tier.tier, status: r.status, ms: r.ms, note: r.note || '', log: r.log || null, typecheck: /(?:^|\s)(?:\S*\/)?tsc\s/.test(s.run), load: !!s.tier.entries?.some((e) => /headless load/.test(e.why)) }
+  const res = { id: s.id, job: s.job, name: s.name, label: label(s), tier: s.tier.tier, status: r.status, ms: r.ms, note: r.note || '', log: r.log || null, typecheck: /(?:^|\s)(?:\S*\/)?tsc\s/.test(s.run), load: !!s.tier.entries?.some((e) => /headless load/.test(e.why)), ...(r.peakMb ? { peakMb: r.peakMb, runs: r.runs } : {}) }
   results.push(res)
   if (r.status === 'FAIL' && !c.rerun) failed++
   const t = r.status === 'cached' || r.status === 'not here' || r.status === 'left' ? '' : secs(r.ms)
@@ -617,6 +646,7 @@ if (!chosen.length) {
     }
   }
   try { writeTimes(CACHE, timesUpdate) } catch { /* best-effort */ }
+  try { if (Object.keys(memoryUpdate).length) writeJson(join(CACHE, 'memory.json'), { ...(readJson(join(CACHE, 'memory.json')) ?? {}), ...memoryUpdate }) } catch { /* best-effort */ }
   prune()
   const pr = [...providers].map(([p, v]) => [p, v])
   const provLines = []
@@ -646,6 +676,10 @@ if (!chosen.length) {
   console.log(`${failed ? 'FAIL' : 'ok'}: ${count('ok')} passed, ${count('cached')} cached, ${count('FAIL')} failed, ${count('SKIP')} skipped, ${count('not here')} not here, ${count('left')} past the deadline${opts.affected && !opts.release ? `, ${left.length} left to the release check` : ''}; ${since()}${ON_CI ? '' : `; logs ${LOGS}`}`)
 }
 
+if (memEnv.BENTO_JOB_MEMORY) {
+  const heavy = results.filter((r) => r.peakMb).sort((x, y) => y.peakMb / y.runs - x.peakMb / x.runs)[0]
+  console.log(`memory: a budget of ${MEMORY_MB} MB for steps and their mutant runs${heavy ? `; heaviest ${Math.round(heavy.peakMb / heavy.runs)} MB per run (${heavy.label})` : ''}`)
+}
 if (opts.json) {
   writeJson(opts.json, {
     ok: failed === 0, tier: RUN_TIER, ref, seconds: Math.round((Date.now() - T0) / 1000), results,

@@ -21,26 +21,37 @@
 // BENTO_MUTANT_JOBS sets `jobs` (1: one at a time, no guard needed, as before).
 // Under check.mjs the runs beyond the first draw from its machine-wide slots.
 
+import { acquireMemory, reportRuns, runMb } from './job-memory.mjs'
 import { acquireSlot, slotsDir } from './job-slots.mjs'
 
 // Under check.mjs's shared budget (scripts/lib/job-slots.mjs) up to 8 at once,
 // each beyond the first only while it holds a slot; by hand, BENTO_MUTANT_JOBS or 4.
 export const mutantJobs = (fallback = 4) => Math.max(1, Number(process.env.BENTO_MUTANT_JOBS) || (slotsDir() ? 8 : fallback))
 
-/** n workers over items; worker 0 runs on the step's own slot, every other one takes a shared slot per run. */
+/**
+ * n workers over items; worker 0 runs on the step's own slot, every other one
+ * takes a shared slot per run, and the per-run memory check.mjs measured for
+ * the step (scripts/lib/job-memory.mjs). The most runs it had going at once is
+ * reported, so the step's measured peak can be read per run.
+ */
 export async function pool(items, n, fn) {
   const out = new Array(items.length)
-  let next = 0
+  let next = 0, active = 0, most = 0
   const shared = !!slotsDir()
+  const one = async (i) => {
+    active++; if (active > most) { most = active; reportRuns(most) }
+    try { out[i] = await fn(items[i], i) } finally { active-- }
+  }
   await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async (_, w) => {
     while (next < items.length) {
       if (shared && w > 0) {
         const release = await acquireSlot()
+        const free = await acquireMemory(runMb())
         // (another worker may have taken the last item while this one waited)
-        if (next >= items.length) { release(); break }
+        if (next >= items.length) { free(); release(); break }
         const i = next++
-        try { out[i] = await fn(items[i], i) } finally { release() }
-      } else { const i = next++; out[i] = await fn(items[i], i) }
+        try { await one(i) } finally { free(); release() }
+      } else { await one(next++) }
     }
   }))
   return out

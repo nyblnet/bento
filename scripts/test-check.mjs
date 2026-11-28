@@ -14,7 +14,7 @@
 // way a step can be reached is held here against a small repository built in a
 // temporary folder, with a control beside it that must NOT be reached.
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -27,8 +27,9 @@ import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // This rig runs inside a release check, whose job slots (BENTO_JOB_SLOTS) and mutant
 // cache it would otherwise inherit: its own pools then queued for the busy run's
-// slots (788 s once, 7 s alone). It tests those mechanisms with its own.
-for (const k of ['BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS']) delete process.env[k]
+// slots (788 s once, 7 s alone). It tests those mechanisms with its own (and the
+// memory ledger's, BENTO_JOB_MEMORY*, the same way).
+for (const k of ['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS']) delete process.env[k]
 let checks = 0
 let failures = 0
 function ok(cond, msg) {
@@ -377,6 +378,68 @@ jobs:
     } finally {
       if (keep.d === undefined) delete process.env.BENTO_JOB_SLOTS; else process.env.BENTO_JOB_SLOTS = keep.d
       if (keep.n === undefined) delete process.env.BENTO_JOB_SLOTS_N; else process.env.BENTO_JOB_SLOTS_N = keep.n
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  console.log('\nthe job budget\'s memory half: steps hold their measured peaks')
+  {
+    const J = await import('./lib/job-memory.mjs')
+    // a process tree's resident size, from one ps (children of children counted, others not)
+    const ps = '   10     1  1024\n   11    10  2048\n   12    11  1024\n   20     1  9999\n'
+    ok(J.treeMb([10, 11, 20], ps).get(10) === 4 && J.treeMb([10], ps).get(10) === 4 && J.treeMb([11], ps).get(11) === 3, 'a tree\'s MB counts its children\'s children and nothing else')
+    // and measured for real: a child holding 300 MB is seen holding it
+    {
+      const smp = J.sampler(100)
+      const c = spawn(process.execPath, ['-e', 'const b = Buffer.alloc(300 * 2 ** 20, 1); setTimeout(() => b.length, 1500)'], { stdio: 'ignore' })
+      const w = smp.watch(c.pid)
+      await new Promise((r) => c.on('close', r))
+      const peak = w.stop()
+      ok(peak >= 290 && peak < 1200, `a step's peak is measured from its process tree (a child holding 300 MB read as ${peak} MB)`)
+    }
+    ok(J.weightOf(J.measured(J.measured(null, 2000, 4), 600, 1)) === 600 && J.weightOf(J.measured(null, 2000, 4)) === 500 && J.weightOf(undefined) === null,
+      'a step\'s weight is per run (its peak over the runs it had at once), the larger of its last two, null until measured')
+    const dir = mkdtempSync(join(tmpdir(), 'bento-mem-'))
+    const keep = Object.fromEntries(['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N'].map((k) => [k, process.env[k]]))
+    const soon = (p, ms = 300) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))])
+    try {
+      const env = J.makeMemory(join(dir, 'm'), 1000)
+      const d = env.BENTO_JOB_MEMORY
+      const a = await J.acquireMemory(600, d, 1000)
+      const pb = J.acquireMemory(600, d, 1000)
+      ok(!(await soon(pb)), 'a step that does not fit beside the ones running waits')
+      a()
+      const b = await Promise.race([pb, new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof b === 'function', 'and runs when they give the memory back')
+      b()
+      const huge = await Promise.race([J.acquireMemory(5000, d, 1000), new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof huge === 'function', 'a step bigger than the whole budget runs, alone')
+      huge()
+      // in order: a small step that would fit waits behind a large one that does not
+      const h = await J.acquireMemory(600, d, 1000)
+      const big = J.acquireMemory(900, d, 1000)
+      await new Promise((r) => setTimeout(r, 50))
+      const small = J.acquireMemory(100, d, 1000)
+      ok(!(await soon(small)), 'waiters are served in order: a small step does not overtake a large one waiting (no starvation)')
+      h()
+      const gotBig = await Promise.race([big, new Promise((r) => setTimeout(() => r(null), 2000))])
+      const gotSmall = await Promise.race([small, new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof gotBig === 'function' && typeof gotSmall === 'function', 'and both run once the first gives its memory back (900 + 100 fit)')
+      gotBig(); gotSmall()
+      writeFileSync(join(d, 'hold-000000099-999999-900'), '')
+      const afterDead = await Promise.race([J.acquireMemory(500, d, 1000), new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof afterDead === 'function', 'memory held by a process that died is taken back')
+      afterDead()
+      // the pool: a suite's further mutant runs each hold the per-run weight
+      const runsFile = join(dir, 'runs')
+      Object.assign(process.env, env, (await import('./lib/job-slots.mjs')).makeSlots(join(dir, 's'), 8), { BENTO_JOB_RUN_MB: '400', BENTO_JOB_RUNS_FILE: runsFile })
+      const { pool } = await import('./lib/mutant-guard.mjs')
+      let active = 0, peak = 0
+      await pool([1, 2, 3, 4, 5, 6, 7, 8], 6, async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 60)); active-- })
+      ok(peak === 3, `a suite's further runs fit the memory, not just the slots (8 slots, 1000 MB at 400 per run: ${peak} at once, its own + 2)`)
+      ok(Number(readFileSync(runsFile, 'utf8')) === 3, 'and the suite reports the runs it had at once, so its peak reads per run')
+    } finally {
+      for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
       rmSync(dir, { recursive: true, force: true })
     }
   }
