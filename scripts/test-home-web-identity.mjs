@@ -1050,13 +1050,16 @@ const ROWS = {
     const t0 = Date.now()
     const aNone = await until(async () => (await box(st)).state === 'none', 1000)
     const ms = Date.now() - t0
-    const hits = st.dirHits.length - n
+    // since #978 a sign-out retires the old key at the directory (/v1/home/retire and its
+    // challenge): that is the sign-out's own request, not a check-in; anything else is a FAIL
+    const between = st.dirHits.slice(n)
+    const hits = between.filter((p) => !p.startsWith('/v1/home/retire')).length
     const h = await held(st)
     await close(st)
     return [
       [bIn === 'signed-in', `positive control: tab B opens signed in (${bIn})`],
       [!!aNone, `tab B signs out, and tab A shows signed out within 1 s (${aNone ? ms + ' ms' : 'still ' + (await Promise.resolve('signed in'))})`],
-      [hits === 0, `no request to the directory in between (${hits})`],
+      [hits === 0, `no request to the directory in between but the sign-out's retirement (${hits}: ${between.join(' ') || 'none'})`],
       [!h.held, 'the store is empty'],
     ]
   },
