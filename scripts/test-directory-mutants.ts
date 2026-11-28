@@ -704,12 +704,14 @@ async function run(d: string, rigs: string[] = RIGS) {
   })
 }
 
-// Which rigs judge a mutant, by the file it edits. A mutant is killed when any
-// row of its rigs goes red, so running fewer rigs can only LOSE a kill (the
-// mutant reads as surviving and this suite goes red), never fake one: a wrong
-// entry here is loud. Files not listed run every rig. test-directory-roster.ts
-// (2.4 s, 672 rows) is most of a mutant's time; the browsers and retire routes
-// are judged in test-directory-browsers.ts (0.6 s).
+// Which rig to try FIRST for a mutant, by the file it edits. A mutant is killed
+// when any row of any rig goes red; when the first rig does not kill it, the
+// others run too, so the verdict is the same as running all three, and a mutant
+// killed by its own file's rig skips the rest. (A file map alone was measured
+// and is not enough: four browsers.js mutants are caught only by
+// test-directory-roster.ts and one roster.js mutant only by
+// test-directory-browsers.ts.) test-directory-roster.ts (2.4 s, 672 rows) is
+// most of a mutant's time; files not listed try every rig at once.
 const JUDGED_BY: Record<string, string[]> = {
   'roster.js': ['test-directory-roster.ts'],
   'browsers.js': ['test-directory-browsers.ts'],
@@ -752,7 +754,10 @@ for (const { m, d: dec } of plan) {
   ok(n === 1, `applies exactly once: ${m.name} (found ${ns.join(', ')})`)
   if (n === 1) {
     writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), src))
-    const rs = await run(d, JUDGED_BY[m.file] ?? RIGS)
+    const first = JUDGED_BY[m.file] ?? RIGS
+    let rs = await run(d, first)
+    // not killed by its own file's rig: the other rigs judge it too
+    if (!(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0)) && first.length < RIGS.length) rs = [...rs, ...await run(d, RIGS.filter((f) => !first.includes(f)))]
     scope.record(dec, rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0))
     ok(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0), `killed: ${m.name} (${rs.map((r) => `${r.f} ${r.failed === null ? 'CRASHED' : `${r.failed} failed`}`).join(', ')})`)
   }
