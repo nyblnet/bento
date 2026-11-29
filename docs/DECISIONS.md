@@ -16872,3 +16872,24 @@ the lenient reading and unknown through ServedBytes; two in-rig mutants (each
 guard removed) turn their rows red; source pins over both hosts' decode paths,
 each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
 BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
+## 2026-11-29 — bento/id directory: every call to the incident lever's day index is bounded
+
+Each call the directory makes to the lever's day index (`ObIndex`) now fails
+after `OB_TIMEOUT_MS` (the mailer's 30 seconds), below the roster's hold.
+A deletion run whose index call never settles therefore ends while its
+stored hold still stands, and the deletion finishes as any run that ends
+part way does: once the hold lapses, the next request or alarm carries it
+out. Before, such a call held the run, and with it every change to the
+account, open for as long as it hung. An enrolment or a change asked at
+bento/home's request whose index write times out fails, as a failed write
+always has (over-include, never under-include).
+
+Security's option-G rows now include the deletion's void: a deletion a
+stolen member key stages is stopped by the owner's link, wrong tokens never
+burn that link, and no deletion record is signed at request or served
+unless the deletion is carried out.
+
+Guards: `scripts/test-directory-deletion.ts` (the never-settling call) and
+`scripts/test-directory-g-rows.ts` (R1-adel, R1-burn-adel, R-cs-adel), each
+with mutants.
