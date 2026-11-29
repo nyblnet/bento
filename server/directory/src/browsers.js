@@ -597,9 +597,12 @@ export async function browserOp(obj, a, now, h) {
   if (a.op === 'browserCheckin') {
     if (!(await spend())) return out(400, { error: 'nonce' })
     if (a.aud !== 'home') return out(400, { error: 'nonce' }) // an enrolment's challenge, used up here
+    // ripen BEFORE the record is read: a ripen that mails opens the input gate, and a sign-out everywhere
+    // or a lever run landing then marks the record; a copy read before it would be written back below
+    // over the mark (security's M1 on #1014), and the certificate would renew until its 7 days are up
+    await obj.ripen(now)
     const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined
     if (!rec) return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })
-    await obj.ripen(now)
     const st = await standingOf(s, a.devicePub, rec, now)
     if (st !== 'ok') return out(403, { error: st, ...(st === 'revoked' ? revokedWhy(rec) : {}) })
     const w = await countersign(obj.env, { certHash: rec.certHash, ob: rec.ob, mb: await mailbox(s), ceremonyAt: rec.ceremonyAt, now })
@@ -608,10 +611,10 @@ export async function browserOp(obj, a, now, h) {
   }
 
   if (a.op === 'browserStatus') {
+    await obj.ripen(now) // before the record is read, as at check-in: a mark made during the ripen's mail is seen
     const pub = typeof a.certHash === 'string' ? await s.get(`wh:${a.certHash}`) : undefined
     const rec = pub ? await s.get(`wd:${pub}`) : undefined
     if (!rec) return out(200, { state: 'unknown' })
-    await obj.ripen(now)
     const st = await standingOf(s, pub, rec, now)
     return out(200, st === 'revoked' ? { state: st, ...revokedWhy(rec) } : { state: st })
   }

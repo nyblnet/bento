@@ -191,7 +191,10 @@ const MUTANTS: Mutant[] = [
   // --- A8 (security's ruling on R1c): one per renewal refusal a peer's 24-hour bound rests on; rows in
   // test-directory-browsers.ts section 5b, the sign-out's in its section 4, the lever's L1/L3 in test-directory-lever.ts ---
   { name: 'A8 member: the check-in judges a head it did not ripen', file: 'browsers.js',
-    from: "    await obj.ripen(now)\n    const st = await standingOf(s, a.devicePub, rec, now)\n    if (st !== 'ok') return out(403", to: "    const st = await standingOf(s, a.devicePub, rec, now)\n    if (st !== 'ok') return out(403" },
+    from: "    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n", to: "    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n" },
+  { name: 'A8 M1 (#1014): the check-in reads its record before it ripens', file: 'browsers.js',
+    from: "    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n    if (!rec) return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })\n",
+    to: "    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n    if (!rec) return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })\n    await obj.ripen(now)\n" },
   { name: 'A8 wout: a signed-out certificate renewed', file: 'browsers.js', from: "  if (rec.revokedAt) return 'revoked'\n", to: "  if (rec.revokedAt && rec.revokedBy === 'incident') return 'revoked'\n" },
   { name: 'A8 lever: a lever-marked certificate renewed', file: 'browsers.js', from: "  if (rec.revokedAt) return 'revoked'\n", to: "  if (rec.revokedAt && rec.revokedBy !== 'incident') return 'revoked'\n" },
   { name: 'A8 adel: an account with no head renews its certificates', file: 'browsers.js', from: "  if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'", to: "  if (head && (!m || m.kind !== 'pk' || m.quarantined)) return 'revoked'" },

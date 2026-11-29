@@ -1446,6 +1446,10 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   const de = await enrol(dd, DB, M3)
   ok(de.status === 200 && (await checkin(dd, DB)).status === 200, `A8 control: dov's browser renews (${err(de)})`)
   const keep = (await storeOf(dd)).get('head')
+  // a mutant that breaks setup or enrolment leaves nothing to plant over: fail a row, never throw (a crashed rig is no kill)
+  const ready = !!keep && (await storeOf(dd)).has(`pk:${M3.pub}`) && (await storeOf(dd)).has(`wd:${DB.pub}`)
+  ok(ready, 'A8 setup: dov has a head, a passkey record and a certificate to plant over')
+  if (ready) {
   const dn = (await homeCh(dd)).j.nonce as string // taken while the account stands: the head route answers 404 without one
   await plant(dd, (st) => { st.delete('head') })
   const gone = await checkin(dd, DB, { nonce: dn })
@@ -1479,6 +1483,64 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
     const h = st.get('head') as { members: Member[] }
     st.set('head', { ...h, members: h.members.map((m) => m.pub === M3.pub ? { pub: m.pub, quarantined: false } as unknown as Member : m) })
   })
+  }
+}
+
+// A8 races (security's M1 on #1014, its probes P6 and P7): a ripen that mails opens the input gate; a
+// sign-out everywhere or a lever run landing then must stay in force, never be overwritten by the copy of
+// the record a check-in read before the mark. The check-in's nonce is taken 30 s before the change is
+// due (the challenge route ripens too), so the check-in op itself is what ripens, and mails
+{
+  const raceSetup = async (a: string) => {
+    const A1 = await Authn.make(), A2 = await Authn.make()
+    await setup(a, A1)
+    const B = await Browser.make()
+    const e = await enrol(a, B, A1)
+    await request(a, A1, { add: A2 })
+    now += ROSTER_WAIT_MS - 30_000
+    const nn = (await homeCh(a)).j.nonce as string
+    now += 30_000
+    return { A1, B, e, nn }
+  }
+  const wdOf = async (a: string, B: Browser) => (await storeOf(a)).get(`wd:${B.pub}`) as { revokedAt?: number | null; revokedBy?: string } | undefined
+  // [wout. race]
+  {
+    const a = 'a8-race-so@example.com'
+    const { A1, B, e, nn } = await raceSetup(a)
+    const h = hangNext()
+    const cp = checkin(a, B, { nonce: nn })
+    const got = await reached(h)
+    const so = got ? await doOp(a, 'browserRevokeAll', { by: A1.pub, os: S }) : { status: -1, j: {} as Record<string, unknown> }
+    h.release(true)
+    const c = await cp
+    const mark = (await wdOf(a, B))?.revokedAt
+    now += 1000
+    const c2 = await checkin(a, B)
+    ok(e.status === 200 && got && so.status === 200 && so.j.revoked === 1, `A8 race setup: the check-in is held on its ripen's mail, and a sign-out everywhere lands then (${err(e)} reached=${got} ${err(so)})`)
+    ok(!!mark && c.j.watt === undefined && c2.status === 403 && c2.j.error === 'revoked' && c2.j.by === 'signout',
+      `A8 [wout., race] the mark stays and the racing and next check-ins renew nothing (mark=${mark}, racing ${err(c)}, next ${err(c2)} ${c2.j.by})`)
+  }
+  // [lever race]
+  {
+    const a = 'a8-race-lv@example.com'
+    const { B, e, nn } = await raceSetup(a)
+    const h = hangNext()
+    const cp = checkin(a, B, { nonce: nn })
+    const got = await reached(h)
+    let lr = { status: -1, j: {} as Record<string, unknown> }
+    if (got) {
+      const r = await ROSTER.get(await addressKey(a)).fetch('https://roster/lever', { method: 'POST', body: JSON.stringify({ op: 'lever', id: 'inc-a8-race', t0: e.ch.at - 1, t1: e.ch.at + 1, open: false }) })
+      lr = { status: r.status, j: await r.json() as Record<string, unknown> }
+    }
+    h.release(true)
+    const c = await cp
+    const by = (await wdOf(a, B))?.revokedBy
+    now += 1000
+    const c2 = await checkin(a, B)
+    ok(e.status === 200 && got && lr.status === 200, `A8 race setup: the check-in is held on its ripen's mail, and the lever runs then (${err(e)} reached=${got} ${lr.status})`)
+    ok(by === 'incident' && c.j.watt === undefined && c2.status === 403 && c2.j.by === 'incident',
+      `A8 [lever, race] the mark stays and the racing and next check-ins renew nothing (revokedBy=${by}, racing ${err(c)}, next ${err(c2)} ${c2.j.by})`)
+  }
 }
 
 // =====================================================================
