@@ -403,6 +403,33 @@
       "why": "rel and the scheme compare ASCII case-insensitively, as a browser does"
     },
     {
+      "case": "served/nul-in-text.html",
+      "verdict": "unknown",
+      "why": "a raw NUL in text"
+    },
+    {
+      "case": "served/nul-in-doc-block.html",
+      "verdict": "unknown",
+      "why": "a raw NUL inside the document block"
+    },
+    {
+      "case": "served/nul-in-comment.html",
+      "verdict": "unknown",
+      "why": "a raw NUL inside a comment"
+    },
+    {
+      "case": "served/nul-escaped-in-doc.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "the six characters \\u0000 (how Bento's JSON writes a NUL) are not a NUL"
+    },
+    {
+      "case": "served/nul-reference-in-text.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "&#0; in text is a reference, not a raw NUL (a browser shows U+FFFD)"
+    },
+    {
       "case": "served/ampersand-id-not-code.html",
       "verdict": "genuine",
       "release": "1.0.0",

@@ -306,6 +306,8 @@ object Gate1 {
         val w = walk(html)
         val problems = ArrayList(w.problems)
         for (b in w.blocks) if (isDataScript(b) && b.text.contains('<')) problems += "the ${b.type} block contains \"<\""
+        // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+        if (html.contains('\u0000')) problems += "a raw NUL character (Bento writes none)"
         return problems
     }
 

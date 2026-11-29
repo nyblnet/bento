@@ -152,6 +152,13 @@ const served: Served[] = [
   { name: 'link-icon-remote', html: head('<link rel="icon" href="https://evil.example/i.png">'), verdict: 'unknown', why: 'an icon from the network' },
   { name: 'link-icon-data', html: head('<link rel="icon" href="data:image/svg+xml,%3Csvg%3E%3C/svg%3E">'), verdict: 'genuine', release: '1.0.0', why: 'the data: favicon slides writes' },
   { name: 'link-icon-data-case', html: head('<link rel="ICON" href="DATA:image/svg+xml,%3Csvg%3E%3C/svg%3E">'), verdict: 'genuine', release: '1.0.0', why: 'rel and the scheme compare ASCII case-insensitively, as a browser does' },
+  // a raw U+0000 anywhere: Bento writes none (measured across every shell and save),
+  // and every tag a UTF-16 misreading of a file could hide carries one
+  { name: 'nul-in-text', html: body('<p>a\u0000b</p>'), verdict: 'unknown', why: 'a raw NUL in text' },
+  { name: 'nul-in-doc-block', html: g.replace('"title":"A deck"}', '"title":"A\u0000deck"}'), verdict: 'unknown', why: 'a raw NUL inside the document block' },
+  { name: 'nul-in-comment', html: body('<!-- a\u0000b -->'), verdict: 'unknown', why: 'a raw NUL inside a comment' },
+  { name: 'nul-escaped-in-doc', html: g.replace('"title":"A deck"}', '"title":"A\\u0000deck"}'), verdict: 'genuine', release: '1.0.0', why: 'the six characters \\u0000 (how Bento\'s JSON writes a NUL) are not a NUL' },
+  { name: 'nul-reference-in-text', html: body('<p>a&#0;b</p>'), verdict: 'genuine', release: '1.0.0', why: '&#0; in text is a reference, not a raw NUL (a browser shows U+FFFD)' },
   { name: 'ampersand-id-not-code', html: body('<p id="R&amp;D">x</p>'), verdict: 'genuine', release: '1.0.0', why: 'an ordinary id with a character reference still opens: only a code id is counted' },
   { name: 'named-ref-id-not-code', html: body('<p id="bento&hyphen;rt">x</p>'), verdict: 'genuine', release: '1.0.0', why: '&hyphen; is U+2010, not "-": no named reference decodes to a code id\'s characters' },
   { name: 'overflow-ref-id-not-code', html: body('<p id="bento&#99999999999;rt">x</p>'), verdict: 'genuine', release: '1.0.0', why: 'a numeric reference past U+10FFFF is U+FFFD: not a code id' },
