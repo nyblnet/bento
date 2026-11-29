@@ -46,6 +46,8 @@ const MUTANTS: Mutant[] = [
   { name: 'ids may repeat', row: '[K1 wire]', from: ' || id <= lastId) return', to: ' || id < lastId) return' },
   { name: 'no in-flight cap', row: '[K3 limits]', from: "    if (inFlight >= L.maxInFlight) return drop('in-flight')\n", to: '' },
   { name: 'no rate cap', row: '[K3 limits]', from: "    if (++inWindow > L.rateMax) return drop('rate')\n", to: '    ++inWindow\n' },
+  { name: 'an answer finishing after close counts as served', row: '[K3 limits] close() with an answer in flight',
+    from: "  const served = (m: Record<string, unknown>) => { if (closed) return; stats.served++;", to: "  const served = (m: Record<string, unknown>) => { stats.served++;" },
   { name: 'drops never close the session', row: '[K3 limits]', from: '    if (stats.dropped >= L.maxDrops) session.close()\n', to: '' },
   { name: 'closing leaves the port served', row: '[K3 limits]',
     from: '      closed = true\n      port.removeEventListener', to: '      port.addEventListener',
