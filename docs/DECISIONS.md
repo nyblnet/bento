@@ -16525,7 +16525,10 @@ The weight is the larger of the last two peaks, because RSS reads low on a
 machine that is compressing memory. The budget is three quarters of what the
 machine has available when the run starts, at most half of it (`--memory`
 sets it). Waiters are served in order, so a large step is not starved, and one
-larger than the whole budget runs alone.
+larger than the whole budget runs alone. A mutant pool's worker gives up its
+wait, slot and place in the queue alike, once no item is left: otherwise a
+suite waits on its own idle worker, and that worker on a step queued ahead of
+it which waits on the suite (security, #1011; one slot was enough to hang it).
 
 **Every mutant's anchor is checked per change.** Mutant suites run at release
 only, so a change that rewrote a mutant's target text left the mutant unable to
@@ -16538,7 +16541,12 @@ exactly once in its target, applying a mutant's edits in order, as its suite
 does. Most suites build a target's path at run time, which the planner cannot
 follow, so the target roots are listed once (mutant-anchors.mjs TARGETS) and
 added to the rig's reads. An edit whose target is outside that list fails, so
-the list cannot go stale. So does a rig that defines text mutants without the
-call. One edit is named and not checked: the tripwire's manifest edit, which
+the list cannot go stale. So does a rig that defines mutants without the call,
+unless it is named in the rig's NOT_COVERED list with why: 15 are today, 2 with
+behaviour mutants (no text anchor) and 13 tuple-shaped ones not yet handing
+their anchors over. A suite printing its anchors exits 64, never 0, so the
+variable leaking into a real run fails every suite instead of passing them with
+no mutant run (security, #1011); check.mjs also drops it from every step. One
+edit is named and not checked: the tripwire's manifest edit, which
 anchors in a copy its rig rewrites first. That rig throws if the manifest loses
 the shape it rewrites.

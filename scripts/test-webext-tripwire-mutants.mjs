@@ -25,6 +25,9 @@ import { mutantScope } from './lib/mutant-scope.mjs'
 import { guardedKills, mutantJobs } from './lib/mutant-guard.mjs'
 import { rowsOf } from './lib/row-map.mjs'
 
+/** Lines that are a row's positive controls or preconditions, not what it judges (security n2, #1011). */
+const CONTROL = /^positive control|registered and activated|reached the page through the worker|own worker is active before the row|^no WebSocket was opened/
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RIG = path.join(ROOT, 'scripts/test-webext-tripwire-browser.mjs')
 // the stage-3 worker without navigation preload (security ruling #954 C1): it answers navigations
@@ -170,8 +173,13 @@ async function runAsync(env) { let r = await runAsync1(env); for (let i = 0; i <
 async function once(m) {
   const r = await runAsync(m.build ? { TW_ROWS: m.row, TW_BUILD_MUTANT: JSON.stringify(m.build) } : { TW_ROWS: m.row, TW_MUTANT: JSON.stringify(m.edits ?? { file: m.file, from: m.from, to: m.to }) })
   const applied = /mutant applied to/.test(r.stdout)
-  const onRow = rowsOf(r.stdout, { subheaders: true }).filter((x) => x.key === m.row && !x.ok)
-  return { killed: applied && r.status === 1 && onRow.length > 0, applied, status: r.status, signal: r.signal, fail: onRow[0]?.text ?? '', tail: (r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400) }
+  // A kill is a red line of the row's own, with the row's positive controls and
+  // preconditions (and the run's trailing socket check) all ok: a control red
+  // under load says the row did not run as meant, not that the mutant was caught.
+  const row = rowsOf(r.stdout, { subheaders: true }).filter((x) => x.key === m.row)
+  const controlsOk = row.filter((x) => CONTROL.test(x.text)).every((x) => x.ok)
+  const onRow = row.filter((x) => !x.ok && !CONTROL.test(x.text))
+  return { killed: applied && r.status === 1 && onRow.length > 0 && controlsOk, applied, status: r.status, signal: r.signal, fail: onRow[0]?.text ?? (controlsOk ? '' : `a control red: ${row.find((x) => CONTROL.test(x.text) && !x.ok)?.text}`), tail: (r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400) }
 }
 let failures = 0
 const todo = plan.filter((p) => !p.d.skip)
