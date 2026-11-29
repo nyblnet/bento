@@ -82,7 +82,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
-import { acquireMemory, defaultBudgetMb, makeMemory, measured, sampler, weightOf } from './lib/job-memory.mjs'
+import { acquireMemory, defaultBudgetMb, makeMemory, measured, recordsWeight, sampler, weightOf } from './lib/job-memory.mjs'
 import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
@@ -479,7 +479,7 @@ async function runStepOnce(c, key) {
       const peak = watch.stop()
       let runs = 1
       try { runs = Number(readFileSync(join(tmp, 'runs'), 'utf8')) || 1 } catch { /* not a mutant pool */ }
-      if (peak > 0) memoryUpdate[s.signature] = measured(memory[s.signature], peak, runs)
+      if (recordsWeight(r.code, peak)) memoryUpdate[s.signature] = measured(memory[s.signature], peak, runs)
       r.peakMb = peak; r.runs = runs
     }
   } finally { release() }

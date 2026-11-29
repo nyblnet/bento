@@ -397,6 +397,8 @@ jobs:
       const peak = w.stop()
       ok(peak >= 290 && peak < 1200, `a step's peak is measured from its process tree (a child holding 300 MB read as ${peak} MB)`)
     }
+    ok(J.recordsWeight(0, 900) && !J.recordsWeight(64, 80) && !J.recordsWeight(1, 80) && !J.recordsWeight(null, 80) && !J.recordsWeight(0, 0),
+      'only a run that exited 0 sets a step\'s weight: never one that printed its anchors and stopped (64), failed, or timed out')
     const vm = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:      64000.\nPages active:   999999.\nPages inactive:  128000.\nPages speculative: 0.\nPages purgeable:  64000.\n'
     ok(J.availableMb(vm) === 4000 && J.defaultBudgetMb(4000, 131072) === 3000 && J.defaultBudgetMb(400000, 131072) === 65536 && J.defaultBudgetMb(100, 131072) === 2048,
       'the default budget: 3/4 of the free, inactive, speculative and purgeable pages, at most half the machine, at least 2 GB')

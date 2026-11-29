@@ -109,6 +109,14 @@ export function weightOf(rec) {
   if (!rec || !rec.peaks?.length) return null
   return Math.max(...rec.peaks.slice(-2).map((p) => p.mb / Math.max(1, p.runs || 1)))
 }
+/**
+ * Whether a step's run may set its weight: only a run that exited 0. A run cut
+ * short (a failure, a timeout, a suite that printed its anchors and stopped with
+ * 64) read a low peak, and a weight under what the step really needs is the
+ * overcommit the budget exists to prevent (security, #1011).
+ */
+export const recordsWeight = (code, peakMb) => code === 0 && peakMb > 0
+
 /** The record after one more measurement (the last few kept). */
 export function measured(rec, mb, runs = 1) {
   const peaks = [...(rec?.peaks ?? []), { mb, runs: Math.max(1, runs) }].slice(-4)
