@@ -1129,7 +1129,8 @@ export class SyncSession {
     // re-asked whoami OR the hash lands here. Nothing changes state between the two
     // awaits, so a second check between them could never decide anything.
     if (gen !== this.idGen || this.idSelf !== me) return null
-    if (!who || !hash || who.accountPub !== me.account) { this.clearIdentity(); return null }
+    // an answer naming no account cannot be the consented one (undefined === undefined must not pass)
+    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }
     if (who.devicePub === me.pub && hash === me.hash) return null
     this.idGen++
     this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }

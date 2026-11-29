@@ -657,14 +657,14 @@ H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven a
   function rekeyable() {
     const st = { whoami: 0, sign: 0, who: 'A' as 'A' | 'C' | 'B' | null, signer: 'A' as 'A' | 'C' | 'B' | 'reauth' | 'nopub', next: [] as Array<'A' | 'C'>,
       // gate: the next whoami waits on it; after: runs once, while the session hashes the proof that whoami answered
-      gate: null as Promise<void> | null, after: null as (() => void) | null, whoGate: undefined as 'A' | 'C' | 'B' | null | undefined };
+      gate: null as Promise<void> | null, after: null as (() => void) | null, whoGate: undefined as 'A' | 'C' | 'B' | null | undefined, noAccount: false };
     const agent = Object.freeze({
       contract: 1 as const,
       whoami: async () => {
         st.whoami++;
         if (st.gate) { const g = st.gate; st.gate = null; await g; }
         const w = st.whoGate !== undefined ? st.whoGate : st.who;
-        const ans = w ? { name: EMAILS[w], email: EMAILS[w], vouchedBy: 'id.bento.page', accountPub: ACCOUNTS[w], devicePub: KEYS[w].pub, proof: PROOFS[w] } : null;
+        const ans = w ? { name: EMAILS[w], email: EMAILS[w], vouchedBy: 'id.bento.page', ...(st.noAccount ? {} : { accountPub: ACCOUNTS[w] }), devicePub: KEYS[w].pub, proof: PROOFS[w] } : null;
         const a = st.after; st.after = null;
         // two microtask hops: the session resumes after whoami first, then starts
         // hashing the proof (crypto.subtle.digest settles in a later task), and THEN
@@ -779,6 +779,20 @@ H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven a
       `whoami naming another account on asking again: the identity is withdrawn, the other account's key never announced or proven (${out.filter((f) => f.idk === WB.pub).length} frames name it)`);
     const who = await R.resolvePeer(X.actor, watcher.agent);
     ok(who === 'unproven', `…and the peer resolves no one for that actor, bob least of all (${typeof who === 'object' && who ? (who as { email?: string }).email : who})`);
+    X.useIdentity(null);
+  }
+  // 5a'. an agent whose whoami names no account at all (accountPub absent both times): a switch is withdrawn too
+  {
+    const ag = rekeyable(); ag.st.noAccount = true; const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ok(R.identityProven(X.actor, WA.pub), "control: alice's key is proven, though whoami named no account");
+    ag.st.who = 'B'; ag.st.signer = 'B';
+    const n0 = seen.length;
+    await drive(X, 3);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    const who = await R.resolvePeer(X.actor, watcher.agent);
+    ok(!out.some((f) => f.idk === WB.pub) && !R.identityProven(X.actor, WB.pub) && who === 'unproven',
+      `whoami without accountPub on asking again: withdrawn, another key never announced or proven (${out.filter((f) => f.idk === WB.pub).length} frames name it; resolves ${typeof who === 'object' && who ? (who as { email?: string }).email : who})`);
     X.useIdentity(null);
   }
   // 5c. the person withdraws (useIdentity(null)) while the session is asking whoami again

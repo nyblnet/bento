@@ -16707,7 +16707,8 @@ key and proof: nothing changes. null, or no proof: the identity is withdrawn for
 the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
 withdrawn too, never switched to: consent was given for the identity whoami named
 first, and an agent answers whoever is signed in now (on the web, another library
-tab may have signed someone else in). A withdrawal by the person, or a fresh
+tab may have signed someone else in). An answer that names no account at all
+counts as another one. A withdrawal by the person, or a fresh
 `useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
 after both awaits discards the re-ask. A signature that names no
 key is never used. The cached key is never swapped on the agent's word alone, and
@@ -16726,7 +16727,7 @@ re-sign by the old key is not taken; a null whoami withdraws; another account
 withdraws and is never announced; a withdrawal during the re-asked whoami or the
 hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
 key is not used; at the receiver, a switch signed by the old key or carrying the
-old proof is not taken. Ten mutants, each red on its row
+old proof is not taken. Eleven mutants, each red on its row
 (scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
 pins the served count, with its mutant.
 
