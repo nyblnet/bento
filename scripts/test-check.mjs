@@ -14,12 +14,12 @@
 // way a step can be reached is held here against a small repository built in a
 // temporary folder, with a control beside it that must NOT be reached.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { planFor, previousTag, setupOf } from './lib/check-plan.mjs'
+import { keyFiles, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
@@ -197,6 +197,27 @@ jobs:
     git('checkout', '-q', '--detach', base)
   }
 
+  console.log('\nonly a step that boots a shell in a browser is keyed on the shell\'s bytes')
+  {
+    const { p, by } = planOf(() => put('docs/notes.md', 'x\n'))
+    const shell = by('shell'), ui = by('node scripts/test-ui-browser.mjs')
+    ok(!shellKeyed(shell) && keyFiles(shell).has('slides/src/main.ts'), 'a step that reads a built shell without a browser keeps the build\'s sources in its key')
+    ok(shellKeyed(ui) && !keyFiles(ui).has('slides/src/main.ts'), 'a step that boots the shell in a browser is keyed on the shell, not its sources')
+    // security's probe (#1009 R1): an unused, unsandboxed iframe appended to slides/src/main.ts
+    git('checkout', '-q', '--detach', base)
+    const before = keyOf(keyFiles(shell).keys(), workBlobs(tmp), { sig: shell.signature })
+    put('slides/src/main.ts', readFileSync(join(tmp, 'slides/src/main.ts'), 'utf8') + 'export function probeUnusedFrame() { return document.createElement("iframe") }\n')
+    const after = keyOf(keyFiles(shell).keys(), workBlobs(tmp), { sig: shell.signature })
+    ok(before !== after, 'the probe in slides/src/main.ts changes that step\'s key, so it reruns (it is never cached green)')
+    git('checkout', '-q', '--', '.')
+    void p
+  }
+  {
+    const v = treeView(root), g = buildGraph(v), c = loadCatalog(v); annotate(c, g)
+    const fs = c.steps.find((x) => x.scripts?.includes('scripts/test-frame-sandbox.mjs'))
+    ok(!!fs && !shellKeyed(fs) && keyFiles(fs).has('slides/src/main.ts') && keyFiles(fs).has('kernel/src/anim.ts'), 'test-frame-sandbox (it scans every app\'s and kernel\'s sources) is keyed on them, slides/src/main.ts and kernel/src included')
+  }
+
   console.log('\nthe result cache keys on content')
   {
     git('checkout', '-q', '--detach', base)
@@ -273,6 +294,25 @@ jobs:
       if (keep.c === undefined) delete process.env.BENTO_MUTANT_CACHE; else process.env.BENTO_MUTANT_CACHE = keep.c
       if (keep.s === undefined) delete process.env.BENTO_MUTANT_SINCE; else process.env.BENTO_MUTANT_SINCE = keep.s
     }
+  }
+
+  console.log('\nmutants judged in their own section: the map is derived and a wrong one goes red')
+  {
+    const { rowsOf, sectionsFor, parseOnly } = await import('./lib/row-map.mjs')
+    const run = ['=== builds (chromium) {builds}', '  ok    the build refuses a bad origin', '=== [T2] the network {t2}', '  ok    nothing goes anywhere (0)', '  ok    a planted request is seen',
+      '=== [S7] the store {s7}', '  ok    the port answers once', '  FAIL  a row red unmutated', '=== an unkeyed tail', '  ok    a row outside every section'].join('\n')
+    const rows = rowsOf(run)
+    ok(rows.length === 6 && rows[1].key === 't2' && rows[3].key === 's7' && rows[5].key === null, `the rows of a run, each with its section's key (${rows.map((r) => r.key).join(',')})`)
+    ok(JSON.stringify(sectionsFor('nothing goes anywhere', rows)) === '["t2"]', 'a judged row maps to the section that printed it')
+    const throws = (f) => { try { f(); return '' } catch (e) { return e.message } }
+    ok(/no row of the unmutated run matches/.test(throws(() => sectionsFor('a row that does not exist', rows))), 'a judged row the unmutated run never printed is an error (the suite goes red)')
+    ok(/red unmutated/.test(throws(() => sectionsFor('a row red unmutated', rows))), 'a judged row that is red unmutated is an error: a mutant turning it red would prove nothing')
+    ok(/outside every keyed section/.test(throws(() => sectionsFor('outside every section', rows))), 'a judged row outside every keyed section is an error')
+    ok(JSON.stringify(parseOnly('t2, nope', ['builds', 't2']).unknown) === '["nope"]', 'a section key the rig does not have is reported')
+    const r = spawnSync(process.execPath, [join(root, 'scripts/test-home-web.mjs')], { env: { ...process.env, BENTO_HW_ONLY: 'no-such-section' }, encoding: 'utf8', timeout: 60_000 })
+    ok(r.status === 1 && /BENTO_HW_ONLY names no section of this rig: no-such-section/.test(r.stdout), `the rig refuses a section it does not have, before building anything (exit ${r.status})`)
+    const suite = readFileSync(join(root, 'scripts/test-home-web-mutants.mjs'), 'utf8')
+    ok(/sectionsFor\(m\.expect, rows\)/.test(suite) && /rows = rowsOf\(c\.stdout/.test(suite) && /the unmutated rig passes every row/.test(suite), 'the home/web mutant suite derives each mutant\'s sections from its unmutated run of every row')
   }
 
   console.log('\nrelease.mjs waits for a green sweep')
