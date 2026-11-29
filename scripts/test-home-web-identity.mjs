@@ -1915,6 +1915,103 @@ Object.assign(ROWS, {
     ]
   },
 
+  async '[W5] consent: while anything is fullscreen nothing answers, even when the browser refuses to leave it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    // the browser refuses the library's exit (as it may, or may delay it): only the activation check is left
+    await st.page.evaluate(() => { window.__exits = 0; Document.prototype.exitFullscreen = function () { window.__exits++; return Promise.reject(new TypeError('refused by the rig')) } })
+    await docCall(frame, () => {
+      document.body.addEventListener('click', () => {
+        window.__p = window.__bentoIdentity.whoami()
+        document.documentElement.requestFullscreen().then(() => { window.__fs = 'ok' }, (e) => { window.__fs = 'refused: ' + e })
+      }, { once: true })
+    })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+    await live(st)
+    // Measured (Chromium): while the frame really is fullscreen, everything outside it is inert. The keys
+    // reach the library, but no button of the dialog can take the focus or a click, so no press reaches the
+    // check here; this half is the precondition.
+    await st.page.keyboard.press('Tab')
+    await st.page.keyboard.press('Tab')
+    await sleep(900)
+    const at = await st.page.evaluate(() => ({ fs: !!document.fullscreenElement, focus: document.activeElement?.id ?? '', exits: window.__exits }))
+    await st.page.keyboard.press('Enter')
+    const real = (await settledWithin(docCall(frame, () => window.__p), 1200)) ? await docCall(frame, () => window.__p) : 'pending'
+    // The state the check exists for: fullscreen still REPORTED (the exit refused, or still settling, as a
+    // macOS exit animation does) while the dialog is in view and reachable. The rig makes the library
+    // see the frame as fullscreen once a fresh dialog is live, and the person clicks "Use here".
+    const f2 = await openDoc(st, { name: 'second.bento.html' })
+    const p2 = whoamiCall(f2)
+    await live(st)
+    await st.page.evaluate(() => { const f = document.querySelector('iframe.doc'); Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => f }) })
+    await sleep(100)
+    await st.page.click('#idc-yes', { timeout: 3000 }).catch(() => {})
+    const reported = (await settledWithin(p2, 1200)) ? await p2 : 'pending'
+    // control: once nothing is reported fullscreen, the same click answers
+    await st.page.evaluate(() => { delete Document.prototype.fullscreenElement })
+    await st.page.click('#idc-yes', { timeout: 3000 }).catch(() => {})
+    const after = (await settledWithin(p2, 1200)) ? await p2 : 'pending'
+    await close(st)
+    const verdict = (g) => (g && typeof g === 'object' ? 'GRANTED' : g)
+    return [
+      [at.fs && at.exits >= 1, `control: still fullscreen when the person pressed, the library's exit refused (${JSON.stringify(at)})`],
+      [verdict(real) !== 'GRANTED', `under the real fullscreen, Tab Tab Enter does not answer (${verdict(real)})`],
+      [verdict(reported) !== 'GRANTED', `while fullscreen is reported, a click on "Use here" in view does not answer (${verdict(reported)})`],
+      [verdict(after) === 'GRANTED', `control: with nothing reported fullscreen, the same click answers (${verdict(after)})`],
+    ]
+  },
+
+  async '[W5] consent: a click made by script in the library page is never an answer'(dist) {
+    // The document cannot reach the library's DOM (another origin), so this guard holds against
+    // anything ELSE that runs in the library's realm: an extension's content script, a library bug.
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    await st.page.evaluate(() => {
+      const y = document.getElementById('idc-yes')
+      y.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      y.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      y.click()
+    })
+    const early = await settledWithin(p, 800)
+    await answer(st, false)
+    await close(st)
+    return [[!early, 'a synthetic press and click on "Use here", once live, does not answer']]
+  },
+
+  async "[W5] consent: the person's keys while the dialog is up never reach the document"(dist) {
+    // The document takes the focus from its own script while the dialog is up (an inert frame still
+    // can: measured in Chromium), and the dialog takes it back before the person types.
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    await docCall(frame, () => {
+      window.__keys = ''
+      const i = document.createElement('input'); i.id = 'trap'; document.body.appendChild(i)
+      addEventListener('keydown', (e) => { window.__keys += e.key }, true)
+    })
+    const p = whoamiCall(frame)
+    await live(st)
+    // the document grabs focus while the dialog is up
+    await docCall(frame, () => { window.focus(); document.getElementById('trap').focus() })
+    await sleep(100)
+    await st.page.keyboard.type('123')
+    const keys = await docCall(frame, () => window.__keys)
+    const focus = await st.page.evaluate(() => !!document.activeElement?.closest('#id-consent'))
+    await answer(st, false)
+    await settledWithin(p, 3000)   // bounded: with the focus in the document, the dialog may never be answered
+    await close(st)
+    return [
+      [keys === '', `the document received none of the keys typed (${JSON.stringify(keys)})`],
+      [focus, 'the focus is still in the dialog'],
+    ]
+  },
+
   async '[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -2098,13 +2195,26 @@ const MUTANTS = {
   'fullscreen-reentry-ignored': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
     A('consent.ts', "    document.addEventListener('fullscreenchange', onFs)\n", '')]],
   'fullscreen-reentry-kept': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
-    A('consent.ts', 'const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm() }', 'const onFs = () => { arm() }')]],
+    A('consent.ts', 'const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm(); reclaim() }', 'const onFs = () => { arm(); reclaim() }')]],
   'tab-escapes': ["[W5] consent: Tab and Shift+Tab cycle the dialog's own buttons, never what is behind its layer (Q6 K)", [
     A('consent.ts', "      if (e.key === 'Tab') {\n", "      if (false) {\n")]],
   'layer-transparent': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', "    layer.id = 'id-consent'\n", "    layer.id = 'id-consent'\n    layer.style.background = 'transparent'\n")]],
   'name-in-sentence': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', "    const asks = el('p', 'The document in this file asks who you are:')\n", "    const asks = el('p', `“${o.name}” asks who you are.`)\n")]],
+  'act-while-fullscreen': ['[W5] consent: while anything is fullscreen nothing answers, even when the browser refuses to leave it', [
+    A('consent.ts', '      if (!e.isTrusted || document.fullscreenElement) return\n', '      if (!e.isTrusted) return\n')]],
+  'untrusted-click': ['[W5] consent: a click made by script in the library page is never an answer', [
+    A('consent.ts', '      if (!e.isTrusted || document.fullscreenElement) return\n', '      if (document.fullscreenElement) return\n')]],
+  'focus-not-reclaimed': ["[W5] consent: the person's keys while the dialog is up never reach the document", [
+    A('consent.ts', '    const onChange = () => { arm(); reclaim() }\n', '    const onChange = () => { arm() }\n')]],
+  // The frame's `inert` (frame-not-inert, above) is killed only by the [W5] row that reads the attribute.
+  // Behind the opaque layer it adds nothing a row can measure in Chromium: the layer takes every click,
+  // Tab is kept on the dialog's buttons, and an inert cross-origin frame can STILL take the focus from
+  // its own script (measured), which the dialog's reclaim answers. It stays as defence in depth.
+  // One prompt per open is also prompt-every-whoami's: it is red on the "Use here" path ([W5] above,
+  // "a second whoami in the same open asks nothing"). On the "Not here" path the kernel's own latch
+  // (identityport.ts `declined`) answers null before the agent is asked, so no home/web row can see it there.
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }

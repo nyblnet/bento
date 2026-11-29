@@ -561,8 +561,11 @@ file names a production kid or key.
   final for that open, and nothing is remembered across opens (never by
   docId: a copy of a file carries its docId). The dialog leaves fullscreen
   first, and leaves it again if the document re-enters it while the dialog is
-  up. It makes the frame `inert` under an opaque layer, takes focus itself
-  (nothing affirmative is focused) and keeps Tab on its own two buttons. It
+  up, and answers nothing while anything is fullscreen (the browser may
+  refuse or delay that exit). It makes the frame `inert` under an opaque
+  layer, takes focus itself (nothing affirmative is focused), keeps Tab on its
+  own two buttons, and takes the focus back whenever it leaves (an inert frame
+  can still take it from its own script, measured in Chromium). It
   answers only after 750 ms of QUIET: the wait starts again on any press or
   key during it, and on any focus, visibility or fullscreen change, so a
   stream of clicks or a burst of typing never straddles it. A key counts only

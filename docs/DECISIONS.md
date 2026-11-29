@@ -16653,9 +16653,12 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
   holds no file handle, so nothing is remembered across opens, and never by
   docId. The dialog leaves fullscreen first, and again whenever the document
   re-enters it while the dialog is up (otherwise the document can hide the
-  live dialog and uncover it just before a click it asked for). It makes the
-  frame inert under an opaque layer, has no affirmative default focus, keeps
-  Tab on its own buttons, and answers only after 750 ms of quiet: any press or
+  live dialog and uncover it just before a click it asked for), and it
+  answers nothing while anything is fullscreen, since the browser may refuse
+  or delay that exit. It makes the frame inert under an opaque layer, has no
+  affirmative default focus, keeps Tab on its own buttons, takes the focus
+  back whenever it leaves (an inert cross-origin frame can still take it from
+  its own script), and answers only after 750 ms of quiet: any press or
   key during the wait, and any focus, visibility or fullscreen change, starts
   the wait again, so a stream of clicks or a burst of typing cannot straddle
   it (one fixed window could be). It names the file by the library's shown

@@ -134,11 +134,17 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     }
     // a press during the wait starts it again
     const onDown = () => { if (performance.now() < liveAt) arm(); downAt = performance.now() }
-    const onChange = () => arm()
+    // The focus belongs to the dialog while it is up. An inert frame can still take it from its own
+    // script (measured: Chromium, a cross-origin frame), and then the person's keys reach the document:
+    // when this page loses focus, or fullscreen changes, the dialog takes it back.
+    const reclaim = () => setTimeout(() => { if (!over && !layer.contains(document.activeElement)) card.focus() }, 0)
+    const onChange = () => { arm(); reclaim() }
     // fullscreen while the dialog is up: leave it again, and wait again (also when it ends)
-    const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm() }
+    const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm(); reclaim() }
     const act = (v: boolean) => (e: MouseEvent) => {
-      if (!e.isTrusted) return
+      // never while anything is fullscreen: the browser may refuse or delay the exit onFs asks for, and then the
+      // fullscreen element covers the dialog while the keyboard can still reach its buttons
+      if (!e.isTrusted || document.fullscreenElement) return
       // the delay is enforced at the START of the gesture: a press (or key) before
       // the dialog went live never counts, wherever it is released
       if (e.detail === 0) {
