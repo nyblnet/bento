@@ -32,7 +32,7 @@ const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  '
 
 /** The suites (named here, so a change to one plans this rig). Their targets: TARGETS. */
 const SUITES = [
-  'scripts/test-devices-mutants.ts', 'scripts/test-directory-mutants.ts', 'scripts/test-directory-ses-mutants.ts',
+  'scripts/test-devices-mutants.ts', 'scripts/test-directory-deletion-mutants.ts', 'scripts/test-directory-mutants.ts', 'scripts/test-directory-ses-mutants.ts',
   'scripts/test-docstore-port-mutants.ts', 'scripts/test-gate1-mutants.ts', 'scripts/test-identityport-mutants.ts',
   'scripts/test-kx-mode-mutants.ts', 'scripts/test-link-mutants.ts', 'scripts/test-rk-mutants.ts',
   'scripts/test-roster-mutants.ts', 'scripts/test-sync-keyproof-mutants.ts', 'scripts/test-webauthn-mutants.ts',

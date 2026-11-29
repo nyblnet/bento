@@ -104,7 +104,7 @@ const MUTANTS: Mutant[] = [
     { file: VOIDPAGE, from: `  "frame-ancestors 'none'",\n`, to: '' },
     { file: VOIDPAGE, from: "  'x-frame-options': 'DENY',\n", to: '' }),
   m('R10 a used link is forgotten (a replay reads as unknown)', ['R10'],
-    { file: ROSTER, from: "        await this.ended(p.voidTok, 'used', now)\n        const until = kind === 'member'", to: "        const until = kind === 'member'" }),
+    { file: ROSTER, from: "        await this.ended(p.voidTok, 'used', now)\n        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until = kind === 'member'", to: "        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until = kind === 'member'" }),
 ]
 
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)

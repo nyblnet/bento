@@ -14,7 +14,7 @@
 // is near its time limit.
 
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, posix } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
@@ -94,6 +94,13 @@ const MUTANTS: Mutant[] = [
   { name: 'N4: the suspension notice calls every asker a passkey', file: 'roster.js',
     from: "        `That ${kind === 'deletion' && p.signerKind && p.signerKind !== 'pk' ? 'key' : 'passkey'} can no longer be used.", to: '        `That passkey can no longer be used.' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-directory-deletion-mutants.ts', MUTANTS.map((m) => ({
+  name: m.name,
+  edits: [{ ...m }, ...(m.also ?? []).map((e) => ({ ...e, file: e.file ?? m.file }))].map((e) => ({ file: posix.normalize(`server/directory/src/${e.file}`), from: e.from, to: e.to })),
+})))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'dir-deletion-mutant-'))
