@@ -17041,3 +17041,23 @@ of the URL it is on, which no honest server redirects. Row
 `/?s=` leg (the burst races the extension's read; positive controls show the
 leg left the list and the query reached the server), and its mutant (count over
 the whole window) turns it red.
+
+## 2026-11-29 — The tripwire guards the eviction of a redirect leg, not a count of legs
+
+Security's third check of #1012 (F1), a false alarm for an honest user,
+measured: the library is on `/index.html`, the host then starts to 301
+`/index.html` to `/` (a deploy turning on pretty URLs), and the person presses
+the library's Reload button more than a second later. Both legs of that chain
+are library-initiated, so the missing-legs count of the entry above was 0
+against 1 redirect, and the page drew a loud "tampered" finding. No count over
+library-initiated legs can tell a chain the library started from padding after
+a landing. What M11 and M13 need is EVICTION: the leg that carried the bytes
+pushed out of the bounded list. So the list now keeps an eviction marker at its
+head (when the newest leg it pushed out was sent), and a document is loud ("a
+redirect leg evicted unjudged") only when that marker falls in its own
+navigation window. A leg missing for any other reason was answered by the
+worker itself and reached no server. This supersedes the count in the entry
+above. Row `c5-honest-reload-301` (quiet, with the Reload more than a second
+after the visit); mutants: the marker never written (red on
+`nav-sw-redirect-pad-evict`) and the chain count restored (red on the honest
+row).

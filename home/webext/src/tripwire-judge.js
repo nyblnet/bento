@@ -425,8 +425,8 @@ export function navigationFailures(req, list, origin, ctx = {}) {
   if (target.indexOf('?') !== -1) flag('a query')
   const where = nu.pathname || '/'
   if (!list.releases.some((r) => (r.origins[origin]?.files ?? {})[where] !== undefined)) flag('a path no release serves')
-  // a page that counts more redirects than the legs webRequest showed: a leg it cannot judge (#1012, M11)
-  if (req?.legsMissing) flag('more redirects than legs seen')
+  // a leg of this navigation was evicted from the record before it was judged (#1012, M11, M13)
+  if (req?.legsEvicted) flag('a redirect leg evicted unjudged')
   return out
 }
 

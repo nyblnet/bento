@@ -463,9 +463,8 @@ home.bento.page has never been checked.
   and judges that many of the tab's last navigation legs, never the first one
   the person chose, so a server redirect to a served path with no query stays
   quiet. The tab's leg list holds a whole chain (Chromium follows at most 20
-  redirects; the list keeps 24 legs), a page that counts more redirects than
-  the chain legs seen (library-initiated legs after it not counted) is a
-  finding of its own, and navigations the library page
+  redirects; the list keeps 24 legs), a page whose own navigation lost a leg
+  to that list's eviction is a finding of its own, and navigations the library page
   started after it landed (a worker's `WindowClient.navigate()`, measured to
   carry the library's initiator) are left to the navigation rule rather than
   counted as redirect targets. Not covered: a redirected navigation that commits no document (the

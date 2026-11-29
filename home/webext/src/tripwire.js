@@ -287,14 +287,16 @@ export function redirectedOf(sender, obs) {
  *
  * Two ways to push the leg that carried bytes out of "the last N" (security's check of #1012):
  * - M11, a chain longer than the list. Chromium follows at most 20 redirects, so a chain has at most 21
- *   legs: the list holds MAX_LEGS = 24. And a document that reports more redirects than there are legs in
- *   its window is judged loud (`legsMissing`), never on what is left.
+ *   legs: the list holds MAX_LEGS = 24. And a document whose window lost a leg to eviction is judged loud
+ *   (`legsEvicted`), never on what is left.
  * - M12, a clean navigation appended after the page landed but before the legs are read (the worker's
  *   WindowClient.navigate('/') the moment the client exists). Such a navigation carries the library origin
  *   as its initiator (measured, M7), and navigationOf judges it on its own. A typed chain's legs carry
  *   none. So the library-initiated legs at the END of the list are not this document's redirect targets.
- * - M13, enough of those padding legs to evict the chain from the bounded list. So the missing-legs count is
- *   taken over what remains once they are dropped, never over the whole window.
+ * - M13, enough of those padding legs to evict the chain from the bounded list. The list keeps an eviction
+ *   marker (when the newest leg it pushed out was sent), and a document whose navigation window holds an
+ *   eviction is loud: that is the effect both attacks need. A count would also fire on an honest Reload the
+ *   host redirects (F1).
  */
 const LEGS_PREFIX = 'twg:'
 const LEGS = new Map()
@@ -308,12 +310,22 @@ function noteLeg(d) {
   legChain = legChain.then(async () => {
     let list = LEGS.get(key)
     if (list === undefined) { const r = await chrome.storage.session.get(key); list = Array.isArray(r?.[key]) ? r[key] : [] }
-    list = [...list, leg].slice(-MAX_LEGS)
+    list = appendLeg(list, leg)
     LEGS.delete(key)
     LEGS.set(key, list)
     if (LEGS.size > 256) LEGS.delete(LEGS.keys().next().value)
     await chrome.storage.session.set({ [key]: list })
   }).catch(() => {})
+}
+/**
+ * A tab's leg list with one more leg: the newest MAX_LEGS legs, after an EVICTION MARKER `{ ev, at }` that
+ * says when the newest leg pushed out of the list was sent (M11, M13, F1). Pure, so a rig calls it.
+ */
+export function appendLeg(list, leg) {
+  const prev = Array.isArray(list) ? list : []
+  const all = [...prev.filter((l) => !l?.ev), leg]
+  const evAt = Math.max(prev.find((l) => l?.ev)?.at ?? 0, 0, ...all.slice(0, -MAX_LEGS).map((l) => Number(l?.at) || 0))
+  return [...(evAt ? [{ ev: true, at: evAt }] : []), ...all.slice(-MAX_LEGS)]
 }
 async function legsOf(tabId) {
   await legChain
@@ -329,7 +341,7 @@ export function redirectTargetsOf(sender, obs, legs) {
   if (!last) return []
   const t0 = Number(obs.timeOrigin) || 0
   const inWindow = (Array.isArray(legs) ? legs : [])
-    .filter((l) => typeof l?.url === 'string' && typeof l.at === 'number' && l.at >= t0 - 1000 && l.at <= t0 + RECORD_WINDOW)
+    .filter((l) => !l?.ev && typeof l?.url === 'string' && typeof l.at === 'number' && l.at >= t0 - 1000 && l.at <= t0 + RECORD_WINDOW)
   // M12: navigations the library page started after it landed are judged by navigationOf, not here
   let end = inWindow.length
   while (end > 0 && inWindow[end - 1].lib === true) end--
@@ -338,10 +350,12 @@ export function redirectTargetsOf(sender, obs, legs) {
   if (urls[urls.length - 1] !== last.url.slice(0, MAX_HERE)) urls.push(last.url)
   const targets = urls.slice(-last.redirects)
   const out = [...new Set(targets)].map((url) => ({ ...last, url }))
-  // M11: fewer legs seen than the redirects the page counts: a leg is missing, so say so, loud. Counted
-  // over the legs left once the trailing library-initiated ones are dropped (M13): those still evict from
-  // the bounded list, so counting them would let a burst of them push the chain out unnoticed
-  if (end < last.redirects) out.push({ ...last, legsMissing: { redirects: last.redirects, legs: inWindow.length } })
+  // M11, M13: a leg of this navigation was pushed out of the bounded list before it was judged: say so,
+  // loud. Guarded on the eviction itself (the marker), never on a count: a redirected chain the library page
+  // starts (an honest Reload the host now 301s) has only library-initiated legs, and no count tells those
+  // from padding (F1). A leg missing for any other reason was answered by the worker and reached no server.
+  const evicted = (Array.isArray(legs) ? legs : []).find((l) => l?.ev === true && typeof l.at === 'number' && l.at >= t0 - 1000)
+  if (evicted) out.push({ ...last, legsEvicted: { redirects: last.redirects, legs: inWindow.length } })
   return out
 }
 function noteRedirected(sender, obs) {
