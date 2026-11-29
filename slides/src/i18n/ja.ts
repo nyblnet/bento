@@ -1279,6 +1279,7 @@ export const ja: Catalog = {
   "This person’s key can’t be checked yet, so their name is only what they typed.": "この人の鍵はまだ確認できないため、名前は本人が入力しただけのものです。",
   "The identity service didn’t answer. Try again in a minute.": "ID サービスから応答がありませんでした。しばらくしてからもう一度お試しください。",
   "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "このファイルではまだ自分の ID を使うことを選んでいないため、ここにいる人を確認できません。",
+  "{role} (unconfirmed)": "{role}（未確認）",
   "(passkey sign-in)": "（パスキーでサインイン）",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "ブラウザまたは新しい端末で、パスキーだけを使ってサインインしています。この種類のサインインの有効期間は最長 1 週間です。",
   "new account": "新しいアカウント",

@@ -1279,6 +1279,7 @@ export const fr: Catalog = {
   "This person’s key can’t be checked yet, so their name is only what they typed.": "La clé de cette personne ne peut pas encore être vérifiée ; son nom est donc seulement ce qu’elle a saisi.",
   "The identity service didn’t answer. Try again in a minute.": "Le service d’identité n’a pas répondu. Réessayez dans une minute.",
   "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Vous n’avez pas choisi d’utiliser votre propre identité dans ce fichier, donc personne ici ne peut être vérifié.",
+  "{role} (unconfirmed)": "{role} (non confirmé)",
   "(passkey sign-in)": "(connexion par clé d’accès)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Connexion avec une clé d’accès uniquement, dans un navigateur ou sur un nouvel appareil. Ce type de connexion dure une semaine au plus.",
   "new account": "nouveau compte",

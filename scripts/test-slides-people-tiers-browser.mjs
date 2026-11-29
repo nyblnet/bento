@@ -59,6 +59,8 @@
 //   noidentity   our own identity never offered (useIdentity never gets the agent)
 //   idrepeat     whoami asked again on every status change
 //   noconsent    peers resolved before our own whoami consented (ruling R3)
+//   restart      the recheck timed from the latest rebuild, not from when the identity was lost
+//   roleclaim    a role nobody proved shown plainly beside a \u2713
 //   layout       the name not isolated (the old single-line ellipsis)
 //   nomarker     the completeness-marker check short-circuited
 //   probe-always the agent asked for even under the kill switch
@@ -95,7 +97,7 @@ const MUTANTS = {
   idmember: [['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk && !this.session?.peerIdentity(peer.actor)) {'],
     ['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && (keyOk || !!this.session?.peerIdentity(peer.actor))) {']],
   // no recheck: a row drops to "not verified" while its beat is being verified
-  nosettle: ['editor/vouch.ts', 'const kept = op && !recheck && op.shownProven.has(actor)', 'const kept = op && recheck && op.shownProven.has(actor)'],
+  nosettle: ['editor/vouch.ts', 'const kept = op && !recheck && left > 0', 'const kept = op && recheck && left > 0'],
   // the recheck never ends: a peer that stopped proving keeps its \u2713
   endless: ['editor/vouch.ts', 'decoratePeer(who, claimed, actor, o, true)', 'decoratePeer(who, claimed, actor, o, false)'],
   // a new identity in the room forgets nothing (the fork's first device keeps its cached \u2713)
@@ -105,6 +107,10 @@ const MUTANTS = {
   // whoami asked again on every status change, not once per open
   // peers resolved before our own consent (the host answers null: "not verified")
   noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'this.identityOwn === this.store.doc.docId || true)'],
+  // the grace restarts on every rebuild (timed from the latest one, not from the loss)
+  restart: ['editor/vouch.ts', 'if (!op.lostAt.has(actor)) op.lostAt.set(actor, now)', 'op.lostAt.set(actor, now)'],
+  // the claimed role shown plainly beside a \u2713
+  roleclaim: ['editor/editor.ts', 'vouchAgent && this.session && !keyOk ? t(', 'vouchAgent && this.session && keyOk ? t('],
   idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
   layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
   nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],
@@ -275,6 +281,7 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
     return {
       text: who.textContent, state: v?.dataset.vouch ?? null, mark: v?.textContent ?? null, tip: v?.title ?? '', color: v ? getComputedStyle(v).color : null,
       vouched: who.classList.contains('vouched'),
+      where: r.querySelector('.where')?.textContent ?? '',
       tags: [...who.querySelectorAll('.vouch-tag')].map((s) => ({ tag: s.dataset.tag, text: s.textContent, tip: s.title, color: getComputedStyle(s).color })),
       flag: r.querySelector(':scope > .vouch-flag')?.title ?? null,
       flagBeforeKick: !!r.querySelector(':scope > .vouch-flag + .kick'),
@@ -486,6 +493,9 @@ try {
     })
     ok(iris?.state === 'verified', 'a proven identity with an unproven member key: the \u2713 is shown')
     ok(irisRow && !irisRow.kick && irisRow.unproven, 'the same row: no \u2715 remove control, only the "?" of a claimed member key (a \u2713 is not membership)')
+    ok(/Editor \(unconfirmed\)/.test(iris?.where ?? ''), `the same row: the role she claims reads "Editor (unconfirmed)" beside the \u2713 (${iris?.where})`)
+    const alice = byText(rs, 'Alice Real')
+    ok(/^Editor\b/.test(alice?.where ?? '') && !/unconfirmed/.test(alice?.where ?? ''), `positive control: a proven member key shows its role plainly (${alice?.where})`)
     const rita = byText(rs, 'rita@example.com')
     const ritaRow = await s.p.evaluate(() => {
       const r = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((x) => x.textContent.includes('rita@example.com'))
@@ -558,6 +568,10 @@ try {
     rs = await s.rows()
     const ivy2 = rs.find((r) => r.text.startsWith('Ivy'))
     ok(ivy2?.state === 'revoked' && ivy2.flag === null, 'not the owner: revoked is shown, the owner flag is not')
+    const iris2 = byText(rs, 'iris@example.com')
+    ok(iris2?.state === 'verified' && /Editor \(unconfirmed\)/.test(iris2.where), `not the owner: a \u2713 beside a role nobody proved reads "Editor (unconfirmed)" (${iris2?.where})`)
+    const rita2 = byText(rs, 'rita@example.com')
+    ok(/Viewer \(unconfirmed\)/.test(rita2?.where ?? ''), `not the owner: a reader with no member key reads "Viewer (unconfirmed)" (${rita2?.where})`)
     ok(s.errors.length === 0, `no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
     await s.ctx.close()
   }
@@ -569,10 +583,20 @@ try {
     let rs = await s.rows()
     ok(byText(rs, 'gus@example.com')?.state === 'verified' && byText(rs, 'fiona@example.com')?.state === 'verified',
       'positive control: two proven identities, both \u2713')
-    // Gus's later beats carry an ik another key signed: within one recheck he is unproven
+    // Gus's later beats carry an ik another key signed. Everyone keeps beating
+    // every 100 ms, so the panel rebuilds faster than the recheck: the grace
+    // still runs from when his identity was lost, and he is unproven within it
     await s.p.evaluate(async () => { window.__id['rig-gus'].signWith = (await window.__peer.key()).key })
-    await s.p.evaluate(() => window.__rebeat())
-    await s.p.waitForTimeout(1200)
+    await s.p.evaluate(() => { window.__stream = setInterval(() => { void window.__rebeat() }, 100) })
+    await s.p.waitForTimeout(700)
+    const streamed = []
+    for (let i = 0; i < 15; i++) {
+      streamed.push((await s.rows()).find((r) => r.text.startsWith('Gus') || r.text.includes('gus@example.com'))?.state ?? 'missing')
+      await s.p.waitForTimeout(100)
+    }
+    await s.p.evaluate(() => clearInterval(window.__stream))
+    ok(streamed.every((x) => x === 'unproven'), `beats every 100 ms after Gus stops proving: "not verified" from 700 ms on, every rebuild (${streamed.join(',')})`)
+    await s.p.waitForTimeout(600)
     rs = await s.rows()
     const gus = rs.find((r) => r.text.startsWith('Gus'))
     ok(gus?.state === 'unproven' && !gus.text.includes('\u2713'), 'a peer whose later beat does not prove its identity: "not verified" within one recheck, the \u2713 gone')

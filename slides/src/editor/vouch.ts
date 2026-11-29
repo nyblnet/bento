@@ -46,9 +46,12 @@
 // ONE RECHECK, NOT A FLASH. The session marks an actor unproven while it
 // verifies that actor's latest beat, and the panel can be rebuilt inside that
 // window (by the same beat's member-key verdict). A row that was showing a
-// proven identity therefore keeps its state for SETTLE_MS and is checked once
-// more; still unproven then, it says so. That is the whole grace: one recheck,
-// never longer, and a row that never proved anything is unproven at once.
+// proven identity therefore keeps its state for SETTLE_MS, timed from when the
+// session FIRST stopped reporting the identity (not from the latest rebuild:
+// every beat rebuilds the panel), and is checked once more at that deadline;
+// still unproven then, it says so. That is the whole grace, never longer, and
+// a row that never proved anything is unproven at once. A WORKAROUND: it goes
+// once the kernel reports the identity verdict itself.
 //
 // OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (editor.ts),
 // once per open, only while the deck is live: whoami is the host's consent.
@@ -120,6 +123,8 @@ interface Open {
   seen: Map<string, string>
   /** actors whose row last showed a proven identity */
   shownProven: Set<string>
+  /** when the session first stopped reporting each such actor's identity */
+  lostAt: Map<string, number>
   /** whoami answered an identity in this open: the host will resolve peers */
   own: boolean
 }
@@ -132,7 +137,7 @@ let open: Open | null = null
  */
 export function vouchOpen(src: PeerIdentities, docId: string, agent: IdentityAgent, actors: string[], own: boolean): void {
   if (!open || open.src !== src || open.docId !== docId || open.agent !== agent || open.own !== own) {
-    open = { src, docId, agent, own, gen: 0, cache: new Map(), inflight: new Map(), seen: new Map(), shownProven: new Set() }
+    open = { src, docId, agent, own, gen: 0, cache: new Map(), inflight: new Map(), seen: new Map(), shownProven: new Set(), lostAt: new Map() }
   }
   // a NEW identity or proof forgets every answer; one that drops out for a
   // moment (a beat being verified, a peer leaving) forgets nothing
@@ -307,18 +312,27 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
   const name = claimedName(claimed)
   const op = open
   if (!op || !op.src.peerIdentity(actor)) {
-    // a row that was showing a proven identity is checked once more first
-    const kept = op && !recheck && op.shownProven.has(actor) ? cachedState(op, actor) : undefined
+    // a row that was showing a proven identity is checked once more first,
+    // SETTLE_MS after the identity was first missing, however often it rebuilds
+    let left = 0
+    if (op && op.shownProven.has(actor)) {
+      const now = Date.now()
+      if (!op.lostAt.has(actor)) op.lostAt.set(actor, now)
+      left = op.lostAt.get(actor)! + SETTLE_MS - now
+    }
+    const kept = op && !recheck && left > 0 ? cachedState(op, actor) : undefined
     if (op && kept) {
       paintVouch(who, name, kept, o)
-      setTimeout(() => { if (who.isConnected && open === op) decoratePeer(who, claimed, actor, o, true) }, SETTLE_MS)
+      setTimeout(() => { if (who.isConnected && open === op) decoratePeer(who, claimed, actor, o, true) }, left)
       return
     }
     op?.shownProven.delete(actor)
+    op?.lostAt.delete(actor)
     paintVouch(who, name, { kind: 'unproven' }, o)
     return
   }
   op.shownProven.add(actor)
+  op.lostAt.delete(actor)
   // our own consent first: before it the host answers every peer null
   if (!op.own) { paintVouch(who, name, { kind: 'failed', why: 'consent' }, o); return }
   const hit = cachedState(op, actor)

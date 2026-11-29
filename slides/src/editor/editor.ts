@@ -1770,7 +1770,12 @@ export class Editor {
         const where = document.createElement('span')
         where.className = 'where'
         const idx = this.store.doc.slides.findIndex((s) => s.id === peer.slide)
-        where.textContent = [roleLabel(peer.role), idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
+        // a role is the peer's own claim until its member key is proven. Where
+        // the identity tiers are on, a row can carry a ✓, and a ✓ never
+        // vouches for a role: an unproven one says so, to every viewer
+        const role = roleLabel(peer.role)
+        const roleShown = role && vouchAgent && this.session && !keyOk ? t('{role} (unconfirmed)', { role }) : role
+        where.textContent = [roleShown, idx >= 0 ? t('Slide {n}', { n: idx + 1 }) : ''].filter(Boolean).join(' · ')
         row.append(dot, who, where)
         row.title = t('{name} — on slide {n} (click to follow)', { name: peer.name, n: idx + 1 })
         row.addEventListener('click', () => {
