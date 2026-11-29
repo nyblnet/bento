@@ -16655,7 +16655,11 @@ the declaration only stops the kernel suppressing itself.
 
 bento/home's frame installs the declaration in every build, first thing,
 naming the relay only in a `--live` build (`--dev` only) and null otherwise,
-so a plain frame cannot be talked into one. Production has no relay until the
+so a plain frame cannot be talked into one. If something that ran in the
+frame's realm before its script (an extension, an embedder) already planted a
+non-configurable one, the frame refuses to boot; a configurable one it
+overwrites. dash's own transport calls `netWebSocket(url)` without asking, so
+its socket stays refused in a `--live` frame. Production has no relay until the
 maintainer rules on it; before a production frame gets one, either the release
 floor for live rooms ships or in-place handle writes are off for live opens.
 
@@ -16667,16 +16671,18 @@ not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
 carries this kernel, so no shell joins anything new: slides' join, spaces and
 type opt in in their own changes.
 
-**Measured.** scripts/test-net-hostrelay.ts (50 rows: forgeries, origins,
-scope, opt-in, late, offline, an unframed document) and 23 mutants, each red
-on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+**Measured.** scripts/test-net-hostrelay.ts (51 rows: forgeries, origins
+including another port or scheme, scope, opt-in, late, offline, an unframed
+document, dash's call) and 26 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
 real frame (a probe release whose first script records what it finds: the
 declaration already installed and fixed; a real relay socket and blob fetch
 pass, an update check to the release channel the CSP allows is refused by the
-kernel, another port is refused with no violation; the plain frame refuses
-the relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
+kernel, a url off the declared origin by scheme, port or host spelling is
+refused with no violation, dash's bare call is refused; a declaration planted
+before the frame's script makes the frame refuse; the plain frame refuses the
+relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
 assignment are no declaration; a host-shaped one made by a script is read, the
-positive control). Four frame mutants are red on their rows; installing the
+positive control). Five frame mutants are red on their rows; installing the
 declaration right after `document.close()` instead of first is equivalent
 (every document script is a blob: src and runs only after that task).
 

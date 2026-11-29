@@ -39,6 +39,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const KSRC = process.env.BENTO_KERNEL_SRC || join(root, 'kernel/src')
+// dash keeps its own transport, which calls netWebSocket directly (a mutant copy may stand in)
+const DASH_ONLINE = process.env.BENTO_DASH_ONLINE || join(root, 'dash/src/sync/online.ts')
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 
@@ -217,7 +219,7 @@ function walk(dir: string, out: string[] = []): string[] {
 const files: Array<[string, string]> = [
   ...walk(KSRC).map((p) => [`kernel/src/${relative(KSRC, p)}`, p] as [string, string]),
   ...['slides/src', 'spaces/src', 'dash/src', 'type/src', 'home/web/src'].flatMap((d) => walk(join(root, d)).map((p) => [relative(root, p), p] as [string, string])),
-]
+].map(([rel, p]) => [rel, rel === 'dash/src/sync/online.ts' ? DASH_ONLINE : p] as [string, string])
 const ASKS = /\brelay\s*:\s*true\b/g
 const asks: Record<string, number> = {}
 const joins: string[] = []
@@ -237,6 +239,13 @@ ok(sorted(asks) === sorted(want), `[policy] relay: true appears in exactly sync/
   ok(calls.length === 3 && (b.match(/\}, RELAY\)|, RELAY\)/g) ?? []).length === 3, `[policy] blobs.ts's three netFetch calls (HEAD, PUT, GET) each pass RELAY (${calls.length} calls)`)
   const u = strip(readFileSync(join(KSRC, 'update.ts'), 'utf8'))
   ok(!/RELAY|relay\s*:/.test(u), '[policy] update.ts never asks for the exception (update checks stay sandboxed)')
+}
+{
+  // dash's transport: its socket must stay refused in a --live frame, so it must not ask
+  const d = strip(readFileSync(DASH_ONLINE, 'utf8'))
+  const calls = [...d.matchAll(/netWebSocket\(([^\n]*)\)\n/g)].map((m) => m[1])
+  ok(calls.length === 1 && !/,\s*\{/.test(calls[0]),
+    `[policy] dash's transport calls netWebSocket(url) alone, so its socket stays refused in a --live frame (${calls.join(' | ')})`)
 }
 // No app opts in yet: the app halves (slides' tryJoin, spaces, type) follow in
 // their own PRs. Until one lands, a declaring frame changes nothing for any shell.

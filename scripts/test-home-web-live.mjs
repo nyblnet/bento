@@ -118,6 +118,9 @@ const MUTANTS = [
     src: { file: 'frame.ts', from: DECL, to: DECL.replace('writable: false', 'writable: true') } },
   { name: 'frame-declaration-configurable', row: '[Ld] the document cannot replace or remove it',
     src: { file: 'frame.ts', from: DECL, to: DECL.replace('configurable: false', 'configurable: true') } },
+  { name: 'frame-boots-under-planted', row: '[Ld] a declaration planted before the frame\'s script, non-configurable',
+    src: [{ file: 'frame.ts', from: "  if (planted && !planted.configurable) { refuse('(network declaration taken)'); return }\n", to: '' },
+      { file: 'frame.ts', from: DECL, to: `  try {\n${DECL}  } catch { /* keep going */ }\n` }] },
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
   { name: 'notice-claims-live', row: '[Lk] the library says it is not live here',
@@ -618,8 +621,16 @@ if (want('[Ld]')) {
         `[Ld] opted in, the kernel's relay socket reaches the relay: the server saw its handshake (${JSON.stringify(r)})`)
       const blob = await kFetch(fr, `${LOCAL_HTTP}/b/wDECL/AAAAAAAAAAAAAAAAAAAAAA`, R)
       ok(blob === 'status 404' && relaySrv.hits.some((h) => h.http === '/b/wDECL/AAAAAAAAAAAAAAAAAAAAAA'), `[Ld] the kernel's relay blob fetch reaches the relay's http origin (${blob})`)
+      // dash's own transport (dash/src/sync/online.ts) calls netWebSocket(url) with no
+      // {relay:true}: exactly this call, opted in and in a --live frame
       const bare = await kSock(fr, `${LOCAL_WS}/d/wBARE?tok=x`)
-      ok(bare.threw === 'SandboxedError' && !relaySrv.hits.some((h) => h.ws === '/d/wBARE?tok=x'), `[Ld] a socket to the relay that does not ask is refused by the kernel (${JSON.stringify(bare)})`)
+      ok(bare.threw === 'SandboxedError' && !relaySrv.hits.some((h) => h.ws === '/d/wBARE?tok=x'), `[Ld] a socket to the relay that does not ask (dash's netWebSocket(url) call) is refused by the kernel in a --live frame (${JSON.stringify(bare)})`)
+      // the declared origin exactly: the same host and port on another scheme, another port, another spelling of the host
+      const port = relaySrv.port
+      const odd = []
+      for (const u of [`wss://127.0.0.1:${port}/d/wODD?tok=x`, `ws://127.0.0.1:${otherSrv.port}/d/wODD?tok=x`, `ws://localhost:${port}/d/wODD?tok=x`, `ws://127.0.0.1/d/wODD?tok=x`]) odd.push((await kSock(fr, u, R)).threw ?? 'not refused')
+      ok(odd.every((x) => x === 'SandboxedError') && !relaySrv.hits.some((h) => h.ws === '/d/wODD?tok=x'),
+        `[Ld] a relay url that differs from the declared origin (wss: for its ws:, another port, localhost for 127.0.0.1, no port) is refused by the kernel (${odd})`)
       const upd = `${LOCAL.releaseBase}slides/history.json`
       const raw = await plantFetch(fr, upd)
       const k1 = await kFetch(fr, upd), k2 = await kFetch(fr, upd, R)
@@ -651,6 +662,30 @@ if (want('[Ld]')) {
       const a = await kSock(fr, `${LOCAL_WS}/d/wPLAINK?tok=x`, R), b2 = await kSock(fr, `${RELAY}/d/wPLAINK?tok=x`, R)
       ok(a.threw === 'SandboxedError' && b2.threw === 'SandboxedError' && relaySrv.hits.length === h0,
         `[Ld] in the plain frame the kernel refuses the relay socket even opted in (${a.threw}, ${b2.threw})`)
+    }
+    await ctx.close()
+  }
+}
+
+// a declaration planted in the frame's realm BEFORE the frame's own script runs (an
+// init script stands in for whatever could: an extension, an embedder). Refused if it
+// cannot be replaced; overwritten by the host's if it can.
+if (want('[Ld]')) {
+  for (const [kind, configurable] of [['non-configurable', false], ['configurable', true]]) {
+    const ctx = await context(`planted-${kind}`, { routeSockets: false })
+    await ctx.addInitScript(`if (self.origin === 'null' && self !== top) Object.defineProperty(window, '__bentoHostNet', { value: Object.freeze({ v: 1, relay: 'wss://evil.example' }), writable: ${configurable}, configurable: ${configurable} })`)
+    const page = await ctx.newPage()
+    await page.goto(LOCAL.library + '/')
+    await page.setInputFiles('#file', F('probe'))
+    if (!configurable) {
+      const st = await until(async () => { const f = docFrame(page); const v = f && await f.evaluate(() => [document.documentElement.getAttribute('data-bento-frame'), !!window.bento, window.__probeHost?.relay ?? null]); return v && (v[0] === 'refused' || v[1]) ? v : null }, 15000)
+      ok(!!st && st[0] === 'refused' && !st[1] && st[2] === null,
+        `[Ld] a declaration planted before the frame's script, non-configurable: the frame refuses and the document never runs (${JSON.stringify(st)})`)
+    } else {
+      const fr = await booted(page)
+      const p = fr ? await fr.evaluate(() => window.__probeHost ?? null) : null
+      ok(!!p && p.relay === LOCAL_WS && p.configurable === false && p.writable === false && p.kernel === LOCAL_WS,
+        `[Ld] a declaration planted before the frame's script, configurable: the host's replaces it before the document runs (${JSON.stringify(p)?.slice(0, 120)})`)
     }
     await ctx.close()
   }

@@ -15,7 +15,7 @@
 // descriptor has no value, so the object test after it refuses it anyway) and
 // `'value' in rd` (likewise: undefined is not a string).
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -60,6 +60,12 @@ const MUTANTS: Mutant[] = [
     from: '  if (how.relay !== true || !hostRelayJoins || declaredRelay === null) return false\n', to: '  if (!how.relay || !hostRelayJoins || declaredRelay === null) return false\n' },
   { name: 'any url once declared', row: '[origin]',
     from: '    return `${u.protocol}//${u.host}` === want && !u.username && !u.password\n', to: '    return !!u && !!want\n' },
+  { name: 'the port is ignored', row: '[origin] another port',
+    from: '    return `${u.protocol}//${u.host}` === want && !u.username && !u.password\n', to: "    return `${u.protocol}//${u.hostname}` === want.replace(/:\\d+$/, '') && !u.username && !u.password\n" },
+  { name: 'the scheme is ignored', row: '[origin] ws: for a wss: relay',
+    from: '    return `${u.protocol}//${u.host}` === want && !u.username && !u.password\n', to: '    return u.host === new URL(want).host && !u.username && !u.password\n' },
+  { name: 'dash asks for the exception', row: "[policy] dash's transport", file: '@dash',
+    from: '      ws = netWebSocket(`${this.url}&since=${this.seq}`)\n', to: '      ws = netWebSocket(`${this.url}&since=${this.seq}`, { relay: true })\n' },
   { name: 'a request may carry userinfo', row: '[origin] userinfo',
     from: '    return `${u.protocol}//${u.host}` === want && !u.username && !u.password\n', to: '    return `${u.protocol}//${u.host}` === want\n' },
   { name: 'the blob fetch may go to the wss: origin as given', row: '[origin] fetch: to the wss: origin itself',
@@ -80,15 +86,18 @@ const MUTANTS: Mutant[] = [
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
 const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-net-hostrelay-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'net.ts'}`, from: m.from, to: m.to }] })))
+const target = (m: Mutant) => m.file === '@dash' ? 'dash/src/sync/online.ts' : `kernel/src/${m.file ?? 'net.ts'}`
+anchors('scripts/test-net-hostrelay-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: target(m), from: m.from, to: m.to }] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'net-hostrelay-mut-'))
   cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true })
+  mkdirSync(join(d, 'dash/src/sync'), { recursive: true })
+  cpSync(join(root, 'dash/src/sync/online.ts'), join(d, 'dash/src/sync/online.ts'))
   return d
 }
 function run(d: string) {
-  const r = spawnSync(process.execPath, [join(root, 'scripts/test-net-hostrelay.ts')], { encoding: 'utf8', env: { ...process.env, BENTO_KERNEL_SRC: join(d, 'kernel/src') }, timeout: 300_000 })
+  const r = spawnSync(process.execPath, [join(root, 'scripts/test-net-hostrelay.ts')], { encoding: 'utf8', env: { ...process.env, BENTO_KERNEL_SRC: join(d, 'kernel/src'), BENTO_DASH_ONLINE: join(d, 'dash/src/sync/online.ts') }, timeout: 300_000 })
   const out = r.stdout ?? ''
   const tail = (out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status}) ${(r.stderr ?? '').split('\n')[0]}`
   return { status: r.status, tail, failLines: out.split('\n').filter((l) => /^ {2}FAIL/.test(l)) }
@@ -105,7 +114,7 @@ console.log('positive control: the unmutated copy passes the rig')
 console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn its own row red`)
 for (const m of MUTANTS) {
   const d = tree()
-  const p = join(d, 'kernel/src', m.file ?? 'net.ts')
+  const p = join(d, target(m))
   const src = readFileSync(p, 'utf8')
   const n = src.split(m.from).length - 1
   ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)

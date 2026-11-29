@@ -74,16 +74,6 @@ declare const __HOST_RELAY__: string | null
   const PARENT = window.parent
   const LIBRARY = __LIBRARY_ORIGIN__
 
-  // The host's network declaration (kernel/src/net.ts hostRelay), installed
-  // FIRST, in every build, before any document can run in this realm: frozen,
-  // non-writable, non-configurable, so it survives document.open (which keeps
-  // the Window and its own properties) and no document can plant or replace
-  // one. `relay` is the one relay this frame's CSP lets through in a --live
-  // build, and null in every other build (so a plain frame cannot be talked
-  // into one). It only lets the kernel stop suppressing its own relay socket
-  // and blob fetch; the frame header's connect-src stays the bound.
-  defineProperty(win, '__bentoHostNet', { value: freeze({ v: 1, relay: __HOST_RELAY__ }), writable: false, configurable: false, enumerable: false })
-
   // data-bento-frame says what this script decided, for the rigs: 'refused'
   // or 'waiting' (for the library's handshake). The document replaces it.
   const mark = (state: string) => doc.documentElement.setAttribute('data-bento-frame', state)
@@ -93,6 +83,22 @@ declare const __HOST_RELAY__: string | null
     p.textContent = 'This page only runs inside bento/home. ' + why
     doc.body.appendChild(p)
   }
+  // The host's network declaration (kernel/src/net.ts hostRelay), installed
+  // FIRST, in every build, before any document can run in this realm: frozen,
+  // non-writable, non-configurable, so it survives document.open (which keeps
+  // the Window and its own properties) and no document can plant or replace
+  // one. `relay` is the one relay this frame's CSP lets through in a --live
+  // build, and null in every other build (so a plain frame cannot be talked
+  // into one). It only lets the kernel stop suppressing its own relay socket
+  // and blob fetch; the frame header's connect-src stays the bound.
+  // Something that ran in this realm before this script (nothing a host
+  // serves, so a hostile extension or embedder) may have planted one: a
+  // non-configurable one cannot be replaced, so refuse rather than boot under
+  // a declaration this host did not make. A configurable one is overwritten.
+  const planted = gp(win, '__bentoHostNet')
+  if (planted && !planted.configurable) { refuse('(network declaration taken)'); return }
+  defineProperty(win, '__bentoHostNet', { value: freeze({ v: 1, relay: __HOST_RELAY__ }), writable: false, configurable: false, enumerable: false })
+
   // Opaque or nothing: a lost header must not leave document code running on
   // the frame site's real origin, which every library user shares.
   if (win.origin !== 'null') { refuse('(not sandboxed)'); return }

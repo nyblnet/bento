@@ -565,7 +565,8 @@ measures exactly that, and the page still says the document is not live here.
 The kernel half of joining is in place. Before any document can run, the frame
 script installs a declaration, `window.__bentoHostNet = {v: 1, relay}`, frozen,
 non-writable and non-configurable, so it survives `document.open` and no
-document can plant or replace one. `relay` is the build's relay in a `--live`
+document can plant or replace one (if something that ran in the frame before
+its script planted a non-configurable one, the frame refuses to boot). `relay` is the build's relay in a `--live`
 build and null in every other. A kernel that knows the declaration
 (`hostRelay()` in kernel/src/net.ts) reads it once, when it loads, and from
 then on lets exactly two requests leave the frame: the relay socket and the
