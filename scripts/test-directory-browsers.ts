@@ -37,7 +37,7 @@
 //   · the event log carries ob on every entry; the status route reports the
 //     standing; CORS is per route, and a path that is no route gets none.
 
-import worker, { Roster, Ledger } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
 import * as workerModule from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { issueChallenge } from '../server/directory/src/challenge.js'
@@ -49,7 +49,7 @@ import { BROWSER_LIMITS } from '../server/directory/src/browsers.js'
 import { HOME_ROUTES, WEB_ROUTES, STATUS_ROUTE } from '../server/directory/src/seam.js'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildRos, buildWout, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
-import { buildDeviceCert, buildWren, buildWret, parseWatt, verifyDevice, CEREMONY_CAP_MS, WATT_MAX_MS } from '../kernel/src/devices.ts'
+import { buildDeviceCert, buildWren, buildWret, parseWatt, verifyDevice, verifyInc, CEREMONY_CAP_MS, WATT_MAX_MS } from '../kernel/src/devices.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 const { LIMITS } = workerModule
 
@@ -139,6 +139,7 @@ const env: Record<string, unknown> = {
 const ROSTER = namespace(Roster as never)
 env.ROSTER = ROSTER
 env.LEDGER = namespace(Ledger as never)
+env.OBINDEX = namespace(ObIndex as never) // the incident lever's day index and records (obindex.js)
 /** Did the request reach the hung send? Bounded, so a request that never gets there fails a row instead of hanging the rig. */
 async function reached(h: { called: Promise<void> }) {
   let t: ReturnType<typeof setTimeout> | undefined
@@ -1326,12 +1327,17 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   const inc = [{ id: 'inc-1', from: now - DAY, to: null }, { id: 'inc-0', from: now - 9 * DAY, to: now - 8 * DAY }]
   env.INCIDENTS = JSON.stringify(inc)
   const r = await checkin(fay, FB)
-  ok(r.status === 200 && JSON.stringify(r.j.incidents) === JSON.stringify(inc), `a check-in carries every published record (${JSON.stringify(r.j.incidents)})`)
+  const plain = (l: unknown) => JSON.stringify(((l ?? []) as Record<string, unknown>[]).map((x) => ({ id: x.id, from: x.from, to: x.to })))
+  ok(r.status === 200 && plain(r.j.incidents) === JSON.stringify(inc), `a check-in carries every published record (${plain(r.j.incidents)})`)
+  // SD5 (security's 948 item 2): each record carries the kernel's inc. text, signed by the directory key, never issued before its end
+  const vs = await Promise.all(((r.j.incidents ?? []) as Record<string, string>[]).map((x) => verifyInc(x.inc, x.sig, { directoryKeys: DIR_KEYS, now })))
+  ok(vs.length === 2 && vs.every((v, i) => v.ok && v.value.id === inc[i].id && v.value.from === inc[i].from && v.value.to === inc[i].to && (v.value.to === null || v.value.to <= v.value.issuedAt)),
+    `each variable record is served signed (inc. verifies under dir-1 and names the same window) (${vs.map((v) => v.ok ? 'ok' : v.reason).join(', ')})`)
   const st = await api('GET', `${STATUS_ROUTE}?e=${fay}&c=x`)
   ok(st.status === 400, 'status with no certificate hash → 400')
   const st2 = await api('GET', `${STATUS_ROUTE}?e=nobody@example.com&c=${await sha256b64u('x')}`)
-  ok(st2.status === 200 && st2.j.state === 'unknown' && JSON.stringify(st2.j.incidents) === JSON.stringify(inc), 'status for no account: unknown, with the records (no existence oracle)')
-  for (const bad of ['nope', '{}', '[{"id":"x","from":1}]', '[{"id":"X!","from":1,"to":null}]', '[{"id":"x","from":5,"to":4}]', '[{"id":"x","from":1,"to":null,"more":1}]', '[{"id":"x","from":"1","to":null}]']) {
+  ok(st2.status === 200 && st2.j.state === 'unknown' && plain(st2.j.incidents) === JSON.stringify(inc), 'status for no account: unknown, with the records (no existence oracle)')
+  for (const bad of ['nope', '{}', '[{"id":"x","from":1}]', '[{"id":"X!","from":1,"to":null}]', '[{"id":"x","from":5,"to":4}]', '[{"id":"x","from":5,"to":5}]', '[{"id":"x","from":1,"to":null,"more":1}]', '[{"id":"x","from":"1","to":null}]']) {
     env.INCIDENTS = bad
     const hn = (await homeCh(fay)).j.nonce as string
     const b = await checkin(fay, FB, { nonce: hn })
@@ -1395,6 +1401,146 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   try { race = await enrol(kai, KB2, K1, { get: { count: 40 } }) } finally { sp.verify = orig }
   ok(race.status === 403 && race.j.error === 'assertion' && !(await storeOf(kai)).has(`wd:${KB2.pub}`), `another assertion with the same counter landing while an enrolment is checked → 403 assertion, nothing stored (${err(race)})`)
   ok((await enrol(kai, KB2, K1, { get: { count: 41 } })).status === 200, 'control: the next counter enrols')
+}
+
+// =====================================================================
+// 5b. A8: a renewal is refused in each state a peer's 24-hour bound rests on
+// =====================================================================
+// Security's A8 (R1c): a peer stops accepting a browser's certificate within
+// one watt. lifetime ONLY if the directory refuses the renewal when the
+// certifying passkey is no longer an unquarantined member of the current head,
+// after a sign-out everywhere (wout.), after the account is deleted, and for a
+// certificate the incident lever marked. Each row renews in its state; the
+// lever's own rows are in test-directory-lever.ts (L1, L3), the sign-out's in
+// section 4 above. [absent] rows plant a record or field missing: the standing
+// fails closed.
+{
+  const a8 = 'a8-mia@example.com', M1 = await Authn.make(), M2 = await Authn.make()
+  await setup(a8, M1)
+  await request(a8, M1, { add: M2 })
+  now += ROSTER_WAIT_MS
+  const MB = await Browser.make(), MB1 = await Browser.make()
+  const e = await enrol(a8, MB, M2)
+  ok(e.status === 200 && (await checkin(a8, MB)).status === 200, `A8 control: a browser M2 certified renews (${err(e)})`)
+  // [member, waiting] another member's removal of M2 waits; until it ripens the head still holds M2
+  const rm = await request(a8, M1, { remove: M2.pub })
+  const rmAt = now
+  ok(rm.status === 202 && rm.j.inForce !== true, `A8 another member's removal of the certifying passkey waits (${err(rm)} inForce=${rm.j.inForce})`)
+  ok((await checkin(a8, MB)).status === 200, 'A8 while the removal waits, the certificate still renews (a waiting change is not a head)')
+  // the challenge is taken a moment BEFORE the removal is due (the challenge route ripens too): the
+  // check-in itself must ripen the head it judges by, with nothing else run in between
+  now = rmAt + ROSTER_WAIT_MS - 30_000
+  const hn = (await homeCh(a8)).j.nonce as string
+  now = rmAt + ROSTER_WAIT_MS + 1
+  const due = await checkin(a8, MB, { nonce: hn })
+  ok(due.status === 403 && due.j.error === 'revoked' && due.j.by === 'member' && due.j.watt === undefined,
+    `A8 [member] the removal comes due with no alarm and no other request: the renewal ripens it first → 403 revoked by member, no watt (${err(due)} ${due.j.by})`)
+  ok((await statusOf(a8, e.text)) === 'revoked', 'A8 [member] its status reads revoked')
+
+  // the account with no head, as a deletion leaves it (and as it stands mid-purge, with the certificate and
+  // the passkey record not yet removed): nobody is a member, so nothing renews
+  const M3 = await Authn.make()
+  const dd = 'a8-dov@example.com'
+  await setup(dd, M3)
+  const DB = await Browser.make()
+  const de = await enrol(dd, DB, M3)
+  ok(de.status === 200 && (await checkin(dd, DB)).status === 200, `A8 control: dov's browser renews (${err(de)})`)
+  const keep = (await storeOf(dd)).get('head')
+  // a mutant that breaks setup or enrolment leaves nothing to plant over: fail a row, never throw (a crashed rig is no kill)
+  const ready = !!keep && (await storeOf(dd)).has(`pk:${M3.pub}`) && (await storeOf(dd)).has(`wd:${DB.pub}`)
+  ok(ready, 'A8 setup: dov has a head, a passkey record and a certificate to plant over')
+  if (ready) {
+  const dn = (await homeCh(dd)).j.nonce as string // taken while the account stands: the head route answers 404 without one
+  await plant(dd, (st) => { st.delete('head') })
+  const gone = await checkin(dd, DB, { nonce: dn })
+  ok(gone.status === 403 && gone.j.error === 'revoked' && gone.j.watt === undefined && (await storeOf(dd)).has(`wd:${DB.pub}`) && (await storeOf(dd)).has(`pk:${M3.pub}`),
+    `A8 [deleted, absent head] no head, the certificate and passkey record still stored → 403 revoked, no watt (${err(gone)})`)
+  ok((await statusOf(dd, de.text)) === 'revoked', 'A8 [deleted, absent head] its status reads revoked')
+  // [absent] a head with no member list
+  await plant(dd, (st) => { const { members: _m, ...rest } = keep as Record<string, unknown>; st.set('head', rest) })
+  const nm = await checkin(dd, DB)
+  ok(nm.status === 403 && nm.j.error === 'revoked', `A8 [absent] a head without members → 403 revoked, never a crash (${err(nm)})`)
+  await plant(dd, (st) => { st.set('head', keep) })
+  ok((await checkin(dd, DB)).status === 200, 'A8 control: the head put back, it renews')
+  // [absent] the passkey record, its addedAt, the certificate's ceremonyAt, its signer
+  const pkRec = (await storeOf(dd)).get(`pk:${M3.pub}`) as Record<string, unknown>
+  const wdRec = (await storeOf(dd)).get(`wd:${DB.pub}`) as Record<string, unknown>
+  const absent = async (what: string, mutate: (st: Map<string, unknown>) => void) => {
+    await plant(dd, mutate)
+    const r = await checkin(dd, DB)
+    ok(r.status === 403 && r.j.error === 'revoked' && r.j.watt === undefined, `A8 [absent] ${what} → 403 revoked, no watt (${err(r)})`)
+    ok((await statusOf(dd, de.text)) === 'revoked', `A8 [absent] ${what}: status revoked`)
+    await plant(dd, (st) => { st.set(`pk:${M3.pub}`, pkRec); st.set(`wd:${DB.pub}`, wdRec); st.set('head', keep) })
+    ok((await checkin(dd, DB)).status === 200, `A8 control: ${what} put back, it renews`)
+  }
+  await absent('no passkey record', (st) => { st.delete(`pk:${M3.pub}`) })
+  await absent('a passkey record with no addedAt', (st) => { const { addedAt: _a, ...r } = pkRec; st.set(`pk:${M3.pub}`, r) })
+  await absent('a passkey record whose addedAt is null', (st) => { st.set(`pk:${M3.pub}`, { ...pkRec, addedAt: null }) })
+  await absent('a certificate with no ceremonyAt', (st) => { const { ceremonyAt: _c, ...r } = wdRec; st.set(`wd:${DB.pub}`, r) })
+  await absent('a certificate with no signer', (st) => { const { signer: _s, ...r } = wdRec; st.set(`wd:${DB.pub}`, r) })
+  // [member, kind] the signer listed, but as something other than a passkey
+  await absent('the signer listed as a member of no kind', (st) => {
+    const h = st.get('head') as { members: Member[] }
+    st.set('head', { ...h, members: h.members.map((m) => m.pub === M3.pub ? { pub: m.pub, quarantined: false } as unknown as Member : m) })
+  })
+  }
+}
+
+// A8 races (security's M1 on #1014, its probes P6 and P7): a ripen that mails opens the input gate; a
+// sign-out everywhere or a lever run landing then must stay in force, never be overwritten by the copy of
+// the record a check-in read before the mark. The check-in's nonce is taken 30 s before the change is
+// due (the challenge route ripens too), so the check-in op itself is what ripens, and mails
+{
+  const raceSetup = async (a: string) => {
+    const A1 = await Authn.make(), A2 = await Authn.make()
+    await setup(a, A1)
+    const B = await Browser.make()
+    const e = await enrol(a, B, A1)
+    await request(a, A1, { add: A2 })
+    now += ROSTER_WAIT_MS - 30_000
+    const nn = (await homeCh(a)).j.nonce as string
+    now += 30_000
+    return { A1, B, e, nn }
+  }
+  const wdOf = async (a: string, B: Browser) => (await storeOf(a)).get(`wd:${B.pub}`) as { revokedAt?: number | null; revokedBy?: string } | undefined
+  // [wout. race]
+  {
+    const a = 'a8-race-so@example.com'
+    const { A1, B, e, nn } = await raceSetup(a)
+    const h = hangNext()
+    const cp = checkin(a, B, { nonce: nn })
+    const got = await reached(h)
+    const so = got ? await doOp(a, 'browserRevokeAll', { by: A1.pub, os: S }) : { status: -1, j: {} as Record<string, unknown> }
+    h.release(true)
+    const c = await cp
+    const mark = (await wdOf(a, B))?.revokedAt
+    now += 1000
+    const c2 = await checkin(a, B)
+    ok(e.status === 200 && got && so.status === 200 && so.j.revoked === 1, `A8 race setup: the check-in is held on its ripen's mail, and a sign-out everywhere lands then (${err(e)} reached=${got} ${err(so)})`)
+    ok(!!mark && c.j.watt === undefined && c2.status === 403 && c2.j.error === 'revoked' && c2.j.by === 'signout',
+      `A8 [wout., race] the mark stays and the racing and next check-ins renew nothing (mark=${mark}, racing ${err(c)}, next ${err(c2)} ${c2.j.by})`)
+  }
+  // [lever race]
+  {
+    const a = 'a8-race-lv@example.com'
+    const { B, e, nn } = await raceSetup(a)
+    const h = hangNext()
+    const cp = checkin(a, B, { nonce: nn })
+    const got = await reached(h)
+    let lr = { status: -1, j: {} as Record<string, unknown> }
+    if (got) {
+      const r = await ROSTER.get(await addressKey(a)).fetch('https://roster/lever', { method: 'POST', body: JSON.stringify({ op: 'lever', id: 'inc-a8-race', t0: e.ch.at - 1, t1: e.ch.at + 1, open: false }) })
+      lr = { status: r.status, j: await r.json() as Record<string, unknown> }
+    }
+    h.release(true)
+    const c = await cp
+    const by = (await wdOf(a, B))?.revokedBy
+    now += 1000
+    const c2 = await checkin(a, B)
+    ok(e.status === 200 && got && lr.status === 200, `A8 race setup: the check-in is held on its ripen's mail, and the lever runs then (${err(e)} reached=${got} ${lr.status})`)
+    ok(by === 'incident' && c.j.watt === undefined && c2.status === 403 && c2.j.by === 'incident',
+      `A8 [lever, race] the mark stays and the racing and next check-ins renew nothing (revokedBy=${by}, racing ${err(c)}, next ${err(c2)} ${c2.j.by})`)
+  }
 }
 
 // =====================================================================

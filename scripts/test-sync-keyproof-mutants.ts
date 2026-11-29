@@ -22,7 +22,8 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 
 type Edit = { file: string; from: string; to: string }
 const KP = 'kernel/src/sync/keyproof.ts', SS = 'kernel/src/sync/session.ts', ID = 'kernel/src/sync/idproof.ts'
-const MUTANTS: Array<{ name: string; edits: Edit[] }> = [
+// `row`, when given: the rig must go red ON that row (a FAIL line carrying it), not merely somewhere
+const MUTANTS: Array<{ name: string; edits: Edit[]; row?: string }> = [
   { name: 'the signature is not checked', edits: [{ file: KP,
     from: '    return await crypto.subtle.verify(ALG, key,', to: '    return true || await crypto.subtle.verify(ALG, key,' }] },
   { name: 'the proof text leaves out the actor', edits: [{ file: KP,
@@ -100,7 +101,9 @@ const MUTANTS: Array<{ name: string; edits: Edit[] }> = [
     from: '    if (hello || this.idSendFull) { out.idp = me.proof; this.idSendFull = false }', to: '    { out.idp = me.proof; this.idSendFull = false }' }] },
   { name: 'useIdentity(null) keeps the earlier identity', edits: [{ file: SS,
     from: '    const gen = ++this.idGen\n    this.clearIdentity(false)\n', to: '    const gen = ++this.idGen\n' }] },
-  { name: 'the signing key is not checked against the certified key', edits: [{ file: SS,
+  // a signature from ANOTHER key now asks whoami again ('rekey', above it), so what this
+  // check still decides alone is a signature that names no key at all
+  { name: 'the signing key is not checked against the certified key', row: 'a signature that does not name its key is not used', edits: [{ file: SS,
     from: '    if (!res || res.ok !== true || res.pub !== me.pub || typeof res.sig', to: '    if (!res || res.ok !== true || typeof res.sig' }] },
   { name: 'a hanging agent signature is not timed out', edits: [{ file: SS,
     from: '      new Promise<null>((r) => { timer = setTimeout(() => r(null), SyncSession.ID_SIGN_TIMEOUT_MS) }),\n', to: '' }] },
@@ -129,7 +132,31 @@ const MUTANTS: Array<{ name: string; edits: Edit[] }> = [
     from: "    const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null\n    if (gen !== this.idGen) return me\n",
       to: "    const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null\n" }] },
   { name: 'F3: a signature finishing after withdrawal rides the beat', edits: [{ file: SS,
-    from: "      ik = await this.signIdKey(me, room)\n      if (gen !== this.idGen) return {}\n", to: "      ik = await this.signIdKey(me, room)\n" }] },
+    from: "      let got = await this.signIdKey(me, room)\n      if (gen !== this.idGen) return {}\n", to: "      let got = await this.signIdKey(me, room)\n" }] },
+  // re-authentication ("Confirm it's you"): the agent signs with a new device key
+  { name: 'reauth: a signature from another key is dropped, never asking whoami again', row: 'a signature from another key asks whoami again', edits: [{ file: SS,
+    from: "    if (res && res.ok === true && typeof res.pub === 'string' && res.pub !== me.pub) return 'rekey'\n", to: '' }] },
+  { name: "reauth: a 'reauth' refusal does not ask whoami again", row: "a 'reauth' refusal asks whoami again", edits: [{ file: SS,
+    from: "    if (res && res.ok === false && res.reason === 'reauth') return 'rekey'\n", to: '' }] },
+  { name: 'reauth: the new key carried with the old proof', row: 'the peer holds the new proof for the new key', edits: [{ file: SS,
+    from: '    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }\n', to: '    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: me.proof, hash: me.hash, account: me.account }\n' }] },
+  { name: 'reauth: a null whoami on asking again keeps the identity', row: 'a null whoami on asking again withdraws', edits: [{ file: SS,
+    from: "    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }\n", to: "    if (who && hash && (typeof who.accountPub !== 'string' || who.accountPub !== me.account)) { this.clearIdentity(); return null }\n    if (!who || !hash) return null\n" }] },
+  { name: 'reauth: whoami naming another account is switched to', row: 'whoami naming another account on asking again', edits: [{ file: SS,
+    from: "    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }\n", to: '    if (!who || !hash) { this.clearIdentity(); return null }\n' }] },
+  { name: 'reauth: an answer naming no account passes the account check', row: 'whoami without accountPub on asking again', edits: [{ file: SS,
+    from: "    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }\n", to: '    if (!who || !hash || who.accountPub !== me.account) { this.clearIdentity(); return null }\n' }] },
+  // reidentify has ONE withdrawal check, after whoami and the hash (a check between
+  // them could never decide: nothing changes state there). Red on three rows: during
+  // whoami, during the hash, and a stale re-ask after a fresh useIdentity.
+  { name: 'reauth: a withdrawal while whoami is re-asked is not seen', row: 'withdrawn during the re-asked whoami', edits: [{ file: SS,
+    from: "    if (gen !== this.idGen || this.idSelf !== me) return null\n    // an answer naming no account", to: "    // an answer naming no account" }] },
+  { name: 'reauth: (same edit) judged on the hash window', row: 'withdrawn while the new proof is hashed', edits: [{ file: SS,
+    from: "    if (gen !== this.idGen || this.idSelf !== me) return null\n    // an answer naming no account", to: "    // an answer naming no account" }] },
+  { name: 'reauth: (same edit) judged on a stale re-ask', row: 'a stale re-ask that answers null after a fresh useIdentity', edits: [{ file: SS,
+    from: "    if (gen !== this.idGen || this.idSelf !== me) return null\n    // an answer naming no account", to: "    // an answer naming no account" }] },
+  { name: 'reauth: whoami asked again with no window', row: 'whoami is asked again at most once per refresh window', edits: [{ file: SS,
+    from: '        this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS\n        const next = await this.reidentify(me, gen)\n', to: '        const next = await this.reidentify(me, gen)\n' }] },
   { name: 'F4: an unproven beat makes the receiver ask', edits: [{ file: ID,
     from: "        if (!roomId || !f.ik || typeof f.ik !== 'object') return\n", to: "        if (!roomId || !f.ik || typeof f.ik !== 'object') { ask = idh; return }\n" }] },
   { name: 'resend: the same ik is taken again however long ago it was first accepted', edits: [{ file: ID,
@@ -144,6 +171,10 @@ const MUTANTS: Array<{ name: string; edits: Edit[] }> = [
   { name: 'a member copy does not prove its device key', edits: [{ file: SS,
     from: '    if (c.v === 2 && c.invite) return cachedMemberIdentity(this.store.doc.docId) ?? null\n', to: '' }] },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-sync-keyproof-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: m.edits })))
 
 function tree(): string {
   const d = realpathSync(mkdtempSync(join(tmpdir(), 'keyproof-mutant-')))
@@ -159,7 +190,8 @@ function tree(): string {
 function run(d: string) {
   const r = spawnSync(process.execPath, [join(d, 'scripts/test-sync-keyproof.ts')], { encoding: 'utf8', timeout: 120_000 })
   const tail = (r.stdout.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
-  return { status: r.status, tail, fails: (r.stdout.match(/^ {2}FAIL/gm) ?? []).length }
+  const failLines = r.stdout.split('\n').filter((l) => /^ {2}FAIL/.test(l))
+  return { status: r.status, tail, fails: failLines.length, failLines }
 }
 
 console.log('positive control: the unmutated copy passes the rig')
@@ -183,7 +215,8 @@ for (const m of MUTANTS) {
   }
   if (applied) {
     const r = run(d)
-    ok(r.status !== 0 && r.fails > 0, `killed: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL`}`)
+    const onRow = m.row ? r.failLines.filter((l) => l.includes(m.row!)).length : r.fails
+    ok(r.status !== 0 && r.fails > 0 && onRow > 0, `killed${m.row ? ' on its row' : ''}: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL${m.row ? `, ${onRow} on "${m.row}"` : ''}`}`)
   }
   rmSync(d, { recursive: true, force: true })
 }

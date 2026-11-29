@@ -17,11 +17,18 @@
  * worker without navigation preload (security ruling #954 C1), whose rows the
  * tripwire alone cannot hold.
  */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mutantScope } from './lib/mutant-scope.mjs'
+import { acquireMemory, runMb } from './lib/job-memory.mjs'
+import { acquireSlot, slotsDir } from './lib/job-slots.mjs'
+import { guardedKills, mutantJobs } from './lib/mutant-guard.mjs'
+import { rowsOf } from './lib/row-map.mjs'
+
+/** Lines that are a row's positive controls or preconditions, not what it judges (security n2, #1011). */
+const CONTROL = /^positive control|registered and activated|reached the page through the worker|own worker is active before the row|^no WebSocket was opened/
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RIG = path.join(ROOT, 'scripts/test-webext-tripwire-browser.mjs')
@@ -207,6 +214,11 @@ const MUTANTS = [
   { name: 'a script-free unlisted page is loud (the build\'s 404 page)', row: 'unlisted-404-build', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (false) {' },
   { name: 'an unlisted page is quiet even with a script', row: 'unlisted-404-build-script', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (!obs.flags?.length && !listedPath(list, origin, obs.url)) {' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS).
+// manifest.json edits anchor in the copy the browser rig rewrites first (it re-points the
+// tripwire script at the fixture site, and throws if the manifest no longer has that shape).
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-webext-tripwire-mutants.mjs', MUTANTS.map((m) => ({ name: m.name, edits: m.build ? homeWebSrc(m.build) : [m.edits ?? { file: m.file, from: m.from, to: m.to }].flat().map((e) => ({ ...e, file: `home/webext/${e.file}`, derived: e.file === M })) })))
 
 // A run that never reached the browser (a local port taken between freePorts and listen) is
 // run again, at most twice: it judged nothing, so it is neither red nor green.
@@ -216,33 +228,76 @@ const run = (env) => { let r = run1(env); for (let i = 0; i < 2 && !started(r); 
 const PICK = process.env.TW_ONLY_MUTANT // a substring of a mutant's name, to re-run one
 // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
 const scope = await mutantScope({ suite: 'scripts/test-webext-tripwire-mutants.mjs', rigs: ['scripts/test-webext-tripwire-browser.mjs'] })
-const plan = MUTANTS.filter((x) => !PICK || x.name.includes(PICK)).map((m) => ({ m, d: scope.decide(m, [m.edits ?? { file: m.file }].flat().map((e) => `home/webext/${e.file}`)) }))
+const plan = MUTANTS.filter((x) => !PICK || x.name.includes(PICK)).map((m) => ({ m, d: scope.decide(m, m.build ? m.build.map((e) => `home/web/src/${e.file}`) : [m.edits ?? { file: m.file }].flat().map((e) => `home/webext/${e.file}`)) }))
 for (const { m, d } of plan) if (d.skip) scope.notRerun(m.name, d.why)
 if (plan.every((p) => p.d.skip)) { console.log(scope.summary()); process.exit(0) }
 const rows = [...new Set(plan.filter((p) => !p.d.skip).map((p) => p.m.row))]
-console.log(`control: rows ${rows.join(', ')} unmutated`)
-const control = run({ TW_ROWS: rows.join(',') })
+// (the control runs beside the mutants' first round: its verdict still gates the
+// whole suite below, and under load it can only fail, never pass a mutant)
+console.log(`control: rows ${rows.join(', ')} unmutated, beside the first round`)
+// One mutant run, asynchronously (the guard runs several at once), with the
+// same retry as run() for a rig that never started.
+const runAsync1 = (env) => new Promise((resolve) => {
+  const c = spawn(process.execPath, [RIG], { env: { ...process.env, ...env } })
+  let stdout = '', stderr = ''
+  c.stdout.on('data', (x) => { stdout += x }); c.stderr.on('data', (x) => { stderr += x })
+  const t = setTimeout(() => c.kill('SIGKILL'), 600000)
+  c.on('close', (status, signal) => { clearTimeout(t); resolve({ status, signal, stdout, stderr }) })
+})
+async function runAsync(env) { let r = await runAsync1(env); for (let i = 0; i < 2 && !started(r); i++) r = await runAsync1(env); return r }
+// a kill is the mutant applied, the run red, and a FAIL in the mutant's own row
+async function once(m) {
+  const r = await runAsync(m.build ? { TW_ROWS: m.row, TW_BUILD_MUTANT: JSON.stringify(m.build) } : { TW_ROWS: m.row, TW_MUTANT: JSON.stringify(m.edits ?? { file: m.file, from: m.from, to: m.to }) })
+  const applied = /mutant applied to/.test(r.stdout)
+  // A kill is a red line of the row's own, with the row's positive controls and
+  // preconditions (and the run's trailing socket check) all ok: a control red
+  // under load says the row did not run as meant, not that the mutant was caught.
+  const row = rowsOf(r.stdout, { subheaders: true }).filter((x) => x.key === m.row)
+  const controlsOk = row.filter((x) => CONTROL.test(x.text)).every((x) => x.ok)
+  const onRow = row.filter((x) => !x.ok && !CONTROL.test(x.text))
+  return { killed: applied && r.status === 1 && onRow.length > 0 && controlsOk, applied, status: r.status, signal: r.signal, fail: onRow[0]?.text ?? (controlsOk ? '' : `a control red: ${row.find((x) => CONTROL.test(x.text) && !x.ok)?.text}`), tail: (r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400) }
+}
+let failures = 0
+const todo = plan.filter((p) => !p.d.skip)
+const ran = todo.length
+const jobs = mutantJobs(4)
+const t0 = Date.now()
+// (run1 is synchronous: the control goes through the async runner)
+// The control counts against the same limit as the mutants: under check.mjs it
+// holds a slot and its memory (giving the wait up if the mutants finish first,
+// then running on the step's own slot after them); by hand, the mutants run
+// jobs - 1 at a time beside it, and at jobs 1 it runs first, alone.
+const controlEnv = { TW_ROWS: rows.join(',') }
+const shared = !!slotsDir()
+let mutantsDone = false
+const controlRun = (async () => {
+  if (!shared) return jobs > 1 ? runAsync(controlEnv) : null
+  const release = await acquireSlot(undefined, undefined, () => !mutantsDone)
+  if (!release) return null
+  const free = await acquireMemory(runMb(), undefined, undefined, () => !mutantsDone)
+  if (!free) { release(); return null }
+  try { return await runAsync(controlEnv) } finally { free(); release() }
+})()
+const first = !shared && jobs <= 1 ? await runAsync(controlEnv) : null
+const verdicts = await guardedKills(todo.map((p) => p.m), once, { jobs: shared ? jobs : Math.max(1, jobs - 1) })
+mutantsDone = true
+const control = first ?? (await controlRun) ?? (await runAsync(controlEnv))
 if (control.status !== 0) {
   console.log(control.stdout.split('\n').filter((l) => /FAIL|checks passed/.test(l)).join('\n'))
   console.error('FAIL: the rows are red without a mutant, so no mutant result means anything')
   process.exit(1)
 }
 console.log(`  ok    ${control.stdout.trim().split('\n').at(-1)}`)
-let failures = 0, ran = 0
-for (const { m, d } of plan) {
-  if (d.skip) continue
-  ran++
-  const r = run(m.build ? { TW_ROWS: m.row, TW_BUILD_MUTANT: JSON.stringify(m.build) } : { TW_ROWS: m.row, TW_MUTANT: JSON.stringify(m.edits ?? { file: m.file, from: m.from, to: m.to }) })
-  const applied = /mutant applied to/.test(r.stdout)
-  const red = r.status === 1 && /FAIL/.test(r.stdout)
-  const okay = applied && red
-  scope.record(d, okay)
-  if (!okay) failures++
-  const fail = r.stdout.split('\n').find((l) => /FAIL/.test(l))?.trim() ?? ''
-  console.log(`  ${okay ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${!applied ? 'NOT APPLIED' : red ? 'red' : 'GREEN'}${fail ? `: ${fail.slice(5, 120)}` : ''}`)
-  // a run that is neither red nor clean says why (a crash or a timeout is not a pass, and not a red row either)
-  if (!okay) console.log(`        exit ${r.status} ${r.signal ?? ''} ${r.error?.message ?? ''} | ${(r.stdout + r.stderr).trim().split('\n').slice(-4).join(' | ').slice(0, 400)}`)
-}
+todo.forEach(({ m, d }, i) => {
+  const v = verdicts[i]
+  scope.record(d, v.killed)
+  if (!v.killed) failures++
+  const last = v.runs.at(-1)
+  const flaky = v.runs.filter((r) => r.killed).length && v.runs.some((r) => !r.killed) ? ` (runs: ${v.runs.map((r) => `${r.killed ? 'red' : 'not red'}${r.alone ? ' alone' : ''}`).join(', ')})` : ''
+  console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${!last.applied ? 'NOT APPLIED' : v.killed ? `red: ${v.how}` : `not red on its row: ${v.how}`}${last.fail ? `: ${last.fail.slice(0, 110)}` : ''}${flaky}`)
+  if (!v.killed) console.log(`        exit ${last.status} ${last.signal ?? ''} | ${last.tail}`)
+})
+console.log(`  note  ${ran} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((n, v) => n + v.runs.length, 0)} runs`)
 console.log(`\n${ran - failures}/${ran} mutants red on their row`)
 if (scope.summary()) console.log(scope.summary())
 process.exit(failures ? 1 : 0)

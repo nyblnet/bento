@@ -15397,6 +15397,82 @@ replaced before this shipped.
   default, never tighten the row, widen the tap area onto the Slideshow pill,
   or never draw the dot each turn rows red.
 
+## 2026-11-22 — bento/id directory: the incident lever (SD5)
+
+- **What it does.** A maintainer-run command over a window [t0, t1] revokes
+  every browser certificate whose ceremony was in the window at bento/home's
+  request (`ob` exactly 1, `ceremonyAt` in [t0, t1] inclusive: the kernel's
+  `leverCovers`, the predicate every peer judges an incident by, so the two
+  cannot disagree; never the record's enrolment `loggedAt` or a renewal, and
+  `kernel/fixtures/lever-v1.json` holds both to the same rows), voids a waiting member
+  change asked for at bento/home's request in the window (as a Cancel: nobody
+  suspended, no cooldown, a hold respected), mails each affected address once
+  with a "Revert this change" link for each change in the window that took
+  effect and added a passkey, and publishes a signed incident record.
+- **The revert never suspends the requester.** It uses the kernel's authority
+  `l`, whose target is the member the cited change ADDED; the removal follows
+  72 hours later under `x`, with the usual undo `u`. The requester may have
+  done nothing wrong: the page that asked did. A change that REMOVED a passkey
+  cannot be reverted this way (no directory word adds a member); the mail says
+  so in words, and a kernel word for it is a separate question.
+- **The window is only as good as `rq`.** `ob` = 1 means the sign-in host
+  reported bento/home as the opener. It selects the lever's window and nothing
+  else decides on it; a hostile sign-in host could report another opener, so
+  the lever is trustworthy only while the sign-in host is honest.
+- **Revocations are sticky.** A lever revocation is stamped on the record
+  (`revokedBy: 'incident'`) and `standing()` reads it before membership: no
+  undo, re-add or new head revives it. A peer that is offline keeps accepting
+  the last countersign until it expires (24 hours at most).
+- **Finding the accounts.** Per-address objects cannot be listed, so a new
+  `ObIndex` object keeps, per UTC day, the storage name (a hash) of every
+  account with an `ob` = 1 event. It is written before anything is stored for
+  the event; a failed write fails the request (over-include, never miss).
+- **Authority.** `POST /v1/lever` takes only a command signed by an OFFLINE
+  lever key (`LEVER_PUBKEY`; never the release key or the directory key),
+  issued within 5 minutes, with a single-use nonce. Empty `LEVER_PUBKEY` turns
+  the route off. No CORS; no public route reaches the Roster's lever op.
+- **Incident records are signed.** Every record a check-in or status answer
+  carries is `{id, from, to, inc, sig}`, `inc` being the kernel's `inc.` text
+  under the directory's online key, never issued with `to` after `issuedAt`.
+  The `INCIDENTS` variable stays as a break-glass beside the stored records;
+  an id in both, or anything that does not read, answers 500.
+- **D1 awaits the maintainer.** While any record is open, a new browser
+  enrolment and its challenge answer 503 `incident`. This is one constant,
+  `INCIDENT_ENROL` in `server/directory/src/browsers.js`, built as `'refuse'`
+  (the recommendation); `'allow'` restores the earlier behaviour. The rig runs
+  both values.
+- **Detection is separate.** The tripwire is one way the maintainer learns to
+  pull the lever; nothing pulls it automatically.
+- **Idempotent by item, not by window.** An account remembers, per incident,
+  which certificates and changes a mail already named, never just "done": a
+  run while the incident is open, then a run over a wider window, must still
+  void a change the hostile page asked for in between and revoke a
+  certificate the first window missed. A void whose mail failed is kept until
+  a mail names it.
+- **An earlier revocation becomes the incident's.** A certificate in the
+  window that was already signed out is re-marked `revokedBy: 'incident'`
+  (keeping its earlier time) and named in the mail: whoever judges a
+  statement it signed must see the incident, and signing out first must not
+  erase that.
+- **The global record store sits behind every limit.** A browser check-in
+  reads the incident records only after its signature, challenge and per-IP
+  charge pass, and before the Roster countersigns or spends anything, so an
+  unreadable store still countersigns nothing.
+- **Asked alongside D1.** Roster changes asked for at bento/home's request
+  are still accepted while an incident is open (the next run voids them).
+  Whether to refuse them under the same constant is part of the maintainer's
+  D1 ruling.
+- **The local drill's mail read-back is gated by a signature, not by the
+  caller's address** (2026-11-23). A local directory logs its mail, so the
+  lever's drill reads the setup link and the incident mail back through a
+  development-only route. `wrangler dev` takes `cf-connecting-ip` from the
+  client, so on a dev directory bound to a LAN address anyone could claim to
+  be 127.0.0.1 and read setup links. Each read-back is therefore signed by the
+  drill key over the address it reads (its own `ldm.` text, never a lever
+  command), fresh and single use, and verified against `LEVER_PUBKEY`; the
+  loopback test stays as a second gate. Every refusal answers as an unknown
+  route given the same body.
+
 ## 2026-11-22 — The bento/home tripwire sees the parse as it happens, and a visit cut short is not a tamper warning
 
 Two gaps the security re-check found in the tripwire (entries above), the limit that leaves on links from other sites, a response header nothing checked, and a waiver a service worker could use:
@@ -16457,8 +16533,9 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   bytes**, with their own reads, rather than on every source its build reads:
   an edit that builds to the same shell (a comment, a type) no longer reruns
   every browser rig of that app. An edit that changes the shell reruns them
-  all, as it must. Only those steps: a step that reads a shell without booting
-  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  all, as it must. Only those steps: the rule is that the step needs a
+  browser (check-plan.mjs shellKeyed). A step that reads a shell but needs no
+  browser, or that also scans sources (test-frame-sandbox.mjs reads every app's and
   kernel's sources by a computed path the import graph cannot see; marked
   `sources: true`), stays keyed on its sources. Security's probe for this, an
   unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
@@ -16469,6 +16546,191 @@ every verdict comes from one row. Following test-home-web-offline.mjs
 - Measured at a load of about 5 to 7: test-home-web-mutants 844 s to 219 s
   (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
   to 53 s (33/33).
+
+## 2026-11-28 — Browser mutants run side by side, and a kill must be seen twice
+
+A browser rig run beside others is slower, and a timing row can go red from
+load alone. Red on its judged row is what kills a mutant, so running browser
+mutants side by side could fake a kill. The tripwire, home-web-offline and
+kill-drill suites now run their mutants four at a time
+(`BENTO_MUTANT_JOBS`) through scripts/lib/mutant-guard.mjs:
+
+- a kill counts only when the FAIL is on the mutant's judged row (the
+  tripwire rig now prints `=== row {name}` for each selected row, so a FAIL
+  is traced to its row; the other two already matched the judged row's text);
+- a kill counts only when two independent runs side by side both went red on
+  that row; a mutant red once, or not red, is decided by a run ALONE, with
+  nothing else running, so a survivor is never decided under load;
+- test-check.mjs holds this with a scripted rig: red once then green alone is
+  not a kill, and the alone runs really are alone; a mutant of the guard that
+  counts a single red turns it red.
+
+The directory mutants name no row: a kill is any row of any of its three rigs
+going red. Each mutant now tries first the rig that judges its file (roster.js:
+test-directory-roster.ts, 2.4 s of its 2.5; browsers.js and retire.js:
+test-directory-browsers.ts, 0.6 s), and runs the other two only when that one
+does not kill it, so the verdict is that of all three. A file map alone was
+measured and refused: it lost five kills (four browsers.js mutants are caught
+only by the roster rig, one roster.js mutant only by the browsers rig).
+
+**One machine-wide job budget.** Run side by side inside a release check that
+also ran 8 steps at once, the mutant suites made about 30 heavy processes, and
+every run slowed (build mutants 266 s inside it against 53 s alone; a
+directory shard 414 s against 90 s). The two knobs are now one budget:
+check.mjs, in a release or full run, makes a folder of slots, as many as the
+cores but at most 4 (`--jobs` sets it), and hands it to every step
+(scripts/lib/job-slots.mjs). The quick check runs at most 4 steps at once too.
+Each running step holds one slot. A mutant suite runs its first mutant on its
+step's slot and takes a slot for every further one it runs at once, waiting
+while none is free. While the queue of steps is long, the suites run one mutant
+at a time; as it drains, the long suites widen into the slots the finished
+steps gave back. The guard is unchanged.
+
+**The job budget counts memory too, by measured peaks.** A browser step is not
+one core's worth of anything, and a slot per core let a release run start a
+browser per core on a machine already short of memory (deep in swap, a cold
+run's timings were unusable). So each step also holds its
+weight in MB against a memory budget, and so does every mutant run a suite
+starts beyond its first (scripts/lib/job-memory.mjs). The weights are
+measured, never guessed: every run samples every running step's whole process
+tree once a second (the tree, not the process group, because Playwright starts
+its browser in a group of its own: 6 groups under one small browser rig) and
+keeps its peak in the cache, per step signature. A suite reports how many runs
+it had going at once, and its peak is read per run. A step never measured holds
+an equal share, the budget over the slots, which is what the slots alone did.
+The weight is the larger of the last two peaks, because RSS reads low on a
+machine that is compressing memory. The budget is three quarters of what the
+machine has available when the run starts, at most half of it (`--memory`
+sets it). Waiters are served in order, so a large step is not starved, and one
+larger than the whole budget runs alone. A mutant pool's worker gives up its
+wait, slot and place in the queue alike, once no item is left: otherwise a
+suite waits on its own idle worker, and that worker on a step queued ahead of
+it which waits on the suite (security, #1011; one slot was enough to hang it).
+
+**Every mutant's anchor is checked per change.** Mutant suites run at release
+only, so a change that rewrote a mutant's target text left the mutant unable to
+apply, unseen until the release check: #998 rewrote home/web/src/library.ts and
+test-home-web-host's store-entry-by-docid mutant lost both its anchors on main.
+test-mutant-anchors.mjs (fast tier, about 2 s) asks every suite for its edits,
+and each suite prints them and exits before it runs anything
+(scripts/lib/mutant-anchors.mjs). The rig checks that each edit's text occurs
+exactly once in its target, applying a mutant's edits in order, as its suite
+does. Most suites build a target's path at run time, which the planner cannot
+follow, so the target roots are listed once (mutant-anchors.mjs TARGETS) and
+added to the rig's reads. An edit whose target is outside that list fails, so
+the list cannot go stale. So does a rig that defines mutants without the call,
+unless it is named in the rig's NOT_COVERED list with why: 15 are today, 2 with
+behaviour mutants (no text anchor) and 13 tuple-shaped ones not yet handing
+their anchors over. A suite printing its anchors exits 64, never 0, so the
+variable leaking into a real run fails every suite instead of passing them with
+no mutant run (security, #1011); check.mjs also drops it from every step. One
+edit is named and not checked: the tripwire's manifest edit, which
+anchors in a copy its rig rewrites first. That rig throws if the manifest loses
+the shape it rewrites.
+
+## 2026-11-29 — A host frame declares its relay; the kernel lets the relay socket and blob fetch through, and nothing else
+
+**The problem.** kernel/src/net.ts `sandboxed()` keeps a document off the
+network when it is framed, opaque and storage-less: that is a Microsoft Teams
+preview, and a pane that reports a policy violation is a pane that breaks. The
+bento/home library frame is all three as well, so a live document cannot join
+its session there, though the same file joins from file://. The two cannot be
+told apart from the document's side: both are sandboxed frames with no storage.
+
+**The rule.** The host says so. Before any document can run, a host frame
+installs `window.__bentoHostNet`, an own data property, non-writable and
+non-configurable, holding a frozen plain object with exactly `v: 1` and `relay`
+(null, or an exact `wss:` origin; `ws:` only to a loopback host). The kernel
+reads it once, when net.ts is evaluated, before any content renders; anything
+else (a writable or configurable property, an accessor, an unfrozen or
+non-plain object, an extra key, a wildcard or `;` host, a path, upper case,
+markup that clobbers the name) is no declaration. With one, a sandboxed
+document may make exactly the requests that ask for it (`{ relay: true }`: the
+relay socket in sync/online.ts and the three relay blob requests in
+sync/blobs.ts) to exactly that origin (its `https:` twin for blobs), and only
+after the app has called `allowHostRelay()`. `sandboxed()` itself does not
+change, so update checks, language packs and every other request stay
+refused, and the offline switch still wins. A fetch let through this way never
+follows a redirect (`redirect: 'error'`); the frame's CSP would refuse a hop
+off the relay anyway. The frame's CSP stays the bound: the declaration only
+stops the kernel suppressing itself.
+
+bento/home's frame installs the declaration in every build, first thing,
+naming the relay only in a `--live` build (`--dev` only) and null otherwise,
+so a plain frame cannot be talked into one. If something that ran in the
+frame's realm before its script (an extension, an embedder) already planted a
+non-configurable one, the frame refuses to boot; a configurable one it
+overwrites. dash's own transport calls `netWebSocket(url)` without asking, so
+its socket stays refused in a `--live` frame. Production has no relay until the
+maintainer rules on it; before a production frame gets one, either the release
+floor for live rooms ships or in-place handle writes are off for live opens.
+
+**What it does not do.** A document's own script owns its realm and could make
+the same declaration itself; the guard is against content (markup can only
+clobber a named property, never an own one) and against a loose or late
+declaration, and a forging script gains nothing its own `new WebSocket` would
+not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
+carries this kernel, so no shell joins anything new: slides' join, spaces and
+type opt in in their own changes.
+
+**Measured.** scripts/test-net-hostrelay.ts (56 rows: forgeries, including
+hosts that only start or end with a loopback name, origins including another
+port or scheme, scope, opt-in, late, offline, redirects, an unframed document,
+dash's call) and 31 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+real frame (a probe release whose first script records what it finds: the
+declaration already installed and fixed; a real relay socket and blob fetch
+pass, an update check to the release channel the CSP allows is refused by the
+kernel, a url off the declared origin by scheme, port or host spelling is
+refused with no violation, dash's bare call is refused; a declaration planted
+before the frame's script makes the frame refuse; the plain frame refuses the
+relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
+assignment are no declaration; a host-shaped one made by a script is read, the
+positive control). Five frame mutants are red on their rows; installing the
+declaration right after `document.close()` instead of first is equivalent
+(every document script is a blob: src and runs only after that task).
+
+## 2026-11-29 — bento/id: after a re-authentication the session asks whoami again and carries the new device key
+
+**The problem.** "Confirm it's you" (the agent's re-authentication) leaves the
+agent signing with a NEW device key. The sync session cached the key whoami named
+at `useIdentity` and dropped any possession signature from another key, and it
+never asked whoami again, so a person who re-authenticated stopped being proven in
+the live session until they reopened the file.
+
+**The rule.** When the agent refuses a possession signature with `reauth`, or
+signs it with a key other than the one the session carries, the session asks
+whoami again, at most once per refresh window (`SyncSession.ID_REFRESH_MS`, 30 s).
+If whoami names another key or proof, that becomes this open's identity: the proof
+goes out on the next beat, and the beat carries a possession proof only when the
+NEW key signs it (a re-sign by any other key waits for the next window). The same
+key and proof: nothing changes. null, or no proof: the identity is withdrawn for
+the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
+withdrawn too, never switched to: consent was given for the identity whoami named
+first, and an agent answers whoever is signed in now (on the web, another library
+tab may have signed someone else in). An answer that names no account at all
+counts as another one. A withdrawal by the person, or a fresh
+`useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
+after both awaits discards the re-ask. A signature that names no
+key is never used. The cached key is never swapped on the agent's word alone, and
+peers judge the switch as they judge any beat (idproof.ts): the new key is proven
+only by a possession proof signed by it, and resolved only through a proof that
+certifies it.
+
+**Also.** `serveIdentity` counts and reports an answer as served only when it is
+posted: one that finishes after `close()` is neither.
+
+**Measured.** scripts/test-sync-keyproof.ts `[K-ID3b reauth]`: a re-authenticated
+agent's new key is proven and resolved at the peer without reopening; a `reauth`
+refusal asks whoami again, and the person is proven again after confirming; a key
+whoami does not name is never proven, with whoami asked at most once per window; a
+re-sign by the old key is not taken; a null whoami withdraws; another account
+withdraws and is never announced; a withdrawal during the re-asked whoami or the
+hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
+key is not used; at the receiver, a switch signed by the old key or carrying the
+old proof is not taken. Eleven mutants, each red on its row
+(scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
+pins the served count, with its mutant.
+
 
 ## 2026-11-22 — The bento/home tripwire holds the library's worker to the honest worker's own requests
 

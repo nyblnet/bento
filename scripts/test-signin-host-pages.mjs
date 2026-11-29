@@ -75,15 +75,23 @@ const MUTANTS = {
   'stop-unconfirmed': [['public/account.js', "  show('confirm-stop')\n})", "  show('working')\n  await stopReset(account, reset)\n  show('reset-stopped')\n})"]],
   // framing allowed
   'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
+  // W: a worker script the site serves, so the worker rows test the CSP and not a 404
+  // (an edit with no `from` writes a new file). Every worker run is this plus a mutant.
+  'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
+    ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
+  // W: the stated worker-src 'none' dropped (security ruling-996 n3): it falls back to script-src 'self'
+  'no-worker-src': [['src/worker.js', `  "worker-src 'none'",\n`, '']],
 }
 const tmp = mkdtempSync(join(tmpdir(), 'signin-pages-'))
 let tagN = 0
 async function site(mutant) {
   if (!mutant) return siteHandler(ROOT)
-  const dir = join(tmp, mutant + ++tagN)
+  const dir = join(tmp, mutant.replace(/\+/g, '_') + ++tagN)
   cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of MUTANTS[mutant]) {
-    const f = join(dir, file), text = readFileSync(f, 'utf8')
+  for (const [file, from, to] of mutant.split('+').flatMap((m) => MUTANTS[m])) {
+    const f = join(dir, file)
+    if (from === null) { writeFileSync(f, to); continue }
+    const text = readFileSync(f, 'utf8')
     const n = text.split(from).length - 1
     if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times in ${file}, not once; update the mutant`)
     writeFileSync(f, text.replace(from, () => to))
@@ -135,6 +143,7 @@ function world() {
   const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(dirMod.Roster, env)
   env.LEDGER = namespace(dirMod.Ledger, env)
+  env.OBINDEX = namespace(dirMod.ObIndex, env)
   const raw = (key) => env.ROSTER.objs.get(key)?.store
   const stub = signinDirectory({
     mail: (m) => mails.push(m),
@@ -353,6 +362,48 @@ try {
   ok(fr === 'not rendered' || fr === 'no-state', `attacker.example frames /account: not rendered (${fr})`)
   fr = await framed('framed')
   ok(['signed-out', 'signed-in', 'loading'].includes(fr), `MUTANT framed: /account renders inside attacker.example (${fr})`)
+
+  console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
+  // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
+  // A dedicated worker posts 'up' once it runs; a service worker registration resolves. The
+  // violations say which directive refused it. Chromium routes a service worker's first
+  // script fetch, but its later update checks bypass Playwright's routing and go to the real
+  // host, so where the CSP lets one register (the last run) Chromium does not register one;
+  // WebKit is that run's service-worker control, and unregisters it at once so no later
+  // section runs under it.
+  const workers = async (mutant, sw = true) => {
+    await reset('worker-file' + (mutant ? '+' + mutant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
+    return p.evaluate(async (sw) => {
+      const seen = []
+      addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective))
+      const dedicated = await new Promise((done) => {
+        let w
+        try { w = new Worker('/probe-worker.js') } catch (e) { return done('threw ' + e.name) }
+        w.onmessage = (m) => done(m.data === 'up' ? 'started' : 'message ' + m.data)
+        w.onerror = () => done('error event')
+        setTimeout(() => done('nothing in 3 s'), 3000)
+      })
+      let service = 'no serviceWorker'
+      if (!sw) service = 'not tried'
+      else if (navigator.serviceWorker) {
+        try { const reg = await navigator.serviceWorker.register('/probe-worker.js'); service = 'registered'; await reg.unregister() } catch (e) { service = 'threw ' + e.name + ': ' + String(e.message).slice(0, 90) }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+      const left = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0
+      return { dedicated, service, left, directives: [...new Set(seen)] }
+    }, sw)
+  }
+  const wk = await workers()
+  ok(wk.dedicated !== 'started' && wk.service !== 'registered', `the honest host: no dedicated worker starts and no service worker registers (${wk.dedicated}; ${wk.service}; violations ${wk.directives.join(',') || 'none'})`)
+  const wkTt = await workers('no-tt')
+  ok(wkTt.dedicated !== 'started' && wkTt.service !== 'registered' && wkTt.directives.includes('worker-src'),
+    `Trusted Types off: worker-src 'none' alone still refuses both, as a worker-src violation (${wkTt.dedicated}; ${wkTt.service}; violations ${wkTt.directives.join(',') || 'none'})`)
+  const wkWs = await workers('no-worker-src')
+  info(`worker-src dropped, Trusted Types on: ${wkWs.dedicated}; ${wkWs.service}; violations ${wkWs.directives.join(',') || 'none'} (the hosting check refuses this CSP)`)
+  const wkBoth = await workers('no-tt+no-worker-src', WEBKIT)
+  ok(wkBoth.dedicated === 'started', `MUTANT no-tt+no-worker-src: the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
+  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
+  else info('the service worker control runs in WebKit (in Chromium a registered worker\'s update checks bypass routing)')
 
   console.log('\nA   the account page, no passkey needed')
   const acct = async (mutant, plantAs, hash = '') => {

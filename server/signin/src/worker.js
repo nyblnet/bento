@@ -10,8 +10,11 @@
 // the deploy runs against the live host:
 //   - a strict CSP on EVERY response: default-src 'none', scripts from 'self'
 //     only (no inline, no eval), connections only to the directory,
-//     frame-ancestors 'none' (with X-Frame-Options DENY for older engines), and
-//     Trusted Types with no policy, so no HTML sink takes a string;
+//     frame-ancestors 'none' (with X-Frame-Options DENY for older engines),
+//     worker-src 'none' (no dedicated, shared or service worker: without it
+//     worker-src falls back to script-src 'self', and only Trusted Types
+//     would stand in the way), and Trusted Types with no policy, so no HTML
+//     sink takes a string;
 //   - NO Cross-Origin-Opener-Policy. This page is a popup that answers its
 //     opener, bento/home; `same-origin` here (or on bento/home; it may send at
 //     most `same-origin-allow-popups`) severs the opener and kills the protocol.
@@ -24,6 +27,7 @@ export const CSP = [
   "script-src 'self'",
   "style-src 'self'",
   `connect-src ${DIRECTORY_ORIGIN}`,
+  "worker-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",

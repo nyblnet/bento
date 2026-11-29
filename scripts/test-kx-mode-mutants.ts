@@ -56,6 +56,10 @@ const MUTANTS: Mutant[] = [
     from: "  if (!keys.kx) throw new Error('the blob needs the recovery kx scalar (mode C)')",
     to: "  if (!keys.kx) return keys.account.slice()" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-kx-mode-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file}`, from: f, to: t }))] })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'kx-mutant-'))

@@ -76,18 +76,38 @@ const MUTANTS = [
 ]
 if (args.includes('--mutants')) {
   const names = args.slice(args.indexOf('--mutants') + 1)
-  let n = 0, bad = 0
-  for (const m of MUTANTS.filter((x) => !names.length || names.includes(x.name))) {
-    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, NODE_NO_WARNINGS: '1', BENTO_KILL_MUTANT: m.name }, encoding: 'utf8', timeout: 600_000 })
-    const out = (r.stdout ?? '') + (r.stderr ?? '')
+  // several at once, with the false-kill guard (scripts/lib/mutant-guard.mjs): a
+  // kill counts after two runs side by side both go red on every judged row, and
+  // anything else is decided by a run alone
+  const { guardedKills, mutantJobs } = await import('./lib/mutant-guard.mjs')
+  const { spawn } = await import('node:child_process')
+  const runOnce = (env) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env })
+    let out = ''
+    c.stdout.on('data', (x) => { out += x }); c.stderr.on('data', (x) => { out += x })
+    const t = setTimeout(() => c.kill('SIGKILL'), 600_000)
+    c.on('close', (status) => { clearTimeout(t); resolve({ status, out }) })
+  })
+  async function once(m) {
+    const { status, out } = await runOnce({ ...process.env, NODE_NO_WARNINGS: '1', BENTO_KILL_MUTANT: m.name })
     const applied = out.includes(`mutant applied: ${m.name}`)
     const fails = out.split('\n').filter((l) => l.includes('FAIL'))
     const caught = m.expect.every((e) => fails.some((l) => l.includes(e)))
-    const good = applied && r.status !== 0 && caught
-    n++; if (!good) bad++
-    console.log(`  ${good ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${!applied ? 'NOT APPLIED' : caught ? `red on ${m.expect.join(' + ')}` : r.status === 0 ? 'SURVIVED' : 'red, but not on its row'}`)
-    if (!good) console.log(out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
+    return { killed: applied && status !== 0 && caught, verdict: !applied ? 'NOT APPLIED' : caught ? `red on ${m.expect.join(' + ')}` : status === 0 ? 'SURVIVED' : 'red, but not on its row', out }
   }
+  const todo = MUTANTS.filter((x) => !names.length || names.includes(x.name))
+  const jobs = mutantJobs(4)
+  const t0 = Date.now()
+  const verdicts = await guardedKills(todo, once, { jobs })
+  let n = 0, bad = 0
+  todo.forEach((m, i) => {
+    const v = verdicts[i]
+    const last = v.runs.at(-1)
+    n++; if (!v.killed) bad++
+    console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${last.verdict}${v.runs.length > 1 ? ` (${v.how})` : ''}`)
+    if (!v.killed) console.log(last.out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
+  })
+  console.log(`  note  ${n} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((k, v) => k + v.runs.length, 0)} runs`)
   console.log(`\n${n - bad}/${n} mutants killed (${ENGINE})`)
   process.exit(bad ? 1 : 0)
 }

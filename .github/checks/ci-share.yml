@@ -124,7 +124,9 @@ jobs:
         # address bar; a setup is stored only after a sign-in with the new
         # passkey names the link's address; a reset stores nothing and never
         # overwrites an older passkey; sign out everywhere needs a member's
-        # passkey; no page answers a message; a mutant per rule.
+        # passkey; no page answers a message; no dedicated or service worker
+        # starts (worker-src 'none' holds even with Trusted Types off); a
+        # mutant per rule.
         run: node scripts/test-signin-host-pages.mjs
       - name: Sign-in host's own pages, Google Chrome
         run: node scripts/test-signin-host-pages.mjs --chrome
@@ -263,3 +265,42 @@ jobs:
         run: BENTO_BROWSER=firefox node scripts/test-home-web-live.mjs
       - name: live-session mutants, each red on its row
         run: node scripts/test-home-web-live.mjs --mutants
+
+  share-directory-lever:
+    needs: share-gate
+    if: needs.share-gate.outputs.run == 'true'
+    # The incident lever (SD5): the real worker, Roster and ObIndex objects on
+    # a hand clock with a throwaway lever key. Certificates whose ceremony was
+    # inside [t0, t1] at bento/home's request are revoked (sticky, by
+    # 'incident'; the kernel's leverCovers decides, held to every row of
+    # kernel/fixtures/lever-v1.json),
+    # nothing outside it and no ob 0 or absent ob; a waiting ob=1 change is
+    # voided with nobody suspended and no cooldown, a hold respected; "Revert
+    # this change" suspends the passkey a change ADDED (an l link the kernel
+    # verifies), never the one that asked; the day index is written first;
+    # paging and re-runs; the route's key, freshness, nonce and no CORS; the
+    # signed incident records; the maintainer's script's drill and dry run.
+    # D1 (refuse browser enrolment while an incident is open) is one constant
+    # awaiting the maintainer: the rig runs this tree's value and a copy with
+    # it flipped, and this job fails unless both ran.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: bento/id directory incident lever (SD5), both values of INCIDENT_ENROL
+        run: |
+          node scripts/test-directory-lever.ts | tee "$RUNNER_TEMP/lever.log"
+          grep -E '^D1 INCIDENT_ENROL=refuse: [1-9][0-9]* rows ran' "$RUNNER_TEMP/lever.log"
+          grep -E '^D1 INCIDENT_ENROL=allow: [1-9][0-9]* rows ran' "$RUNNER_TEMP/lever.log"
+          # the drill seeds a victim and is refused without the lever acting on it (DR3 the read-back's gate, DR4 the failures)
+          grep -E '^rows: .*\bDR3 [1-9]' "$RUNNER_TEMP/lever.log"
+          grep -E '^rows: .*\bDR4 [1-9]' "$RUNNER_TEMP/lever.log"
+      - name: bento/id directory option-G rows, each row red under its guard's mutant
+        # security's section-9 rows (scripts/test-directory-g-rows.ts) with each
+        # guard broken in a copy of the tree; a mutant counts only when the row
+        # that claims the guard goes red. Here because the lever's revert and
+        # window are among those guards; two mutants run side by side.
+        run: node scripts/test-directory-g-rows-mutants.ts

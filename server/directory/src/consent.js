@@ -58,6 +58,7 @@ export function linkOut(l) {
     if (l.cosign !== undefined) out.cosign = l.cosign
   }
   if (l.voided) out.voided = l.voided
+  if (l.cited) out.cited = l.cited
   return out
 }
 
