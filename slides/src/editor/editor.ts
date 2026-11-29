@@ -71,7 +71,7 @@ import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release 
 import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
-import { decoratePeer, vouchAgent as vouchPeopleAgent } from './vouch'
+import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
 
 const i18nT = t
 
@@ -313,9 +313,37 @@ export class Editor {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
+    this.useIdentityHere()
+  }
+
+  /** the document whose open carries our bento/id identity, if any */
+  private identityDoc: string | null = null
+  /**
+   * Carry this person's bento/id identity in presence (session.useIdentity),
+   * once per open and only while the deck is live: whoami is the host's
+   * consent for this open, so it is not asked of a deck nobody else can see.
+   * No agent (or the bento-people-vouch kill switch): nothing is asked or sent.
+   * The role does not matter: a reader carries its identity too.
+   */
+  private useIdentityHere() {
+    const s = this.session
+    if (!s) return
+    const live = sharingOn(this.store) && !!onlineTransport()
+    if (!live) {
+      if (this.identityDoc !== null) { this.identityDoc = null; void s.useIdentity(null) }
+      return
+    }
+    const docId = this.store.doc.docId
+    // a new document is a new open: the session already cleared the old one
+    if (this.identityDoc === docId) return
+    const agent = vouchPeopleAgent()
+    if (!agent) return
+    this.identityDoc = docId
+    void s.useIdentity(agent)
   }
 
   private wireOnlineStatus() {
+    this.useIdentityHere()
     const tr = onlineTransport()
     if (!tr) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
@@ -1709,6 +1737,7 @@ export class Editor {
     }
     // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
     const vouchAgent = vouchPeopleAgent()
+    if (vouchAgent && this.session && peers.length) vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor))
     if (peers.length) {
       const list = div('ed-share-peers')
       for (const peer of peers) {
@@ -1755,11 +1784,13 @@ export class Editor {
           })
           row.appendChild(kick)
         }
-        // who vouched for this person: asked only about a key the session
-        // proved. Once the row is whole, so an incident flag painted from the
-        // cache lands beside ✕ and not ahead of the dot.
-        if (vouchAgent) {
-          decoratePeer(who, peer.name, peer.pub, keyOk, vouchAgent,
+        // who vouched for this person: asked only about the identity the
+        // session says this actor proved (resolvePeer), whatever its role; the
+        // ✓ never touches the role or the ✕ above, which stay the member key's.
+        // Once the row is whole, so an incident flag painted from the cache
+        // lands beside ✕ and not ahead of the dot.
+        if (vouchAgent && this.session) {
+          decoratePeer(who, peer.name, peer.actor,
             { t, locale: locale(), editing: !!peer.editing, ownerRow: iAmOwner ? row : null })
         }
         list.appendChild(row)
