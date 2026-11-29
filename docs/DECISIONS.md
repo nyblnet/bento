@@ -16700,10 +16700,14 @@ agent only about a bento/id identity that actor proved in this session
   answer's `email`, the address in normal form from the verified roster chain.
   The answer's `name` is never shown: under option G no signed statement
   carries a display name, and a device label is chosen by whatever page asked.
-- **A ✓ is not membership.** The role shown and the owner's ✕ remove control
-  still come from the member key and its own proof (`keyProven`); a proven
-  identity with a claimed member key keeps the "?". A reader's ✓ is shown like
-  anyone's, and resolve is never gated on role (maintainer, 2026-11-29).
+- **A ✓ is not membership.** The owner's ✕ remove control still comes from
+  the member key and its own proof (`keyProven`); a proven identity with a
+  claimed member key keeps the "?". The role in a row is the peer's own claim
+  in presence: where an identity agent is present, a role whose member key is
+  not proven reads "Editor (unconfirmed)", "Viewer (unconfirmed)" and so on,
+  for every viewer, so no ✓ stands beside a role nobody proved. With no agent
+  the row is unchanged. A reader's ✓ is shown like anyone's, and resolve is
+  never gated on role (maintainer, 2026-11-29).
 - **Our own identity, once per open.** The editor calls
   `useIdentity(agent)` once per document, only while the deck is live, so the
   host's whoami consent is never asked for a deck nobody else can see; Stop
@@ -16725,9 +16729,12 @@ agent only about a bento/id identity that actor proved in this session
   member-key verdict; the identity verdict that follows changes nothing the
   session reports, so nothing rebuilds the panel again. Measured: the last
   peer to beat read "not verified" in 11 of 12 samples. A row that was showing
-  a proven identity now keeps its state for 250 ms and is checked once more;
-  still unproven then, it says so. A row that never proved anything is
-  unproven at once.
+  a proven identity now keeps its state for 250 ms, timed from when the
+  session first stopped reporting that identity (every beat rebuilds the
+  panel, so a timer per rebuild would never run out), and is checked once more
+  at that deadline; still unproven then, it says so. A row that never proved
+  anything is unproven at once. This is a workaround: it goes once the kernel
+  reports the identity verdict itself.
 - Guarded by `scripts/test-slides-people-tiers.ts` (the address and
   'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
   (peers carrying real identity possession proofs: unproven, fork, reader,

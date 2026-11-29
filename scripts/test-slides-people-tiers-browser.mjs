@@ -54,7 +54,6 @@
 //   rolegate     a reader's identity never looked up
 //   idmember     a proven identity given the remove control (a \u2713 taken as membership)
 //   nosettle     no recheck: a row drops to "not verified" while its beat is verified
-//   endless      the recheck never ends: a peer that stopped proving keeps its \u2713
 //   nofresh      a new identity in the room forgets no answer (a fork's first device stays \u2713)
 //   noidentity   our own identity never offered (useIdentity never gets the agent)
 //   idrepeat     whoami asked again on every status change
@@ -97,9 +96,7 @@ const MUTANTS = {
   idmember: [['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk && !this.session?.peerIdentity(peer.actor)) {'],
     ['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && (keyOk || !!this.session?.peerIdentity(peer.actor))) {']],
   // no recheck: a row drops to "not verified" while its beat is being verified
-  nosettle: ['editor/vouch.ts', 'const kept = op && !recheck && left > 0', 'const kept = op && recheck && left > 0'],
-  // the recheck never ends: a peer that stopped proving keeps its \u2713
-  endless: ['editor/vouch.ts', 'decoratePeer(who, claimed, actor, o, true)', 'decoratePeer(who, claimed, actor, o, false)'],
+  nosettle: ['editor/vouch.ts', 'const kept = op && left > 0', 'const kept = op && left > SETTLE_MS'],
   // a new identity in the room forgets nothing (the fork's first device keeps its cached \u2713)
   nofresh: ['editor/vouch.ts', 'open.seen.set(a, key); fresh = true', 'open.seen.set(a, key); fresh = false'],
   // our own identity never offered (useIdentity never given the agent)

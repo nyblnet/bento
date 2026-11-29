@@ -308,7 +308,7 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
 
 /** Decorate a People row: show what is known now, then upgrade it when the
  *  agent answers. Call vouchOpen for this render first. */
-export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o: PaintOpts, recheck = false): void {
+export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o: PaintOpts): void {
   const name = claimedName(claimed)
   const op = open
   if (!op || !op.src.peerIdentity(actor)) {
@@ -320,10 +320,10 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
       if (!op.lostAt.has(actor)) op.lostAt.set(actor, now)
       left = op.lostAt.get(actor)! + SETTLE_MS - now
     }
-    const kept = op && !recheck && left > 0 ? cachedState(op, actor) : undefined
+    const kept = op && left > 0 ? cachedState(op, actor) : undefined
     if (op && kept) {
       paintVouch(who, name, kept, o)
-      setTimeout(() => { if (who.isConnected && open === op) decoratePeer(who, claimed, actor, o, true) }, left)
+      setTimeout(() => { if (who.isConnected && open === op) decoratePeer(who, claimed, actor, o) }, left)
       return
     }
     op?.shownProven.delete(actor)
