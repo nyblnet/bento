@@ -207,6 +207,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-directory-consent.ts
 
+    - name: bento/id directory, security's option-G rows (section 9 re-run on the real directory)
+      # The model's rows (R1, R1-burn, R8b, R8c, the lever's revert, R-cs,
+      # R-dev2, R11, R11-mbx, R2-R6, R10) on the real worker, Roster, Ledger
+      # and ObIndex objects and the kernel's verifiers, on a hand clock: each
+      # attack the option-G conditions exist to stop is run and must fail.
+      # Each row's guard is broken in turn by test-directory-g-rows-mutants.ts
+      # (share-directory-lever, in the share check).
+      shell: bento-step {0}
+      run: node scripts/test-directory-g-rows.ts
+
     - name: No frame is both scripted and same-origin
       # Fails on any frame a document can cause that has allow-same-origin AND
       # allow-scripts (or no sandbox at all), across every app's source and
