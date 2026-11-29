@@ -29,6 +29,7 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 type Edit = { file: string; from: string; to: string }
 type Mutant = { name: string; rows: string[]; edits: Edit[] }
 const ROSTER = 'server/directory/src/roster.js', BROWSERS = 'server/directory/src/browsers.js', LEVER = 'server/directory/src/lever.js'
+const DELETION = 'server/directory/src/deletion.js'
 const WORKER = 'server/directory/src/worker.js', PASSKEY = 'server/directory/src/passkey.js', VOIDPAGE = 'server/directory/src/voidpage.js'
 const KROSTER = 'kernel/src/roster.ts', KDEVICES = 'kernel/src/devices.ts'
 const m = (name: string, rows: string[], ...edits: Edit[]): Mutant => ({ name, rows, edits })
@@ -61,6 +62,18 @@ const MUTANTS: Mutant[] = [
   m('R-cs the request is countersigned at once (as the model\'s design first read)', ['R-cs'],
     { file: ROSTER, from: 'return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt })',
       to: "return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt, ...(await countersign(this.env, { rosHash: p.hash, requestedAt: now, ripenedAt: p.ripensAt, auth: 'm', cause: null })) })" }),
+  // R1-adel, R1-burn-adel, R-cs-adel: the same three for a staged deletion (deletion.js and the shared void op)
+  m('R1-adel a deletion is carried out at once (no 72 h wait)', ['R1-adel'],
+    { file: DELETION, from: 'requestedAt: now, ripensAt: now + DELETE_WAIT_MS,', to: 'requestedAt: now, ripensAt: now + 1,' },
+    { file: DELETION, from: ' || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false', to: ') return false' }),
+  m('R1-adel Cancel answers done but leaves the deletion waiting', ['R1-adel'],
+    { file: ROSTER, from: "        await s.delete('pend')\n        // C3: a stopped reset puts back", to: "        if (kind !== 'deletion') await s.delete('pend')\n        // C3: a stopped reset puts back" }),
+  m('R1-burn-adel five wrong tokens burn a deletion\'s void link', ['R1-burn-adel'],
+    { file: ROSTER, from: "        const e = await this.endedAnswer(th, now)\n        return e ? out(409, e) : out(400, { error: 'invalid' })\n      }\n      const kind = parked",
+      to: "        if (p && p.kind === 'deletion' && typeof p.voidTok === 'string') { const w = (p.wrong ?? 0) + 1; await s.put('pend', { ...p, wrong: w, ...(w >= 5 ? { voidTok: 'burnt' } : {}) }) }\n        const e = await this.endedAnswer(th, now)\n        return e ? out(409, e) : out(400, { error: 'invalid' })\n      }\n      const kind = parked" }),
+  m('R-cs-adel the deletion record is signed and stored at request', ['R-cs-adel'],
+    { file: DELETION, from: '    return out(202, { requestedAt: now, ripensAt: p.ripensAt })',
+      to: "    await s.put('rdel', await signRecord(obj.env, { accountName: b64uEnc(await accountNameOf(address)), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: now, deletedAt: p.ripensAt, by: 'm' }))\n    return out(202, { requestedAt: now, ripensAt: p.ripensAt })" }),
   // R-dev2: G1
   m('R-dev2 a passkey-made dev2. is countersigned', ['R-dev2'],
     { file: BROWSERS, from: "!b.text.startsWith('wdev.')", to: "!/^(wdev|dev2)\\./.test(b.text)" },

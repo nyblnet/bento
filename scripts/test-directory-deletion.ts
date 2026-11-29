@@ -32,6 +32,7 @@ import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { ROSTER_LIMITS } from '../server/directory/src/roster.js'
 import { CONSENT_RP, linkOut } from '../server/directory/src/consent.js'
+import { OB_TIMEOUT_MS } from '../server/directory/src/obindex.js'
 import { WEB_ROUTES } from '../server/directory/src/seam.js'
 import { buildDeviceCert } from '../kernel/src/devices.ts'
 import { buildConsent, consentTranscript } from '../kernel/src/statements.ts'
@@ -945,6 +946,53 @@ for (const lapsed of [false, true]) {
   now += ROSTER_LIMITS.holdMs + 1000
   const h = await head(e)
   ok(h.status === 410 && deletedMails(e) - m0 === 1, `once it lapses, a reader's ripen carries the deletion out, once (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
+}
+
+// n5 (security on #1018): an index call that never settles is bounded (OB_TIMEOUT_MS, under the hold), so the run
+// ends on the lost-run path (record and stored hold kept, deletion still waiting) instead of being held open for as
+// long as the call hangs; once the hold lapses a reader's ripen carries the deletion out, once
+{
+  now += DAY
+  const e = 'del-ob-timeout@example.com', K1 = await Authn.make(), K2 = await Authn.make()
+  await setup(e, K1)
+  await request(e, K1, { add: K2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  await askDelete(e, K1)
+  now += DELETE_WAIT_MS + MIN
+  ok(OB_TIMEOUT_MS < ROSTER_LIMITS.holdMs, `the index call's bound (${OB_TIMEOUT_MS} ms) is under the hold (${ROSTER_LIMITS.holdMs} ms)`)
+  const realOb = env.OBINDEX as typeof OBX
+  let release: () => void = () => {}
+  let armed = true
+  // (not through outgoing(): an abandoned call that later re-entered the object's gate would deadlock the rig's model)
+  env.OBINDEX = { idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}'))
+    if (armed && body.op === 'remove') { armed = false; await new Promise<void>((r) => { release = r }) } // never settles until released
+    return st.fetch(u, init)
+  } } } }
+  const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout
+  const timers: { fn: () => void; ms: number }[] = []
+  globalThis.setTimeout = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length }) as never
+  globalThis.clearTimeout = (() => {}) as never
+  const tick = () => new Promise((r) => realSet(r, 0))
+  const m0 = deletedMails(e)
+  let threw = false, done = false
+  const fireP = fire(await rosterObj(e)).catch(() => { threw = true }).finally(() => { done = true })
+  for (let i = 0; i < 400 && !(armed === false && timers.some((t) => t.ms === OB_TIMEOUT_MS)); i++) await tick()
+  const timer = timers.filter((t) => t.ms === OB_TIMEOUT_MS).pop()
+  ok(!armed && !!timer, `the hung index call is under a ${OB_TIMEOUT_MS} ms timer (${timers.map((t) => t.ms).join(', ') || 'no timer'})`)
+  if (timer) timer.fn()
+  for (let i = 0; i < 400 && !done; i++) await tick()
+  const endedByTimer = done
+  globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear
+  if (!done) { release(); await fireP } // a run the bound did not end: let it go so the rig carries on (and this row is red)
+  env.OBINDEX = realOb
+  const st0 = await storeOf(e)
+  ok(endedByTimer && threw && !!st0.get('rdel') && !!st0.get('head') && (st0.get('pend') as { kind?: string } | undefined)?.kind === 'deletion' && !!st0.get('hold'),
+    `when it fires the run ends part way: record and stored hold kept, the deletion still waiting (ended ${endedByTimer}, threw ${threw})`)
+  release() // the stuck call settles at last; nothing waits on it
+  now += ROSTER_LIMITS.holdMs + 1000
+  const h = await head(e)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1, `once the hold lapses a reader carries the deletion out, once (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
 }
 
 // =====================================================================

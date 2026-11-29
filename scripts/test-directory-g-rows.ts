@@ -27,6 +27,11 @@
 //            change ADDED, never the one that asked
 //   R-cs     a voided change shown to an offline peer at t+73 h is refused: no
 //            countersign is issued at request
+//   R1-adel, R1-burn-adel, R-cs-adel
+//            the same three for an account DELETION a member's stolen key
+//            stages: the owner's void stops it (the account stands at t+73 h),
+//            wrong tokens never burn the link, and no deletion record is
+//            signed at request or served unless the deletion is carried out
 //   R-dev2   a passkey alone never makes a native-tier device: the directory
 //            countersigns no dev2., a browser enrolment is logged with ob, and
 //            the kernel tiers every passkey-made certificate as passkey sign-in
@@ -60,7 +65,7 @@ import { fingerprint } from '../server/directory/src/roster.js'
 import { LEVER_ROUTE, buildLever } from '../server/directory/src/lever.js'
 import { HOME_ROUTES, WEB_ROUTES, STATUS_ROUTE } from '../server/directory/src/seam.js'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
-import { buildRos, buildVrs, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
+import { buildAdel, buildRos, buildVrs, parseRos, DELETE_WAIT_MS, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { buildDeviceCert, buildWatt, buildWren, buildWret, parseWatt, verifyDevice, CEREMONY_CAP_MS, WATT_MAX_MS } from '../kernel/src/devices.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -545,6 +550,70 @@ for (const variant of ['remove', 'cancel'] as const) {
 }
 
 // =====================================================================
+// R1-adel, R1-burn-adel, R-cs-adel: a deletion a stolen member key stages
+// =====================================================================
+/** A member's adel. over the current head, on a deletion challenge (its own audience). */
+async function askDelete(email: string, a: Authn) {
+  const ch = (await api('POST', '/v1/roster/delete/challenge', { email })).j.challenge as string
+  const text = buildAdel({ address: email, headHash: await sha256b64u((await current(email)).text), dirNonce: ch })
+  const r = await api('POST', '/v1/roster/delete', { email, text, credId: a.cid, assertion: await a.assert(text) })
+  return { ...r, text }
+}
+const rdelOf = async (email: string) => (await storeOf(email)).get('rdel')
+for (const voidIt of [false, true]) {
+  const A = await Authn.make()
+  const e = addr('r1-adel'), P = await account(e, A) // A: a member whose key was stolen
+  const t0 = now
+  const q = await askDelete(e, A)
+  const m = [...mailbox].reverse().find((x) => x.to === e)
+  row('R1-adel', q.status === 202 && q.j.ripensAt === t0 + DELETE_WAIT_MS && !!m && /DELETE/.test(m.body) && !!voidLink(e),
+    `the staged deletion waits 72 h, and its mail says DELETE with a void link (${err(q)})`)
+  if (voidIt) {
+    now = t0 + 2 * HOUR
+    const v = await press(e, voidLink(e)!.token, 'cancel')
+    row('R1-adel', v.status === 200 && v.j.done === 'cancelled', `the owner's void at t+2 h cancels it (${err(v)})`)
+  }
+  now = t0 + 73 * HOUR
+  const c = await current(e)
+  const rd = await rdelOf(e)
+  if (voidIt) row('R1-adel', !!c.head && !c.j.deleted && !rd && (await live(e, P)), `voided: at t+73 h the account stands, with no deletion record stored or served (${c.head ? 'head' : 'no head'})`)
+  else row('R1-adel', !c.head && c.j.error === 'deleted' && !!rd, `control, never voided: at t+73 h the account is deleted (${String(c.j.error)})`)
+}
+{
+  const A = await Authn.make()
+  const e = addr('burn-adel'); await account(e, A)
+  const q = await askDelete(e, A)
+  const real = voidLink(e)
+  const pendNow = async () => JSON.stringify((await storeOf(e)).get('pend') ?? null)
+  const before = await pendNow()
+  const wrong: number[] = []
+  for (let i = 0; i < 25; i++) wrong.push((await press(e, randomToken(), i % 2 ? 'cancel' : 'remove', freshIp())).status)
+  for (const t of ['', 'x', 'a'.repeat(44), real!.token.slice(0, 42), real!.token + 'A']) wrong.push((await press(e, t, 'cancel', freshIp())).status)
+  const after = await pendNow()
+  row('R1-burn-adel', q.status === 202 && wrong.every((s) => s === 400) && before !== 'null' && before === after,
+    `30 wrong or malformed tokens from 30 IPs: each 400, the waiting deletion untouched (${[...new Set(wrong)]})`)
+  const v = await press(e, real!.token, 'cancel')
+  row('R1-burn-adel', v.status === 200 && v.j.done === 'cancelled', `then the owner's real link still cancels (${err(v)})`)
+  now += 73 * HOUR
+  row('R1-burn-adel', !!(await current(e)).head && !(await rdelOf(e)), 'and the account stands at t+73 h')
+}
+{
+  const A = await Authn.make()
+  const e = addr('rcs-adel'); await account(e, A)
+  const t0 = now
+  const q = await askDelete(e, A)
+  const pend = (await current(e)).pending
+  row('R-cs-adel', q.status === 202 && Object.keys(q.j).sort().join() === 'requestedAt,ripensAt' && !!pend && !('deleted' in (pend as object)) && !(await rdelOf(e)),
+    `neither the request's answer nor the served waiting deletion carries a record or signature, and none is stored (${err(q)}, ${Object.keys(q.j)})`)
+  await press(e, voidLink(e)!.token, 'cancel')
+  now = t0 + 73 * HOUR
+  const c = await current(e)
+  const st = await api('GET', `${STATUS_ROUTE}?e=${encodeURIComponent(e)}&c=${randomToken()}`)
+  row('R-cs-adel', !!c.head && !c.j.deleted && !(await rdelOf(e)) && st.j.state !== 'deleted' && !st.j.deleted,
+    `voided, at t+73 h: no deletion record anywhere a peer reads (head, certificate status) (${String(st.j.state)})`)
+}
+
+// =====================================================================
 // R-dev2: one passkey assertion over a dev2. (G1)
 // =====================================================================
 {
@@ -765,7 +834,7 @@ for (const N of [6, 48]) {
 }
 
 // ---------------------------------------------------------------------
-const order = ['R1', 'R1-burn', 'R8b', 'R8c', 'REV', 'R-cs', 'R-dev2', 'R11', 'R11-mbx', 'R2', 'R3', 'R4', 'R5', 'R6', 'R10']
+const order = ['R1', 'R1-burn', 'R8b', 'R8c', 'REV', 'R-cs', 'R1-adel', 'R1-burn-adel', 'R-cs-adel', 'R-dev2', 'R11', 'R11-mbx', 'R2', 'R3', 'R4', 'R5', 'R6', 'R10']
 for (const t of order) console.log(`${(tally[t]?.[1] ? 'RED  ' : 'green')} ${t.padEnd(8)} ${tally[t]?.[0] ?? 0} pass, ${tally[t]?.[1] ?? 0} fail`)
 const missing = order.filter((t) => !tally[t])
 if (missing.length) { fails++; console.log(`FAIL rows that never ran: ${missing}`) }

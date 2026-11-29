@@ -26,6 +26,7 @@
 
 import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
+import { MAIL_TIMEOUT_MS } from './mail.js'
 
 /** The instance that holds the incident records and the lever's nonces. */
 export const INCIDENTS_NAME = 'incidents'
@@ -43,8 +44,21 @@ const stub = (env, name) => {
   if (!env.OBINDEX || typeof env.OBINDEX.idFromName !== 'function') throw new Error('OBINDEX is not bound')
   return env.OBINDEX.get(env.OBINDEX.idFromName(name))
 }
+/**
+ * How long one call to the index may take before it counts as failed: under the roster's hold (holdMs, 35 s), so a
+ * deletion run whose index call never settles ends (throws) while its stored hold still stands, which is the lost-run
+ * path (its retry finishes it), never a run held open for as long as the call hangs (security's n5 on #1018).
+ */
+export const OB_TIMEOUT_MS = MAIL_TIMEOUT_MS
+
 async function call(env, name, op, args = {}) {
-  const r = await stub(env, name).fetch('https://obindex/op', { method: 'POST', body: JSON.stringify({ ...args, op }) })
+  const ac = new AbortController()
+  let timer
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => { ac.abort(); reject(Object.assign(new Error(`obindex ${op} timed out`), { code: 'timeout' })) }, OB_TIMEOUT_MS)
+  })
+  const r = await Promise.race([stub(env, name).fetch('https://obindex/op', { method: 'POST', body: JSON.stringify({ ...args, op }), signal: ac.signal }), late])
+    .finally(() => clearTimeout(timer))
   const body = await r.json()
   if (!r.ok) throw new Error(`obindex ${op}: ${r.status}`)
   return body
