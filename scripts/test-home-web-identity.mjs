@@ -32,7 +32,7 @@ import { parseHeaders } from '../home/web/serve.mjs'
 import { homeWebHostingProblems } from './check-home-web-hosting.mjs'
 import { directoryStub, HOME, SIGNIN as S } from './lib/id-web-directory-stub.mjs'
 import { K, chainOf, ADDRESS, T, H as HOUR, assertion as softAssertion } from './lib/roster-build.ts'
-import { verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
+import { verifyRosterChain, verifyDeletion, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
 import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren } from '../kernel/src/devices.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 
@@ -1067,8 +1067,10 @@ const ROWS = {
       [!!aNone, `tab B signs out, and tab A shows signed out within 1 s (${aNone ? ms + ' ms' : 'still ' + (await Promise.resolve('signed in'))})`],
       [hits === 0, `no request to the directory in between but the sign-out's retirement (${hits}: ${between.join(' ') || 'none'})`],
       [fromA === 0, `every one of them came from tab B, the tab that signed out: tab A sent nothing (${fromA})`],
-      [rets.length >= 1 && rets.every((x) => x.ok && x.W === W0 && x.successor === null),
-        `each retirement is a verified wret. for the key B held, without a successor (${JSON.stringify(rets.map((x) => [x.ok, x.W === W0, x.successor]))})`],
+      // exactly ONE: B holds the key in memory and reads a second copy back from IndexedDB (a structured clone,
+      // another object); counted by object, that was two wret. for one key (board, 2026-11-28)
+      [rets.length === 1 && rets.every((x) => x.ok && x.W === W0 && x.successor === null),
+        `exactly one retirement, a verified wret. for the key B held, without a successor (${JSON.stringify(rets.map((x) => [x.ok, x.W === W0, x.successor]))})`],
       [!h.held, 'the store is empty'],
     ]
   },
@@ -1197,6 +1199,167 @@ const ROWS = {
     return out
   },
 
+  // ---- account deletion (D-A4: 410 / deleted / 403, never 404 or unknown; A7: the agent's OWN account) ----
+  async 'a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    // at the check-in's challenge (410), at the check-in itself (403: a challenge issued before the deletion),
+    // and at the check-in a NEW ceremony makes (the account deleted while the sign-in window was open)
+    for (const at of ['challenge', 'checkin', 'ceremony']) {
+      const { agent, store, h0, net } = await raceSetup(Agent)
+      const calls = []
+      let rec = null
+      agent['net'] = async (url, init) => {
+        const p = new URL(url).pathname
+        calls.push(p)
+        if (!rec && ((at === 'challenge' && p === '/v1/home/challenge') || (at === 'checkin' && p === '/v1/home/checkin') || (at === 'ceremony' && p === '/v1/home/challenge')))
+          rec = await raceDir.deleteAccount(ADDRESS)
+        return net(url, init)
+      }
+      try {
+        let s, reason = null
+        if (at === 'ceremony') {
+          const host = fakeHost('enrolled')
+          const p = agent.signIn(host.win, true)
+          host.ready()
+          const r = await p
+          reason = r.ok ? 'ok' : r.reason
+          s = agent.status()
+        } else s = await agent.checkIn()
+        const kept = store.rec()
+        const first = calls.length
+        await sleep(50)
+        const s2 = await agent.checkIn()
+        const s3 = await agent.load()
+        await agent.signOut()
+        await sleep(50)
+        const retires = raceDir.log.filter((x) => x.k === 'retire' && x.W === h0.Wpub).length
+        const v = rec && kept.last?.deleted ? await verifyDeletion(kept.last.deleted.text, kept.last.deleted.sig, { directoryKeys: PINNED, address: ADDRESS, pinnedLink: h0.roster[0], now: raceClock }) : { ok: false }
+        const want = at === 'checkin' ? ['/v1/home/challenge', '/v1/home/checkin'] : ['/v1/home/challenge']
+        out.push(
+          [!!rec, `positive control (${at}): the directory deleted the account during the call (${!!rec})`],
+          [s.kind === 'ended' && s.why === 'deleted' && (at !== 'ceremony' || reason === 'deleted'), `${at}: the sign-in ends as deleted (${s.kind} ${s.why ?? ''}${reason ? ', signIn ' + reason : ''})`],
+          [!kept.held && kept.last?.why === 'deleted' && kept.last?.address === ADDRESS && v.ok, `${at}: the store holds no keys, and remembers the deletion with the record it was judged on, which the kernel verifies (${kept.last?.why}, ${v.ok})`],
+          [JSON.stringify(calls.slice(0, first)) === JSON.stringify(want), `${at}: one answer is enough, nothing is retried (${calls.slice(0, first).join(' ')})`],
+          [calls.length === first && s2.why === 'deleted' && s3.kind === 'ended' && s3.why === 'deleted' && retires === 0,
+            `${at}: after it no request at all: no check-in, no retirement, no ceremony, even past a reload and a Sign out (${calls.slice(first).join(' ') || 'none'}; ${retires} wret.)`],
+        )
+      } finally { raceDir.restoreAccount(ADDRESS) }
+    }
+    return out
+  },
+
+  async 'only a 410 or 403 that says deleted, with a record that verifies, is read as deleted'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    // records to hand back: the honest one, one under a key the build does not pin, one of an EARLIER account at
+    // the address (asked for before this browser's pin ripened), one for another address
+    const good = await raceDir.deleteAccount(ADDRESS); raceDir.restoreAccount(ADDRESS)
+    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'dir-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
+    const early = await raceDir.deleteAccount(ADDRESS, { requestedAt: T0 - 26 * DAY, deletedAt: T0 - 22 * DAY }); raceDir.restoreAccount(ADDRESS)
+    const bob = await raceDir.deleteAccount(BOB); raceDir.restoreAccount(BOB)
+    // [label, the route answered, status, body, what the sign-in must then be]
+    const cases = [
+      ['honest 410 at the challenge (positive control)', 'challenge', 410, { error: 'deleted', deleted: good }, 'deleted'],
+      ['honest 403 at the check-in (positive control)', 'checkin', 403, { error: 'deleted', deleted: good }, 'deleted'],
+      ["a retired route's 410 { error: 'gone' }", 'challenge', 410, { error: 'gone' }, 'signed-in'],
+      ['404 not-found (an address with no account)', 'challenge', 404, { error: 'not-found' }, 'signed-in'],
+      ["403 'revoked' is the key's, not the account's", 'checkin', 403, { error: 'revoked', incidents: [] }, 'revoked'],
+      ["403 'unknown' is the key's, not the account's", 'checkin', 403, { error: 'unknown', incidents: [] }, 'revoked'],
+      ["[absent] 403 'deleted' without a record", 'checkin', 403, { error: 'deleted' }, 'signed-in'],
+      ["[absent] 410 'deleted' without a record", 'challenge', 410, { error: 'deleted' }, 'signed-in'],
+      ['[absent] 410 with a good record but no error field', 'challenge', 410, { deleted: good }, 'signed-in'],
+      ["[absent] 410 'deleted' with a record missing its sig", 'challenge', 410, { error: 'deleted', deleted: { text: good.text } }, 'signed-in'],
+      ["404 that says 'deleted', with a good record", 'challenge', 404, { error: 'deleted', deleted: good }, 'signed-in'],
+      ["200 that says 'deleted', with a good record", 'checkin', 200, { error: 'deleted', deleted: good }, 'signed-in'],
+      ['410 deleted, record under a key the build does not pin', 'challenge', 410, { error: 'deleted', deleted: rogue }, 'signed-in'],
+      ["410 deleted, an earlier account's record (before this browser's pin)", 'challenge', 410, { error: 'deleted', deleted: early }, 'signed-in'],
+      ["410 deleted, another address's record", 'challenge', 410, { error: 'deleted', deleted: bob }, 'signed-in'],
+    ]
+    for (const [label, route, status, body, want] of cases) {
+      const { agent, store, net } = await raceSetup(Agent)
+      agent['net'] = async (url, init) => {
+        if (new URL(url).pathname === `/v1/home/${route}`) {
+          if (route === 'checkin') await net(url, init)   // spend the challenge, as the directory would
+          return new Response(JSON.stringify(body), { status })
+        }
+        return net(url, init)
+      }
+      const s = await agent.checkIn()
+      const got = s.kind === 'ended' ? s.why : s.kind
+      const last = store.rec().last
+      out.push([got === want && (want === 'deleted') === (last?.why === 'deleted') && (want === 'signed-in') === !!store.rec().held,
+        `${label}: ${got} (want ${want}; stored ${last?.why ?? (store.rec().held ? 'held' : 'nothing')})`])
+    }
+    return out
+  },
+
+  async 'two tabs: a deletion one tab saw shows in the other, and never ends the other tab\'s newer sign-in'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    try {
+      const { agent: A, store, net } = await raceSetup(Agent)
+      const B = new Agent(store, net, () => raceClock)
+      const bIn = (await B.load()).kind
+      await raceDir.deleteAccount(ADDRESS)
+      const a = await A.checkIn()
+      let bCalls = 0
+      B['net'] = async (url, init) => { bCalls++; return net(url, init) }
+      const b = await B.load()
+      const b2 = await B.checkIn()
+      out.push([bIn === 'signed-in' && a.why === 'deleted', `positive control: B was signed in, A saw the deletion (${bIn}, ${a.why})`],
+        [b.kind === 'ended' && b.why === 'deleted' && b2.why === 'deleted' && bCalls === 0, `B re-reads the store: deleted, with no request of its own (${b.kind} ${b.why}, ${bCalls} requests)`])
+    } finally { raceDir.restoreAccount(ADDRESS) }
+    try {
+      // A's check-in is answered "deleted" while B, in another tab, has signed in anew (a new account at the address,
+      // or simply a later sign-in): A's late answer must not end what B now holds
+      const { agent: A, store, net } = await raceSetup(Agent)
+      const h1 = await heldRecord()
+      const rec = await raceDir.deleteAccount(ADDRESS)
+      A['net'] = async (url, init) => {
+        const r = await net(url, init)
+        if (new URL(url).pathname === '/v1/home/challenge') await store.put(h1)   // B's ceremony lands while A's answer is on its way
+        return r
+      }
+      const s = await A.checkIn()
+      out.push([!!rec && store.rec().held?.Wpub === h1.Wpub && store.rec().last === null && A['held']?.Wpub === h1.Wpub && s.kind === 'signed-in',
+        `B's newer record stays, and A takes it (${s.kind}; stored ${store.rec().held?.Wpub === h1.Wpub ? "B's record" : store.rec().last?.why ?? 'nothing'})`])
+    } finally { raceDir.restoreAccount(ADDRESS) }
+    return out
+  },
+
+  async 'the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const b = await st.ctx.newPage()
+    await b.goto(HOME + '/')
+    const bIn = await until(async () => { const x = await b.evaluate(() => [document.getElementById('id-box').dataset.ready, document.getElementById('id-box').dataset.state]); return x[0] === '1' && x[1] })
+    await sleep(300)
+    await st.dir.deleteAccount(ADDRESS)
+    const n = st.dirHits.length
+    await st.page.reload()
+    const a = await settled(st, ['', 'working', 'signed-in'])
+    const bShown = await until(async () => { const x = await b.evaluate(() => [document.getElementById('id-box').dataset.why, document.getElementById('id-act').textContent]); return x[0] === 'deleted' && x }, 1500)
+    const fromB = st.dirFrom.slice(n).filter((pg) => pg === b).length
+    const h = await held(st)
+    const n2 = st.dirHits.length
+    await st.ctx.clock.fastForward(2 * HOUR + 60_000)
+    await sleep(500)
+    const later = st.dirHits.slice(n2)
+    const hits = st.dirHits.slice(n, n2)
+    await close(st)
+    return [
+      [bIn === 'signed-in', `positive control: both tabs signed in (${bIn})`],
+      [a?.state === 'ended' && a.why === 'deleted' && a.text.includes('account was deleted') && a.act === 'Sign in',
+        `the reloaded tab says the account was deleted and offers Sign in: "${a?.text}" [${a?.act}]`],
+      [!!bShown && bShown[1] === 'Sign in' && fromB === 0, `the other tab shows it too, with no request of its own (${bShown ? bShown.join(' ') : 'not shown'}, ${fromB} from it)`],
+      [JSON.stringify(hits) === '["/v1/home/challenge"]', `one request saw it, the check-in's challenge (${hits.join(' ')})`],
+      [later.length === 0, `two hours on, no tab asks the directory anything: no check-in, no retirement (${later.join(' ') || 'none'})`],
+      [!h.held && h.last?.why === 'deleted' && typeof h.last?.deleted?.text === 'string' && h.last.deleted.text.startsWith('rdel.'),
+        `IndexedDB holds no keys and remembers the deletion with its rdel. record (${h.last?.why})`],
+    ]
+  },
+
   async 'the policy: the release channel and the directory only, Trusted Types required'(dist) {
     const info = JSON.parse(readFileSync(join(dist, 'build.json'), 'utf8'))
     const hdr = readFileSync(join(dist, 'library/_headers'), 'utf8')
@@ -1241,8 +1404,8 @@ const MUTANTS = {
   'webauthn-in-home': ['the library runs no WebAuthn and never calls the Signal API', [
     A('identity.ts', '      const label = browserLabel()\n', "      const label = browserLabel()\n      await navigator.credentials.get({ publicKey: { rpId: 'id.bento.page', challenge: new Uint8Array(32), allowCredentials: [] } }).catch(() => null)\n")]],
   'signal-on-sign-out': ['the library runs no WebAuthn and never calls the Signal API', [
-    A('identity.ts', '    await this.store.end(null)\n    for (const k',
-      "    await (PublicKeyCredential as any).signalAllAcceptedCredentials({ rpId: 'id.bento.page', userId: 'AA', allAcceptedCredentialIds: [] }).catch(() => null)\n    await this.store.end(null)\n    for (const k")]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n',
+      "    await (PublicKeyCredential as any).signalAllAcceptedCredentials({ rpId: 'id.bento.page', userId: 'AA', allAcceptedCredentialIds: [] }).catch(() => null)\n    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n")]],
   'keys-from-answer': ['a roster countersigned by a key the build does not pin is refused, whatever the answer offers', [
     A('identity.ts', '  return { watt: b.watt, wattSig: b.wattSig,', '  return { ...(b as any), watt: b.watt, wattSig: b.wattSig,'),
     A('identity.ts', '    const opts = { directoryKeys: DIR_KEYS,', '    const opts = { directoryKeys: { ...DIR_KEYS, ...((a as any).keys ?? {}) },')]],
@@ -1276,7 +1439,7 @@ const MUTANTS = {
   'put-unconditional': ['two tabs: a check-in writes only over the record it renewed', [
     A('identity.ts', 'await this.store.put(next, h.Wpub)', 'await this.store.put(next)')]],
   'end-unconditional': ['two tabs: a check-in writes only over the record it renewed', [
-    A('identity.ts', '    if (await this.store.end(this.last, expect)) return true\n', '    if (await this.store.end(this.last)) return true\n')]],
+    A('identity.ts', '    if (!(await this.store.end(last, expect))) {', '    if (!(await this.store.end(last))) {')]],
   'store-errors-escape': ['a store that fails never stops the check-in', [
     A('identity.ts', '    try { return await this.checkInOnce() } catch { return this.status() }', '    return this.checkInOnce()')]],
   // the shipped store's one-transaction write (C5): each mutant is red only on real IndexedDB
@@ -1320,9 +1483,9 @@ const MUTANTS = {
     (t) => t.replace('connect-src https://bento.page/releases/ https://id.bento.page', 'connect-src *')],
   // old-key retirement (security's R2 on #949, gap 1 on #948, D2 on #957)
   'no-retire-on-signout': ['sign-out retires the key at the directory, after the store forgets it', [
-    A('identity.ts', '    for (const k of new Set([h, stored])) if (k) void this.retire(k)\n', '')]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n', '    await this.leave(null)\n')]],
   'retire-before-forget': ['sign-out retires the key at the directory, after the store forgets it', [
-    A('identity.ts', '    await this.store.end(null)\n    for (const k of new Set([h, stored])) if (k) void this.retire(k)\n', '    for (const k of new Set([h, stored])) if (k) await this.retire(k)\n    await this.store.end(null)\n')]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n', '    for (const k of [this.held, (await this.store.get()).held]) if (k) await this.retire(k)\n    await this.leave(null)\n')]],
   'no-retire-on-extractable': ['a held key dropped on load is retired', [
     A('identity.ts', '      else void this.retire(held)   // a key we no longer trust: a copy of it dies within a day\n', '')]],
   'no-retire-after-ceremony': ['a new ceremony retires the old key; a failed one retires nothing', [
@@ -1336,6 +1499,35 @@ const MUTANTS = {
   'retire-from-other-tab': ["another tab signing out shows here at once, with no check-in", [A('identity.ts', '    const { held, last } = await this.store.get()\n    this.last = last\n    this.held = null\n', '    const { held, last } = await this.store.get()\n    this.last = last\n    const prev = this.held\n    this.held = null\n    if (!held && prev) void this.retire(prev)\n')]],
   'retired-soft': ['a key the directory says is retired ends the sign-in; another tab\'s newer record stays', [
     A('identity.ts', "r.refused === 'revoked' || r.refused === 'retired' || r.refused === 'unknown'", "r.refused === 'revoked' || r.refused === 'unknown'")]],
+  // account deletion (D-A4, A7) and the one exit path
+  'signout-dedupe-by-object': ['another tab signing out shows here at once, with no check-in', [
+    A('identity.ts', '    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k.Wpub, k)\n',
+      '    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k as unknown as string, k)\n')]],
+  'deleted-ignored': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "      if (!rec || this.held !== h) return this.status()\n      return (await this.deleted(h, rec)) ? this.status() : this.load()\n", '      return this.status()\n')]],
+  'deleted-retried': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "      return (await this.deleted(h, rec)) ? this.status() : this.load()\n",
+      "      if (!(this as any).again) { (this as any).again = true; return this.checkInOnce() }\n      return (await this.deleted(h, rec)) ? this.status() : this.load()\n")]],
+  'deleted-retires-key': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
+      "    const ks = await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)\n    for (const k of ks ?? []) void this.retire(k)\n    return ks !== null\n")]],
+  'deleted-in-ceremony-kept': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "        if (rec && h && this.held === h && (await this.deleted(h, rec))) return no('deleted')\n", '')]],
+  'deleted-unverified': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', '    return v.ok ? { text: d.text, sig: d.sig } : null\n', '    return { text: d.text, sig: d.sig }\n')]],
+  'deleted-record-optional': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', '    const d = r.body.deleted\n', "    const d = r.body.deleted\n    if (!isObj(d) || !str(d.sig)) return { text: '', sig: '' }\n")]],
+  'deleted-any-status': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return isObj(r.body) && r.body.error === 'deleted'\n")]],
+  'deleted-any-410': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return r.status === 410 || (r.status === 403 && isObj(r.body) && r.body.error === 'deleted')\n")]],
+  'deleted-any-403': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return r.status === 403 || (r.status === 410 && isObj(r.body) && r.body.error === 'deleted')\n")]],
+  'deleted-unconditional': ["two tabs: a deletion one tab saw shows in the other, and never ends the other tab's newer sign-in", [
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
+      "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec })) !== null\n")]],
+  'deleted-offers-confirm': ['the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more', [
+    A('identity-ui.ts', "const fresh = (s: Status) => s.kind === 'none' || (s.kind === 'ended' && s.why === 'deleted')\n", "const fresh = (s: Status) => s.kind === 'none'\n")]],
   'coop-same-origin': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
     (t) => t.replace(/Cross-Origin-Opener-Policy: same-origin-allow-popups/g, 'Cross-Origin-Opener-Policy: same-origin'), ['library/_headers']],
   'framing-dropped': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',

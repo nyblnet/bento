@@ -30,6 +30,15 @@
 //   - An incident record that covers this key's ceremony, or the directory
 //     saying the key is revoked or retired, ends the sign-in here: the keys are
 //     deleted, and only a new ceremony signs this browser in again.
+//   - The directory saying the ACCOUNT was deleted (D-A4: 410, or 403 from a
+//     check-in, with error 'deleted' and the directory's signed rdel. record)
+//     ends it the same way, and the page shows the account as deleted. The
+//     record must verify (kernel verifyDeletion) under the pinned keys against
+//     the head this browser pinned; a 404, another 403, a bare 410 (a retired
+//     route's 'gone') or a 'deleted' without a record that verifies is never
+//     read as deleted. Nothing is retried, retired or enrolled after it: the
+//     page makes no further request for that sign-in, and only the person's
+//     own Sign in starts again.
 //   - A key this page stops keeping is RETIRED at the directory (the kernel's
 //     `wret.` without a successor, signed by W itself, on a /v1/home route,
 //     never through the sign-in host): at a sign-out, when a held key turns
@@ -40,7 +49,7 @@
 //   - Replies count only from the window this page opened, at the sign-in
 //     host's origin; the request goes only to that literal origin.
 
-import { verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, type RosterLink } from '../../../kernel/src/roster.ts'
+import { verifyRosterChain, verifyDeletion, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, type RosterLink } from '../../../kernel/src/roster.ts'
 import { verifyDevice, parseDeviceCert, parseWatt, buildWren, buildWret, CEREMONY_CAP_MS, type DeviceProof } from '../../../kernel/src/devices.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import type { Assertion } from '../../../kernel/src/webauthn.ts'
@@ -69,7 +78,8 @@ export const ROUTES = Object.freeze({
   challenge: '/v1/home/challenge',
   /**
    * POST { wren, sig, pin? } → 200 { watt, wattSig, signer, assertion, roster, incidents },
-   * or 403 { error: 'revoked' | 'retired' | 'cap' | 'unknown', incidents }.
+   * or 403 { error: 'revoked' | 'retired' | 'cap' | 'unknown', incidents },
+   * or 403 { error: 'deleted', deleted: { text, sig } } (the account was deleted; the challenge above answers 410 with the same body).
    */
   checkin: '/v1/home/checkin',
   /** POST { address } → 200 { nonce }: a single-use challenge for a wret. */
@@ -103,11 +113,18 @@ export interface Held {
   pin?: string
 }
 
-/** Why a sign-in ended (what the page then shows). */
-export type Ended = 'expired' | 'revoked' | 'incident' | 'invalid'
+/** Why a sign-in ended (what the page then shows). 'deleted': the account itself was deleted. */
+export type Ended = 'expired' | 'revoked' | 'incident' | 'invalid' | 'deleted'
 
-/** Remembered after a sign-in ends, so "Confirm it's you" knows whose sign-in it was. */
-export interface Last { v: 1; address: string; why: Ended }
+/** A record the directory signed, as it sent it. */
+export interface SignedRecord { text: string; sig: string }
+
+/**
+ * Remembered after a sign-in ends, so "Confirm it's you" knows whose sign-in it
+ * was. A deletion keeps the directory's rdel. record it was judged on (verified
+ * under the pinned keys before it was written).
+ */
+export interface Last { v: 1; address: string; why: Ended; deleted?: SignedRecord }
 
 /**
  * Every tab of the library shares this store. A write that follows a check-in
@@ -202,6 +219,15 @@ async function post(net: Net, route: string, body: unknown): Promise<{ status: n
 /** What a check-in brought back, before verification. */
 interface Answer { watt: string; wattSig: string; signer: string; assertion: Assertion; roster: RosterLink[]; incidents: unknown[] }
 
+/**
+ * Does this answer SAY the account was deleted (D-A4)? 410 or 403, with error
+ * 'deleted'. Saying is not proving: deletionOf then verifies the record. A
+ * 404, any other 403, and a retired route's 410 { error: 'gone' } do not say it.
+ */
+function saysDeleted(r: { status: number; body: unknown }): boolean {
+  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'
+}
+
 function answerOf(b: unknown): Answer | null {
   if (!isObj(b) || !str(b.watt) || !str(b.wattSig) || !str(b.signer) || !isObj(b.assertion) || !Array.isArray(b.roster)) return null
   return { watt: b.watt, wattSig: b.wattSig, signer: b.signer, assertion: b.assertion as unknown as Assertion,
@@ -248,19 +274,36 @@ export class Agent {
    * API, no WebAuthn.
    */
   async signOut(): Promise<void> {
+    for (const k of (await this.leave(null)) ?? []) void this.retire(k)
+  }
+
+  /**
+   * The one way a sign-in here ends (a person's Sign out, and every end the
+   * directory or a check causes): memory first, then the store, then the keys
+   * it held are answered ONCE EACH, by Wpub, for the caller to retire or not.
+   * The copy in memory and the copy read back from IndexedDB are different
+   * objects for one key (a structured clone): counted by object, one sign-out
+   * sent two wret. for one key. With `expect`, the store is written only over
+   * the record with that Wpub, and null answers that it was not (another tab's
+   * sign-out or new sign-in stands; nothing was written).
+   */
+  private async leave(last: Last | null, expect?: string): Promise<Held[] | null> {
     const h = this.held
     this.held = null
-    this.last = null
+    this.last = last
     const stored = await this.store.get().then((s) => s.held, () => null)
-    await this.store.end(null)
-    for (const k of new Set([h, stored])) if (k) void this.retire(k)
+    if (!(await this.store.end(last, expect))) { this.last = null; return null }
+    const keys = new Map<string, Held>()
+    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k.Wpub, k)
+    return [...keys.values()]
   }
 
   /**
    * Retire a key this page stops keeping: the kernel's wret. WITHOUT a
    * successor, signed by that key, over a retirement challenge. The directory
    * refuses the key's renewals from then on. Never throws, and no caller
-   * waits for it.
+   * waits for it. Any answer to the challenge but 200 ends it there, a deleted
+   * account's 410 included: nothing is sent again.
    */
   private async retire(h: Pick<Held, 'address' | 'W' | 'Wpub'>): Promise<void> {
     try {
@@ -273,11 +316,25 @@ export class Agent {
 
   /** End the sign-in whose key is `expect`. False when the stored record is no longer that one: nothing written. */
   private async end(address: string, why: Ended, expect: string): Promise<boolean> {
-    this.held = null
-    this.last = { v: 1, address, why }
-    if (await this.store.end(this.last, expect)) return true
-    this.last = null
-    return false
+    return (await this.leave({ v: 1, address, why }, expect)) !== null
+  }
+
+  /**
+   * The account behind `h` was deleted, if this answer proves it: a deletion
+   * record the kernel accepts (verifyDeletion) under the pinned keys, for h's
+   * address, chained to the head h pinned. Null for anything else.
+   */
+  private async deletionOf(r: { status: number; body: unknown }, h: Held): Promise<SignedRecord | null> {
+    if (!saysDeleted(r) || !isObj(r.body)) return null
+    const d = r.body.deleted
+    if (!isObj(d) || !str(d.text) || !str(d.sig) || !h.roster.length) return null
+    const v = await verifyDeletion(d.text, d.sig, { directoryKeys: DIR_KEYS, address: h.address, pinnedLink: h.roster[0], now: this.now() })
+    return v.ok ? { text: d.text, sig: d.sig } : null
+  }
+
+  /** End `h`'s sign-in as deleted: the sign-out's exit, and NOTHING after it (no retirement, no retry, no ceremony). */
+  private async deleted(h: Held, rec: SignedRecord): Promise<boolean> {
+    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null
   }
 
   /** The kernel's verdict on a certificate, its countersign and the roster it names. */
@@ -295,11 +352,13 @@ export class Agent {
   /** A check-in signed by W itself: a fresh countersign, the roster from `pin`, and the incident records. */
   private async checkinWith(address: string, W: CryptoKey, Wpub: string, pin: string | undefined) {
     const ch = await post(this.net, ROUTES.challenge, { address })
+    if (ch && saysDeleted(ch)) return { gone: ch }
     if (!ch || ch.status !== 200 || !isObj(ch.body) || !str(ch.body.nonce)) return { net: true as const }
     const wren = buildWren({ devicePub: Wpub, address, challenge: ch.body.nonce })
     const sig = await signStatement(W, wren)
     const r = await post(this.net, ROUTES.checkin, pin === undefined ? { wren, sig } : { wren, sig, pin })
     if (!r) return { net: true as const }
+    if (saysDeleted(r)) return { gone: r }
     const incidents = isObj(r.body) && Array.isArray(r.body.incidents) ? r.body.incidents : []
     if (r.status === 200) return { answer: answerOf(r.body), incidents }
     const error = isObj(r.body) && str(r.body.error) ? r.body.error : ''
@@ -327,6 +386,12 @@ export class Agent {
     const r = await this.checkinWith(h.address, h.W.privateKey, h.Wpub, h.pin)
     if (this.held !== h) return this.status()                  // a ceremony or sign-out replaced it meanwhile
     if ('net' in r) return this.status()
+    if ('gone' in r) {
+      // the account was deleted: only on a record that verifies; anything less changes nothing (the countersign runs out)
+      const rec = await this.deletionOf(r.gone, h)
+      if (!rec || this.held !== h) return this.status()
+      return (await this.deleted(h, rec)) ? this.status() : this.load()
+    }
     if (r.incidents.some((i) => covers(i, h.ceremonyAt))) return (await this.end(h.address, 'incident', h.Wpub)) ? this.status() : this.load()
     if ('refused' in r) {
       if (r.refused === 'revoked' || r.refused === 'retired' || r.refused === 'unknown') return (await this.end(h.address, 'revoked', h.Wpub)) ? this.status() : this.load()
@@ -380,6 +445,13 @@ export class Agent {
       // the signed countersign, the passkey's assertion and the roster from setup: verified, never believed
       const r = await this.checkinWith(cert.address, k.W.privateKey, k.Wpub, undefined)
       if ('net' in r) return no('network')
+      if ('gone' in r) {
+        // deleted while the ceremony ran: the new keys are dropped, and the sign-in this browser held for that account ends with it
+        const h = this.held
+        const rec = h && h.address === cert.address ? await this.deletionOf(r.gone, h) : null
+        if (rec && h && this.held === h && (await this.deleted(h, rec))) return no('deleted')
+        return no('directory-deleted')
+      }
       if ('refused' in r) return no(`directory-${r.refused}`)
       if (!r.answer) return no('directory-answer')
       const a = r.answer
