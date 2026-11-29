@@ -16750,8 +16750,10 @@ settled for the kernel's layout:
   accounts filed under the same day stay. Those index calls are the
   deletion's first outgoing requests, so other requests can run while they
   wait: a deletion is carried out by one run at a time (a request that finds
-  a run under way sees the account still standing), and the days are listed
-  again until none is new. A void link minted before the
+  a run under way sees the account still standing), the run holds the
+  roster from when its record is signed (so an owner's Cancel or Remove, a
+  reset or a request meanwhile is refused as busy, never accepted and then
+  overridden), and the days are listed again until none is new. A void link minted before the
   deletion answers `deleted` with its time, never "unknown". The deletion's
   own ended link sets its retention alarm on every path that carries the
   deletion out (the alarm's, or any request's ripen).

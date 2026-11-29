@@ -230,6 +230,12 @@ async function executeDeletionOnce(obj, p, now, h) {
   const rec = await signRecord(obj.env, {
     accountName: b64uEnc(name), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: p.requestedAt, deletedAt: now, by: 'm',
   })
+  // From here the run holds the roster (security's M6 on #1018): the index calls below open the input gate, and the
+  // one-run guard makes a ripen landing then skip, so without the hold the deletion still looks waiting and an
+  // owner's Cancel or Remove, a reset or a request would be accepted and then overridden by this run. Every op that
+  // could act on the waiting deletion refuses while held; the purge removes the hold with everything else. Taken
+  // AFTER signing, which opens no gate and throws for a missing key: a deletion that cannot sign leaves no hold.
+  await obj.takeHold(now, 'delete')
   // ... and STORED first: a purge that fails part way must never leave the
   // address with neither its head nor its record (a bare 404)
   await s.put('rdel', { ...rec, deletedAt: now })

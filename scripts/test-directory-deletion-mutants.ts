@@ -119,6 +119,8 @@ const MUTANTS: Mutant[] = [
     also: [{ from: "    if (!days.length) break\n", to: '' }] },
   { name: 'M4: no one-run guard (a request during an index call runs the deletion again)', file: 'deletion.js',
     from: "  if (obj.deleting) return false\n", to: '' },
+  { name: 'M6: the run holds no hold (a Cancel or Remove during it is accepted, then overridden)', file: 'deletion.js',
+    from: "  await obj.takeHold(now, 'delete')\n", to: '' },
   { name: 'M3: the index\'s remove removes nothing', file: 'obindex.js',
     from: "      await s.delete(`a:${a.key}`)\n", to: '' },
   { name: 'M3: a change at bento/home\'s request notes no index day', file: 'roster.js',

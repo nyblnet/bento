@@ -805,6 +805,56 @@ const deletedMails = (e: string) => mailsTo(e).filter((m) => /was deleted/.test(
   ok(su2.status === 200 && (await head(d)).status === 200, `afterwards a new account at the address is set up and stands (${su2.status})`)
 }
 
+// M4 under M6: the hold lasts holdMs; an index call that outlasts it must still not let a reader run the deletion again
+{
+  now += DAY
+  const e = 'del-q3-long@example.com', F1 = await Authn.make(), F2 = await Authn.make()
+  await setup(e, F1)
+  await request(e, F1, { add: F2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  await askDelete(e, F1)
+  now += DELETE_WAIT_MS + MIN
+  const hg = hangFirstRemove()
+  const m0 = deletedMails(e)
+  const fireP = fire(await rosterObj(e))
+  const got = await hg.reached
+  ok(got, 'positive control: the run reaches its first index call and waits there')
+  const rdel1 = JSON.stringify((await storeOf(e)).get('rdel'))
+  now += ROSTER_LIMITS.holdMs + 1000 // the run's hold has lapsed while its call still waits
+  const h1 = await head(e)
+  hg.release(); await fireP; hg.restore()
+  ok(h1.status === 200 && deletedMails(e) - m0 === 1 && rdel1 === JSON.stringify((await storeOf(e)).get('rdel')),
+    `a reader after the hold lapsed does not run it again: one mail, the record signed once (GET then ${h1.status}; ${deletedMails(e) - m0} mails)`)
+}
+
+// M6: the owner's Cancel or Remove pressed while the one run waits on its index call, at exactly the end of the wait
+// (the link's last moment): refused busy, no "cancelled" or "suspended" mail, and the deletion carried out once
+for (const what of ['cancel', 'remove'] as const) {
+  now += DAY
+  const e = `del-q5-${what}@example.com`, E1 = await Authn.make(), E2 = await Authn.make()
+  await setup(e, E1)
+  await request(e, E1, { add: E2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  mailbox.length = 0
+  const ask = await askDelete(e, E2)
+  const vl = voidIn(lastMail(e))
+  ok(ask.status === 202 && vl?.kind === 'd', `${e}: a deletion waits, its link offers Cancel and Remove (${ask.status} ${vl?.kind})`)
+  now = ((await pendOf(e))?.ripensAt as number | undefined) ?? now
+  const hg = hangFirstRemove()
+  const m0 = deletedMails(e)
+  const fireP = fire(await rosterObj(e))
+  const got = await hg.reached
+  ok(got, 'positive control: the run reaches its first index call and waits there')
+  const n0 = mailbox.length
+  const r = vl ? await voidPost(e, vl.token, what) : { status: -1, j: {} as Record<string, unknown> }
+  const said = mailbox.slice(n0).filter((m) => m.to === e).map((m) => m.subject)
+  hg.release(); await fireP; hg.restore()
+  const h = await head(e)
+  ok(r.status === 409 && r.j.error === 'busy' && !said.some((x) => /cancelled|suspended/.test(x)),
+    `${what} during the run: 409 busy, and no mail says it was ${what === 'cancel' ? 'cancelled' : 'suspended'} (got ${r.status} ${r.j.error}; mails ${JSON.stringify(said)})`)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1, `the run then finishes once: 410 deleted, one mail (GET ${h.status}; ${deletedMails(e) - m0})`)
+}
+
 // =====================================================================
 // 3. D-A1: Cancel bars the asker 72 h whatever its kind; the owner's change goes through
 // =====================================================================
