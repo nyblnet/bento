@@ -110,6 +110,12 @@ export const ALLOWED_SKIPS = [
     why: 'the gate-1 Swift port hashes and verifies signatures with CryptoKit, Apple platforms only (see test-tray-releases)',
   },
   {
+    rig: 'scripts/test-home-served-bytes.mjs',
+    line: /home served bytes: SKIPPED — the Swift and WebKit rows need an Apple toolchain/,
+    when: notMac,
+    why: 'the iOS rows compile ServedBytes.swift with the CryptoKit gate-1 port and load the bytes in a real WKWebView, Apple platforms only; its source pins over the iOS and Android decode paths still run everywhere',
+  },
+  {
     rig: 'scripts/test-home-web-out.mjs',
     line: /home-web out: SKIPPED — the \/System\/Volumes\/Data firmlink exists only on macOS/,
     when: notMac,

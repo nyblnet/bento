@@ -8,7 +8,7 @@
  * corpus history and its TEST key (DEBUG-only hooks), and reads back what the
  * app decided and what actually ran.
  *
- *   node scripts/test-home-gate1-host.mjs     (GATE1_DIR=<path> to point elsewhere)
+ *   node scripts/test-home-gate1-host.mjs     (GATE1_DIR=<path> to point elsewhere; BENTO_SIM_UDID=<udid> picks the simulator)
  *
  * - genuine: served under exactly its release's pins, and the pinned remover RAN
  *   (the policy doesn't break the release's own scripts)
@@ -19,6 +19,7 @@
  * - a runtime the history doesn't carry: "check for updates", not damage
  * - with only the bundled histories, a document from no held release: UNKNOWN,
  *   and it still opens
+ * - the real shell's bytes behind a byte-order mark: UNKNOWN before the gate
  *
  * Needs Xcode and an iOS simulator; skips elsewhere.
  */
@@ -41,7 +42,9 @@ const work = mkdtempSync(join(tmpdir(), 'bento-gate1host-'))
 const sleep = (s) => run('sleep', [String(s)])
 
 const devices = JSON.parse(run('xcrun', ['simctl', 'list', 'devices', 'available', '-j'])).devices
-const phone = Object.entries(devices).filter(([rt]) => rt.includes('iOS')).flatMap(([, ds]) => ds).find((d) => d.name.startsWith('iPhone'))
+const phones = Object.entries(devices).filter(([rt]) => rt.includes('iOS')).flatMap(([, ds]) => ds)
+// BENTO_SIM_UDID picks the simulator (default: the first available iPhone)
+const phone = process.env.BENTO_SIM_UDID ? phones.find((d) => d.udid === process.env.BENTO_SIM_UDID) : phones.find((d) => d.name.startsWith('iPhone'))
 if (!phone) { console.error('no available iPhone simulator'); process.exit(2) }
 const DEV = phone.udid
 console.log(`simulator: ${phone.name}`)
@@ -142,6 +145,16 @@ try {
     const flipped = shell.slice(0, mid) + (shell[mid] === 'A' ? 'B' : 'A') + shell.slice(mid + 1)
     const f = open('real-byte', flipped, { withHistory: false })
     ok(f.verdict === 'unknown' && f.csp === undefined, `one byte changed in its runtime: unknown (${f.why}), no CSP`)
+    // Served BYTES, not text: a UTF-16 byte-order mark ahead of the same shell
+    // makes WebKit decode UTF-16 whatever the charset=utf-8 header says, while a
+    // lenient UTF-8 reading still matches the release. The host refuses any
+    // bytes that are not exact UTF-8 before the gate (ServedBytes).
+    const raw = readFileSync(realShell)
+    const decoy = Buffer.from('<!DOCTYPE html><div id="bento-rt">DECOY</div><div id="bento-rt-css">DECOY</div>', 'utf16le')
+    const b16 = open('real-utf16', Buffer.concat([Buffer.from([0xff, 0xfe]), decoy, raw.length % 2 ? Buffer.concat([raw, Buffer.from(' ')]) : raw]), { withHistory: false })
+    ok(b16.verdict === 'unknown' && b16.csp === undefined && /not exact UTF-8/.test(b16.why ?? ''), `the shell behind a UTF-16LE byte-order mark: unknown (${b16.why ?? b16.verdict}), no CSP`)
+    const b8 = open('real-utf8bom', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), raw]), { withHistory: false })
+    ok(b8.verdict === 'unknown' && b8.csp === undefined, `the shell behind a UTF-8 byte-order mark (Bento writes none): unknown (${b8.why ?? b8.verdict}), no CSP`)
   }
 } finally {
   try { run('xcrun', ['simctl', 'terminate', DEV, BUNDLE]) } catch {}

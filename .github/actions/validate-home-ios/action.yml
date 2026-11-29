@@ -130,3 +130,12 @@ runs:
       # WebKit with the real bridge.js, plus mutants. Apple only.
       shell: bento-step {0}
       run: node scripts/test-home-id-bridge.mjs
+
+    - name: home/ios and home/android served-bytes rig
+      # Gate 1 judges text and the native hosts serve bytes with charset=utf-8,
+      # which a byte-order mark overrides: only exact UTF-8 with no BOM reaches
+      # the gate. The real 1.2.10 shell behind each encoding, in a real
+      # WKWebView and through ServedBytes.swift, with in-rig mutants; source
+      # pins over both hosts' decode paths. Swift rows Apple only.
+      shell: bento-step {0}
+      run: node scripts/test-home-served-bytes.mjs
