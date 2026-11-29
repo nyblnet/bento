@@ -18,8 +18,11 @@
 // Each row is a rule a measurement showed load-bearing:
 //   - every response, and so every HTML response, carries a strict CSP:
 //     default-src 'none'; scripts only from 'self' or by hash (no inline, no
-//     eval, no wildcard, no data:/blob:); frame-ancestors 'none'; Trusted
-//     Types enforced with no policy. Plus X-Frame-Options DENY and nosniff.
+//     eval, no wildcard, no data:/blob:); frame-ancestors 'none'; worker-src
+//     'none', stated (absent, it falls back to script-src 'self', and a worker
+//     is then refused only by Trusted Types: measured in Chromium, WebKit and
+//     Firefox); Trusted Types enforced with no policy. Plus X-Frame-Options
+//     DENY and nosniff.
 //   - no COOP on the sign-in host (none, or unsafe-none); bento/home at most
 //     same-origin-allow-popups. Measured in Chromium: same-origin-allow-popups
 //     ON THE POPUP severs its opener exactly as same-origin does.
@@ -58,7 +61,9 @@ export function cspProblems(value) {
   for (const t of script) {
     if (t !== "'self'" && t !== "'none'" && !/^'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'$/.test(t)) out.push(`script-src allows ${t}`)
   }
-  for (const n of ['script-src-elem', 'script-src-attr', 'worker-src', 'child-src', 'frame-src', 'object-src']) {
+  const worker = dirs.get('worker-src')
+  if (!worker || worker.length !== 1 || worker[0] !== "'none'") out.push("worker-src is not exactly 'none'")
+  for (const n of ['script-src-elem', 'script-src-attr', 'child-src', 'frame-src', 'object-src']) {
     for (const t of dirs.get(n) || []) if (t !== "'none'" && t !== "'self'") out.push(`${n} allows ${t}`)
   }
   const connect = dirs.get('connect-src')

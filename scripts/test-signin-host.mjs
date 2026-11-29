@@ -203,6 +203,9 @@ try {
       "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/.well-known/webauthn': ['/signin.css', 'application/json'],\n"]],
     'an extra page served': [[W, "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n",
       "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/enrol': ['/index.html', 'text/html; charset=utf-8'],\n"]],
+    // security ruling-996 n3: absent, worker-src falls back to script-src 'self'
+    'worker-src dropped': [[W, `  "worker-src 'none'",\n`, '']],
+    "worker-src 'self'": [[W, `  "worker-src 'none'",`, `  "worker-src 'self'",`]],
     'Trusted Types not enforced': [[W, `  "require-trusted-types-for 'script'",\n`, '']],
     'a Trusted Types policy allowed': [[W, `  "trusted-types 'none'",`, `  "trusted-types default",`]],
     'an account page served without its CSP': [[W, "      return answer(200, await asset.arrayBuffer(), file[1], head)",
@@ -235,6 +238,9 @@ try {
     [CSP.replace("; require-trusted-types-for 'script'", ''), false],
     [CSP.replace("trusted-types 'none'", 'trusted-types bento'), false],
     [CSP.replace("; trusted-types 'none'", ''), false],
+    [CSP.replace("; worker-src 'none'", ''), false],
+    [CSP.replace("worker-src 'none'", "worker-src 'self'"), false],
+    [CSP.replace("worker-src 'none'", "worker-src 'none' 'self'"), false],
     ['', false],
   ]) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'}: ${v.slice(0, 90) || '(none)'}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
 

@@ -143,7 +143,7 @@ hostile bento/home cannot complete it alone. It needs:
 
 ## Headers (set by `src/worker.js` on every response, 404s included)
 
-- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://id.bento.page; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`
+- `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://id.bento.page; worker-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'`
 - `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`
 - **No COOP on the sign-in host; bento/home at most `same-origin-allow-popups`.** Measured in Chromium and Chrome:
   `same-origin` **and** `same-origin-allow-popups` on this page both cut
@@ -190,7 +190,8 @@ node check-hosting.mjs --home https://home.bento.page    # once bento/home is ho
 strict CSP, `X-Frame-Options` and `nosniff` on every response; no COOP that
 cuts the opener (here: none or `unsafe-none`; on bento/home: at most
 `same-origin-allow-popups`); no `/.well-known/webauthn` on this host or on
-`id.bento.page`; only the host's own paths; Trusted Types with no policy; and that there is no wildcard name under
+`id.bento.page`; only the host's own paths; `worker-src 'none'` stated, not
+left to fall back to `script-src 'self'`; Trusted Types with no policy; and that there is no wildcard name under
 `signin.id.bento.page` or `id.bento.page`. It exits non-zero on any failure.
 
 **By hand, every deploy:** DNS cannot list explicit names (there is no zone
