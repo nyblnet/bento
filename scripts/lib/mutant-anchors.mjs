@@ -51,7 +51,7 @@ export const homeWebSrc = (src) => [src ?? []].flat().map((e) => ({ file: `home/
  * edit whose file is not under one of them, so this list cannot go stale.
  */
 export const TARGETS = [
-  'kernel/src/', 'server/directory/src/', 'home/web/src/', 'home/webext/', 'site-src/',
+  'kernel/src/', 'dash/src/sync/online.ts', 'server/directory/src/', 'home/web/src/', 'home/webext/', 'site-src/',
   'home/web/build.mjs', 'home/web/serve.mjs',
   'scripts/check-home-web-hosting.mjs', 'scripts/home-web-release.mjs', 'scripts/release.mjs',
   'scripts/sign-home-status.mjs', 'scripts/well-known.mjs',
