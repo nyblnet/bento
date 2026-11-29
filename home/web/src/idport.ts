@@ -56,6 +56,31 @@ function reauthButton(): HTMLButtonElement {
   return b
 }
 
+/**
+ * The bar's lasting sign that THIS open was given bento/id (security Q6 n3): which account, and "Stop
+ * using it", which withdraws the identity for the rest of the open. Library chrome only, so the
+ * document can neither draw it nor hide it; it is there exactly while the open holds a consent.
+ */
+function inUse(): { box: HTMLElement; text: HTMLElement; stop: HTMLButtonElement } {
+  let box = document.getElementById('id-in-use')
+  if (!box) {
+    box = document.createElement('span')
+    box.id = 'id-in-use'
+    box.className = 'chip id-in-use'
+    box.hidden = true
+    box.title = 'This document was given your bento/id when you chose "Use here". Stop using it to take it back until you close the document.'
+    const text = document.createElement('span')
+    text.id = 'id-in-use-text'
+    const stop = document.createElement('button')
+    stop.id = 'id-withdraw'
+    stop.type = 'button'
+    stop.textContent = 'Stop using it'
+    box.append(text, stop)
+    document.getElementById('close')!.before(box)
+  }
+  return { box, text: document.getElementById('id-in-use-text')!, stop: document.getElementById('id-withdraw') as HTMLButtonElement }
+}
+
 setIdentityHook(({ entry, docId, name, frame }) => {
   const { port1, port2 } = new MessageChannel()
   // this open's answer to "may this document know who I am": asked at most once
@@ -64,6 +89,16 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   // else mid-open, and this open must never hand that account out (or sign as it) under this consent.
   // Compared by the account ANCHOR, not the address (an address can be deleted and set up again).
   let consentedFor: string | null = null
+  let consentedAddress = ''
+  // "Stop using it" in the bar: no identity for the rest of this open (whoami null, sign declined, resolve null)
+  let withdrawn = false
+  const chip = inUse()
+  const showInUse = () => {
+    chip.text.textContent = `Your bento/id here: ${consentedAddress}`
+    chip.stop.onclick = () => { withdrawn = true; hideInUse() }
+    chip.box.hidden = false
+  }
+  const hideInUse = () => { chip.box.hidden = true; chip.stop.onclick = null }
   // (whose sign-in is held, in force or not: a countersign that ran out is the session's answer, 'reauth' or 'unavailable')
   const sameAccount = async () => consentedFor !== null && (await agent.heldAnchor()) === consentedFor
   let cancel: (() => void) | null = null
@@ -81,23 +116,28 @@ setIdentityHook(({ entry, docId, name, frame }) => {
         count.prompts++
         show()
         consentedFor = me.accountPub
+        consentedAddress = me.email
         const q = askConsent({ name, address: me.email, frame })
         cancel = q.cancel
         decided = q.answer
       }
-      if (!(await decided)) return null
+      if (!(await decided) || withdrawn) return null
       // asked again after the answer: the sign-in may have changed meanwhile ("Confirm it's you" makes a new W;
       // the same account keeps its anchor), but never to another account
       const now = await agent.publicIdentity()
-      return now && now.accountPub === consentedFor ? now : null
+      if (now && now.accountPub === consentedFor) { showInUse(); return now }
+      hideInUse()
+      return null
     },
     async sign(_ctx, _purpose, payload) {
-      if (!(await sameAccount())) return { ok: false, reason: 'declined' }
+      if (withdrawn) return { ok: false, reason: 'declined' }
+      if (!(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }
       const r = await agent.signRoutine(payload)
       if (!r.ok && r.reason === 'reauth') reauthButton().hidden = false
       return r
     },
     async resolve(_ctx, query) {
+      if (withdrawn) return null
       own = await agent.ownAccount()
       return resolver.resolve(query)
     },
@@ -121,6 +161,7 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       session.close()
       const b = document.getElementById('id-reauth')
       if (b) b.hidden = true
+      hideInUse()
     },
   }
 })

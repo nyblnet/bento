@@ -9,6 +9,10 @@
   .idc-card p { margin: 0 0 10px; overflow-wrap: anywhere }
   .idc-file { font-weight: 600; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg) }
   .idc-caveat { color: var(--muted); font-size: 13px }
+  .id-in-use { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; max-width: 40ch; overflow: hidden }
+  .id-in-use[hidden] { display: none }
+  .id-in-use > span { overflow: hidden; text-overflow: ellipsis }
+  .id-in-use button { padding: 2px 10px; font-size: 12px }
   .idc-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px }
 </style>
 <section class="id" id="id-box" hidden>

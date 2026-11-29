@@ -563,7 +563,15 @@ key module is there but cannot be read.
   final for that open, and nothing is remembered across opens (never by
   docId: a copy of a file carries its docId). Consent is for the account the
   dialog named, by its anchor: if another tab signs in as someone else, this
-  open's `whoami` answers null and `sign` is declined. The dialog leaves fullscreen
+  open's `whoami` answers null and `sign` is declined.
+- **The bar says when an open has the identity.** After "Use here" the
+  library's own bar shows "Your bento/id here: <address>" for as long as that
+  open holds the consent, with "Stop using it": from then on, for the rest of
+  the open, `whoami` answers null, `sign` is declined and `resolve` answers
+  null, and nothing asks again. It is library chrome, so the document can
+  neither draw it nor hide it. It goes with the open, after "Not here" it
+  never shows, and it goes when the consent stops applying (another account
+  signed in). The dialog leaves fullscreen
   first, and leaves it again if the document re-enters it while the dialog is
   up, and answers nothing while anything is fullscreen (the browser may
   refuse or delay that exit). It makes the frame `inert` under an opaque

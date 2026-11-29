@@ -16923,3 +16923,17 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
 - **The agent's own proof carries the chain from seq 0.** The library keeps
   the chain from setup beside the one from its pin, and a record an older page
   wrote fetches it with one full check-in (its own account only).
+
+## 2026-11-29 — bento/home in a browser: the bar shows when an open holds the person's bento/id, and takes it back
+
+Follow-up to the identity port. Once a person chooses "Use here", nothing in
+the library said afterwards whether that open had their identity: the dialog
+was gone, and the document can paint anything it likes.
+
+- **A sign in the library's own bar** ("Your bento/id here: <address>"), shown
+  exactly while the open holds the consent: never before it, never after
+  "Not here", gone when the open closes or when the consent stops applying
+  (another account signed in). The document cannot draw it or hide it.
+- **"Stop using it" withdraws the identity for the rest of that open:**
+  `whoami` answers null, `sign` is declined and `resolve` answers null, and
+  nothing asks again until the file is opened again (consent stays per open).

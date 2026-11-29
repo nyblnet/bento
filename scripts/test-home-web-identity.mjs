@@ -32,7 +32,8 @@
 // the frozen global, port isolation, the §2c-1 caller check and the §2c-4 embed
 // gate, the library's consent dialog (A10, a mutant per guard), per-open
 // consent, routine signing and its limits (A11), offline resolve, and a build
-// without the port ([W10]). Security's Q6 consent-chrome probe is its own run.
+// without the port ([W10]), and the bar's sign that an open holds the identity, with its
+// withdraw ([N3]). Security's Q6 consent-chrome probe is its own run.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1875,12 +1876,15 @@ Object.assign(ROWS, {
       // how long the dialog had been uncovered (nothing fullscreen) when the person pressed
       await st.page.evaluate(() => {
         window.__unc = performance.now()
-        document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) window.__unc = performance.now() })
+        window.__fsEntered = false
+        document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__fsEntered = true; else window.__unc = performance.now() })
         addEventListener('pointerdown', () => { window.__uncoveredFor = Math.round(performance.now() - window.__unc) }, true)
       })
       const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
       await st.page.mouse.click(fr.x, fr.y)
-      await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+      // the precondition is what the LIBRARY saw: the frame went fullscreen. The document's own promise may never
+      // settle in Chrome when the library's exit lands during the entry (measured), so it is not the control.
+      await until(() => st.page.evaluate(() => window.__fsEntered), 4000)
       await st.page.mouse.move(pos.x, pos.y)
       await sleep(2000)
       const before = await st.page.evaluate(() => !!document.fullscreenElement)
@@ -1890,12 +1894,12 @@ Object.assign(ROWS, {
       await st.page.mouse.click(pos.x, pos.y)
       const a = await settledWithin(docCall(frame, () => window.__p), 1200)
       const got = a ? await docCall(frame, () => window.__p) : 'pending'
-      out[lead] = { fs: await docCall(frame, () => window.__fs ?? (window.__p ? 'asked, fullscreen pending' : 'the click never reached the document')), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
+      out[lead] = { entered: await st.page.evaluate(() => window.__fsEntered), fs: await docCall(frame, () => window.__fs ?? (window.__p ? 'asked, promise pending' : 'the click never reached the document')), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
       await answer(st, false)
       await close(st)
     }
     return [
-      [out[80].fs === 'ok', `control: the document's fullscreen request succeeded (${out[80].fs})`],
+      [out[80].entered === true && out[200].entered === true, `control: the frame did go fullscreen, as the library saw it (${out[80].entered}, ${out[200].entered}; the document's promise: ${out[80].fs}, ${out[200].fs})`],
       [out[80].stillFullscreen === false && out[200].stillFullscreen === false, `the library left that fullscreen again at once (${out[80].stillFullscreen}, ${out[200].stillFullscreen})`],
       // a grant counts against the dialog only from a press made less than 750 ms after it was last uncovered
       [!(out[80].got === 'GRANTED' && out[80].uncoveredFor < 750), `no grant from a press within 750 ms of the reveal; the document's reveal 80 ms before the click (${JSON.stringify(out[80])})`],
@@ -2170,6 +2174,7 @@ Object.assign(ROWS, {
     // sign FIRST: a whoami that answers null makes the kernel decline every later sign by itself, which would hide this check
     const s1 = await signCall(frame, 'show', 'live')
     const after = await whoamiCall(frame)
+    const chipGone = await st.page.evaluate(() => document.getElementById('id-in-use')?.hidden !== false)
     const [, , , prompts] = await idCounts(st)
     await close(st)
     return [
@@ -2177,6 +2182,73 @@ Object.assign(ROWS, {
       [c.box.state === 'signed-in' && !!switched, `control: the other tab signed in as ${BOB}, and this tab sees it (${c.box.text})`],
       [after === null, `whoami in the consented open now answers null, never ${BOB} (${after?.email ?? 'null'})`],
       [s1.ok === false && s1.reason === 'declined', `and sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [prompts === 1, `nothing asks again in that open (prompts ${prompts})`],
+      [chipGone, "the bar no longer shows the open's identity"],
+    ]
+  },
+
+  async '[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const chip = () => st.page.evaluate(() => {
+      const b = document.getElementById('id-in-use')
+      return b ? { shown: !b.hidden && b.getBoundingClientRect().width > 0, text: document.getElementById('id-in-use-text').textContent, inBar: !!b.closest('header.bar') } : { shown: false, text: '', inBar: false }
+    })
+    const before = await chip()
+    const p = whoamiCall(frame)
+    await answer(st, true)
+    await p
+    const after = await chip()
+    const inFrame = await docCall(frame, () => !!document.getElementById('id-in-use'))
+    await st.page.evaluate(() => document.getElementById('close').click())
+    await sleep(300)
+    // the next open, before its own consent: the bar is showing again, and must not carry the last one's sign
+    await openDoc(st, { name: 'next.bento.html' })
+    const closed = await chip()
+    await close(st)
+    return [
+      [!before.shown, 'before consent, no sign of identity in the bar'],
+      [after.shown && after.inBar && after.text.includes(ADDRESS), `after "Use here", the library's bar names the account ("${after.text}")`],
+      [!inFrame, 'it is not in the document'],
+      [!closed.shown, `closing the open removes it: the next open shows none before its own consent (${closed.text})`],
+    ]
+  },
+
+  async '[N3] after "Not here" the bar shows no identity'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await answer(st, false)
+    const r = await p
+    const shown = await st.page.evaluate(() => { const b = document.getElementById('id-in-use'); return !!b && !b.hidden })
+    await close(st)
+    return [
+      [r === null, 'control: "Not here" answered null'],
+      [!shown, 'no identity sign in the bar'],
+    ]
+  },
+
+  async '[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const peer = await peerProof(st)
+    const s0 = await signCall(frame, 'show', 'live')
+    const r0 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    await st.page.click('#id-withdraw')
+    const shown = await st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    // sign and resolve FIRST: a whoami that answers null makes the kernel refuse everything after it by itself
+    const s1 = await signCall(frame, 'show', 'live')
+    const r1 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const w1 = await whoamiCall(frame)
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [!!me && s0.ok && !!r0, 'control: before it, the open signed and resolved'],
+      [!shown, 'the bar no longer shows the identity'],
+      [s1.ok === false && s1.reason === 'declined', `sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [r1 === null, `resolve answers null (${r1 ? 'RESOLVED' : r1})`],
+      [w1 === null, `whoami answers null (${w1?.email ?? 'null'})`],
       [prompts === 1, `nothing asks again in that open (prompts ${prompts})`],
     ]
   },
@@ -2326,7 +2398,7 @@ const MUTANTS = {
   'library-serves-window': ['[W3] identity-shaped window messages from the document reach the library and are never served', [LISTENER]],
   'library-serves-window-embed': ['[W4] a cross-origin https: page in the document posts identity calls everywhere: nothing is served', [LISTENER]],
   'whoami-without-consent': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
-    A('idport.ts', '      if (!(await decided)) return null\n', '')]],
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '')]],
   'frame-not-inert': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', '    o.frame.inert = true\n', '')]],
   'default-focus-yes': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
@@ -2401,10 +2473,22 @@ const MUTANTS = {
   'learns-unsaid': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', "    card.append(title, asks, file, what, learns, caveat, row)\n", "    card.append(title, asks, file, what, caveat, row)\n")]],
   'consent-any-account': ['[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature', [
-    A('idport.ts', '      return now && now.accountPub === consentedFor ? now : null\n', '      return now\n'),
-    A('idport.ts', "      if (!(await sameAccount())) return { ok: false, reason: 'declined' }\n", '')]],
+    A('idport.ts', '      if (now && now.accountPub === consentedFor) { showInUse(); return now }\n      hideInUse()\n      return null\n', '      showInUse()\n      return now\n'),
+    A('idport.ts', "      if (!(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", '')]],
   'consent-any-account-sign': ['[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature', [
-    A('idport.ts', "      if (!(await sameAccount())) return { ok: false, reason: 'declined' }\n", '')]],
+    A('idport.ts', "      if (!(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", '')]],
+  'in-use-never-shown': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
+    A('idport.ts', '      if (now && now.accountPub === consentedFor) { showInUse(); return now }\n', '      if (now && now.accountPub === consentedFor) return now\n')]],
+  'in-use-kept-after-close': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
+    A('idport.ts', '      if (b) b.hidden = true\n      hideInUse()\n', '      if (b) b.hidden = true\n')]],
+  'in-use-on-not-here': ['[N3] after "Not here" the bar shows no identity', [
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '      if (!(await decided) || withdrawn) { if (!withdrawn) showInUse(); return null }\n')]],
+  'withdraw-sign-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', "      if (withdrawn) return { ok: false, reason: 'declined' }\n", '')]],
+  'withdraw-resolve-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', '      if (withdrawn) return null\n      own = await agent.ownAccount()', '      own = await agent.ownAccount()')]],
+  'withdraw-whoami-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '      if (!(await decided)) return null\n')]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }
