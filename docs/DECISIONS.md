@@ -16976,3 +16976,23 @@ the Rust corpus test fails on the three without the port's change. Two mutants a
 pinned to their rows. The URL reading's own NUL handling (raw NUL is U+FFFD) is
 kept: its mutant is judged with the file-wide rule off, so it stands on its own.
 
+## 2026-11-29 — Saved files never carry a raw NUL
+
+**The rule.** Where a save writes document text outside the escaped JSON (the
+`<title>` and the first-page preview, in kernel/src/save.ts), a U+0000 is written
+as U+FFFD, the character a browser shows for it. The document keeps the
+character: its data block holds it escaped (`\u0000`), so nothing is lost.
+
+**Why.** Hosts refuse any file carrying a raw NUL (gate 1, above), and document
+text can hold one: Replace from JSON, `loadDoc`, or a collaborator's edit. Before
+this, `outerHTML` wrote it raw into the title (every app, measured) and into
+preview text (spaces, measured), so one such character made the owner's own save
+unknown on every host, and in a shared document it did so for every member's next
+save. The fix is in the writer, not the gate: the gate stays exact.
+
+**Measured.** scripts/test-save-no-nul.mjs: a harness runs the real `save.ts`
+with a preview written through text, an attribute and a comment (seven rows, five
+mutants each red on its row); the built slides and spaces shells save a document
+holding NUL, and gate 1 judges the file the shell's own release. With the
+previous `save.ts` built in, those rows fail on both apps.
+
