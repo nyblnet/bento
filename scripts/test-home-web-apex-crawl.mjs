@@ -40,6 +40,9 @@ const MUTANTS = [
   { name: 'refresh-header', why: 'a Refresh header into the library', file: 'host/_headers',
     from: null, to: '\n/slides\n  Refresh: 0; url=https://home.bento.page/\n' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-apex-crawl.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `site-src/${m.file}`, from: m.from, to: m.to }] })))
 
 if (process.argv.includes('--mutants')) {
   let n = 0, bad = 0

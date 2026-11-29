@@ -102,6 +102,7 @@ export const ENTRIES = [
   { rig: 'test-media-autoplay.ts', tier: 'full', why: '9 s: media playback across slide changes' },
   { rig: 'test-browser-guard.mjs', tier: 'full', why: '9 s: kills browsers on purpose' },
   { rig: 'test-directory-roster.ts', tier: 'full', why: '9 s: the directory roster over its full matrix' },
+  { rig: 'test-directory-g-rows.ts', tier: 'full', why: '7 s here: security\'s option-G rows on the real directory, among them 17 browser keys renewed to their 7-day cap' },
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },

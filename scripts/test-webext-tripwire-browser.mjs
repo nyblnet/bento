@@ -291,7 +291,9 @@ async function visit(page, url, { open = false, marker = null } = {}) {
   return { lib: log.find(mine), frame: log.find(frameOf), all: log.filter((e) => Date.parse(e.at) >= t0 - 50) }
 }
 const rules = (e) => (e?.failures ?? []).map((f) => f.rule).sort().join(',')
-const row = (name) => !ONLY || ONLY.has(name)
+// (a selected row prints its name, so a FAIL can be traced to the row it is in:
+// the mutant runner counts a kill only on the mutant's own row, scripts/lib/row-map.mjs)
+const row = (name) => { const on = !ONLY || ONLY.has(name); if (on) console.log(`\n=== row {${name}}`); return on }
 const section = (m) => console.log(`\n=== ${m}`)
 
 const page = await ctx.newPage()

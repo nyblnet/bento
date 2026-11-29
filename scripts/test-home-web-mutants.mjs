@@ -124,6 +124,9 @@ const MUTANTS = [
     expect: '[S7] an encrypted file whose envelope also carries a docId answers unavailable',
   },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-mutants.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 const only = process.argv.slice(2)
 // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)

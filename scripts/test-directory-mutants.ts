@@ -855,6 +855,12 @@ const MUTANTS: Mutant[] = [
     from: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map(linkOut)\n",
     to: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map((l) => ({ ...linkOut(l), cns: undefined, sig: undefined }))\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+// @ts-ignore: a .mjs helper
+const { pool } = await import('./lib/mutant-guard.mjs')
+anchors('scripts/test-directory-mutants.ts', MUTANTS.flatMap((m) => [m, ...(m.also ?? [])].map((e, i) => ({ name: i ? `${m.name} (also ${i})` : m.name, edits: [{ file: `server/directory/src/${m.file}`, from: e.from, to: e.to }] }))))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'directory-mutant-'))
@@ -878,9 +884,10 @@ function rig(d: string, f: string): Promise<{ stdout: string; stderr: string }> 
  * clock, so they cannot disturb each other: the job outgrew 30 minutes run one
  * after another). A rig with no count line crashed, and proves nothing.
  */
-async function run(d: string) {
-  const rs = await Promise.all(RIGS.map((f) => rig(d, f)))
-  return RIGS.map((f, i) => {
+async function run(d: string, rigs: string[] = RIGS) {
+  // side by side, but within check.mjs's shared limit: each rig beyond the first holds a slot
+  const rs = await pool(rigs, rigs.length, (f: string) => rig(d, f))
+  return rigs.map((f, i) => {
     const r = rs[i]
     const m = /^(\d+) passed, (\d+) failed$/m.exec(r.stdout)
     // a crash proves nothing, so say where it happened
@@ -888,6 +895,21 @@ async function run(d: string) {
     return { f, passed: m ? Number(m[1]) : null, failed: m ? Number(m[2]) : null }
   })
 }
+
+// Which rig to try FIRST for a mutant, by the file it edits. A mutant is killed
+// when any row of any rig goes red; when the first rig does not kill it, the
+// others run too, so the verdict is the same as running all three, and a mutant
+// killed by its own file's rig skips the rest. (A file map alone was measured
+// and is not enough: four browsers.js mutants are caught only by
+// test-directory-roster.ts and one roster.js mutant only by
+// test-directory-browsers.ts.) test-directory-roster.ts (2.4 s, 672 rows) is
+// most of a mutant's time; files not listed try every rig at once.
+const JUDGED_BY: Record<string, string[]> = {
+  'roster.js': ['test-directory-roster.ts'],
+  'browsers.js': ['test-directory-browsers.ts'],
+  'retire.js': ['test-directory-browsers.ts'],
+}
+for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 
 // --shard k/n runs the mutants whose index is k-1 modulo n, so n shards together run every one exactly once
 const args = process.argv.slice(2)
@@ -924,7 +946,10 @@ for (const { m, d: dec } of plan) {
   ok(n === 1, `applies exactly once: ${m.name} (found ${ns.join(', ')})`)
   if (n === 1) {
     writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), src))
-    const rs = await run(d)
+    const first = JUDGED_BY[m.file] ?? RIGS
+    let rs = await run(d, first)
+    // not killed by its own file's rig: the other rigs judge it too
+    if (!(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0)) && first.length < RIGS.length) rs = [...rs, ...await run(d, RIGS.filter((f) => !first.includes(f)))]
     scope.record(dec, rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0))
     ok(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0), `killed: ${m.name} (${rs.map((r) => `${r.f} ${r.failed === null ? 'CRASHED' : `${r.failed} failed`}`).join(', ')})`)
   }
