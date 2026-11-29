@@ -135,37 +135,65 @@ const MUTANTS = [
     ],
     expect: 'the engine loads the manifest under the library\'s CSP' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-offline.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 if (process.argv.includes('--mutants')) {
   const only = process.argv.slice(process.argv.indexOf('--mutants') + 1)
   // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
   const { mutantScope } = await import('./lib/mutant-scope.mjs')
   const scope = await mutantScope({ suite: 'scripts/test-home-web-offline.mjs' })
-  let n = 0, bad = 0
+  // several at once, with the false-kill guard (scripts/lib/mutant-guard.mjs): a
+  // kill (or, for a green mutant, a tolerated run) counts after two runs side by
+  // side agree, and anything else is decided by a run alone
+  const { guardedKills, mutantJobs } = await import('./lib/mutant-guard.mjs')
+  const { spawn } = await import('node:child_process')
+  const todo = []
   for (const m of MUTANTS.filter((x) => !only.length || only.includes(x.name))) {
     const d = scope.decide(m, m.src ? [`home/web/src/${m.src.file}`] : [])
     if (d.skip) { scope.notRerun(m.name, d.why); continue }
+    todo.push({ m, d })
+  }
+  const runOnce = (env) => new Promise((resolve) => {
+    const c = spawn(process.execPath, [SELF], { env })
+    let out = ''
+    c.stdout.on('data', (x) => { out += x }); c.stderr.on('data', (x) => { out += x })
+    const t = setTimeout(() => c.kill('SIGKILL'), 600_000)
+    c.on('close', (status) => { clearTimeout(t); resolve({ status, out }) })
+  })
+  async function once(m) {
     const env = { ...process.env, BENTO_BROWSER: 'chromium', NODE_NO_WARNINGS: '1', BENTO_HW3_ONLY: m.only }
     delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_HW3_DIST_MUTANT
     if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
     if (m.dist) env.BENTO_HW3_DIST_MUTANT = JSON.stringify(m.dist)
-    const r = spawnSync(process.execPath, [SELF], { env, encoding: 'utf8', timeout: 600_000 })
-    const out = (r.stdout ?? '') + (r.stderr ?? '')
+    const { status, out } = await runOnce(env)
     const applied = (m.src ? /mutant applied to x source/.test(out) && /mutant applied to y source/.test(out) : true) &&
       (m.dist ? m.dist.every((d) => out.includes(`mutant applied to x/${d.file}`)) : true)
     // a kill is a COMPLETED run (its summary printed) with a FAIL on the guarding row: a crash is not a kill
     const completed = /^\d+\/\d+ checks passed \(chromium\)/m.test(out) && !/the browser crashed/.test(out)
     const caught = out.split('\n').some((l) => l.includes('FAIL') && l.includes(m.expect))
-    n++
     // a green mutant is one the rig must TOLERATE: applied, completed, and every row passed
-    const killed = m.green ? applied && completed && r.status === 0 && out.includes(`ok    ${m.expect}`) : applied && completed && r.status !== 0 && caught
-    scope.record(d, killed)
-    if (!killed) bad++
+    const killed = m.green ? applied && completed && status === 0 && out.includes(`ok    ${m.expect}`) : applied && completed && status !== 0 && caught
     const verdict = m.green ? (!applied ? 'NOT APPLIED' : !completed ? 'the run did not complete' : killed ? 'stays green, its row passing' : 'went RED (the rig is racing it)')
-      : !applied ? 'NOT APPLIED' : !completed ? 'the run did not complete (a crash is not a kill)' : caught ? 'red on its row' : r.status === 0 ? 'SURVIVED' : 'red, but not on its row'
-    console.log(`  ${killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${verdict}`)
-    if (!killed) console.log(out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
+      : !applied ? 'NOT APPLIED' : !completed ? 'the run did not complete (a crash is not a kill)' : caught ? 'red on its row' : status === 0 ? 'SURVIVED' : 'red, but not on its row'
+    return { killed, verdict, out }
   }
+  const jobs = mutantJobs(4)
+  const t0 = Date.now()
+  const verdicts = await guardedKills(todo.map((x) => x.m), once, { jobs })
+  let n = 0, bad = 0
+  todo.forEach(({ m, d }, i) => {
+    const v = verdicts[i]
+    const last = v.runs.at(-1)
+    n++
+    scope.record(d, v.killed)
+    if (!v.killed) bad++
+    const runs = v.runs.length > 1 ? ` (${v.how})` : ''
+    console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${last.verdict}${runs}`)
+    if (!v.killed) console.log(last.out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
+  })
+  console.log(`  note  ${n} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((k, v) => k + v.runs.length, 0)} runs`)
   console.log(`\n${n - bad}/${n} mutants killed (a green mutant counts when the rig tolerated it)`)
   if (scope.summary()) console.log(scope.summary())
   process.exit(bad ? 1 : 0)

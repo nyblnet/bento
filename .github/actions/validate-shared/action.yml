@@ -134,6 +134,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-ci-skips.mjs
 
+    - name: Mutant anchors (every mutant's from-text once in its target)
+      # Mutant suites run at release only, so a change that rewrites a mutant's
+      # target text would leave the mutant unable to apply, unseen until then.
+      # This asks every suite for its edits (it prints them and exits, running
+      # nothing) and checks each one's text occurs exactly once in its target.
+      shell: bento-step {0}
+      run: node scripts/test-mutant-anchors.mjs
+
     - name: bento/connect directory (retired routes, address normal form, limits)
       # The real worker against in-memory Durable Objects: every route of the
       # first design (typed-code bind, the signed and typed-code deletions,

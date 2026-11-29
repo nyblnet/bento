@@ -95,6 +95,9 @@ const MUTANTS = [
   { name: 'notice-claims-live', row: '[Lk] the library says it is not live here',
     src: { file: 'library.ts', from: "say('notice', 'This is a live document. You are seeing it as it was last saved: it is not live here.')", to: "say('notice', 'This is a live document.')" } },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-live.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 if (process.argv.includes('--mutants')) {
   const only = process.argv[process.argv.indexOf('--mutants') + 1]
