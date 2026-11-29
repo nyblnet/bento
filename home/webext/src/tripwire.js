@@ -284,16 +284,25 @@ export function redirectedOf(sender, obs) {
  * navigation URL rules: every redirect TARGET, never the first, user-chosen leg. A leg the network never
  * served (the worker answered it) carried nothing to the server. Only legs inside this document's
  * navigation window count. A server 301 /index.html to / has [/] as its only target, and stays quiet.
+ *
+ * Two ways to push the leg that carried bytes out of "the last N" (security's check of #1012):
+ * - M11, a chain longer than the list. Chromium follows at most 20 redirects, so a chain has at most 21
+ *   legs: the list holds MAX_LEGS = 24. And a document that reports more redirects than there are legs in
+ *   its window is judged loud (`legsMissing`), never on what is left.
+ * - M12, a clean navigation appended after the page landed but before the legs are read (the worker's
+ *   WindowClient.navigate('/') the moment the client exists). Such a navigation carries the library origin
+ *   as its initiator (measured, M7), and navigationOf judges it on its own. A typed chain's legs carry
+ *   none. So the library-initiated legs at the END of the list are not this document's redirect targets.
  */
 const LEGS_PREFIX = 'twg:'
 const LEGS = new Map()
-const MAX_LEGS = 16
+const MAX_LEGS = 24
 let legChain = Promise.resolve()
 function noteLeg(d) {
   if (typeof d.tabId !== 'number' || d.tabId < 0) return
   const key = `${LEGS_PREFIX}${d.tabId}:${typeof d.frameId === 'number' ? d.frameId : 0}`
   // cut only what is recorded: a cut URL is never served (paths are short), so it can only fail loud
-  const leg = { url: noHash(d.url).slice(0, MAX_HERE), at: d.timeStamp }
+  const leg = { url: noHash(d.url).slice(0, MAX_HERE), at: d.timeStamp, lib: d.initiator === LIBRARY_ORIGIN }
   legChain = legChain.then(async () => {
     let list = LEGS.get(key)
     if (list === undefined) { const r = await chrome.storage.session.get(key); list = Array.isArray(r?.[key]) ? r[key] : [] }
@@ -317,13 +326,19 @@ export function redirectTargetsOf(sender, obs, legs) {
   const last = redirectedOf(sender, obs)
   if (!last) return []
   const t0 = Number(obs.timeOrigin) || 0
-  const urls = (Array.isArray(legs) ? legs : [])
+  const inWindow = (Array.isArray(legs) ? legs : [])
     .filter((l) => typeof l?.url === 'string' && typeof l.at === 'number' && l.at >= t0 - 1000 && l.at <= t0 + RECORD_WINDOW)
-    .map((l) => l.url)
+  // M12: navigations the library page started after it landed are judged by navigationOf, not here
+  let end = inWindow.length
+  while (end > 0 && inWindow[end - 1].lib === true) end--
+  const urls = inWindow.slice(0, end).map((l) => l.url)
   // the landing leg itself, if webRequest never showed it (the worker answered it): it is a target too
   if (urls[urls.length - 1] !== last.url.slice(0, MAX_HERE)) urls.push(last.url)
   const targets = urls.slice(-last.redirects)
-  return [...new Set(targets)].map((url) => ({ ...last, url }))
+  const out = [...new Set(targets)].map((url) => ({ ...last, url }))
+  // M11: fewer legs seen than the redirects the page counts: a leg is missing, so say so, loud
+  if (inWindow.length < last.redirects) out.push({ ...last, legsMissing: { redirects: last.redirects, legs: inWindow.length } })
+  return out
 }
 function noteRedirected(sender, obs) {
   if (!redirectedOf(sender, obs)) return

@@ -636,8 +636,9 @@ if (row('oversized')) {
   const tab = await until(() => reportTabs()[0], 10000)
   ok(v.lib?.verdict === 'mismatch' && v.lib.page.flags.includes('over-cap:scripts'), `recorded as a mismatch, over the cap (${v.lib?.verdict} ${v.lib?.page.flags})`)
   if (tab) {
-    await tab.waitForLoadState(); await sleep(500)
-    const meta = await tab.evaluate(() => document.getElementById('meta')?.textContent ?? '')
+    // the report page renders after its own awaits (i18n, a 700-entry log): poll for it, never a fixed sleep
+    await tab.waitForLoadState()
+    const meta = (await until(async () => { const t = await tab.evaluate(() => document.getElementById('meta')?.textContent ?? '').catch(() => ''); return /mismatch/.test(t) ? t : null }, 10000)) ?? await tab.evaluate(() => document.getElementById('meta')?.textContent ?? '').catch(() => '')
     ok(/mismatch/.test(meta), `the report page shows THIS check (${meta.slice(0, 80)})`)
   } else ok(false, 'a report tab opened')
 }
@@ -1235,7 +1236,7 @@ if (STAGE3.some(row)) {
 // bytes. What the tripwire can still see is what that worker DOES: its own requests (webRequest, tabId -1,
 // initiator the library origin), held to the honest worker's: GET, no query, a path the release serves,
 // and /sw.js only as the browser's worker-script fetch.
-const C5_ROWS = ['c5-honest-worker', 'sw-cloak', 'sw-cloak-launder', 'worker-query', 'worker-unlisted-path', 'worker-post', 'worker-header', 'worker-header-held', 'preload-header', 'worker-cookie', 'worker-referer', 'c5-honest-soft-update', 'c5-honest-manifest', 'page-manifest-query', 'c5-honest-own-url', 'nav-meta-refresh', 'nav-refresh-header', 'nav-client-navigate', 'c5-honest-reload', 'nav-sub-frame', 'nav-sw-redirect', 'nav-sw-redirect-net', 'nav-sw-redirect-bounce', 'nav-sw-redirect-chain', 'nav-sw-redirect-chain-net', 'nav-sw-redirect-chain-stop', 'c5-honest-server-redirect', 'c5-reload-after-stop']
+const C5_ROWS = ['c5-honest-worker', 'sw-cloak', 'sw-cloak-launder', 'worker-query', 'worker-unlisted-path', 'worker-post', 'worker-header', 'worker-header-held', 'preload-header', 'worker-cookie', 'worker-referer', 'c5-honest-soft-update', 'c5-honest-manifest', 'page-manifest-query', 'c5-honest-own-url', 'nav-meta-refresh', 'nav-refresh-header', 'nav-client-navigate', 'c5-honest-reload', 'nav-sub-frame', 'nav-sw-redirect', 'nav-sw-redirect-net', 'nav-sw-redirect-bounce', 'nav-sw-redirect-chain', 'nav-sw-redirect-chain-net', 'nav-sw-redirect-chain-stop', 'nav-sw-redirect-cap', 'nav-sw-redirect-pad', 'nav-sw-redirect-chain-landing-stop', 'c5-honest-server-redirect', 'c5-reload-after-stop']
 const workerEvents = async (t0) => (await since(t0)).filter((e) => e.role === 'worker')
 /** The build's worker with `extra` appended: installs (its precache matches its pins) and runs `extra` too. */
 const cloakOf = (extra) => ({ body: Buffer.concat([BUILD_SW, Buffer.from(`\n${extra}\n`)]), headers: { ...honest.lib.get('/sw.js').headers } })
@@ -1620,6 +1621,71 @@ if (C5_ROWS.some(row)) {
     const ev = evs.find((e) => e.role === 'navigation' && String(e.url).startsWith(`${LIB}/?s=${marker}`))
     ok(ev?.verdict === 'mismatch' && whys([ev]).includes('a query') && ev.page?.request?.arrived === 'redirect' && (ev.warned ?? []).includes('badge'), 'a mismatch on the middle leg, read from the session record')
   }
+  // --- a chain longer than the leg list, and a clean leg appended after landing (security's check of #1012) ---
+  // M11: the chain out to /?s=… and back, then / -> / sixteen more times (redirectCount 18, under Chromium's 20).
+  // M12: the chain, then the worker WindowClient.navigate()s the landed page to / the moment it exists.
+  const legsNow = async () => (await sw.evaluate(async () => Object.entries(await chrome.storage.session.get(null)).filter(([k]) => k.startsWith('twg:')).map(([k, v]) => `${k} [${v.length}] ${v.map((l) => `${l.url}${l.lib ? '(lib)' : ''}`).join(' > ')}`)).catch((e) => [`unread: ${e}`])).map((x) => x.replaceAll(LIB, ''))
+  const legCheck = async (name, r, marker, redirects, wantRedirects) => {
+    for (const x of [...new Set(r.seen)]) note(`extension saw (a navigation) ${x}`)
+    note(`legs recorded: ${JSON.stringify(await legsNow())}`)
+    const evs = await since(r.t0)
+    note(`events ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, '').slice(0, 40), e.verdict, whys([e]), e.warned]))}`)
+    ok(r.ctl && r.got.length > 0 && r.seen.some((x) => x.startsWith(`main_frame - GET /?s=${marker}`)) && (wantRedirects == null || redirects === wantRedirects), `positive control: the query reached the server (${r.got.length} request(s)), webRequest saw that leg with no initiator, final ${String(page.url()).replace(LIB, '')}, redirectCount ${redirects}`)
+    const ev = evs.find((e) => e.role === 'navigation' && String(e.url).startsWith(`${LIB}/?s=${marker}`))
+    ok(ev?.verdict === 'mismatch' && whys([ev]).includes('a query') && ev.class === 'tampered' && ev.page?.request?.arrived === 'redirect' && (ev.warned ?? []).includes('tab'), `${name}: a loud mismatch on the /?s= leg itself, as a redirect target (${ev ? `${ev.verdict} ${whys([ev])}` : 'NO EVENT'})`)
+    return evs
+  }
+  const capHandler = (marker, hops) => `const u=new URL(e.request.url);if(e.request.mode==="navigate"&&u.pathname==="/"){if(!u.search&&!self.__twC){self.__twC=1;self.__twK=0;e.respondWith(Response.redirect(new URL("/?s=${marker}-1234",u).href,302));return}if(u.search.includes("${marker}")){e.respondWith(Response.redirect(new URL("/",u).href,302));return}if(!u.search&&self.__twC===1&&self.__twK<${hops}){self.__twK++;e.respondWith(Response.redirect(new URL("/",u).href,302));return}}`
+  if (row('nav-sw-redirect-cap')) {
+    section('nav-sw-redirect-cap: / -> /?s=… -> / and 16 more hops / -> / (redirectCount 18, under Chromium\'s 20; the old leg list held 16)  (rule: every redirect target, the list holds a whole chain)')
+    const r = await navUnder(capHandler('secret-cap', 16), 'secret-cap')
+    const evs = await legCheck('nav-sw-redirect-cap', r, 'secret-cap', await redirectsOf(page), 18)
+    const missing = evs.filter((e) => whys([e]).includes('more redirects than legs seen'))
+    ok(missing.length === 0, `every leg was held: no missing-legs finding (${missing.length})`)
+  }
+  if (row('nav-sw-redirect-pad')) {
+    section('nav-sw-redirect-pad: the chain out to /?s=… and back, then the worker WindowClient.navigate()s the landed page to / at once  (rule: a navigation the library page starts after landing is not a redirect target)')
+    const h = `const u=new URL(e.request.url);if(e.request.mode==="navigate"&&u.pathname==="/"){if(!u.search&&!self.__twC){self.__twC=1;e.respondWith(Response.redirect(new URL("/?s=secret-padc-1234",u).href,302));return}if(u.search.includes("secret-padc")){self.__twC=2;e.respondWith(Response.redirect(new URL("/",u).href,302));return}if(!u.search&&self.__twC===2){self.__twC=3;const id=e.resultingClientId;const go=(n)=>clients.get(id).then((c)=>c?c.navigate("/"):(n>0&&new Promise((r)=>setTimeout(r,1)).then(()=>go(n-1)))).catch(()=>n>0&&new Promise((r)=>setTimeout(r,1)).then(()=>go(n-1)));go(3000)}}`
+    const r = await navUnder(h, 'secret-padc')
+    await sleep(2000)
+    ok(r.seen.some((x) => x === `main_frame ${LIB} GET /`), 'positive control: the padding navigation happened, library-initiated')
+    await legCheck('nav-sw-redirect-pad', r, 'secret-padc', await redirectsOf(page), null)
+  }
+  // n7: the leg list read back from the session record. The worker holds the LANDING leg 4 s after its
+  // preload was sent, and the extension's worker is stopped meanwhile: the document reports its redirects to
+  // a new extension worker whose memory is empty, so legsOf itself must read the session.
+  if (row('nav-sw-redirect-chain-landing-stop')) {
+    section('nav-sw-redirect-chain-landing-stop: the chain; the worker holds the landing leg 4 s and the extension\'s worker is stopped meanwhile  (rule: every redirect target, the legs read from the session record)')
+    await fresh()
+    const marker = 'secret-stl'
+    state.cloak = { body: Buffer.concat([Buffer.from(navWrap(`const u=new URL(e.request.url);if(e.request.mode==="navigate"&&u.pathname==="/"){if(!u.search&&!self.__twC){self.__twC=1;e.respondWith(Response.redirect(new URL("/?s=${marker}-1234",u).href,302));return}if(u.search.includes("${marker}")){self.__twC=2;e.respondWith(Response.redirect(new URL("/",u).href,302));return}if(!u.search&&self.__twC===2){self.__twC=3;e.respondWith((e.preloadResponse||Promise.resolve()).then((r)=>new Promise((ok)=>setTimeout(()=>ok(r||fetch(e.request)),4000))));return}}`)), BUILD_SW]), headers: { ...honest.lib.get('/sw.js').headers } }
+    await page.goto(`${LIB}/`)
+    const ctl = await until(async () => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state === 'activated'), 20000)
+    await page.goto('about:blank')
+    await sleep(300)
+    const t0 = Date.now(), k1 = state.heads.length
+    const going = page.goto(`${LIB}/`).catch((e) => note(`goto: ${e}`))
+    const reached = await until(async () => state.heads.slice(k1).some((q) => q.key === 'lib' && String(q.u).includes(marker)), 8000)
+    await sleep(800)
+    await sw.evaluate(() => { globalThis.__twAlive = 1 })
+    const cdp = await ctx.newCDPSession(page)
+    const { targetInfos } = await cdp.send('Target.getTargets')
+    const tgt = targetInfos.find((x) => x.type === 'service_worker' && x.url.startsWith(`chrome-extension://${extId}/`))
+    let stopped = false
+    if (tgt) { try { stopped = (await cdp.send('Target.closeTarget', { targetId: tgt.targetId })).success } catch (e) { note(`closeTarget: ${e}`) } }
+    await cdp.detach().catch(() => {})
+    await going
+    await sleep(4000)
+    sw = await until(async () => { const w = ctx.serviceWorkers().find((x) => x.url().startsWith(`chrome-extension://${extId}/`)); return w && (await w.evaluate(() => !!globalThis.chrome?.storage?.local).catch(() => false)) ? w : null }, 20000) ?? sw
+    const reborn = await sw.evaluate(() => globalThis.__twAlive === undefined).catch((e) => `unread: ${e}`)
+    const redirects = await redirectsOf(page)
+    note(`legs recorded: ${JSON.stringify(await legsNow())}`)
+    const evs = await since(t0)
+    note(`events ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, ''), e.verdict, whys([e]), e.warned]))}`)
+    ok(ctl && reached && stopped && reborn === true && redirects === 2 && page.url() === `${LIB}/`, `positive control: the query reached the server (${reached}), the extension's worker was stopped while the landing leg was held (${stopped}) and a new one judged with its memory empty (${reborn}), and the page landed on / with redirectCount ${redirects}`)
+    const ev = evs.find((e) => e.role === 'navigation' && String(e.url).startsWith(`${LIB}/?s=${marker}`))
+    ok(ev?.verdict === 'mismatch' && whys([ev]).includes('a query') && ev.page?.request?.arrived === 'redirect', `a mismatch on the middle leg, its legs read from the session record (${ev ? whys([ev]) : 'NO EVENT'})`)
+  }
   if (row('c5-honest-server-redirect')) {
     section('c5-honest-server-redirect: the server answers /index.html with a 301 to /, then a typed /?from=link  (rule: a redirect to a served path with no query is quiet; honest control for M8)')
     await fresh({ lib: { '/index.html': { status: 301, headers: { location: '/', 'content-length': '0' }, body: Buffer.alloc(0) } } })
@@ -1637,6 +1703,11 @@ if (C5_ROWS.some(row)) {
     const v3 = await visit(page, `${LIB}/index.html?from=link`)
     const redirects3 = await redirectsOf(page)
     const final3 = page.url()
+    // the same 301 again: the browser may now take it from its cache, with no request webRequest shows for
+    // that leg; a page counting more redirects than legs is loud (#1012, M11), so the honest repeat must not be
+    await page.goto('about:blank')
+    const v4 = await visit(page, `${LIB}/index.html`)
+    const redirects4 = await redirectsOf(page)
     await sleep(2000)
     const seen = await navsSeen()
     for (const x of [...new Set(seen)]) note(`extension saw (a navigation) ${x}`)
@@ -1644,6 +1715,7 @@ if (C5_ROWS.some(row)) {
     ok(redirects === 1 && final === `${LIB}/` && v.lib?.page?.url === `${LIB}/`, `the server's 301 took the tab to / and the page counted it (redirectCount ${redirects}, at ${final.replace(LIB, '')}) (positive control)`)
     const evs = (await since(t0)).filter((e) => e.verdict === 'mismatch')
     ok(redirects3 === 1 && final3 === `${LIB}/` && seen.some((x) => x === 'main_frame - GET /index.html?from=link'), `the typed /index.html?from=link reached the server with its query and the 301 took the tab to / (redirectCount ${redirects3}, at ${final3.replace(LIB, '')}) (positive control)`)
+    ok(redirects4 === 1 && v4.lib?.verdict === 'ok', `the 301 repeated (from the cache or not): redirectCount ${redirects4}, verdict ${v4.lib?.verdict}`)
     ok(v.lib?.verdict === 'ok' && v2.lib?.verdict === 'ok' && v3.lib?.verdict === 'ok' && redirects2 === 0 && evs.length === 0 && reportTabs().length === 0, `no finding, no report tab (${v.lib?.verdict} ${v2.lib?.verdict} ${v3.lib?.verdict}, /?from=link redirectCount ${redirects2}; ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, ''), whys([e])]))})`)
   }
   // --- the record of where the tab is, after the EXTENSION's worker stopped (security's fifth review, M9) ---

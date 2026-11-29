@@ -16728,3 +16728,37 @@ legs never read from the session, and the first leg judged as a target; each
 turns its row red. Unit rows cover `redirectTargetsOf` with an absent
 `timeOrigin`, a leg from an earlier visit, a landing leg webRequest had not yet
 shown, and a leg served twice.
+
+## 2026-11-29 — The tripwire's redirect legs: a whole chain, a missing leg is loud, and legs after landing are not targets
+
+Security's check of #1012 found two ways to push the leg that carried bytes out
+of "the last N legs", both measured silent (the server got `/?s=…`, no
+finding):
+
+- A chain longer than the list. The worker redirects out to `/?s=…`, back to
+  `/`, then `/` to `/` sixteen more times (`redirectCount` 18, under Chromium's
+  limit of 20). The list held 16 legs, so the `/?s=` leg was evicted. Now the
+  list holds 24 (a chain has at most 21 legs), and a document that counts more
+  redirects than there are legs in its window is a finding of its own ("more
+  redirects than legs seen", tampered), never judged on what is left. Measured
+  honest: a server 301 `/index.html` to `/`, repeated (the second time it may
+  come from the browser's cache), stays quiet.
+- A clean leg appended after landing. The same chain, then the worker calls
+  `WindowClient.navigate('/')` the moment the landed client exists; that leg
+  was recorded before the legs were read, so the last two legs were both `/`.
+  Each leg now records whether the library origin started it. Such a
+  navigation carries the library initiator (measured in #983, M7) and is
+  judged by the navigation rule on its own, so library-initiated legs at the
+  END of the list are not this document's redirect targets. A library-initiated
+  leg inside the chain stays a target. Bounding the legs by the document's own
+  commit time (`responseStart`) was the other option, not taken: it compares
+  webRequest's clock with the page's.
+
+Rows: `nav-sw-redirect-cap`, `nav-sw-redirect-pad`, and
+`nav-sw-redirect-chain-landing-stop` (the landing leg held while the
+extension's worker is stopped, so the leg list is read from the session
+record). Mutants: the list held to 16 again; that and the missing-legs rule
+off together; trailing library-initiated legs kept as targets; the leg list's
+session read removed. Each turns its row red. The `oversized` row now polls
+the report page instead of a fixed 500 ms sleep (a red that could only be
+false).
