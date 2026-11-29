@@ -39,7 +39,7 @@ const SUITES = [
   'scripts/test-home-web-build-mutants.mjs', 'scripts/test-home-web-mutants.mjs', 'scripts/test-home-web-offline.mjs',
   'scripts/test-webext-tripwire-mutants.mjs', 'scripts/test-home-web-host.mjs', 'scripts/test-home-web-live.mjs',
   'scripts/test-home-web-writeback.mjs', 'scripts/test-home-status-sign.mjs', 'scripts/test-home-web-404.mjs',
-  'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts',
+  'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts', 'scripts/test-directory-g-rows-mutants.ts',
 ]
 
 /**

@@ -107,6 +107,11 @@ const MUTANTS: Mutant[] = [
     { file: ROSTER, from: "        await this.ended(p.voidTok, 'used', now)\n        const until = kind === 'member'", to: "        const until = kind === 'member'" }),
 ]
 
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-directory-g-rows-mutants.ts', MUTANTS.map((x) => ({ name: x.name, edits: x.edits })))
+
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'directory-g-rows-mutant-'))
   for (const p of TREE) cpSync(join(root, p), join(d, p), { recursive: true })
