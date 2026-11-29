@@ -28,6 +28,7 @@ const ENDED: Record<string, string> = {
   revoked: 'bento/id ended this browser’s sign-in. Confirm it’s you to sign in again.',
   incident: 'bento/id asked every browser to sign in again after a security incident. Confirm it’s you to sign in again.',
   invalid: 'This browser’s sign-in could not be checked, so it was removed. Confirm it’s you to sign in again.',
+  deleted: 'This bento/id account was deleted, so this browser is signed out.',
 }
 
 const FAILED: Record<string, string> = {
@@ -35,6 +36,7 @@ const FAILED: Record<string, string> = {
   account: 'That is a different bento/id account. Sign out here first to switch accounts.',
   incident: 'bento/id is handling a security incident. Try again later.',
   network: 'bento/id could not be reached. Try again later.',
+  deleted: 'This bento/id account was deleted.',
 }
 const failed = (reason: string) =>
   FAILED[reason] ?? (['cancelled', 'closed', 'failed', 'timeout'].includes(reason)
@@ -56,6 +58,8 @@ let unlisten: (() => void) | null = null
  */
 const changeHooks: (() => void)[] = []
 export const onSignInChanged = (f: () => void): (() => void) => { changeHooks.push(f); return () => { const i = changeHooks.indexOf(f); if (i >= 0) changeHooks.splice(i, 1) } }
+/** No sign-in to confirm: none here, or the account it belonged to was deleted. */
+const fresh = (s: Status) => s.kind === 'none' || (s.kind === 'ended' && s.why === 'deleted')
 
 function render(s: Status) {
   for (const f of [...changeHooks]) { try { f() } catch { /* one hook never stops the line */ } }
@@ -74,7 +78,8 @@ function render(s: Status) {
   else line = 'bento/id: this browser is not signed in.'
   text.textContent = note ? `${line} ${note}` : line
   act.hidden = s.kind === 'signed-in' && !s.confirm
-  act.textContent = s.kind === 'none' ? 'Sign in' : 'Confirm it’s you'
+  // a deleted account has no one to confirm: a plain Sign in (to any account), and only when the person asks
+  act.textContent = fresh(s) ? 'Sign in' : 'Confirm it’s you'
   act.disabled = working
   out.hidden = s.kind === 'none' || working
 }
@@ -91,7 +96,7 @@ export function confirmItsYou(): boolean {
   working = true
   note = ''
   render(s)
-  void agent.signIn(win, s.kind !== 'none').then((r) => {
+  void agent.signIn(win, !fresh(s)).then((r) => {
     working = false
     note = r.ok ? '' : failed(r.reason)
     $('id-box').dataset.reason = r.ok ? '' : r.reason

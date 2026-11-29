@@ -390,11 +390,43 @@ the navigation, worker or not. Measured with this build's own worker in control
 navigation preload those rows pass a hostile page, which is the C1 mutant there.
 Still open:
 
-- **The tripwire trusts the worker by its URL.** It lists `/sw.js` and checks
-  the bytes it fetches itself, but a server can answer the browser's own
-  worker request (`Service-Worker: script`) differently from the extension's,
-  and the browser installs what it was given. Watching the worker's own
-  requests is a tripwire follow-up; until then a worker is trusted by its URL.
+- **The tripwire cannot read the installed worker's bytes.** It lists
+  `/sw.js` and checks the bytes it fetches itself, but a server can answer the
+  browser's own worker request (`Service-Worker: script`) differently from the
+  extension's, and the browser installs what it was given. The tripwire holds
+  that worker to the honest worker's own requests instead (GET, no query, the
+  release's paths, `/sw.js` only as the browser's script fetch, the honest
+  worker's request headers, no `Cookie` or `Referer` on them, and the
+  navigation preload header left at the browser's `true`; see
+  `home/webext/README.md`). A `Cookie` on a top-level library navigation is a
+  mismatch too (on a framed one it is not flagged), so this host must set no
+  cookie, a CDN's included, and no host under bento.page may set a
+  `Domain=bento.page` cookie. It does not verify the
+  bytes, and it sees only what such a worker fetches. A cloaked worker can
+  still change the text and attribute values of every page it answers (same
+  length, no new element) without making any request at all (measured: one
+  byte of text changed from the preload response, verdict ok). What the
+  browser then fetches from this origin because of such a change (measured: a
+  rewritten manifest `href` carried a query in Chrome's own manifest fetch) is
+  held to the same rules as the worker's requests, and so is a navigation the
+  page starts (measured: a meta refresh made of two rewritten attribute
+  values, a `Refresh` header on the worker's answer, and the worker's
+  `WindowClient.navigate()` each sent a query to the server in the navigation
+  preload): one the library origin starts must have no query and a path a
+  release serves, unless it reloads the URL the tab is already on. A
+  navigation that arrives by a same-origin redirect is held to the same
+  rules on every redirect target, not only where it lands (measured: a
+  worker sent a typed visit out to `/?s=…` and straight back to `/`). So on a
+  page that opens, such a change's bytes cannot ride in a URL or a header to
+  this origin. One case is accepted for launch 1: a worker that redirects a
+  navigation to a URL carrying bytes and then answers that leg with no
+  document (a 204, or `Response.error()`, which shows a network error page)
+  sends the bytes with no finding (measured). Every use visibly breaks the
+  navigation, since the library does not open, so it is not a silent
+  per-visit channel. The worker
+  can still pass data out through which allowed requests it, or the page,
+  makes, and when (a reload included); and requests to other origins are not
+  seen, since the extension has no host permission there.
 
 **Install.** `manifest.webmanifest` (name, `start_url` and `scope` `/`,
 standalone, 192 and 512 px icons), linked from the page and allowed by an exact
@@ -503,6 +535,21 @@ code.
   ceremony (or one that cannot be read, or still open), or the directory
   saying the key is revoked or retired, deletes the keys; only a new ceremony
   signs the browser in again.
+- **A deleted account.** The directory answers a deleted account with 410
+  (both challenges) or 403 (a check-in), `error: 'deleted'` and its signed
+  `rdel.` record. The library ends the sign-in by Sign out's own exit and shows
+  "This bento/id account was deleted" with a plain Sign in (there is no one to
+  confirm), in every tab at once. It believes the answer only when the record
+  verifies (kernel `verifyDeletion`) under the pinned keys, for this address,
+  chained to the head this browser pinned: a 404, any other 403, a retired
+  route's 410 `gone`, or a `deleted` without such a record changes nothing.
+  After it the library asks the directory nothing more for that sign-in: no
+  retry, no retirement, no ceremony unless the person starts one. The record
+  is kept beside the ended sign-in (`last.deleted`), for the document side.
+- **One exit, one retirement per key.** Every end goes through one path:
+  memory first, then the store, then the keys it held, counted once each by
+  `Wpub` (the copy in memory and the one read back from IndexedDB are different
+  objects for one key; counted by object, a sign-out sent two `wret.`).
 - **Old keys are retired.** A key the library stops keeping is retired at the
   directory: the kernel's `wret.` without a successor, signed by `W` itself,
   on bento/home's own route (never through the sign-in host). That happens at
@@ -526,9 +573,9 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
 | route | request | answer |
 |---|---|---|
-| `POST /v1/home/challenge` | `{address}` | `{nonce}` |
-| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'retired' \| 'cap' \| 'unknown', incidents}` |
-| `POST /v1/home/retire/challenge` | `{address}` | `{nonce}` |
+| `POST /v1/home/challenge` | `{address}` | `{nonce}`, or 410 `{error: 'deleted', deleted: {text, sig}}` |
+| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'retired' \| 'cap' \| 'unknown', incidents}`, or 403 `{error: 'deleted', deleted: {text, sig}}` |
+| `POST /v1/home/retire/challenge` | `{address}` | `{nonce}`, or 410 `{error: 'deleted', deleted: {text, sig}}` |
 | `POST /v1/home/retire` | `{wret, sig}` | `{ok, retiredAt}` |
 
 `scripts/lib/id-web-directory-stub.mjs` is the full contract, with every check

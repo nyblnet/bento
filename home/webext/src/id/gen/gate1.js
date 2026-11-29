@@ -364,6 +364,10 @@ export const executableScripts = (blocks         )          => blocks.filter((b)
 export function markupProblems(html        )           {
   const { blocks, problems } = walk(html)
   for (const b of blocks) if (isDataScript(b) && b.text.includes('<')) problems.push(`the ${b.type} block contains "<"`)
+  // Defence in depth (home-ios, after #1022): Bento writes no U+0000 anywhere (its JSON
+  // escapes control characters; measured: no genuine shell or save carries one), and
+  // every tag a UTF-16 misreading of a file could hide carries one.
+  if (html.includes('\u0000')) problems.push('a raw NUL character (Bento writes none)')
   return problems
 }
 

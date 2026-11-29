@@ -155,6 +155,30 @@ export function readShellBlocks(type: string): Array<{ id: string; body: string;
   }))
 }
 
+/**
+ * Saved files never carry a raw U+0000. Document text can hold one (it arrives
+ * through Replace from JSON, loadDoc, or a collaborator's edit), and the places a
+ * save writes document text OUTSIDE the escaped JSON, the <title> and the preview,
+ * would write it raw: outerHTML keeps NUL in text and attribute values. Hosts refuse
+ * any file carrying a raw NUL (gate 1), so one character would make the owner's own
+ * save unknown on every host. U+FFFD is what a browser shows for it anyway. The data
+ * blocks need nothing: JSON escapes control characters.
+ */
+export const noNul = (s: string): string => (s.includes('\u0000') ? s.replace(/\u0000/g, '\uFFFD') : s)
+
+/** noNul over a subtree: every text and comment node, and every attribute value. */
+function scrubNul(root: Node): void {
+  const doc = root.ownerDocument ?? (root as Document)
+  const walker = doc.createTreeWalker(root, 0x1 | 0x4 | 0x80) // elements, text, comments
+  for (let n: Node | null = root; n; n = walker.nextNode()) {
+    if (n.nodeType === 1) {
+      for (const a of Array.from((n as Element).attributes)) if (a.value.includes('\u0000')) a.value = noNul(a.value)
+    } else if (n.nodeType === 3 || n.nodeType === 8) {
+      if ((n as CharacterData).data.includes('\u0000')) (n as CharacterData).data = noNul((n as CharacterData).data)
+    }
+  }
+}
+
 /** Serialize a raw data-block body into an app shell. */
 function serializeBody(shell: Document, body: string, doc: KernelDoc): string {
   const clone = shell.cloneNode(true) as Document
@@ -204,7 +228,7 @@ function serializeBody(shell: Document, body: string, doc: KernelDoc): string {
   const titleEl = clone.querySelector('title')
   if (titleEl) {
     titleEl.textContent = previewAllowed(body)
-      ? doc.title + ' — ' + appConfig().appName
+      ? noNul(doc.title) + ' — ' + appConfig().appName
       : appConfig().appName
   }
 
@@ -414,6 +438,7 @@ function writePreview(clone: Document, body: string, doc: KernelDoc): void {
   const host = clone.createElement('div')
   host.setAttribute(PREVIEW_ATTR, '1')
   host.appendChild(clone.importNode(el, true))
+  scrubNul(host)
   if (!previewIsSafe(host.innerHTML)) {
     console.warn('bento: first-page preview rejected as unsafe, saving without one')
     return
