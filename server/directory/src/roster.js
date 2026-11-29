@@ -110,7 +110,7 @@ import { deliver, MAIL_TIMEOUT_MS } from './mail.js'
 import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
 import { resetLink, setupLink, voidLink } from './links.js'
 import { addressKey } from './address.js'
-import { indexOb } from './obindex.js'
+import { indexOb, obDayKey } from './obindex.js'
 import { leverOp, leverRevert } from './lever.js'
 import { chainOpts, checkCosign, ckConsent, linkOut, ripeAt, sinceOf, X5_WAIT_MS } from './consent.js'
 
@@ -789,6 +789,7 @@ export class Roster {
       // ob = 1: indexed for the incident lever before anything is checked against or stored for the change, so
       // a failed index write fails the request (over-include, never under-include); everything below reads afresh
       const ak = a.rq === HOME_ORIGIN ? await this.addressKey() : null
+      if (ak) await s.put(obDayKey(now), 1) // noted first, so a deletion takes the account out of this day (deletion.js)
       if (ak) await indexOb(this.env, now, ak)
       const cur = await s.get('head')
       if (!cur) return out(404, { error: 'not-found' })
@@ -990,6 +991,11 @@ export class Roster {
       await this.ripen(now) // a change already in effect can no longer be stopped
       const p = await s.get('pend')
       const th = await tokenHash('void', a.token)
+      // the account was deleted: any link minted before it says so (the deletion's own link by its ended entry)
+      if (!(await s.get('head'))) {
+        const gone = await s.get('rdel')
+        if (gone) return out(409, (await this.endedAnswer(th, now)) ?? { error: 'deleted', at: gone.deletedAt })
+      }
       // the incident mail's "Revert this change" (lever.js): its own tokens, never a waiting change's
       if (a.choice === 'revert') return leverRevert(this, th, now, origin, out)
       // C3: while a reset waits, the removal it set aside keeps its undo link

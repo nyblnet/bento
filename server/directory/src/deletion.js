@@ -48,6 +48,7 @@
 import { b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import { accountNameOf, buildRdel, parseAdel, parseRos, verifyAdel, DELETE_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { PASSKEY } from './passkey.js'
+import { unindexOb } from './obindex.js'
 
 export const DELETION_OPS = Object.freeze(['deleteRequest'])
 
@@ -223,6 +224,10 @@ export async function executeDeletion(obj, p, now, h) {
   // address with neither its head nor its record (a bare 404)
   await s.put('rdel', { ...rec, deletedAt: now })
   await obj.schedule(now + 60_000) // the retry, if the purge below fails part way (cleared once it is done)
+  // out of the incident lever's day index first: every day this account was filed under, as its obday: notes
+  // name them (a failed write throws, and the retry finishes it while the notes are still here)
+  const ak = await obj.addressKey()
+  for (const k of (await s.list({ prefix: 'obday:' })).keys()) await unindexOb(obj.env, k.slice(6), ak)
   // everything else the object holds for the account goes; the waiting change
   // and the head go LAST, in one batch, so a purge that fails part way leaves
   // the deletion waiting and the next alarm (or request) finishes it
@@ -233,9 +238,10 @@ export async function executeDeletion(obj, p, now, h) {
     await s.delete(keys)
   }
   await s.delete(['pend', 'head'])
-  // the deletion's own void link answers "deleted", not "unknown" (F2)
-  await s.put('ended', [{ h: p.voidTok, why: 'deleted', at: now }])
-  if (typeof s.deleteAlarm === 'function') await s.deleteAlarm()
+  if (typeof s.deleteAlarm === 'function') await s.deleteAlarm() // the retry is not needed now
+  // the deletion's own void link answers "deleted", not "unknown" (F2); ended() also sets the alarm that purges
+  // that entry, on every path that carries a deletion out (the alarm's ripen, or any request's)
+  await obj.ended(p.voidTok, 'deleted', now)
   await h.notify(address, 'Your bento/id account was deleted', [
     `At ${when(now)} this bento/id account was deleted, as asked for at ${when(p.requestedAt)}.`,
     'Its passkeys no longer work, and people can no longer check new work against it. Work signed before now still shows who signed it, marked "account deleted".',

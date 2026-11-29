@@ -31,6 +31,8 @@ import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.
 import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { ROSTER_LIMITS } from '../server/directory/src/roster.js'
+import { CONSENT_RP, linkOut } from '../server/directory/src/consent.js'
+import { buildConsent, consentTranscript } from '../kernel/src/statements.ts'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos, verifyDeletion, readAfterDeletion, parseRdel, verifyRosterChain, accountNameOf, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, DELETE_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -514,6 +516,166 @@ const [A1, A2] = await twoKeys(ann)
   const links1 = [...(await storeOf(lev)).keys()].filter((k) => k.startsWith('link:')).length
   ok(pr.status === 409 && pr.j.error === 'pending' && links1 === links0 && (await pendOf(lev))?.kind === 'deletion',
     `pressing it while the deletion waits: 409 pending, nothing written, the deletion still waits (${pr.status} ${pr.j.error})`)
+}
+
+// =====================================================================
+// 2d. security's check of #1018: a consent key's deletion (M1), the lever's
+// mail straddling a deletion (M2), the lever's day index after a deletion (M3),
+// a link minted before a deletion (n1), and the retention alarm on every path (n2)
+// =====================================================================
+class CK {
+  pub = ''; kp!: CryptoKeyPair
+  static async make() { const k = new CK(); k.kp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair; k.pub = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', k.kp.publicKey))); return k }
+  async cns(text: string, nonce: string) {
+    const transcript = await consentTranscript('dir', nonce, text)
+    const cns = buildConsent({ rp: CONSENT_RP, purpose: 'roster' as never, docId: null, transcript: transcript!, exp: now + 2 * MIN })
+    return { cns, sig: await signStatement(this.kp.privateKey, cns) }
+  }
+}
+const CHAIN = () => ({ directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: [...ROSTER_WEB_ORIGINS], now, consentRp: CONSENT_RP })
+const servedLinks = async (email: string) => [...(await storeOf(email)).entries()].filter(([k]) => k.startsWith('link:')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => linkOut(v) as RosterLink)
+/** A REAL consent key, added through the request route with its own proof (newKey), 72 h later in force. */
+async function addCk(email: string, A: Authn) {
+  const k = await CK.make()
+  const c = await current(email)
+  const ch = await challenge(email)
+  const ros = buildRos({ address: email, seq: (c.head?.seq ?? 0) + 1, prev: await sha256b64u(c.text), members: [...(c.head?.members ?? []), { kind: 'ck', pub: k.pub, quarantined: false }], dirNonce: ch, created: now })
+  const r = await api('POST', '/v1/roster/request', { email, ros, credId: A.cid, assertion: await A.assert(ros), newKey: await k.cns(ros, ch) })
+  now += ROSTER_WAIT_MS
+  await current(email)
+  return { k, status: r.status }
+}
+async function ckDelete(email: string, k: CK) {
+  const ch = await delChallenge(email)
+  const text = await adelOf(email, ch)
+  const p = await k.cns(text, ch)
+  return askDelete(email, null, { ch, text, credId: null, extra: { signer: k.pub, cns: p.cns, sig: p.sig } })
+}
+const leverRun = async (email: string, id: string, t0: number, t1: number, op = 'lever') =>
+  ROSTER.get(await addressKey(email)).fetch('https://roster/lever', { method: 'POST', body: JSON.stringify({ id, t0, t1, op }) })
+const keysOf = async (email: string) => [...(await storeOf(email)).keys()].sort().join(',')
+
+// M1: a consent key asks; Remove suspends it with a q link carrying its cns.; the chain verifies
+{
+  now += DAY
+  const e = 'del-ck@example.com', A = await Authn.make()
+  ok((await setup(e, A)).status === 200, `${e} is set up`)
+  const { k, status } = await addCk(e, A)
+  ok(status === 202 && (await current(e)).head?.members.some((m) => m.kind === 'ck' && m.pub === k.pub), `a consent key added through the route (${status})`)
+  mailbox.length = 0
+  const r = await ckDelete(e, k)
+  const vl = voidIn(lastMail(e))
+  const p = await pendOf(e)
+  ok(r.status === 202 && vl?.kind === 'd' && p?.signerKind === 'ck', `the consent key asks to delete: 202, link d (got ${r.status} ${r.j.error ?? ''}, ${vl?.kind})`)
+  ok(p?.ripensAt === (p?.requestedAt as number) + DELETE_WAIT_MS, 'it waits exactly 72 hours (a ripe consent key shortens nothing)')
+  const rm = vl ? await voidPost(e, vl.token, 'remove') : null
+  ok(rm?.status === 200, `Remove on the consent key's deletion: 200 (got ${rm?.status} ${JSON.stringify(rm?.j)})`)
+  const q = [...(await storeOf(e)).values()].map((v) => v as { voided?: Record<string, unknown> }).find((l) => l?.voided)
+  ok(!!q && typeof q.voided!.cns === 'string' && typeof q.voided!.sig === 'string' && q.voided!.signer === k.pub && q.voided!.ros === r.text,
+    `the q link carries the adel. with the consent key's cns. and sig (${q ? Object.keys(q.voided!).sort().join(',') : 'none'})`)
+  const all = await servedLinks(e)
+  const v1 = await verifyRosterChain(all, CHAIN())
+  ok(v1.ok, `the served chain with that q link verifies (kernel): ${v1.ok ? 'ok' : v1.reason}`)
+  const qi = all.findIndex((l) => (l as unknown as { voided?: unknown }).voided)
+  const pv = qi > 0 ? await verifyRosterChain(all.slice(qi - 1), { ...CHAIN(), pinned: await sha256b64u(all[qi - 1].ros) }) : { ok: false, reason: 'no q' }
+  ok(pv.ok, `a peer pinned before the q link verifies on: ${pv.ok ? 'ok' : (pv as { reason: string }).reason}`)
+  now += ROSTER_WAIT_MS + MIN
+  await current(e)
+  const v2 = await verifyRosterChain(await servedLinks(e), CHAIN())
+  ok(v2.ok && !v2.value.members.some((m) => m.pub === k.pub), `after its removal ripens the chain verifies and the consent key is gone: ${v2.ok ? 'ok' : v2.reason}`)
+}
+// M1: Cancel bars a consent key 72 h; its at-once change is refused while the deletion waits
+{
+  now += DAY
+  const e = 'del-ck2@example.com', A = await Authn.make()
+  await setup(e, A)
+  const { k } = await addCk(e, A)
+  mailbox.length = 0
+  const r = await ckDelete(e, k)
+  const vl = voidIn(lastMail(e))
+  const c = await current(e), ch = await challenge(e)
+  const ros = buildRos({ address: e, seq: (c.head?.seq ?? 0) + 1, prev: await sha256b64u(c.text), members: (c.head?.members ?? []).filter((m) => m.pub !== A.pub), dirNonce: ch, created: now })
+  const kr = await api('POST', '/v1/roster/request', { email: e, ros, signer: k.pub, ...(await k.cns(ros, ch)) })
+  ok(r.status === 202 && kr.status === 409 && (await pendOf(e))?.kind === 'deletion', `the consent key's own change while its deletion waits: 409, the deletion still waits (got ${kr.status} ${kr.j.error})`)
+  const cn = vl ? await voidPost(e, vl.token, 'cancel') : null
+  ok(cn?.status === 200 && (await storeOf(e)).get(`cool:${k.pub}`) === now + ROSTER_LIMITS.voidCooldownMs, `Cancel bars the consent key for 72 h (got ${cn?.status})`)
+  const again = await ckDelete(e, k)
+  ok(again.status === 403 && again.j.error === 'cooldown', `and it cannot ask again at once: 403 cooldown (got ${again.status} ${again.j.error})`)
+}
+// M2 + M3: the lever's incident mail is out (it holds no hold) when the deletion comes due and the alarm runs
+{
+  now += DAY
+  const e = 'del-straddle@example.com', L1 = await Authn.make(), L2 = await Authn.make()
+  await setup(e, L1)
+  const t0 = now
+  const add = await request(e, L1, { add: L2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN
+  await current(e)
+  ok(add.status === 202 && await indexed(e), `positive control: a change asked at bento/home's request puts the account in the lever's day index (${add.status})`)
+  const del = await askDelete(e, L1)
+  ok(del.status === 202, `a deletion is queued (${del.status})`)
+  const due = ((await pendOf(e))?.ripensAt as number | undefined) ?? now
+  now = due - 1000
+  const o = await rosterObj(e)
+  const hg = hangNext()
+  const lp = leverRun(e, 'inc-straddle', t0, now)
+  const got = await reached(hg)
+  now = due + 1000
+  await fire(o) // the alarm runs while the lever waits on its mail (the gate is open)
+  ok(got && !!(await storeOf(e)).get('rdel') && !(await storeOf(e)).get('head'), `the deletion is carried out while the incident mail is out (reached ${got})`)
+  hg.release(true)
+  const lr = await lp
+  ok(lr.status === 200 && (await keysOf(e)) === 'ended,rdel', `once the lever returns, only the ended link and the record are kept: no lever mark or log entry (${lr.status}; ${await keysOf(e)})`)
+  ok(!(await indexed(e)), 'no day of the lever\'s index names the deleted account')
+  // a new account at the address, a change at bento/home's request, and the same incident run again: its revert is offered
+  now += HOUR
+  const N = await Authn.make(), N2 = await Authn.make()
+  ok((await setup(e, N)).status === 200, 'a new account at the address')
+  const ad2 = await request(e, N, { add: N2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN
+  await current(e)
+  const rr = await leverRun(e, 'inc-straddle', t0, now)
+  const rj = await rr.json() as Record<string, number>
+  ok(ad2.status === 202 && rj.reverts === 1 && !rj.already, `the same incident re-run offers the new account its revert (${JSON.stringify(rj)})`)
+}
+// n1: a revert link minted before the deletion, pressed after it: 409 deleted, never "unknown"
+{
+  now += DAY
+  const e = 'del-oldlink@example.com', L1 = await Authn.make(), L2 = await Authn.make()
+  await setup(e, L1)
+  const t0 = now
+  await request(e, L1, { add: L2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN
+  await current(e)
+  const n0 = mailbox.length
+  await leverRun(e, 'inc-oldlink', t0, now)
+  const im = mailbox.slice(n0).find((m) => m.to === e && m.kind === 'incident')
+  const rv = (im?.body.match(/https?:\/\/\S+/g) ?? []).map((u) => parseVoidLink(u)).find((l) => l && l.kind === 'v')
+  const d = await askDelete(e, L1)
+  now += DELETE_WAIT_MS + MIN // due, no alarm: the void op's ripen carries it out
+  const pr = rv ? await voidPost(e, rv.token, 'revert') : null
+  const rec = (await storeOf(e)).get('rdel') as { deletedAt?: number } | undefined
+  ok(d.status === 202 && !!rv && pr?.status === 409 && pr.j.error === 'deleted' && pr.j.at === rec?.deletedAt && (await keysOf(e)) === 'ended,rdel',
+    `a revert link from before the deletion: 409 deleted at its time (got ${pr?.status} ${JSON.stringify(pr?.j)}; ${await keysOf(e)})`)
+}
+// n2: a deletion carried out by a REQUEST's ripen leaves the ended link's retention alarm, as the alarm path does
+{
+  now += DAY
+  const e = 'del-ret@example.com', A = await Authn.make()
+  await setup(e, A)
+  await askDelete(e, A)
+  now += DELETE_WAIT_MS + MIN
+  const o = await rosterObj(e)
+  const ci = await doOp(e, 'browserCheckin', { devicePub: A.pub, nonce: 'n' + now, issued: now, aud: 'home' })
+  ok(ci.j.error === 'deleted' && o.alarm === now + ROSTER_LIMITS.endedKeepMs, `deleted by a check-in's ripen: the ended link's purge is scheduled (alarm ${o.alarm}, want ${now + ROSTER_LIMITS.endedKeepMs})`)
+  now += DAY
+  const e2 = 'del-ret2@example.com', B = await Authn.make()
+  await setup(e2, B)
+  await askDelete(e2, B)
+  now += DELETE_WAIT_MS + MIN
+  const o2 = await rosterObj(e2)
+  await fire(o2)
+  ok(o2.alarm === now + ROSTER_LIMITS.endedKeepMs, `control, the alarm path: the same purge is scheduled (alarm ${o2.alarm})`)
 }
 
 // =====================================================================

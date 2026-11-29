@@ -26,7 +26,7 @@ let failures = 0, checks = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
 type Edit = { from: string; to: string }
-type File = 'deletion.js' | 'roster.js' | 'worker.js' | 'browsers.js' | 'lever.js' | '../../signin/public/account-client.js'
+type File = 'deletion.js' | 'roster.js' | 'worker.js' | 'browsers.js' | 'lever.js' | 'obindex.js' | '../../signin/public/account-client.js'
 type Mutant = Edit & { name: string; file: File; also?: Array<Edit & { file?: File }> }
 const MUTANTS: Mutant[] = [
   // the wait and the execution
@@ -79,7 +79,7 @@ const MUTANTS: Mutant[] = [
     also: [{ from: "      const deleted = await deletionRecord(s)\n      if (deleted) return out(403", to: "      const deleted = early\n      if (deleted) return out(403" }] },
   { name: "the sign-in host's adel. text drifts from the kernel's (address not base64url)", file: '../../signin/public/account-client.js',
     from: "  return ['adel', b64u(new TextEncoder().encode(address)), headHash, nonce].join('.')", to: "  return ['adel', address, headHash, nonce].join('.')" },
-  { name: "F2: the deletion's void link answers unknown afterwards", file: 'deletion.js', from: "  await s.put('ended', [{ h: p.voidTok, why: 'deleted', at: now }])\n", to: '' },
+  { name: "F2: the deletion's void link answers unknown afterwards", file: 'deletion.js', from: "  await obj.ended(p.voidTok, 'deleted', now)\n", to: '' },
   // security's round 1 on the route (M1, M2, N1-N4)
   { name: 'M1: the record is stored AFTER the purge', file: 'deletion.js',
     from: "  await s.put('rdel', { ...rec, deletedAt: now })\n  await obj.schedule(", to: '  await obj.schedule(',
@@ -95,6 +95,29 @@ const MUTANTS: Mutant[] = [
     from: "  if (a.op === 'browserCheckin') {\n    if (!(await spend())) return out(400, { error: 'nonce' })\n", to: "  if (a.op === 'browserCheckin') {\n" },
   { name: "N1: Remove for a recovery-key asker stores main's assertion-only evidence", file: 'roster.js',
     from: "signer: target, ...(p.proof ?? (p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion })) } } })", to: 'signer: target, assertion: p.assertion } } })' },
+  // security's check of #1018: a consent key's deletion (M1; its X21-X23)
+  { name: 'M1 X21: a consent key asker is checked as a recovery key (cns dropped)', file: 'deletion.js',
+    from: "member.kind === 'rk' ? { sig: a.sig } : { cns: a.cns, sig: a.sig }", to: '{ sig: a.sig }' },
+  { name: 'M1 X22: a consent key deletion stores its proof without the cns. (Remove then breaks the chain)', file: 'deletion.js',
+    from: "signer: member.pub, signerKind: member.kind, credId: byCred ? a.credId : null, assertion: proof.assertion, proof,",
+    to: "signer: member.pub, signerKind: member.kind, credId: byCred ? a.credId : null, assertion: proof.assertion, proof: member.kind === 'ck' ? { sig: a.sig } : proof," },
+  { name: 'M1 X23: Cancel does not bar a consent key asker', file: 'roster.js',
+    from: "const until = kind === 'member' || kind === 'deletion' ? now", to: "const until = kind === 'member' || (kind === 'deletion' && p.signerKind !== 'ck') ? now" },
+  // M2: the lever's incident mail straddling a deletion
+  { name: 'M2: the lever records its mark and log though the account changed during its mail', file: 'lever.js',
+    from: "  if ((await s.get('head'))?.hash !== head.hash) return out(200, counts)\n", to: '' },
+  // M3: the lever's day index after a deletion
+  { name: 'M3: the deletion leaves the account in the lever\'s day index', file: 'deletion.js',
+    from: "  for (const k of (await s.list({ prefix: 'obday:' })).keys()) await unindexOb(obj.env, k.slice(6), ak)\n", to: '' },
+  { name: 'M3: the index\'s remove removes nothing', file: 'obindex.js',
+    from: "      await s.delete(`a:${a.key}`)\n", to: '' },
+  { name: 'M3: a change at bento/home\'s request notes no index day', file: 'roster.js',
+    from: "      if (ak) await s.put(obDayKey(now), 1) // noted first", to: "      if (false) await s.put(obDayKey(now), 1) // noted first" },
+  // n1, n2
+  { name: 'n1: a link minted before a deletion answers invalid', file: 'roster.js',
+    from: "        if (gone) return out(409, (await this.endedAnswer(th, now)) ?? { error: 'deleted', at: gone.deletedAt })\n", to: '' },
+  { name: 'n2: the deletion writes its ended entry with no retention alarm', file: 'deletion.js',
+    from: "  await obj.ended(p.voidTok, 'deleted', now)\n", to: "  await s.put('ended', [{ h: p.voidTok, why: 'deleted', at: now }])\n" },
   // the incident lever (#984) under a queued deletion (ruling-989's carry: row in whichever lands second)
   { name: 'lever: a run voids whatever waits, a deletion included', file: 'lever.js',
     from: "const voidable = p && (p.kind ?? 'member') === 'member' && p.rq === HOME_ORIGIN && inWin(p.requestedAt) ? p : null", to: 'const voidable = p ?? null' },

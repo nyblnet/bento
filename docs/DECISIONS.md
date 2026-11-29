@@ -16736,10 +16736,20 @@ settled for the kernel's layout:
   A new setup at the address works, and its head carries the earlier record.
 - **The incident lever leaves a deletion alone.** A deletion request that
   names an opener is refused, so no deletion is asked at bento/home's
-  request: none enters the lever's day index, a lever run never voids a
+  request: no deletion request enters the lever's day index, a lever run never voids a
   waiting deletion, a "Revert this change" link pressed while one waits is
   refused as pending (one change at a time), and the lever skips a deleted
-  account.
+  account. The lever holds no hold across its incident mail, so a deletion
+  can be carried out while that mail is out: the lever then records nothing
+  as mailed (no mark, no log entry), because the head it read is gone, and
+  nothing of it outlives the purge.
+- **Nothing outlives the deletion but its record.** The account's object
+  notes every day it filed the account under in the lever's day index
+  (before filing it), and the deletion takes the account out of exactly
+  those days' shards before the purge. A void link minted before the
+  deletion answers `deleted` with its time, never "unknown". The deletion's
+  own ended link sets its retention alarm on every path that carries the
+  deletion out (the alarm's, or any request's ripen).
 - **A text that is not an `adel.` never spends its challenge**, which matches
   the kernel's grammar rule. Every other check comes after the spend.
 - **Not built, the maintainer's call:** deletion without a passkey (a mailed

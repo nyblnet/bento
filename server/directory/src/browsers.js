@@ -118,7 +118,7 @@ import { issueChallenge, openChallenge } from './challenge.js'
 import { addressKey, normalize } from './address.js'
 import { chainOpts, linkOut } from './consent.js'
 import { HOME_ROUTES, WEB_ROUTES } from './seam.js'
-import { indexOb, signIncident, storedIncidents } from './obindex.js'
+import { indexOb, obDayKey, signIncident, storedIncidents } from './obindex.js'
 import { retiredAt, retireOp, retireRoute } from './retire.js'
 import { deletionRecord } from './deletion.js'
 
@@ -559,6 +559,7 @@ export async function browserOp(obj, a, now, h) {
     // the time the lever judges it by: never this object's clock, which an issuer up to SKEW_MS ahead or
     // a slow delivery can put on another day
     const ak = a.rq === HOME_ORIGIN ? await obj.addressKey() : null
+    if (ak) await s.put(obDayKey(a.issued), 1) // noted first, so a deletion takes the account out of this day (deletion.js)
     if (ak) await indexOb(obj.env, a.issued, ak)
     // a ceremony begun before a sign-out everywhere cannot finish after it
     const so = await s.get('signoutAt')
