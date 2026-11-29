@@ -522,7 +522,9 @@ the incident's id), `'signout'` or `'member'`.
 
 How it finds the accounts: per-address objects cannot be listed, so the
 `ObIndex` object keeps, per UTC day, the storage name (a hash, never the
-address) of every account with an `ob` = 1 event that day. The Roster object
+address) of every account with an `ob` = 1 event that day: an enrolment under
+its ceremony's day (the challenge's issue time, the `ceremonyAt` the lever
+judges), a change under its `requestedAt`'s. The Roster object
 writes it before it stores, logs or countersigns anything for the event, and a
 failed write fails the request: the index can over-include, never miss one.
 It is kept for the life of the account, like the log.

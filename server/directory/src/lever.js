@@ -62,7 +62,7 @@ import { b64uDec, verifyStatementSig, sha256b64u } from '../../../kernel/src/sta
 import { buildRos, parseRos, ROSTER_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { leverCovers } from '../../../kernel/src/devices.ts'
 import { HOME_ORIGIN } from './passkey.js'
-import { BROWSER_LIMITS, INCIDENT_ENROL } from './browsers.js'
+import { INCIDENT_ENROL } from './browsers.js'
 import { voidLink } from './links.js'
 import { dayOf, putIncident, shardPage, signIncident, spendLeverNonce, storedIncidents } from './obindex.js'
 import { HOW, fingerprint, mintToken, named, notify, ownNonce, rosterLines, voidLines, when } from './roster.js'
@@ -150,10 +150,9 @@ export async function leverRoute(req, env, json) {
   // run / plan: one page of accounts, from the cursor
   if (!rec) return json(404, { error: 'no-incident' })
   if (c.t0 < rec.from || c.t1 > now) return json(400, { error: 'window' })
-  // the day index holds an account under the day its enrolment was LOGGED, up
-  // to a challenge's life after the ceremony the lever keys on: a ceremony
-  // just before t1 may be logged on the next day
-  const last = dayOf(Math.min(c.t1 + BROWSER_LIMITS.challengeTtlMs, now))
+  // an enrolment is indexed under its ceremony's day (browsers.js, a.issued), a
+  // roster change under its requestedAt's: exactly the times the run judges
+  const last = dayOf(c.t1)
   const m = CURSOR.exec(c.cursor)
   let day = m ? m[1] : dayOf(c.t0), after = m?.[2] ?? ''
   if (day < dayOf(c.t0) || day > last) return json(400, { error: 'cursor' })

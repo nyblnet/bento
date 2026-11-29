@@ -542,9 +542,12 @@ export async function browserOp(obj, a, now, h) {
     if (a.aud !== 'web') return out(400, { error: 'nonce' }) // a renewal's challenge, used up here
     // ob = 1 (every web enrolment is asked for at bento/home's request, checked below): indexed for the incident
     // lever before anything is read for it, stored or countersigned, so a failed write fails the enrolment
-    // (over-include, never under-include), and every check below reads afresh
+    // (over-include, never under-include), and every check below reads afresh. Filed under the ISSUE
+    // time (a.issued, which spend() checked and which becomes ceremonyAt, or the enrolment is refused),
+    // the time the lever judges it by: never this object's clock, which an issuer up to SKEW_MS ahead or
+    // a slow delivery can put on another day
     const ak = a.rq === HOME_ORIGIN ? await obj.addressKey() : null
-    if (ak) await indexOb(obj.env, now, ak)
+    if (ak) await indexOb(obj.env, a.issued, ak)
     // a ceremony begun before a sign-out everywhere cannot finish after it
     const so = await s.get('signoutAt')
     if (so !== undefined && a.issued <= so) return out(403, { error: 'revoked' })

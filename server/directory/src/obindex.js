@@ -7,6 +7,9 @@
 // - `ob:<YYYY-MM-DD>` (UTC day): the address keys (addressKey, a hash, never
 //   the address) of every account that had an ob = 1 event that day: a
 //   browser enrolment, or a roster change asked for, at bento/home's request.
+//   The day is the time the lever judges the event by: an enrolment's
+//   ceremony (the challenge's issue time, its ceremonyAt), a change's
+//   requestedAt; never a later clock, which can fall on another day.
 //   Per-address objects cannot be listed, so this is how the lever finds the
 //   accounts a window touched. The Roster object writes it BEFORE it stores,
 //   logs or countersigns anything for the event, and a failed write fails the

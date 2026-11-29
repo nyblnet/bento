@@ -48,8 +48,13 @@
 //       for every row with a directory record, the lever marks the planted
 //       record exactly when the kernel's leverCovers says the incident covers
 //       it (the ceremony decides, never the enrolment's loggedAt or a renewal)
-//   L18 a ceremony just before t1, logged after midnight: the run's day range
-//       reaches the day the enrolment was indexed under
+//   L18 a ceremony just before t1, logged after midnight: the enrolment is
+//       indexed under its ceremony's (issue) day, the day the run reads
+//   L19 (security's M1, check of #984 at 0b411524) the same across midnight from
+//       the other side and further out: an issuer clock 3 s ahead with a
+//       ceremony just after t0's midnight, and a Durable Object that handles
+//       the enrolment 2 ms past the challenge's life, across the day after
+//       t1 + 60 s; each with a control on the same day
 //   L16 (M4) the revert's guards (last-live, hold, pending, 30 days), the void's
 //       F2 end, an id in both stores, a future t0, an early run, signIncident's
 //       to <= issuedAt; N4 a void owed to a failed mail; N5 the script's exit
@@ -1424,9 +1429,10 @@ rmSync(keyDir, { recursive: true, force: true })
   for (const id of ['inc-xa', 'inc-xb']) ok((await lever({ op: 'close', id, t0: ta, t1: now })).status === 200, `close ${id}`)
 }
 
-// L18: the lever keys on the ceremony, and the day index on when the enrolment
-// was LOGGED, up to a challenge's life later: a ceremony 30 s before midnight,
-// logged 20 s after it, in an incident that ends 10 s before midnight
+// L18: the lever keys on the ceremony, and the day index files the enrolment
+// under its ceremony's day (the challenge's issue time), never the day it was
+// logged: a ceremony 30 s before midnight, logged 20 s after it, in an
+// incident that ends 10 s before midnight
 {
   const Dx = Math.ceil((now + 30 * DAY) / DAY) * DAY
   const yan = 'yan@example.com', Y1 = await Authn.make()
@@ -1445,7 +1451,58 @@ rmSync(keyDir, { recursive: true, force: true })
   const r = await sweep('inc-y', t0, t1, 50)
   const rec = (await storeOf(yan)).get(`wd:${YB.pub}`) as Record<string, unknown>
   row('L18', r.done && r.totals.certificates === 1 && rec?.revokedBy === 'incident' && rec?.incident === 'inc-y',
-    `the run reaches the next day's index and revokes it (${JSON.stringify(r.totals)}, ${rec?.revokedBy})`)
+    `indexed under the ceremony's day, the run finds and revokes it (${JSON.stringify(r.totals)}, ${rec?.revokedBy})`)
+}
+
+// M1 (security's check of #984 at 0b411524): the day index and the lever must
+// use the same time. The issuer's clock may be up to 5 s ahead of the opener's
+// (openChallenge's skew), and nothing bounds how late the Durable Object handles
+// an enrolment; both can put the DO's clock on another UTC day than the
+// ceremony. A latency is modelled by advancing the clock inside Roster.fetch.
+{
+  let LAT = 0
+  const R = Roster as unknown as { prototype: { fetch(req: Request): Promise<Response> } }
+  const orig = R.prototype.fetch
+  R.prototype.fetch = async function (req: Request) {
+    if (LAT) { const a = await req.clone().json(); if (a.op === 'browserEnrol') now += LAT }
+    return orig.call(this, req)
+  }
+  const tryOne = async (tag: string, chAt: number, enrolAt: number, lat: number, t0: number, t1: number) => {
+    const who = `${tag}@example.com`, A = await Authn.make()
+    now = chAt - 2 * HOUR
+    ok((await setup(who, A)).status === 200, `${tag} is set up`)
+    now = chAt
+    const ch = await chOf(who)
+    now = enrolAt; LAT = lat
+    const B = await Browser.make()
+    const e = await enrol(who, B, A, { ch })
+    LAT = 0
+    const rec0 = (await storeOf(who)).get(`wd:${B.pub}`) as Record<string, number> | undefined
+    now = Math.max(now, t1) + 2 * MIN
+    const id = `inc-${tag}`
+    ok((await lever({ op: 'open', id, t0 })).status === 200, `open ${id}`)
+    ok((await lever({ op: 'close', id, t0, t1 })).status === 200, `close ${id}`)
+    const r = await sweep(id, t0, t1, 50)
+    const rec = (await storeOf(who)).get(`wd:${B.pub}`) as Record<string, unknown> | undefined
+    const covered = !!rec0 && leverCovers({ kind: 'wdev', via: 'passkey', ceremonyAt: rec0.ceremonyAt } as never, { ob: 1 } as never, { id, from: t0, to: t1, issuedAt: now, kid: 'dir-1' } as Incident)
+    return { e, rec0, covered, marked: rec?.revokedBy === 'incident' && rec?.incident === id, r, gap: rec0 ? rec0.loggedAt - rec0.ceremonyAt : NaN }
+  }
+  try {
+    const Dz = Math.ceil((now + 40 * DAY) / DAY) * DAY
+    const sc = await tryOne('m1skewctl', Dz + 2000, Dz + 2500, 0, Dz + 1000, Dz + 10 * MIN)
+    row('L19', sc.e.status === 200 && sc.covered && sc.marked && sc.gap === 500, `control: ceremony t0 + 1 s after midnight, logged 0.5 s later, revoked (${err(sc.e)}, gap ${sc.gap}, ${JSON.stringify(sc.r.totals)})`)
+    const sk = await tryOne('m1skew', Dz + 2000, Dz - 1000, 0, Dz + 1000, Dz + 10 * MIN)
+    row('L19', sk.e.status === 200 && sk.gap === -3000 && sk.covered && sk.marked,
+      `an issuer 3 s ahead: the ceremony just after t0's midnight, the DO's clock still the day before, revoked (${err(sk.e)}, gap ${sk.gap}, ${JSON.stringify(sk.r.totals)})`)
+    const Dy = Dz + 5 * DAY
+    const lc = await tryOne('m1latctl', Dy - 60_001, Dy - 1, 0, Dy - 10 * MIN, Dy - 60_001)
+    row('L19', lc.e.status === 200 && lc.covered && lc.marked && lc.gap === 60_000, `control: ceremony = t1, opened at the challenge's last ms, before midnight, revoked (${err(lc.e)}, gap ${lc.gap}, ${JSON.stringify(lc.r.totals)})`)
+    const lt = await tryOne('m1lat', Dy - 60_001, Dy - 1, 2, Dy - 10 * MIN, Dy - 60_001)
+    row('L19', lt.e.status === 200 && lt.gap === 60_002 && lt.covered && lt.marked,
+      `the DO handles it 2 ms later, after midnight (past t1 + 60 s), revoked (${err(lt.e)}, gap ${lt.gap}, ${JSON.stringify(lt.r.totals)})`)
+  } finally {
+    R.prototype.fetch = orig
+  }
 }
 
 // L1 for changes: a member change asked for at bento/home's request at exactly
