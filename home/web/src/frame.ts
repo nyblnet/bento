@@ -39,6 +39,7 @@
 // downloads go through the library only.
 
 declare const __LIBRARY_ORIGIN__: string
+declare const __HOST_RELAY__: string | null
 
 (() => {
   'use strict'
@@ -72,6 +73,16 @@ declare const __LIBRARY_ORIGIN__: string
   const doc = document
   const PARENT = window.parent
   const LIBRARY = __LIBRARY_ORIGIN__
+
+  // The host's network declaration (kernel/src/net.ts hostRelay), installed
+  // FIRST, in every build, before any document can run in this realm: frozen,
+  // non-writable, non-configurable, so it survives document.open (which keeps
+  // the Window and its own properties) and no document can plant or replace
+  // one. `relay` is the one relay this frame's CSP lets through in a --live
+  // build, and null in every other build (so a plain frame cannot be talked
+  // into one). It only lets the kernel stop suppressing its own relay socket
+  // and blob fetch; the frame header's connect-src stays the bound.
+  defineProperty(win, '__bentoHostNet', { value: freeze({ v: 1, relay: __HOST_RELAY__ }), writable: false, configurable: false, enumerable: false })
 
   // data-bento-frame says what this script decided, for the rigs: 'refused'
   // or 'waiting' (for the library's handshake). The document replaces it.
