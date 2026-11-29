@@ -16659,16 +16659,17 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
   affirmative default focus, keeps Tab on its own buttons, takes the focus
   back whenever it leaves (an inert cross-origin frame can still take it from
   its own script), and answers only after 750 ms of quiet: any press or
-  key during the wait, and any focus, visibility or fullscreen change, starts
-  the wait again, so a stream of clicks or a burst of typing cannot straddle
+  key during the wait, and any focus or visibility change, or entering or
+  leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
   it (one fixed window could be). It names the file by the library's shown
   name on a line of its own, never inside a sentence, and states that a
   browser sign-in is the light tier. "Not here" is final for the open.
 - **Routine signing within a session.** `sign` refuses with 'reauth' an hour
   after the last signature, a day after the ceremony, or when the clock reads
   earlier than the latest time this browser has read (kept with the sign-in, so
-  a reload does not reset it), than the ceremony, or than the directory's last
-  countersign less 5 minutes. "Confirm it's you" from the document's bar is the
+  a reload does not reset it) or than the directory's last countersign less 5
+  minutes (logged at or after the ceremony, so it holds even with the stored
+  clock gone). "Confirm it's you" from the document's bar is the
   re-authentication: a new ceremony and a new `W`, which the same open gets.
 - **The agent's own proof carries the chain from seq 0.** The library keeps
   the chain from setup beside the one from its pin, and a record an older page

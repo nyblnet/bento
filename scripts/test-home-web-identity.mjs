@@ -1580,12 +1580,19 @@ Object.assign(ROWS, {
     const rearmed = await consentState(st)
     await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
     const afterRefocus = await settledWithin(p, 300)
+    // and a visibility change (the tab hidden and shown again) does the same
+    await live(st)
+    await st.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const revis = await consentState(st)
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const afterVis = await settledWithin(p, 300)
     await answer(st, true)
     const me = await p
     await close(st)
     return [
       [quick < 700 && !early, `a click ${quick} ms after it showed is ignored`],
       [rearmed === 'waiting' && !afterRefocus, `after a focus change the dialog waits again and a click at once is ignored (${rearmed})`],
+      [revis === 'waiting' && !afterVis, `after a visibility change too (${revis})`],
       [!!me, 'a click once it is live answers'],
     ]
   },
@@ -1881,7 +1888,7 @@ Object.assign(ROWS, {
       await st.page.mouse.click(pos.x, pos.y)
       const a = await settledWithin(docCall(frame, () => window.__p), 1200)
       const got = a ? await docCall(frame, () => window.__p) : 'pending'
-      out[lead] = { fs: await docCall(frame, () => window.__fs), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
+      out[lead] = { fs: await docCall(frame, () => window.__fs ?? (window.__p ? 'asked, fullscreen pending' : 'the click never reached the document')), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
       await answer(st, false)
       await close(st)
     }
@@ -2009,6 +2016,121 @@ Object.assign(ROWS, {
     return [
       [keys === '', `the document received none of the keys typed (${JSON.stringify(keys)})`],
       [focus, 'the focus is still in the dialog'],
+    ]
+  },
+
+  async '[W5] consent: fullscreen entered AFTER the dialog is drawn, then left just before a primed click, never grants (sec-1017 M1)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const pos = await yesPos(dist)
+    const frame = await openDoc(st)
+    await st.page.evaluate(() => {
+      window.__unc = performance.now()
+      document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) window.__unc = performance.now() })
+      addEventListener('pointerdown', () => { window.__uncoveredFor = Math.round(performance.now() - window.__unc) }, true)
+    })
+    // whoami in the person's click; 300 ms later, with the click's activation still live, the document goes fullscreen
+    await docCall(frame, () => {
+      document.body.addEventListener('click', () => {
+        window.__p = window.__bentoIdentity.whoami()
+        setTimeout(() => { document.documentElement.requestFullscreen().then(() => { window.__fs = 'ok' }, (e) => { window.__fs = 'refused: ' + e }) }, 300)
+      }, { once: true })
+    })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+    await st.page.mouse.move(pos.x, pos.y)
+    await sleep(1500)
+    // the document leaves fullscreen when it chooses; the person's primed click lands 42 ms later
+    await docCall(frame, () => document.exitFullscreen().catch(() => {})).catch(() => {})
+    await sleep(42)
+    await st.page.mouse.click(pos.x, pos.y)
+    const a = await settledWithin(docCall(frame, () => window.__p), 1200)
+    const got = a ? await docCall(frame, () => window.__p) : 'pending'
+    const uncoveredFor = await st.page.evaluate(() => window.__uncoveredFor)
+    await answer(st, false)
+    await close(st)
+    const granted = got && typeof got === 'object'
+    return [
+      [typeof uncoveredFor === 'number', `control: the press was measured (${uncoveredFor} ms after the dialog was last uncovered)`],
+      [!(granted && uncoveredFor < 750), `no grant from a press made within 750 ms of the dialog being uncovered (${granted ? 'GRANTED' : got}, uncovered for ${uncoveredFor} ms)`],
+    ]
+  },
+
+  async '[W5] consent: a press begun while waiting and released once live is not an answer'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) === 'waiting', 4000)
+    const b = await st.page.evaluate(() => { const r = document.getElementById('idc-yes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    await st.page.mouse.move(b.x, b.y)
+    await st.page.mouse.down()
+    await live(st)
+    await sleep(100)
+    await st.page.mouse.up()
+    const early = await settledWithin(p, 800)
+    await answer(st, true)
+    const me = (await settledWithin(p, 2000)) ? await p : null
+    await close(st)
+    return [
+      [!early, 'held from the wait and released on "Use here" once live: no answer'],
+      [!!me, 'control: a fresh click then answers'],
+    ]
+  },
+
+  async '[A11] the clock floor: a countersign newer than any time this browser read while signing still holds the clock'(dist) {
+    // The stored mark moves only when this browser signs. A check-in can bring a countersign logged later
+    // than that (another tab loaded later, or the directory's clock ahead): the floor is what holds then.
+    const st = await session(dist, { status: await signedStatus([]) })
+    await ceremony(st)
+    const t0 = st.now()
+    const frame = await openDoc(st)
+    let p = whoamiCall(frame)
+    await answer(st, true)
+    await p
+    const s0 = await signCall(frame, 'show', 'live')                  // mark ≈ t0
+    await st.setTime(t0 + 60 * 60_000 - 60_000)
+    const pb = await st.ctx.newPage()                                   // a second tab loads, checks in: a watt. logged at t0 + 59 min
+    await pb.goto(HOME + '/')
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    const w = parseWattText((await held(st)).held.watt)
+    await st.setTime(t0 + 30 * 60_000)                                  // back: above the mark, behind that watt. by 29 min
+    const sb = { ...st, page: pb, lastFrame: null, dialogs: false }
+    const fb = await openDoc(sb)
+    p = whoamiCall(fb)
+    await answer(sb, true)
+    const me = (await settledWithin(p, 3000)) ? await p : null
+    const s1 = me ? await signCall(fb, 'show', 'live') : { ok: false, reason: 'no identity' }
+    await close(st)
+    return [
+      [s0.ok && w.loggedAt > t0 + 50 * 60_000, `control: signed at the start, and the second tab's check-in brought a newer watt. (logged +${Math.round((w.loggedAt - t0) / 60_000)} min)`],
+      [!!me, `control: the second tab has the sign-in (${me?.email})`],
+      [s1.ok === false && s1.reason === 'reauth', `29 minutes behind that countersign, above the mark: reauth (${s1.reason ?? 'ok'})`],
+    ]
+  },
+
+  async "[A11] the clock across tabs: a tab never signs below the time another tab already read"(dist) {
+    const { st, frame } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb, lastFrame: null, dialogs: false }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    const fb = await openDoc(sb)
+    const p = whoamiCall(fb)
+    await answer(sb, true)
+    await settledWithin(p, 3000)
+    const t0 = st.now() + 10 * 60_000
+    await st.setTime(t0)
+    const b0 = await signCall(fb, 'show', 'live')            // tab B reads t0
+    await st.setTime(t0 + 20 * 60_000)
+    const a1 = await signCall(frame, 'show', 'live')         // tab A reads t0 + 20 min
+    await st.setTime(t0 + 10 * 60_000)                         // back, below what A read, above what B read
+    const b1 = await signCall(fb, 'show', 'live')
+    await close(st)
+    return [
+      [b0.ok && a1.ok, `control: both tabs signed going forward (${b0.ok}, ${a1.ok})`],
+      [b1.ok === false && b1.reason === 'reauth', `tab B, below the time tab A read: reauth (${b1.reason ?? 'ok'})`],
     ]
   },
 
@@ -2181,7 +2303,7 @@ const MUTANTS = {
   'overall-dropped': ["[W8] sign: a day after the ceremony is 'reauth', however steadily it is used", [
     A('identity.ts', 'return now - c.last >= SIGN_LIMITS.idleMs || now - h.ceremonyAt >= SIGN_LIMITS.overallMs', 'return now - c.last >= SIGN_LIMITS.idleMs')]],
   'clock-back-allowed': ['[W8] sign: moving the clock back never extends the session, a reload included', [
-    A('identity.ts', 'if (now < c.mark || now < h.ceremonyAt', 'if (now < h.ceremonyAt')]],
+    A('identity.ts', 'if (now < c.mark || !w.ok', 'if (!w.ok')]],
   'resolver-extra-key': ["[W9] resolve: a peer's proof, offline under the pinned keys; every bad proof is null", [
     A('idport.ts', 'directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID', `directoryKeys: { ...DIR_KEYS, 'dir-9': '${K.dirOther.pub}' }, rpId: ROSTER_RP_ID`)]],
   'frame-installs-always': ['[W10] a build without the identity port carries no __bentoIdentity, in its bytes or its running frame', [
@@ -2215,6 +2337,18 @@ const MUTANTS = {
   // One prompt per open is also prompt-every-whoami's: it is red on the "Use here" path ([W5] above,
   // "a second whoami in the same open asks nothing"). On the "Not here" path the kernel's own latch
   // (identityport.ts `declined`) answers null before the agent is asked, so no home/web row can see it there.
+  'fullscreen-after-draw-ignored': ['[W5] consent: fullscreen entered AFTER the dialog is drawn, then left just before a primed click, never grants (sec-1017 M1)', [
+    A('consent.ts', "    document.addEventListener('fullscreenchange', onFs)\n", '')]],
+  'visibility-not-rearmed': ['[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses', [
+    A('consent.ts', "    document.addEventListener('visibilitychange', onChange)\n", '')]],
+  'press-start-unchecked': ['[W5] consent: a press begun while waiting and released once live is not an answer', [
+    A('consent.ts', '      } else if (downAt < liveAt) return\n', '      }\n')]],
+  'own-name-label': ['[W1] the frame defines a frozen __bentoIdentity, identityAgent() captures it, and whoami round-trips the port', [
+    A('identity.ts', 'name: h.address, email: h.address, vouchedBy: G_VOUCHER', 'name: h.label, email: h.address, vouchedBy: G_VOUCHER')]],
+  'clock-floor-dropped': ['[A11] the clock floor: a countersign newer than any time this browser read while signing still holds the clock', [
+    A('identity.ts', 'if (now < c.mark || !w.ok || now < w.value.loggedAt - CLOCK_SKEW_MS) return true', 'if (now < c.mark || !w.ok) return true')]],
+  'clock-mark-tab-memory': ['[A11] the clock across tabs: a tab never signs below the time another tab already read', [
+    A('identity.ts', 'mark: Math.max(ok(stored) ? stored.mark : 0, ok(this.clock) ? this.clock.mark : 0),', 'mark: ok(this.clock) ? this.clock.mark : ok(stored) ? stored.mark : 0,')]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }

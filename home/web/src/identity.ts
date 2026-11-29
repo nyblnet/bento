@@ -45,8 +45,8 @@
 // W, and the proof a peer checks offline) and signs a routine statement with W
 // (signRoutine), within the routine session's limits (security ruling ID3, A11):
 // refused with 'reauth' an hour after the last signature, a day after the
-// ceremony, or when this browser's clock reads earlier than it already has, than
-// the ceremony, or than the directory's last countersign (5 minutes' skew).
+// ceremony, or when this browser's clock reads earlier than it already has, or
+// than the directory's last countersign (5 minutes' skew).
 // "Confirm it's you" is the re-authentication: a new ceremony, a new W, a new
 // session. The person's consent is the library's (consent.ts), never this file's.
 
@@ -517,8 +517,9 @@ export class Agent {
   /**
    * Is the routine session over (A11)? True past either limit, or when this
    * browser's clock reads earlier than the latest time it has read (never
-   * below the last signature), the ceremony or the directory's last countersign
-   * (5 minutes' skew): moving the clock back never extends a session.
+   * below the last signature) or than the directory's last countersign (5
+   * minutes' skew, and never before the ceremony): moving the clock back never
+   * extends a session, even with the stored clock gone.
    */
   async signLapsed(): Promise<boolean> {
     const h = this.held
@@ -526,7 +527,8 @@ export class Agent {
     const c = await this.loadClock(h)
     const now = this.now()
     const w = parseWatt(h.watt)
-    if (now < c.mark || now < h.ceremonyAt - CLOCK_SKEW_MS || (w.ok && now < w.value.loggedAt - CLOCK_SKEW_MS)) return true
+    // (the countersign is logged at or after the ceremony, so its floor also holds the ceremony's; an unreadable one is lapsed)
+    if (now < c.mark || !w.ok || now < w.value.loggedAt - CLOCK_SKEW_MS) return true
     return now - c.last >= SIGN_LIMITS.idleMs || now - h.ceremonyAt >= SIGN_LIMITS.overallMs
   }
 

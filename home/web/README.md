@@ -542,9 +542,11 @@ document bento/id: `whoami`, `sign` and `resolve` (kernel/src/identity.ts,
 contract 1). No other build has any of it, production included, until the
 security floor exists: the library bundles `src/idport.ts` and `src/consent.ts`
 only in that build (`main-identity-port.ts`), and the frame's code for it is
-removed at build time elsewhere, so neither page of any other build carries a
-byte of it (`build.json` says `identityPort`). The build refuses if a test key
-file names a production kid or key.
+removed at build time elsewhere. Neither page of any other build carries the
+port's code; the library keeps only its unused hook, which never sends a third
+port (`build.json` says `identityPort`). The build refuses if a test key file
+names a production kid or key, and refuses outright if the kernel's production
+key module is there but cannot be read.
 
 - **The wire is a third port.** The library hands the frame the session port,
   the store port and, in this build, an identity port answered by the kernel's
@@ -567,7 +569,8 @@ file names a production kid or key.
   own two buttons, and takes the focus back whenever it leaves (an inert frame
   can still take it from its own script, measured in Chromium). It
   answers only after 750 ms of QUIET: the wait starts again on any press or
-  key during it, and on any focus, visibility or fullscreen change, so a
+  key during it, on any focus or visibility change, and on entering or
+  leaving fullscreen, so a
   stream of clicks or a burst of typing never straddles it. A key counts only
   if it was pressed after the dialog went live. It names the file on a line of
   its own, by the name this page shows, never inside a sentence, and says that
@@ -580,7 +583,7 @@ file names a production kid or key.
   signs with `W` (raw r‖s, low-S). A signature is refused with 'reauth' an
   hour after the last one, a day after the ceremony, or when this browser's
   clock reads earlier than the latest time it has read (kept with the sign-in,
-  so a reload does not reset it), than the ceremony, or than the directory's
+  so a reload does not reset it) or than the directory's
   last countersign less 5 minutes. "Confirm it's you" in the document's bar
   is the re-authentication: a new ceremony and a new `W`, which the same open
   then gets from `whoami`.

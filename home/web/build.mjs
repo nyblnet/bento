@@ -196,7 +196,9 @@ if (identity) {
 // production build's library and frame carry none of its code.
 const identityPort = identity && dev && directoryKeySource === 'file'
 if (identityPort) {
-  const pinned = await pinnedDirectoryKeys(root).catch(() => ({ none: 'unreadable' }))
+  // a module that is there but unreadable is a broken kernel, never "no production keys": refuse
+  let pinned
+  try { pinned = await pinnedDirectoryKeys(root) } catch (e) { die(`--identity --dev: the production key module cannot be read, so the test keys cannot be checked against it (${e.message})`) }
   const prod = pinned.keys ? Object.entries(pinned.keys) : []
   for (const [kid, pub] of Object.entries(directoryKeys)) {
     if (prod.some(([k, p]) => k === kid || p === pub)) die(`--identity --dev: the identity port pins test keys only, and ${kid} is a production key (${DIRECTORY_KEYS_MODULE})`)
