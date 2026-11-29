@@ -401,16 +401,26 @@ async function countersign(env, { certHash, ob, mb, ceremonyAt, now }) {
  * A stored certificate's standing: revoked (signed out, the lever, or its
  * passkey removed, suspended or re-added since the ceremony), cap (its 7 days
  * are up) or ok.
+ *
+ * Every renewal and every status answer reads this, so each case a peer's
+ * 24-hour bound depends on (security's A8: the passkey no longer an
+ * unquarantined member of the current head, a sign-out everywhere, the
+ * account deleted, the lever) refuses here. It fails CLOSED: a head, member
+ * list, passkey record or time that is missing or does not read is revoked,
+ * never ok. An account with no head (deleted, or never set up) has no member
+ * to have certified anything.
  */
 async function standing(s, rec, now) {
-  // a sign-out marks every certificate it covers (signOutAll), and refuses any
-  // ceremony begun before it, so the mark is the whole record of it
+  // a sign-out (signOutAll) and the lever (lever.js) each mark every
+  // certificate they cover, and a sign-out refuses any ceremony begun before
+  // it, so the mark is the whole record of either
   if (rec.revokedAt) return 'revoked'
   const head = await s.get('head')
-  const m = head?.members.find((x) => x.pub === rec.signer)
+  const m = Array.isArray(head?.members) ? head.members.find((x) => x.pub === rec.signer) : undefined
   if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'
   const pk = await s.get(`pk:${rec.signer}`)
-  if (!pk || pk.addedAt > rec.ceremonyAt) return 'revoked'
+  // a member since the ceremony: an addedAt or ceremonyAt that is not a time is not proof of it
+  if (!pk || !Number.isSafeInteger(pk.addedAt) || !Number.isSafeInteger(rec.ceremonyAt) || pk.addedAt > rec.ceremonyAt) return 'revoked'
   if (now >= rec.ceremonyAt + CEREMONY_CAP_MS) return 'cap'
   return 'ok'
 }
@@ -587,9 +597,12 @@ export async function browserOp(obj, a, now, h) {
   if (a.op === 'browserCheckin') {
     if (!(await spend())) return out(400, { error: 'nonce' })
     if (a.aud !== 'home') return out(400, { error: 'nonce' }) // an enrolment's challenge, used up here
+    // ripen BEFORE the record is read: a ripen that mails opens the input gate, and a sign-out everywhere
+    // or a lever run landing then marks the record; a copy read before it would be written back below
+    // over the mark (security's M1 on #1014), and the certificate would renew until its 7 days are up
+    await obj.ripen(now)
     const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined
     if (!rec) return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })
-    await obj.ripen(now)
     const st = await standingOf(s, a.devicePub, rec, now)
     if (st !== 'ok') return out(403, { error: st, ...(st === 'revoked' ? revokedWhy(rec) : {}) })
     const w = await countersign(obj.env, { certHash: rec.certHash, ob: rec.ob, mb: await mailbox(s), ceremonyAt: rec.ceremonyAt, now })
@@ -598,10 +611,10 @@ export async function browserOp(obj, a, now, h) {
   }
 
   if (a.op === 'browserStatus') {
+    await obj.ripen(now) // before the record is read, as at check-in: a mark made during the ripen's mail is seen
     const pub = typeof a.certHash === 'string' ? await s.get(`wh:${a.certHash}`) : undefined
     const rec = pub ? await s.get(`wd:${pub}`) : undefined
     if (!rec) return out(200, { state: 'unknown' })
-    await obj.ripen(now)
     const st = await standingOf(s, pub, rec, now)
     return out(200, st === 'revoked' ? { state: st, ...revokedWhy(rec) } : { state: st })
   }

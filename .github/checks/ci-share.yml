@@ -124,7 +124,9 @@ jobs:
         # address bar; a setup is stored only after a sign-in with the new
         # passkey names the link's address; a reset stores nothing and never
         # overwrites an older passkey; sign out everywhere needs a member's
-        # passkey; no page answers a message; a mutant per rule.
+        # passkey; no page answers a message; no dedicated or service worker
+        # starts (worker-src 'none' holds even with Trusted Types off); a
+        # mutant per rule.
         run: node scripts/test-signin-host-pages.mjs
       - name: Sign-in host's own pages, Google Chrome
         run: node scripts/test-signin-host-pages.mjs --chrome

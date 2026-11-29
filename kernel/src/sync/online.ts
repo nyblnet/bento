@@ -489,7 +489,7 @@ export class OnlineTransport implements Transport {
     this.setStatus('connecting')
     let ws: WebSocket
     try {
-      ws = netWebSocket(`${this.url}&since=${this.lastSeq()}`)
+      ws = netWebSocket(`${this.url}&since=${this.lastSeq()}`, { relay: true })
     } catch (e) {
       // A sandboxed embed (Teams/SharePoint preview) refuses every socket at
       // the net chokepoint, permanently and identically — retrying would only

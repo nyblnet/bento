@@ -415,7 +415,7 @@ in it yet.
 | `scripts/test-home-web-identity.mjs` | the bento/id agent with the real sign-in host and a CDP virtual authenticator; `--mutants`: one per rule |
 | `scripts/test-home-web-404.mjs` | the 404 page: what the build emits, how `serve.mjs` answers an unknown path, how the release list describes it; `--mutants` runs its own mutants |
 | `scripts/test-home-web-offline.mjs` | stage 3: the worker, offline, updates, the kill-switch drill, the status failing closed, install, the network allow-list; `--mutants` runs its own mutants |
-| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown; `--mutants`: one per rule |
+| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown, the frame's relay declaration read by this branch's kernel inside the real frame (`[Ld]`) and a non-host sandboxed frame staying sandboxed (`[Lt]`); `--mutants`: one per rule |
 | `scripts/test-shell-standalone.mjs` | every app shell points to bento.page and never depends on it |
 
 Chromium and the build rig run in the required `validate` check; WebKit,
@@ -543,8 +543,10 @@ for the session and `https:` for its encrypted blobs (`--sync-origin` picks the
 relay; the default is the shipped `wss://sync.bento.page`, and a local `ws://`
 relay is accepted for development; its host must be a plain DNS name or an IP
 literal, since it lands in a CSP source verbatim, so `*`, `;`, `,` and userinfo
-are refused). Nothing else changes: the library's page
-and headers, and the frame page's bytes, are identical to a build without it.
+are refused). Nothing else changes: the library's page and headers are
+identical to a build without it, and the frame page differs in one literal, the
+relay its script declares to the kernel (below; null in every other build), and
+so in that script's hash.
 The relay is fixed at build time. A document names its relay inside its own
 `collab.room`, so the frame's policy is what holds it to this one: any other
 host is refused by the browser, and the kernel's `bento-sync-url` override is
@@ -559,8 +561,21 @@ kernel/src/net.ts: that is how Microsoft Teams previews an attachment, and the
 rule is what keeps a Teams pane quiet). The library's frame is all three, so
 slides 1.2.10 opens a live document there and opens no socket; the rig
 measures exactly that, and the page still says the document is not live here.
-Joining from the frame needs a kernel change that tells a host frame from an
-embedded preview, and a release that carries it.
+
+The kernel half of joining is in place. Before any document can run, the frame
+script installs a declaration, `window.__bentoHostNet = {v: 1, relay}`, frozen,
+non-writable and non-configurable, so it survives `document.open` and no
+document can plant or replace one (if something that ran in the frame before
+its script planted a non-configurable one, the frame refuses to boot). `relay` is the build's relay in a `--live`
+build and null in every other. A kernel that knows the declaration
+(`hostRelay()` in kernel/src/net.ts) reads it once, when it loads, and from
+then on lets exactly two requests leave the frame: the relay socket and the
+relay blob fetch, each asked for, to that origin, after the app has opted in
+with `allowHostRelay()`. `sandboxed()` still says true, so update checks and
+language packs stay refused, and a Teams pane, where nobody declares anything,
+is unchanged. No app opts in yet, and no release carries this kernel, so no
+shell joins from the frame. The app halves (slides' join, spaces, type) and the
+notice that tells a joining release from one that does not come next.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials

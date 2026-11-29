@@ -243,6 +243,10 @@ export async function cachePut(key: string, bytes: Uint8Array): Promise<void> {
 
 // --- transport ---------------------------------------------------------------
 
+// a blob request is a relay request: in a host frame that declared this relay
+// it is the one fetch that may leave (kernel/src/net.ts hostRelay)
+const RELAY = { relay: true } as const
+
 export interface BlobEndpoint {
   /** relay origin, e.g. https://sync.bento.page */
   base: string
@@ -271,7 +275,7 @@ export async function putBlob(e: BlobEndpoint, rawRoomKey: Uint8Array, bytes: Ui
   if (encodedSize(bytes.length) > MAX_BLOB) return { ok: false, reason: 'too-large' }
   const key = await blobKey(rawRoomKey, bytes)
   try {
-    const head = await netFetch(url(e, key), { method: 'HEAD', signal })
+    const head = await netFetch(url(e, key), { method: 'HEAD', signal }, RELAY)
     if (head.status === 200) {
       // The cache holds ciphertext only. Encrypting here costs one AES pass and
       // saves this tab a refetch; it runs off the return path.
@@ -284,7 +288,7 @@ export async function putBlob(e: BlobEndpoint, rawRoomKey: Uint8Array, bytes: Ui
     const res = await netFetch(url(e, key), {
       method: 'PUT', body: body as BodyInit, signal,
       headers: { 'content-type': 'application/octet-stream' },
-    })
+    }, RELAY)
     if (res.status === 501) return { ok: false, reason: 'unsupported' }
     if (res.status === 403) return { ok: false, reason: 'forbidden' }
     if (res.status === 413) return { ok: false, reason: 'too-large' }
@@ -328,7 +332,7 @@ export async function getBlob(e: BlobEndpoint, rawRoomKey: Uint8Array, key: stri
       const fromCache = await decodeBlob(rawRoomKey, hit)
       if (fromCache && await addressMatches(rawRoomKey, key, fromCache)) return fromCache
     }
-    const res = await netFetch(url(e, key))
+    const res = await netFetch(url(e, key), {}, RELAY)
     if (!res.ok) return null
     const enc = new Uint8Array(await res.arrayBuffer())
     const plain = await decodeBlob(rawRoomKey, enc)
