@@ -639,6 +639,141 @@ H('[K-ID3b signing] the agent refusing, hanging or signing with another key');
   (SS as unknown as { ID_SIGN_TIMEOUT_MS: number }).ID_SIGN_TIMEOUT_MS = 3_000;
 }
 
+H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven and carried, never an unproven switch');
+{
+  const { SyncSession: SS } = await import('../kernel/src/sync/session.ts');
+  const S = SS as unknown as { ID_REFRESH_MS: number };
+  const REF = 250;
+  S.ID_REFRESH_MS = REF;
+  const WC = await RB.ecdsa('device/w3');
+  const proofC = await proofFor(chainA, WC, 'pk1', RB.ADDRESS);
+  const hashC = (await proofHash(proofC))!;
+  const KEYS = { A: WA, C: WC } as const;
+  const PROOFS = { A: proofA, C: proofC } as const;
+  // an agent whose whoami answer and signing key the rig moves, as a re-authentication would
+  function rekeyable() {
+    const st = { whoami: 0, sign: 0, who: 'A' as 'A' | 'C' | null, signer: 'A' as 'A' | 'C' | 'reauth' | 'nopub', next: [] as Array<'A' | 'C'> };
+    const agent = Object.freeze({
+      contract: 1 as const,
+      whoami: async () => { st.whoami++; const w = st.who; return w ? { name: 'alice', email: 'alice@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: KEYS[w].pub, proof: PROOFS[w] } : null; },
+      sign: async (purpose: string, payload: string) => {
+        st.sign++;
+        const who = st.next.shift() ?? st.signer;
+        if (who === 'reauth') return { ok: false, reason: 'reauth' };
+        if (purpose !== 'prove' || !payloadMatchesPurpose('prove', payload)) return { ok: false, reason: 'purpose' };
+        const k = KEYS[who === 'nopub' ? 'A' : who];
+        const sig = b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k.key, new TextEncoder().encode(payload))));
+        // 'nopub': a genuine signature by the old key that does not say which key made it
+        return who === 'nopub' ? { ok: true, sig } : { ok: true, sig, pub: k.pub };
+      },
+      resolve: async () => null,
+    });
+    return { agent, st };
+  }
+  // beats across `windows` refresh windows, a few per window
+  const drive = async (X: InstanceType<typeof SyncSession>, windows: number) => {
+    for (let i = 0; i < windows * 3; i++) { X.setEditing(i % 2 ? 'e' : undefined); await settle(Math.ceil(REF / 3) + 10); }
+    await settle(120);
+  };
+  const fresh = async () => { const X = new SyncSession(new Store(JSON.parse(JSON.stringify(memberDoc)))); await settle(60); return X; };
+
+  // 1. re-authenticated: the agent now signs with a new device key, and whoami names it
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ok(R.identityProven(X.actor, WA.pub), 'control: before the re-authentication the old key is proven');
+    const w0 = ag.st.whoami, n0 = seen.length;
+    ag.st.who = 'C'; ag.st.signer = 'C';
+    await drive(X, 3);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(ag.st.whoami > w0, `a signature from another key asks whoami again (${w0} -> ${ag.st.whoami})`);
+    ok(out.some((f) => f.idk === WC.pub && f.idh === hashC && !!f.idp && !!f.ik), 're-announced: a beat carries the new key, its proof, its hash and a possession proof');
+    ok(R.identityProven(X.actor, WC.pub) && !R.identityProven(X.actor, WA.pub), 'the peer proves the NEW key, and no longer the old one');
+    const pid = R.peerIdentity(X.actor);
+    ok(!!pid && pid.pub === WC.pub && JSON.stringify(pid.proof) === JSON.stringify(proofC), 'the peer holds the new proof for the new key');
+    const ans = await R.resolvePeer(X.actor, watcher.agent);
+    ok(!!ans && typeof ans === 'object' && (ans as { email?: string }).email === RB.ADDRESS, 'and resolves the person through it, offline');
+    X.useIdentity(null);
+  }
+  // 2. 'reauth' refused, then the person confirms: whoami asked at the refusal, the new key once it signs
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ag.st.signer = 'reauth';
+    const w0 = ag.st.whoami, n0 = seen.length;
+    await drive(X, 2);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(ag.st.whoami > w0, `a 'reauth' refusal asks whoami again (${w0} -> ${ag.st.whoami})`);
+    ok(out.length >= 1 && out.slice(-2).every((f) => !('ik' in f)) && !R.identityProven(X.actor, WA.pub), 'while re-authentication is pending, beats carry no possession proof and nothing is proven');
+    ag.st.who = 'C'; ag.st.signer = 'C';
+    await drive(X, 3);
+    ok(R.identityProven(X.actor, WC.pub), 'after "Confirm it\'s you", the new key is proven without reopening the file');
+    X.useIdentity(null);
+  }
+  // 3. the agent signs with a key whoami does not name: never proven, whoami asked at most once per window
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ag.st.signer = 'C'; // whoami still names A
+    const w0 = ag.st.whoami;
+    await drive(X, 2);
+    ok(!R.identityProven(X.actor, WC.pub) && !R.identityProven(X.actor, WA.pub), 'a key whoami does not name is never proven, nor the old one with it');
+    const asked = ag.st.whoami - w0;
+    ok(asked >= 1 && asked <= 3, `whoami is asked again at most once per refresh window (${asked} over ~2 windows of 6 beats)`);
+    X.useIdentity(null);
+  }
+  // 4. whoami names the new key, but the next signature comes from the old one: not taken
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ag.st.who = 'C'; ag.st.signer = 'A'; ag.st.next = ['C', 'A'];
+    const n0 = seen.length;
+    X.setEditing('z'); await settle(REF / 2);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(out.length >= 1 && out.every((f) => f.idk !== WC.pub || !('ik' in f)) && !R.identityProven(X.actor, WC.pub),
+      'the new key must sign for itself: a re-sign by the old key after whoami named the new one proves nothing');
+    X.useIdentity(null);
+  }
+  // 5. whoami answers null on asking again: consent withdrawn, for the rest of the open
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ag.st.signer = 'reauth'; ag.st.who = null;
+    await drive(X, 2);
+    ag.st.signer = 'A'; ag.st.who = 'A';
+    const n0 = seen.length, w0 = ag.st.whoami;
+    await drive(X, 2);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(out.length >= 1 && out.every((f) => !hasId(f)) && !R.identityProven(X.actor, WA.pub) && ag.st.whoami === w0,
+      'a null whoami on asking again withdraws the identity: no identity fields after it, and whoami is not asked again');
+    X.useIdentity(null);
+  }
+  // 5b. a signature that names no key is not used, even a genuine one
+  {
+    const ag = rekeyable(); const X = await fresh();
+    ag.st.signer = 'nopub';
+    const n0 = seen.length;
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(ag.st.sign >= 1 && out.length >= 1 && out.every((f) => !('ik' in f)) && !R.identityProven(X.actor, WA.pub),
+      'a signature that does not name its key is not used: no possession proof goes out, even when the signature is genuine');
+    X.useIdentity(null);
+  }
+  // 6. the receiving side: a key switch counts only with a possession proof by the NEW key
+  {
+    const a = 'x-switch';
+    raw.postMessage({ pv: SYNC_V, t: 'p', a, p: pres(), idk: WA.pub, idh: hashA, idp: proofA, ik: await ikFor(WA, a, WA.pub, hashA) }); await settle(80);
+    ok(R.identityProven(a, WA.pub), 'control: the actor proves the old key');
+    raw.postMessage({ pv: SYNC_V, t: 'p', a, p: pres(), idk: WC.pub, idh: hashC, idp: proofC, ik: await ikFor(WA, a, WC.pub, hashC, Date.now() + 1) }); await settle(80);
+    ok(!R.identityProven(a, WC.pub) && R.peerIdentity(a) === null, 'a switch to a new key with a possession proof signed by the OLD key: not proven');
+    raw.postMessage({ pv: SYNC_V, t: 'p', a, p: pres(), idk: WC.pub, idh: hashA, idp: proofA, ik: await ikFor(WC, a, WC.pub, hashA, Date.now() + 2) }); await settle(80);
+    ok(R.identityProven(a, WC.pub) && (await R.resolvePeer(a, watcher.agent)) === null, 'the new key proven but carrying the OLD proof: never resolved (the proof binds the old key)');
+    raw.postMessage({ pv: SYNC_V, t: 'p', a, p: pres(), idk: WC.pub, idh: hashC, idp: proofC, ik: await ikFor(WC, a, WC.pub, hashC, Date.now() + 3) }); await settle(80);
+    ok(R.identityProven(a, WC.pub) && R.peerIdentity(a)?.pub === WC.pub, 'control: the new key, its own proof and a possession proof by it: proven');
+  }
+  S.ID_REFRESH_MS = 30_000;
+}
+
 H('[K-ID3b per open] another document forgets every identity');
 {
   ok(R.peerIdentity(O.actor) !== null, 'control: the reader holds Alice before the switch');
