@@ -407,6 +407,8 @@ pub fn markup_problems(html: &str) -> Vec<String> {
     for bl in blocks.iter().filter(|b| is_data_script(b) && b.text.contains('<')) {
         problems.push(format!("the {} block contains \"<\"", bl.type_.as_deref().unwrap_or("")));
     }
+    // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+    if html.contains('\0') { problems.push("a raw NUL character (Bento writes none)".into()) }
     problems
 }
 

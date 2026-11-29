@@ -150,6 +150,11 @@ A file is a release's only if ONE history entry matches EVERY block:
      everywhere and is allowed;
    - a data block containing `<`. Bento's never do: the JSON is escaped and the
      b64/b86 alphabets exclude it.
+   - a raw U+0000 ANYWHERE in the file, blocks included. Bento writes none (its
+     JSON escapes control characters as `\u0000`, six ordinary characters), and
+     every tag a UTF-16 misreading of a file could hide carries one. A host that
+     reads bytes must still require exact UTF-8 first: this rule is defence in
+     depth beside that, not instead of it.
 4. **No match, a partial match, or two matching entries:** UNKNOWN.
 
 The verdict comes with the CSP to serve the file under (`hostPolicy`):

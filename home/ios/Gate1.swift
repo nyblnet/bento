@@ -420,6 +420,8 @@ enum Gate1 {
         let (blocks, problems0) = walk(html)
         var problems = problems0
         for b in blocks where isDataScript(b) && b.text.contains(0x3C) { problems.append("the \(b.type ?? "") block contains \"<\"") }
+        // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+        if html.contains(0) { problems.append("a raw NUL character (Bento writes none)") }
         return problems
     }
 

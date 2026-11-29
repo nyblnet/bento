@@ -16954,3 +16954,25 @@ verdict. Fourteen gate-1 mutants are pinned to their rows, four of them
 over-refusals red on a genuine control. home/web's build judges its own library
 page with the same rules and excuses exactly one `<link rel="manifest">` ELEMENT
 found by gate 1's own walk.
+
+## 2026-11-29 — Gate 1 refuses a raw NUL anywhere in the file
+
+**The rule.** A file carrying a raw U+0000 anywhere, script, style and data blocks
+included, is not genuine. Bento writes none: its JSON escapes control characters
+(`\u0000` is six ordinary characters), and its runtime payloads use alphabets
+without one. Every tag a UTF-16 misreading of a file could hide carries a NUL, so
+this is defence in depth beside the native hosts' exact-UTF-8 requirement (above),
+not a replacement for it.
+
+**Measured first.** Across 210 files (every tracked HTML file in the repository,
+including the gate-1 corpus and the real 1.2.10 and 1.3.0 shells, the four freshly
+built shells, and each app's own file save): one raw NUL, in the corpus row that
+was already refused. No embedded asset carries one; the "%00" sequences in the
+shells are ordinary characters of the compressed payloads' text encoding.
+
+**Measured after.** Five conformance rows (three refused, two genuine controls:
+the escaped `\u0000` text and a `&#0;` reference in text), reached by every port;
+the Rust corpus test fails on the three without the port's change. Two mutants are
+pinned to their rows. The URL reading's own NUL handling (raw NUL is U+FFFD) is
+kept: its mutant is judged with the file-wide rule off, so it stands on its own.
+
