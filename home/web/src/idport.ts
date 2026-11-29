@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// bento/id for the documents bento/home opens in a browser (security ruling
+// ID3): the library's end of the identity port. An IDENTITY-PORT BUILD ONLY
+// (build.mjs: --dev --identity with a test key file). A production build
+// bundles none of this, and its frame accepts no third port, until the
+// security floor (B5) exists.
+//
+// For each open, library.ts calls the hook below. It makes a channel, hands one
+// end to the frame (frame.ts turns it into the frozen `__bentoIdentity`), and
+// answers the other with the kernel's serveIdentity (kernel/src/identityport.ts):
+// the closed wire, the caps, consent first, every answer type-checked. The
+// capability is POSSESSION of that port: this page adds no window `message`
+// listener for identity, ever.
+//
+//   whoami   asks the person ONCE per open, in this page's own dialog
+//            (consent.ts). "Use here" answers the agent's PublicIdentity;
+//            "Not here", or no sign-in, answers null, and that is final for the
+//            open. Nothing is remembered across opens (R3: per open, keyed on
+//            the entry this page minted, never the docId).
+//   sign     routine purposes only (the port refuses the rest), signed with W
+//            within the routine session's limits (identity.ts signRoutine,
+//            A11). 'reauth' shows "Confirm it's you" in the bar.
+//   resolve  a peer's proof, checked OFFLINE under the pinned directory keys by
+//            the kernel's resolver (createProofResolver), one per open: no
+//            network, no state shared between opens.
+//
+// For the rigs, the root element carries data-bento-id: "<served> <dropped>
+// <gated> <prompts>" summed over this tab's opens.
+
+import { setIdentityHook } from './library.ts'
+import { agent, confirmItsYou } from './identity-ui.ts'
+import { askConsent } from './consent.ts'
+import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
+import { ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../../../kernel/src/roster.ts'
+
+declare const __DIRECTORY_KEYS__: Record<string, string>
+const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
+
+const count = { served: 0, dropped: 0, gated: 0, prompts: 0 }
+const show = () => document.documentElement.setAttribute('data-bento-id', `${count.served} ${count.dropped} ${count.gated} ${count.prompts}`)
+
+/** "Confirm it's you", in the bar of an open document whose signature needed it. */
+function reauthButton(): HTMLButtonElement {
+  let b = document.getElementById('id-reauth') as HTMLButtonElement | null
+  if (b) return b
+  b = document.createElement('button')
+  b.id = 'id-reauth'
+  b.type = 'button'
+  b.hidden = true
+  b.textContent = 'Confirm it’s you'
+  b.title = 'Your bento/id session in this browser needs you again before this document can sign as you'
+  b.addEventListener('click', () => { if (confirmItsYou()) b!.hidden = true })
+  document.getElementById('close')!.before(b)
+  return b
+}
+
+setIdentityHook(({ entry, docId, name, frame }) => {
+  const { port1, port2 } = new MessageChannel()
+  // this open's answer to "may this document know who I am": asked at most once
+  let decided: Promise<boolean> | null = null
+  // the account the dialog named: consent is for that account only. Another tab may sign in as someone
+  // else mid-open, and this open must never hand that account out (or sign as it) under this consent.
+  // Compared by the account ANCHOR, not the address (an address can be deleted and set up again).
+  let consentedFor: string | null = null
+  // (whose sign-in is held, in force or not: a countersign that ran out is the session's answer, 'reauth' or 'unavailable')
+  const sameAccount = async () => consentedFor !== null && (await agent.heldAnchor()) === consentedFor
+  let cancel: (() => void) | null = null
+  // the agent's own account, read before each resolve (A7): the kernel's option is synchronous
+  let own: { anchor: string; revoked: false } | null = null
+  const resolver = createProofResolver({
+    directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now: () => Date.now(),
+    incidents: () => agent.incidents(), own: () => own,
+  })
+  const host: IdentityHost = {
+    async whoami() {
+      const me = await agent.publicIdentity()
+      if (!me) return null
+      if (!decided) {
+        count.prompts++
+        show()
+        consentedFor = me.accountPub
+        const q = askConsent({ name, address: me.email, frame })
+        cancel = q.cancel
+        decided = q.answer
+      }
+      if (!(await decided)) return null
+      // asked again after the answer: the sign-in may have changed meanwhile ("Confirm it's you" makes a new W;
+      // the same account keeps its anchor), but never to another account
+      const now = await agent.publicIdentity()
+      return now && now.accountPub === consentedFor ? now : null
+    },
+    async sign(_ctx, _purpose, payload) {
+      if (!(await sameAccount())) return { ok: false, reason: 'declined' }
+      const r = await agent.signRoutine(payload)
+      if (!r.ok && r.reason === 'reauth') reauthButton().hidden = false
+      return r
+    },
+    async resolve(_ctx, query) {
+      own = await agent.ownAccount()
+      return resolver.resolve(query)
+    },
+  }
+  const session: IdentitySession = serveIdentity(port1, {
+    entry, docId, agent: host,
+    onEvent: (e) => {
+      // an answer finished after the close is counted by the session but never sent: not served here
+      if (session?.closed) return
+      if (e.kind === 'served') count.served++
+      else if (e.kind === 'dropped') count.dropped++
+      else if (e.kind === 'gated') count.gated++
+      show()
+    },
+  })
+  show()
+  return {
+    port: port2,
+    close() {
+      cancel?.()
+      session.close()
+      const b = document.getElementById('id-reauth')
+      if (b) b.hidden = true
+    },
+  }
+})

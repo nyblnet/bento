@@ -28,7 +28,8 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 const RULE = '/<[a-zA-Z!/?]/.test(html.slice(tag.end, close))'
 const WHICH = "if (name !== 'script' && /<"
 // `row`, when given: a FAIL line must name that corpus row (red ON it, not merely somewhere)
-type Mutant = { name: string; from: string; to: string; row?: string }
+// `and`: further edits applied after the first (each must also occur exactly once)
+type Mutant = { name: string; from: string; to: string; row?: string; and?: Array<[string, string]> }
 const ID_LINE = "      const id = decodeNumericRefs(tag.attrs.get('id')!)"
 const REF_RE = '/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g'
 const MUTANTS: Mutant[] = [
@@ -60,13 +61,33 @@ const MUTANTS: Mutant[] = [
   { name: 'a numeric reference needs its ";"', row: 'charref-id-no-semicolon', from: REF_RE, to: REF_RE.replace(');?/g', ');/g') },
   { name: 'an invalid reference decodes to "-"', row: 'overflow-ref-id-not-code', from: "String.fromCodePoint(n) : '\\uFFFD'", to: "String.fromCodePoint(n) : '-'" },
   { name: 'bento-doc may name two elements', row: 'second-doc-block-charref', from: "const UNIQUE_IDS: readonly string[] = [...CODE_IDS, 'bento-doc']", to: 'const UNIQUE_IDS: readonly string[] = [...CODE_IDS]' },
+  // markup that reaches the network (the allowlist, 2026-11-29)
+  { name: 'a <form> passes', row: 'form', from: "    if (name === 'form') problems.push('a <form>')\n", to: '' },
+  { name: 'ping= passes', row: 'ping-on-link', from: "    if (tag.attrs.has('ping')) problems.push(", to: "    if (false) problems.push(" },
+  { name: 'a <use>/<image> may point anywhere', row: 'svg-use-external', from: "    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n)!))) problems.push(", to: "    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && false && !localRef(tag.attrs.get(n)!))) problems.push(" },
+  { name: 'xlink:href is not checked', row: 'svg-use-xlink-external', from: "    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n)!))) problems.push(", to: "    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n)!))) problems.push(" },
+  { name: 'an svg <image> is not checked', row: 'svg-image-external', from: "    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n)!))) problems.push(", to: "    if ((name === 'use' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n)!))) problems.push(" },
+  { name: 'hrefs read raw (over-refusal)', row: 'svg-use-charref-fragment', from: "const urlValue = (v: string): string => decodeNumericRefs(v.replace(/\\u0000/g, '\\uFFFD')).replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '')", to: "const urlValue = (v: string): string => v.replace(/\\u0000/g, '\\uFFFD').replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '')" },
+  { name: 'hrefs not trimmed (over-refusal)', row: 'svg-use-charref-fragment', from: "const urlValue = (v: string): string => decodeNumericRefs(v.replace(/\\u0000/g, '\\uFFFD')).replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '')", to: "const urlValue = (v: string): string => decodeNumericRefs(v.replace(/\\u0000/g, '\\uFFFD'))" },
+  // the file-wide NUL refusal (below) would hide this one, so it is judged with that rule off:
+  // the URL reading must stand on its own (security, #1024 M1)
+  { name: 'a raw NUL trimmed like any C0 (the tokenizer makes it U+FFFD), with the file-wide NUL rule off', row: 'svg-use-nul-before-fragment',
+    and: [["  if (html.includes('\\u0000')) problems.push(", "  if (false) problems.push("]], from: "decodeNumericRefs(v.replace(/\\u0000/g, '\\uFFFD')).replace(/^[", to: "decodeNumericRefs(v).replace(/^[" },
+  { name: 'an svg <feImage> is not checked', row: 'svg-feimage-external', from: "(name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href']", to: "(name === 'use' || name === 'image') && ['href', 'xlink:href']" },
+  { name: 'any <link> passes', row: 'link-stylesheet', from: "    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(", to: "    if (false) problems.push(" },
+  { name: 'an icon may load from anywhere', row: 'link-icon-remote', from: "    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(", to: "    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && true)) problems.push(" },
+  { name: 'a data: <link> of any rel passes', row: 'link-stylesheet-data', from: "    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(", to: "    if (name === 'link' && !(isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(" },
+  { name: 'rel compared case-sensitively (over-refusal)', row: 'link-icon-data-case', from: "    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(", to: "    if (name === 'link' && !(asciiTrim((tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push(" },
+  { name: 'the data: scheme compared case-sensitively (over-refusal)', row: 'link-icon-data-case', from: "const isDataUrl = (v: string): boolean => /^data:/i.test(urlValue(v))", to: "const isDataUrl = (v: string): boolean => /^data:/.test(urlValue(v))" },
+  { name: 'a raw NUL passes', row: 'nul-in-text', from: "  if (html.includes('\\u0000')) problems.push(", to: "  if (false) problems.push(" },
+  { name: 'the escaped text \\u0000 is refused too (over-refusal)', row: 'nul-escaped-in-doc', from: "  if (html.includes('\\u0000')) problems.push(", to: "  if (html.includes('\\u0000') || html.includes('\\\\u0000')) problems.push(" },
   { name: 'any "&" in an id is refused (over-refusal: ordinary documents stop opening)', row: 'ampersand-id-not-code',
     from: '      if (UNIQUE_IDS.includes(id))', to: "      if (id.includes('&')) problems.push('an id with a character reference')\n      if (UNIQUE_IDS.includes(id))" },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
 const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-gate1-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/gate1.ts', from: m.from, to: m.to }] })))
+anchors('scripts/test-gate1-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/gate1.ts', from: m.from, to: m.to }, ...(m.and ?? []).map(([from, to]) => ({ file: 'kernel/src/gate1.ts', from, to }))] })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'gate1-mutant-'))
@@ -102,7 +123,15 @@ for (const m of MUTANTS) {
     const src = readFileSync(p, 'utf8')
     const n = src.split(m.from).length - 1
     if (n !== 1) { ok(false, `${m.name}: its anchor occurs ${n} times (expected exactly 1)`); continue }
-    writeFileSync(p, src.replace(m.from, m.to))
+    let out = src.replace(m.from, m.to)
+    let bad = false
+    for (const [f, t] of m.and ?? []) {
+      const k = out.split(f).length - 1
+      if (k !== 1) { ok(false, `${m.name}: an extra anchor occurs ${k} times (expected exactly 1)`); bad = true; break }
+      out = out.replace(f, t)
+    }
+    if (bad) continue
+    writeFileSync(p, out)
     const r = run(d)
     const first = r.fails[0]?.replace(/^ {2}FAIL {2}/, '') ?? ''
     // red by a FAIL row, never by a crash: a crash proves nothing about the rule
