@@ -648,14 +648,30 @@ H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven a
   const WC = await RB.ecdsa('device/w3');
   const proofC = await proofFor(chainA, WC, 'pk1', RB.ADDRESS);
   const hashC = (await proofHash(proofC))!;
-  const KEYS = { A: WA, C: WC } as const;
-  const PROOFS = { A: proofA, C: proofC } as const;
+  // A and C: alice's account (C is her device key after re-authenticating); B: bob's account
+  const KEYS = { A: WA, C: WC, B: WB } as const;
+  const PROOFS = { A: proofA, C: proofC, B: proofB } as const;
+  const ACCOUNTS = { A: 'g:' + 'A'.repeat(43), C: 'g:' + 'A'.repeat(43), B: 'g:' + 'B'.repeat(43) } as const;
+  const EMAILS = { A: 'alice@example.com', C: 'alice@example.com', B: 'bob@example.com' } as const;
   // an agent whose whoami answer and signing key the rig moves, as a re-authentication would
   function rekeyable() {
-    const st = { whoami: 0, sign: 0, who: 'A' as 'A' | 'C' | null, signer: 'A' as 'A' | 'C' | 'reauth' | 'nopub', next: [] as Array<'A' | 'C'> };
+    const st = { whoami: 0, sign: 0, who: 'A' as 'A' | 'C' | 'B' | null, signer: 'A' as 'A' | 'C' | 'B' | 'reauth' | 'nopub', next: [] as Array<'A' | 'C'>,
+      // gate: the next whoami waits on it; after: runs once, while the session hashes the proof that whoami answered
+      gate: null as Promise<void> | null, after: null as (() => void) | null, whoGate: undefined as 'A' | 'C' | 'B' | null | undefined };
     const agent = Object.freeze({
       contract: 1 as const,
-      whoami: async () => { st.whoami++; const w = st.who; return w ? { name: 'alice', email: 'alice@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: KEYS[w].pub, proof: PROOFS[w] } : null; },
+      whoami: async () => {
+        st.whoami++;
+        if (st.gate) { const g = st.gate; st.gate = null; await g; }
+        const w = st.whoGate !== undefined ? st.whoGate : st.who;
+        const ans = w ? { name: EMAILS[w], email: EMAILS[w], vouchedBy: 'id.bento.page', accountPub: ACCOUNTS[w], devicePub: KEYS[w].pub, proof: PROOFS[w] } : null;
+        const a = st.after; st.after = null;
+        // two microtask hops: the session resumes after whoami first, then starts
+        // hashing the proof (crypto.subtle.digest settles in a later task), and THEN
+        // `after` runs, inside the hash window
+        if (a) queueMicrotask(() => queueMicrotask(a));
+        return ans;
+      },
       sign: async (purpose: string, payload: string) => {
         st.sign++;
         const who = st.next.shift() ?? st.signer;
@@ -688,6 +704,8 @@ H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven a
     const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
     ok(ag.st.whoami > w0, `a signature from another key asks whoami again (${w0} -> ${ag.st.whoami})`);
     ok(out.some((f) => f.idk === WC.pub && f.idh === hashC && !!f.idp && !!f.ik), 're-announced: a beat carries the new key, its proof, its hash and a possession proof');
+    const firstNew = out.find((f) => f.idk === WC.pub);
+    ok(!!firstNew && !!firstNew.idp, 'the FIRST beat naming the new key carries its proof (sent at once, not left to an ask)');
     ok(R.identityProven(X.actor, WC.pub) && !R.identityProven(X.actor, WA.pub), 'the peer proves the NEW key, and no longer the old one');
     const pid = R.peerIdentity(X.actor);
     ok(!!pid && pid.pub === WC.pub && JSON.stringify(pid.proof) === JSON.stringify(proofC), 'the peer holds the new proof for the new key');
@@ -746,6 +764,60 @@ H('[K-ID3b reauth] after "Confirm it\'s you": whoami again, the new key proven a
     const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
     ok(out.length >= 1 && out.every((f) => !hasId(f)) && !R.identityProven(X.actor, WA.pub) && ag.st.whoami === w0,
       'a null whoami on asking again withdraws the identity: no identity fields after it, and whoami is not asked again');
+    X.useIdentity(null);
+  }
+  // 5a. whoami names ANOTHER ACCOUNT on asking again (another tab signed someone else in): withdrawn, never switched
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    ok(R.identityProven(X.actor, WA.pub), "control: alice's key is proven");
+    ag.st.who = 'B'; ag.st.signer = 'B';
+    const n0 = seen.length;
+    await drive(X, 3);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(ag.st.whoami >= 2 && !out.some((f) => f.idk === WB.pub) && !R.identityProven(X.actor, WB.pub) && out.slice(-2).every((f) => !hasId(f)),
+      `whoami naming another account on asking again: the identity is withdrawn, the other account's key never announced or proven (${out.filter((f) => f.idk === WB.pub).length} frames name it)`);
+    const who = await R.resolvePeer(X.actor, watcher.agent);
+    ok(who === 'unproven', `…and the peer resolves no one for that actor, bob least of all (${typeof who === 'object' && who ? (who as { email?: string }).email : who})`);
+    X.useIdentity(null);
+  }
+  // 5c. the person withdraws (useIdentity(null)) while the session is asking whoami again
+  {
+    for (const when of ['during the re-asked whoami', 'while the new proof is hashed'] as const) {
+      const ag = rekeyable(); const X = await fresh();
+      await X.useIdentity(ag.agent); await drive(X, 1);
+      let release: () => void = () => {};
+      if (when === 'during the re-asked whoami') ag.st.gate = new Promise<void>((r) => { release = r; });
+      else ag.st.after = () => { void X.useIdentity(null); };
+      ag.st.who = 'C'; ag.st.signer = 'C';
+      await settle(REF + 20);
+      X.setEditing('w'); await settle(60);
+      if (when === 'during the re-asked whoami') { await X.useIdentity(null); release(); }
+      const n0 = seen.length;
+      await drive(X, 2);
+      const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+      ok(out.length >= 1 && out.every((f) => !hasId(f)) && !R.identityProven(X.actor, WC.pub),
+        `withdrawn ${when}: nothing is carried again and the new key is never proven (${out.filter(hasId).length} of ${out.length} frames carry identity)`);
+      X.useIdentity(null);
+    }
+  }
+  // 5d. the app asks useIdentity again while an older re-ask is still out, and that one answers null: the NEW identity stands
+  {
+    const ag = rekeyable(); const X = await fresh();
+    await X.useIdentity(ag.agent); await drive(X, 1);
+    let release: () => void = () => {};
+    ag.st.gate = new Promise<void>((r) => { release = r; });
+    ag.st.signer = 'reauth';
+    await settle(REF + 20);
+    X.setEditing('g'); await settle(60); // the re-ask is now out, waiting
+    const ag2 = rekeyable();
+    await X.useIdentity(ag2.agent); // a fresh consent in this open, alice on her old key
+    ag.st.whoGate = null; release(); // the stale re-ask answers null
+    const n0 = seen.length;
+    await drive(X, 2);
+    const out = seen.slice(n0).filter((f) => f.a === X.actor && f.t === 'p');
+    ok(out.some((f) => f.idk === WA.pub && !!f.ik) && R.identityProven(X.actor, WA.pub),
+      `a stale re-ask that answers null after a fresh useIdentity does not withdraw the fresh identity (${out.filter((f) => f.idk === WA.pub).length} frames carry it)`);
     X.useIdentity(null);
   }
   // 5b. a signature that names no key is not used, even a genuine one

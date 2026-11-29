@@ -404,7 +404,7 @@ export class SyncSession {
   /** identity proofs peers carry in presence: per-actor verification state (idproof.ts) */
   private ids = new IdProofs()
   /** this copy's own identity, set only from whoami in THIS open (useIdentity) */
-  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string } | null = null
+  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string; account: string } | null = null
   /** bumped whenever idSelf is set or cleared, so a stale whoami or signature is discarded */
   private idGen = 0
   /** the current possession proof for idSelf */
@@ -1060,7 +1060,7 @@ export class SyncSession {
     const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null
     if (gen !== this.idGen) return me
     if (me && hash) {
-      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash }
+      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash, account: me.accountPub }
       this.idSendFull = true
     }
     this.pushPresence()
@@ -1116,18 +1116,23 @@ export class SyncSession {
    * whose key or proof differs becomes this open's identity (its proof goes out on
    * the next beat, and peers verify it as they would any: a beat proves the new key
    * only with a possession proof signed by it). The same key and proof: nothing
-   * changes. null, or no proof: consent is withdrawn, as at useIdentity.
+   * changes. null, or no proof: consent is withdrawn, as at useIdentity. ANOTHER
+   * ACCOUNT is withdrawn too, never switched to: the person consented to use the
+   * identity whoami named first (an agent answers whoever is signed in now, and
+   * another tab may have signed someone else in).
    */
   private async reidentify(me: NonNullable<SyncSession['idSelf']>, gen: number): Promise<SyncSession['idSelf']> {
     let who: PublicIdentity | null = null
     try { who = await me.agent.whoami() } catch { who = null }
-    if (gen !== this.idGen || this.idSelf !== me) return null
     const hash = who && typeof who.devicePub === 'string' && who.proof ? await proofHash(who.proof) : null
+    // ONE check, after both awaits: a withdrawal (or a fresh useIdentity) during the
+    // re-asked whoami OR the hash lands here. Nothing changes state between the two
+    // awaits, so a second check between them could never decide anything.
     if (gen !== this.idGen || this.idSelf !== me) return null
-    if (!who || !hash) { this.clearIdentity(); return null }
+    if (!who || !hash || who.accountPub !== me.account) { this.clearIdentity(); return null }
     if (who.devicePub === me.pub && hash === me.hash) return null
     this.idGen++
-    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash }
+    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }
     this.idIk = null
     this.idSendFull = true
     return this.idSelf

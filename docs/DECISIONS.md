@@ -16704,7 +16704,12 @@ If whoami names another key or proof, that becomes this open's identity: the pro
 goes out on the next beat, and the beat carries a possession proof only when the
 NEW key signs it (a re-sign by any other key waits for the next window). The same
 key and proof: nothing changes. null, or no proof: the identity is withdrawn for
-the rest of the open, as a null whoami is anywhere else. A signature that names no
+the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
+withdrawn too, never switched to: consent was given for the identity whoami named
+first, and an agent answers whoever is signed in now (on the web, another library
+tab may have signed someone else in). A withdrawal by the person, or a fresh
+`useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
+after both awaits discards the re-ask. A signature that names no
 key is never used. The cached key is never swapped on the agent's word alone, and
 peers judge the switch as they judge any beat (idproof.ts): the new key is proven
 only by a possession proof signed by it, and resolved only through a proof that
@@ -16717,9 +16722,11 @@ posted: one that finishes after `close()` is neither.
 agent's new key is proven and resolved at the peer without reopening; a `reauth`
 refusal asks whoami again, and the person is proven again after confirming; a key
 whoami does not name is never proven, with whoami asked at most once per window; a
-re-sign by the old key is not taken; a null whoami withdraws; a signature naming no
+re-sign by the old key is not taken; a null whoami withdraws; another account
+withdraws and is never announced; a withdrawal during the re-asked whoami or the
+hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
 key is not used; at the receiver, a switch signed by the old key or carrying the
-old proof is not taken. Six mutants, each red on its row
+old proof is not taken. Ten mutants, each red on its row
 (scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
 pins the served count, with its mutant.
 
