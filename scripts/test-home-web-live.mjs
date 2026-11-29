@@ -119,8 +119,12 @@ const MUTANTS = [
   { name: 'frame-declaration-configurable', row: '[Ld] the document cannot replace or remove it',
     src: { file: 'frame.ts', from: DECL, to: DECL.replace('configurable: false', 'configurable: true') } },
   { name: 'frame-boots-under-planted', row: '[Ld] a declaration planted before the frame\'s script, non-configurable',
-    src: [{ file: 'frame.ts', from: "  if (planted && !planted.configurable) { refuse('(network declaration taken)'); return }\n", to: '' },
+    src: [{ file: 'frame.ts', from: '  if (planted && !planted.configurable) {\n', to: '  if (planted && !planted.configurable && false) {\n' },
       { file: 'frame.ts', from: DECL, to: `  try {\n${DECL}  } catch { /* keep going */ }\n` }] },
+  { name: 'frame-hash-bogus', row: '[L3] each frame header\'s script-src is the sha256 of its own page\'s script',
+    dist: [{ build: 'live', file: 'frame/_headers', fromRe: "'sha256-[A-Za-z0-9+/=]+'", to: "'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='" }] },
+  { name: 'refusal-blames-connection', row: '[Ld] and the library says why',
+    src: { file: 'frame.ts', from: "    if (window.parent !== window) window.parent.postMessage(freeze({ kind: 'bento-frame-refused', why: 'declaration' }), LIBRARY)\n", to: '' } },
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
   { name: 'notice-claims-live', row: '[Lk] the library says it is not live here',
@@ -264,9 +268,17 @@ async function build(name, extra, { mutate = false, fill = {} } = {}) {
     '--dev', '--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json'), ...extra], { stdio: ['ignore', 'ignore', 'inherit'], env })
   for (const m0 of distMutants.filter((d) => d.build === name)) {
     const sub = (t) => Object.entries(fill).reduce((a, [k, v]) => a.split(k).join(v), t)
-    const m = { ...m0, from: sub(m0.from), to: sub(m0.to) }
+    const m = { ...m0, from: sub(m0.from ?? ''), to: sub(m0.to) }
     const f = path.join(out, m.file)
     const t = fs.readFileSync(f, 'utf8')
+    if (m0.fromRe) {
+      // a pattern, for text only known once built (a hash): every match is replaced
+      const re = new RegExp(m0.fromRe, 'g'), k = (t.match(re) ?? []).length
+      if (k < 1) throw new Error(`dist mutant: /${m0.fromRe}/ occurs 0 times in ${m.file}`)
+      fs.writeFileSync(f, t.replace(re, () => m.to))
+      console.log(`  mutant applied to ${name}/${m.file}`)
+      continue
+    }
     const n = t.split(m.from).length - 1
     if (m.all ? n < 1 : n !== 1) throw new Error(`dist mutant: "${m.from}" occurs ${n} times in ${m.file}`)
     fs.writeFileSync(f, m.all ? t.split(m.from).join(m.to) : t.replace(m.from, () => m.to))
@@ -326,6 +338,11 @@ execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.l
   const hashOf = (t) => [...t.matchAll(/'sha256-[A-Za-z0-9+/=]+'/g)].map((m) => m[0])
   const tf = fs.readFileSync(path.join(twin, 'frame/_headers'), 'utf8')
   const lh = hashOf(fp), th = hashOf(tf)
+  // the hash each header carries IS the sha256 of its own page's one script (not merely equal across entries)
+  const scriptHash = (page) => { const m = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]; return m.length === 1 ? `'sha256-${b64(m[0][1])}'` : `(${m.length} scripts)` }
+  const policies = (t) => [...t.matchAll(/Content-Security-Policy: (.*)/g)].map((m) => directive(m[1], 'script-src'))
+  ok(policies(fp).length === 2 && policies(fp).every((d) => d === `script-src ${scriptHash(lf)} blob:`) && policies(tf).every((d) => d === `script-src ${scriptHash(pf)} blob:`),
+    `[L3] each frame header's script-src is the sha256 of its own page's script, live and plain (${policies(fp)[0]?.slice(0, 40)}…)`)
   ok(lh.length === th.length && lh.length > 0 && fp.replaceAll(` ${RELAY} ${RELAY_HTTP}`, '').replaceAll(lh[0], th[0]) === tf,
     '[L3] the frame header differs from the plain build\'s in connect-src and that script\'s hash alone')
   ok(LIVE.info.live === true && LIVE.info.syncOrigin === RELAY && PLAIN.info.live === false && PLAIN.info.syncOrigin === null, '[L3] build.json records live and the relay')
@@ -415,7 +432,7 @@ section('[L1] [L4] a socket from the frame: the relay only, and only in a live b
   if (fr) await watchViolations(fr)
   const h0 = relaySrv.hits.length, o0 = otherSrv.hits.length
   const r = fr ? await plantSocket(fr, `${LOCAL_WS}/d/wLOCAL?tok=x`) : {}
-  ok(r.open && r.got[0] === 'hi' && relaySrv.hits.slice(h0).some((h) => h.ws === '/d/wLOCAL?tok=x'),
+  ok(r.open && r.got?.[0] === 'hi' && relaySrv.hits.slice(h0).some((h) => h.ws === '/d/wLOCAL?tok=x'),
     `[L1] a socket from the frame reaches the relay: the server saw its handshake and its frame came back (${JSON.stringify(r).slice(0, 60)})`)
   const blob = fr ? await plantFetch(fr, `${LOCAL_HTTP}/b/wLOCAL/AAAAAAAAAAAAAAAAAAAAAA`) : ''
   ok(blob === 'status 404' && relaySrv.hits.some((h) => h.http === '/b/wLOCAL/AAAAAAAAAAAAAAAAAAAAAA'), `[L1] a blob fetch to the relay's http(s) origin leaves the frame (${blob})`)
@@ -456,8 +473,8 @@ section('[L1] [L4] a socket from the frame: the relay only, and only in a live b
   const mark = relay.log.sockets.length
   const r = fr ? await plantSocket(fr, `${RELAY}/d/${room}?tok=tok0123456789abcd`) : {}
   const reached = routedTo((u) => u.startsWith(`${RELAY}/d/${room}`), mark)
-  const seen = r.open && reached.length === 1 && /"ctl":"ready"/.test(r.got[0] ?? '')
-  ok(seen, `[L1r] routeWebSocket SEES a socket from the sandboxed frame and the real Room answers (${(r.got[0] ?? JSON.stringify(r)).slice(0, 50)})`)
+  const seen = r.open && reached.length === 1 && /"ctl":"ready"/.test(r.got?.[0] ?? '')
+  ok(seen, `[L1r] routeWebSocket SEES a socket from the sandboxed frame and the real Room answers (${(r.got?.[0] ?? JSON.stringify(r)).slice(0, 50)})`)
   if (!seen) { console.log('  FAIL  without it every routed 0-socket row below is vacuous'); failures++ }
   await ctx.close()
 }
@@ -683,9 +700,14 @@ if (want('[Ld]')) {
     await page.goto(LOCAL.library + '/')
     await page.setInputFiles('#file', F('probe'))
     if (!configurable) {
-      const st = await until(async () => { const f = docFrame(page); const v = f && await f.evaluate(() => [document.documentElement.getAttribute('data-bento-frame'), !!window.bento, window.__probeHost?.relay ?? null]); return v && (v[0] === 'refused' || v[1]) ? v : null }, 15000)
-      ok(!!st && st[0] === 'refused' && !st[1] && st[2] === null,
-        `[Ld] a declaration planted before the frame's script, non-configurable: the frame refuses and the document never runs (${JSON.stringify(st)})`)
+      // The frame refuses before its handshake, so no document is ever sent to it; the
+      // library hears why (only frame.ts's refusal sends that) and removes the frame.
+      const said = (await until(async () => (await ui(page)).problem || null, 25000)) ?? ''
+      const u = await ui(page)
+      ok(!!said && !u.viewing && u.frames === 0,
+        `[Ld] a declaration planted before the frame's script, non-configurable: the frame refuses, no document is served, the frame is gone (viewing ${u.viewing}, frames ${u.frames}; ${said.slice(0, 50)})`)
+      ok(/changed the page that runs it/.test(said) && !/connection/i.test(said),
+        `[Ld] and the library says why: this browser changed the page, not the connection (${said.slice(0, 90)})`)
     } else {
       const fr = await booted(page)
       const p = fr ? await fr.evaluate(() => window.__probeHost ?? null) : null

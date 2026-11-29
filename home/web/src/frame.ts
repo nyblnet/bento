@@ -96,7 +96,12 @@ declare const __HOST_RELAY__: string | null
   // non-configurable one cannot be replaced, so refuse rather than boot under
   // a declaration this host did not make. A configurable one is overwritten.
   const planted = gp(win, '__bentoHostNet')
-  if (planted && !planted.configurable) { refuse('(network declaration taken)'); return }
+  if (planted && !planted.configurable) {
+    refuse('(network declaration taken)')
+    // say why, so the library does not blame the connection (no data, only the kind)
+    if (window.parent !== window) window.parent.postMessage(freeze({ kind: 'bento-frame-refused', why: 'declaration' }), LIBRARY)
+    return
+  }
   defineProperty(win, '__bentoHostNet', { value: freeze({ v: 1, relay: __HOST_RELAY__ }), writable: false, configurable: false, enumerable: false })
 
   // Opaque or nothing: a lost header must not leave document code running on
