@@ -16726,6 +16726,9 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
   name on a line of its own, never inside a sentence, says what the document
   will see (the address, when the account was set up, when its passkeys were
   added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
+  Consent is for the account the dialog named, compared by its anchor: when
+  another tab signs in as someone else, that open's whoami answers null and
+  its sign is declined, never handing out the second account.
 - **Routine signing within a session.** `sign` refuses with 'reauth' an hour
   after the last signature, a day after the ceremony, or when the clock reads
   earlier than the latest time this browser has read (kept with the sign-in, so

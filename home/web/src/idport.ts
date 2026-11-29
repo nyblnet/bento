@@ -60,6 +60,12 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   const { port1, port2 } = new MessageChannel()
   // this open's answer to "may this document know who I am": asked at most once
   let decided: Promise<boolean> | null = null
+  // the account the dialog named: consent is for that account only. Another tab may sign in as someone
+  // else mid-open, and this open must never hand that account out (or sign as it) under this consent.
+  // Compared by the account ANCHOR, not the address (an address can be deleted and set up again).
+  let consentedFor: string | null = null
+  // (whose sign-in is held, in force or not: a countersign that ran out is the session's answer, 'reauth' or 'unavailable')
+  const sameAccount = async () => consentedFor !== null && (await agent.heldAnchor()) === consentedFor
   let cancel: (() => void) | null = null
   // the agent's own account, read before each resolve (A7): the kernel's option is synchronous
   let own: { anchor: string; revoked: false } | null = null
@@ -74,15 +80,19 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       if (!decided) {
         count.prompts++
         show()
+        consentedFor = me.accountPub
         const q = askConsent({ name, address: me.email, frame })
         cancel = q.cancel
         decided = q.answer
       }
       if (!(await decided)) return null
-      // asked again after the answer: the sign-in may have changed meanwhile ("Confirm it's you" makes a new W)
-      return agent.publicIdentity()
+      // asked again after the answer: the sign-in may have changed meanwhile ("Confirm it's you" makes a new W;
+      // the same account keeps its anchor), but never to another account
+      const now = await agent.publicIdentity()
+      return now && now.accountPub === consentedFor ? now : null
     },
     async sign(_ctx, _purpose, payload) {
+      if (!(await sameAccount())) return { ok: false, reason: 'declined' }
       const r = await agent.signRoutine(payload)
       if (!r.ok && r.reason === 'reauth') reauthButton().hidden = false
       return r

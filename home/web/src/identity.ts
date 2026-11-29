@@ -477,6 +477,12 @@ export class Agent {
     return anchor ? { anchor, revoked: false } : null
   }
 
+  /** Whose sign-in this browser holds (its account anchor), in force or not: what consent was given for. */
+  async heldAnchor(): Promise<string | null> {
+    const h = this.held
+    return h ? this.anchorOf(h) : null
+  }
+
   /** The directory's incident records from the last check-in, for the resolver (which verifies each under the pinned keys). */
   incidents(): readonly { text: string; sig: string }[] { return this.incidentRecs }
 

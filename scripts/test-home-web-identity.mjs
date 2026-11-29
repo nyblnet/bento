@@ -2153,6 +2153,34 @@ Object.assign(ROWS, {
     ]
   },
 
+  async '[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const s0 = await signCall(frame, 'show', 'live')
+    // a second tab of the library signs out and signs in as another account (the passkey is a member of both)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    await setAccount(st, BOB)
+    const c = await ceremony(sb)
+    // this tab hears of the change (BroadcastChannel) and re-reads the store
+    const switched = await until(async () => (await box(st)).text.includes(BOB))
+    // sign FIRST: a whoami that answers null makes the kernel decline every later sign by itself, which would hide this check
+    const s1 = await signCall(frame, 'show', 'live')
+    const after = await whoamiCall(frame)
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [!!me && me.email === ADDRESS && s0.ok, 'control: the open was given Alice, and signed'],
+      [c.box.state === 'signed-in' && !!switched, `control: the other tab signed in as ${BOB}, and this tab sees it (${c.box.text})`],
+      [after === null, `whoami in the consented open now answers null, never ${BOB} (${after?.email ?? 'null'})`],
+      [s1.ok === false && s1.reason === 'declined', `and sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [prompts === 1, `nothing asks again in that open (prompts ${prompts})`],
+    ]
+  },
+
   async '[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -2372,6 +2400,11 @@ const MUTANTS = {
     A('library.ts', '      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail(', '      if (false) fail(')]],
   'learns-unsaid': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', "    card.append(title, asks, file, what, learns, caveat, row)\n", "    card.append(title, asks, file, what, caveat, row)\n")]],
+  'consent-any-account': ['[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature', [
+    A('idport.ts', '      return now && now.accountPub === consentedFor ? now : null\n', '      return now\n'),
+    A('idport.ts', "      if (!(await sameAccount())) return { ok: false, reason: 'declined' }\n", '')]],
+  'consent-any-account-sign': ['[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature', [
+    A('idport.ts', "      if (!(await sameAccount())) return { ok: false, reason: 'declined' }\n", '')]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }

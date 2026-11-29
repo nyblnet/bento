@@ -561,7 +561,9 @@ key module is there but cannot be read.
 - **Consent is per open, in the library's own dialog** (`src/consent.ts`). A
   document's first `whoami` in an open asks the person, once; "Not here" is
   final for that open, and nothing is remembered across opens (never by
-  docId: a copy of a file carries its docId). The dialog leaves fullscreen
+  docId: a copy of a file carries its docId). Consent is for the account the
+  dialog named, by its anchor: if another tab signs in as someone else, this
+  open's `whoami` answers null and `sign` is declined. The dialog leaves fullscreen
   first, and leaves it again if the document re-enters it while the dialog is
   up, and answers nothing while anything is fullscreen (the browser may
   refuse or delay that exit). It makes the frame `inert` under an opaque
