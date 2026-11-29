@@ -737,6 +737,8 @@ const MUTANTS: Mutant[] = [
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
 const { anchors } = await import('./lib/mutant-anchors.mjs')
+// @ts-ignore: a .mjs helper
+const { pool } = await import('./lib/mutant-guard.mjs')
 anchors('scripts/test-directory-mutants.ts', MUTANTS.flatMap((m) => [m, ...(m.also ?? [])].map((e, i) => ({ name: i ? `${m.name} (also ${i})` : m.name, edits: [{ file: `server/directory/src/${m.file}`, from: e.from, to: e.to }] }))))
 
 function tree(): string {
@@ -762,7 +764,8 @@ function rig(d: string, f: string): Promise<{ stdout: string; stderr: string }> 
  * after another). A rig with no count line crashed, and proves nothing.
  */
 async function run(d: string, rigs: string[] = RIGS) {
-  const rs = await Promise.all(rigs.map((f) => rig(d, f)))
+  // side by side, but within check.mjs's shared limit: each rig beyond the first holds a slot
+  const rs = await pool(rigs, rigs.length, (f: string) => rig(d, f))
   return rigs.map((f, i) => {
     const r = rs[i]
     const m = /^(\d+) passed, (\d+) failed$/m.exec(r.stdout)

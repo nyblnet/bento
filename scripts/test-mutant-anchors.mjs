@@ -24,6 +24,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ANCHORS_EXIT, TARGETS } from './lib/mutant-anchors.mjs'
+import { pool } from './lib/mutant-guard.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let checks = 0, failures = 0
@@ -96,7 +97,8 @@ console.log('\neach mutant\'s anchor occurs exactly once in its target')
 // only a suite that has the call is asked: one without it would run its mutants (red above already)
 const asked = SUITES.filter((s) => existsSync(join(root, s)) && /\banchors\(/.test(readFileSync(join(root, s), 'utf8')))
 ok(asked.length === SUITES.length, `every listed suite exists and has the call (${SUITES.length - asked.length} not: ${SUITES.filter((s) => !asked.includes(s)).join(', ')})`)
-const answers = await Promise.all(asked.map((s) => ask(s)))
+// at most 4 at once (under check.mjs, within its shared slots)
+const answers = await pool(asked, 4, (s) => ask(s))
 let mutants = 0
 const derived = []
 asked.forEach((suite, i) => {

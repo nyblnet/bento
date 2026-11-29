@@ -22,6 +22,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mutantScope } from './lib/mutant-scope.mjs'
+import { acquireMemory, runMb } from './lib/job-memory.mjs'
+import { acquireSlot, slotsDir } from './lib/job-slots.mjs'
 import { guardedKills, mutantJobs } from './lib/mutant-guard.mjs'
 import { rowsOf } from './lib/row-map.mjs'
 
@@ -187,9 +189,25 @@ const ran = todo.length
 const jobs = mutantJobs(4)
 const t0 = Date.now()
 // (run1 is synchronous: the control goes through the async runner)
-const controlRun = runAsync({ TW_ROWS: rows.join(',') })
-const verdicts = await guardedKills(todo.map((p) => p.m), once, { jobs })
-const control = await controlRun
+// The control counts against the same limit as the mutants: under check.mjs it
+// holds a slot and its memory (giving the wait up if the mutants finish first,
+// then running on the step's own slot after them); by hand, the mutants run
+// jobs - 1 at a time beside it, and at jobs 1 it runs first, alone.
+const controlEnv = { TW_ROWS: rows.join(',') }
+const shared = !!slotsDir()
+let mutantsDone = false
+const controlRun = (async () => {
+  if (!shared) return jobs > 1 ? runAsync(controlEnv) : null
+  const release = await acquireSlot(undefined, undefined, () => !mutantsDone)
+  if (!release) return null
+  const free = await acquireMemory(runMb(), undefined, undefined, () => !mutantsDone)
+  if (!free) { release(); return null }
+  try { return await runAsync(controlEnv) } finally { free(); release() }
+})()
+const first = !shared && jobs <= 1 ? await runAsync(controlEnv) : null
+const verdicts = await guardedKills(todo.map((p) => p.m), once, { jobs: shared ? jobs : Math.max(1, jobs - 1) })
+mutantsDone = true
+const control = first ?? (await controlRun) ?? (await runAsync(controlEnv))
 if (control.status !== 0) {
   console.log(control.stdout.split('\n').filter((l) => /FAIL|checks passed/.test(l)).join('\n'))
   console.error('FAIL: the rows are red without a mutant, so no mutant result means anything')
