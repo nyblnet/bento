@@ -1798,7 +1798,9 @@ if (C5_ROWS.some(row)) {
     const reloads = state.heads.slice(k0).filter((q) => q.key === 'lib' && q.u === '/?from=link' && q.h['sec-fetch-dest'] === 'document' && q.h['sec-fetch-site'] === 'same-origin').length
     const evs = await since(t0)
     note(`events ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, ''), e.verdict, whys([e]), e.warned]))}; a new extension worker: ${sw !== old}`)
-    ok(here.some((x) => x.endsWith(`=${LIB}/?from=link`)) && stopped && reborn === true && reloads > 0, `positive control: the session held where the tab is (/?from=link), the extension's worker was stopped (${stopped}), a new one answered with its memory empty (${reborn}), and the Reload reached the server as a navigation the page started (${reloads})`)
+    ok(stopped && reborn === true && reloads > 0, `positive control: the extension's worker was stopped (${stopped}), a new one answered with its memory empty (${reborn}), and the Reload reached the server as a navigation the page started (${reloads})`)
+    // judged, not a control: the record the M9 mutant destroys (a control here would refuse that kill)
+    ok(here.some((x) => x.endsWith(`=${LIB}/?from=link`)), `the session held where the tab is (/?from=link) before the stop`)
     ok(evs.some((e) => e.role === 'library' && e.verdict === 'ok') && !evs.some((e) => e.verdict === 'mismatch') && reportTabs().length === 0, 'the reloaded page judged ok; no finding, no report tab')
   }
   await fresh()
