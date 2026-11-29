@@ -288,7 +288,12 @@ export function startNetGuard(): void {
 /** fetch(), refused when offline and abortable the moment the switch flips.
  *  `how.relay` asks for the host-frame relay exception (relay blobs only). */
 export async function netFetch(input: string | URL, init: RequestInit = {}, how: NetHow = {}): Promise<Response> {
-  if (sandboxed() && !hostRelayPermits(String(input), 'http', how)) throw new SandboxedError(String(input))
+  if (sandboxed()) {
+    if (!hostRelayPermits(String(input), 'http', how)) throw new SandboxedError(String(input))
+    // Let through by the host's declaration: never follow a redirect. The frame's
+    // CSP refuses a hop off the relay anyway (measured); this does not lean on it.
+    init = { ...init, redirect: 'error' }
+  }
   if (offlineEnabled()) throw new OfflineError(String(input))
   const ac = new AbortController()
   inFlight.add(ac)

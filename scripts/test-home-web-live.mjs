@@ -284,7 +284,12 @@ section(`[L3] the builds (${ENGINE}${CHROME ? ', Google Chrome' : ''})`)
 const http = await import('node:http')
 function wsServer() {
   const hits = []
-  const srv = http.createServer((q, s) => { hits.push({ http: q.url }); s.writeHead(404, { 'access-control-allow-origin': '*' }); s.end() })
+  const srv = http.createServer((q, s) => {
+    hits.push({ http: q.url })
+    // [Lt]'s top page: a real 200 page (Google Chrome turns an empty 404 into an error page and goto throws)
+    if (q.url === '/teams-pane') { s.writeHead(200, { 'content-type': 'text/html' }); return s.end('<!doctype html><title>pane</title>') }
+    s.writeHead(404, { 'access-control-allow-origin': '*' }); s.end()
+  })
   srv.on('upgrade', (q, sock) => {
     hits.push({ ws: q.url })
     const acc = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
@@ -696,7 +701,7 @@ section('[Lt] a non-host sandboxed frame: clobbering markup and a loose declarat
 if (want('[Lt]')) {
   const ctx = await context('teams', { routeSockets: false })
   const page = await ctx.newPage()
-  // no host and no policy (the local relay's own 404 page: a loopback origin, as the
+  // no host and no policy (a plain page on the local relay's server: a loopback origin, as the
   // library's is, so the browser's private-network rules treat the socket the same;
   // from about:blank the control's socket never reached the server). The frames below
   // are srcdoc, sandboxed without allow-same-origin: framed, opaque, no storage.

@@ -16650,8 +16650,10 @@ relay socket in sync/online.ts and the three relay blob requests in
 sync/blobs.ts) to exactly that origin (its `https:` twin for blobs), and only
 after the app has called `allowHostRelay()`. `sandboxed()` itself does not
 change, so update checks, language packs and every other request stay
-refused, and the offline switch still wins. The frame's CSP stays the bound:
-the declaration only stops the kernel suppressing itself.
+refused, and the offline switch still wins. A fetch let through this way never
+follows a redirect (`redirect: 'error'`); the frame's CSP would refuse a hop
+off the relay anyway. The frame's CSP stays the bound: the declaration only
+stops the kernel suppressing itself.
 
 bento/home's frame installs the declaration in every build, first thing,
 naming the relay only in a `--live` build (`--dev` only) and null otherwise,
@@ -16671,9 +16673,10 @@ not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
 carries this kernel, so no shell joins anything new: slides' join, spaces and
 type opt in in their own changes.
 
-**Measured.** scripts/test-net-hostrelay.ts (51 rows: forgeries, origins
-including another port or scheme, scope, opt-in, late, offline, an unframed
-document, dash's call) and 26 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+**Measured.** scripts/test-net-hostrelay.ts (56 rows: forgeries, including
+hosts that only start or end with a loopback name, origins including another
+port or scheme, scope, opt-in, late, offline, redirects, an unframed document,
+dash's call) and 31 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
 real frame (a probe release whose first script records what it finds: the
 declaration already installed and fixed; a real relay socket and blob fetch
 pass, an update check to the release channel the CSP allows is refused by the

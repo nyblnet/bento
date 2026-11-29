@@ -57,9 +57,9 @@ const NET = `${unmodule('storage.ts')}\n${unmodule('net.ts')}\nreturn { netWebSo
 const GLOBALS = ['globalThis', 'self', 'top', 'WebSocket', 'fetch', 'addEventListener']
 
 type Spec = { decl: string; realm: 'frame' | 'top'; join: boolean; late?: boolean; offline?: boolean; probes: Array<{ kind: string; url: string; how?: unknown }> }
-type Res = { relay: string | null; sandboxed: boolean; out: string[] }
+type Res = { relay: string | null; sandboxed: boolean; out: string[]; redirects?: string[] }
 async function run(spec: Spec): Promise<Res> {
-  const sockets: string[] = [], fetches: string[] = []
+  const sockets: string[] = [], fetches: string[] = [], redirects: string[] = []
   const frame = spec.realm === 'frame'
   const G: Record<string, unknown> = {}
   Object.defineProperty(G, 'origin', { value: frame ? 'null' : 'https://x.example' })
@@ -68,7 +68,7 @@ async function run(spec: Spec): Promise<Res> {
     return { getItem: () => null, setItem() {}, removeItem() {} }
   } })
   const WS = class { constructor(u: unknown) { sockets.push(String(u)) } addEventListener() {} close() {} }
-  const F = async (u: unknown) => { fetches.push(String(u)); return new Response('') }
+  const F = async (u: unknown, init?: { redirect?: string }) => { fetches.push(String(u)); redirects.push(init?.redirect ?? 'follow'); return new Response('') }
   const args = [G, G, frame ? {} : G, WS, F, undefined]
   const install = () => { if (spec.decl !== 'none') new Function('globalThis', spec.decl)(G) }
   try {
@@ -85,7 +85,7 @@ async function run(spec: Spec): Promise<Res> {
         else { await m.netFetch(p.url, {}, p.how); out.push(fetches.length > before ? 'sent' : 'not sent') }
       } catch (e) { out.push((e as Error).name) }
     }
-    return { relay: m.hostRelay(), sandboxed: m.sandboxed(), out }
+    return { relay: m.hostRelay(), sandboxed: m.sandboxed(), out, redirects }
   } catch (e) {
     return { relay: `CRASH ${(e as Error).message}`, sandboxed: false, out: [] }
   }
@@ -109,6 +109,7 @@ console.log('\n=== [host] a host-declared relay: the relay socket and blob fetch
   ok(r.relay === RELAY, `[host] the declaration is read: hostRelay() = ${r.relay}`)
   ok(r.out[0] === 'open', `[host] the relay socket opens (${r.out[0]})`)
   ok(r.out[1] === 'sent', `[host] the relay blob fetch to its https twin is sent (${r.out[1]})`)
+  ok(r.redirects?.[0] === 'error', `[host] and it never follows a redirect: redirect 'error' (${r.redirects?.[0]})`)
   ok(r.sandboxed === true, `[scope] sandboxed() still says true in the host frame (${r.sandboxed})`)
 }
 {
@@ -172,6 +173,9 @@ console.log('\n=== [forge] anything but the declaration is no declaration (the T
     ['a host carrying ";"', decl(`Object.freeze({ v: 1, relay: 'wss://x.example;script-src' })`)],
     ['a host carrying ","', decl(`Object.freeze({ v: 1, relay: 'wss://x.example,y.example' })`)],
     ['ws: off loopback', decl(`Object.freeze({ v: 1, relay: 'ws://relay.example' })`)],
+    ['ws: to a host that starts with a loopback address', decl(`Object.freeze({ v: 1, relay: 'ws://127.0.0.1.evil.example' })`)],
+    ['ws: to a host that starts with localhost', decl(`Object.freeze({ v: 1, relay: 'ws://localhost.evil.example' })`)],
+    ['ws: to a host that ends with localhost', decl(`Object.freeze({ v: 1, relay: 'ws://evil-localhost' })`)],
     ['an https: origin', decl(`Object.freeze({ v: 1, relay: 'https://relay.example' })`)],
     ['a path', decl(`Object.freeze({ v: 1, relay: 'wss://relay.example/' })`)],
     ['userinfo', decl(`Object.freeze({ v: 1, relay: 'wss://u@relay.example' })`)],
@@ -202,6 +206,7 @@ console.log('\n=== [unframed] a top-level document is unaffected')
 {
   const r = await run({ decl: 'none', realm: 'top', join: false, probes: [S('wss://any.example/r', undefined), H('https://bento.page/releases/x', undefined)] })
   ok(r.sandboxed === false && r.out[0] === 'open' && r.out[1] === 'sent', `[unframed] no declaration needed and none consulted: socket and fetch as before (${r.out})`)
+  ok(r.redirects?.[0] === 'follow', `[unframed] and a fetch keeps its own redirect mode (${r.redirects?.[0]})`)
 }
 
 // ---- [policy] who asks for the exception ----------------------------------------
@@ -220,7 +225,8 @@ const files: Array<[string, string]> = [
   ...walk(KSRC).map((p) => [`kernel/src/${relative(KSRC, p)}`, p] as [string, string]),
   ...['slides/src', 'spaces/src', 'dash/src', 'type/src', 'home/web/src'].flatMap((d) => walk(join(root, d)).map((p) => [relative(root, p), p] as [string, string])),
 ].map(([rel, p]) => [rel, rel === 'dash/src/sync/online.ts' ? DASH_ONLINE : p] as [string, string])
-const ASKS = /\brelay\s*:\s*true\b/g
+// any `relay:` key, whatever its value (`{ relay: !0 }` asks too), outside comments
+const ASKS = /\brelay\s*:/g
 const asks: Record<string, number> = {}
 const joins: string[] = []
 for (const [rel, p] of files) {
@@ -230,9 +236,10 @@ for (const [rel, p] of files) {
   if (k) asks[rel] = k
   if (/\ballowHostRelay\s*\(/.test(t)) joins.push(rel)
 }
-const want = { 'kernel/src/sync/online.ts': 1, 'kernel/src/sync/blobs.ts': 1 }
+// frame.ts's is the host's declaration itself ({ v: 1, relay: __HOST_RELAY__ }), not a request
+const want = { 'kernel/src/sync/online.ts': 1, 'kernel/src/sync/blobs.ts': 1, 'home/web/src/frame.ts': 1 }
 const sorted = (o: Record<string, number>) => JSON.stringify(Object.entries(o).sort())
-ok(sorted(asks) === sorted(want), `[policy] relay: true appears in exactly sync/online.ts and sync/blobs.ts, once each (${JSON.stringify(asks)})`)
+ok(sorted(asks) === sorted(want), `[policy] relay: true appears in exactly sync/online.ts and sync/blobs.ts, once each (and the declaration in frame.ts) (${JSON.stringify(asks)})`)
 {
   const b = strip(readFileSync(join(KSRC, 'sync/blobs.ts'), 'utf8'))
   const calls = b.match(/netFetch\([^\n]*\n?/g) ?? []
