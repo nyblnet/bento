@@ -52,6 +52,11 @@
 //
 // OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (editor.ts),
 // once per open, only while the deck is live: whoami is the host's consent.
+// The host resolves peers only after that consent in this open (ruling R3:
+// before it, every answer is null), so until whoami has answered an identity
+// the panel asks nothing and a proven peer reads "couldn't check" (why
+// 'consent'), never "not verified": a null then would mean nothing. Nothing is
+// ever sent while a whoami prompt is pending, so no answer waits behind it.
 //
 // ON WHERE THERE IS AN AGENT: nothing here runs unless the host exposes one
 // (identityAgent() is null on file://, on bento.page and in every host that has
@@ -115,6 +120,8 @@ interface Open {
   seen: Map<string, string>
   /** actors whose row last showed a proven identity */
   shownProven: Set<string>
+  /** whoami answered an identity in this open: the host will resolve peers */
+  own: boolean
 }
 let open: Open | null = null
 
@@ -123,9 +130,9 @@ let open: Open | null = null
  * with every peer's actor; it starts afresh for another session, document or
  * agent, and forgets every answer when the proven identities changed.
  */
-export function vouchOpen(src: PeerIdentities, docId: string, agent: IdentityAgent, actors: string[]): void {
-  if (!open || open.src !== src || open.docId !== docId || open.agent !== agent) {
-    open = { src, docId, agent, gen: 0, cache: new Map(), inflight: new Map(), seen: new Map(), shownProven: new Set() }
+export function vouchOpen(src: PeerIdentities, docId: string, agent: IdentityAgent, actors: string[], own: boolean): void {
+  if (!open || open.src !== src || open.docId !== docId || open.agent !== agent || open.own !== own) {
+    open = { src, docId, agent, own, gen: 0, cache: new Map(), inflight: new Map(), seen: new Map(), shownProven: new Set() }
   }
   // a NEW identity or proof forgets every answer; one that drops out for a
   // moment (a beat being verified, a peer leaving) forgets nothing
@@ -270,7 +277,9 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       label(t('couldn’t check'))
       tips.push(state.why === 'incomplete'
         ? t('The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.')
-        : t('The identity service didn’t answer. Try again in a minute.'))
+        : state.why === 'consent'
+          ? t('You haven’t chosen to use your own identity in this file, so nobody here can be checked.')
+          : t('The identity service didn’t answer. Try again in a minute.'))
       break
   }
   mark.title = tips.join('\n')
@@ -310,6 +319,8 @@ export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o
     return
   }
   op.shownProven.add(actor)
+  // our own consent first: before it the host answers every peer null
+  if (!op.own) { paintVouch(who, name, { kind: 'failed', why: 'consent' }, o); return }
   const hit = cachedState(op, actor)
   paintVouch(who, name, hit ?? { kind: 'checking' }, o)
   if (hit) return

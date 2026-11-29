@@ -28,6 +28,16 @@ pre-1.0.
   Presenting from the current slide, or playing a slide's transition, showed
   the deck's first slide for a moment before the right one. The show now opens
   on the slide it starts from.
+- **In the People panel, a ✓ now comes from the person's own bento/id
+  identity, and the name beside it is their address.** A collaborator gets a
+  ✓ only for an identity they prove in this session, checked from the
+  certificates they carry; one who names an identity without proving it reads
+  "not verified". The name shown is the address the account was set up with,
+  never a label someone chose for a device. A ✓ says who someone is, not what
+  they may do: readers get one too, and it never adds a role or a remove
+  control. Your own identity is offered only once you go live, once per file
+  you open, and only where the app you opened it in has bento/id. Opened as a
+  plain file or on bento.page, nothing changes.
 
 ## [1.3.0] — 2026-11-22
 

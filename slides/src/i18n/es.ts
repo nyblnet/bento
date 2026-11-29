@@ -1278,6 +1278,7 @@ export const es: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "Nada avala el nombre de esta persona: es solo lo que escribió.",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "La clave de esta persona aún no se puede comprobar, así que su nombre es solo lo que escribió.",
   "The identity service didn’t answer. Try again in a minute.": "El servicio de identidad no respondió. Inténtalo de nuevo en un minuto.",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "No has elegido usar tu propia identidad en este archivo, así que aquí no se puede comprobar a nadie.",
   "(passkey sign-in)": "(inicio con llave de acceso)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Inició sesión solo con una llave de acceso, en un navegador o en un dispositivo nuevo. Este tipo de inicio de sesión dura como máximo una semana.",
   "new account": "cuenta nueva",

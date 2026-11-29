@@ -31,6 +31,8 @@
 //      reader (role viewer, no member key) shows its \u2713; a \u2713 with a claimed
 //      member key gets the "?" and never \u2715; whoami once per open; the last
 //      peer to beat keeps its \u2713 while that beat is verified.
+//   1c. our own whoami declined: a proven peer reads "couldn't check" (why
+//      consent), the agent is asked about nobody.
 //   1b. a peer whose later beat stops proving loses its \u2713 within one recheck;
 //      a fork (a second device, the resolver now null for both) drops the
 //      first device's cached \u2713 and reads "not verified". Every mark and tag is measured
@@ -56,6 +58,7 @@
 //   nofresh      a new identity in the room forgets no answer (a fork's first device stays \u2713)
 //   noidentity   our own identity never offered (useIdentity never gets the agent)
 //   idrepeat     whoami asked again on every status change
+//   noconsent    peers resolved before our own whoami consented (ruling R3)
 //   layout       the name not isolated (the old single-line ellipsis)
 //   nomarker     the completeness-marker check short-circuited
 //   probe-always the agent asked for even under the kill switch
@@ -100,6 +103,8 @@ const MUTANTS = {
   // our own identity never offered (useIdentity never given the agent)
   noidentity: ['editor/editor.ts', 'void s.useIdentity(agent)', 'void s.useIdentity(null)'],
   // whoami asked again on every status change, not once per open
+  // peers resolved before our own consent (the host answers null: "not verified")
+  noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'true)'],
   idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
   layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
   nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],
@@ -165,7 +170,12 @@ const AGENT_INIT = () => {
   window.__whoami = 0
   const agent = Object.freeze({
     contract: 1,
-    whoami: async () => { window.__whoami++; return null },
+    // consent given unless the rig declines it (no proof: nothing to carry, but
+    // the host now resolves peers); declined = null, as after "Not here"
+    whoami: async () => {
+      window.__whoami++
+      return window.__declined ? null : { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: 'B'.repeat(87) }
+    },
     sign: async () => ({ ok: false, reason: 'unavailable' }),
     resolve: async (q) => {
       window.__calls.push(q.pub)
@@ -178,7 +188,7 @@ const AGENT_INIT = () => {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let sockets = 0
-async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
+async function open({ flag, agent, declined, viewport = { width: 1440, height: 900 } }) {
   const ctx = await browser.newContext({ viewport, locale: 'en-US' })
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
@@ -188,6 +198,7 @@ async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
   await p.addInitScript(DESC_INIT)
   if (flag !== undefined) await p.addInitScript((v) => { try { localStorage.setItem('bento-people-vouch', v) } catch {} }, flag)
   if (agent) await p.addInitScript(AGENT_INIT)
+  if (declined) await p.addInitScript(() => { window.__declined = true })
   await p.goto('file://' + file)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title'))
   const info = await p.evaluate(() => ({ v: window.bento.doc.collab?.v, hasPriv: !!window.bento.doc.collab?.ownerPriv, room: window.bento.doc.collab?.room, docId: window.bento.doc.docId }))
@@ -490,7 +501,8 @@ try {
     for (let i = 0; i < 6; i++) {
       await s.p.evaluate(() => window.__rebeat())
       await s.p.waitForTimeout(i % 2 ? 60 : 700)
-      steady.push(byText(await s.rows(), 'alice.chain@example.com')?.state ?? 'missing')
+      const lr = (await s.rows()).find((r) => r.text.startsWith('Lou') || r.text.includes('alice.chain@example.com'))
+      steady.push(lr?.state ?? 'missing')
     }
     ok(steady.every((x) => x === 'verified'), `re-beats: the last peer to beat keeps its \u2713 at 60 ms and 700 ms (${steady.join(',')})`)
 
@@ -581,6 +593,22 @@ try {
     ok((await asked(f1)) > before, 'fork: the first device was asked again (its answer was not served from the cache)')
     ok(/Nothing vouches/.test(fiona?.tip ?? ''), 'fork/null: its tooltip says nothing vouches for the name')
     ok(s.errors.length === 0, `1b: no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
+    await s.ctx.close()
+  }
+
+  // ---- 1c. our own consent declined: the host resolves nobody (ruling R3) ----
+  {
+    const s = await open({ agent: true, declined: true })
+    await seat(s, [['rig-plain', 'Alice', 'plain', true], ['rig-borrow', 'Eve', 'borrowed', true, 'forged']])
+    const rs = await s.rows()
+    const al = rs.find((r) => r.text.startsWith('Alice'))
+    ok((await s.p.evaluate(() => window.__whoami)) === 1, 'declined: whoami was asked once (and said no)')
+    ok(al?.state === 'failed' && al.mark === 'couldn’t check' && !al.text.includes('\u2713'),
+      'declined: a proven peer reads "couldn’t check", never "not verified" (a null now would mean nothing)')
+    ok(/haven’t chosen to use your own identity/.test(al?.tip ?? ''), 'declined: its tooltip says your own identity is not in use in this file')
+    ok(rs.find((r) => r.text.startsWith('Eve'))?.state === 'unproven', 'declined: an unproven peer is still "not verified" (unproven)')
+    ok((await s.p.evaluate(() => window.__calls.length)) === 0, 'declined: the agent is asked about nobody (0 resolve calls)')
+    ok(s.errors.length === 0, `1c: no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
     await s.ctx.close()
   }
 

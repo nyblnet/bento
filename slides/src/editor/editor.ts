@@ -318,6 +318,10 @@ export class Editor {
 
   /** the document whose open carries our bento/id identity, if any */
   private identityDoc: string | null = null
+  /** the document whose open whoami answered with an identity: the host
+   *  resolves peers only after that consent (ruling R3), so until then the
+   *  People panel asks it nothing */
+  private identityOwn: string | null = null
   /**
    * Carry this person's bento/id identity in presence (session.useIdentity),
    * once per open and only while the deck is live: whoami is the host's
@@ -330,7 +334,7 @@ export class Editor {
     if (!s) return
     const live = sharingOn(this.store) && !!onlineTransport()
     if (!live) {
-      if (this.identityDoc !== null) { this.identityDoc = null; void s.useIdentity(null) }
+      if (this.identityDoc !== null) { this.identityDoc = null; this.identityOwn = null; void s.useIdentity(null) }
       return
     }
     const docId = this.store.doc.docId
@@ -339,7 +343,14 @@ export class Editor {
     const agent = vouchPeopleAgent()
     if (!agent) return
     this.identityDoc = docId
-    void s.useIdentity(agent)
+    this.identityOwn = null
+    void s.useIdentity(agent).then((me) => {
+      // still this open, and the person said yes: peers can be checked now
+      if (me && this.identityDoc === docId && this.store.doc.docId === docId) {
+        this.identityOwn = docId
+        if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      }
+    })
   }
 
   private wireOnlineStatus() {
@@ -1737,7 +1748,9 @@ export class Editor {
     }
     // bento/id (vouch.ts): null unless the host has an agent and bento-people-vouch is not 'off'
     const vouchAgent = vouchPeopleAgent()
-    if (vouchAgent && this.session && peers.length) vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor))
+    if (vouchAgent && this.session && peers.length) {
+      vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor), this.identityOwn === this.store.doc.docId)
+    }
     if (peers.length) {
       const list = div('ed-share-peers')
       for (const peer of peers) {

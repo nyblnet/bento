@@ -16627,3 +16627,40 @@ no mutant run (security, #1011); check.mjs also drops it from every step. One
 edit is named and not checked: the tripwire's manifest edit, which
 anchors in a copy its rig rewrites first. That rig throws if the manifest loses
 the shape it rewrites.
+
+## 2026-11-29 — slides People panel: the ✓ comes from the identity proven in presence
+
+The People panel no longer looks up a collaborator by the room member key in
+their presence. It asks the session (`resolvePeer`), which asks the host's
+agent only about a bento/id identity that actor proved in this session
+(2026-11-28 entry above, A4), and answers 'unproven' otherwise.
+
+- **The name is the address (security ruling A5).** A verified row shows the
+  answer's `email`, the address in normal form from the verified roster chain.
+  The answer's `name` is never shown: under option G no signed statement
+  carries a display name, and a device label is chosen by whatever page asked.
+- **A ✓ is not membership.** The role shown and the owner's ✕ remove control
+  still come from the member key and its own proof (`keyProven`); a proven
+  identity with a claimed member key keeps the "?". A reader's ✓ is shown like
+  anyone's, and resolve is never gated on role (maintainer, 2026-11-29).
+- **Our own identity, once per open.** The editor calls
+  `useIdentity(agent)` once per document, only while the deck is live, so the
+  host's whoami consent is never asked for a deck nobody else can see; Stop
+  sharing withdraws it. No agent, or the `bento-people-vouch` kill switch, and
+  nothing is asked or sent, as before.
+- **Answers per open.** Kept for one session, document and agent, and all
+  forgotten when a peer shows an identity or proof not seen before in this
+  open: the host's resolver judges each device against the longest chain it
+  holds (A3), so a second device arriving can change the first's answer.
+- **One recheck.** The session marks an actor unproven while it verifies each
+  beat, and the panel is rebuilt inside that window by the same beat's
+  member-key verdict; the identity verdict that follows changes nothing the
+  session reports, so nothing rebuilds the panel again. Measured: the last
+  peer to beat read "not verified" in 11 of 12 samples. A row that was showing
+  a proven identity now keeps its state for 250 ms and is checked once more;
+  still unproven then, it says so. A row that never proved anything is
+  unproven at once.
+- Guarded by `scripts/test-slides-people-tiers.ts` (the address and
+  'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
+  (peers carrying real identity possession proofs: unproven, fork, reader,
+  label, membership, whoami once, the recheck, each with a mutant).

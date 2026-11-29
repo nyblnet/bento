@@ -77,8 +77,10 @@ export type VouchState =
   | { kind: 'revoked'; incident: boolean }
   | { kind: 'unverified' }
   | { kind: 'unproven' }
-  /** 'incomplete': the answer lacks the marker, so it may have lost fields */
-  | { kind: 'failed'; why?: 'incomplete' }
+  /** 'incomplete': the answer lacks the marker, so it may have lost fields;
+   *  'consent': our own whoami has not answered an identity in this open, so
+   *  the host checks nobody (vouch.ts) */
+  | { kind: 'failed'; why?: 'incomplete' | 'consent' }
 
 const DAY = 86_400_000
 /** "new account" is shown for this long after setup (G5). */

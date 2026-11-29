@@ -1278,6 +1278,7 @@ export const zhHant: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "沒有任何服務為此人的名字擔保 — 這只是對方自己輸入的。",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "暫時無法檢查此人的金鑰，因此其名字只是對方自己輸入的。",
   "The identity service didn’t answer. Try again in a minute.": "身分服務沒有回應。請稍後再試。",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "你尚未選擇在此檔案中使用自己的身分，因此無法核實這裡的任何人。",
   "(passkey sign-in)": "（通行金鑰登入）",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "僅憑通行金鑰在瀏覽器或新裝置上登入。此類登入最長有效一週。",
   "new account": "新帳戶",

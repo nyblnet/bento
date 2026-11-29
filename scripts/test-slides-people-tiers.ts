@@ -15,6 +15,9 @@
 // future keeps its tag (the safe direction). A field missing from a MARKED
 // answer reads as what it means: tier and accountSince the weaker claim; the
 // fields whose absence is the stronger claim must be absent or a time.
+// The name shown is the answer's `email`, the address from the verified chain
+// (ruling A5), never its `name`; and resolvePeer's 'unproven' is its own state
+// (stateFromResolve), never read as an answer.
 //
 // Then MUTANTS: each is one source edit to a copy of vouchstate.ts (asserted to
 // match exactly once), imported fresh; the rows must go red on every one. The
@@ -33,8 +36,9 @@ type Mod = typeof import('../slides/src/editor/vouchstate.ts')
 type Row = [string, (m: Mod) => boolean]
 
 // the six fields every host sends (what home/bridge.js relays today) ...
+// `name` holds a label (A5: never shown); the address is what a row shows
 const six = (extra: Record<string, unknown> = {}) => ({
-  name: 'Alice Real', email: 'alice@example.com', vouchedBy: 'id.bento.page', accountPub: 'A', firstSeen: 1, changed: false, ...extra,
+  name: 'Label Mallory', email: 'alice@example.com', vouchedBy: 'id.bento.page', accountPub: 'A', firstSeen: 1, changed: false, ...extra,
 })
 // ... and a complete answer: the marker says every G field that applies is here
 const bind = (extra: Record<string, unknown> = {}) => six({ fields: 'g1', ...extra })
@@ -47,7 +51,18 @@ const ROWS: Row[] = [
   ['null answer -> not verified', (m) => st(m, null).kind === 'unverified'],
   ['a non-object answer -> failed', (m) => st(m, 'yes').kind === 'failed'],
   ['an undefined answer -> failed (only null means "not verified")', (m) => st(m, undefined).kind === 'failed'],
-  ['no name -> failed, never a ✓', (m) => st(m, bind({ name: '' })).kind === 'failed'],
+  ['no address -> failed, never a ✓', (m) => st(m, bind({ email: '' })).kind === 'failed' && failed(m, bind({ email: undefined })) && failed(m, bind({ email: 7 }))],
+  // A5: the name shown is the address from the verified chain, never the answer's name (a device label)
+  ['the verified name is the address, never the label in name',
+    (m) => { const s = st(m, bind({ name: 'Mallory' })); return s.kind === 'verified' && s.name === 'alice@example.com' }],
+  ['a changed binding shows the address too', (m) => { const s = st(m, six({ changed: true, name: 'Mallory' })); return s.kind === 'changed' && s.name === 'alice@example.com' }],
+  ['a label alone (name, no address) -> failed', (m) => failed(m, bind({ name: 'Alice', email: '' }))],
+  // SyncSession.resolvePeer: 'unproven' never asked, null on a fork or a proof for another key
+  ['resolvePeer said unproven -> unproven (never read as an answer)', (m) => m.stateFromResolve('unproven', NOW).kind === 'unproven'],
+  ['resolvePeer said null (a fork, a proof for another key) -> not verified', (m) => m.stateFromResolve(null, NOW).kind === 'unverified'],
+  ['resolvePeer answered -> the same state as the answer', (m) => m.stateFromResolve(bind(), NOW).kind === 'verified' && m.stateFromResolve(six(), NOW).kind === 'failed'],
+  ['resolvePeer said some other string -> failed, never unproven or a ✓', (m) => m.stateFromResolve('yes', NOW).kind === 'failed'],
+  ['an answer whose name or address reads "unproven" is not the sentinel', (m) => m.stateFromResolve(bind({ email: 'unproven' }), NOW).kind === 'verified'],
   ['changed not a boolean -> failed', (m) => st(m, bind({ changed: 'no' })).kind === 'failed'],
   ['changed binding -> "changed", no ✓', (m) => st(m, bind({ changed: true })).kind === 'changed'],
 
@@ -107,7 +122,7 @@ const ROWS: Row[] = [
   // a changed binding only takes the ✓ away, so it is shown with or without the marker, like a revocation
   ['no marker, changed binding -> "⚠ changed" all the same (the safe direction)', (m) => st(m, six({ changed: true })).kind === 'changed'],
   ['no marker, changed binding with a bad voucher or no name -> couldn\'t check',
-    (m) => failed(m, six({ changed: true, vouchedBy: 'a b' })) && failed(m, six({ changed: true, name: '' }))],
+    (m) => failed(m, six({ changed: true, vouchedBy: 'a b' })) && failed(m, six({ changed: true, email: '' }))],
   // the marker is the answer's OWN data property: never inherited, never an accessor
   ['a marker inherited from Object.prototype -> couldn\'t check, never ✓', (m) => {
     const P = Object.prototype as Record<string, unknown>
@@ -157,15 +172,15 @@ const ROWS: Row[] = [
   ['vouchedBy not a string -> couldn\'t check', (m) => [undefined, null, 7, ['id.bento.page']].every((v) => failed(m, bind({ vouchedBy: v })))],
 
   ['bidi and zero-width characters leave the name; in the voucher they fail it',
-    (m) => st(m, bind({ name: '\u202Eevil\u200B name' })).name === 'evil name' && failed(m, bind({ vouchedBy: 'id.bento\u2066.page' }))],
+    (m) => st(m, bind({ email: '\u202Eevil\u200B name' })).name === 'evil name' && failed(m, bind({ vouchedBy: 'id.bento\u2066.page' }))],
   // C3: the account's own display name cannot draw a tick either; the wider list
   ['a verified name cannot carry a tick',
-    (m) => { const s = st(m, bind({ name: 'Alice \u2713 via bigcorp.com' })); return s.kind === 'verified' && s.name === 'Alice via bigcorp.com' }],
+    (m) => { const s = st(m, bind({ email: 'Alice \u2713 via bigcorp.com' })); return s.kind === 'verified' && s.name === 'Alice via bigcorp.com' }],
   ['\u221A \u{1F5F9} \u237B \u{10102} and \u{1FBB1} are stripped as ticks',
     (m) => m.claimedName('A\u221A B\u{1F5F9} C\u237B D\u{10102} E\u{1FBB1}') === 'A B C D E'],
   // C4: a throwing answer is a failure, not "checking…" for ever
   ['an answer whose field read throws -> failed',
-    (m) => st(m, { get name() { throw new Error('boom') }, vouchedBy: 'id.bento.page', changed: false, fields: 'g1' }).kind === 'failed' &&
+    (m) => st(m, { get email() { throw new Error('boom') }, vouchedBy: 'id.bento.page', changed: false, fields: 'g1' }).kind === 'failed' &&
       st(m, new Proxy({}, { get() { throw new Error('trap') } })).kind === 'failed'],
   ['a throwing marker or unconfirmedSince -> failed',
     (m) => failed(m, Object.defineProperty(six(), 'fields', { get() { throw new Error('m') }, enumerable: true })) &&
@@ -205,7 +220,11 @@ const MUTANTS: [string, string, string][] = [
   ['reset window 7 days', 'now - a.resetAt < RESET_SHOWN_MS', 'now - a.resetAt < CHANGED_SHOWN_MS'],
   ['changed binding ticked', 'if (a.changed === true) return name', 'if (false) return name'],
   ['invisible characters kept', "s.replace(INVISIBLE, '')", 's'],
-  ['ticks kept in verified names', 'const name = claimedName(a.name)', 'const name = cleanText(a.name, NAME_MAX)'],
+  ['ticks kept in verified names', 'const name = claimedName(a.email)', 'const name = cleanText(a.email, NAME_MAX)'],
+  ['the label shown, not the address (A5)', 'const name = claimedName(a.email)', 'const name = claimedName(a.name)'],
+  ['unproven read as an answer', "return r === 'unproven' ? { kind: 'unproven' } : stateFromAnswer(r, now)", 'return stateFromAnswer(r, now)'],
+  ['unproven read as not verified', "return r === 'unproven' ? { kind: 'unproven' } : stateFromAnswer(r, now)", "return r === 'unproven' ? { kind: 'unverified' } : stateFromAnswer(r, now)"],
+  ['any string answer read as unproven', "return r === 'unproven' ? { kind: 'unproven' }", "return typeof r === 'string' ? { kind: 'unproven' }"],
   ['a throwing answer escapes', "try { return decide(r, now) } catch { return { kind: 'failed' } }", 'return decide(r, now)'],
   ['invisible list down to controls', '[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u115F\\u1160\\u3164\\uFFA0\\u2800]', '[\\p{Cc}]'],
   ['default-ignorables and Hangul fillers kept', '\\p{Default_Ignorable_Code_Point}\\u115F\\u1160\\u3164\\uFFA0\\u2800]', ']'],
@@ -233,7 +252,7 @@ const MUTANTS: [string, string, string][] = [
   ['an undefined answer read as "not verified"', 'if (r === null) return', 'if (r == null) return'],
   ['a roster change always beats a reset for the date shown', '(changedOn === null || a.rosterChangedAt > changedOn)', 'true'],
   ['times past what a Date can hold accepted', ' && v <= MAX_TIME', ''],
-  ['revoked deleted read as not revoked', '    return { kind: \'failed\' }\n  }\n  const name', '  }\n  const name'],
+  ['revoked deleted read as not revoked', '    return { kind: \'failed\' }\n  }\n  // the address', '  }\n  // the address'],
 ]
 
 let failures = 0
