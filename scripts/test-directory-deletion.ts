@@ -829,9 +829,11 @@ const deletedMails = (e: string) => mailsTo(e).filter((m) => /was deleted/.test(
 
 // M6: the owner's Cancel or Remove pressed while the one run waits on its index call, at exactly the end of the wait
 // (the link's last moment): refused busy, no "cancelled" or "suspended" mail, and the deletion carried out once
-for (const what of ['cancel', 'remove'] as const) {
+// M7: and the same once the run's stored hold has lapsed (an index call outlasting it): held for as long as the run runs
+for (const lapsed of [false, true]) for (const what of ['cancel', 'remove'] as const) {
   now += DAY
-  const e = `del-q5-${what}@example.com`, E1 = await Authn.make(), E2 = await Authn.make()
+  const tag = lapsed ? ' (the stored hold lapsed)' : ''
+  const e = `del-q5-${what}${lapsed ? '-lapsed' : ''}@example.com`, E1 = await Authn.make(), E2 = await Authn.make()
   await setup(e, E1)
   await request(e, E1, { add: E2, rq: 'https://home.bento.page' })
   now += ROSTER_WAIT_MS + MIN; await current(e)
@@ -845,21 +847,24 @@ for (const what of ['cancel', 'remove'] as const) {
   const fireP = fire(await rosterObj(e))
   const got = await hg.reached
   ok(got, 'positive control: the run reaches its first index call and waits there')
+  if (lapsed) now += ROSTER_LIMITS.holdMs + 1000
   const n0 = mailbox.length
   const r = vl ? await voidPost(e, vl.token, what) : { status: -1, j: {} as Record<string, unknown> }
   const said = mailbox.slice(n0).filter((m) => m.to === e).map((m) => m.subject)
   hg.release(); await fireP; hg.restore()
   const h = await head(e)
   ok(r.status === 409 && r.j.error === 'busy' && !said.some((x) => /cancelled|suspended/.test(x)),
-    `${what} during the run: 409 busy, and no mail says it was ${what === 'cancel' ? 'cancelled' : 'suspended'} (got ${r.status} ${r.j.error}; mails ${JSON.stringify(said)})`)
-  ok(h.status === 410 && deletedMails(e) - m0 === 1, `the run then finishes once: 410 deleted, one mail (GET ${h.status}; ${deletedMails(e) - m0})`)
+    `${what} during the run${tag}: 409 busy, and no mail says it was ${what === 'cancel' ? 'cancelled' : 'suspended'} (got ${r.status} ${r.j.error}; mails ${JSON.stringify(said)})`)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1, `${what}${tag}: the run then finishes once: 410 deleted, one mail (GET ${h.status}; ${deletedMails(e) - m0})`)
 }
 
 // M6, the reset leg: a reset made with a valid link while the run waits on its index call is refused busy, the
-// deletion is carried out once, and the reset's passkey is never added (the link is taken within its day's life)
-{
+// deletion is carried out once, and the reset's passkey is never added (the link is taken within its day's life);
+// M7: the same once the run's stored hold has lapsed
+for (const lapsed of [false, true]) {
   now += DAY
-  const e = 'del-q5-reset@example.com', G1 = await Authn.make(), G2 = await Authn.make(), GR = await Authn.make()
+  const tag = lapsed ? ' (the stored hold lapsed)' : ''
+  const e = `del-q5-reset${lapsed ? '-lapsed' : ''}@example.com`, G1 = await Authn.make(), G2 = await Authn.make(), GR = await Authn.make()
   await setup(e, G1)
   await request(e, G1, { add: G2, rq: 'https://home.bento.page' })
   now += ROSTER_WAIT_MS + MIN; await current(e)
@@ -875,13 +880,71 @@ for (const what of ['cancel', 'remove'] as const) {
   const fireP = fire(await rosterObj(e))
   const got = await hg.reached
   ok(got, 'positive control: the run reaches its first index call and waits there')
+  if (lapsed) now += ROSTER_LIMITS.holdMs + 1000
   const rs = tok ? await reset(e, GR, tok) : { status: -1, j: {} as Record<string, unknown> }
   const pendThen = (await pendOf(e))?.kind
   hg.release(); await fireP; hg.restore()
   const h = await head(e)
   ok(rs.status === 409 && rs.j.error === 'busy' && pendThen === 'deletion',
-    `a reset during the run: 409 busy, the deletion still the waiting change (got ${rs.status} ${rs.j.error}; pend ${pendThen})`)
-  ok(h.status === 410 && deletedMails(e) - m0 === 1 && !(await storeOf(e)).get(`pk:${GR.pub}`), `the run then finishes once, with no reset passkey kept (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
+    `a reset during the run${tag}: 409 busy, the deletion still the waiting change (got ${rs.status} ${rs.j.error}; pend ${pendThen})`)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1 && !(await storeOf(e)).get(`pk:${GR.pub}`), `reset${tag}: the run then finishes once, with no reset passkey kept (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
+}
+
+// M7: the alarm firing while a run (begun by a request) waits on its index call keeps a retry a minute on, never
+// an alarm at the run's endless hold (which would leave a run lost later with no retry)
+{
+  now += DAY
+  const e = 'del-alarm-mid@example.com', J1 = await Authn.make(), J2 = await Authn.make()
+  await setup(e, J1)
+  await request(e, J1, { add: J2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  await askDelete(e, J1)
+  now += DELETE_WAIT_MS + MIN
+  const hg = hangFirstRemove()
+  const gp = head(e) // a reader's ripen begins the run
+  const got = await hg.reached
+  ok(got, 'positive control: the run reaches its first index call and waits there')
+  const o = await rosterObj(e)
+  await fire(o)
+  const mid = o.alarm
+  hg.release(); const g = await gp; hg.restore()
+  ok(mid !== null && mid <= now + 60_000, `the alarm during the run: next at most a minute on (${mid === null ? 'none' : mid - now} ms)`)
+  ok(g.status === 410, `the run then finishes (GET ${g.status})`)
+}
+
+// M6/M7: a run the object loses mid-way (here its first index call fails, so the run ends with the deletion still
+// waiting): its STORED hold still refuses the owner's Cancel until it lapses, and then a ripen carries the deletion out
+{
+  now += DAY
+  const e = 'del-lost-run@example.com', H1 = await Authn.make(), H2 = await Authn.make()
+  await setup(e, H1)
+  await request(e, H1, { add: H2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  mailbox.length = 0
+  await askDelete(e, H2)
+  const vl = voidIn(lastMail(e))
+  now += DELETE_WAIT_MS + MIN
+  const realOb = env.OBINDEX as typeof OBX
+  let failNext = true
+  env.OBINDEX = { idFromName: (n: string) => n, get(id: string) { const st = realOb.get(id); return { fetch: async (u: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}'))
+    if (failNext && body.op === 'remove') { failNext = false; return new Response('{"error":"down"}', { status: 500 }) }
+    return st.fetch(u, init)
+  } } } }
+  const m0 = deletedMails(e)
+  let threw = false
+  try { await fire(await rosterObj(e)) } catch { threw = true }
+  env.OBINDEX = realOb
+  const st0 = await storeOf(e)
+  ok(!!st0.get('rdel') && !!st0.get('head') && (st0.get('pend') as { kind?: string } | undefined)?.kind === 'deletion' && !!st0.get('hold'),
+    `positive control: the run ended part way: record stored, the head and the deletion still there, its hold stored (threw ${threw})`)
+  const n0 = mailbox.length
+  const c = vl ? await voidPost(e, vl.token, 'cancel') : { status: -1, j: {} as Record<string, unknown> }
+  ok(c.status === 409 && c.j.error === 'busy' && !mailbox.slice(n0).some((m) => /cancelled/.test(m.subject)),
+    `Cancel while the lost run's hold stands: 409 busy, no "cancelled" mail (got ${c.status} ${c.j.error})`)
+  now += ROSTER_LIMITS.holdMs + 1000
+  const h = await head(e)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1, `once it lapses, a reader's ripen carries the deletion out, once (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
 }
 
 // =====================================================================

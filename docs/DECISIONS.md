@@ -16753,7 +16753,10 @@ settled for the kernel's layout:
   a run under way sees the account still standing), the run holds the
   roster from when its record is signed (so an owner's Cancel or Remove, a
   reset or a request meanwhile is refused as busy, never accepted and then
-  overridden), and the days are listed again until none is new. A void link minted before the
+  overridden), and the days are listed again until none is new. That hold
+  lasts as long as the run, however long its index calls take; the stored
+  hold remains for a run the object loses part way, and once it lapses any
+  request carries the deletion out before it reads the waiting change. A void link minted before the
   deletion answers `deleted` with its time, never "unknown". The deletion's
   own ended link sets its retention alarm on every path that carries the
   deletion out (the alarm's, or any request's ripen).

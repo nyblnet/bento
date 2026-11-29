@@ -197,7 +197,9 @@ export async function executeDeletion(obj, p, now, h) {
   // ONE run at a time (security's M4 on #1018): the day-index calls below are subrequests, so the input gate opens
   // while they wait, and a request's ripen could otherwise start a second run that signs the record again, mails
   // again, or (after a new setup at the address) has its purge wipe the new account when the first run resumes.
-  // A request that finds a run under way sees the account still standing and the deletion still waiting.
+  // A request that finds a run under way sees the account still standing and the deletion still waiting: the
+  // roster's held() answers held while obj.deleting is set (M7), so a ripen stops before it gets here; this check
+  // is for any other caller.
   if (obj.deleting) return false
   obj.deleting = true
   try { return await executeDeletionOnce(obj, p, now, h) } finally { obj.deleting = false }

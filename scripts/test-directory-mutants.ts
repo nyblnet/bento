@@ -497,7 +497,7 @@ const MUTANTS: Mutant[] = [
   { name: 'F1 hold: kept after the reset\'s mail fails', file: 'roster.js',
     from: "        await this.dropHold(hold)\n        return out(503, { error: 'mail' }) // no notice", to: "        return out(503, { error: 'mail' }) // no notice" },
   { name: 'F1 hold: the alarm does not wait out a hold', file: 'roster.js',
-    from: 'next.push(Math.max(p.ripensAt, h ? h.until : 0))', to: 'next.push(p.ripensAt)' },
+    from: ': Math.max(p.ripensAt, h ? h.until : 0))', to: ': p.ripensAt)' },
   { name: 'F1 hold: anyone may take it off', file: 'roster.js',
     from: "    if (h && h.id === id) await this.state.storage.delete('hold')", to: "    if (h) await this.state.storage.delete('hold')" },
   { name: 'F1 whose hold: a stalled Remove ignores another\'s', file: 'roster.js', from: "      if (!mine) return out(409, { error: 'busy' })\n", to: '' },

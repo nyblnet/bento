@@ -378,7 +378,8 @@ export class Roster {
     const p = await s.get('pend')
     // a held change comes due again once the hold is off (released early, a later run of ripen does it)
     const h = await this.held(now)
-    if (p && p.mailed === true) next.push(Math.max(p.ripensAt, h ? h.until : 0))
+    // while a deletion run is under way its hold has no end: keep the run's own retry instead, a minute on
+    if (p && p.mailed === true) next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0))
     for (const k of (await s.list({ prefix: 'spent:', limit: 1 })).keys()) next.push(spentUntil(k))
     if (next.length) await s.setAlarm(Math.max(Math.min(...next), now + 1000)) // never a past time: it would fire in a loop
   }
@@ -453,6 +454,11 @@ export class Roster {
 
   /** The hold, while it is on. */
   async held(now) {
+    // a deletion run under way (deletion.js) holds the roster for as long as it runs, however long its index calls
+    // take: its stored hold (35 s from its start) can lapse mid-run, and an op that then acted on the waiting deletion
+    // would be overridden when the run resumes (security's M7 on #1018). The stored hold stays for a run the object
+    // loses mid-way: once it lapses, any op's ripen retries the deletion before it reads the waiting change.
+    if (this.deleting) return { id: null, what: 'delete', until: Number.MAX_SAFE_INTEGER }
     const h = await this.state.storage.get('hold')
     return h && h.until > now ? h : null
   }
