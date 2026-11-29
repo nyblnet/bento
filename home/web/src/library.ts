@@ -45,6 +45,8 @@ declare const __SIGNED_BASE__: string
 declare const __SAVE_CAP__: number
 declare const __RELEASE_KEY__: Jwk
 declare const __HISTORIES__: string[]
+/** An identity-port build (build.mjs): never true in production, and then everything below that reads it is gone from the bytes. */
+declare const __IDENTITY_PORT__: boolean
 
 const FRAME_URL = __FRAME_URL__
 const RELEASE_BASE = __RELEASE_BASE__
@@ -105,8 +107,19 @@ interface FileHandle { kind: 'file'; getFile(): Promise<File>; createWritable():
 interface Kept { entry: string; opened: string; dirty: boolean; exported: string[]; noRetain: boolean }
 /** How a file was served: its release, whether a save may write the file, the handle. */
 interface Serving { release: { appId: string; version: string }; writable: boolean; handle: FileHandle | null; kept: Kept }
+/**
+ * bento/id for one open (an identity-port build only: idport.ts). Given the
+ * entry this page minted, the docId of the verified bytes and the name this page
+ * shows, it answers the port the frame turns into `__bentoIdentity`, or null for
+ * no identity in this open. Closed with the open, never reused.
+ */
+export type IdentityHook = (o: { entry: string; docId: string | null; name: string; frame: HTMLIFrameElement }) => { port: MessagePort; close(): void } | null
+let identityHook: IdentityHook | null = null
+export const setIdentityHook = (h: IdentityHook) => { identityHook = h }
+
 interface Session extends Serving {
   frame: HTMLIFrameElement; port: MessagePort | null; pong: number; onReady: (e: MessageEvent) => void; entry: string; store: StoreSession | null
+  identity: { close(): void } | null
   served: string; name: string; lastN: number; busy: boolean; window: number; inWindow: number; drops: number
   /** The hash of what the handle's file holds as far as this open knows: the opened bytes, then each write. */
   onDisk: string
@@ -175,6 +188,7 @@ function closeDocument(ask = false): boolean {
   if (ask && session.kept.dirty && !confirm('Your changes to this document are only in this tab. Close it anyway?')) return false
   removeEventListener('message', session.onReady)
   session.store?.close()
+  if (__IDENTITY_PORT__) session.identity?.close()
   mem.delete(entryKey(session.entry, 'memberkey'))
   // a recovery copy outlives the open, in memory, unless the document became encrypted
   if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)
@@ -202,7 +216,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   frame.title = shownName(name)
   frame.className = 'doc'
   const { release, writable, handle, kept: k } = opts
-  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, release, writable, handle, kept: k,
+  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, release, writable, handle, kept: k,
     served: html, name, lastN: 0, busy: false, window: 0, inWindow: 0, drops: 0, held: null, onDisk: k.opened }
   document.documentElement.setAttribute('data-bento-save-drops', '0')
   s.onReady = (ev: MessageEvent) => {
@@ -215,7 +229,10 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     // the store: its own channel, bound to this open's entry and the docId of the verified bytes
     const sc = new MessageChannel()
     s.store = serveDocStore(sc.port1, { entry: s.entry, docId: docIdOf(html), backend: memory, onEvent: onStoreEvent })
-    frame.contentWindow!.postMessage({ kind: 'bento-serve', html, plan, name }, '*', [port2, sc.port2])
+    // bento/id, in an identity-port build only: its own channel, bound like the store's, the third port
+    const id = __IDENTITY_PORT__ && identityHook ? identityHook({ entry: s.entry, docId: docIdOf(html), name: shownName(name), frame }) : null
+    s.identity = id
+    frame.contentWindow!.postMessage({ kind: 'bento-serve', html, plan, name }, '*', id ? [port2, sc.port2, id.port] : [port2, sc.port2])
   }
   addEventListener('message', s.onReady)
   // After the handshake, every load of the frame is either the document being

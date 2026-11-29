@@ -84,6 +84,7 @@ export const ENTRIES = [
   { rig: 'test-home-web.mjs', tier: 'full', why: '50 s: home/web in a browser' },
   { rig: 'test-home-bridge.ts', tier: 'full', why: '31 s: the host bridge end to end' },
   { rig: 'test-home-web-offline.mjs', tier: 'full', why: '25 s: home/web offline in a browser' },
+  { rig: 'test-home-web-identity.mjs', tier: 'full', why: '88 s here (Chromium; Chrome the same again, its mutants several minutes): the bento/id agent and the identity port in a browser, with the real sign-in host' },
   { rig: 'test-home-web-host.mjs', tier: 'full', why: '25 s (Chromium; WebKit 51 s, mutants 134 s): the library-host security rows in a browser' },
   { rig: 'test-home-web-kill-drill.mjs', tier: 'full', why: '26 s (Chromium; WebKit 25 s, mutants in three engines 12 min): the D5(c) kill-switch drill, infecting a browser on purpose' },
   { rig: 'test-id-origins.mjs', tier: 'fast', why: 'a static read of every copy of bento/id\'s origins (0.1 s, no browser); its --mutants half (33 tree copies, 7 s) is full by the mutant rule' },
