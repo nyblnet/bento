@@ -48,7 +48,17 @@ let stopped = false
 let timer: ReturnType<typeof setInterval> | null = null
 let unlisten: (() => void) | null = null
 
+/**
+ * Told whenever this page has just re-read or changed the sign-in it holds: another tab signed
+ * in or out (the store's change), this tab signed out or in, a check-in ended it. The identity
+ * port uses it so an open's consent never outlives the account it was given for, whether or not
+ * the document says anything (idport.ts).
+ */
+const changeHooks: (() => void)[] = []
+export const onSignInChanged = (f: () => void): (() => void) => { changeHooks.push(f); return () => { const i = changeHooks.indexOf(f); if (i >= 0) changeHooks.splice(i, 1) } }
+
 function render(s: Status) {
+  for (const f of [...changeHooks]) { try { f() } catch { /* one hook never stops the line */ } }
   const box = $('id-box'), text = $('id-text'), act = $<HTMLButtonElement>('id-act'), out = $<HTMLButtonElement>('id-out')
   if (stopped) { box.hidden = true; return }
   box.hidden = false
