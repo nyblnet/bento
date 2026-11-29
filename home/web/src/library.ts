@@ -221,6 +221,14 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   document.documentElement.setAttribute('data-bento-save-drops', '0')
   s.onReady = (ev: MessageEvent) => {
     if (session !== s || ev.source !== frame.contentWindow || ev.origin !== 'null') return
+    // The frame refused to boot because something ran in it before its own
+    // script and planted a network declaration it cannot replace (frame.ts).
+    // That is this browser, not the connection.
+    if (ev.data && ev.data.kind === 'bento-frame-refused' && ev.data.why === 'declaration') {
+      removeEventListener('message', s.onReady)
+      fail('This document could not start: something in this browser, such as an extension, changed the page that runs it before it could start, so it was stopped. Your file was not changed.')
+      return
+    }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
     const { port1, port2 } = new MessageChannel()

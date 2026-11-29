@@ -53,8 +53,11 @@
 //                            session from the frame. The library's policy and
 //                            both pages' bytes are unchanged. Off by default:
 //                            whether a production build turns it on is the
-//                            maintainer's. NOTE: no released shell connects from
-//                            the frame yet (kernel/src/net.ts sandboxed()).
+//                            maintainer's. The frame then declares that relay to
+//                            the kernel (window.__bentoHostNet, kernel/src/net.ts
+//                            hostRelay; null in every other build). NOTE: no
+//                            released shell connects from the frame yet: their
+//                            kernels predate the declaration (sandboxed()).
 //   --sync-origin <origin>   --live only: that relay (default wss://sync.bento.page,
 //                            the shipped one). wss:// or ws:// and an origin only.
 //
@@ -212,6 +215,10 @@ if (identityPort) {
 // other host is refused by the browser. Nothing a document or the library posts
 // reaches this setting, and the kernel's localStorage override is unreachable
 // from the opaque frame.
+// Lifting this refusal is what gives a production frame a relay (its connect-src
+// AND its __bentoHostNet declaration follow `live`). Before it is lifted, either
+// the release floor for live rooms ships or in-place handle writes are off for
+// live opens (export only): see "In-place writes and a relay" in README.md.
 const live = args.includes('--live')
 if (live) devOnly('--live lets documents join their live session from the frame; a production default is the maintainer\'s ruling')
 const syncOrigins = (() => {
@@ -294,7 +301,9 @@ function bundle(entry, extra = {}) {
   return js.trim()
 }
 const libJs = bundle(identityPort ? 'main-identity-port.ts' : identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys } : {}) })
-const frameJs = bundle('frame.ts')
+// the frame declares its relay to the kernel (null unless --live, and --live is
+// --dev only): the one switch a production relay would have to pass
+const frameJs = bundle('frame.ts', { __HOST_RELAY__: live ? syncOrigins.ws : null })
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
 
 // --- pages ------------------------------------------------------------------
