@@ -94,6 +94,10 @@ const MUTANTS: Mutant[] = [
   m('R18 other methods not refused', { file: SNS, from: "  if (req.method !== 'POST') return k.json(405, { error: 'method' })\n", to: '' }),
   m('R18 the route answers with CORS headers', { file: WORKER, from: '      json: (status, b) => json(status, b, BASE),', to: '      json: (status, b) => json(status, b, ANY),' }),
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-directory-ses-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: m.edits })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'directory-ses-mutant-'))

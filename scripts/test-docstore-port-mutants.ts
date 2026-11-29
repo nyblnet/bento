@@ -57,6 +57,10 @@ const MUTANTS: Mutant[] = [
   { name: 'a host that reads the origin', row: '[channel]',
     from: '  const onMessage = (e: MessageEvent) => {\n    if (closed) return\n', to: "  const onMessage = (e: MessageEvent) => {\n    if (closed || e.origin === 'x') return\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-docstore-port-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'docstoreport.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'docstoreport.ts'}`, from: f, to: t }))] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'docstore-port-mut-'))

@@ -187,6 +187,9 @@ const MUTANTS = [
     src: { file: 'library.ts', from: '.then(hashOf, () => null)', to: '.then(hashOf, () => s.onDisk)' },
     only: 'n3', expect: '[T1 N3-b]' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-writeback.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 if (process.argv.includes('--mutants')) {
   // --shard k/n runs every n-th mutant from the k-th (CI splits them over steps)

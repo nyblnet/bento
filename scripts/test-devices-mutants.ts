@@ -143,6 +143,10 @@ const MUTANTS: Mutant[] = [
     from: "      prev = { head, hash, rip }; heads.push({ hash, seq: head.seq, ripenedAt: rip.ripenedAt, members: head.members })\n      continue\n    }\n\n    if (head.address",
     to: "      prev = { head, hash, rip }; if (opts.pinned === undefined) heads.push({ hash, seq: head.seq, ripenedAt: rip.ripenedAt, members: head.members })\n      continue\n    }\n\n    if (head.address" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-devices-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'devices.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'devices.ts'}`, from: f, to: t }))] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'devices-mut-'))
