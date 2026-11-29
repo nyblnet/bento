@@ -404,8 +404,14 @@ Bodies are JSON, sent as text/plain.
   key never enrolled before.
 - A renewal's `wren.` signature is checked before its challenge is spent (only
   the browser that asked knows it). It is refused for an unknown key, a revoked
-  one (signed out everywhere, or its passkey removed, suspended or added again
-  since the ceremony), and from 7 days after the ceremony.
+  one (signed out everywhere, marked by the incident lever, its account deleted,
+  or its passkey removed, suspended or added again since the ceremony), and from
+  7 days after the ceremony. Membership is judged against the head the check-in
+  itself ripens, so a removal that came due is in force even if no alarm and no
+  other request ran first. The judgement fails closed: no head, a head without
+  members, no passkey record, or an `addedAt` or ceremony time that is not a
+  time each read as revoked. These refusals are what bounds a peer's view of a
+  signed-out, deleted or revoked browser to its last countersign (24 hours).
 - A browser key RETIRES itself (`src/retire.js`): bento/home signs the
   kernel's `wret.` with the key, without a successor, over a retirement
   challenge, whenever it stops keeping or trusting the key (a local sign-out,
