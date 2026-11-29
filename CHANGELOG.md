@@ -36,7 +36,8 @@ pre-1.0.
   never a label someone chose for a device. A ✓ says who someone is, not what
   they may do: readers get one too, and it never adds a role or a remove
   control. Your own identity is offered only once you go live, once per file
-  you open, and only where the app you opened it in has bento/id. Opened as a
+  you open, and only where the app you opened it in has bento/id; until you
+  agree to use it there, others read "couldn't check". Opened as a
   plain file or on bento.page, nothing changes.
 
 ## [1.3.0] — 2026-11-22

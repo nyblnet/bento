@@ -85,8 +85,8 @@ function ok(cond, msg) {
 const MUTANTS = {
   owner: ['editor/editor.ts', 'ownerRow: iAmOwner ? row : null', 'ownerRow: null'],
   // the old vouch path: the presence member key looked up, unproven, with no identity proof
-  oldpath: ['editor/editor.ts', 'vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor))',
-    "vouchOpen({ peerIdentity: (a: string) => { const x = peers.find((q) => q.actor === a); return x?.pub ? { pub: x.pub, proof: {} as never } : null }, resolvePeer: (a: string, g: import('../../../kernel/src/identity.ts').IdentityAgent) => g.resolve({ pub: peers.find((q) => q.actor === a)?.pub ?? '' }) }, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor))"],
+  oldpath: ['editor/editor.ts', 'vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),',
+    "vouchOpen({ peerIdentity: (a: string) => { const x = peers.find((q) => q.actor === a); return x?.pub ? { pub: x.pub, proof: {} as never } : null }, resolvePeer: (a: string, g: import('../../../kernel/src/identity.ts').IdentityAgent) => g.resolve({ pub: peers.find((q) => q.actor === a)?.pub ?? '' }) }, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),"],
   // A5: the answer's name (a device label) shown instead of the address
   label: ['editor/vouchstate.ts', 'const name = claimedName(a.email)', 'const name = claimedName(a.name)'],
   // a reader's identity hidden (resolve gated on role)
@@ -104,7 +104,7 @@ const MUTANTS = {
   noidentity: ['editor/editor.ts', 'void s.useIdentity(agent)', 'void s.useIdentity(null)'],
   // whoami asked again on every status change, not once per open
   // peers resolved before our own consent (the host answers null: "not verified")
-  noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'true)'],
+  noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'this.identityOwn === this.store.doc.docId || true)'],
   idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
   layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
   nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],

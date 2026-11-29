@@ -16648,6 +16648,13 @@ agent only about a bento/id identity that actor proved in this session
   host's whoami consent is never asked for a deck nobody else can see; Stop
   sharing withdraws it. No agent, or the `bento-people-vouch` kill switch, and
   nothing is asked or sent, as before.
+- **No peer is checked before our own consent.** The host resolves peers only
+  after whoami has answered an identity in this open (ruling R3); before that
+  every answer is null. So until then the panel asks nothing, and a peer who
+  proved an identity reads "couldn't check" with "you haven't chosen to use
+  your own identity in this file", never "not verified", which a null would
+  otherwise read as. Nothing is asked while a whoami prompt is pending, so no
+  answer waits behind it and no wait is cached as a failure.
 - **Answers per open.** Kept for one session, document and agent, and all
   forgotten when a peer shows an identity or proof not seen before in this
   open: the host's resolver judges each device against the longest chain it
