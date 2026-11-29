@@ -281,6 +281,15 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
             }
         }
         if tag.attrs.iter().any(|(n, _)| n.starts_with("on")) { problems.push(format!("an on*= attribute on <{name}>")) }
+        // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
+        if name == "form" { problems.push("a <form>".into()) }
+        if tag.get("ping").is_some() { problems.push(format!("a ping= attribute on <{name}>")) }
+        if (name == "use" || name == "image" || name == "feimage") && ["href", "xlink:href"].iter().any(|n| tag.get(n).is_some_and(|v| !local_ref(v))) {
+            problems.push(format!("a <{name}> whose href is not \"#…\" or data:"))
+        }
+        if name == "link" && !(ascii_lower(tag.get("rel").unwrap_or("")).trim_matches(|c| matches!(c, '\t' | '\n' | '\x0C' | '\r' | ' ')) == "icon" && is_data_url(tag.get("href").unwrap_or(""))) {
+            problems.push("a <link> other than a data: icon".into())
+        }
         if name == "script" && (tag.duplicate || tag.slash) {
             problems.push(format!("a <script> start tag with a {} (Bento writes neither)", if tag.duplicate { "duplicate attribute" } else { "\"/\" between attributes" }));
         }
@@ -322,6 +331,15 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
 /// "&#x"/"&#X" and hex digits, the ";" optional; zero, a surrogate or past U+10FFFF
 /// is U+FFFD. Named references stay as written: none decodes to a code id's
 /// characters. Exact for every ASCII result.
+/// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+/// tokenizer's doing, and the URL parser does not trim it), then numeric references
+/// decoded, C0 controls and spaces trimmed.
+fn url_value(v: &str) -> String { decode_numeric_refs(&v.replace('\0', "\u{FFFD}")).trim_matches(|c: char| c <= '\u{20}').to_string() }
+/// A data: URL, the scheme compared ASCII case-insensitively.
+fn is_data_url(v: &str) -> bool { url_value(v).get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) }
+/// "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry.
+fn local_ref(v: &str) -> bool { url_value(v).starts_with('#') || is_data_url(v) }
+
 pub fn decode_numeric_refs(v: &str) -> String {
     let b = v.as_bytes();
     let mut out = String::with_capacity(v.len());
