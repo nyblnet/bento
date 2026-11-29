@@ -16294,6 +16294,182 @@ directory, roster) now decide per mutant, through scripts/lib/mutant-scope.mjs:
   (5.0 s, and one row flaky under parallel load, 7 of 7 alone) are full; the
   vouch rig runs alone in the release check.
 
+## 2026-11-23 — bento/home web: a `--live` build lets the frame reach one relay; no released shell uses it yet
+
+A live slides session inside bento/home needs the frame (the opaque, sandboxed
+page that runs a verified document) to reach the relay. `home/web/build.mjs`
+gains `--live` (development builds only) and `--sync-origin` (default the
+shipped `wss://sync.bento.page`). With it, the FRAME's `connect-src` gains that
+one origin twice, as `wss:` for the session and `https:` for the encrypted blob
+routes; CSP3's matching of `https:` sources against `wss:` is not relied on, so
+both are listed. The library's policy, the library page and the frame page are
+byte-identical with and without the flag; only the frame's header changes.
+
+- **The relay is fixed at build time.** A document names its relay in its own
+  `collab.room`; the frame's policy is what refuses any other host. Measured
+  with real sockets: another port or host is a `connect-src` violation with no
+  handshake at the server, in Chromium, Chrome and WebKit.
+- **A production build refuses `--live`.** Whether bento/home ships with live
+  sessions on is the maintainer's decision; nothing here presumes it.
+- **No released shell joins from the frame.** Kernel `sandboxed()` (framed AND
+  opaque AND storage-less, the Teams-preview rule) keeps a document off the
+  network there, and the library's frame is all three: slides 1.2.10 opens a
+  live document in a `--live` build and opens no socket. The library's notice
+  therefore still says the document is not live here. Joining needs a kernel
+  change that tells a host's frame from an embedded preview, and a release
+  carrying it; until then the flag only opens the door.
+- **A read-only open carries no session.** An unverifiable file shown in the
+  newest release has `collab` removed before the splice: its credentials would
+  let code the file never chose write to the room. The removal does not look
+  inside a `bento/enc` envelope, and needs not: an encrypted fork's format is
+  `bento/enc`, no app's, so it is never offered read-only (a rig row holds it).
+- **The relay host is checked, not just parsed.** A WHATWG URL host keeps `*`,
+  `;` and `,`, and `--sync-origin` lands in the frame's CSP verbatim: a
+  wildcard source, or a new directive. The build accepts only a lowercase DNS
+  name or an IPv4 / bracketed IPv6 literal, and refuses userinfo.
+- **Rig lesson:** Playwright's `routeWebSocket` replaces `WebSocket` inside the
+  page, so a routed socket never meets the page's CSP (the plain build's frame
+  "reached" the relay with routing on). Policy rows use real sockets against a
+  local server; routed rows (the real Room from the relay harness) only count
+  what a shell attempted.
+
+## 2026-11-23 — bento/home in a browser saves by re-splicing data into the bytes it verified
+
+Stage 2 of home/web (the library page) saves. The rules, so a later change
+does not loosen one by accident:
+
+- **The library never writes the html the frame sends.** The frame is the
+  document's realm. It takes only the data out of a save (the `#bento-doc`
+  text, the other `application/bento+json` and `application/bento+lang`
+  blocks, and the title text), puts it back into the bytes it verified and served for that open,
+  and judges the result with gate 1: it must be the same release the open was
+  served as. Measured while building it: a shell's own save inside the frame
+  is not even a working file, because the frame turned the release's scripts
+  into `blob:` URLs and the shell clones its live page.
+- **The frame's preview markup is never carried, and a sealed body gets a
+  generic title.** Gate 1 compares attribute values as written, so a preview
+  host holding `<meta http-equiv="&#114;efresh">` passes it and still
+  navigates (measured in Chromium and WebKit, scripting on and off). Carrying
+  it would let a briefly compromised frame plant that in the person's own
+  file. And a posted envelope with a plaintext title would leave the title
+  beside the ciphertext. The preview may come back once gate 1 decodes
+  character references in the attributes it inspects.
+- **A save never overwrites a file that changed on disk** since the open read
+  or last wrote it: the library compares the file behind the handle first.
+- **The save transport is the kernel's existing host contract.** The frame
+  polyfills `showSaveFilePicker` (the picker id says what the save is for)
+  and posts the file on the session port. Released shells reach it unchanged;
+  no kernel bytes changed.
+- **Handles live in memory, for one open.** A file opened through the
+  browser's picker (Chromium) is written in place on ⌘S when its own release
+  runs. Persisting handles waits on the maintainer. A file shown read-only in
+  the newest release is never written; its saves become a new file in that
+  release, only when the person asks.
+- **Recovery is per tab until the security floor exists.** The document's
+  store stays in the library's memory past the open, keyed by the hash of the
+  opened bytes (never by docId), and is cleared when a handle write lands, when
+  the exported bytes are opened again, or when the person says they saved.
+  A store that outlives the tab waits on the floor and the persistent-store
+  conditions of its security ruling.
+- **The library budget is 40 KB** (stage 1's was 32 KB): the write-back is
+  about 8 KB of it. Set in the PR that added it, as the budget rule requires.
+- **Guard.** `scripts/test-home-web-writeback.mjs`, in Chromium in `validate`
+  and in WebKit, Firefox and its mutants in `ci-home.yml`.
+
+## 2026-11-22 — bento/home: production identity needs the kernel's pinned keys; the kill switch comes before bento/id
+
+- **The production identity seam.** `home/web/build.mjs --identity` no longer
+  needs `--dev`. A production identity build takes its directory keys from
+  `kernel/src/directory-keys.ts` (`DIRECTORY_KEYS`) and from nowhere else,
+  and only for the library at `https://home.bento.page`. While the kernel pins
+  no keys (today: the module does not exist yet), it is refused with "no
+  pinned directory keys". `--directory-keys` stays a development seam, refused
+  in production with or without `--identity`. `build.json` records the key
+  source and the kids. The unconditional "`--identity` is development only"
+  line was replaced by those two requirements, not deleted.
+- **A release opts in explicitly.** `release.mjs --home-web-identity` (with
+  `--home-web`) passes `--identity`. Without it a release builds no identity,
+  and with it a tree whose kernel pins no keys is refused before anything is
+  signed.
+- **One set of origins.** `scripts/lib/id-origins.mjs` holds the rp id, the
+  directory, the sign-in host, the library and the apex. bento/home's agent and
+  build import it. The copies that cannot import it (the sign-in host's static
+  files and worker, the directory worker, the kernel's roster rules, the release
+  tooling, the hosting rules, the rigs' stubs) keep their literals, and
+  `scripts/test-id-origins.mjs` pins each one. A missing copy fails, it never
+  skips.
+- **The kill switch gates bento/id.** bento/id starts only after the status
+  check answers `current` or `unreachable`. A withdrawn or untrusted build
+  stops bento/id with the page. The tab that sees the stop tells the other
+  tabs of the same build over a `BroadcastChannel`, and they stop too; a stop
+  naming another build is ignored. The worker's Trusted Types policy is made
+  at startup, before the status await. Keys survive a withdrawal.
+- **The status is asked again before every hourly check-in**, not only at
+  load, so a build withdrawn while its tabs stay open stops at the next hour.
+  A check-in, on load or hourly, runs only when the release channel gave an
+  HTTP answer (a 404 counts): a network that blocks `bento.page` but lets
+  `id.bento.page` through gets no check-ins that hour, and the 24-hour
+  countersign lapses if it keeps that up. The sign-in already held still
+  shows; only a new answer lets the next check-in run.
+- **An untrusted status in one tab stops every tab of that build.** That is
+  a denial of service only, and anyone on the network path can already stop
+  each tab separately by serving it a bad status, so it is accepted.
+- **Sign-outs show across tabs at once.** Every write to the agent's store is
+  announced to the other tabs, and so is a tab becoming visible again. Each
+  tab then re-reads the store, so a signed-out address no longer stays on
+  screen until the next hourly check-in.
+- **Guards.** New rows in `scripts/test-home-web-build.mjs` cover the
+  production identity build. They run in a scratch copy of the tree whose
+  kernel pins test keys, because the real module waits on the keys being
+  minted. New rows in `scripts/test-home-web-identity.mjs` cover the gating,
+  the cross-tab stop and notice, the hourly check-in and the hosting check.
+  `scripts/test-id-origins.mjs` covers the origins. Each new rule has a mutant
+  that turns its row red, including the withdrawn and the untrusted cross-tab
+  stop, the build filter on a stop, a stop that arrives during the status
+  check, the hourly re-check, the notice on a new sign-in as well as a
+  sign-out, and `check-home-web-hosting.mjs` finding an `.html` file that
+  `_headers` does not name.
+## 2026-11-28 — A mutant runs only the section it is judged in
+
+A mutant is killed when the row it names goes red. The home/web suite reran the
+whole 78-row browser rig for each of its 19 mutants, about 45 s each, though
+every verdict comes from one row. Following test-home-web-offline.mjs
+(`BENTO_HW3_ONLY`):
+
+- **test-home-web.mjs runs named sections** (`BENTO_HW_ONLY=t2,s7`; the
+  builds always run). Each section prints its key in its header. A key the rig
+  does not have is refused before anything is built, and a requested section
+  that did not run fails the run.
+- **The map is derived, never written.** test-home-web-mutants.mjs first runs
+  the rig unmutated, every section: the positive control, which must pass
+  every row. Each mutant then runs only the section(s) where that run printed
+  its judged row (scripts/lib/row-map.mjs). A judged row the control never
+  printed, or printed red, or printed outside every section, turns the suite
+  red. A mutant run without its row's section cannot show that row red, so it
+  reads SURVIVED and the suite goes red. Both were shown with a deliberately
+  wrong map (a mutant forced into another section; a judged row no run
+  prints).
+- test-webext-tripwire-browser.mjs already ran only a mutant's rows
+  (`TW_ROWS`). test-home-web-build.mjs is not split: the whole rig takes 4.6 s
+  and its sections share setup. Its 33 mutants, each in its own copy of the
+  tree with no browser and nothing timed, now run four at a time.
+- **Steps that boot a built shell in a browser are keyed on the shell's
+  bytes**, with their own reads, rather than on every source its build reads:
+  an edit that builds to the same shell (a comment, a type) no longer reruns
+  every browser rig of that app. An edit that changes the shell reruns them
+  all, as it must. Only those steps: a step that reads a shell without booting
+  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  kernel's sources by a computed path the import graph cannot see; marked
+  `sources: true`), stays keyed on its sources. Security's probe for this, an
+  unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
+  bytes unchanged and must still rerun that rig red; test-check.mjs holds it.
+- Each section set a mutant uses also runs once alone, unmutated, and must pass,
+  so a section that came to depend on an earlier one could not turn an
+  alone-red row into a kill.
+- Measured at a load of about 5 to 7: test-home-web-mutants 844 s to 219 s
+  (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
+  to 53 s (33/33).
+
 ## 2026-11-22 — The bento/home tripwire holds the library's worker to the honest worker's own requests
 
 Security's review of stage 3 (#954, its F-W and C5): the release list names

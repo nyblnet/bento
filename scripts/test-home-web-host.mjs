@@ -100,8 +100,9 @@ const MUTANTS = [
   },
   {
     name: 'store-entry-by-docid', only: 't8', why: 'the entry is the docId and outlives the open (S.1a)',
-    src: [{ file: 'library.ts', from: 'entry: mintEntry(), store: null }', to: 'entry: String(docIdOf(html)), store: null }' },
-      { file: 'library.ts', from: '  memory.dropEntry(session.entry)\n', to: '' }],
+    src: [{ file: 'library.ts', from: 'const k: Kept = { entry: mintEntry(), opened,', to: "const k: Kept = { entry: String(docIdOf(decodeExact(bytes) ?? '')), opened," },
+      { file: 'library.ts', from: "  mem.delete(entryKey(session.entry, 'memberkey'))\n", to: '' },
+      { file: 'library.ts', from: '  if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)\n', to: '' }],
     expect: ['[T8-d]'],
   },
   {

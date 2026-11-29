@@ -1,4 +1,4 @@
-# home/web: bento/home in your browser (stage 1)
+# home/web: bento/home in your browser
 
 A web page that opens a Bento document from your device, checks that its code
 is a signed Bento release, and runs it in a sandbox to view and present. It is
@@ -19,14 +19,16 @@ Stage 1 is **open and present, nothing kept**:
 - a file whose code matches none (tampered, a fork, a release newer than the
   history) never runs. On request, its document opens read-only in the newest
   signed release of its app;
-- Download gives back exactly the bytes that verified. Nothing else is written.
+- Download gives back exactly the bytes that verified.
+- Since stage 2, the document's own ⌘S saves: the library writes the file
+  from the bytes it verified, never from what the document sends (below).
 
 There is no storage of the browser's for documents (the frame is an opaque
-origin), no file handle, no identity (unless built with `--identity`, below)
-and no relay. The document gets one store
+origin), no file handle kept past an open, no identity (unless built with
+`--identity`, below) and no relay. The document gets one store
 for side data (its crash-recovery copy and member key), answered by the page
-over a port, kept in the page's memory while the document is open and dropped
-when it closes: see "The document's store" below. Since stage 3 the library
+over a port and kept in the page's memory, per tab: see "The document's store"
+below. Since stage 3 the library
 has a service worker for its OWN files, so a returning visit opens offline, a
 signed kill switch, and a web app manifest (below).
 
@@ -42,12 +44,14 @@ What "only verified code" and "no network" cover, exactly:
 - **There is no security floor yet.** A file whose release has a known script
   bug runs that release, bug included, inside the opaque frame, where it has no
   storage, keys or handles to reach. A signed mark for such releases is a
-  stage-2 gate.
+  stage-2 gate. Since stage 2 such a file can also be saved in place: its saves
+  carry only data into its own verified code, so the code on disk never
+  changes, but the data that release wrote does.
 - **A live document is shown as it was last saved.** Its session does not
   connect here, and the page says so.
 
-Editing with saves, recents and offline are later stages. Identity is built
-(below) but is off in the build unless asked for.
+Recents are a later stage. Identity is built (below) but is off in the build
+unless asked for.
 
 ## Two sites
 
@@ -115,15 +119,23 @@ the library answers `get`, `set`, `list` and `delete` on it.
   carries a docId field.
 - **Closing the document closes its store**: a port the document stashed (in a
   popup, say) is answered nothing afterwards.
-- **Files are not written on this channel.** Saving stays the library's (and
-  will re-splice the document's data into the shell it verified).
+- **Files are not written on this channel.** Saving is the session port's
+  (stage 2, below).
 - **A release that predates the port never reads it** and behaves as in stage
   1. Only shells built with this kernel use it.
 
-Not yet: keeping the store past the open. Stage 2's per-entry recovery cache in
-the library's own storage, cleared when a write-back succeeds, plugs into the
-same `serveDocStore` through its `StoreBackend`. Before it does, two things the
-in-memory store cannot show must hold, each with a rig row and a mutant:
+Since stage 2 the store lives in the library's memory for the whole tab, not
+only the open: at close the member key goes, and a recovery copy stays under
+the hash of the bytes it was taken against (see "Stage 2: saving"). Nothing is
+written to the browser's storage.
+
+Not yet: a recovery cache in the library's own storage (IndexedDB), which
+would survive the tab. It plugs into the same `serveDocStore` through its
+`StoreBackend`, and waits on the security floor and the persistent-store
+conditions of its security ruling (an entry partition, an origin-wide quota and
+an eviction rule that never drops unexported edits, the member key's handling).
+Two of them the in-memory store cannot show, each needing a rig row and a
+mutant:
 
 - **A write in flight at close does not survive the clear (S2-a).** With a
   backend that awaits (as IndexedDB does), a `set` posted before the document
@@ -138,6 +150,78 @@ in-memory store cannot show must hold, each with a rig row and a mutant:
   member key by opening a different file under the same entry. Records are
   keyed by entry AND docId, or `set` refuses when the held record's docId
   differs.
+
+## Stage 2: saving
+
+Every Bento release saves through `showSaveFilePicker` (`kernel/src/save.ts`):
+⌘S, the autosave write-back and "Save a copy…" all end in a handle's
+`createWritable()`. Inside the frame that picker is the frame script's
+(`src/frame.ts`): it hands back a handle with no `getFile`, whose writable's
+`close()` posts `{kind: 'save', n, purpose, name, html}` on the session port
+and settles on the library's answer. The purpose is the picker id the kernel
+passes (`bento-doc` for ⌘S; `bento-copy`, `bento-share`, `bento-backup`;
+anything else is a copy, never the open file). Released shells reach it
+unchanged: their bytes do not change.
+
+The library (`src/writeback.ts`) **never writes the html the frame sends.** The
+frame is the document's realm, and what a document serializes inside it is not
+even a working file: the frame turned the release's scripts into `blob:` URLs,
+and a shell's save clones its live page. Instead the library:
+
+1. takes only the DATA out of the posted html, with gate 1's scanner: the
+   `#bento-doc` text, every other `application/bento+json` and
+   `application/bento+lang` block (language packs, extension data) element for
+   element, and the `<title>` text. When the document is an encrypted
+   envelope the title is the app's generic name (what the kernel writes for a
+   sealed body), never the posted text. The first-page preview is never taken:
+   it is markup, and gate 1 reads attribute values as written, so an
+   entity-encoded meta refresh in it would pass the re-judge below and still
+   navigate before the remover runs. A file saved here has no preview until a
+   shell saves it elsewhere, which every release reads as a file without one;
+2. puts that data back into the bytes it verified and served for this open, in
+   place of theirs (the served preview always goes: replace, never append);
+3. judges the result with gate 1 against the held histories: it must be the
+   same app and release the open was served as, with the data intact. A
+   document that posts a file with other code, another release's included,
+   still writes the code that was verified.
+
+Then, for ⌘S, the file is written **in place only** when:
+
+- its own release runs (a file shown read-only in the newest release is never
+  changed: its saves are kept as a new file, in that newest signed release, only
+  when the person asks), and
+- it was opened through this browser's file picker (`showOpenFilePicker`,
+  Chromium), whose handle the library holds in memory for that open only. No
+  handle is ever stored. Before each write the library reads the file behind
+  the handle: if it is not what this open read or last wrote (another program
+  saved it), nothing is written over it and the save is held as below.
+
+Every other save (no handle: Safari, Firefox, a dropped file; a copy; a
+read-only file) is held by the library, which offers "Save a copy" (or "Save
+as a new file") as a download from its own page, after a click. A chip says
+**"Changes only in this tab"** from the document's first recovery copy or held
+save until the changes are known to be in a file: a write through the handle,
+the exported bytes opened again here (their hash matches), or the person's
+"I've saved it". A started download clears nothing. Closing a document with
+changes only in this tab asks first, and so does leaving the page.
+
+The recovery copy (from releases whose document speaks the store port, slides
+1.3.0 on) is the crash cache for all of that. It stays in this tab's memory past
+the open, keyed by the hash of the bytes it was taken against: the SAME bytes
+reopened get it back (the shell offers Restore), never another file with the
+same docId. It goes when a handle write lands (`recovery` only; the member key
+stays for the open), when the person settles it as above, or when a save shows
+the document became encrypted. An encrypted document never has a store.
+
+The port is the only channel: a save posted to the library's window is
+ignored. The library checks every save message (the exact key set, a purpose
+from the list, bounded strings, rising numbers), takes one at a time, answers
+saves past a rate with a refusal, and closes a document that keeps sending what
+it does not accept. A save it does not accept gets no answer and no write.
+
+In-place writes and a relay: the production frame has no relay today. Before a
+production build gives the frame one, either the release floor for live rooms
+ships or in-place handle writes are turned off for live opens (export only).
 
 ## Build and run locally
 
@@ -356,26 +440,69 @@ in it yet.
 |---|---|
 | `scripts/test-home-web.mjs` | the library and frame in a real browser (`BENTO_BROWSER=chromium\|webkit\|firefox`): verification, network allow-list, frame-page standalone refusals, downloads, navigation |
 | `scripts/test-home-web-mutants.mjs` | nineteen mutants, each red on the row that guards it |
+| `scripts/test-home-web-writeback.mjs` | stage 2: saving through the handle (Chromium) and by export (every engine), the hostile frame, packs, encryption, recovery past the open (S.1a), read-only verdicts, the chip, saves only from the port; `--mutants [--shard k/n]` runs its own mutants |
 | `scripts/test-home-web-build.mjs` | production-build refusals, the release's `--home-web` options and history choice, a rehearsal release with `--home-web` |
 | `scripts/test-home-web-build-mutants.mjs` | mutants of those refusals, each red on its row |
 | `scripts/test-home-web-out.mjs` | where a release may put the build: identity containment, the macOS firmlink row and its mutant |
 | `scripts/test-home-web-identity.mjs` | the bento/id agent with the real sign-in host and a CDP virtual authenticator; `--mutants`: one per rule |
 | `scripts/test-home-web-404.mjs` | the 404 page: what the build emits, how `serve.mjs` answers an unknown path, how the release list describes it; `--mutants` runs its own mutants |
 | `scripts/test-home-web-offline.mjs` | stage 3: the worker, offline, updates, the kill-switch drill, the status failing closed, install, the network allow-list; `--mutants` runs its own mutants |
+| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown; `--mutants`: one per rule |
 | `scripts/test-shell-standalone.mjs` | every app shell points to bento.page and never depends on it |
 
 Chromium and the build rig run in the required `validate` check; WebKit,
 Firefox and the mutant rigs in `ci-home.yml` (`home-web-engines`,
-`home-web-offline-engines`).
+`home-web-offline-engines`, `home-web-writeback-engines`).
 
-## bento/id in the library (`--dev --identity`, development only)
+## bento/id in the library (`--identity`)
 
-`build.mjs --dev --identity --directory-keys <json>` adds the bento/id agent
-(`src/identity.ts`, `src/identity-ui.ts`, `identity.html`). Without the flag
-nothing of it is in the page, and every file it serves is byte-identical to
-a build without this code. It stays a development build until the directory's keys are pinned
-for release and the directory and the sign-in host are deployed. A production
-build (without `--dev`) refuses `--identity` and `--directory-keys`.
+`build.mjs --identity` adds the bento/id agent (`src/identity.ts`,
+`src/identity-ui.ts`, `identity.html`). Without the flag nothing of it is in
+the page, and every file it serves is byte-identical to a build without this
+code.
+
+- **Production identity carries the kernel's pinned keys, and only those.** A
+  production `--identity` build (no `--dev`) reads the directory keys from
+  `kernel/src/directory-keys.ts` (`DIRECTORY_KEYS`), records the source and
+  the kids in `build.json`, and builds only for the library at
+  `https://home.bento.page`. Until the kernel pins keys it is refused: "no
+  pinned directory keys". `--directory-keys <json>` stays a development seam,
+  refused in production with or without `--identity`, and every other seam
+  (`--key`, `BENTO_HOME_WEB_MUTANT`, no `--history`) is still refused with
+  `--identity` added.
+- **A release opts in.** `release.mjs --home-web --home-web-identity` passes
+  `--identity`; without the flag a release builds no identity, as before. With
+  it, a tree whose kernel pins no keys is refused before anything is signed.
+- **One set of origins.** The directory, the sign-in host and the library are
+  `scripts/lib/id-origins.mjs`: the agent and `build.mjs` import it (the
+  `connect-src` directory is the agent's own constant), and
+  `scripts/test-id-origins.mjs` pins every other copy (the sign-in host, the
+  directory, the kernel's roster rules, the release tooling, the hosting rules,
+  the rigs' stubs) to it. A copy that drifts or goes missing fails.
+- **The kill switch comes first.** bento/id starts only once the status check
+  (`offline.ts`) has answered `current` or `unreachable`: while it is pending
+  nothing of bento/id shows or reaches the directory. A withdrawn or untrusted
+  build stops bento/id with the page, and tells the library's other tabs of the
+  same build (a `BroadcastChannel`), which stop too: no tab of a withdrawn
+  build checks in again. A stop naming another build is ignored. An untrusted
+  status in one tab therefore stops every tab of that build: a denial of
+  service only, which anyone on the network path can already cause one tab at
+  a time. The keys stay: withdrawal is about code. The worker's Trusted Types
+  policy is made at startup, before the status check awaits anything, so no
+  code running during the check can take its name.
+- **The status is asked again every hour.** Before each hourly check-in the
+  library fetches the status again (`recheckStatus` in `offline.ts`): a build
+  withdrawn while its tabs stay open stops at the next hour, without a reload.
+  A check-in, on load or hourly, runs only when the release channel gave an
+  HTTP answer (a 404 counts). With no answer at all (offline, or a network that
+  blocks `bento.page` and lets `id.bento.page` through) the line keeps showing
+  what it holds and checks in with no one that hour.
+- **Hosting, offline.** `scripts/check-home-web-hosting.mjs <out>` checks a
+  built tree against bento/id's hosting rules for bento/home (frame-ancestors
+  `'none'`, COOP at most `same-origin-allow-popups`, one CSP per path, every
+  `.html` file in the tree named by a rule of its own, no
+  `/.well-known/webauthn`), from the same rules `scripts/check-id-hosting.mjs`
+  applies to the live host.
 
 - **No WebAuthn here.** The passkeys belong to rp `id.bento.page`, which this
   origin cannot use. Every ceremony runs on the sign-in host
@@ -396,38 +523,95 @@ build (without `--dev`) refuses `--identity` and `--directory-keys`.
 - **Sign out sticks, in every tab.** Tabs share the store, so a check-in
   writes only over the record it renewed, checked and written in one
   transaction: after a sign-out or a new sign-in (in this tab or another) it
-  writes nothing back and takes what the store holds. Another tab may still
-  show the old state until its next check-in, but it never writes it back. A
-  store that fails does not stop the hourly check-in.
+  writes nothing back and takes what the store holds. Every write is announced
+  to the other tabs (a `BroadcastChannel` carrying nothing; each re-reads the
+  store), and a tab that becomes visible re-reads it too, so another tab shows
+  a sign-out at once rather than at its next check-in. A store that fails does
+  not stop the hourly check-in.
 - **24 hours, 7 days.** A check-in signed by `W` (`wren.`) renews the 24-hour
   countersign on load and every hour, until 7 days after the ceremony. A day
   before that the line asks "Confirm it's you": a new ceremony, new keys.
 - **Incidents and revocations.** An incident record covering this key's
   ceremony (or one that cannot be read, or still open), or the directory
-  saying the key is revoked, deletes the keys; only a new ceremony signs the
-  browser in again.
+  saying the key is revoked or retired, deletes the keys; only a new ceremony
+  signs the browser in again.
+- **Old keys are retired.** A key the library stops keeping is retired at the
+  directory: the kernel's `wret.` without a successor, signed by `W` itself,
+  on bento/home's own route (never through the sign-in host). That happens at
+  Sign out (after the store has forgotten the key), when a held key fails its
+  check on load and is dropped, and after a new ceremony replaces it (a
+  cancelled or failed ceremony retires nothing). From then on the directory
+  refuses the key's renewals, so a copy of `W` taken earlier dies with its
+  last countersign, within 24 hours. It is best effort and never waited for:
+  a directory that does not answer leaves the sign-out exactly as fast.
 - **Policy.** `connect-src` adds the directory (`https://id.bento.page`) and
-  nothing else; Trusted Types stay required with no policy; the line is text
-  only.
+  nothing else; Trusted Types stay required with the worker's one policy; the
+  line is text only.
+
+Still to come before production identity can deploy: the kernel's pinned
+directory keys; the security floor (no identity below it); signed incident
+records verified under the pinned keys; the bridge identity ops that give a
+document `__bentoIdentity`; retiring the old `W` at a new ceremony; and the
+device runs (iOS popups, a backgrounded tab, a Safari restart, the installed
+app).
 
 bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
 | route | request | answer |
 |---|---|---|
 | `POST /v1/home/challenge` | `{address}` | `{nonce}` |
-| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'cap' \| 'unknown', incidents}` |
+| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'retired' \| 'cap' \| 'unknown', incidents}` |
+| `POST /v1/home/retire/challenge` | `{address}` | `{nonce}` |
+| `POST /v1/home/retire` | `{wret, sig}` | `{ok, retiredAt}` |
 
 `scripts/lib/id-web-directory-stub.mjs` is the full contract, with every check
 in order. `scripts/test-home-web-identity.mjs` drives the real library and the
 real sign-in host against it (`--chrome`, and `--mutants`: a mutant per rule).
 
-## Not in stage 1
+## Live sessions (`--dev --live`, development only)
 
-- Saving. ⌘S in the document is declined and the library says so. The
-  per-document store over the frame's port exists (above); write-back with a
-  re-splice into the verified shell is next.
+`--live` adds exactly one relay origin to the FRAME's `connect-src`, as `wss:`
+for the session and `https:` for its encrypted blobs (`--sync-origin` picks the
+relay; the default is the shipped `wss://sync.bento.page`, and a local `ws://`
+relay is accepted for development; its host must be a plain DNS name or an IP
+literal, since it lands in a CSP source verbatim, so `*`, `;`, `,` and userinfo
+are refused). Nothing else changes: the library's page
+and headers, and the frame page's bytes, are identical to a build without it.
+The relay is fixed at build time. A document names its relay inside its own
+`collab.room`, so the frame's policy is what holds it to this one: any other
+host is refused by the browser, and the kernel's `bento-sync-url` override is
+unreachable from the opaque frame.
+
+A production build refuses `--live`: whether bento/home ships with live
+sessions on is the maintainer's decision.
+
+**No released shell joins from the frame yet.** The kernel keeps a document
+off the network when it is framed, opaque and storage-less (`sandboxed()` in
+kernel/src/net.ts: that is how Microsoft Teams previews an attachment, and the
+rule is what keeps a Teams pane quiet). The library's frame is all three, so
+slides 1.2.10 opens a live document there and opens no socket; the rig
+measures exactly that, and the page still says the document is not live here.
+Joining from the frame needs a kernel change that tells a host frame from an
+embedded preview, and a release that carries it.
+
+A read-only open (an unverifiable file shown in the newest release) is given no
+session: its `collab` is removed before the splice, because its credentials
+would let code the file never chose write to the room.
+
+Each open is a new frame, and closing the document removes it, which closes any
+socket it held. Until stage 2 there is no persistent store, so a document that
+joins as an invited member mints a new member key on every open.
+
+## Not built yet
+
+- Update on request: re-splicing an old file's document into the newest
+  release, keeping the original bytes as a sibling. A file runs and saves in its
+  own release.
+- A recovery cache that outlives the tab (see "The document's store").
+- Persisted file handles: a handle lives for one open.
 - A security floor in the release history (a signed mark on releases with known
   script bugs): stage 1 runs any release in the history, with no storage, keys
   or handles to reach.
-- The relay: a live document opens as it was last saved, and the page says it
-  is not live here.
+- The relay, in a production build: a live document opens as it was last
+  saved, and the page says it is not live here (see "Live sessions" above for
+  the development build).
