@@ -9,6 +9,11 @@
   .idc-card p { margin: 0 0 10px; overflow-wrap: anywhere }
   .idc-file { font-weight: 600; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg) }
   .idc-caveat { color: var(--muted); font-size: 13px }
+  /* the indicator (idport.ts): its own strip under the bar, the address always whole (it wraps) */
+  .id-in-use { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 14px }
+  .id-in-use[hidden], body:not(.viewing) .id-in-use { display: none }
+  .id-in-use > span { font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 12em }
+  .id-in-use button { padding: 2px 12px; font-size: 13px; flex: 0 0 auto }
   .idc-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px }
 </style>
 <section class="id" id="id-box" hidden>

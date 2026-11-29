@@ -17348,3 +17348,25 @@ unless the deletion is carried out.
 Guards: `scripts/test-directory-deletion.ts` (the never-settling call) and
 `scripts/test-directory-g-rows.ts` (R1-adel, R1-burn-adel, R-cs-adel), each
 with mutants.
+
+## 2026-11-29 — bento/home in a browser: the bar shows when an open holds the person's bento/id, and takes it back
+
+Follow-up to the identity port. Once a person chooses "Use here", nothing in
+the library said afterwards whether that open had their identity: the dialog
+was gone, and the document can paint anything it likes.
+
+- **A sign in the library's own chrome** ("Your bento/id here: <address>"), a
+  strip of its own under the bar (never in the bar, whose file name the
+  sender chooses; the address wraps and is always whole), shown exactly while
+  the open holds the consent: never before it, never after "Not here", gone
+  when the open closes. The document cannot draw it or hide it.
+- **The library, not the document, decides when it is true.** When this
+  browser stops holding the account the consent named (a sign-out, or another
+  account, in any tab), the open's identity ends for good and the sign goes
+  at once, with no call from the document. The same account signing in again
+  does not bring it back: the person signed out.
+- **"Stop using it" withdraws the identity for the rest of that open:**
+  `whoami` answers null, `sign` is declined and `resolve` answers null, and
+  nothing asks again until the file is opened again (consent stays per open).
+  A signature still being made when it is pressed is not handed out. Stop is
+  per open, like consent: another tab's open of the file keeps its own.
