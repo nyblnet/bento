@@ -49,7 +49,8 @@ import { spliceDoc } from '../home/web/src/verify.ts'
 import { anchors, homeWebSrc } from './lib/mutant-anchors.mjs'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+// imported where the browser launches, after MUTANTS: the anchor check runs where Playwright is not installed
+const playwright = () => import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CHROME = process.argv.includes('--chrome')
 const MUTANTS_RUN = process.argv.includes('--mutants')
@@ -1972,7 +1973,7 @@ const rowHolds = async (name, dist, edits = null) => {
 
 // --try: a headed browser to use the identity-port build by hand (home/web/README.md), then exit when it is closed
 if (process.argv.includes('--try')) {
-  browser = await chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: false })
+  browser = await (await playwright()).chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: false })
   const st = await session(build('try'))
   await ceremony(st)
   const frame = await openDoc(st, { name: 'Try bento-id.bento.html', title: 'Try bento/id' })
@@ -1983,7 +1984,7 @@ if (process.argv.includes('--try')) {
   rmSync(tmp, { recursive: true, force: true })
   process.exit(0)
 }
-browser = await chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
+browser = await (await playwright()).chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
 console.log(`${CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}`)
 try {
   const honest = build('honest')
