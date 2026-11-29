@@ -120,6 +120,8 @@ export const setIdentityHook = (h: IdentityHook) => { identityHook = h }
 interface Session extends Serving {
   frame: HTMLIFrameElement; port: MessagePort | null; pong: number; onReady: (e: MessageEvent) => void; entry: string; store: StoreSession | null
   identity: { close(): void } | null
+  /** the frame said it took the handshake (its 'booting'): a frame that never does refused it */
+  booted: boolean
   served: string; name: string; lastN: number; busy: boolean; window: number; inWindow: number; drops: number
   /** The hash of what the handle's file holds as far as this open knows: the opened bytes, then each write. */
   onDisk: string
@@ -216,7 +218,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   frame.title = shownName(name)
   frame.className = 'doc'
   const { release, writable, handle, kept: k } = opts
-  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, release, writable, handle, kept: k,
+  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, release, writable, handle, kept: k,
     served: html, name, lastN: 0, busy: false, window: 0, inWindow: 0, drops: 0, held: null, onDisk: k.opened }
   document.documentElement.setAttribute('data-bento-save-drops', '0')
   s.onReady = (ev: MessageEvent) => {
@@ -265,7 +267,11 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     s.port.postMessage({ kind: 'ping', n })
     setTimeout(() => {
       // pings are numbered upward, so a later answer also answers this one
-      if (session === s && s.pong < n) fail('The document tried to leave its sandbox, so it was closed.')
+      if (session !== s || s.pong >= n) return
+      // a frame that never took the handshake did not leave anything: an older frame page refuses a
+      // third port (an identity-port library served with a frame site not yet updated)
+      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail('This document could not start: the page that runs documents is a different version from this one. Reload this page; if it keeps happening, wait a little and try again. Your file was not changed.')
+      else fail('The document tried to leave its sandbox, so it was closed.')
     }, PING_MS)
   })
   frame.src = FRAME_URL
@@ -289,6 +295,8 @@ function fromFrame(s: Session, d: unknown) {
     if (typeof n === 'number' && n > s.pong) s.pong = n
   } else if (kind === 'save') {
     void onSave(s, d)
+  } else if (kind === 'booting') {
+    s.booted = true
   } else if (kind === 'boot-failed') {
     say('notice', 'This document could not start.')
     show('notice', true)

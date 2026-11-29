@@ -16723,8 +16723,9 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
   key during the wait, and any focus or visibility change, or entering or
   leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
   it (one fixed window could be). It names the file by the library's shown
-  name on a line of its own, never inside a sentence, and states that a
-  browser sign-in is the light tier. "Not here" is final for the open.
+  name on a line of its own, never inside a sentence, says what the document
+  will see (the address, when the account was set up, when its passkeys were
+  added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
 - **Routine signing within a session.** `sign` refuses with 'reauth' an hour
   after the last signature, a day after the ceremony, or when the clock reads
   earlier than the latest time this browser has read (kept with the sign-in, so

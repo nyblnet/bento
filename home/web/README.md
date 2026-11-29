@@ -573,8 +573,10 @@ key module is there but cannot be read.
   leaving fullscreen, so a
   stream of clicks or a burst of typing never straddles it. A key counts only
   if it was pressed after the dialog went live. It names the file on a line of
-  its own, by the name this page shows, never inside a sentence, and says that
-  a browser sign-in is bento/id's light tier.
+  its own, by the name this page shows, never inside a sentence, says what the
+  document will see (the address, when the account was set up, and when its
+  passkeys were added or removed: what the proof carries), and says that a
+  browser sign-in is bento/id's light tier.
   For rigs and security's probes the root element carries
   `data-bento-consent` (`waiting`, `live`) and `data-bento-id` (served,
   dropped, gated, prompts).
@@ -595,7 +597,7 @@ key module is there but cannot be read.
 
 **Deploy order.** The frame site of an identity-port build must be deployed
 BEFORE its library: an older frame refuses a three-port handshake, so every
-open would fail.
+open would fail (the library then says the two pages are different versions).
 
 Running it end to end needs bento/id's real names (the passkeys belong to
 `id.bento.page`, and the sign-in host accepts only `https://home.bento.page`

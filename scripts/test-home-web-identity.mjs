@@ -1513,7 +1513,7 @@ Object.assign(ROWS, {
       return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
         opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
         file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
-        caveat: document.getElementById('idc-caveat')?.textContent ?? '' }
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '' }
     })
     const early = await settledWithin(p, 1200)
     // a fake dialog the document paints, clicked where it drew it: it is under the library's layer
@@ -1537,6 +1537,8 @@ Object.assign(ROWS, {
       [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
         `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
       [/light tier/.test(view.caveat) && /this browser keeps your key/.test(view.caveat), 'the light tier\'s caveat is in the dialog'],
+      [view.learns.includes(ADDRESS) && /when this account was set up/.test(view.learns) && /passkeys were added or removed/.test(view.learns),
+        `it says what the proof shows: the address, when the account was set up, its passkey changes ("${view.learns}")`],
       [!early, 'whoami waits for the person: no answer while the dialog is up'],
       [fake === 0 && stillUp, `a click on a dialog the document painted reaches neither it nor the library's buttons (${fake}, still up ${stillUp})`],
       [!!me && me.email === ADDRESS && after.gone && !after.inert, '"Use here" answers the identity, removes the dialog and gives the frame back'],
@@ -2134,6 +2136,23 @@ Object.assign(ROWS, {
     ]
   },
 
+  async '[A9] an older frame page given three ports: the open fails closed, saying the versions differ'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    // the library of this build, served with the frame of a build without the identity port (accepts exactly two)
+    const plain = buildPlain(`older-frame-${Math.random().toString(36).slice(2)}`)
+    st.frameRules = parseHeaders(readFileSync(join(plain, 'frame/_headers'), 'utf8'))
+    st.frameHtml = readFileSync(join(plain, 'frame/frame.html'))
+    await st.page.setInputFiles('#file', { name: 'Quarterly plan.bento.html', mimeType: 'text/html', buffer: Buffer.from(deckOf(crypto.randomUUID(), 'x')) })
+    const problem = await until(() => st.page.evaluate(() => { const b = document.getElementById('problem-box'); return !b.hidden && document.getElementById('problem').textContent }), 15000)
+    const present = await st.page.evaluate(() => !!document.querySelector('iframe.doc'))
+    await close(st)
+    return [
+      [!present, 'the open is closed'],
+      [/different version/.test(problem || '') && !/leave its sandbox/.test(problem || ''), `the message states the cause: the frame and library differ in version ("${problem}")`],
+    ]
+  },
+
   async '[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -2349,6 +2368,10 @@ const MUTANTS = {
     A('identity.ts', 'if (now < c.mark || !w.ok || now < w.value.loggedAt - CLOCK_SKEW_MS) return true', 'if (now < c.mark || !w.ok) return true')]],
   'clock-mark-tab-memory': ['[A11] the clock across tabs: a tab never signs below the time another tab already read', [
     A('identity.ts', 'mark: Math.max(ok(stored) ? stored.mark : 0, ok(this.clock) ? this.clock.mark : 0),', 'mark: ok(this.clock) ? this.clock.mark : ok(stored) ? stored.mark : 0,')]],
+  'mismatch-as-escape': ['[A9] an older frame page given three ports: the open fails closed, saying the versions differ', [
+    A('library.ts', '      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail(', '      if (false) fail(')]],
+  'learns-unsaid': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    card.append(title, asks, file, what, learns, caveat, row)\n", "    card.append(title, asks, file, what, caveat, row)\n")]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }

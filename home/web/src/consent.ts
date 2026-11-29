@@ -95,7 +95,10 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     // the file's name alone, set apart: never quoted into a sentence
     const file = el('p', o.name, 'idc-file')
     file.id = 'idc-file'
-    const what = el('p', `If you allow it, this document, and anyone in its live session, is told ${o.address} and when your account's passkeys changed, and it can sign its own routine changes as this browser until you close it.`)
+    const what = el('p', 'If you allow it, this document can sign its own routine changes as this browser until you close it.')
+    // what the proof it is given carries (identity.ts publicIdentity): the address and the roster chain from setup
+    const learns = el('p', `It, and anyone in its live session, will see your address (${o.address}), when this account was set up, and when its passkeys were added or removed.`)
+    learns.id = 'idc-learns'
     const caveat = el('p', 'This is bento/id’s light tier: this browser keeps your key, without the protection of a device’s own secure hardware. Others see your ✓ marked as a passkey sign-in.', 'idc-caveat')
     caveat.id = 'idc-caveat'
     const row = el('div', undefined, 'idc-row')
@@ -106,7 +109,7 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     yes.id = 'idc-yes'
     yes.type = 'button'
     row.append(no, yes)
-    card.append(title, asks, file, what, caveat, row)
+    card.append(title, asks, file, what, learns, caveat, row)
     layer.append(card)
 
     let liveAt = Infinity
