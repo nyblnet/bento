@@ -199,6 +199,24 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-directory-consent.ts
 
+    - name: bento/id directory account deletion
+      # Account deletion in the directory (deletion.js and its hooks in
+      # roster.js and worker.js), against the real worker and Roster object: a
+      # member's adel. queued 72 hours behind a notice the mailer accepted;
+      # Cancel bars the asker 72 hours whatever its kind; Remove suspends it
+      # with a q link the kernel verifies; a reset request drops a waiting
+      # deletion for good; execution only on the head it named, the record
+      # signed and stored before anything is removed, and every place peers
+      # read answering "deleted". No deletion is asked at bento/home's
+      # request, so none is in the incident lever's index, and the lever skips
+      # a deleted account.
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion.ts
+
+    - name: bento/id directory account deletion mutants, each red on its row
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion-mutants.ts
+
     - name: No frame is both scripted and same-origin
       # Fails on any frame a document can cause that has allow-same-origin AND
       # allow-scripts (or no sandbox at all), across every app's source and
