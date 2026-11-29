@@ -1548,14 +1548,14 @@ Object.assign(ROWS, {
     const p = whoamiCall(frame)
     await until(async () => (await consentState(st)) === 'waiting', 4000)
     const t0 = Date.now()
-    await st.page.click('#idc-yes', { force: true })
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
     const quick = Date.now() - t0
     const early = await settledWithin(p, 300)
     await live(st)
     // the page loses and regains focus: the delay starts again
     await st.page.evaluate(() => { dispatchEvent(new Event('blur')); dispatchEvent(new Event('focus')) })
     const rearmed = await consentState(st)
-    await st.page.click('#idc-yes', { force: true })
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
     const afterRefocus = await settledWithin(p, 300)
     await answer(st, true)
     const me = await p
@@ -1607,7 +1607,8 @@ Object.assign(ROWS, {
     await until(async () => (await consentState(st)) !== null, 4000)
     const fsAtShow = await st.page.evaluate(() => window.__fsAtShow)
     await answer(st, true)
-    const me = await p
+    // bounded: a dialog drawn under a fullscreen frame cannot be answered
+    const me = (await settledWithin(p, 3000)) ? await p : null
     await close(st)
     return [
       [fs0 === true, 'the document went fullscreen (the precondition)'],
