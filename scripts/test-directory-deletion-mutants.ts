@@ -26,7 +26,7 @@ let failures = 0, checks = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
 type Edit = { from: string; to: string }
-type File = 'deletion.js' | 'roster.js' | 'worker.js' | '../../signin/public/account-client.js'
+type File = 'deletion.js' | 'roster.js' | 'worker.js' | 'browsers.js' | 'lever.js' | '../../signin/public/account-client.js'
 type Mutant = Edit & { name: string; file: File; also?: Array<Edit & { file?: File }> }
 const MUTANTS: Mutant[] = [
   // the wait and the execution
@@ -68,11 +68,15 @@ const MUTANTS: Mutant[] = [
   // D-A4: what peers read after
   { name: 'D-A4: GET /v1/roster answers a bare 404 after a deletion', file: 'roster.js',
     from: "      if (!head) return deleted ? out(410, { error: 'deleted', deleted }) : out(404, { error: 'not-found' })", to: "      if (!head) return out(404, { error: 'not-found' })" },
-  { name: "D-A4: a certificate's status after a deletion falls through to unknown", file: 'deletion.js',
-    from: "    return pub ? null : h.out(200, { state: 'deleted', deleted: rec })", to: '    return null' },
-  { name: 'D-A4: a check-in after a deletion falls through to unknown', file: 'deletion.js',
-    from: "    return h.out(403, { error: 'deleted', deleted: rec })\n  }", to: '    return null\n  }',
-    also: [{ from: "    if (!(await h.spend())) return h.out(400, { error: 'nonce' }) // spent first, as every check-in\n", to: '' }] },
+  { name: "D-A4: a certificate's status after a deletion falls through to unknown", file: 'browsers.js',
+    from: "return out(200, deleted ? { state: 'deleted', deleted } : { state: 'unknown' })", to: "return out(200, { state: 'unknown' })" },
+  { name: 'D-A4: a check-in after a deletion falls through to unknown', file: 'browsers.js',
+    from: "      if (deleted) return out(403, { error: 'deleted', deleted })\n", to: '' },
+  { name: 'D-A4: the browser head after a deletion answers a bare 404', file: 'browsers.js',
+    from: "return deleted ? out(410, { error: 'deleted', deleted }) : out(404, { error: 'not-found' })", to: "return out(404, { error: 'not-found' })" },
+  { name: 'D-A4 (security-check-1014 n2): the check-in judges the deletion BEFORE its ripen', file: 'browsers.js',
+    from: "    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string'", to: "    const early = await deletionRecord(s)\n    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string'",
+    also: [{ from: "      const deleted = await deletionRecord(s)\n      if (deleted) return out(403", to: "      const deleted = early\n      if (deleted) return out(403" }] },
   { name: "the sign-in host's adel. text drifts from the kernel's (address not base64url)", file: '../../signin/public/account-client.js',
     from: "  return ['adel', b64u(new TextEncoder().encode(address)), headHash, nonce].join('.')", to: "  return ['adel', address, headHash, nonce].join('.')" },
   { name: "F2: the deletion's void link answers unknown afterwards", file: 'deletion.js', from: "  await s.put('ended', [{ h: p.voidTok, why: 'deleted', at: now }])\n", to: '' },
@@ -87,10 +91,15 @@ const MUTANTS: Mutant[] = [
   { name: 'N2: an unsent waiting change does not block a deletion', file: 'deletion.js',
     from: "    if (await s.get('pend')) return out(409, { error: 'pending' })\n", to: "    if ((await s.get('pend'))?.mailed === true) return out(409, { error: 'pending' })\n" },
   { name: 'N3: an equal passkey counter is accepted', file: 'deletion.js', from: '&& count <= rec.signCount) return', to: '&& count < rec.signCount) return' },
-  { name: 'N3: a check-in for a deleted account does not spend its nonce', file: 'deletion.js',
-    from: "    if (!(await h.spend())) return h.out(400, { error: 'nonce' }) // spent first, as every check-in\n", to: '' },
+  { name: 'N3: a check-in for a deleted account does not spend its nonce', file: 'browsers.js',
+    from: "  if (a.op === 'browserCheckin') {\n    if (!(await spend())) return out(400, { error: 'nonce' })\n", to: "  if (a.op === 'browserCheckin') {\n" },
   { name: "N1: Remove for a recovery-key asker stores main's assertion-only evidence", file: 'roster.js',
     from: "signer: target, ...(p.proof ?? (p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion })) } } })", to: 'signer: target, assertion: p.assertion } } })' },
+  // the incident lever (#984) under a queued deletion (ruling-989's carry: row in whichever lands second)
+  { name: 'lever: a run voids whatever waits, a deletion included', file: 'lever.js',
+    from: "const voidable = p && (p.kind ?? 'member') === 'member' && p.rq === HOME_ORIGIN && inWin(p.requestedAt) ? p : null", to: 'const voidable = p ?? null' },
+  { name: 'lever: a revert pressed while a deletion waits goes through', file: 'lever.js',
+    from: "if (await s.get('pend')) return out(409, { error: 'pending' })", to: '' },
   { name: 'N4: the suspension notice calls every asker a passkey', file: 'roster.js',
     from: "        `That ${kind === 'deletion' && p.signerKind && p.signerKind !== 'pk' ? 'key' : 'passkey'} can no longer be used.", to: '        `That passkey can no longer be used.' },
 ]

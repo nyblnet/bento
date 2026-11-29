@@ -451,6 +451,72 @@ const [A1, A2] = await twoKeys(ann)
 }
 
 // =====================================================================
+// 2b. D-A4 under the ripen-first order (#1014): the FIRST browser call after a
+// deletion came due, with no alarm run, carries the deletion out in its ripen
+// and answers deleted with the record, never unknown, revoked or 404
+// =====================================================================
+{
+  const dueOf = async (email: string) => {
+    const a = await Authn.make()
+    ok((await setup(email, a)).status === 200, `${email} is set up`)
+    const devicePub = b64uEnc(crypto.getRandomValues(new Uint8Array(65))), certHash = b64uEnc(crypto.getRandomValues(new Uint8Array(32)))
+    await plant(email, (st) => {
+      st.set(`wd:${devicePub}`, { certHash, signer: a.pub, assertion: null, ceremonyAt: now, rq: '', ob: 0, loggedAt: now, renewedAt: now, revokedAt: null })
+      st.set(`wh:${certHash}`, devicePub)
+    })
+    const r = await askDelete(email, a)
+    ok(r.status === 202, `${email} asks to delete (${r.status})`)
+    now += DELETE_WAIT_MS + MIN // due, and no alarm has run
+    ok(!(await storeOf(email)).get('rdel') && !!(await storeOf(email)).get(`wd:${devicePub}`), `${email}: due, not yet carried out (no alarm ran)`)
+    return { devicePub, certHash }
+  }
+  const e1 = 'del-due-ci@example.com', c1 = await dueOf(e1)
+  const ci = await doOp(e1, 'browserCheckin', { devicePub: c1.devicePub, nonce: 'n' + now, issued: now, aud: 'home' })
+  const rec1 = (await storeOf(e1)).get('rdel') as { text?: string } | undefined
+  ok(ci.status === 403 && ci.j.error === 'deleted' && (ci.j.deleted as { text?: string })?.text === rec1?.text && !!rec1,
+    `the first check-in after a due deletion: 403 deleted with the record (got ${ci.status} ${ci.j.error})`)
+  const e2 = 'del-due-st@example.com', c2 = await dueOf(e2)
+  const stt = await doOp(e2, 'browserStatus', { certHash: c2.certHash })
+  ok(stt.status === 200 && stt.j.state === 'deleted' && !!stt.j.deleted, `the first certificate status after a due deletion: deleted with the record (got ${stt.status} ${stt.j.state})`)
+  const e3 = 'del-due-bh@example.com'
+  await dueOf(e3)
+  const bh = await doOp(e3, 'browserHead', {})
+  ok(bh.status === 410 && bh.j.error === 'deleted' && !!bh.j.deleted, `the first browser head after a due deletion: 410 deleted with the record (got ${bh.status} ${bh.j.error})`)
+}
+
+// =====================================================================
+// 2c. the incident lever (#984) under a queued deletion: a run voids only member
+// changes asked at bento/home's request, so the deletion keeps waiting, and a
+// "Revert this change" link pressed meanwhile is refused (one change at a time)
+// =====================================================================
+{
+  const lev = 'del-lever@example.com', L1 = await Authn.make(), L2 = await Authn.make()
+  ok((await setup(lev, L1)).status === 200, `${lev} is set up`)
+  const t0 = now
+  const add = await request(lev, L1, { add: L2, rq: 'https://home.bento.page' })
+  ok(add.status === 202, `an add asked at bento/home's request waits (${add.status})`)
+  now += ROSTER_WAIT_MS + MIN
+  ok((await current(lev)).head?.members.some((m) => m.pub === L2.pub), 'and takes effect')
+  const del = await askDelete(lev, L1)
+  ok(del.status === 202, `then a deletion is queued (${del.status})`)
+  const before = await pendOf(lev)
+  const n0 = mailbox.length
+  const r = await ROSTER.get(await addressKey(lev)).fetch('https://roster/lever', { method: 'POST', body: JSON.stringify({ id: 'inc-qd', t0, t1: now, op: 'lever' }) })
+  const j = await r.json() as Record<string, number>
+  const after = await pendOf(lev)
+  ok(r.status === 200 && j.voids === 0 && after?.kind === 'deletion' && after?.mailed === true && after?.voidTok === before?.voidTok,
+    `a lever run voids nothing: the deletion still waits, its void link unchanged (${r.status} ${JSON.stringify(j)})`)
+  const im = mailbox.slice(n0).find((m) => m.to === lev && m.kind === 'incident')
+  const rv = (im?.body.match(/https?:\/\/\S+/g) ?? []).map((u) => parseVoidLink(u)).find((l) => l && l.kind === 'v')
+  ok(j.reverts === 1 && !!rv, `the run offers a revert for the add (${j.reverts} reverts, link ${rv ? 'found' : 'missing'})`)
+  const links0 = [...(await storeOf(lev)).keys()].filter((k) => k.startsWith('link:')).length
+  const pr = rv ? await voidPost(lev, rv.token, 'revert') : { status: -1, j: {} as Record<string, unknown> }
+  const links1 = [...(await storeOf(lev)).keys()].filter((k) => k.startsWith('link:')).length
+  ok(pr.status === 409 && pr.j.error === 'pending' && links1 === links0 && (await pendOf(lev))?.kind === 'deletion',
+    `pressing it while the deletion waits: 409 pending, nothing written, the deletion still waits (${pr.status} ${pr.j.error})`)
+}
+
+// =====================================================================
 // 3. D-A1: Cancel bars the asker 72 h whatever its kind; the owner's change goes through
 // =====================================================================
 {

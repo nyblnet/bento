@@ -84,29 +84,6 @@ export async function deletionRecord(s) {
   return r && typeof r.text === 'string' && typeof r.sig === 'string' ? { text: r.text, sig: r.sig } : null
 }
 
-/**
- * The answers that say "deleted" instead of "unknown" (D-A4), for the browser
- * ops roster.js would otherwise hand to browsers.js. Null when the op should
- * run as usual. Only when the account (or the certificate asked about) is gone
- * and a deletion record stands.
- */
-export async function deletedAnswer(obj, a, h) {
-  const s = obj.state.storage
-  const rec = await deletionRecord(s)
-  if (!rec) return null
-  if (a.op === 'browserHead') return (await s.get('head')) ? null : h.out(410, { error: 'deleted', deleted: rec })
-  if (a.op === 'browserStatus') {
-    const pub = typeof a.certHash === 'string' ? await s.get(`wh:${a.certHash}`) : undefined
-    return pub ? null : h.out(200, { state: 'deleted', deleted: rec })
-  }
-  if (a.op === 'browserCheckin') {
-    if (typeof a.devicePub === 'string' && (await s.get(`wd:${a.devicePub}`))) return null
-    if (!(await h.spend())) return h.out(400, { error: 'nonce' }) // spent first, as every check-in
-    return h.out(403, { error: 'deleted', deleted: rec })
-  }
-  return null
-}
-
 /** The roster state the kernel's verifyAdel reads: the stored head (the directory holds the whole chain). */
 async function stateOf(obj, cur) {
   const address = (await parseRos(cur.ros)).value.address

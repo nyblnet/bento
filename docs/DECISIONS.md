@@ -16730,7 +16730,16 @@ settled for the kernel's layout:
   - a certificate's status answers `deleted`;
   - a check-in is refused as `deleted`.
 
+  The browser routes judge this AFTER their ripen (the ripen-first order
+  of the renewal refusals), so the first call after a deletion came due
+  with no alarm run carries the deletion out and answers `deleted` too.
   A new setup at the address works, and its head carries the earlier record.
+- **The incident lever leaves a deletion alone.** A deletion request that
+  names an opener is refused, so no deletion is asked at bento/home's
+  request: none enters the lever's day index, a lever run never voids a
+  waiting deletion, a "Revert this change" link pressed while one waits is
+  refused as pending (one change at a time), and the lever skips a deleted
+  account.
 - **A text that is not an `adel.` never spends its challenge**, which matches
   the kernel's grammar rule. Every other check comes after the spend.
 - **Not built, the maintainer's call:** deletion without a passkey (a mailed

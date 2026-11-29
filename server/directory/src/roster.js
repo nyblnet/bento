@@ -107,7 +107,7 @@ import { buildRip, buildRos, parseRos, verifyResetStop, verifyRosterChain, ROSTE
 import { HOME_ORIGIN, PASSKEY, passkeyOrigins, verifyMemberAssertion, verifyRegistration } from './passkey.js'
 import { BROWSER_OPS, browserOp } from './browsers.js'
 import { deliver, MAIL_TIMEOUT_MS } from './mail.js'
-import { DELETION_OPS, DELETION_VOID_KINDS, deletedAnswer, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
+import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
 import { resetLink, setupLink, voidLink } from './links.js'
 import { addressKey } from './address.js'
 import { indexOb } from './obindex.js'
@@ -688,10 +688,9 @@ export class Roster {
     if (new URL(req.url).pathname === '/lever') return a.op === 'lever' || a.op === 'leverPlan' ? leverOp(this, a, now) : out(400, { error: 'bad-op' })
     const origin = typeof a.os === 'string' ? a.os.slice(0, ROSTER_LIMITS.originMax) : ''
     // the browser certificates (browsers.js): the same object, its own ops
+    // a deleted account (or certificate) answers "deleted" with the record, never "unknown" (D-A4): browsers.js
+    // judges it AFTER its ripen, so a deletion that came due with no alarm is carried out first
     if (BROWSER_OPS.includes(a.op)) {
-      // a deleted account (or certificate) answers "deleted" with the record, never "unknown" (D-A4)
-      const gone = await deletedAnswer(this, a, { spend, out })
-      if (gone) return gone
       return browserOp(this, a, now, { spend, out, origin, fingerprint, notify: (to, subject, lines) => notify(this.env, to, subject, lines) })
     }
     if (DELETION_OPS.includes(a.op)) {
