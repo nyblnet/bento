@@ -150,7 +150,7 @@ function readTag(html        , at        )                  {
  * tag, named "meta<style", and then a real <script> that runs. A search saw a
  * <style> whose close swallowed the script (home-ios, found by a WebKit oracle).
  */
-                                                      
+                                                                        
 const TAG_NAME = /^[a-z][a-z0-9-]*$/
 
 /**
@@ -178,6 +178,19 @@ const UNIQUE_IDS                    = [...CODE_IDS, 'bento-doc']
  * decoded or not (measured against https://html.spec.whatwg.org/entities.json).
  * Exact, then, for the one question it is asked: does this id name a code block?
  */
+/**
+ * A URL attribute's value as a browser reads it. The tokenizer has already turned
+ * a raw NUL into U+FFFD (which the URL parser does NOT trim); then references are
+ * decoded and C0 controls and spaces trimmed.
+ */
+const urlValue = (v        )         => decodeNumericRefs(v.replace(/\u0000/g, '\uFFFD')).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+/** ASCII whitespace trimmed, as a browser trims a token (never JavaScript's wider trim()). */
+const asciiTrim = (v        )         => v.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '')
+/** A data: URL (scheme ASCII case-insensitive). A named reference leaves "&" in place, so it never passes. */
+const isDataUrl = (v        )          => /^data:/i.test(urlValue(v))
+/** A same-document reference ("#…") or a data: URL: the only hrefs a <use>/<image> may carry. */
+const localRef = (v        )          => urlValue(v).startsWith('#') || isDataUrl(v)
+
 export function decodeNumericRefs(v        )         {
   return v.replace(/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g, (_m, h                    , d                    ) => {
     const n = h !== undefined ? parseInt(h, 16) : parseInt(d , 10)
@@ -204,6 +217,7 @@ function rawTextEnd(lower        , name        , from        )         {
 function walk(html        )       {
   const blocks          = [], problems           = []
   const codeIds = new Map                ()
+  const tags             = []
   const lower = asciiLower(html)
   let i = 0
   while ((i = html.indexOf('<', i)) !== -1) {
@@ -243,6 +257,7 @@ function walk(html        )       {
     const tag = parseStartTag(html, i)
     if (!tag) { problems.push('an unterminated start tag'); break }
     const name = tag.name
+    tags.push(tag)
     // Bento writes only plain tag names. Anything else ("meta<style", a NUL, a
     // non-ASCII letter) is a tag a scanner and a browser may read differently.
     if (!TAG_NAME.test(name)) problems.push(`a start tag named ${JSON.stringify(name)}`)
@@ -259,6 +274,16 @@ function walk(html        )       {
       if (UNIQUE_IDS.includes(id)) codeIds.set(id, (codeIds.get(id) ?? 0) + 1)
     }
     if ([...tag.attrs.keys()].some((n) => n.startsWith('on'))) problems.push(`an on*= attribute on <${name}>`)
+    // Markup that reaches the network or sends what a person types, which no
+    // genuine file carries (measured across every shell and save, 2026-11-29):
+    // a form, a ping, an svg <use>/<image>/<feImage> pointing anywhere but this
+    // document or a data: URL, and any <link> but the data: favicon slides writes.
+    // NOT a beacon ban: <img>, media, CSS url() and the like still fetch, and are
+    // the host CSP's to govern (img-src/media-src).
+    if (name === 'form') problems.push('a <form>')
+    if (tag.attrs.has('ping')) problems.push(`a ping= attribute on <${name}>`)
+    if ((name === 'use' || name === 'image' || name === 'feimage') && ['href', 'xlink:href'].some((n) => tag.attrs.has(n) && !localRef(tag.attrs.get(n) ))) problems.push(`a <${name}> whose href is not "#…" or data:`)
+    if (name === 'link' && !(asciiTrim(asciiLower(tag.attrs.get('rel') ?? '')) === 'icon' && isDataUrl(tag.attrs.get('href') ?? ''))) problems.push('a <link> other than a data: icon')
     if (name === 'script' && (tag.duplicate || tag.slash)) problems.push(`a <script> start tag with a ${tag.duplicate ? 'duplicate attribute' : '"/" between attributes'} (Bento writes neither)`)
     if (RAW_TEXT.includes(name)) {
       const close = rawTextEnd(lower, name, tag.end)
@@ -290,7 +315,12 @@ function walk(html        )       {
     i = tag.end
   }
   for (const [id, n] of codeIds) if (n > 1) problems.push(`${n} elements carry the id ${id} (exactly one may)`)
-  return { blocks, problems }
+  return { blocks, problems, tags }
+}
+
+/** Every start tag the walk meets, in document order, read exactly as gate 1 reads them (comments and raw text skipped). */
+export function startTags(html        )             {
+  return walk(html).tags
 }
 
 /** Every <script> and <style> element in the file, with its raw text, in document order. */

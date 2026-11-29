@@ -338,12 +338,22 @@ const libraryPolicy = [
 libHtml = libHtml
   .replace('<!--LIBRARY_CSP-->', () => `<meta http-equiv="Content-Security-Policy" content="${libraryPolicy}">`)
   .replace('<!--LIBRARY_SCRIPT-->', () => `<script>${libJs}</script>`)
-const { scanBlocks, markupProblems } = await import('../../kernel/src/gate1.ts')
+const { scanBlocks, markupProblems, startTags } = await import('../../kernel/src/gate1.ts')
 const oneScript = (html, js, what) => {
   const scripts = scanBlocks(html).filter((b) => b.tag === 'script')
   if (scripts.length !== 1 || scripts[0].text !== js) die(`${what}: the tokenizer does not see exactly the one script we wrote`)
-  // our own page carries one meta CSP on purpose; anything else gate 1 objects to is refused
-  const p = markupProblems(html).filter((x) => x !== 'a <meta> refresh or CSP' || html.split('http-equiv="Content-Security-Policy"').length !== 2)
+  // our own page carries one meta CSP and (the library) one web-app manifest link on
+  // purpose: it is the app's page, not a document. Anything else gate 1 objects to is refused.
+  // The manifest is excused only when, of the <link> ELEMENTS gate 1's own walk meets
+  // (never text in a comment or an attribute), the one that is not the data: icon is
+  // exactly <link rel="manifest" href="/manifest.webmanifest">.
+  const links = startTags(html).filter((t) => t.name === 'link' && !(t.attrs.get('rel') === 'icon' && /^data:/.test(t.attrs.get('href') ?? '')))
+  let manifest = links.length === 1 && links[0].attrs.size === 2 && links[0].attrs.get('rel') === 'manifest' && links[0].attrs.get('href') === '/manifest.webmanifest' ? 1 : 0
+  const p = markupProblems(html).filter((x) => {
+    if (x === 'a <meta> refresh or CSP') return html.split('http-equiv="Content-Security-Policy"').length !== 2
+    if (x === 'a <link> other than a data: icon' && manifest) { manifest--; return false }
+    return true
+  })
   if (p.length) die(`${what}: ${p[0]}`)
 }
 oneScript(libHtml, libJs, 'library page')
