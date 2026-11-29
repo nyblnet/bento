@@ -16758,6 +16758,38 @@ port's change. scripts/test-gate1-oracle.mjs also asks the browser what
 fails against the previous gate 1 in Chromium and WebKit and passes against this
 one. Nine gate-1 mutants are pinned to their rows.
 
+## 2026-11-29 — Native hosts require exact UTF-8 before gate 1, and refuse any byte-order mark
+
+**Decision.** The iOS and Android hosts judge a document's bytes only when they
+are exactly UTF-8 and do not start with a byte-order mark. Anything else is
+UNKNOWN before gate 1 runs: no pinned CSP, no identity, and the document still
+opens as an unknown one. iOS: `home/ios/ServedBytes.swift` (the text must
+re-encode to the very bytes it came from, and an EF BB BF prefix is refused).
+Android: `ReleaseHistory.judge`/`exactText` (a reporting UTF-8 decoder, and the
+same prefix check).
+
+**Why.** Gate 1 judges text; these hosts serve bytes with `charset=utf-8`. A
+lenient decode (`String(decoding:as:)`, `String(bytes, UTF_8)`) repairs what it
+cannot read with U+FFFD and lets the gate judge that, while a browser honours a
+byte-order mark over the header and decodes the bytes differently. The two
+readings must be the same document, and only exact UTF-8 makes them so.
+Desktop (`from_utf8`) and bento/home on the web (a fatal decoder) already
+required this; the extension serves a string, so nothing is decoded twice.
+
+**The UTF-8 BOM.** It is valid UTF-8, and a browser reads such a file as UTF-8,
+so accepting it would not be unsafe; desktop and the web host accept it today
+(the gate sees a leading U+FEFF). The native hosts refuse it anyway: Bento never
+writes one, and refusing every mark is a rule with no encoding argument in it.
+The hosts differ here only on a file Bento cannot produce.
+
+**Measured.** scripts/test-home-served-bytes.mjs, on the frozen real 1.2.10
+shell and its signed history: a real WKWebView served with `charset=utf-8` reads
+the UTF-16 rows as UTF-16 (so the rows are live); every refusal row is genuine on
+the lenient reading and unknown through ServedBytes; two in-rig mutants (each
+guard removed) turn their rows red; source pins over both hosts' decode paths,
+each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
+BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
 ## 2026-11-29 — Gate 1 refuses four markup shapes Bento never writes (not a beacon ban)
 
 **The rule.** A file is not genuine if it carries a `<form>`, any `ping=`
