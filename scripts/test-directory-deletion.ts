@@ -32,6 +32,8 @@ import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { ROSTER_LIMITS } from '../server/directory/src/roster.js'
 import { CONSENT_RP, linkOut } from '../server/directory/src/consent.js'
+import { WEB_ROUTES } from '../server/directory/src/seam.js'
+import { buildDeviceCert } from '../kernel/src/devices.ts'
 import { buildConsent, consentTranscript } from '../kernel/src/statements.ts'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos, verifyDeletion, readAfterDeletion, parseRdel, verifyRosterChain, accountNameOf, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, DELETE_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
@@ -676,6 +678,131 @@ const keysOf = async (email: string) => [...(await storeOf(email)).keys()].sort(
   const o2 = await rosterObj(e2)
   await fire(o2)
   ok(o2.alarm === now + ROSTER_LIMITS.endedKeepMs, `control, the alarm path: the same purge is scheduled (alarm ${o2.alarm})`)
+}
+
+// =====================================================================
+// 2e. security's re-check of #1018: the index removal's scope (M5) and one
+// deletion run at a time (M4)
+// =====================================================================
+/** A browser enrolment at bento/home's request, through the web routes (as the sign-in host sends it). */
+async function homeEnrol(email: string, a: Authn) {
+  const post = async (path: string, body: unknown) => {
+    const r = await worker.fetch(new Request('https://id.bento.page' + path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': freshIp(), origin: S } }), env as never)
+    const text = await r.text(); let j: Record<string, unknown> = {}; try { j = JSON.parse(text) } catch { /* empty */ }
+    return { status: r.status, j }
+  }
+  const ch = (await post(WEB_ROUTES.challenge, { address: email })).j as { nonce: string; at: number; rosHash: string }
+  const W = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])) as CryptoKeyPair
+  const X = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])) as CryptoKeyPair
+  const pub = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', W.publicKey))), kx = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', X.publicKey)))
+  const text = buildDeviceCert({ kind: 'wdev', devicePub: pub, consentPub: null, kx, address: email, rosHash: ch.rosHash, label: 'Chrome on Mac', via: 'passkey', ceremonyAt: ch.at, dirNonce: ch.nonce })
+  const as = await a.assert(text)
+  return post(WEB_ROUTES.enrol, { text, rq: 'https://home.bento.page', assertion: { id: a.cid, userHandle: null, ...as } })
+}
+const shardsOf = async (email: string) => { const k = `a:${await addressKey(email)}`; return [...OBX.objs.entries()].filter(([n, o]) => n.startsWith('ob:') && o.store.has(k)).map(([n]) => n).sort() }
+
+// M5: two accounts in one day's shard, one of them also in another day by a browser enrolment at bento/home's request;
+// deleting it takes it out of both, and the other account stays
+{
+  now += DAY
+  const a = 'del-ix-a@example.com', b = 'del-ix-b@example.com'
+  const A1 = await Authn.make(), A2 = await Authn.make(), B1 = await Authn.make(), B2 = await Authn.make()
+  await setup(a, A1); await setup(b, B1)
+  const ra = await request(a, A1, { add: A2, rq: 'https://home.bento.page' })
+  const rb = await request(b, B1, { add: B2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(a); await current(b)
+  now += DAY
+  const en = await homeEnrol(a, A1)
+  const sa = await shardsOf(a), sb = await shardsOf(b)
+  ok(ra.status === 202 && rb.status === 202 && en.status === 200 && sa.length === 2 && sb.length === 1 && sa.includes(sb[0]),
+    `positive control: a is filed under two days (a change, and a browser enrolment at bento/home's request), b under one of them (${ra.status} ${rb.status} ${en.status} ${JSON.stringify(en.j.error ?? '')}; a ${sa.join(',')}; b ${sb.join(',')})`)
+  await askDelete(a, A1)
+  now += DELETE_WAIT_MS + MIN
+  await fire(await rosterObj(a))
+  ok((await head(a)).status === 410 && (await shardsOf(a)).length === 0, `the deletion takes a out of both days, the enrolment's included (${(await shardsOf(a)).join(',') || 'none'})`)
+  ok(JSON.stringify(await shardsOf(b)) === JSON.stringify(sb), `b, in the shared day, stays filed (${(await shardsOf(b)).join(',')})`)
+}
+
+// M4: the index calls are subrequests, so the input gate opens while they wait. Model it: OBINDEX calls leave the gate,
+// and the first 'remove' hangs until released.
+function hangFirstRemove() {
+  const realOb = env.OBINDEX as typeof OBX
+  let release: () => void = () => {}, reachedIt!: () => void
+  const reachedP = new Promise<void>((r) => { reachedIt = r })
+  let armed = true
+  env.OBINDEX = {
+    idFromName: (n: string) => n,
+    get(id: string) {
+      const st = realOb.get(id)
+      return { fetch: (u: string, init?: RequestInit) => outgoing(async () => {
+        const body = JSON.parse(String(init?.body ?? '{}'))
+        if (armed && body.op === 'remove') { armed = false; reachedIt(); await new Promise<void>((r) => { release = r }) }
+        return st.fetch(u, init)
+      }) }
+    },
+  }
+  // bounded: a run that never calls the index (a mutant) is a red row, never a hung rig
+  const reached = (async () => { let t: ReturnType<typeof setTimeout> | undefined; const r = await Promise.race([reachedP.then(() => true), new Promise<boolean>((res) => { t = setTimeout(() => res(false), 2000) })]); clearTimeout(t); return r })()
+  return { reached, release: () => release(), restore: () => { env.OBINDEX = realOb } }
+}
+const deletedMails = (e: string) => mailsTo(e).filter((m) => /was deleted/.test(m.subject)).length
+// M4 Q3: a reader and a home add during the hung remove: the deletion runs once, its record is signed once
+{
+  now += DAY
+  const c = 'del-q3@example.com', C1 = await Authn.make(), C2 = await Authn.make(), C3 = await Authn.make()
+  await setup(c, C1)
+  await request(c, C1, { add: C2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(c)
+  await askDelete(c, C1)
+  now += DELETE_WAIT_MS + MIN
+  const hg = hangFirstRemove()
+  const m0 = deletedMails(c)
+  const fireP = fire(await rosterObj(c))
+  const gotQ3 = await hg.reached
+  ok(gotQ3, 'positive control: the run reaches its first index call and waits there')
+  const rdel1 = JSON.stringify((await storeOf(c)).get('rdel'))
+  const cur = await current(c)
+  const ch3 = await challenge(c)
+  const ros3 = cur.head ? buildRos({ address: c, seq: cur.head.seq + 1, prev: await sha256b64u(cur.text), members: [...cur.head.members, { kind: 'pk', pub: C3.pub, quarantined: false }], dirNonce: ch3, created: now }) : ''
+  now += 5
+  const add = await api('POST', '/v1/roster/request', { email: c, ros: ros3, credId: C1.cid, assertion: await C1.assert(ros3), reg: await C3.register(b64uDec(ch3)!), rq: 'https://home.bento.page' })
+  hg.release()
+  await fireP
+  hg.restore()
+  const keys = [...(await storeOf(c)).keys()].filter((k) => !k.startsWith('spent:')).sort().join(',')
+  ok(deletedMails(c) - m0 === 1, `a reader during the hung index call does not carry the deletion out again: one "was deleted" mail (${deletedMails(c) - m0})`)
+  ok(rdel1 === JSON.stringify((await storeOf(c)).get('rdel')), 'the record is signed once, never re-signed by a second run')
+  ok(add.status === 409 && add.j.error === 'pending', `a change at bento/home's request meanwhile: 409 pending, the deletion still waits for its one run (got ${add.status} ${add.j.error})`)
+  ok((await shardsOf(c)).length === 0 && keys === 'ended,rdel', `afterwards the account is in no day of the index and only ended+rdel are kept (${keys})`)
+}
+// M4 Q4: a new account cannot be set up at the address while the one run is under way, so none is wiped when it resumes
+{
+  now += DAY
+  const d = 'del-q4@example.com', D1 = await Authn.make(), D0 = await Authn.make()
+  await setup(d, D1)
+  await request(d, D1, { add: D0, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(d)
+  await askDelete(d, D1)
+  now += DELETE_WAIT_MS + MIN
+  const hg = hangFirstRemove()
+  const m0 = deletedMails(d)
+  const fireP = fire(await rosterObj(d))
+  const gotQ4 = await hg.reached
+  ok(gotQ4, 'positive control: the run reaches its first index call and waits there')
+  const h1 = await head(d)
+  now += HOUR
+  const N1 = await Authn.make()
+  const su = await setup(d, N1)
+  hg.release()
+  await fireP
+  hg.restore()
+  const after = await head(d)
+  ok(h1.status === 200 && su.status !== 200, `during the run a reader still sees the account and a new setup is refused (GET ${h1.status}; setup ${su.status} ${su.j.error ?? ''})`)
+  ok(after.status === 410 && deletedMails(d) - m0 === 1, `the run then finishes once: 410 deleted, one mail (GET ${after.status}; ${deletedMails(d) - m0} mails)`)
+  // and the address can be set up again afterwards, the new account intact
+  const N2 = await Authn.make()
+  const su2 = await setup(d, N2)
+  ok(su2.status === 200 && (await head(d)).status === 200, `afterwards a new account at the address is set up and stands (${su2.status})`)
 }
 
 // =====================================================================

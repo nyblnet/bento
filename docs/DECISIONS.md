@@ -16746,7 +16746,12 @@ settled for the kernel's layout:
 - **Nothing outlives the deletion but its record.** The account's object
   notes every day it filed the account under in the lever's day index
   (before filing it), and the deletion takes the account out of exactly
-  those days' shards before the purge. A void link minted before the
+  those days' shards before the purge, and nothing else's: the other
+  accounts filed under the same day stay. Those index calls are the
+  deletion's first outgoing requests, so other requests can run while they
+  wait: a deletion is carried out by one run at a time (a request that finds
+  a run under way sees the account still standing), and the days are listed
+  again until none is new. A void link minted before the
   deletion answers `deleted` with its time, never "unknown". The deletion's
   own ended link sets its retention alarm on every path that carries the
   deletion out (the alarm's, or any request's ripen).

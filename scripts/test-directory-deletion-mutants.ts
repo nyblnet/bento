@@ -108,7 +108,17 @@ const MUTANTS: Mutant[] = [
     from: "  if ((await s.get('head'))?.hash !== head.hash) return out(200, counts)\n", to: '' },
   // M3: the lever's day index after a deletion
   { name: 'M3: the deletion leaves the account in the lever\'s day index', file: 'deletion.js',
-    from: "  for (const k of (await s.list({ prefix: 'obday:' })).keys()) await unindexOb(obj.env, k.slice(6), ak)\n", to: '' },
+    from: "    for (const k of days) { await unindexOb(obj.env, k.slice(6), ak); done.add(k) }", to: '    for (const k of days) done.add(k)' },
+  // security's re-check of #1018: the removal's scope (M5: Y1-Y3) and one run at a time (M4)
+  { name: 'M5 Y1: a browser enrolment at bento/home\'s request notes no index day', file: 'browsers.js',
+    from: "    if (ak) await s.put(obDayKey(a.issued), 1) // noted first", to: "    if (false) await s.put(obDayKey(a.issued), 1) // noted first" },
+  { name: 'M5 Y2: the index remove clears the whole day (every account in it)', file: 'obindex.js',
+    from: "      await s.delete(`a:${a.key}`)\n", to: "      await s.delete([...(await s.list({ prefix: 'a:' })).keys()])\n" },
+  { name: 'M5 Y3: only the first noted day is taken out', file: 'deletion.js',
+    from: "    for (const k of days) { await unindexOb(obj.env, k.slice(6), ak); done.add(k) }", to: '    for (const k of days.slice(0, 1)) await unindexOb(obj.env, k.slice(6), ak)\n    break',
+    also: [{ from: "    if (!days.length) break\n", to: '' }] },
+  { name: 'M4: no one-run guard (a request during an index call runs the deletion again)', file: 'deletion.js',
+    from: "  if (obj.deleting) return false\n", to: '' },
   { name: 'M3: the index\'s remove removes nothing', file: 'obindex.js',
     from: "      await s.delete(`a:${a.key}`)\n", to: '' },
   { name: 'M3: a change at bento/home\'s request notes no index day', file: 'roster.js',

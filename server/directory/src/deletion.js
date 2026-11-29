@@ -194,6 +194,16 @@ export async function deletionOp(obj, a, now, h) {
  * one it named; otherwise it is dropped and the address is told why.
  */
 export async function executeDeletion(obj, p, now, h) {
+  // ONE run at a time (security's M4 on #1018): the day-index calls below are subrequests, so the input gate opens
+  // while they wait, and a request's ripen could otherwise start a second run that signs the record again, mails
+  // again, or (after a new setup at the address) has its purge wipe the new account when the first run resumes.
+  // A request that finds a run under way sees the account still standing and the deletion still waiting.
+  if (obj.deleting) return false
+  obj.deleting = true
+  try { return await executeDeletionOnce(obj, p, now, h) } finally { obj.deleting = false }
+}
+
+async function executeDeletionOnce(obj, p, now, h) {
   const s = obj.state.storage
   // never on a clock read from a missing field: a deletion with no times, or one
   // that claims to be due before its 72 hours, is not carried out (it stays, so
@@ -227,7 +237,13 @@ export async function executeDeletion(obj, p, now, h) {
   // out of the incident lever's day index first: every day this account was filed under, as its obday: notes
   // name them (a failed write throws, and the retry finishes it while the notes are still here)
   const ak = await obj.addressKey()
-  for (const k of (await s.list({ prefix: 'obday:' })).keys()) await unindexOb(obj.env, k.slice(6), ak)
+  // listed again until no day is new: a request at bento/home's request while a call waits notes its day first
+  const done = new Set()
+  for (;;) {
+    const days = [...(await s.list({ prefix: 'obday:' })).keys()].filter((k) => !done.has(k))
+    if (!days.length) break
+    for (const k of days) { await unindexOb(obj.env, k.slice(6), ak); done.add(k) }
+  }
   // everything else the object holds for the account goes; the waiting change
   // and the head go LAST, in one batch, so a purge that fails part way leaves
   // the deletion waiting and the next alarm (or request) finishes it
