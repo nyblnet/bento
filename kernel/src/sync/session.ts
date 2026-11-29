@@ -404,7 +404,7 @@ export class SyncSession {
   /** identity proofs peers carry in presence: per-actor verification state (idproof.ts) */
   private ids = new IdProofs()
   /** this copy's own identity, set only from whoami in THIS open (useIdentity) */
-  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string } | null = null
+  private idSelf: { agent: IdentityAgent; pub: string; proof: IdentityProof; hash: string; account: string } | null = null
   /** bumped whenever idSelf is set or cleared, so a stale whoami or signature is discarded */
   private idGen = 0
   /** the current possession proof for idSelf */
@@ -1037,6 +1037,10 @@ export class SyncSession {
   static ID_SIGN_TIMEOUT_MS = 3_000
   /** An answer to an ask is sent at most this often; asks inside it share one answer. */
   static ID_ANSWER_COOLDOWN_MS = 5_000
+  /** A possession proof is re-signed once this old; after a refused or failed one (or a
+   *  whoami asked again), nothing new is asked for before this long. A static so rigs
+   *  can shorten it; peers' acceptance windows (idproof.ts) do not read it. */
+  static ID_REFRESH_MS = ID_PROOF_REFRESH_MS
 
   /**
    * Carry this person's identity in presence, for THIS open: asks `agent`
@@ -1056,7 +1060,7 @@ export class SyncSession {
     const hash = me && typeof me.devicePub === 'string' && me.proof ? await proofHash(me.proof) : null
     if (gen !== this.idGen) return me
     if (me && hash) {
-      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash }
+      this.idSelf = { agent, pub: me.devicePub, proof: me.proof!, hash, account: me.accountPub }
       this.idSendFull = true
     }
     this.pushPresence()
@@ -1074,16 +1078,32 @@ export class SyncSession {
 
   /** The identity fields for one outgoing frame: none when there is no identity or no fresh possession proof. */
   private async identityFields(room: string, hello: boolean): Promise<IdFrameFields> {
-    const me = this.idSelf
+    let me = this.idSelf
     if (!me) return {}
-    const gen = this.idGen
+    let gen = this.idGen
     let ik = this.idIk
     const now = Date.now()
-    if (!ik || ik.room !== room || ik.hash !== me.hash || now - ik.t > ID_PROOF_REFRESH_MS) {
+    if (!ik || ik.room !== room || ik.hash !== me.hash || now - ik.t > SyncSession.ID_REFRESH_MS) {
       if (now < this.idRetryAt) return {}
-      ik = await this.signIdKey(me, room)
+      let got = await this.signIdKey(me, room)
       if (gen !== this.idGen) return {}
-      if (!ik) { this.idIk = null; this.idRetryAt = Date.now() + ID_PROOF_REFRESH_MS; return {} }
+      if (got === 'rekey') {
+        // "Confirm it's you": the agent wants a re-authentication ('reauth'), or has
+        // had one and now signs with a NEW device key. Ask whoami again (at most once
+        // per window) and carry what it answers; the cached key is never just swapped.
+        this.idIk = null
+        this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS
+        const next = await this.reidentify(me, gen)
+        if (!next) return {}
+        me = next
+        gen = this.idGen
+        got = await this.signIdKey(me, room)
+        if (gen !== this.idGen) return {}
+        // the new key must sign for itself; anything else waits for the next window
+        if (got === 'rekey') got = null
+      }
+      if (!got) { this.idIk = null; this.idRetryAt = Date.now() + SyncSession.ID_REFRESH_MS; return {} }
+      ik = got
       this.idIk = ik
     }
     const out: IdFrameFields = { idk: me.pub, idh: me.hash, ik: { t: ik.t, g: ik.g } }
@@ -1091,9 +1111,38 @@ export class SyncSession {
     return out
   }
 
+  /**
+   * whoami again, after a sign said the device key changed or must. An identity
+   * whose key or proof differs becomes this open's identity (its proof goes out on
+   * the next beat, and peers verify it as they would any: a beat proves the new key
+   * only with a possession proof signed by it). The same key and proof: nothing
+   * changes. null, or no proof: consent is withdrawn, as at useIdentity. ANOTHER
+   * ACCOUNT is withdrawn too, never switched to: the person consented to use the
+   * identity whoami named first (an agent answers whoever is signed in now, and
+   * another tab may have signed someone else in).
+   */
+  private async reidentify(me: NonNullable<SyncSession['idSelf']>, gen: number): Promise<SyncSession['idSelf']> {
+    let who: PublicIdentity | null = null
+    try { who = await me.agent.whoami() } catch { who = null }
+    const hash = who && typeof who.devicePub === 'string' && who.proof ? await proofHash(who.proof) : null
+    // ONE check, after both awaits: a withdrawal (or a fresh useIdentity) during the
+    // re-asked whoami OR the hash lands here. Nothing changes state between the two
+    // awaits, so a second check between them could never decide anything.
+    if (gen !== this.idGen || this.idSelf !== me) return null
+    // an answer naming no account cannot be the consented one (undefined === undefined must not pass)
+    if (!who || !hash || typeof who.accountPub !== 'string' || who.accountPub !== me.account) { this.clearIdentity(); return null }
+    if (who.devicePub === me.pub && hash === me.hash) return null
+    this.idGen++
+    this.idSelf = { agent: me.agent, pub: who.devicePub, proof: who.proof!, hash, account: me.account }
+    this.idIk = null
+    this.idSendFull = true
+    return this.idSelf
+  }
+
   private lastIdT = 0
-  /** The agent's possession proof for `me` in `room`, or null (refused, wrong key, or no answer in time). */
-  private async signIdKey(me: NonNullable<SyncSession['idSelf']>, room: string): Promise<SyncSession['idIk']> {
+  /** The agent's possession proof for `me` in `room`; null (refused, or no answer in
+   *  time); or 'rekey' when it refused for re-authentication or signed with another key. */
+  private async signIdKey(me: NonNullable<SyncSession['idSelf']>, room: string): Promise<SyncSession['idIk'] | 'rekey'> {
     const t = Math.max(Date.now(), this.lastIdT + 1)
     this.lastIdT = t
     const text = idProveText(await idNonce(room, this.actor, me.pub, me.hash, t), room)
@@ -1102,6 +1151,8 @@ export class SyncSession {
       Promise.resolve().then(() => me.agent.sign('prove', text)).catch(() => null),
       new Promise<null>((r) => { timer = setTimeout(() => r(null), SyncSession.ID_SIGN_TIMEOUT_MS) }),
     ]).finally(() => clearTimeout(timer))
+    if (res && res.ok === false && res.reason === 'reauth') return 'rekey'
+    if (res && res.ok === true && typeof res.pub === 'string' && res.pub !== me.pub) return 'rekey'
     // the key that signed must be the one the proof certifies
     if (!res || res.ok !== true || res.pub !== me.pub || typeof res.sig !== 'string') return null
     return { t, g: res.sig, room, hash: me.hash }

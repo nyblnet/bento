@@ -16689,6 +16689,107 @@ positive control). Five frame mutants are red on their rows; installing the
 declaration right after `document.close()` instead of first is equivalent
 (every document script is a blob: src and runs only after that task).
 
+## 2026-11-29 — bento/id: after a re-authentication the session asks whoami again and carries the new device key
+
+**The problem.** "Confirm it's you" (the agent's re-authentication) leaves the
+agent signing with a NEW device key. The sync session cached the key whoami named
+at `useIdentity` and dropped any possession signature from another key, and it
+never asked whoami again, so a person who re-authenticated stopped being proven in
+the live session until they reopened the file.
+
+**The rule.** When the agent refuses a possession signature with `reauth`, or
+signs it with a key other than the one the session carries, the session asks
+whoami again, at most once per refresh window (`SyncSession.ID_REFRESH_MS`, 30 s).
+If whoami names another key or proof, that becomes this open's identity: the proof
+goes out on the next beat, and the beat carries a possession proof only when the
+NEW key signs it (a re-sign by any other key waits for the next window). The same
+key and proof: nothing changes. null, or no proof: the identity is withdrawn for
+the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
+withdrawn too, never switched to: consent was given for the identity whoami named
+first, and an agent answers whoever is signed in now (on the web, another library
+tab may have signed someone else in). An answer that names no account at all
+counts as another one. A withdrawal by the person, or a fresh
+`useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
+after both awaits discards the re-ask. A signature that names no
+key is never used. The cached key is never swapped on the agent's word alone, and
+peers judge the switch as they judge any beat (idproof.ts): the new key is proven
+only by a possession proof signed by it, and resolved only through a proof that
+certifies it.
+
+**Also.** `serveIdentity` counts and reports an answer as served only when it is
+posted: one that finishes after `close()` is neither.
+
+**Measured.** scripts/test-sync-keyproof.ts `[K-ID3b reauth]`: a re-authenticated
+agent's new key is proven and resolved at the peer without reopening; a `reauth`
+refusal asks whoami again, and the person is proven again after confirming; a key
+whoami does not name is never proven, with whoami asked at most once per window; a
+re-sign by the old key is not taken; a null whoami withdraws; another account
+withdraws and is never announced; a withdrawal during the re-asked whoami or the
+hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
+key is not used; at the receiver, a switch signed by the old key or carrying the
+old proof is not taken. Eleven mutants, each red on its row
+(scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
+pins the served count, with its mutant.
+
+## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per unique id
+
+**The problem.** Gate 1 (kernel/src/gate1.ts, and its Swift, Kotlin, Rust and
+extension copies) read attribute values literally, while a browser decodes
+character references before it compares: an http-equiv spelled with them was not
+recognised. Gate 1 also checked the code blocks by their literal id among
+`<script>`/`<style>` elements only, while the loader finds them with
+`getElementById`, which matches an element of any kind by its decoded id.
+
+**The rule.** A `<meta>` whose http-equiv carries `&` is refused: Bento writes
+none. Exactly one element in the file may carry each of `bento-rt`,
+`bento-rt-css` and `bento-doc`, with ids compared after decoding NUMERIC
+character references (semicolon optional; invalid code points become U+FFFD);
+the code ids' element must be the pinned block. Named references are left alone
+because none can produce one of those ids: checked against the spec's entity
+table, the only one decoding to ASCII letters, digits or "-" is `&fjlig;` ("fj").
+Ids elsewhere may carry references freely, so documents keep opening; before
+adding `bento-doc`, every genuine shell and saved file in the repository was
+measured to carry exactly one.
+
+**Measured.** Fourteen conformance rows (eleven refused, three genuine
+controls), reached by every port; the Rust corpus test fails on them without the
+port's change. scripts/test-gate1-oracle.mjs also asks the browser what
+`getElementById` returns for each code id and whether the page navigated; it
+fails against the previous gate 1 in Chromium and WebKit and passes against this
+one. Nine gate-1 mutants are pinned to their rows.
+
+## 2026-11-29 — Native hosts require exact UTF-8 before gate 1, and refuse any byte-order mark
+
+**Decision.** The iOS and Android hosts judge a document's bytes only when they
+are exactly UTF-8 and do not start with a byte-order mark. Anything else is
+UNKNOWN before gate 1 runs: no pinned CSP, no identity, and the document still
+opens as an unknown one. iOS: `home/ios/ServedBytes.swift` (the text must
+re-encode to the very bytes it came from, and an EF BB BF prefix is refused).
+Android: `ReleaseHistory.judge`/`exactText` (a reporting UTF-8 decoder, and the
+same prefix check).
+
+**Why.** Gate 1 judges text; these hosts serve bytes with `charset=utf-8`. A
+lenient decode (`String(decoding:as:)`, `String(bytes, UTF_8)`) repairs what it
+cannot read with U+FFFD and lets the gate judge that, while a browser honours a
+byte-order mark over the header and decodes the bytes differently. The two
+readings must be the same document, and only exact UTF-8 makes them so.
+Desktop (`from_utf8`) and bento/home on the web (a fatal decoder) already
+required this; the extension serves a string, so nothing is decoded twice.
+
+**The UTF-8 BOM.** It is valid UTF-8, and a browser reads such a file as UTF-8,
+so accepting it would not be unsafe; desktop and the web host accept it today
+(the gate sees a leading U+FEFF). The native hosts refuse it anyway: Bento never
+writes one, and refusing every mark is a rule with no encoding argument in it.
+The hosts differ here only on a file Bento cannot produce.
+
+**Measured.** scripts/test-home-served-bytes.mjs, on the frozen real 1.2.10
+shell and its signed history: a real WKWebView served with `charset=utf-8` reads
+the UTF-16 rows as UTF-16 (so the rows are live); every refusal row is genuine on
+the lenient reading and unknown through ServedBytes; two in-rig mutants (each
+guard removed) turn their rows red; source pins over both hosts' decode paths,
+each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
+BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
 ## 2026-11-29 — bento/home in a browser: documents ask bento/id through the frame's identity port (development builds only)
 
 The home/web half of ID3: the frame client and the library's consent dialog,
