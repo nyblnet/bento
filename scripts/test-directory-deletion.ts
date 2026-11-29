@@ -855,6 +855,35 @@ for (const what of ['cancel', 'remove'] as const) {
   ok(h.status === 410 && deletedMails(e) - m0 === 1, `the run then finishes once: 410 deleted, one mail (GET ${h.status}; ${deletedMails(e) - m0})`)
 }
 
+// M6, the reset leg: a reset made with a valid link while the run waits on its index call is refused busy, the
+// deletion is carried out once, and the reset's passkey is never added (the link is taken within its day's life)
+{
+  now += DAY
+  const e = 'del-q5-reset@example.com', G1 = await Authn.make(), G2 = await Authn.make(), GR = await Authn.make()
+  await setup(e, G1)
+  await request(e, G1, { add: G2, rq: 'https://home.bento.page' })
+  now += ROSTER_WAIT_MS + MIN; await current(e)
+  mailbox.length = 0
+  const ask = await askDelete(e, G2)
+  const due = ((await pendOf(e))?.ripensAt as number | undefined) ?? now
+  now = due - HOUR // the reset link is asked for an hour before the end of the wait: valid for a day
+  const tok = await resetToken(e)
+  ok(ask.status === 202 && !!tok, `${e}: a deletion waits, and a reset link was mailed (${ask.status}, token ${tok ? 'found' : 'missing'})`)
+  now = due
+  const hg = hangFirstRemove()
+  const m0 = deletedMails(e)
+  const fireP = fire(await rosterObj(e))
+  const got = await hg.reached
+  ok(got, 'positive control: the run reaches its first index call and waits there')
+  const rs = tok ? await reset(e, GR, tok) : { status: -1, j: {} as Record<string, unknown> }
+  const pendThen = (await pendOf(e))?.kind
+  hg.release(); await fireP; hg.restore()
+  const h = await head(e)
+  ok(rs.status === 409 && rs.j.error === 'busy' && pendThen === 'deletion',
+    `a reset during the run: 409 busy, the deletion still the waiting change (got ${rs.status} ${rs.j.error}; pend ${pendThen})`)
+  ok(h.status === 410 && deletedMails(e) - m0 === 1 && !(await storeOf(e)).get(`pk:${GR.pub}`), `the run then finishes once, with no reset passkey kept (GET ${h.status}; ${deletedMails(e) - m0} mails)`)
+}
+
 // =====================================================================
 // 3. D-A1: Cancel bars the asker 72 h whatever its kind; the owner's change goes through
 // =====================================================================
