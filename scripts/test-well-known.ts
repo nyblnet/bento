@@ -168,6 +168,10 @@ const MUTANTS: [string, Mut[]][] = [
   ['a partial write on a bad value', [{ file: S, from: 'const texts = kinds.map((k) => [k, fill(k, given[k])])', to: 'const texts = []; for (const k of kinds) { try { texts.push([k, fill(k, given[k])]) } catch (e) { const d0 = join(out, \'.well-known\'); mkdirSync(d0, { recursive: true }); for (const [k2, t2] of texts) writeFileSync(join(d0, FILES[k2].name), t2); throw e } }' }]],
   ['applinks added to the rp AASA', [{ file: A, from: '"webcredentials": {', to: '"applinks": { "details": [] },\n  "webcredentials": {' }]],
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-well-known.ts', MUTANTS.map(([name, muts]) => ({ name, edits: muts.map((e) => ({ file: e.file, from: e.from, to: e.to })) })))
 
 let bad = 0
 const control = makeTree()

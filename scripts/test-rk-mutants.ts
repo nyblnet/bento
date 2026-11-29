@@ -39,6 +39,10 @@ const MUTANTS: Mutant[] = [
   { name: 'zero is accepted', from: '    if (d >= 1n && d < N) return i\n', to: '    if (d >= 0n && d < N) return i\n' },
   { name: 'the HKDF label is the recovery wrap label', from: "  const label = te.encode('bento/id/rk/v1')\n", to: "  const label = te.encode('bento/id/rc-wrap/v1')\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-rk-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/recovery.ts', from: m.from, to: m.to }] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'rk-mut-'))

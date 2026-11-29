@@ -32,6 +32,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, posix } from 'node:path'
+import { TARGETS } from './mutant-anchors.mjs'
 import { matchTier } from './test-tiers.mjs'
 
 export const APPS = ['slides', 'spaces', 'dash', 'type']
@@ -397,6 +398,7 @@ export const ARTIFACTS = [
   { rig: 'test-shell-standalone.mjs', builds: () => APPS, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read)' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
+  { rig: 'test-mutant-anchors.mjs', targets: true, why: 'checks every mutant suite\'s anchors in files the suites name by computed paths: reads mutant-anchors.mjs TARGETS' },
   { rig: 'test-frame-sandbox.mjs', sources: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes' },
 ]
 
@@ -455,6 +457,7 @@ export function annotate(catalog, graph) {
       for (const a of named.length ? named : APPS) shellApps.add(a)
     }
     const mapped = ARTIFACTS.find((x) => step.scripts.some((p) => p.endsWith(`/${x.rig}`)))
+    if (mapped?.targets) for (const t of TARGETS) for (const f of t.endsWith('/') ? graph.dirFiles(t) : graph.has(t) ? [t] : []) if (!reads.has(f)) reads.set(f, 1)
     if (mapped?.builds) { shellApps.clear(); for (const a of mapped.builds(step)) shellApps.add(a) }
     for (const a of shellApps) { needs.add(`build:${a}`); needs.add(`install:${a}`) }
     const bares = new Set([...importClosure(graph, step.scripts)].flatMap((f) => [...(graph.bare.get(f) ?? [])]))

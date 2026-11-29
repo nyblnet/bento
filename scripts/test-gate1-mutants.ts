@@ -47,6 +47,10 @@ const MUTANTS: Mutant[] = [
     to: `['xmp', 'noembed', 'noframes', 'noscript', 'plaintext'].filter((t) => t !== '${t}').includes(name)`,
   })),
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-gate1-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/gate1.ts', from: m.from, to: m.to }] })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'gate1-mutant-'))

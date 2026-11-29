@@ -19,6 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mutantScope } from './lib/mutant-scope.mjs'
+import { mutantJobs, pool } from './lib/mutant-guard.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const B = 'home/web/build.mjs', R = 'scripts/home-web-release.mjs', REL = 'scripts/release.mjs'
@@ -118,6 +119,9 @@ const MUTANTS = [
   { name: 'served-checked-after-signing', file: REL, from: '  try { servedListCheck({ site, opts: homeWeb, releaseKey: releasePublicKey }) }', to: '  try { }',
     expect: 'no published list and no --home-web-first' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-build-mutants.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: m.file, from: m.from, to: m.to }] })))
 
 const only = process.argv.slice(2)
 const esbuild = path.join(ROOT, 'slides/node_modules/.bin/esbuild')
@@ -130,7 +134,7 @@ let killed = 0, ran = 0
 // browser and times nothing; a kill is still only a FAIL on the mutant's own
 // row). One after another they were the release check's longest wait: 33
 // mutants of about 5 s each, 12 min under load. BENTO_HWB_MUTANT_JOBS=1 runs them in turn.
-const JOBS = Math.max(1, Number(process.env.BENTO_HWB_MUTANT_JOBS) || 4)
+const JOBS = Math.max(1, Number(process.env.BENTO_HWB_MUTANT_JOBS) || mutantJobs(4))
 const runRig = (copy) => new Promise((resolve) => {
   const c = spawn(process.execPath, [path.join(copy, 'scripts/test-home-web-build.mjs')],
     { env: { ...process.env, ESBUILD: process.env.ESBUILD || esbuild, BENTO_HWB_NO_REHEARSAL: '1' } })
@@ -169,11 +173,8 @@ for (const m of MUTANTS.filter((x) => !only.length || only.includes(x.name))) {
   todo.push({ m, d })
 }
 ran = todo.length
-const results = new Array(todo.length)
-let next = 0
-await Promise.all(Array.from({ length: Math.min(JOBS, todo.length) }, async () => {
-  while (next < todo.length) { const i = next++; results[i] = await one(todo[i].m, todo[i].d) }
-}))
+// (beyond the first, each one at once holds a slot of check.mjs's shared budget)
+const results = await pool(todo, JOBS, (t) => one(t.m, t.d))
 // (printed in the suite's order, whatever order they finished in)
 for (const r of results) { console.log(r.line); if (r.killed) killed++ }
 console.log(`\n${killed}/${ran} mutants killed`)
