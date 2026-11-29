@@ -118,8 +118,9 @@ import { issueChallenge, openChallenge } from './challenge.js'
 import { addressKey, normalize } from './address.js'
 import { chainOpts, linkOut } from './consent.js'
 import { HOME_ROUTES, WEB_ROUTES } from './seam.js'
-import { indexOb, signIncident, storedIncidents } from './obindex.js'
+import { indexOb, obDayKey, signIncident, storedIncidents } from './obindex.js'
 import { retiredAt, retireOp, retireRoute } from './retire.js'
+import { deletionRecord } from './deletion.js'
 
 /**
  * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
@@ -543,7 +544,8 @@ export async function browserOp(obj, a, now, h) {
     // the latest RIPENED head: a change that is due takes effect first, and a waiting one is never a head
     await obj.ripen(now)
     const head = await s.get('head')
-    if (!head) return out(404, { error: 'not-found' })
+    // D-A4: judged after the ripen, so a deletion that came due with no alarm is carried out first and answers deleted
+    if (!head) { const deleted = await deletionRecord(s); return deleted ? out(410, { error: 'deleted', deleted }) : out(404, { error: 'not-found' }) }
     return out(200, { rosHash: head.hash })
   }
 
@@ -557,6 +559,7 @@ export async function browserOp(obj, a, now, h) {
     // the time the lever judges it by: never this object's clock, which an issuer up to SKEW_MS ahead or
     // a slow delivery can put on another day
     const ak = a.rq === HOME_ORIGIN ? await obj.addressKey() : null
+    if (ak) await s.put(obDayKey(a.issued), 1) // noted first, so a deletion takes the account out of this day (deletion.js)
     if (ak) await indexOb(obj.env, a.issued, ak)
     // a ceremony begun before a sign-out everywhere cannot finish after it
     const so = await s.get('signoutAt')
@@ -602,7 +605,13 @@ export async function browserOp(obj, a, now, h) {
     // over the mark (security's M1 on #1014), and the certificate would renew until its 7 days are up
     await obj.ripen(now)
     const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined
-    if (!rec) return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })
+    if (!rec) {
+      // D-A4: a certificate the account's deletion removed answers deleted, with the record, never unknown;
+      // judged after the ripen, which carries out a deletion that came due with no alarm
+      const deleted = await deletionRecord(s)
+      if (deleted) return out(403, { error: 'deleted', deleted })
+      return out(403, { error: (await retiredAt(s, a.devicePub)) !== null ? 'retired' : 'unknown' })
+    }
     const st = await standingOf(s, a.devicePub, rec, now)
     if (st !== 'ok') return out(403, { error: st, ...(st === 'revoked' ? revokedWhy(rec) : {}) })
     const w = await countersign(obj.env, { certHash: rec.certHash, ob: rec.ob, mb: await mailbox(s), ceremonyAt: rec.ceremonyAt, now })
@@ -614,7 +623,7 @@ export async function browserOp(obj, a, now, h) {
     await obj.ripen(now) // before the record is read, as at check-in: a mark made during the ripen's mail is seen
     const pub = typeof a.certHash === 'string' ? await s.get(`wh:${a.certHash}`) : undefined
     const rec = pub ? await s.get(`wd:${pub}`) : undefined
-    if (!rec) return out(200, { state: 'unknown' })
+    if (!rec) { const deleted = await deletionRecord(s); return out(200, deleted ? { state: 'deleted', deleted } : { state: 'unknown' }) } // D-A4, after the ripen
     const st = await standingOf(s, pub, rec, now)
     return out(200, st === 'revoked' ? { state: st, ...revokedWhy(rec) } : { state: st })
   }

@@ -16731,6 +16731,89 @@ old proof is not taken. Eleven mutants, each red on its row
 (scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
 pins the served count, with its mutant.
 
+## 2026-11-23 — bento/id directory: account deletion by a member, queued like any change
+
+The directory now takes a member's `adel.` at `POST /v1/roster/delete` (its
+challenge from `POST /v1/roster/delete/challenge`, sealed for its own
+audience). The retired `/v1/delete*` paths stay 410. The sign-in host's
+account page asks for it after a confirmation screen. It keeps the rules
+settled for the kernel's layout:
+
+- **Queued like a change.** One at a time: refused while anything else
+  waits, including a removal's undo window, and while the roster is held
+  (a Remove or reset notice is going out: otherwise a deletion could slip in
+  under an owner's reset and end it as superseded). It waits 72 hours on the
+  directory's clock, and only once the mailer accepted its waiting notice.
+  The notice says DELETE in words, gives the time to the second and the host
+  class, names the key that asked by name and age, and lists the whole
+  roster. No budget holds it back. A request that names an opener is refused.
+- **The void link** offers Cancel, which bars the asker for 72 hours whatever
+  its kind. It also offers Remove, which suspends the asker with a `q` link
+  carrying the `adel.` and queues its removal with an undo link. Remove is
+  never offered when the asker is the only live member.
+- **A reset request drops a waiting deletion.** It is logged as preempted,
+  never set aside, and stopping the reset does not bring it back.
+- **When the wait ends** the deletion is carried out only if:
+  - it is still the waiting change;
+  - the hold is off;
+  - the head is still the one it named;
+  - its own times say 72 hours passed. A deletion with a missing time never
+    runs.
+
+  The directory signs AND stores the `rdel.` record first, so without the
+  key nothing is removed. Then it removes everything else the account's
+  object holds, the event log included, and keeps only the record. The
+  waiting deletion and the head go last, in one step, so a purge that fails
+  part way leaves the deletion waiting and the next alarm finishes it: the
+  address never answers a bare 404.
+- **Afterwards**, peers get "deleted" with the record, never a bare 404 or
+  `unknown`:
+  - `GET /v1/roster` and the browser head answer 410 `deleted`;
+  - a certificate's status answers `deleted`;
+  - a check-in is refused as `deleted`.
+
+  The browser routes judge this AFTER their ripen (the ripen-first order
+  of the renewal refusals), so the first call after a deletion came due
+  with no alarm run carries the deletion out and answers `deleted` too.
+  A new setup at the address works, and its head carries the earlier record.
+- **The incident lever leaves a deletion alone.** A deletion request that
+  names an opener is refused, so no deletion is asked at bento/home's
+  request: no deletion request enters the lever's day index, a lever run never voids a
+  waiting deletion, a "Revert this change" link pressed while one waits is
+  refused as pending (one change at a time), and the lever skips a deleted
+  account. The lever holds no hold across its incident mail, so a deletion
+  can be carried out while that mail is out: the lever then records nothing
+  as mailed (no mark, no log entry), because the head it read is gone, and
+  nothing of it outlives the purge.
+- **Nothing outlives the deletion but its record.** The account's object
+  notes every day it filed the account under in the lever's day index
+  (before filing it), and the deletion takes the account out of exactly
+  those days' shards before the purge, and nothing else's: the other
+  accounts filed under the same day stay. Those index calls are the
+  deletion's first outgoing requests, so other requests can run while they
+  wait: a deletion is carried out by one run at a time (a request that finds
+  a run under way sees the account still standing), the run holds the
+  roster from when its record is signed (so an owner's Cancel or Remove, a
+  reset or a request meanwhile is refused as busy, never accepted and then
+  overridden), and the days are listed again until none is new. That hold
+  lasts as long as the run, however long its index calls take; the stored
+  hold remains for a run the object loses part way, and once it lapses any
+  request carries the deletion out before it reads the waiting change. A void link minted before the
+  deletion answers `deleted` with its time, never "unknown". The deletion's
+  own ended link sets its retention alarm on every path that carries the
+  deletion out (the alarm's, or any request's ripen).
+- **A text that is not an `adel.` never spends its challenge**, which matches
+  the kernel's grammar rule. Every other check comes after the spend.
+- **Not built, the maintainer's call:** deletion without a passkey (a mailed
+  link would need a member's stop statement to be no faster or less
+  stoppable than a reset), how long the record is kept, and whether the event
+  log should outlive the account. The privacy notice carries both retention
+  facts as placeholders.
+
+Guards: `scripts/test-directory-deletion.ts` and its mutants
+(`test-directory-deletion-mutants.ts`, steps in validate-shared), the deletion rows in
+`test-directory-void-page.mjs` and `test-signin-host-pages.mjs`, and
+`test-id-pages.mjs`.
 ## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per unique id
 
 **The problem.** Gate 1 (kernel/src/gate1.ts, and its Swift, Kotlin, Rust and
