@@ -151,6 +151,35 @@ function readTag(html: string, at: number): StartTag | null {
  */
 interface Walk { blocks: Block[]; problems: string[] }
 const TAG_NAME = /^[a-z][a-z0-9-]*$/
+
+/**
+ * The ids the loader reads its code from. It finds them with
+ * document.getElementById and reads the FIRST element in the document that
+ * carries the id, of any kind, with its id's character references decoded. So
+ * each must name exactly one element in the whole file (its pinned block):
+ * a `<div id="bento-rt">` or a data block written `id="bento&#45;rt"` placed
+ * before the genuine block was inflated as the runtime while the verdict said
+ * genuine (measured on the real 1.2.10 shell, Chromium).
+ */
+const CODE_IDS = ['bento-rt', 'bento-rt-css'] as const
+
+/**
+ * An attribute value with its NUMERIC character references decoded, as a browser
+ * decodes them: `&#` then decimal digits, or `&#x`/`&#X` then hex digits, the ";"
+ * optional; zero, a surrogate, or past U+10FFFF becomes U+FFFD. (A browser maps
+ * 0x80-0x9F through windows-1252; those decode to non-ASCII either way.) Named
+ * references are left as written: of the 2,231 in the HTML spec, the only one
+ * that decodes to an ASCII letter, digit or "-" is `&fjlig;` ("fj"), and no code
+ * id contains "fj", so a value holding a named reference never equals a code id,
+ * decoded or not (measured against https://html.spec.whatwg.org/entities.json).
+ * Exact, then, for the one question it is asked: does this id name a code block?
+ */
+export function decodeNumericRefs(v: string): string {
+  return v.replace(/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g, (_m, h: string | undefined, d: string | undefined) => {
+    const n = h !== undefined ? parseInt(h, 16) : parseInt(d!, 10)
+    return Number.isFinite(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '\uFFFD'
+  })
+}
 /** Elements whose content is TEXT to a browser, never tags, up to their real end tag. */
 const RAW_TEXT = ['script', 'style', 'textarea', 'title']
 
@@ -170,6 +199,7 @@ function rawTextEnd(lower: string, name: string, from: number): number {
 }
 function walk(html: string): Walk {
   const blocks: Block[] = [], problems: string[] = []
+  const codeIds = new Map<string, number>()
   const lower = asciiLower(html)
   let i = 0
   while ((i = html.indexOf('<', i)) !== -1) {
@@ -217,6 +247,13 @@ function walk(html: string): Walk {
     // them starts no comment: Bento writes none of these
     if (['xmp', 'noembed', 'noframes', 'noscript', 'plaintext'].includes(name)) problems.push(`a <${name}>`)
     if (name === 'meta' && /^\s*(refresh|content-security-policy)\s*$/i.test(tag.attrs.get('http-equiv') ?? '')) problems.push('a <meta> refresh or CSP')
+    // a browser decodes character references before it compares: "&#114;efresh"
+    // IS a refresh. Bento writes no "&" in an http-equiv, so any is refused.
+    if (name === 'meta' && (tag.attrs.get('http-equiv') ?? '').includes('&')) problems.push('a <meta> http-equiv carrying a character reference')
+    if (tag.attrs.has('id')) {
+      const id = decodeNumericRefs(tag.attrs.get('id')!)
+      if ((CODE_IDS as readonly string[]).includes(id)) codeIds.set(id, (codeIds.get(id) ?? 0) + 1)
+    }
     if ([...tag.attrs.keys()].some((n) => n.startsWith('on'))) problems.push(`an on*= attribute on <${name}>`)
     if (name === 'script' && (tag.duplicate || tag.slash)) problems.push(`a <script> start tag with a ${tag.duplicate ? 'duplicate attribute' : '"/" between attributes'} (Bento writes neither)`)
     if (RAW_TEXT.includes(name)) {
@@ -248,6 +285,7 @@ function walk(html: string): Walk {
     }
     i = tag.end
   }
+  for (const [id, n] of codeIds) if (n > 1) problems.push(`${n} elements carry the id ${id} (the loader reads the first)`)
   return { blocks, problems }
 }
 
@@ -311,8 +349,6 @@ export async function cspHash(s: string): Promise<string> {
   for (const b of await digest(s)) bin += String.fromCharCode(b)
   return `sha256-${btoa(bin)}`
 }
-
-const CODE_IDS = ['bento-rt', 'bento-rt-css'] as const
 
 /**
  * Check a file against ONE release's pins: no foreign markup, exactly one block

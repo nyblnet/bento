@@ -236,6 +236,69 @@
       "why": "a browser decodes the type to \"module\""
     },
     {
+      "case": "served/meta-refresh-decimal-ref.html",
+      "verdict": "unknown",
+      "why": "a browser decodes &#114; to \"r\": a <meta> refresh (it navigates before the remover, JS on or off)"
+    },
+    {
+      "case": "served/meta-refresh-hex-ref.html",
+      "verdict": "unknown",
+      "why": "&#x52; is \"R\": a <meta> refresh"
+    },
+    {
+      "case": "served/meta-csp-decimal-ref.html",
+      "verdict": "unknown",
+      "why": "&#99; is \"c\": a <meta> CSP"
+    },
+    {
+      "case": "served/meta-tab-ref-refresh.html",
+      "verdict": "unknown",
+      "why": "a named reference in an http-equiv: Bento writes no \"&\" there, so any is refused"
+    },
+    {
+      "case": "served/div-decoy-runtime-id.html",
+      "verdict": "unknown",
+      "why": "a <div id=\"bento-rt\"> before the block: the loader inflates the div (measured), so two elements carry the id"
+    },
+    {
+      "case": "served/data-block-charref-id.html",
+      "verdict": "unknown",
+      "why": "id=\"bento&#45;rt\" IS bento-rt to the browser: a second runtime, read first"
+    },
+    {
+      "case": "served/charref-id-no-semicolon.html",
+      "verdict": "unknown",
+      "why": "a numeric reference needs no \";\": &#45rt is \"-rt\""
+    },
+    {
+      "case": "served/template-hex-ref-css-id.html",
+      "verdict": "unknown",
+      "why": "a <template> whose decoded id is bento-rt-css (the loader reads a template's content): two elements carry it"
+    },
+    {
+      "case": "served/svg-decoy-after-block.html",
+      "verdict": "unknown",
+      "why": "exactly one element anywhere may carry a code id, even one after the block that the loader would not reach"
+    },
+    {
+      "case": "served/ampersand-id-not-code.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "an ordinary id with a character reference still opens: only a code id is counted"
+    },
+    {
+      "case": "served/named-ref-id-not-code.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "&hyphen; is U+2010, not \"-\": no named reference decodes to a code id's characters"
+    },
+    {
+      "case": "served/overflow-ref-id-not-code.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "a numeric reference past U+10FFFF is U+FFFD: not a code id"
+    },
+    {
       "case": "served/doc-block-slash-duplicate.html",
       "verdict": "unknown",
       "why": "the doc block opened with a JavaScript type first: it runs (home-android)"
