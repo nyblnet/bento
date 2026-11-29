@@ -23,7 +23,7 @@
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { serve, siteHandler } from '../server/signin/local.mjs'
 import { checkHosting, cspProblems } from '../server/signin/check-hosting.mjs'
 import { CSP, FILES, HEADERS } from '../server/signin/src/worker.js'
@@ -218,6 +218,15 @@ try {
     ok(red.length > 0, `MUTANT ${name}: the check fails (${red.length} row(s), e.g. ${red[0]?.row})`)
   }
 
+  const SEPARATORS = [
+    ['worker-src<tab>\'none\'', CSP.replace("worker-src 'none'", "worker-src\t'none'"), true],
+    ['worker-src<two spaces>\'none\'', CSP.replace("worker-src 'none'", "worker-src  'none'"), true],
+    ['worker-src<U+00A0 NBSP>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u00a0'none'"), false],
+    ['worker-src<U+000B VT>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u000b'none'"), false],
+    ['worker-src<U+3000>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u3000'none'"), false],
+    ['worker-src \'none\'<LF>', CSP.replace("worker-src 'none'", "worker-src 'none'\n"), false],
+    ['form-action \'none\'<U+00A0>https://evil.example (a directive the rule does not read)', CSP.replace("form-action 'none'", "form-action 'none'\u00a0https://evil.example"), false],
+  ]
   console.log('\nthe CSP rule itself')
   for (const [v, good] of [
     [CSP, true],
@@ -243,6 +252,26 @@ try {
     [CSP.replace("worker-src 'none'", "worker-src 'none' 'self'"), false],
     ['', false],
   ]) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'}: ${v.slice(0, 90) || '(none)'}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
+
+  // security-check-1013 M1: a browser splits a CSP on ASCII whitespace only, so a
+  // directive joined to its value by NBSP or VT is an unknown name it ignores
+  // (measured: a worker starts in Chromium and WebKit for U+00A0, in WebKit for U+000B).
+  console.log('\nthe CSP rule splits like a browser (ASCII whitespace), and refuses anything else')
+  for (const [label, v, good] of SEPARATORS) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'} ${label}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
+  const REFUSAL = "  if (/[^\\t\\x20-\\x7e]/.test(value)) out.push('a character outside printable ASCII, space and tab')\n"
+  const SPLIT = 'part.split(/[ \\t]+/)'
+  for (const [name, edits] of [
+    // the base rule: JS \s tokens, nothing refused
+    ['\\s restored (and the character refusal dropped)', [[REFUSAL, ''], [SPLIT, 'part.trim().split(/\\s+/)']]],
+    ['the character refusal dropped', [[REFUSAL, '']]],
+  ]) {
+    const dir = copyWith(edits.map(([f, t]) => ['check-hosting.mjs', f, t]))
+    const rule = (await import(pathToFileURL(join(dir, 'check-hosting.mjs')).href)).cspProblems
+    const wrong = SEPARATORS.filter(([, v, good]) => (rule(v).length === 0) !== good)
+    ok(wrong.length > 0, `MUTANT ${name}: the rule rows fail (${wrong.length}: ${wrong.map(([l]) => l).join('; ')})`)
+  }
+  // \s restored with the refusal kept goes red on nothing, by construction: every
+  // character \s adds beyond space and tab is one the refusal already refuses.
 
   console.log('\nthe DNS rows see wildcards (and only wildcards: explicit names need the zone listing by hand)')
   const zone = (names, wildcard) => {

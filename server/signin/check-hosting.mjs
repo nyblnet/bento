@@ -47,9 +47,15 @@ export const CONNECT = ['https://id.bento.page']
 export function cspProblems(value) {
   if (!value) return ['no Content-Security-Policy header']
   const out = []
+  // A browser splits a CSP on ASCII whitespace only. JS \s also matches NBSP,
+  // VT and the rest, so `worker-src<U+00A0>'none'` would read here as the
+  // directive and in a browser as an unknown name, ignored (measured: Chromium
+  // and WebKit start a worker; WebKit also for U+000B). Anything outside
+  // printable ASCII, space and tab is refused, and tokens split on [ \t].
+  if (/[^\t\x20-\x7e]/.test(value)) out.push('a character outside printable ASCII, space and tab')
   const dirs = new Map()
   for (const part of value.split(/[;,]/)) {
-    const [name, ...tokens] = part.trim().split(/\s+/).filter(Boolean)
+    const [name, ...tokens] = part.split(/[ \t]+/).filter(Boolean)
     if (!name) continue
     const n = name.toLowerCase()
     if (dirs.has(n)) out.push(`${n} appears twice`)

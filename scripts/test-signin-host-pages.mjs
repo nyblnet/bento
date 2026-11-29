@@ -366,10 +366,11 @@ try {
   console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
   // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
   // A dedicated worker posts 'up' once it runs; a service worker registration resolves. The
-  // violations say which directive refused it. A service worker's script fetch bypasses
-  // Playwright's routing in Chromium and would go to the real host, so where the CSP lets it
-  // through (the last run) Chromium does not register one; WebKit routes it, and is that
-  // run's service-worker control.
+  // violations say which directive refused it. Chromium routes a service worker's first
+  // script fetch, but its later update checks bypass Playwright's routing and go to the real
+  // host, so where the CSP lets one register (the last run) Chromium does not register one;
+  // WebKit is that run's service-worker control, and unregisters it at once so no later
+  // section runs under it.
   const workers = async (mutant, sw = true) => {
     await reset('worker-file' + (mutant ? '+' + mutant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
     return p.evaluate(async (sw) => {
@@ -385,10 +386,11 @@ try {
       let service = 'no serviceWorker'
       if (!sw) service = 'not tried'
       else if (navigator.serviceWorker) {
-        try { await navigator.serviceWorker.register('/probe-worker.js'); service = 'registered' } catch (e) { service = 'threw ' + e.name + ': ' + String(e.message).slice(0, 90) }
+        try { const reg = await navigator.serviceWorker.register('/probe-worker.js'); service = 'registered'; await reg.unregister() } catch (e) { service = 'threw ' + e.name + ': ' + String(e.message).slice(0, 90) }
       }
       await new Promise((r) => setTimeout(r, 200))
-      return { dedicated, service, directives: [...new Set(seen)] }
+      const left = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0
+      return { dedicated, service, left, directives: [...new Set(seen)] }
     }, sw)
   }
   const wk = await workers()
@@ -400,8 +402,8 @@ try {
   info(`worker-src dropped, Trusted Types on: ${wkWs.dedicated}; ${wkWs.service}; violations ${wkWs.directives.join(',') || 'none'} (the hosting check refuses this CSP)`)
   const wkBoth = await workers('no-tt+no-worker-src', WEBKIT)
   ok(wkBoth.dedicated === 'started', `MUTANT no-tt+no-worker-src: the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
-  if (WEBKIT) ok(wkBoth.service === 'registered', `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one (${wkBoth.service})`)
-  else info('the service worker control runs in WebKit (Chromium does not route a service worker\'s script)')
+  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
+  else info('the service worker control runs in WebKit (in Chromium a registered worker\'s update checks bypass routing)')
 
   console.log('\nA   the account page, no passkey needed')
   const acct = async (mutant, plantAs, hash = '') => {
