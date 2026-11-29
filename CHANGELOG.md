@@ -28,6 +28,11 @@ pre-1.0.
   Presenting from the current slide, or playing a slide's transition, showed
   the deck's first slide for a moment before the right one. The show now opens
   on the slide it starts from.
+- **Saved files never carry a raw NUL character.** Document text that holds one
+  (it can arrive through Replace from JSON or a shared session) is written into
+  the saved title and first-page preview as U+FFFD, the character a browser shows
+  for it anyway, so the file is still recognised as a genuine release. The
+  document itself keeps the character.
 
 ## [1.3.0] — 2026-11-22
 

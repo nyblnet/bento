@@ -763,3 +763,16 @@ runs:
       # red on the row that guards it, after the unmutated copy passes.
       shell: bento-step {0}
       run: node scripts/test-net-hostrelay-mutants.ts
+
+    - name: Saved files never carry a raw NUL
+      # kernel/src/save.ts writes document text outside the escaped JSON (the
+      # <title>, the first-page preview); a raw U+0000 there makes hosts refuse
+      # the file (gate 1). The harness bundles save.ts into a page; the real
+      # layer saves through the built slides and spaces shells and judges the
+      # file against the shell's own pins.
+      shell: bento-step {0}
+      run: node scripts/test-save-no-nul.mjs
+
+    - name: Saved files never carry a raw NUL, mutants
+      shell: bento-step {0}
+      run: node scripts/test-save-no-nul.mjs --mutants
