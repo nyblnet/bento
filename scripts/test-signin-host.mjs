@@ -225,6 +225,10 @@ try {
     ['worker-src<U+000B VT>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u000b'none'"), false],
     ['worker-src<U+3000>\'none\'', CSP.replace("worker-src 'none'", "worker-src\u3000'none'"), false],
     ['worker-src \'none\'<LF>', CSP.replace("worker-src 'none'", "worker-src 'none'\n"), false],
+    // the tokenizer is shared: every directive the rule reads splits the same way
+    ['frame-ancestors<U+00A0>\'none\'', CSP.replace("frame-ancestors 'none'", "frame-ancestors\u00a0'none'"), false],
+    ['script-src<U+00A0>\'self\'', CSP.replace("script-src 'self'", "script-src\u00a0'self'"), false],
+    ['trusted-types<U+00A0>\'none\'', CSP.replace("trusted-types 'none'", "trusted-types\u00a0'none'"), false],
     ['form-action \'none\'<U+00A0>https://evil.example (a directive the rule does not read)', CSP.replace("form-action 'none'", "form-action 'none'\u00a0https://evil.example"), false],
   ]
   console.log('\nthe CSP rule itself')
@@ -264,6 +268,8 @@ try {
     // the base rule: JS \s tokens, nothing refused
     ['\\s restored (and the character refusal dropped)', [[REFUSAL, ''], [SPLIT, 'part.trim().split(/\\s+/)']]],
     ['the character refusal dropped', [[REFUSAL, '']]],
+    // a fix scoped to worker-src alone: the old tokenizer, the refusal only beside worker-src
+    ['a worker-src-only fix', [[REFUSAL, REFUSAL.replace('/[^', '/worker-src[^')], [SPLIT, 'part.trim().split(/\\s+/)']]],
   ]) {
     const dir = copyWith(edits.map(([f, t]) => ['check-hosting.mjs', f, t]))
     const rule = (await import(pathToFileURL(join(dir, 'check-hosting.mjs')).href)).cspProblems
