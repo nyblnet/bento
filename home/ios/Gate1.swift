@@ -251,9 +251,9 @@ enum Gate1 {
     /// blocks hashed and the markup judged come from the same reading. Searching
     /// for "<script" instead found one inside another tag's name
     /// (`<meta<style><script>`), where a browser sees one tag and a real script.
-    // codeIds (below): the loader reads each with getElementById, the FIRST element
-    // of ANY kind whose id, character references decoded, matches. So exactly one
-    // element in the file may carry each (kernel/src/gate1.ts CODE_IDS).
+    // codeIds (below) and "bento-doc": getElementById matches an element of any kind
+    // by its id, character references decoded, so exactly one element in the file
+    // may carry each (kernel/src/gate1.ts UNIQUE_IDS).
 
     /// An attribute value with its NUMERIC character references decoded, as a
     /// browser decodes them (kernel/src/gate1.ts decodeNumericRefs): "&#" and
@@ -340,7 +340,7 @@ enum Gate1 {
             if name == "meta", (tag.get("http-equiv") ?? "").contains("&") { problems.append("a <meta> http-equiv carrying a character reference") }
             if let raw = tag.get("id") {
                 let id = decodeNumericRefs(raw)
-                if codeIds.contains(id) {
+                if codeIds.contains(id) || id == "bento-doc" {
                     if codeIdCount[id] == nil { codeIdOrder.append(id) }
                     codeIdCount[id, default: 0] += 1
                 }
@@ -366,7 +366,7 @@ enum Gate1 {
             }
             i = tag.end
         }
-        for id in codeIdOrder where codeIdCount[id]! > 1 { problems.append("\(codeIdCount[id]!) elements carry the id \(id) (the loader reads the first)") }
+        for id in codeIdOrder where codeIdCount[id]! > 1 { problems.append("\(codeIdCount[id]!) elements carry the id \(id) (exactly one may)") }
         return (blocks, problems)
     }
 

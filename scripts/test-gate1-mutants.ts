@@ -59,8 +59,9 @@ const MUTANTS: Mutant[] = [
   { name: 'uppercase hex digits not decoded', row: 'template-hex-ref-css-id', from: REF_RE, to: REF_RE.replace('[0-9a-fA-F]', '[0-9a-f]') },
   { name: 'a numeric reference needs its ";"', row: 'charref-id-no-semicolon', from: REF_RE, to: REF_RE.replace(');?/g', ');/g') },
   { name: 'an invalid reference decodes to "-"', row: 'overflow-ref-id-not-code', from: "String.fromCodePoint(n) : '\\uFFFD'", to: "String.fromCodePoint(n) : '-'" },
+  { name: 'bento-doc may name two elements', row: 'second-doc-block-charref', from: "const UNIQUE_IDS: readonly string[] = [...CODE_IDS, 'bento-doc']", to: 'const UNIQUE_IDS: readonly string[] = [...CODE_IDS]' },
   { name: 'any "&" in an id is refused (over-refusal: ordinary documents stop opening)', row: 'ampersand-id-not-code',
-    from: '      if ((CODE_IDS as readonly string[]).includes(id))', to: "      if (id.includes('&')) problems.push('an id with a character reference')\n      if ((CODE_IDS as readonly string[]).includes(id))" },
+    from: '      if (UNIQUE_IDS.includes(id))', to: "      if (id.includes('&')) problems.push('an id with a character reference')\n      if (UNIQUE_IDS.includes(id))" },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper

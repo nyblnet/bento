@@ -16731,33 +16731,29 @@ old proof is not taken. Eleven mutants, each red on its row
 (scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
 pins the served count, with its mutant.
 
-## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per code id
+## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per unique id
 
 **The problem.** Gate 1 (kernel/src/gate1.ts, and its Swift, Kotlin, Rust and
-extension copies) read attribute values literally. A browser decodes character
-references first, so `<meta http-equiv="&#114;efresh">` is a refresh that gate 1
-did not see (it navigates before the preview remover runs, with script on or
-off). Measuring that turned up a larger hole: the loader finds its code with
-`document.getElementById`, which returns the first element of ANY kind whose
-decoded id matches, while gate 1 counted only `<script>`/`<style>` blocks by
-their literal id. On the real slides 1.2.10 shell, a `<div id="bento-rt">`, or a
-data block written `id="bento&#45;rt"`, placed before the genuine block was judged
-genuine, and Chromium's loader read the decoy instead of the pinned runtime.
+extension copies) read attribute values literally, while a browser decodes
+character references before it compares: an http-equiv spelled with them was not
+recognised. Gate 1 also checked the code blocks by their literal id among
+`<script>`/`<style>` elements only, while the loader finds them with
+`getElementById`, which matches an element of any kind by its decoded id.
 
 **The rule.** A `<meta>` whose http-equiv carries `&` is refused: Bento writes
-none. Exactly one element in the file may carry each code id (`bento-rt`,
-`bento-rt-css`), with ids compared after decoding NUMERIC character references
-(semicolon optional; invalid code points become U+FFFD). Named references are
-left alone because none of them can produce a code id: checked against the
-spec's entity table, the only one decoding to ASCII letters, digits or "-" is
-`&fjlig;` ("fj"). Ids elsewhere may carry references freely, so documents keep
-opening.
+none. Exactly one element in the file may carry each of `bento-rt`,
+`bento-rt-css` and `bento-doc`, with ids compared after decoding NUMERIC
+character references (semicolon optional; invalid code points become U+FFFD);
+the code ids' element must be the pinned block. Named references are left alone
+because none can produce one of those ids: checked against the spec's entity
+table, the only one decoding to ASCII letters, digits or "-" is `&fjlig;` ("fj").
+Ids elsewhere may carry references freely, so documents keep opening; before
+adding `bento-doc`, every genuine shell and saved file in the repository was
+measured to carry exactly one.
 
-**Measured.** Twelve conformance rows (nine refused, three genuine controls),
-reached by every port; the Rust corpus test fails on the rows without the port's
-change. scripts/test-gate1-oracle.mjs now also asks the browser what
-`getElementById` returns for each code id and whether the page navigated, with
-decoy and referenced-refresh mutation families: against the previous gate 1 it
-finds both classes in Chromium and WebKit, and against this one none. Eight
-gate-1 mutants are pinned to their rows.
-
+**Measured.** Fourteen conformance rows (eleven refused, three genuine
+controls), reached by every port; the Rust corpus test fails on them without the
+port's change. scripts/test-gate1-oracle.mjs also asks the browser what
+`getElementById` returns for each code id and whether the page navigated; it
+fails against the previous gate 1 in Chromium and WebKit and passes against this
+one. Nine gate-1 mutants are pinned to their rows.

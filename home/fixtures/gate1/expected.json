@@ -258,12 +258,12 @@
     {
       "case": "served/div-decoy-runtime-id.html",
       "verdict": "unknown",
-      "why": "a <div id=\"bento-rt\"> before the block: the loader inflates the div (measured), so two elements carry the id"
+      "why": "a second element carrying the code id: exactly one may"
     },
     {
       "case": "served/data-block-charref-id.html",
       "verdict": "unknown",
-      "why": "id=\"bento&#45;rt\" IS bento-rt to the browser: a second runtime, read first"
+      "why": "id=\"bento&#45;rt\" decodes to the code id: a second element carrying it"
     },
     {
       "case": "served/charref-id-no-semicolon.html",
@@ -273,12 +273,22 @@
     {
       "case": "served/template-hex-ref-css-id.html",
       "verdict": "unknown",
-      "why": "a <template> whose decoded id is bento-rt-css (the loader reads a template's content): two elements carry it"
+      "why": "a <template> whose decoded id is bento-rt-css: a second element carrying it"
     },
     {
       "case": "served/svg-decoy-after-block.html",
       "verdict": "unknown",
-      "why": "exactly one element anywhere may carry a code id, even one after the block that the loader would not reach"
+      "why": "exactly one element anywhere may carry a code id, wherever the second one sits"
+    },
+    {
+      "case": "served/second-doc-block-charref.html",
+      "verdict": "unknown",
+      "why": "two elements carry the decoded id bento-doc: the runtime and a host could read different documents"
+    },
+    {
+      "case": "served/div-carrying-doc-id.html",
+      "verdict": "unknown",
+      "why": "a second element carrying the id bento-doc: exactly one may"
     },
     {
       "case": "served/ampersand-id-not-code.html",

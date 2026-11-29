@@ -107,17 +107,16 @@ Two parsing rules the reference got wrong once, so state them exactly:
   An `id` is compared with its NUMERIC references decoded: `&#` and decimal
   digits, or `&#x`/`&#X` and hex digits, the `;` optional; zero, a surrogate or
   past U+10FFFF is U+FFFD. Named references stay as written: of the spec's
-  2,231, only `&fjlig;` decodes to ASCII letters ("fj"), and no code id holds
-  "fj", so none can make a code id.
+  2,231, only `&fjlig;` decodes to ASCII letters ("fj"), and no unique id holds
+  "fj", so none can make one.
 
 ## The served path: the rules
 
 A file is a release's only if ONE history entry matches EVERY block:
 1. **Exactly one block per id:** `bento-rt`, `bento-rt-css`, each hash equal to
    its pin. And exactly one ELEMENT of any kind in the whole file carries each
-   of those ids, decoded as above: the loader reads `getElementById`'s first
-   match, so a `<div id="bento-rt">` before the block would be inflated as the
-   runtime.
+   of those ids, or `bento-doc`, compared decoded as above (`getElementById`
+   matches any element by its decoded id).
 2. **The grammar.** A `<script>` is inert ONLY if its `type` is exactly one of
    `application/bento+json`, `application/bento+lang`, `bento/deflate-b64`,
    `bento/deflate-b86` or `bento/lzma-b91`. The match is case-sensitive, and the script must have no

@@ -151,6 +151,8 @@ object Gate1 {
      */
     /** The ids the loader reads its code from (kernel/src/gate1.ts CODE_IDS). */
     val CODE_IDS = listOf("bento-rt", "bento-rt-css")
+    /** Ids exactly one element may carry: the code ids and the document block (kernel/src/gate1.ts UNIQUE_IDS). */
+    val UNIQUE_IDS = CODE_IDS + "bento-doc"
 
     /**
      * An attribute value with its NUMERIC character references decoded, as a
@@ -197,8 +199,8 @@ object Gate1 {
     private fun walk(html: String): Walk {
         val blocks = ArrayList<Block>()
         val problems = ArrayList<String>()
-        // the loader reads each code id with getElementById: the FIRST element of ANY
-        // kind whose id, numeric character references decoded, matches. Exactly one may carry it.
+        // getElementById matches an element of any kind by its id, numeric character
+        // references decoded: exactly one element may carry each UNIQUE_IDS id.
         val codeIds = LinkedHashMap<String, Int>()
         val lower = asciiLower(html)
         var i = 0
@@ -247,7 +249,7 @@ object Gate1 {
             if (name == "meta" && (tag.attrs["http-equiv"] ?: "").contains('&')) problems += "a <meta> http-equiv carrying a character reference"
             tag.attrs["id"]?.let { raw ->
                 val id = decodeNumericRefs(raw)
-                if (id in CODE_IDS) codeIds[id] = (codeIds[id] ?: 0) + 1
+                if (id in UNIQUE_IDS) codeIds[id] = (codeIds[id] ?: 0) + 1
             }
             if (tag.attrs.keys.any { it.startsWith("on") }) problems += "an on*= attribute on <$name>"
             if (name == "script" && (tag.duplicate || tag.slash))
@@ -268,7 +270,7 @@ object Gate1 {
             }
             i = tag.end
         }
-        for ((id, n) in codeIds) if (n > 1) problems += "$n elements carry the id $id (the loader reads the first)"
+        for ((id, n) in codeIds) if (n > 1) problems += "$n elements carry the id $id (exactly one may)"
         return Walk(blocks, problems)
     }
 

@@ -154,14 +154,17 @@ const TAG_NAME = /^[a-z][a-z0-9-]*$/
 
 /**
  * The ids the loader reads its code from. It finds them with
- * document.getElementById and reads the FIRST element in the document that
- * carries the id, of any kind, with its id's character references decoded. So
- * each must name exactly one element in the whole file (its pinned block):
- * a `<div id="bento-rt">` or a data block written `id="bento&#45;rt"` placed
- * before the genuine block was inflated as the runtime while the verdict said
- * genuine (measured on the real 1.2.10 shell, Chromium).
+ * document.getElementById, which matches an element of any kind by its id with
+ * character references decoded. So gate 1 requires exactly one element in the
+ * whole file per code id, compared the same way, and that one is the pinned block.
  */
 const CODE_IDS = ['bento-rt', 'bento-rt-css'] as const
+/**
+ * Ids that must name exactly one element in the file: the code ids, and the
+ * document block (the runtime reads its document by id, while hosts read docId
+ * from the block they parse: the two must be the same element).
+ */
+const UNIQUE_IDS: readonly string[] = [...CODE_IDS, 'bento-doc']
 
 /**
  * An attribute value with its NUMERIC character references decoded, as a browser
@@ -169,8 +172,8 @@ const CODE_IDS = ['bento-rt', 'bento-rt-css'] as const
  * optional; zero, a surrogate, or past U+10FFFF becomes U+FFFD. (A browser maps
  * 0x80-0x9F through windows-1252; those decode to non-ASCII either way.) Named
  * references are left as written: of the 2,231 in the HTML spec, the only one
- * that decodes to an ASCII letter, digit or "-" is `&fjlig;` ("fj"), and no code
- * id contains "fj", so a value holding a named reference never equals a code id,
+ * that decodes to an ASCII letter, digit or "-" is `&fjlig;` ("fj"), and no
+ * unique id contains "fj", so a value holding a named reference never equals one,
  * decoded or not (measured against https://html.spec.whatwg.org/entities.json).
  * Exact, then, for the one question it is asked: does this id name a code block?
  */
@@ -252,7 +255,7 @@ function walk(html: string): Walk {
     if (name === 'meta' && (tag.attrs.get('http-equiv') ?? '').includes('&')) problems.push('a <meta> http-equiv carrying a character reference')
     if (tag.attrs.has('id')) {
       const id = decodeNumericRefs(tag.attrs.get('id')!)
-      if ((CODE_IDS as readonly string[]).includes(id)) codeIds.set(id, (codeIds.get(id) ?? 0) + 1)
+      if (UNIQUE_IDS.includes(id)) codeIds.set(id, (codeIds.get(id) ?? 0) + 1)
     }
     if ([...tag.attrs.keys()].some((n) => n.startsWith('on'))) problems.push(`an on*= attribute on <${name}>`)
     if (name === 'script' && (tag.duplicate || tag.slash)) problems.push(`a <script> start tag with a ${tag.duplicate ? 'duplicate attribute' : '"/" between attributes'} (Bento writes neither)`)
@@ -285,7 +288,7 @@ function walk(html: string): Walk {
     }
     i = tag.end
   }
-  for (const [id, n] of codeIds) if (n > 1) problems.push(`${n} elements carry the id ${id} (the loader reads the first)`)
+  for (const [id, n] of codeIds) if (n > 1) problems.push(`${n} elements carry the id ${id} (exactly one may)`)
   return { blocks, problems }
 }
 

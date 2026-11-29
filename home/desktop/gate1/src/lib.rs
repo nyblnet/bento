@@ -225,8 +225,8 @@ fn raw_text_end(lower: &str, name: &str, from: usize) -> Option<usize> {
 /// browser reads as "meta<style") can never be taken for a style element.
 fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
     let (mut blocks, mut problems) = (vec![], vec![]);
-    // the loader reads each code id with getElementById: the FIRST element of ANY
-    // kind whose id, numeric character references decoded, matches. Exactly one may carry it.
+    // getElementById matches an element of any kind by its id, numeric character
+    // references decoded: exactly one element may carry each UNIQUE_IDS id.
     let mut code_ids: Vec<(String, usize)> = vec![];
     let lower = ascii_lower(html);
     let b = html.as_bytes();
@@ -276,7 +276,7 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
         if name == "meta" && tag.get("http-equiv").is_some_and(|v| v.contains('&')) { problems.push("a <meta> http-equiv carrying a character reference".into()) }
         if let Some(raw_id) = tag.get("id") {
             let id = decode_numeric_refs(raw_id);
-            if CODE_IDS.contains(&id.as_str()) {
+            if UNIQUE_IDS.contains(&id.as_str()) {
                 match code_ids.iter_mut().find(|(k, _)| *k == id) { Some(e) => e.1 += 1, None => code_ids.push((id, 1)) }
             }
         }
@@ -313,7 +313,7 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
         }
         i = tag.end;
     }
-    for (id, n) in &code_ids { if *n > 1 { problems.push(format!("{n} elements carry the id {id} (the loader reads the first)")) } }
+    for (id, n) in &code_ids { if *n > 1 { problems.push(format!("{n} elements carry the id {id} (exactly one may)")) } }
     (blocks, problems)
 }
 
@@ -361,6 +361,8 @@ pub fn scan_blocks(html: &str) -> Vec<Block<'_>> {
 
 /// The ids the loader reads its code from (kernel/src/gate1.ts CODE_IDS).
 pub const CODE_IDS: [&str; 2] = ["bento-rt", "bento-rt-css"];
+/// Ids exactly one element may carry: the code ids and the document block (kernel/src/gate1.ts UNIQUE_IDS).
+pub const UNIQUE_IDS: [&str; 3] = ["bento-rt", "bento-rt-css", "bento-doc"];
 
 pub const DATA_TYPES: [&str; 5] = ["application/bento+json", "application/bento+lang", "bento/deflate-b64", "bento/deflate-b86", "bento/lzma-b91"];
 
