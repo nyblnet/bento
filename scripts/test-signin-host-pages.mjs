@@ -73,17 +73,33 @@ const MUTANTS = {
   'vrs-swapped': [['public/account-client.js', "['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce]", "['vrs', b64u(new TextEncoder().encode(address)), nonce, resetHash]"]],
   // the reset stopped on the first press, with no confirmation naming the reset
   'stop-unconfirmed': [['public/account.js', "  show('confirm-stop')\n})", "  show('working')\n  await stopReset(account, reset)\n  show('reset-stopped')\n})"]],
+  // account deletion: asked for the moment the page opens
+  'delete-on-open': [['public/account.js', '  home()\n}\n\nstart()', '  home()\n  if (savedAccount()) deleteAccount()\n}\n\nstart()']],
+  // account deletion with no confirmation screen
+  'delete-no-confirm': [['public/account.js', "  $('delete-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-delete') })\n", "  $('delete-ask').addEventListener('click', deleteAccount)\n"]],
+  // the account page deleting because its opener asked
+  'listen-delete': [['public/account.js', 'function start() {\n', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'delete-account') deleteAccount() })\n"]],
+  // a deletion route that is not live taken for any other refusal (W3: no prompt for a request that cannot be taken)
+  'del-no-501': [['public/account-client.js', "  if (c.status === 404 || c.status === 501) throw new Refused('deletion-not-live')\n", '']],
   // framing allowed
   'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
+  // W: a worker script the site serves, so the worker rows test the CSP and not a 404
+  // (an edit with no `from` writes a new file). Every worker run is this plus a mutant.
+  'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
+    ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
+  // W: the stated worker-src 'none' dropped (security ruling-996 n3): it falls back to script-src 'self'
+  'no-worker-src': [['src/worker.js', `  "worker-src 'none'",\n`, '']],
 }
 const tmp = mkdtempSync(join(tmpdir(), 'signin-pages-'))
 let tagN = 0
 async function site(mutant) {
   if (!mutant) return siteHandler(ROOT)
-  const dir = join(tmp, mutant + ++tagN)
+  const dir = join(tmp, mutant.replace(/\+/g, '_') + ++tagN)
   cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of MUTANTS[mutant]) {
-    const f = join(dir, file), text = readFileSync(f, 'utf8')
+  for (const [file, from, to] of mutant.split('+').flatMap((m) => MUTANTS[m])) {
+    const f = join(dir, file)
+    if (from === null) { writeFileSync(f, to); continue }
+    const text = readFileSync(f, 'utf8')
     const n = text.split(from).length - 1
     if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times in ${file}, not once; update the mutant`)
     writeFileSync(f, text.replace(from, () => to))
@@ -204,6 +220,9 @@ await ctx.route(`${DIR}/**`, async (route) => {
     if (twist === 'other-address' && u.pathname === '/v1/web/signin' && status === 200) out = { address: 'mallory@example.com' }
     if (twist === 'not-yet' && u.pathname === '/v1/web/signout/challenge') { status = 501; out = { error: 'not-implemented' } }
     return route.fulfill({ status, headers: cors, body: JSON.stringify(out) })
+  }
+  if (twist === 'del-not-yet' && u.pathname === '/v1/roster/delete/challenge' && r.method() === 'POST') {
+    return route.fulfill({ status: 501, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'not-implemented' }) })
   }
   const res = await W.handler(new Request(r.url(), { method: r.method(), headers: { ...(origin ? { origin } : {}), 'content-type': 'text/plain' }, body: ['GET', 'HEAD'].includes(r.method()) ? undefined : r.postData() || '' }))
   return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) })
@@ -355,6 +374,48 @@ try {
   fr = await framed('framed')
   ok(['signed-out', 'signed-in', 'loading'].includes(fr), `MUTANT framed: /account renders inside attacker.example (${fr})`)
 
+  console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
+  // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
+  // A dedicated worker posts 'up' once it runs; a service worker registration resolves. The
+  // violations say which directive refused it. Chromium routes a service worker's first
+  // script fetch, but its later update checks bypass Playwright's routing and go to the real
+  // host, so where the CSP lets one register (the last run) Chromium does not register one;
+  // WebKit is that run's service-worker control, and unregisters it at once so no later
+  // section runs under it.
+  const workers = async (mutant, sw = true) => {
+    await reset('worker-file' + (mutant ? '+' + mutant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
+    return p.evaluate(async (sw) => {
+      const seen = []
+      addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective))
+      const dedicated = await new Promise((done) => {
+        let w
+        try { w = new Worker('/probe-worker.js') } catch (e) { return done('threw ' + e.name) }
+        w.onmessage = (m) => done(m.data === 'up' ? 'started' : 'message ' + m.data)
+        w.onerror = () => done('error event')
+        setTimeout(() => done('nothing in 3 s'), 3000)
+      })
+      let service = 'no serviceWorker'
+      if (!sw) service = 'not tried'
+      else if (navigator.serviceWorker) {
+        try { const reg = await navigator.serviceWorker.register('/probe-worker.js'); service = 'registered'; await reg.unregister() } catch (e) { service = 'threw ' + e.name + ': ' + String(e.message).slice(0, 90) }
+      }
+      await new Promise((r) => setTimeout(r, 200))
+      const left = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0
+      return { dedicated, service, left, directives: [...new Set(seen)] }
+    }, sw)
+  }
+  const wk = await workers()
+  ok(wk.dedicated !== 'started' && wk.service !== 'registered', `the honest host: no dedicated worker starts and no service worker registers (${wk.dedicated}; ${wk.service}; violations ${wk.directives.join(',') || 'none'})`)
+  const wkTt = await workers('no-tt')
+  ok(wkTt.dedicated !== 'started' && wkTt.service !== 'registered' && wkTt.directives.includes('worker-src'),
+    `Trusted Types off: worker-src 'none' alone still refuses both, as a worker-src violation (${wkTt.dedicated}; ${wkTt.service}; violations ${wkTt.directives.join(',') || 'none'})`)
+  const wkWs = await workers('no-worker-src')
+  info(`worker-src dropped, Trusted Types on: ${wkWs.dedicated}; ${wkWs.service}; violations ${wkWs.directives.join(',') || 'none'} (the hosting check refuses this CSP)`)
+  const wkBoth = await workers('no-tt+no-worker-src', WEBKIT)
+  ok(wkBoth.dedicated === 'started', `MUTANT no-tt+no-worker-src: the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
+  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
+  else info('the service worker control runs in WebKit (in Chromium a registered worker\'s update checks bypass routing)')
+
   console.log('\nA   the account page, no passkey needed')
   const acct = async (mutant, plantAs, hash = '') => {
     await reset(mutant); const p = await fresh()
@@ -378,14 +439,16 @@ try {
     await home.evaluate((u) => HM.open(u), `${S}/account`)
     const pop = await popP; await authenticator(pop); await pop.waitForLoadState(); await settled(pop)
     const before = await state(pop)
-    for (const m of [{ t: 'sign-out-everywhere' }, { t: 'signout', address: 'alice@example.com' }, 'sign-out-everywhere']) await home.evaluate((x) => HM.send(x), m)
+    for (const m of [{ t: 'sign-out-everywhere' }, { t: 'signout', address: 'alice@example.com' }, 'sign-out-everywhere', { t: 'delete-account' }, { t: 'delete', address: 'alice@example.com' }]) await home.evaluate((x) => HM.send(x), m)
     await sleep(600)
-    return { before, after: await state(pop), reqs: dirReqs.filter((d) => d.path.startsWith('/v1/web/signout')).length, c: await calls(pop) }
+    return { before, after: await state(pop), reqs: dirReqs.filter((d) => d.path.startsWith('/v1/web/signout') || d.path.startsWith('/v1/roster/delete') || d.path === '/v1/roster').length, c: await calls(pop) }
   }
   r = await asked()
   ok(r.before[0] === 'signed-in' && r.after[0] === 'signed-in' && r.reqs === 0 && r.c?.get === 0, `nothing happens: no request, no passkey prompt (${r.after}, ${r.reqs} requests)`)
   r = await asked('listen')
   ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen: the opener's message starts a sign-out (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
+  r = await asked('listen-delete')
+  ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen-delete: the opener's message starts a deletion (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
 
   if (PASSKEYS) {
     // ---- 1. setup, through the real directory ----------------------------------------
@@ -617,6 +680,50 @@ try {
     r = await stopRun(null, { noReset: true })
     ok(r.a[0] === 'failed' && r.a[1] === 'no-reset' && r.gets === 0 && r.sent === 0 && r.text === 'No reset is waiting on this account. Nothing changed.',
       `"No reset is waiting", no prompt, nothing sent (${r.a}, ${r.gets} get, ${r.sent} sent)`)
+
+    // ---- 6. account deletion -------------------------------------------------------------
+    console.log('\n6   account deletion, by a member\'s passkey on this host, after a confirmation that names the account')
+    const delReqs = () => dirReqs.filter((d) => d.path.startsWith('/v1/roster/delete'))
+    const delRun = async (mutant) => {
+      await reset(mutant); const p = await fresh(); const e = addr('dora')
+      await setUp(p, e)
+      await p.goto(`${S}/account`); await settled(p); await sleep(400)
+      const opened = delReqs().length
+      // a mutant can leave no button to press: that is a red row, never a crash
+      const tryClick = async (sel, not) => { try { return await click(p, sel, not) } catch { return await state(p) } }
+      let s = await tryClick('#delete-ask', ['loading', 'signed-in'])
+      const confirm = s[0], before = delReqs().length
+      const named = await p.locator('[data-for=confirm-delete] [data-account]').textContent().catch(() => '')
+      if (s[0] === 'confirm-delete') s = await tryClick('#delete', ['loading', 'confirm-delete', 'working'])
+      const st = await W.store(e)
+      return { e, opened, confirm, before, named, s, pend: st?.get('pend'), at: await p.locator('#delete-at').textContent().catch(() => ''), mail: W.mails.filter((m) => m.to === e).pop(), reqs: delReqs() }
+    }
+    r = await delRun()
+    ok(r.opened === 0 && r.confirm === 'confirm-delete' && r.before === 0 && r.named === r.e, `opening the page and pressing Delete sends nothing; the confirmation names the account (${r.opened}, ${r.confirm}, ${r.before})`)
+    ok(r.s[0] === 'deletion-waiting' && r.pend?.kind === 'deletion' && r.pend?.mailed === true, `confirmed with the passkey: the real directory queued the deletion (${r.s}, ${r.pend?.kind})`)
+    ok(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/.test(r.at) && Math.abs(Date.parse(r.at.replace(' UTC', 'Z').replace(' ', 'T')) - (r.pend?.ripensAt ?? 0)) < 60_000, `the page says when, the directory's time (${r.at})`)
+    ok(/DELETE/.test(String(r.mail?.body ?? '')) && /\/void#/.test(String(r.mail?.body ?? '')), 'the address is mailed a notice that says DELETE, with the link that stops it')
+    ok(r.reqs.length === 2 && r.reqs.every((d) => d.method === 'POST' && d.origin === S), `one challenge and one request, both from the sign-in host (${r.reqs.map((d) => d.path).join(', ')})`)
+    let dm = await delRun('delete-no-confirm')
+    ok(dm.confirm !== 'confirm-delete' || dm.before > 0, `MUTANT delete-no-confirm: the deletion goes without the confirmation (${dm.confirm}, ${dm.before})`)
+    dm = await delRun('delete-on-open')
+    ok(dm.opened > 0, `MUTANT delete-on-open: opening the page asks for the deletion (${dm.opened} requests)`)
+
+    console.log('\n6   while the deletion route is not live (501), the page says so before any passkey prompt')
+    const delNotYet = async (mutant) => {
+      await reset(mutant); const p = await fresh(); const e = addr('dov')
+      await setUp(p, e)
+      await p.goto(`${S}/account`); await settled(p)
+      await click(p, '#delete-ask', ['loading', 'signed-in'])
+      twist = 'del-not-yet'
+      const before = (await calls(p))?.get ?? 0
+      const s = await click(p, '#delete', ['loading', 'confirm-delete', 'working']).catch(() => state(p))
+      return { s, gets: ((await calls(p))?.get ?? 0) - before, pend: (await W.store(e))?.get('pend') }
+    }
+    r = await delNotYet()
+    ok(r.s[0] === 'failed' && r.s[1] === 'deletion-not-live' && r.gets === 0 && !r.pend, `"not available yet", no passkey prompt, nothing queued (${r.s}, ${r.gets} get)`)
+    r = await delNotYet('del-no-501')
+    ok(r.s[1] !== 'deletion-not-live', `MUTANT del-no-501: the page answers another refusal (${r.s})`)
 
     const sig = signals.reduce((x, y) => x + y, 0)
     ok(sig === 0, `no page called the WebAuthn Signal API (${sig})`)

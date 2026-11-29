@@ -16533,8 +16533,9 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   bytes**, with their own reads, rather than on every source its build reads:
   an edit that builds to the same shell (a comment, a type) no longer reruns
   every browser rig of that app. An edit that changes the shell reruns them
-  all, as it must. Only those steps: a step that reads a shell without booting
-  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  all, as it must. Only those steps: the rule is that the step needs a
+  browser (check-plan.mjs shellKeyed). A step that reads a shell but needs no
+  browser, or that also scans sources (test-frame-sandbox.mjs reads every app's and
   kernel's sources by a computed path the import graph cannot see; marked
   `sources: true`), stays keyed on its sources. Security's probe for this, an
   unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
@@ -16545,3 +16546,411 @@ every verdict comes from one row. Following test-home-web-offline.mjs
 - Measured at a load of about 5 to 7: test-home-web-mutants 844 s to 219 s
   (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
   to 53 s (33/33).
+
+## 2026-11-28 — Browser mutants run side by side, and a kill must be seen twice
+
+A browser rig run beside others is slower, and a timing row can go red from
+load alone. Red on its judged row is what kills a mutant, so running browser
+mutants side by side could fake a kill. The tripwire, home-web-offline and
+kill-drill suites now run their mutants four at a time
+(`BENTO_MUTANT_JOBS`) through scripts/lib/mutant-guard.mjs:
+
+- a kill counts only when the FAIL is on the mutant's judged row (the
+  tripwire rig now prints `=== row {name}` for each selected row, so a FAIL
+  is traced to its row; the other two already matched the judged row's text);
+- a kill counts only when two independent runs side by side both went red on
+  that row; a mutant red once, or not red, is decided by a run ALONE, with
+  nothing else running, so a survivor is never decided under load;
+- test-check.mjs holds this with a scripted rig: red once then green alone is
+  not a kill, and the alone runs really are alone; a mutant of the guard that
+  counts a single red turns it red.
+
+The directory mutants name no row: a kill is any row of any of its three rigs
+going red. Each mutant now tries first the rig that judges its file (roster.js:
+test-directory-roster.ts, 2.4 s of its 2.5; browsers.js and retire.js:
+test-directory-browsers.ts, 0.6 s), and runs the other two only when that one
+does not kill it, so the verdict is that of all three. A file map alone was
+measured and refused: it lost five kills (four browsers.js mutants are caught
+only by the roster rig, one roster.js mutant only by the browsers rig).
+
+**One machine-wide job budget.** Run side by side inside a release check that
+also ran 8 steps at once, the mutant suites made about 30 heavy processes, and
+every run slowed (build mutants 266 s inside it against 53 s alone; a
+directory shard 414 s against 90 s). The two knobs are now one budget:
+check.mjs, in a release or full run, makes a folder of slots, as many as the
+cores but at most 4 (`--jobs` sets it), and hands it to every step
+(scripts/lib/job-slots.mjs). The quick check runs at most 4 steps at once too.
+Each running step holds one slot. A mutant suite runs its first mutant on its
+step's slot and takes a slot for every further one it runs at once, waiting
+while none is free. While the queue of steps is long, the suites run one mutant
+at a time; as it drains, the long suites widen into the slots the finished
+steps gave back. The guard is unchanged.
+
+**The job budget counts memory too, by measured peaks.** A browser step is not
+one core's worth of anything, and a slot per core let a release run start a
+browser per core on a machine already short of memory (deep in swap, a cold
+run's timings were unusable). So each step also holds its
+weight in MB against a memory budget, and so does every mutant run a suite
+starts beyond its first (scripts/lib/job-memory.mjs). The weights are
+measured, never guessed: every run samples every running step's whole process
+tree once a second (the tree, not the process group, because Playwright starts
+its browser in a group of its own: 6 groups under one small browser rig) and
+keeps its peak in the cache, per step signature. A suite reports how many runs
+it had going at once, and its peak is read per run. A step never measured holds
+an equal share, the budget over the slots, which is what the slots alone did.
+The weight is the larger of the last two peaks, because RSS reads low on a
+machine that is compressing memory. The budget is three quarters of what the
+machine has available when the run starts, at most half of it (`--memory`
+sets it). Waiters are served in order, so a large step is not starved, and one
+larger than the whole budget runs alone. A mutant pool's worker gives up its
+wait, slot and place in the queue alike, once no item is left: otherwise a
+suite waits on its own idle worker, and that worker on a step queued ahead of
+it which waits on the suite (security, #1011; one slot was enough to hang it).
+
+**Every mutant's anchor is checked per change.** Mutant suites run at release
+only, so a change that rewrote a mutant's target text left the mutant unable to
+apply, unseen until the release check: #998 rewrote home/web/src/library.ts and
+test-home-web-host's store-entry-by-docid mutant lost both its anchors on main.
+test-mutant-anchors.mjs (fast tier, about 2 s) asks every suite for its edits,
+and each suite prints them and exits before it runs anything
+(scripts/lib/mutant-anchors.mjs). The rig checks that each edit's text occurs
+exactly once in its target, applying a mutant's edits in order, as its suite
+does. Most suites build a target's path at run time, which the planner cannot
+follow, so the target roots are listed once (mutant-anchors.mjs TARGETS) and
+added to the rig's reads. An edit whose target is outside that list fails, so
+the list cannot go stale. So does a rig that defines mutants without the call,
+unless it is named in the rig's NOT_COVERED list with why: 15 are today, 2 with
+behaviour mutants (no text anchor) and 13 tuple-shaped ones not yet handing
+their anchors over. A suite printing its anchors exits 64, never 0, so the
+variable leaking into a real run fails every suite instead of passing them with
+no mutant run (security, #1011); check.mjs also drops it from every step. One
+edit is named and not checked: the tripwire's manifest edit, which
+anchors in a copy its rig rewrites first. That rig throws if the manifest loses
+the shape it rewrites.
+
+## 2026-11-29 — A host frame declares its relay; the kernel lets the relay socket and blob fetch through, and nothing else
+
+**The problem.** kernel/src/net.ts `sandboxed()` keeps a document off the
+network when it is framed, opaque and storage-less: that is a Microsoft Teams
+preview, and a pane that reports a policy violation is a pane that breaks. The
+bento/home library frame is all three as well, so a live document cannot join
+its session there, though the same file joins from file://. The two cannot be
+told apart from the document's side: both are sandboxed frames with no storage.
+
+**The rule.** The host says so. Before any document can run, a host frame
+installs `window.__bentoHostNet`, an own data property, non-writable and
+non-configurable, holding a frozen plain object with exactly `v: 1` and `relay`
+(null, or an exact `wss:` origin; `ws:` only to a loopback host). The kernel
+reads it once, when net.ts is evaluated, before any content renders; anything
+else (a writable or configurable property, an accessor, an unfrozen or
+non-plain object, an extra key, a wildcard or `;` host, a path, upper case,
+markup that clobbers the name) is no declaration. With one, a sandboxed
+document may make exactly the requests that ask for it (`{ relay: true }`: the
+relay socket in sync/online.ts and the three relay blob requests in
+sync/blobs.ts) to exactly that origin (its `https:` twin for blobs), and only
+after the app has called `allowHostRelay()`. `sandboxed()` itself does not
+change, so update checks, language packs and every other request stay
+refused, and the offline switch still wins. A fetch let through this way never
+follows a redirect (`redirect: 'error'`); the frame's CSP would refuse a hop
+off the relay anyway. The frame's CSP stays the bound: the declaration only
+stops the kernel suppressing itself.
+
+bento/home's frame installs the declaration in every build, first thing,
+naming the relay only in a `--live` build (`--dev` only) and null otherwise,
+so a plain frame cannot be talked into one. If something that ran in the
+frame's realm before its script (an extension, an embedder) already planted a
+non-configurable one, the frame refuses to boot; a configurable one it
+overwrites. dash's own transport calls `netWebSocket(url)` without asking, so
+its socket stays refused in a `--live` frame. Production has no relay until the
+maintainer rules on it; before a production frame gets one, either the release
+floor for live rooms ships or in-place handle writes are off for live opens.
+
+**What it does not do.** A document's own script owns its realm and could make
+the same declaration itself; the guard is against content (markup can only
+clobber a named property, never an own one) and against a loose or late
+declaration, and a forging script gains nothing its own `new WebSocket` would
+not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
+carries this kernel, so no shell joins anything new: slides' join, spaces and
+type opt in in their own changes.
+
+**Measured.** scripts/test-net-hostrelay.ts (56 rows: forgeries, including
+hosts that only start or end with a loopback name, origins including another
+port or scheme, scope, opt-in, late, offline, redirects, an unframed document,
+dash's call) and 31 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+real frame (a probe release whose first script records what it finds: the
+declaration already installed and fixed; a real relay socket and blob fetch
+pass, an update check to the release channel the CSP allows is refused by the
+kernel, a url off the declared origin by scheme, port or host spelling is
+refused with no violation, dash's bare call is refused; a declaration planted
+before the frame's script makes the frame refuse; the plain frame refuses the
+relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
+assignment are no declaration; a host-shaped one made by a script is read, the
+positive control). Five frame mutants are red on their rows; installing the
+declaration right after `document.close()` instead of first is equivalent
+(every document script is a blob: src and runs only after that task).
+
+## 2026-11-29 — bento/id: after a re-authentication the session asks whoami again and carries the new device key
+
+**The problem.** "Confirm it's you" (the agent's re-authentication) leaves the
+agent signing with a NEW device key. The sync session cached the key whoami named
+at `useIdentity` and dropped any possession signature from another key, and it
+never asked whoami again, so a person who re-authenticated stopped being proven in
+the live session until they reopened the file.
+
+**The rule.** When the agent refuses a possession signature with `reauth`, or
+signs it with a key other than the one the session carries, the session asks
+whoami again, at most once per refresh window (`SyncSession.ID_REFRESH_MS`, 30 s).
+If whoami names another key or proof, that becomes this open's identity: the proof
+goes out on the next beat, and the beat carries a possession proof only when the
+NEW key signs it (a re-sign by any other key waits for the next window). The same
+key and proof: nothing changes. null, or no proof: the identity is withdrawn for
+the rest of the open, as a null whoami is anywhere else. ANOTHER ACCOUNT is
+withdrawn too, never switched to: consent was given for the identity whoami named
+first, and an agent answers whoever is signed in now (on the web, another library
+tab may have signed someone else in). An answer that names no account at all
+counts as another one. A withdrawal by the person, or a fresh
+`useIdentity`, while whoami is re-asked or its proof is hashed wins: one check
+after both awaits discards the re-ask. A signature that names no
+key is never used. The cached key is never swapped on the agent's word alone, and
+peers judge the switch as they judge any beat (idproof.ts): the new key is proven
+only by a possession proof signed by it, and resolved only through a proof that
+certifies it.
+
+**Also.** `serveIdentity` counts and reports an answer as served only when it is
+posted: one that finishes after `close()` is neither.
+
+**Measured.** scripts/test-sync-keyproof.ts `[K-ID3b reauth]`: a re-authenticated
+agent's new key is proven and resolved at the peer without reopening; a `reauth`
+refusal asks whoami again, and the person is proven again after confirming; a key
+whoami does not name is never proven, with whoami asked at most once per window; a
+re-sign by the old key is not taken; a null whoami withdraws; another account
+withdraws and is never announced; a withdrawal during the re-asked whoami or the
+hash is not undone, nor a fresh useIdentity by a stale re-ask; a signature naming no
+key is not used; at the receiver, a switch signed by the old key or carrying the
+old proof is not taken. Eleven mutants, each red on its row
+(scripts/test-sync-keyproof-mutants.ts). scripts/test-identityport.ts `[K3 limits]`
+pins the served count, with its mutant.
+
+## 2026-11-23 — bento/id directory: account deletion by a member, queued like any change
+
+The directory now takes a member's `adel.` at `POST /v1/roster/delete` (its
+challenge from `POST /v1/roster/delete/challenge`, sealed for its own
+audience). The retired `/v1/delete*` paths stay 410. The sign-in host's
+account page asks for it after a confirmation screen. It keeps the rules
+settled for the kernel's layout:
+
+- **Queued like a change.** One at a time: refused while anything else
+  waits, including a removal's undo window, and while the roster is held
+  (a Remove or reset notice is going out: otherwise a deletion could slip in
+  under an owner's reset and end it as superseded). It waits 72 hours on the
+  directory's clock, and only once the mailer accepted its waiting notice.
+  The notice says DELETE in words, gives the time to the second and the host
+  class, names the key that asked by name and age, and lists the whole
+  roster. No budget holds it back. A request that names an opener is refused.
+- **The void link** offers Cancel, which bars the asker for 72 hours whatever
+  its kind. It also offers Remove, which suspends the asker with a `q` link
+  carrying the `adel.` and queues its removal with an undo link. Remove is
+  never offered when the asker is the only live member.
+- **A reset request drops a waiting deletion.** It is logged as preempted,
+  never set aside, and stopping the reset does not bring it back.
+- **When the wait ends** the deletion is carried out only if:
+  - it is still the waiting change;
+  - the hold is off;
+  - the head is still the one it named;
+  - its own times say 72 hours passed. A deletion with a missing time never
+    runs.
+
+  The directory signs AND stores the `rdel.` record first, so without the
+  key nothing is removed. Then it removes everything else the account's
+  object holds, the event log included, and keeps only the record. The
+  waiting deletion and the head go last, in one step, so a purge that fails
+  part way leaves the deletion waiting and the next alarm finishes it: the
+  address never answers a bare 404.
+- **Afterwards**, peers get "deleted" with the record, never a bare 404 or
+  `unknown`:
+  - `GET /v1/roster` and the browser head answer 410 `deleted`;
+  - a certificate's status answers `deleted`;
+  - a check-in is refused as `deleted`.
+
+  The browser routes judge this AFTER their ripen (the ripen-first order
+  of the renewal refusals), so the first call after a deletion came due
+  with no alarm run carries the deletion out and answers `deleted` too.
+  A new setup at the address works, and its head carries the earlier record.
+- **The incident lever leaves a deletion alone.** A deletion request that
+  names an opener is refused, so no deletion is asked at bento/home's
+  request: no deletion request enters the lever's day index, a lever run never voids a
+  waiting deletion, a "Revert this change" link pressed while one waits is
+  refused as pending (one change at a time), and the lever skips a deleted
+  account. The lever holds no hold across its incident mail, so a deletion
+  can be carried out while that mail is out: the lever then records nothing
+  as mailed (no mark, no log entry), because the head it read is gone, and
+  nothing of it outlives the purge.
+- **Nothing outlives the deletion but its record.** The account's object
+  notes every day it filed the account under in the lever's day index
+  (before filing it), and the deletion takes the account out of exactly
+  those days' shards before the purge, and nothing else's: the other
+  accounts filed under the same day stay. Those index calls are the
+  deletion's first outgoing requests, so other requests can run while they
+  wait: a deletion is carried out by one run at a time (a request that finds
+  a run under way sees the account still standing), the run holds the
+  roster from when its record is signed (so an owner's Cancel or Remove, a
+  reset or a request meanwhile is refused as busy, never accepted and then
+  overridden), and the days are listed again until none is new. That hold
+  lasts as long as the run, however long its index calls take; the stored
+  hold remains for a run the object loses part way, and once it lapses any
+  request carries the deletion out before it reads the waiting change. A void link minted before the
+  deletion answers `deleted` with its time, never "unknown". The deletion's
+  own ended link sets its retention alarm on every path that carries the
+  deletion out (the alarm's, or any request's ripen).
+- **A text that is not an `adel.` never spends its challenge**, which matches
+  the kernel's grammar rule. Every other check comes after the spend.
+- **Not built, the maintainer's call:** deletion without a passkey (a mailed
+  link would need a member's stop statement to be no faster or less
+  stoppable than a reset), how long the record is kept, and whether the event
+  log should outlive the account. The privacy notice carries both retention
+  facts as placeholders.
+
+Guards: `scripts/test-directory-deletion.ts` and its mutants
+(`test-directory-deletion-mutants.ts`, steps in validate-shared), the deletion rows in
+`test-directory-void-page.mjs` and `test-signin-host-pages.mjs`, and
+`test-id-pages.mjs`.
+## 2026-11-29 — Gate 1 reads judged attribute values as a browser does, and one element per unique id
+
+**The problem.** Gate 1 (kernel/src/gate1.ts, and its Swift, Kotlin, Rust and
+extension copies) read attribute values literally, while a browser decodes
+character references before it compares: an http-equiv spelled with them was not
+recognised. Gate 1 also checked the code blocks by their literal id among
+`<script>`/`<style>` elements only, while the loader finds them with
+`getElementById`, which matches an element of any kind by its decoded id.
+
+**The rule.** A `<meta>` whose http-equiv carries `&` is refused: Bento writes
+none. Exactly one element in the file may carry each of `bento-rt`,
+`bento-rt-css` and `bento-doc`, with ids compared after decoding NUMERIC
+character references (semicolon optional; invalid code points become U+FFFD);
+the code ids' element must be the pinned block. Named references are left alone
+because none can produce one of those ids: checked against the spec's entity
+table, the only one decoding to ASCII letters, digits or "-" is `&fjlig;` ("fj").
+Ids elsewhere may carry references freely, so documents keep opening; before
+adding `bento-doc`, every genuine shell and saved file in the repository was
+measured to carry exactly one.
+
+**Measured.** Fourteen conformance rows (eleven refused, three genuine
+controls), reached by every port; the Rust corpus test fails on them without the
+port's change. scripts/test-gate1-oracle.mjs also asks the browser what
+`getElementById` returns for each code id and whether the page navigated; it
+fails against the previous gate 1 in Chromium and WebKit and passes against this
+one. Nine gate-1 mutants are pinned to their rows.
+
+## 2026-11-29 — Native hosts require exact UTF-8 before gate 1, and refuse any byte-order mark
+
+**Decision.** The iOS and Android hosts judge a document's bytes only when they
+are exactly UTF-8 and do not start with a byte-order mark. Anything else is
+UNKNOWN before gate 1 runs: no pinned CSP, no identity, and the document still
+opens as an unknown one. iOS: `home/ios/ServedBytes.swift` (the text must
+re-encode to the very bytes it came from, and an EF BB BF prefix is refused).
+Android: `ReleaseHistory.judge`/`exactText` (a reporting UTF-8 decoder, and the
+same prefix check).
+
+**Why.** Gate 1 judges text; these hosts serve bytes with `charset=utf-8`. A
+lenient decode (`String(decoding:as:)`, `String(bytes, UTF_8)`) repairs what it
+cannot read with U+FFFD and lets the gate judge that, while a browser honours a
+byte-order mark over the header and decodes the bytes differently. The two
+readings must be the same document, and only exact UTF-8 makes them so.
+Desktop (`from_utf8`) and bento/home on the web (a fatal decoder) already
+required this; the extension serves a string, so nothing is decoded twice.
+
+**The UTF-8 BOM.** It is valid UTF-8, and a browser reads such a file as UTF-8,
+so accepting it would not be unsafe; desktop and the web host accept it today
+(the gate sees a leading U+FEFF). The native hosts refuse it anyway: Bento never
+writes one, and refusing every mark is a rule with no encoding argument in it.
+The hosts differ here only on a file Bento cannot produce.
+
+**Measured.** scripts/test-home-served-bytes.mjs, on the frozen real 1.2.10
+shell and its signed history: a real WKWebView served with `charset=utf-8` reads
+the UTF-16 rows as UTF-16 (so the rows are live); every refusal row is genuine on
+the lenient reading and unknown through ServedBytes; two in-rig mutants (each
+guard removed) turn their rows red; source pins over both hosts' decode paths,
+each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
+BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
+## 2026-11-29 — bento/home in a browser: documents ask bento/id through the frame's identity port (development builds only)
+
+The home/web half of ID3: the frame client and the library's consent dialog,
+over the kernel's identity port and peer resolver (entry of 2026-11-26).
+
+- **Development builds only, removed at build time elsewhere.** Only a
+  `--dev --identity --directory-keys` build (test keys; the build refuses a
+  production kid or key in the file) bundles the identity port. Every other
+  build, production included, carries none of its code in the library or the
+  frame, until the security floor exists. Turning it on in production is the
+  maintainer's call, after that floor.
+- **Exactly two ports, or three.** The frame accepts the session and store
+  ports, or, in that build, those plus the identity port, and only then defines
+  `__bentoIdentity` before writing the document: a non-writable,
+  non-configurable data property holding a frozen object of closures over
+  built-ins captured before the document runs. A frame site that accepts
+  three ports must be deployed before any library that sends three.
+- **Holding the port is the capability.** The library adds no window `message`
+  listener for identity; a second frame, the document itself or a
+  cross-origin page it embeds posting identity requests to the library window
+  gets nothing.
+- **Consent is per open, asked once, in the library's own dialog.** Stage 1
+  holds no file handle, so nothing is remembered across opens, and never by
+  docId. The dialog leaves fullscreen first, and again whenever the document
+  re-enters it while the dialog is up (otherwise the document can hide the
+  live dialog and uncover it just before a click it asked for), and it
+  answers nothing while anything is fullscreen, since the browser may refuse
+  or delay that exit. It makes the frame inert under an opaque layer, has no
+  affirmative default focus, keeps Tab on its own buttons, takes the focus
+  back whenever it leaves (an inert cross-origin frame can still take it from
+  its own script), and answers only after 750 ms of quiet: any press or
+  key during the wait, and any focus or visibility change, or entering or
+  leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
+  it (one fixed window could be). It names the file by the library's shown
+  name on a line of its own, never inside a sentence, says what the document
+  will see (the address, when the account was set up, when its passkeys were
+  added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
+  Consent is for the account the dialog named, compared by its anchor: when
+  another tab signs in as someone else, that open's whoami answers null and
+  its sign is declined, never handing out the second account.
+- **Routine signing within a session.** `sign` refuses with 'reauth' an hour
+  after the last signature, a day after the ceremony, or when the clock reads
+  earlier than the latest time this browser has read (kept with the sign-in, so
+  a reload does not reset it) or than the directory's last countersign less 5
+  minutes (logged at or after the ceremony, so it holds even with the stored
+  clock gone). "Confirm it's you" from the document's bar is the
+  re-authentication: a new ceremony and a new `W`, which the same open gets.
+- **The agent's own proof carries the chain from seq 0.** The library keeps
+  the chain from setup beside the one from its pin, and a record an older page
+  wrote fetches it with one full check-in (its own account only).
+
+## 2026-11-29 — Gate 1 refuses four markup shapes Bento never writes (not a beacon ban)
+
+**The rule.** A file is not genuine if it carries a `<form>`, any `ping=`
+attribute, an svg `<use>`/`<image>`/`<feImage>` whose `href` or `xlink:href` is
+anything but `#…` or a `data:` URL, or a `<link>` other than a `rel="icon"` with a
+`data:` href. URL values are read as a browser reads them: the tokenizer has
+already made a raw NUL U+FFFD (which the URL parser does not trim), then numeric
+references are decoded, C0 controls and spaces trimmed, and the scheme compared
+case-insensitively. `rel` is trimmed of ASCII whitespace only, as a browser splits
+tokens, so every port agrees exactly.
+
+**What it is not.** Gate 1 does not stop a file from fetching. `<img>` and
+`srcset`, `<picture>`, media `src` and `poster`, `<input type=image>`,
+`background=`, CSS `url()` and svg paint servers all pass and fetch; they are the
+host CSP's to govern (img-src, media-src), and how previews name linked images is
+a preview-design question for slides. The four shapes above are refused because
+Bento never writes them and each is a form post or a request from markup alone.
+
+**Measured.** Before the rule, across the real slides 1.2.10 shell, the 1.3.0
+fixture, all four freshly built shells and each app's own save: none carries any
+of the four, and every slides file carries exactly the data: favicon the exception
+allows. Twenty-one conformance rows (fourteen refused, seven genuine controls),
+reached by every port; the Rust corpus test fails on the refused ones without the
+port's change. scripts/test-gate1-oracle.mjs counts every request a page makes:
+it fails against the previous gate 1 in Chromium and WebKit, passes against this
+one, and shows an allowed-by-design image or medium fetching under a genuine
+verdict. Fourteen gate-1 mutants are pinned to their rows, four of them
+over-refusals red on a genuine control. home/web's build judges its own library
+page with the same rules and excuses exactly one `<link rel="manifest">` ELEMENT
+found by gate 1's own walk.

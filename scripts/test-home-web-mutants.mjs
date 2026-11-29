@@ -70,7 +70,7 @@ const MUTANTS = [
   },
   {
     name: 'frame-may-navigate', why: '[B4] a frame that navigates away is kept',
-    src: { file: 'library.ts', from: 'if (session === s && s.pong < n) fail(', to: 'if (false && s.pong < n) fail(' },
+    src: { file: 'library.ts', from: '      if (session !== s || s.pong >= n) return\n', to: '      return\n' },
     expect: '[B4] a document that navigates its frame away is closed',
   },
   {
@@ -124,6 +124,9 @@ const MUTANTS = [
     expect: '[S7] an encrypted file whose envelope also carries a docId answers unavailable',
   },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-mutants.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
 
 const only = process.argv.slice(2)
 // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)

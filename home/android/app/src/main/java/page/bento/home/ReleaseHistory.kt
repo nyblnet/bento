@@ -6,6 +6,9 @@ package page.bento.home
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 /**
  * Each app's signed release history (K4), as this device holds it: fetched
@@ -126,9 +129,37 @@ object ReleaseHistory {
      * gate 1 is about the runtime, not the content. Apps' runtimes differ, so at
      * most one can match; two would be UNKNOWN.
      */
-    fun verdict(c: Context, bytes: ByteArray): Gate1.Verdict {
-        val held = Releases.APPS.mapNotNull { held(c, it) }
+    fun verdict(c: Context, bytes: ByteArray): Gate1.Verdict =
+        judge(bytes, Releases.APPS.mapNotNull { held(c, it) })
+
+    /**
+     * [verdict] without a Context. Bytes that are not exact UTF-8 are UNKNOWN
+     * before gate 1 reads them: the WebView is served these bytes with
+     * `charset=utf-8`, a byte-order mark beats that header, and a lenient decode
+     * turns what it cannot read into U+FFFD that the gate reads as text. Only
+     * exact UTF-8 makes the text judged the text the browser decodes, as desktop
+     * (`from_utf8`) and home/web (a fatal decoder) already require.
+     */
+    internal fun judge(bytes: ByteArray, held: List<Gate1.History>): Gate1.Verdict {
+        val text = exactText(bytes) ?: return Gate1.Verdict.Unknown("not exact UTF-8 (or it starts with a byte-order mark)")
         if (held.isEmpty()) return Gate1.Verdict.Unknown("no release history held")
-        return Gate1.verifyServedHeld(String(bytes, Charsets.UTF_8), held)
+        return Gate1.verifyServedHeld(text, held)
+    }
+
+    /**
+     * The bytes as text only when they are exactly UTF-8 with no byte-order
+     * mark; null otherwise. Bento never writes a BOM. A UTF-8 BOM is valid
+     * UTF-8, so it is refused by its bytes; the UTF-16 marks are not, so the
+     * REPORTING decoder refuses them along with every malformed sequence
+     * (`String(bytes, UTF_8)` would replace them instead).
+     */
+    internal fun exactText(bytes: ByteArray): String? {
+        if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) return null
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) { null }
     }
 }

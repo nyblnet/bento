@@ -102,7 +102,7 @@ const ROWS = {
   },
 }
 
-if (!process.argv.includes('--mutants')) {
+if (!process.argv.includes('--mutants') && !process.env.BENTO_MUTANT_ANCHORS) {
   const out = build()
   for (const [name, fn] of Object.entries(ROWS)) { console.log(`\n=== ${name}`); await fn(out) }
   console.log(`\n${checks - failures}/${checks} checks passed`)
@@ -121,6 +121,9 @@ const MUTANTS = [
   { name: 'the local server answers 200', row: 'serve', file: S, from: "if (fs.existsSync(notFound)) { res.writeHead(404,", to: "if (fs.existsSync(notFound)) { res.writeHead(200," },
   { name: 'the local server sends an empty 404', row: 'serve', file: S, from: "if (fs.existsSync(notFound)) {", to: 'if (false) {' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-home-web-404.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: m.file === B ? 'home/web/build.mjs' : 'home/web/serve.mjs', from: m.from, to: m.to }] })))
 quiet = true
 const out0 = build()
 for (const fn of Object.values(ROWS)) await fn(out0)

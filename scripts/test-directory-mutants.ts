@@ -143,8 +143,7 @@ const MUTANTS: Mutant[] = [
     from: "  if (!email || !/^[A-Za-z0-9_-]{43}$/.test(c)) return json(400, { error: 'invalid' })\n  if (!(await ledger(ip, 'lookup'))) return json(429, { error: 'rate-limited' })\n",
     to: "  if (!email || !/^[A-Za-z0-9_-]{43}$/.test(c)) return json(400, { error: 'invalid' })\n" },
   { name: 'SD3 challenge: the head read without ripening', file: 'browsers.js',
-    from: "    await obj.ripen(now)\n    const head = await s.get('head')\n    if (!head) return out(404, { error: 'not-found' })\n    return out(200, { rosHash: head.hash })",
-    to: "    const head = await s.get('head')\n    if (!head) return out(404, { error: 'not-found' })\n    return out(200, { rosHash: head.hash })" },
+    from: "    await obj.ripen(now)\n    const head = await s.get('head')\n    // D-A4", to: "    const head = await s.get('head')\n    // D-A4" },
   { name: 'SD3 challenge: no Origin required', file: 'browsers.js', from: "  if (req.headers.get('origin') !== browserOrigin(p)) return json(403, { error: 'origin' })\n", to: '' },
   { name: 'SD3 enrol: the challenge not spent', file: 'browsers.js',
     from: "  if (a.op === 'browserEnrol') {\n    if (!(await spend())) return out(400, { error: 'nonce' })\n", to: "  if (a.op === 'browserEnrol') {\n" },
@@ -185,9 +184,23 @@ const MUTANTS: Mutant[] = [
   { name: 'SD3 checkin: a revoked key renewed', file: 'browsers.js', from: "  if (rec.revokedAt) return 'revoked'\n", to: '' },
   // a removed passkey is refused at two doors (not a member of the head; no record): loosen both
   { name: 'SD3 checkin: a removed passkey\'s certificate renewed', file: 'browsers.js', from: "  if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'", to: "  if (m && m.quarantined) return 'revoked'",
-    also: [{ from: "  if (!pk || pk.addedAt > rec.ceremonyAt) return 'revoked'", to: "  if (pk && pk.addedAt > rec.ceremonyAt) return 'revoked'" }] },
+    also: [{ from: "  if (!pk || !Number.isSafeInteger(pk.addedAt) || !Number.isSafeInteger(rec.ceremonyAt) || pk.addedAt > rec.ceremonyAt) return 'revoked'", to: "  if (pk && pk.addedAt > rec.ceremonyAt) return 'revoked'" }] },
   { name: 'SD3 checkin: a suspended passkey\'s certificate renewed', file: 'browsers.js', from: "  if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'", to: "  if (!m || m.kind !== 'pk') return 'revoked'" },
-  { name: 'SD3 checkin: a passkey re-added since the ceremony', file: 'browsers.js', from: '  if (!pk || pk.addedAt > rec.ceremonyAt) return \'revoked\'', to: "  if (!pk) return 'revoked'" },
+  { name: 'SD3 checkin: a passkey re-added since the ceremony', file: 'browsers.js', from: "  if (!pk || !Number.isSafeInteger(pk.addedAt) || !Number.isSafeInteger(rec.ceremonyAt) || pk.addedAt > rec.ceremonyAt) return 'revoked'", to: "  if (!pk || !Number.isSafeInteger(pk.addedAt) || !Number.isSafeInteger(rec.ceremonyAt)) return 'revoked'" },
+  // --- A8 (security's ruling on R1c): one per renewal refusal a peer's 24-hour bound rests on; rows in
+  // test-directory-browsers.ts section 5b, the sign-out's in its section 4, the lever's L1/L3 in test-directory-lever.ts ---
+  { name: 'A8 member: the check-in judges a head it did not ripen', file: 'browsers.js',
+    from: "    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n", to: "    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n" },
+  { name: 'A8 M1 (#1014): the check-in reads its record before it ripens', file: 'browsers.js',
+    from: "    await obj.ripen(now)\n    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n",
+    to: "    const rec = typeof a.devicePub === 'string' ? await s.get(`wd:${a.devicePub}`) : undefined\n    await obj.ripen(now)\n" },
+  { name: 'A8 wout: a signed-out certificate renewed', file: 'browsers.js', from: "  if (rec.revokedAt) return 'revoked'\n", to: "  if (rec.revokedAt && rec.revokedBy === 'incident') return 'revoked'\n" },
+  { name: 'A8 lever: a lever-marked certificate renewed', file: 'browsers.js', from: "  if (rec.revokedAt) return 'revoked'\n", to: "  if (rec.revokedAt && rec.revokedBy !== 'incident') return 'revoked'\n" },
+  { name: 'A8 adel: an account with no head renews its certificates', file: 'browsers.js', from: "  if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'", to: "  if (head && (!m || m.kind !== 'pk' || m.quarantined)) return 'revoked'" },
+  { name: 'A8 [absent]: a head without members crashes the check-in', file: 'browsers.js',
+    from: '  const m = Array.isArray(head?.members) ? head.members.find((x) => x.pub === rec.signer) : undefined', to: '  const m = head?.members.find((x) => x.pub === rec.signer)' },
+  { name: 'A8 [absent]: a passkey record with no addedAt renews', file: 'browsers.js', from: '!pk || !Number.isSafeInteger(pk.addedAt) || ', to: '!pk || ' },
+  { name: 'A8 [absent]: a certificate with no ceremonyAt renews', file: 'browsers.js', from: ' || !Number.isSafeInteger(rec.ceremonyAt) || ', to: ' || ' },
   { name: 'SD3 checkin: the pin ignored', file: 'browsers.js', from: '  return links.slice(from)', to: '  return links' },
   { name: 'SD3 checkin: no incident records', file: 'browsers.js', from: "r.status === 200 || r.status === 403 ? { ...r.body, incidents } : r.body)", to: "r.status === 200 || r.status === 403 ? { ...r.body, incidents: [] } : r.body)" },
   { name: 'SD3 incidents: a record that does not read is skipped', file: 'browsers.js', from: "    if (!ok) throw new Error('INCIDENTS holds a record that does not read')\n", to: '' },
@@ -404,7 +417,7 @@ const MUTANTS: Mutant[] = [
   { name: 'G4b request: the cooldown not read', file: 'roster.js', from: "      if (coolUntil && coolUntil > now) return out(403, { error: 'cooldown', until: coolUntil })\n", to: '' },
   { name: 'G4b: the cooldown is an hour', file: 'roster.js', from: '  voidCooldownMs: 72 * 60 * MIN,', to: '  voidCooldownMs: 60 * MIN,' },
   { name: 'G4b: a reset\'s cancel sets a cooldown too', file: 'roster.js',
-    from: "        const until = kind === 'member' ? now + ROSTER_LIMITS.voidCooldownMs : null", to: '        const until = now + ROSTER_LIMITS.voidCooldownMs' },
+    from: "        const until = kind === 'member' || kind === 'deletion' ? now + ROSTER_LIMITS.voidCooldownMs : null", to: '        const until = now + ROSTER_LIMITS.voidCooldownMs' },
   { name: 'G4 cancel: waits on the mailer', file: 'roster.js',
     from: "        await s.delete('pend')\n        // C3: a stopped reset",
     to: "        if (!(await notify(this.env, address, 'x', [], 'void'))) return out(503, { error: 'mail' })\n        await s.delete('pend')\n        // C3: a stopped reset" },
@@ -415,7 +428,7 @@ const MUTANTS: Mutant[] = [
   { name: 'G4 remove: the suspension cites the head, not the voided request', file: 'roster.js',
     from: "      await this.link(qRos, { auth: 'q', cause: p.hash,", to: "      await this.link(qRos, { auth: 'q', cause: cur.hash," },
   { name: 'G4 remove: the voided request left out of the link', file: 'roster.js',
-    from: "        extra: { voided: { ros: p.ros, signer: target, ...(p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion }) } } })", to: '        })' },
+    from: "        extra: { voided: { ros: p.ros, signer: target, ...(p.proof ?? (p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion })) } } })", to: '        })' },
   { name: 'G4 remove: acts though its notice was not sent', file: 'roster.js',
     from: "      if (sent !== 'sent') {\n        await this.dropHold(hold)\n        // C8: a send that timed out may still arrive, so the page must not say it was not sent\n        return out(503, { error: sent === 'timeout' ? 'mail-timeout' : 'mail' })\n      }\n", to: '' },
   { name: 'G4 remove: the removal requested at ripening, not at the suspension', file: 'roster.js',
@@ -484,7 +497,7 @@ const MUTANTS: Mutant[] = [
   { name: 'F1 hold: kept after the reset\'s mail fails', file: 'roster.js',
     from: "        await this.dropHold(hold)\n        return out(503, { error: 'mail' }) // no notice", to: "        return out(503, { error: 'mail' }) // no notice" },
   { name: 'F1 hold: the alarm does not wait out a hold', file: 'roster.js',
-    from: 'next.push(Math.max(p.ripensAt, h ? h.until : 0))', to: 'next.push(p.ripensAt)' },
+    from: ': Math.max(p.ripensAt, h ? h.until : 0))', to: ': p.ripensAt)' },
   { name: 'F1 hold: anyone may take it off', file: 'roster.js',
     from: "    if (h && h.id === id) await this.state.storage.delete('hold')", to: "    if (h) await this.state.storage.delete('hold')" },
   { name: 'F1 whose hold: a stalled Remove ignores another\'s', file: 'roster.js', from: "      if (!mine) return out(409, { error: 'busy' })\n", to: '' },
@@ -502,7 +515,7 @@ const MUTANTS: Mutant[] = [
   { name: 'F2: a set-aside removal\'s link is not remembered at the reset', file: 'roster.js',
     from: "      if (p.parked) await this.ended(p.parked.voidTok, 'late', now, 'reset')\n", to: '' },
   { name: 'F2: a cancel does not mark its link used', file: 'roster.js',
-    from: "        await this.ended(p.voidTok, 'used', now)\n        const until", to: '        const until' },
+    from: "        await this.ended(p.voidTok, 'used', now)\n        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until", to: "        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until" },
   { name: 'F2: a Remove does not mark its link used', file: 'roster.js',
     from: "      await this.ended(p.voidTok, 'used', now)\n      await this.dropHold(hold)", to: '      await this.dropHold(hold)' },
   { name: 'F2: an undo does not mark its link used', file: 'roster.js', from: "        await this.ended(r.voidTok, 'used', now)\n", to: '' },
@@ -664,7 +677,7 @@ const MUTANTS: Mutant[] = [
   { name: 'SD4a: the co-sign is not stored in the link', file: 'roster.js', from: '...(p.cosign ? { cosign: p.cosign } : {}), rq: p.rq', to: 'rq: p.rq' },
   { name: 'SD4a: a consent key\'s proof is not stored in the link', file: 'roster.js', from: "...(p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { credId: p.credId, assertion: p.assertion })", to: '...({ credId: p.credId, assertion: p.assertion })' },
   { name: 'SD4a: the served link drops the co-sign', file: 'consent.js', from: '    if (l.cosign !== undefined) out.cosign = l.cosign\n', to: '' },
-  { name: 'SD4a: a void\'s evidence keeps only an assertion', file: 'roster.js', from: "voided: { ros: p.ros, signer: target, ...(p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion }) }", to: 'voided: { ros: p.ros, signer: target, assertion: p.assertion }' },
+  { name: 'SD4a: a void\'s evidence keeps only an assertion', file: 'roster.js', from: "voided: { ros: p.ros, signer: target, ...(p.proof ?? (p.sk === 'ck' ? { sig: p.sig, cns: p.cns } : { assertion: p.assertion })) }", to: 'voided: { ros: p.ros, signer: target, ...(p.proof ?? { assertion: p.assertion }) }' },
   { name: 'SD4a: the requester may co-sign its own change', file: 'consent.js', from: "  if (c.signer === requester) return no('cosign')\n", to: '' },
   { name: 'SD4a: a passkey may co-sign', file: 'consent.js', from: "  if (co.kind !== 'ck') return no('cosign-kind')\n", to: '' },
   { name: 'SD4a: a quarantined key may co-sign', file: 'consent.js', from: "  if (co.quarantined) return no('cosign-quarantined')\n", to: '' },
@@ -841,6 +854,12 @@ const MUTANTS: Mutant[] = [
     from: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map(linkOut)\n",
     to: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map((l) => ({ ...linkOut(l), cns: undefined, sig: undefined }))\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+// @ts-ignore: a .mjs helper
+const { pool } = await import('./lib/mutant-guard.mjs')
+anchors('scripts/test-directory-mutants.ts', MUTANTS.flatMap((m) => [m, ...(m.also ?? [])].map((e, i) => ({ name: i ? `${m.name} (also ${i})` : m.name, edits: [{ file: `server/directory/src/${m.file}`, from: e.from, to: e.to }] }))))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'directory-mutant-'))
@@ -864,9 +883,10 @@ function rig(d: string, f: string): Promise<{ stdout: string; stderr: string }> 
  * clock, so they cannot disturb each other: the job outgrew 30 minutes run one
  * after another). A rig with no count line crashed, and proves nothing.
  */
-async function run(d: string) {
-  const rs = await Promise.all(RIGS.map((f) => rig(d, f)))
-  return RIGS.map((f, i) => {
+async function run(d: string, rigs: string[] = RIGS) {
+  // side by side, but within check.mjs's shared limit: each rig beyond the first holds a slot
+  const rs = await pool(rigs, rigs.length, (f: string) => rig(d, f))
+  return rigs.map((f, i) => {
     const r = rs[i]
     const m = /^(\d+) passed, (\d+) failed$/m.exec(r.stdout)
     // a crash proves nothing, so say where it happened
@@ -874,6 +894,21 @@ async function run(d: string) {
     return { f, passed: m ? Number(m[1]) : null, failed: m ? Number(m[2]) : null }
   })
 }
+
+// Which rig to try FIRST for a mutant, by the file it edits. A mutant is killed
+// when any row of any rig goes red; when the first rig does not kill it, the
+// others run too, so the verdict is the same as running all three, and a mutant
+// killed by its own file's rig skips the rest. (A file map alone was measured
+// and is not enough: four browsers.js mutants are caught only by
+// test-directory-roster.ts and one roster.js mutant only by
+// test-directory-browsers.ts.) test-directory-roster.ts (2.4 s, 672 rows) is
+// most of a mutant's time; files not listed try every rig at once.
+const JUDGED_BY: Record<string, string[]> = {
+  'roster.js': ['test-directory-roster.ts'],
+  'browsers.js': ['test-directory-browsers.ts'],
+  'retire.js': ['test-directory-browsers.ts'],
+}
+for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 
 // --shard k/n runs the mutants whose index is k-1 modulo n, so n shards together run every one exactly once
 const args = process.argv.slice(2)
@@ -910,7 +945,10 @@ for (const { m, d: dec } of plan) {
   ok(n === 1, `applies exactly once: ${m.name} (found ${ns.join(', ')})`)
   if (n === 1) {
     writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), src))
-    const rs = await run(d)
+    const first = JUDGED_BY[m.file] ?? RIGS
+    let rs = await run(d, first)
+    // not killed by its own file's rig: the other rigs judge it too
+    if (!(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0)) && first.length < RIGS.length) rs = [...rs, ...await run(d, RIGS.filter((f) => !first.includes(f)))]
     scope.record(dec, rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0))
     ok(rs.every((r) => r.failed !== null) && rs.some((r) => r.failed! > 0), `killed: ${m.name} (${rs.map((r) => `${r.f} ${r.failed === null ? 'CRASHED' : `${r.failed} failed`}`).join(', ')})`)
   }

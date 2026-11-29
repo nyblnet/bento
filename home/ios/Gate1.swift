@@ -251,8 +251,62 @@ enum Gate1 {
     /// blocks hashed and the markup judged come from the same reading. Searching
     /// for "<script" instead found one inside another tag's name
     /// (`<meta<style><script>`), where a browser sees one tag and a real script.
+    // codeIds (below) and "bento-doc": getElementById matches an element of any kind
+    // by its id, character references decoded, so exactly one element in the file
+    // may carry each (kernel/src/gate1.ts UNIQUE_IDS).
+
+    /// An attribute value with its NUMERIC character references decoded, as a
+    /// browser decodes them (kernel/src/gate1.ts decodeNumericRefs): "&#" and
+    /// decimal digits, or "&#x"/"&#X" and hex digits, the ";" optional; zero, a
+    /// surrogate or past U+10FFFF is U+FFFD. Named references stay as written:
+    /// none decodes to a code id's characters. Exact for every ASCII result.
+    /// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+    /// tokenizer's doing, and the URL parser does not trim it), then numeric references
+    /// decoded, C0 controls and spaces trimmed.
+    static func urlValue(_ v: String) -> String {
+        var a = Array(decodeNumericRefs(str(Array(v.utf16).map { $0 == 0 ? 0xFFFD : $0 })).utf16)
+        while let f = a.first, f <= 0x20 { a.removeFirst() }
+        while let l = a.last, l <= 0x20 { a.removeLast() }
+        return str(a)
+    }
+    /// A data: URL, the scheme compared ASCII case-insensitively.
+    static func isDataUrl(_ v: String) -> Bool { str(asciiLower(u(urlValue(v)))).hasPrefix("data:") }
+    /// "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry.
+    static func localRef(_ v: String) -> Bool { urlValue(v).hasPrefix("#") || isDataUrl(v) }
+
+    static func decodeNumericRefs(_ value: String) -> String {
+        let v = Array(value.utf16)
+        var out: S = [], i = 0
+        while i < v.count {
+            if v[i] == 0x26, i + 1 < v.count, v[i + 1] == 0x23 {
+                var j = i + 2, hex = false
+                if j < v.count, v[j] == 0x78 || v[j] == 0x58 { hex = true; j += 1 }
+                let start = j
+                var n: UInt64 = 0, over = false
+                while j < v.count {
+                    let c = v[j]
+                    let d: UInt64? = (c >= 0x30 && c <= 0x39) ? UInt64(c - 0x30)
+                        : hex && (c >= 0x61 && c <= 0x66) ? UInt64(c - 0x61 + 10)
+                        : hex && (c >= 0x41 && c <= 0x46) ? UInt64(c - 0x41 + 10) : nil
+                    guard let dd = d else { break }
+                    if !over { n = n * (hex ? 16 : 10) + dd; if n > 0x10FFFF { over = true } }
+                    j += 1
+                }
+                if j > start {
+                    if j < v.count, v[j] == 0x3B { j += 1 }
+                    let cp: UInt32 = over || n == 0 || (n >= 0xD800 && n <= 0xDFFF) ? 0xFFFD : UInt32(n)
+                    out += Array(String(Character(Unicode.Scalar(cp)!)).utf16)
+                    i = j; continue
+                }
+            }
+            out.append(v[i]); i += 1
+        }
+        return str(out)
+    }
+
     static func walk(_ html: S) -> (blocks: [Block], problems: [String]) {
         var blocks: [Block] = [], problems: [String] = []
+        var codeIdOrder: [String] = [], codeIdCount: [String: Int] = [:]
         let lower = asciiLower(html)
         var i = 0
         while true {
@@ -295,7 +349,26 @@ enum Gate1 {
             // raw text to a browser, so "<!--" in them starts no comment: Bento writes none
             if ["xmp", "noembed", "noframes", "noscript", "plaintext"].contains(name) { problems.append("a <\(name)>") }
             if name == "meta", refreshOrCSP(tag.attrs.first { $0.0 == u("http-equiv") }?.1 ?? []) { problems.append("a <meta> refresh or CSP") }
+            // a browser decodes character references first: "&#114;efresh" IS a refresh.
+            // Bento writes no "&" in an http-equiv, so any is refused.
+            if name == "meta", (tag.get("http-equiv") ?? "").contains("&") { problems.append("a <meta> http-equiv carrying a character reference") }
+            if let raw = tag.get("id") {
+                let id = decodeNumericRefs(raw)
+                if codeIds.contains(id) || id == "bento-doc" {
+                    if codeIdCount[id] == nil { codeIdOrder.append(id) }
+                    codeIdCount[id, default: 0] += 1
+                }
+            }
             if tag.attrs.contains(where: { $0.0.starts(with: u("on")) }) { problems.append("an on*= attribute on <\(name)>") }
+            // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
+            if name == "form" { problems.append("a <form>") }
+            if tag.has("ping") { problems.append("a ping= attribute on <\(name)>") }
+            if name == "use" || name == "image" || name == "feimage", ["href", "xlink:href"].contains(where: { n in tag.get(n).map { !localRef($0) } ?? false }) {
+                problems.append("a <\(name)> whose href is not \"#…\" or data:")
+            }
+            if name == "link", !(str(asciiLower(u(tag.get("rel") ?? ""))).trimmingCharacters(in: .init(charactersIn: " \t\n\u{0C}\r")) == "icon" && isDataUrl(tag.get("href") ?? "")) {
+                problems.append("a <link> other than a data: icon")
+            }
             if name == "script", tag.duplicate || tag.slash {
                 problems.append("a <script> start tag with a \(tag.duplicate ? "duplicate attribute" : "\"/\" between attributes") (Bento writes neither)")
             }
@@ -316,6 +389,7 @@ enum Gate1 {
             }
             i = tag.end
         }
+        for id in codeIdOrder where codeIdCount[id]! > 1 { problems.append("\(codeIdCount[id]!) elements carry the id \(id) (exactly one may)") }
         return (blocks, problems)
     }
 

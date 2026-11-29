@@ -415,7 +415,7 @@ in it yet.
 | `scripts/test-home-web-identity.mjs` | the bento/id agent with the real sign-in host and a CDP virtual authenticator; `--mutants`: one per rule |
 | `scripts/test-home-web-404.mjs` | the 404 page: what the build emits, how `serve.mjs` answers an unknown path, how the release list describes it; `--mutants` runs its own mutants |
 | `scripts/test-home-web-offline.mjs` | stage 3: the worker, offline, updates, the kill-switch drill, the status failing closed, install, the network allow-list; `--mutants` runs its own mutants |
-| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown; `--mutants`: one per rule |
+| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown, the frame's relay declaration read by this branch's kernel inside the real frame (`[Ld]`) and a non-host sandboxed frame staying sandboxed (`[Lt]`); `--mutants`: one per rule |
 | `scripts/test-shell-standalone.mjs` | every app shell points to bento.page and never depends on it |
 
 Chromium and the build rig run in the required `validate` check; WebKit,
@@ -533,10 +533,9 @@ code.
 
 Still to come before production identity can deploy: the kernel's pinned
 directory keys; the security floor (no identity below it); signed incident
-records verified under the pinned keys; the bridge identity ops that give a
-document `__bentoIdentity`; retiring the old `W` at a new ceremony; and the
-device runs (iOS popups, a backgrounded tab, a Safari restart, the installed
-app).
+records verified under the pinned keys; turning the identity port (below) on
+in production; and the device runs (iOS popups, a backgrounded tab, a Safari
+restart, the installed app).
 
 bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
@@ -551,6 +550,83 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 in order. `scripts/test-home-web-identity.mjs` drives the real library and the
 real sign-in host against it (`--chrome`, and `--mutants`: a mutant per rule).
 
+## Documents ask bento/id (the identity port, development builds only)
+
+A `--dev --identity --directory-keys <test keys>` build also gives each open
+document bento/id: `whoami`, `sign` and `resolve` (kernel/src/identity.ts,
+contract 1). No other build has any of it, production included, until the
+security floor exists: the library bundles `src/idport.ts` and `src/consent.ts`
+only in that build (`main-identity-port.ts`), and the frame's code for it is
+removed at build time elsewhere. Neither page of any other build carries the
+port's code; the library keeps only its unused hook, which never sends a third
+port (`build.json` says `identityPort`). The build refuses if a test key file
+names a production kid or key, and refuses outright if the kernel's production
+key module is there but cannot be read.
+
+- **The wire is a third port.** The library hands the frame the session port,
+  the store port and, in this build, an identity port answered by the kernel's
+  `serveIdentity` (kernel/src/identityport.ts: a closed op list, exact keys,
+  caps, counted drops, consent first, every answer type-checked). The frame
+  accepts exactly two ports, or exactly three in this build, and for three it
+  defines `window.__bentoIdentity` before writing the document: a data
+  property, non-writable and non-configurable, a frozen object of closures
+  over the port and built-ins captured before the document runs. The library
+  listens to no window message for identity: holding the port is the
+  capability.
+- **Consent is per open, in the library's own dialog** (`src/consent.ts`). A
+  document's first `whoami` in an open asks the person, once; "Not here" is
+  final for that open, and nothing is remembered across opens (never by
+  docId: a copy of a file carries its docId). Consent is for the account the
+  dialog named, by its anchor: if another tab signs in as someone else, this
+  open's `whoami` answers null and `sign` is declined. The dialog leaves fullscreen
+  first, and leaves it again if the document re-enters it while the dialog is
+  up, and answers nothing while anything is fullscreen (the browser may
+  refuse or delay that exit). It makes the frame `inert` under an opaque
+  layer, takes focus itself (nothing affirmative is focused), keeps Tab on its
+  own two buttons, and takes the focus back whenever it leaves (an inert frame
+  can still take it from its own script, measured in Chromium). It
+  answers only after 750 ms of QUIET: the wait starts again on any press or
+  key during it, on any focus or visibility change, and on entering or
+  leaving fullscreen, so a
+  stream of clicks or a burst of typing never straddles it. A key counts only
+  if it was pressed after the dialog went live. It names the file on a line of
+  its own, by the name this page shows, never inside a sentence, says what the
+  document will see (the address, when the account was set up, and when its
+  passkeys were added or removed: what the proof carries), and says that a
+  browser sign-in is bento/id's light tier.
+  For rigs and security's probes the root element carries
+  `data-bento-consent` (`waiting`, `live`) and `data-bento-id` (served,
+  dropped, gated, prompts).
+- **`sign` is routine only, within a session.** The port refuses invite and
+  revoke ('unavailable') and any payload not of its purpose's shape; the agent
+  signs with `W` (raw r‖s, low-S). A signature is refused with 'reauth' an
+  hour after the last one, a day after the ceremony, or when this browser's
+  clock reads earlier than the latest time it has read (kept with the sign-in,
+  so a reload does not reset it) or than the directory's
+  last countersign less 5 minutes. "Confirm it's you" in the document's bar
+  is the re-authentication: a new ceremony and a new `W`, which the same open
+  then gets from `whoami`.
+- **`resolve` checks a peer's proof offline.** One kernel resolver per open
+  (`createProofResolver`), under this build's pinned directory keys only, with
+  no network request; `{email}` answers null. The agent's own proof carries
+  the roster chain from seq 0 (`Held.chain0`, fetched by one full check-in for
+  a record an older page wrote).
+
+**Deploy order.** The frame site of an identity-port build must be deployed
+BEFORE its library: an older frame refuses a three-port handshake, so every
+open would fail (the library then says the two pages are different versions).
+
+Running it end to end needs bento/id's real names (the passkeys belong to
+`id.bento.page`, and the sign-in host accepts only `https://home.bento.page`
+as its opener), so it runs in a browser that routes them in process:
+`node scripts/test-home-web-identity.mjs --try` opens a headed Chromium with
+the library built this way, the real sign-in host, a CDP virtual authenticator
+holding the test passkey, and the directory contract stub with test keys, its
+clock at the fixtures' time. It signs in, opens a deck, and leaves the window to
+you: the dialog, "Confirm it's you" in the bar, and `__bentoIdentity` in the
+document's console (pick the frame in DevTools). The rows are in the same rig
+(`[W1]`…`[W10]`, `[A9]`, each with mutants).
+
 ## Live sessions (`--dev --live`, development only)
 
 `--live` adds exactly one relay origin to the FRAME's `connect-src`, as `wss:`
@@ -558,8 +634,10 @@ for the session and `https:` for its encrypted blobs (`--sync-origin` picks the
 relay; the default is the shipped `wss://sync.bento.page`, and a local `ws://`
 relay is accepted for development; its host must be a plain DNS name or an IP
 literal, since it lands in a CSP source verbatim, so `*`, `;`, `,` and userinfo
-are refused). Nothing else changes: the library's page
-and headers, and the frame page's bytes, are identical to a build without it.
+are refused). Nothing else changes: the library's page and headers are
+identical to a build without it, and the frame page differs in one literal, the
+relay its script declares to the kernel (below; null in every other build), and
+so in that script's hash.
 The relay is fixed at build time. A document names its relay inside its own
 `collab.room`, so the frame's policy is what holds it to this one: any other
 host is refused by the browser, and the kernel's `bento-sync-url` override is
@@ -574,8 +652,21 @@ kernel/src/net.ts: that is how Microsoft Teams previews an attachment, and the
 rule is what keeps a Teams pane quiet). The library's frame is all three, so
 slides 1.2.10 opens a live document there and opens no socket; the rig
 measures exactly that, and the page still says the document is not live here.
-Joining from the frame needs a kernel change that tells a host frame from an
-embedded preview, and a release that carries it.
+
+The kernel half of joining is in place. Before any document can run, the frame
+script installs a declaration, `window.__bentoHostNet = {v: 1, relay}`, frozen,
+non-writable and non-configurable, so it survives `document.open` and no
+document can plant or replace one (if something that ran in the frame before
+its script planted a non-configurable one, the frame refuses to boot). `relay` is the build's relay in a `--live`
+build and null in every other. A kernel that knows the declaration
+(`hostRelay()` in kernel/src/net.ts) reads it once, when it loads, and from
+then on lets exactly two requests leave the frame: the relay socket and the
+relay blob fetch, each asked for, to that origin, after the app has opted in
+with `allowHostRelay()`. `sandboxed()` still says true, so update checks and
+language packs stay refused, and a Teams pane, where nobody declares anything,
+is unchanged. No app opts in yet, and no release carries this kernel, so no
+shell joins from the frame. The app halves (slides' join, spaces, type) and the
+notice that tells a joining release from one that does not come next.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials

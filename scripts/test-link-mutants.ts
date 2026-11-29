@@ -160,6 +160,10 @@ const MUTANTS: Mutant[] = [
     from: "  if (n === 1) return text.startsWith('lnk1.')\n",
     to: "  if (n === 1) return text.startsWith('lnk')\n" },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-link-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file}`, from: f, to: t }))] })))
 
 function tree(): string {
   const d = mkdtempSync(join(tmpdir(), 'link-mutant-'))

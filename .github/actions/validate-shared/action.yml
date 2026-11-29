@@ -134,6 +134,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-ci-skips.mjs
 
+    - name: Mutant anchors (every mutant's from-text once in its target)
+      # Mutant suites run at release only, so a change that rewrites a mutant's
+      # target text would leave the mutant unable to apply, unseen until then.
+      # This asks every suite for its edits (it prints them and exits, running
+      # nothing) and checks each one's text occurs exactly once in its target.
+      shell: bento-step {0}
+      run: node scripts/test-mutant-anchors.mjs
+
     - name: bento/connect directory (retired routes, address normal form, limits)
       # The real worker against in-memory Durable Objects: every route of the
       # first design (typed-code bind, the signed and typed-code deletions,
@@ -198,6 +206,34 @@ runs:
       # the directory's key; the served chain reproduces every skipped wait.
       shell: bento-step {0}
       run: node scripts/test-directory-consent.ts
+
+    - name: bento/id directory, security's option-G rows (section 9 re-run on the real directory)
+      # The model's rows (R1, R1-burn, R8b, R8c, the lever's revert, R-cs,
+      # R-dev2, R11, R11-mbx, R2-R6, R10) on the real worker, Roster, Ledger
+      # and ObIndex objects and the kernel's verifiers, on a hand clock: each
+      # attack the option-G conditions exist to stop is run and must fail.
+      # Each row's guard is broken in turn by test-directory-g-rows-mutants.ts
+      # (share-directory-lever, in the share check).
+      shell: bento-step {0}
+      run: node scripts/test-directory-g-rows.ts
+
+    - name: bento/id directory account deletion
+      # Account deletion in the directory (deletion.js and its hooks in
+      # roster.js and worker.js), against the real worker and Roster object: a
+      # member's adel. queued 72 hours behind a notice the mailer accepted;
+      # Cancel bars the asker 72 hours whatever its kind; Remove suspends it
+      # with a q link the kernel verifies; a reset request drops a waiting
+      # deletion for good; execution only on the head it named, the record
+      # signed and stored before anything is removed, and every place peers
+      # read answering "deleted". No deletion is asked at bento/home's
+      # request, so none is in the incident lever's index, and the lever skips
+      # a deleted account.
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion.ts
+
+    - name: bento/id directory account deletion mutants, each red on its row
+      shell: bento-step {0}
+      run: node scripts/test-directory-deletion-mutants.ts
 
     - name: No frame is both scripted and same-origin
       # Fails on any frame a document can cause that has allow-same-origin AND

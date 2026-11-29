@@ -39,14 +39,25 @@
 //                            "<raw P-256 point, base64url>"}, pinned into the build.
 //                            Refused in a production build, with or without
 //                            --identity: a production key comes from the kernel.
+//                            A --dev --identity build with --directory-keys also
+//                            carries the identity PORT: documents in the frame
+//                            ask bento/id (whoami, sign, resolve) through a
+//                            frozen __bentoIdentity, after the library's own
+//                            consent dialog. The frame site of such a build must
+//                            be deployed BEFORE its library (the frame accepts a
+//                            third port; an older frame refuses every open).
+//                            Never in a production build (security ruling ID3, A12).
 //   --live                   --dev only: the frame's connect-src gains exactly one
 //                            relay origin (as wss: and https:, the second for its
 //                            encrypted blobs), so a document can join its live
 //                            session from the frame. The library's policy and
 //                            both pages' bytes are unchanged. Off by default:
 //                            whether a production build turns it on is the
-//                            maintainer's. NOTE: no released shell connects from
-//                            the frame yet (kernel/src/net.ts sandboxed()).
+//                            maintainer's. The frame then declares that relay to
+//                            the kernel (window.__bentoHostNet, kernel/src/net.ts
+//                            hostRelay; null in every other build). NOTE: no
+//                            released shell connects from the frame yet: their
+//                            kernels predate the declaration (sandboxed()).
 //   --sync-origin <origin>   --live only: that relay (default wss://sync.bento.page,
 //                            the shipped one). wss:// or ws:// and an origin only.
 //
@@ -181,6 +192,22 @@ if (identity) {
     directoryKeySource = DIRECTORY_KEYS_MODULE
   }
 } else if (opt('directory-keys')) die('--directory-keys needs --identity')
+// The identity PORT (security ruling ID3, A9 and A12): documents ask bento/id
+// through a third port the frame turns into a frozen `__bentoIdentity`. Only in
+// a --dev --identity build pinning a TEST key file, never in a production
+// build, until the security floor (B5) exists. Eliminated at build time: a
+// production build's library and frame carry none of its code.
+const identityPort = identity && dev && directoryKeySource === 'file'
+if (identityPort) {
+  // a module that is there but unreadable is a broken kernel, never "no production keys": refuse
+  let pinned
+  try { pinned = await pinnedDirectoryKeys(root) } catch (e) { die(`--identity --dev: the production key module cannot be read, so the test keys cannot be checked against it (${e.message})`) }
+  const prod = pinned.keys ? Object.entries(pinned.keys) : []
+  for (const [kid, pub] of Object.entries(directoryKeys)) {
+    if (prod.some(([k, p]) => k === kid || p === pub)) die(`--identity --dev: the identity port pins test keys only, and ${kid} is a production key (${DIRECTORY_KEYS_MODULE})`)
+  }
+  console.warn('home/web build: IDENTITY PORT build (--dev, test directory keys): documents may ask bento/id; never a release')
+}
 
 // --- live sessions: --dev only until the maintainer rules on a production default ----
 // A document names its relay in its own collab.room (kernel/src/sync/online.ts),
@@ -188,6 +215,10 @@ if (identity) {
 // other host is refused by the browser. Nothing a document or the library posts
 // reaches this setting, and the kernel's localStorage override is unreachable
 // from the opaque frame.
+// Lifting this refusal is what gives a production frame a relay (its connect-src
+// AND its __bentoHostNet declaration follow `live`). Before it is lifted, either
+// the release floor for live rooms ships or in-place handle writes are off for
+// live opens (export only): see "In-place writes and a relay" in README.md.
 const live = args.includes('--live')
 if (live) devOnly('--live lets documents join their live session from the frame; a production default is the maintainer\'s ruling')
 const syncOrigins = (() => {
@@ -248,6 +279,7 @@ const defines = {
   __RELEASE_BASE__: releaseBase,
   __SIGNED_BASE__: SIGNED_BASE,
   __SAVE_CAP__: saveCap,
+  __IDENTITY_PORT__: identityPort,
 }
 function bundle(entry, extra = {}) {
   const outfile = path.join(tmp, path.basename(entry) + '.js')
@@ -268,8 +300,10 @@ function bundle(entry, extra = {}) {
   js = js.replace(/<\/(script)/gi, '<\\/$1').replace(/<(!--|script)/gi, '\\x3C$1')
   return js.trim()
 }
-const libJs = bundle(identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys } : {}) })
-const frameJs = bundle('frame.ts')
+const libJs = bundle(identityPort ? 'main-identity-port.ts' : identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys } : {}) })
+// the frame declares its relay to the kernel (null unless --live, and --live is
+// --dev only): the one switch a production relay would have to pass
+const frameJs = bundle('frame.ts', { __HOST_RELAY__: live ? syncOrigins.ws : null })
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
 
 // --- pages ------------------------------------------------------------------
@@ -304,12 +338,22 @@ const libraryPolicy = [
 libHtml = libHtml
   .replace('<!--LIBRARY_CSP-->', () => `<meta http-equiv="Content-Security-Policy" content="${libraryPolicy}">`)
   .replace('<!--LIBRARY_SCRIPT-->', () => `<script>${libJs}</script>`)
-const { scanBlocks, markupProblems } = await import('../../kernel/src/gate1.ts')
+const { scanBlocks, markupProblems, startTags } = await import('../../kernel/src/gate1.ts')
 const oneScript = (html, js, what) => {
   const scripts = scanBlocks(html).filter((b) => b.tag === 'script')
   if (scripts.length !== 1 || scripts[0].text !== js) die(`${what}: the tokenizer does not see exactly the one script we wrote`)
-  // our own page carries one meta CSP on purpose; anything else gate 1 objects to is refused
-  const p = markupProblems(html).filter((x) => x !== 'a <meta> refresh or CSP' || html.split('http-equiv="Content-Security-Policy"').length !== 2)
+  // our own page carries one meta CSP and (the library) one web-app manifest link on
+  // purpose: it is the app's page, not a document. Anything else gate 1 objects to is refused.
+  // The manifest is excused only when, of the <link> ELEMENTS gate 1's own walk meets
+  // (never text in a comment or an attribute), the one that is not the data: icon is
+  // exactly <link rel="manifest" href="/manifest.webmanifest">.
+  const links = startTags(html).filter((t) => t.name === 'link' && !(t.attrs.get('rel') === 'icon' && /^data:/.test(t.attrs.get('href') ?? '')))
+  let manifest = links.length === 1 && links[0].attrs.size === 2 && links[0].attrs.get('rel') === 'manifest' && links[0].attrs.get('href') === '/manifest.webmanifest' ? 1 : 0
+  const p = markupProblems(html).filter((x) => {
+    if (x === 'a <meta> refresh or CSP') return html.split('http-equiv="Content-Security-Policy"').length !== 2
+    if (x === 'a <link> other than a data: icon' && manifest) { manifest--; return false }
+    return true
+  })
   if (p.length) die(`${what}: ${p[0]}`)
 }
 oneScript(libHtml, libJs, 'library page')
@@ -394,7 +438,7 @@ fs.writeFileSync(path.join(out, 'frame/_headers'),
 
 const historyBytes = historyTexts.reduce((n, t) => n + Buffer.byteLength(JSON.stringify(t)), 0)
 const info = {
-  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity,
+  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity, identityPort,
   // where the pinned directory keys came from (the kernel's module, or a --dev file) and their kids
   ...(identity ? { directoryKeySource, directoryKids: Object.keys(directoryKeys) } : {}),
   live, syncOrigin: live ? syncOrigins.ws : null,

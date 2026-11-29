@@ -46,6 +46,8 @@ const MUTANTS: Mutant[] = [
   { name: 'ids may repeat', row: '[K1 wire]', from: ' || id <= lastId) return', to: ' || id < lastId) return' },
   { name: 'no in-flight cap', row: '[K3 limits]', from: "    if (inFlight >= L.maxInFlight) return drop('in-flight')\n", to: '' },
   { name: 'no rate cap', row: '[K3 limits]', from: "    if (++inWindow > L.rateMax) return drop('rate')\n", to: '    ++inWindow\n' },
+  { name: 'an answer finishing after close counts as served', row: '[K3 limits] close() with an answer in flight',
+    from: "  const served = (m: Record<string, unknown>) => { if (closed) return; stats.served++;", to: "  const served = (m: Record<string, unknown>) => { stats.served++;" },
   { name: 'drops never close the session', row: '[K3 limits]', from: '    if (stats.dropped >= L.maxDrops) session.close()\n', to: '' },
   { name: 'closing leaves the port served', row: '[K3 limits]',
     from: '      closed = true\n      port.removeEventListener', to: '      port.addEventListener',
@@ -179,6 +181,10 @@ const MUTANTS: Mutant[] = [
   { name: 'a new anchor for a pub is not a change', row: '[tofu]', file: PORT,
     from: '    const changed = (prevPub !== undefined && prevPub.anchor !== anchor) || ', to: '    const changed = ' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+// @ts-ignore: a .mjs helper
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-identityport-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? PORT}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? PORT}`, from: f, to: t, elsewhere: [PORT, ID, ROS, DEV].filter((x) => x !== (m.file ?? PORT)).map((x) => `kernel/src/${x}`) }))] })))
 
 function tree() {
   const d = mkdtempSync(join(tmpdir(), 'identityport-mut-'))

@@ -15,7 +15,8 @@
 //   logs or countersigns anything for the event, and a failed write fails the
 //   request: the index may over-include (a request refused after it was
 //   indexed), never under-include. Kept for the life of the account, like the
-//   log it points into.
+//   log it points into: the account notes each day it was filed under
+//   (obDayKey), and its deletion takes it out of those shards (deletion.js).
 // - `incidents`: the incident records the lever publishes, each kept with the
 //   kernel's signed `inc.` text (kernel/src/devices.ts) under the directory's
 //   online key, and the lever commands' spent nonces.
@@ -57,6 +58,20 @@ async function call(env, name, op, args = {}) {
 export async function indexOb(env, at, key) {
   if (!KEY.test(key)) throw new Error('not an address key')
   await call(env, shardOf(at), 'add', { key })
+}
+
+/**
+ * The Roster object's own note of a day it filed the account under (written
+ * BEFORE indexOb, so a day can be noted and not filed, never filed and not
+ * noted): an account's deletion takes it out of exactly these shards
+ * (deletion.js), so the index never outlives the account.
+ */
+export const obDayKey = (at) => `obday:${dayOf(at)}`
+
+/** Take the account `key` out of the shard for `day` (YYYY-MM-DD). Throws when the shard cannot be written. */
+export async function unindexOb(env, day, key) {
+  if (!KEY.test(key) || !/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('not an address key or a day')
+  await call(env, `ob:${day}`, 'remove', { key })
 }
 
 /** One page of a day's shard: up to `limit` keys after `after` (in key order), and whether more may follow. */
@@ -118,6 +133,11 @@ export class ObIndex {
     if (a.op === 'add') {
       if (typeof a.key !== 'string' || !KEY.test(a.key)) return out(400, { error: 'key' })
       await s.put(`a:${a.key}`, 1)
+      return out(200, { ok: true })
+    }
+    if (a.op === 'remove') {
+      if (typeof a.key !== 'string' || !KEY.test(a.key)) return out(400, { error: 'key' })
+      await s.delete(`a:${a.key}`)
       return out(200, { ok: true })
     }
     if (a.op === 'page') {

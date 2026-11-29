@@ -344,6 +344,10 @@ export async function leverOp(obj, a, now) {
     counts.mails = 0; counts.mailFailed = 1
     return out(200, counts) // nothing recorded as mailed: a re-run mails all of it
   }
+  // the mail opened the input gate and the lever holds no hold: if the account changed meanwhile (its deletion
+  // carried out by the alarm, or a new head), nothing is recorded as mailed, so nothing outlives a purge and a
+  // re-run mails it again (over-include, never under-include: security's M2 on #1018)
+  if ((await s.get('head'))?.hash !== head.hash) return out(200, counts)
   await s.put(markKey, { certs: [...mailedCerts, ...revoked.map(([k]) => k)], seqs: [...mailedSeqs, ...offers.map((o) => o.seq), ...words.map((w) => w.seq)], at: now })
   await s.delete(oweKey)
   await obj.log({ k: 'lever', at: now, seq: head.seq, incident: a.id, n: revoked.length, voided: owe.voids.length, offers: links.length, os: '', rq: '' })

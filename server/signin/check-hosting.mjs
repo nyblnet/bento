@@ -18,8 +18,11 @@
 // Each row is a rule a measurement showed load-bearing:
 //   - every response, and so every HTML response, carries a strict CSP:
 //     default-src 'none'; scripts only from 'self' or by hash (no inline, no
-//     eval, no wildcard, no data:/blob:); frame-ancestors 'none'; Trusted
-//     Types enforced with no policy. Plus X-Frame-Options DENY and nosniff.
+//     eval, no wildcard, no data:/blob:); frame-ancestors 'none'; worker-src
+//     'none', stated (absent, it falls back to script-src 'self', and a worker
+//     is then refused only by Trusted Types: measured in Chromium, WebKit and
+//     Firefox); Trusted Types enforced with no policy. Plus X-Frame-Options
+//     DENY and nosniff.
 //   - no COOP on the sign-in host (none, or unsafe-none); bento/home at most
 //     same-origin-allow-popups. Measured in Chromium: same-origin-allow-popups
 //     ON THE POPUP severs its opener exactly as same-origin does.
@@ -44,9 +47,15 @@ export const CONNECT = ['https://id.bento.page']
 export function cspProblems(value) {
   if (!value) return ['no Content-Security-Policy header']
   const out = []
+  // A browser splits a CSP on ASCII whitespace only. JS \s also matches NBSP,
+  // VT and the rest, so `worker-src<U+00A0>'none'` would read here as the
+  // directive and in a browser as an unknown name, ignored (measured: Chromium
+  // and WebKit start a worker; WebKit also for U+000B). Anything outside
+  // printable ASCII, space and tab is refused, and tokens split on [ \t].
+  if (/[^\t\x20-\x7e]/.test(value)) out.push('a character outside printable ASCII, space and tab')
   const dirs = new Map()
   for (const part of value.split(/[;,]/)) {
-    const [name, ...tokens] = part.trim().split(/\s+/).filter(Boolean)
+    const [name, ...tokens] = part.split(/[ \t]+/).filter(Boolean)
     if (!name) continue
     const n = name.toLowerCase()
     if (dirs.has(n)) out.push(`${n} appears twice`)
@@ -58,7 +67,9 @@ export function cspProblems(value) {
   for (const t of script) {
     if (t !== "'self'" && t !== "'none'" && !/^'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'$/.test(t)) out.push(`script-src allows ${t}`)
   }
-  for (const n of ['script-src-elem', 'script-src-attr', 'worker-src', 'child-src', 'frame-src', 'object-src']) {
+  const worker = dirs.get('worker-src')
+  if (!worker || worker.length !== 1 || worker[0] !== "'none'") out.push("worker-src is not exactly 'none'")
+  for (const n of ['script-src-elem', 'script-src-attr', 'child-src', 'frame-src', 'object-src']) {
     for (const t of dirs.get(n) || []) if (t !== "'none'" && t !== "'self'") out.push(`${n} allows ${t}`)
   }
   const connect = dirs.get('connect-src')
