@@ -132,6 +132,12 @@ A file is a release's only if ONE history entry matches EVERY block:
      `]]>` inside `<svg>`, at the first `>` elsewhere);
    - a `<meta http-equiv>` refresh or CSP;
    - any `on*=` attribute;
+   - a `<form>`, and any `ping=` attribute;
+   - an svg `<use>` or `<image>` whose `href` or `xlink:href` is not `#…` or a
+     `data:` URL (read as a browser reads a URL attribute: numeric references
+     decoded, C0 controls and spaces trimmed, the scheme case-insensitive);
+   - a `<link>`, unless its `rel` is `icon` (ASCII whitespace trimmed,
+     case-insensitive) and its `href` is a `data:` URL (the favicon slides writes);
    - a comment holding `<script`;
    - a `<style>`, `<title>` or `<textarea>` holding `<` before an ASCII
      letter, `!`, `/` or `?`, wherever it sits. Inside `<svg>` or `<math>`
