@@ -16512,8 +16512,8 @@ steps gave back. The guard is unchanged.
 
 **The job budget counts memory too, by measured peaks.** A browser step is not
 one core's worth of anything, and a slot per core let a release run start a
-browser per core on a machine already short of memory (2026-11-28: swap 24.6
-of 25.6 GB, the cold run's timings unusable). So each step also holds its
+browser per core on a machine already short of memory (deep in swap, a cold
+run's timings were unusable). So each step also holds its
 weight in MB against a memory budget, and so does every mutant run a suite
 starts beyond its first (scripts/lib/job-memory.mjs). The weights are
 measured, never guessed: every run samples every running step's whole process

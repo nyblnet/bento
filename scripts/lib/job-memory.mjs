@@ -5,8 +5,8 @@
 // Core slots (job-slots.mjs) alone let a release run start a browser per core.
 // A browser step is not one core's worth of anything: Chromium and a page with
 // a 1 MB shell are hundreds of megabytes, and eighteen at once on a machine
-// already short of memory swap, and then every step slows (2026-11-28: swap
-// 24.6 of 25.6 GB, the cold run's timings unusable). So a step also holds its
+// already short of memory swap, and then every step slows (deep in swap, a
+// cold run's timings were unusable). So a step also holds its
 // measured resident size against a memory budget, and runs only when it fits.
 //
 // MEASURED, NOT GUESSED. check.mjs samples every running step's whole process
