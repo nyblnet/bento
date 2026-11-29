@@ -16533,8 +16533,9 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   bytes**, with their own reads, rather than on every source its build reads:
   an edit that builds to the same shell (a comment, a type) no longer reruns
   every browser rig of that app. An edit that changes the shell reruns them
-  all, as it must. Only those steps: a step that reads a shell without booting
-  it, or that also scans sources (test-frame-sandbox.mjs reads every app's and
+  all, as it must. Only those steps: the rule is that the step needs a
+  browser (check-plan.mjs shellKeyed). A step that reads a shell but needs no
+  browser, or that also scans sources (test-frame-sandbox.mjs reads every app's and
   kernel's sources by a computed path the import graph cannot see; marked
   `sources: true`), stays keyed on its sources. Security's probe for this, an
   unused unsandboxed iframe appended to slides/src/main.ts, leaves the shell's
@@ -16546,6 +16547,86 @@ every verdict comes from one row. Following test-home-web-offline.mjs
   (19/19 killed both ways, control 78/78); test-home-web-build-mutants 166 s
   to 53 s (33/33).
 
+## 2026-11-28 — Browser mutants run side by side, and a kill must be seen twice
+
+A browser rig run beside others is slower, and a timing row can go red from
+load alone. Red on its judged row is what kills a mutant, so running browser
+mutants side by side could fake a kill. The tripwire, home-web-offline and
+kill-drill suites now run their mutants four at a time
+(`BENTO_MUTANT_JOBS`) through scripts/lib/mutant-guard.mjs:
+
+- a kill counts only when the FAIL is on the mutant's judged row (the
+  tripwire rig now prints `=== row {name}` for each selected row, so a FAIL
+  is traced to its row; the other two already matched the judged row's text);
+- a kill counts only when two independent runs side by side both went red on
+  that row; a mutant red once, or not red, is decided by a run ALONE, with
+  nothing else running, so a survivor is never decided under load;
+- test-check.mjs holds this with a scripted rig: red once then green alone is
+  not a kill, and the alone runs really are alone; a mutant of the guard that
+  counts a single red turns it red.
+
+The directory mutants name no row: a kill is any row of any of its three rigs
+going red. Each mutant now tries first the rig that judges its file (roster.js:
+test-directory-roster.ts, 2.4 s of its 2.5; browsers.js and retire.js:
+test-directory-browsers.ts, 0.6 s), and runs the other two only when that one
+does not kill it, so the verdict is that of all three. A file map alone was
+measured and refused: it lost five kills (four browsers.js mutants are caught
+only by the roster rig, one roster.js mutant only by the browsers rig).
+
+**One machine-wide job budget.** Run side by side inside a release check that
+also ran 8 steps at once, the mutant suites made about 30 heavy processes, and
+every run slowed (build mutants 266 s inside it against 53 s alone; a
+directory shard 414 s against 90 s). The two knobs are now one budget:
+check.mjs, in a release or full run, makes a folder of slots, as many as the
+cores but at most 4 (`--jobs` sets it), and hands it to every step
+(scripts/lib/job-slots.mjs). The quick check runs at most 4 steps at once too.
+Each running step holds one slot. A mutant suite runs its first mutant on its
+step's slot and takes a slot for every further one it runs at once, waiting
+while none is free. While the queue of steps is long, the suites run one mutant
+at a time; as it drains, the long suites widen into the slots the finished
+steps gave back. The guard is unchanged.
+
+**The job budget counts memory too, by measured peaks.** A browser step is not
+one core's worth of anything, and a slot per core let a release run start a
+browser per core on a machine already short of memory (deep in swap, a cold
+run's timings were unusable). So each step also holds its
+weight in MB against a memory budget, and so does every mutant run a suite
+starts beyond its first (scripts/lib/job-memory.mjs). The weights are
+measured, never guessed: every run samples every running step's whole process
+tree once a second (the tree, not the process group, because Playwright starts
+its browser in a group of its own: 6 groups under one small browser rig) and
+keeps its peak in the cache, per step signature. A suite reports how many runs
+it had going at once, and its peak is read per run. A step never measured holds
+an equal share, the budget over the slots, which is what the slots alone did.
+The weight is the larger of the last two peaks, because RSS reads low on a
+machine that is compressing memory. The budget is three quarters of what the
+machine has available when the run starts, at most half of it (`--memory`
+sets it). Waiters are served in order, so a large step is not starved, and one
+larger than the whole budget runs alone. A mutant pool's worker gives up its
+wait, slot and place in the queue alike, once no item is left: otherwise a
+suite waits on its own idle worker, and that worker on a step queued ahead of
+it which waits on the suite (security, #1011; one slot was enough to hang it).
+
+**Every mutant's anchor is checked per change.** Mutant suites run at release
+only, so a change that rewrote a mutant's target text left the mutant unable to
+apply, unseen until the release check: #998 rewrote home/web/src/library.ts and
+test-home-web-host's store-entry-by-docid mutant lost both its anchors on main.
+test-mutant-anchors.mjs (fast tier, about 2 s) asks every suite for its edits,
+and each suite prints them and exits before it runs anything
+(scripts/lib/mutant-anchors.mjs). The rig checks that each edit's text occurs
+exactly once in its target, applying a mutant's edits in order, as its suite
+does. Most suites build a target's path at run time, which the planner cannot
+follow, so the target roots are listed once (mutant-anchors.mjs TARGETS) and
+added to the rig's reads. An edit whose target is outside that list fails, so
+the list cannot go stale. So does a rig that defines mutants without the call,
+unless it is named in the rig's NOT_COVERED list with why: 15 are today, 2 with
+behaviour mutants (no text anchor) and 13 tuple-shaped ones not yet handing
+their anchors over. A suite printing its anchors exits 64, never 0, so the
+variable leaking into a real run fails every suite instead of passing them with
+no mutant run (security, #1011); check.mjs also drops it from every step. One
+edit is named and not checked: the tripwire's manifest edit, which
+anchors in a copy its rig rewrites first. That rig throws if the manifest loses
+the shape it rewrites.
 
 ## 2026-11-23 — bento/id directory: account deletion by a member, queued like any change
 
@@ -16598,6 +16679,6 @@ settled for the kernel's layout:
   facts as placeholders.
 
 Guards: `scripts/test-directory-deletion.ts` and its mutants
-(`test-directory-deletion-mutants.ts`, own CI job), the deletion rows in
+(`test-directory-deletion-mutants.ts`, steps in validate-shared), the deletion rows in
 `test-directory-void-page.mjs` and `test-signin-host-pages.mjs`, and
 `test-id-pages.mjs`.
