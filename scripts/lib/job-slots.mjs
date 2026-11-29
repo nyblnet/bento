@@ -23,9 +23,14 @@ export const slotsN = () => Math.max(1, Number(process.env.BENTO_JOB_SLOTS_N) ||
 
 function alive(pid) { try { process.kill(pid, 0); return true } catch { return false } }
 
-/** Take a free slot (waiting while none is), resolving its release function. */
-export async function acquireSlot(dir = slotsDir(), n = slotsN()) {
+/**
+ * Take a free slot (waiting while none is), resolving its release function, or
+ * null once stillNeeded() says the caller no longer needs one (a mutant pool's
+ * worker whose items another worker finished: it must not wait on forever).
+ */
+export async function acquireSlot(dir = slotsDir(), n = slotsN(), stillNeeded = () => true) {
   for (;;) {
+    if (!stillNeeded()) return null
     for (let i = 0; i < n; i++) {
       const s = join(dir, `slot-${i}`)
       try {

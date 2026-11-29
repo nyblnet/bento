@@ -142,13 +142,17 @@ const entries = (dir, kind) => readdirSync(dir).filter((f) => f.startsWith(`${ki
 /**
  * Hold `mb` of the budget (waiting, in order, while it does not fit),
  * resolving its release function. No ledger (a suite run by hand) holds nothing.
+ * Resolves null, its place in the queue given up, once stillNeeded() is false:
+ * a mutant pool's worker with nothing left to run must leave the queue, or a
+ * step queued behind it waits on the suite, and the suite on that worker.
  */
-export async function acquireMemory(mb, dir = memoryDir(), budget = memoryBudget()) {
-  if (!dir || !budget || !(mb > 0)) return () => {}
+export async function acquireMemory(mb, dir = memoryDir(), budget = memoryBudget(), stillNeeded = () => true) {
+  if (!dir || !budget || !(mb > 0)) return stillNeeded() ? () => {} : null
   mb = Math.ceil(mb)
   let ticket = null
   for (;;) {
     const got = await locked(dir, () => {
+      if (!stillNeeded()) { if (ticket) rmSync(join(dir, ticket), { force: true }); return 'gone' }
       // take back what dead holders and waiters left
       for (const e of [...entries(dir, 'hold'), ...entries(dir, 'wait')]) if (!alive(e.pid)) rmSync(join(dir, e.f), { force: true })
       if (!ticket) {
@@ -167,6 +171,7 @@ export async function acquireMemory(mb, dir = memoryDir(), budget = memoryBudget
       writeFileSync(join(dir, hold), '')
       return hold
     })
+    if (got === 'gone') return null
     if (got) {
       let done = false
       return () => { if (!done) { done = true; rmSync(join(dir, got), { force: true }) } }

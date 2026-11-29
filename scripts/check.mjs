@@ -519,6 +519,10 @@ const sampling = sampler()
 /** What a step holds per run, in MB: its measured weight, or an equal share until it is measured. */
 const stepMb = (s) => weightOf(memory[s.signature]) ?? MEMORY_MB / SLOTS
 const timesUpdate = {}
+// BENTO_MUTANT_ANCHORS makes a mutant suite print its anchors and stop (exit 64,
+// scripts/lib/mutant-anchors.mjs): never in a step's environment, where it would
+// turn every mutant suite into a run of no mutants
+delete process.env.BENTO_MUTANT_ANCHORS
 const leftovers = []
 
 function report(c, r) {

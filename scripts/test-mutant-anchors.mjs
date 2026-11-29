@@ -16,14 +16,14 @@
 // tree's file, applying a mutant's edits in order as its suite does. A mutant
 // whose anchor is not there exactly once is a FAIL here, per change.
 //
-// Every rig that defines text MUTANTS must be listed in SUITES and call
-// anchors(): a suite added without it fails here too.
+// Every rig that defines MUTANTS must be listed in SUITES and call anchors(),
+// or be named in NOT_COVERED with why: a rig added without either fails here.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TARGETS } from './lib/mutant-anchors.mjs'
+import { ANCHORS_EXIT, TARGETS } from './lib/mutant-anchors.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let checks = 0, failures = 0
@@ -41,14 +41,43 @@ const SUITES = [
   'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts',
 ]
 
-console.log('every rig that defines text mutants is checked')
+/**
+ * Rigs that define MUTANTS and are NOT checked here, each with why. A rig
+ * defining MUTANTS must call anchors() or be listed: the gap is named, not hidden.
+ * Their anchors still fail loudly when their own suite runs (at release).
+ */
+const NOT_COVERED = {
+  // behaviour mutants: no text anchor to check
+  'scripts/test-check-id-hosting.mjs': 'mutants are functions over a fake host table, not text edits',
+  'scripts/test-home-web-kill-drill.mjs': 'mutants are named host behaviours the rig switches on, not text edits',
+  // tuple-shaped text mutants, not yet handing their anchors over
+  'scripts/test-home-web-identity.mjs': 'its MUTANTS come after a top-level browser launch: reading them would need a browser',
+  'scripts/test-identity.ts': 'tuple-shaped ([file, from, to]), applied to files it reads in a block',
+  'scripts/test-signin-host-pages.mjs': 'tuple-shaped ([file, from, to]) under server/signin/',
+  'scripts/test-signin-host-browser.mjs': 'tuple-shaped ([file, from, to]) under server/signin/',
+  'scripts/test-signin-host-engines.mjs': 'tuple-shaped ([file, from, to]) under server/signin/',
+  'scripts/test-signin-host.mjs': 'tuple-shaped, defined inside a block',
+  'scripts/test-disk-change.ts': 'tuple-shaped ([name, from, to])',
+  'scripts/test-slides-people-tiers.ts': 'tuple-shaped ([name, from, to])',
+  'scripts/test-slides-people-tiers-browser.mjs': 'tuple-shaped ([file, from, to]) under slides/src/',
+  'scripts/test-slides-share-pop-phone-browser.mjs': 'edits held in named constants',
+  'scripts/test-directory-void-page.mjs': 'tuple-shaped ([from, to]) on the worker',
+  'scripts/test-home-id-bridge.mjs': 'tuple-shaped, on the Swift bridge',
+  'scripts/test-id-origins.mjs': 'built by a helper (E), defined inside a block',
+}
+
+console.log('every rig that defines mutants hands its anchors over, or is listed as not covered')
 const rigs = readdirSync(join(root, 'scripts')).filter((f) => /^test-.*\.(ts|mjs)$/.test(f)).map((f) => `scripts/${f}`)
 for (const f of rigs) {
   const t = readFileSync(join(root, f), 'utf8')
   if (f === 'scripts/test-mutant-anchors.mjs' || f === 'scripts/test-check.mjs') continue
-  if (!/\bconst MUTANTS\b/.test(t) || !/\bfrom: ['"`]/.test(t)) continue
-  ok(SUITES.includes(f) && /\banchors\(/.test(t), `${f} defines text mutants and hands its anchors over`)
+  if (!/\bconst MUTANTS\b/.test(t)) continue
+  const calls = /\banchors\(/.test(t)
+  if (NOT_COVERED[f]) ok(!calls && !SUITES.includes(f), `${f} is listed as not covered, and still is (${NOT_COVERED[f]})`)
+  else ok(SUITES.includes(f) && calls, `${f} defines mutants and hands its anchors over`)
 }
+for (const f of Object.keys(NOT_COVERED)) ok(existsSync(join(root, f)), `${f}, listed as not covered, exists`)
+console.log(`  note  ${Object.keys(NOT_COVERED).length} rigs with mutants are not covered here (listed in NOT_COVERED, each with why)`)
 
 const ask = (suite) => new Promise((resolve) => {
   const c = spawn(process.execPath, [join(root, suite)], { env: { ...process.env, BENTO_MUTANT_ANCHORS: '1', NODE_NO_WARNINGS: '1' } })
@@ -73,7 +102,7 @@ const derived = []
 asked.forEach((suite, i) => {
   const r = answers[i]
   const line = r.out.split('\n').find((l) => l.startsWith('BENTO_MUTANT_ANCHORS '))
-  if (!line) { ok(false, `${suite} printed its anchors (exit ${r.status}: ${(r.err || r.out).trim().split('\n').slice(-2).join(' | ').slice(0, 200)})`); return }
+  if (!line || r.status !== ANCHORS_EXIT) { ok(false, `${suite} printed its anchors and exited ${ANCHORS_EXIT} (exit ${r.status}: ${(r.err || r.out).trim().split('\n').slice(-2).join(' | ').slice(0, 200)})`); return }
   const { mutants: list } = JSON.parse(line.slice('BENTO_MUTANT_ANCHORS '.length))
   const bad = []
   for (const m of list) {
@@ -100,6 +129,12 @@ asked.forEach((suite, i) => {
   ok(list.length > 0 && bad.length === 0, `${suite}: ${list.length} mutants, every anchor exactly once${bad.length ? `; ${bad.length} not: ${bad.slice(0, 4).join('; ')}` : ''}`)
 })
 if (derived.length) console.log(`  note  ${derived.length} edit(s) anchor in a copy their rig rewrites first, not checked here: ${derived.join('; ')}`)
+// the variable leaked into a real run (not this check's protocol): the suite stops before
+// any mutant and must say so by failing, never by passing with none run (and being cached)
+{
+  const leak = spawnSync(process.execPath, [join(root, 'scripts/test-rk-mutants.ts')], { env: { ...process.env, BENTO_MUTANT_ANCHORS: '1', NODE_NO_WARNINGS: '1' }, encoding: 'utf8', timeout: 60_000 })
+  ok(leak.status !== 0 && leak.status === ANCHORS_EXIT && !/checks passed/.test(leak.stdout), `a suite run with BENTO_MUTANT_ANCHORS leaked into its environment fails red (exit ${leak.status}), running no mutant`)
+}
 ok(mutants > 500, `the anchors are read (${mutants} mutants; this check is what stops a vacuous green)`)
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

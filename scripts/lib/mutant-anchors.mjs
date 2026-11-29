@@ -8,7 +8,10 @@
 // rewrites a target's text breaks the anchor unseen until the release check.
 // So each suite calls anchors() right after its MUTANTS are defined. Normally
 // it does nothing. With BENTO_MUTANT_ANCHORS set it prints the suite's edits
-// as one JSON line and exits, before any mutant runs: test-mutant-anchors.mjs
+// as one JSON line and exits with ANCHORS_EXIT (64), before any mutant runs.
+// Never 0: the variable leaking into a real run (an export left in a shell)
+// would otherwise pass every suite with no mutant run, and cache that pass.
+// test-mutant-anchors.mjs, the only caller that expects 64,
 // (fast tier) checks every `from` occurs exactly once in the working tree's file.
 //
 //   anchors('scripts/test-x-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/x.ts', from: m.from }] })))
@@ -30,8 +33,11 @@ export function anchors(suite, list) {
   const out = list.map((m) => ({ name: m.name, edits: m.edits.map((e) => ({ file: e.file, from: enc(e.from), to: typeof e.to === 'string' ? e.to : '', ...(e.elsewhere ? { elsewhere: e.elsewhere } : {}), ...(e.derived ? { derived: true } : {}) })) }))
   // synchronous: process.exit would cut an asynchronous write to a pipe short
   writeSync(1, `BENTO_MUTANT_ANCHORS ${JSON.stringify({ suite, mutants: out })}\n`)
-  process.exit(0)
+  process.exit(ANCHORS_EXIT)
 }
+
+/** The exit code of a suite that printed its anchors: not a pass, so a leaked BENTO_MUTANT_ANCHORS turns a run red. */
+export const ANCHORS_EXIT = 64
 
 /** A home/web source mutant (BENTO_HOME_WEB_MUTANT): one edit or a list, in home/web/src. */
 export const homeWebSrc = (src) => [src ?? []].flat().map((e) => ({ file: `home/web/src/${e.file}`, from: e.from, to: e.to }))

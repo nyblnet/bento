@@ -284,7 +284,7 @@ jobs:
       process.env.BENTO_MUTANT_SINCE = 'HEAD'
       const since = await mutantScope(suite)
       const u = since.decide({ name: 'fresh', from: 'p', to: 'q' }, ['kernel/src/recovery.ts'])
-      ok(u.skip && /unchanged since/.test(u.why), `targets and the rig's reads unchanged since the base: not rerun, as "unchanged since" (${u.why.slice(0, 40)})`)
+      ok(u.skip && /unchanged since/.test(u.why), `targets and the rig's reads unchanged since the base: not rerun, as "unchanged since" (${u.why?.slice(0, 40)})`)
       const c = since.decide({ name: 'fresh', from: 'p', to: 'q' }, [`scripts/.mutant-scope-probe-${process.pid}.txt`])
       ok(!c.skip, 'a target changed since the base: it runs')
       const lines = []
@@ -441,6 +441,28 @@ jobs:
       await pool([1, 2, 3, 4, 5, 6, 7, 8], 6, async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 60)); active-- })
       ok(peak === 3, `a suite's further runs fit the memory, not just the slots (8 slots, 1000 MB at 400 per run: ${peak} at once, its own + 2)`)
       ok(Number(readFileSync(runsFile, 'utf8')) === 3, 'and the suite reports the runs it had at once, so its peak reads per run')
+      // a worker still waiting when the last item is done gives its wait up (security M1)
+      {
+        const S = (await import('./lib/job-slots.mjs'))
+        Object.assign(process.env, S.makeSlots(join(dir, 's1'), 1))
+        const step = await S.acquireSlot() // the suite's step holds the one slot (--jobs 1)
+        const done = await soon(pool([1, 2, 3], 4, async () => { await new Promise((r) => setTimeout(r, 20)) }), 3000)
+        step()
+        ok(done, 'one slot, held by the suite\'s own step: a pool of 3 at 4 workers finishes (its idle workers stop waiting for a slot)')
+      }
+      {
+        Object.assign(process.env, (await import('./lib/job-slots.mjs')).makeSlots(join(dir, 's2'), 8), J.makeMemory(join(dir, 'm2'), 1000), { BENTO_JOB_RUN_MB: '600' })
+        const d2 = process.env.BENTO_JOB_MEMORY
+        const suite = await J.acquireMemory(600, d2, 1000) // the suite's step
+        const waiter = J.acquireMemory(500, d2, 1000) // a step queued ahead, larger than what is left beside the suite
+        await new Promise((r) => setTimeout(r, 50))
+        const p = pool([1, 2, 3, 4], 3, async () => { await new Promise((r) => setTimeout(r, 30)) })
+        const finished = await soon(p, 4000)
+        suite()
+        const ran = await Promise.race([waiter, new Promise((r) => setTimeout(() => r(null), 3000))])
+        ok(finished && typeof ran === 'function', `a suite holding memory, a larger step queued: the pool finishes and leaves the queue, and the step runs after it (pool ${finished ? 'finished' : 'HUNG'}, step ${ran ? 'ran' : 'never ran'})`)
+        if (ran) ran()
+      }
     } finally {
       for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
       rmSync(dir, { recursive: true, force: true })

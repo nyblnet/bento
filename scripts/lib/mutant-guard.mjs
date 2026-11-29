@@ -45,10 +45,14 @@ export async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async (_, w) => {
     while (next < items.length) {
       if (shared && w > 0) {
-        const release = await acquireSlot()
-        const free = await acquireMemory(runMb())
-        // (another worker may have taken the last item while this one waited)
-        if (next >= items.length) { free(); release(); break }
+        // a worker waiting while another runs the last item gives up its wait:
+        // it would otherwise hold its queue place forever (and a step behind it)
+        const left = () => next < items.length
+        const release = await acquireSlot(undefined, undefined, left)
+        if (!release) break
+        const free = await acquireMemory(runMb(), undefined, undefined, left)
+        if (!free) { release(); break }
+        if (!left()) { free(); release(); break }
         const i = next++
         try { await one(i) } finally { free(); release() }
       } else { await one(next++) }
