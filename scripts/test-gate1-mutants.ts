@@ -27,7 +27,10 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 
 const RULE = '/<[a-zA-Z!/?]/.test(html.slice(tag.end, close))'
 const WHICH = "if (name !== 'script' && /<"
-type Mutant = { name: string; from: string; to: string }
+// `row`, when given: a FAIL line must name that corpus row (red ON it, not merely somewhere)
+type Mutant = { name: string; from: string; to: string; row?: string }
+const ID_LINE = "      const id = decodeNumericRefs(tag.attrs.get('id')!)"
+const REF_RE = '/&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));?/g'
 const MUTANTS: Mutant[] = [
   { name: 'only "<script" counts as markup (the rule before foreign content)', from: RULE, to: RULE.replace('/<[a-zA-Z!/?]/', '/<script/i') },
   { name: '"<!" (a comment or CDATA) is let through', from: RULE, to: RULE.replace('[a-zA-Z!/?]', '[a-zA-Z/?]') },
@@ -46,6 +49,19 @@ const MUTANTS: Mutant[] = [
     name: `<${t}> passes`, from: "['xmp', 'noembed', 'noframes', 'noscript', 'plaintext'].includes(name)",
     to: `['xmp', 'noembed', 'noframes', 'noscript', 'plaintext'].filter((t) => t !== '${t}').includes(name)`,
   })),
+  // character references (security ruling 998, K1) and the loader's getElementById
+  { name: 'an http-equiv carrying "&" passes', row: 'meta-refresh-decimal-ref',
+    from: "    if (name === 'meta' && (tag.attrs.get('http-equiv') ?? '').includes('&')) problems.push(", to: "    if (false) problems.push(" },
+  { name: 'ids compared as written (no decoding)', row: 'data-block-charref-id', from: ID_LINE, to: "      const id = tag.attrs.get('id')!" },
+  { name: 'only script/style blocks counted for a code id', row: 'div-decoy-runtime-id',
+    from: "    if (tag.attrs.has('id')) {", to: "    if (RAW_TEXT.includes(name) && tag.attrs.has('id')) {" },
+  { name: 'a code id may name two elements', row: 'div-decoy-runtime-id', from: '  for (const [id, n] of codeIds) if (n > 1)', to: '  for (const [id, n] of codeIds) if (n > 2)' },
+  { name: 'uppercase hex digits not decoded', row: 'template-hex-ref-css-id', from: REF_RE, to: REF_RE.replace('[0-9a-fA-F]', '[0-9a-f]') },
+  { name: 'a numeric reference needs its ";"', row: 'charref-id-no-semicolon', from: REF_RE, to: REF_RE.replace(');?/g', ');/g') },
+  { name: 'an invalid reference decodes to "-"', row: 'overflow-ref-id-not-code', from: "String.fromCodePoint(n) : '\\uFFFD'", to: "String.fromCodePoint(n) : '-'" },
+  { name: 'bento-doc may name two elements', row: 'second-doc-block-charref', from: "const UNIQUE_IDS: readonly string[] = [...CODE_IDS, 'bento-doc']", to: 'const UNIQUE_IDS: readonly string[] = [...CODE_IDS]' },
+  { name: 'any "&" in an id is refused (over-refusal: ordinary documents stop opening)', row: 'ampersand-id-not-code',
+    from: '      if (UNIQUE_IDS.includes(id))', to: "      if (id.includes('&')) problems.push('an id with a character reference')\n      if (UNIQUE_IDS.includes(id))" },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -90,7 +106,8 @@ for (const m of MUTANTS) {
     const r = run(d)
     const first = r.fails[0]?.replace(/^ {2}FAIL {2}/, '') ?? ''
     // red by a FAIL row, never by a crash: a crash proves nothing about the rule
-    ok(r.status !== 0 && r.fails.length > 0 && /checks passed/.test(r.tail), `${m.name}: killed by ${r.fails.length} row(s)${first ? ` (first: ${first.slice(0, 90)})` : ` (${r.tail})`}`)
+    const onRow = m.row ? r.fails.filter((l) => l.includes(m.row!)) : r.fails
+    ok(r.status !== 0 && onRow.length > 0 && /checks passed/.test(r.tail), `${m.name}: killed by ${r.fails.length} row(s)${m.row ? `, ${onRow.length} on ${m.row}` : ''}${first ? ` (first: ${(onRow[0] ?? first).replace(/^ {2}FAIL {2}/, '').slice(0, 90)})` : ` (${r.tail})`}`)
   } finally { rmSync(d, { recursive: true, force: true }) }
 }
 
