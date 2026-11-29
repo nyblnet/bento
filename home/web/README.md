@@ -535,6 +535,21 @@ code.
   ceremony (or one that cannot be read, or still open), or the directory
   saying the key is revoked or retired, deletes the keys; only a new ceremony
   signs the browser in again.
+- **A deleted account.** The directory answers a deleted account with 410
+  (both challenges) or 403 (a check-in), `error: 'deleted'` and its signed
+  `rdel.` record. The library ends the sign-in by Sign out's own exit and shows
+  "This bento/id account was deleted" with a plain Sign in (there is no one to
+  confirm), in every tab at once. It believes the answer only when the record
+  verifies (kernel `verifyDeletion`) under the pinned keys, for this address,
+  chained to the head this browser pinned: a 404, any other 403, a retired
+  route's 410 `gone`, or a `deleted` without such a record changes nothing.
+  After it the library asks the directory nothing more for that sign-in: no
+  retry, no retirement, no ceremony unless the person starts one. The record
+  is kept beside the ended sign-in (`last.deleted`), for the document side.
+- **One exit, one retirement per key.** Every end goes through one path:
+  memory first, then the store, then the keys it held, counted once each by
+  `Wpub` (the copy in memory and the one read back from IndexedDB are different
+  objects for one key; counted by object, a sign-out sent two `wret.`).
 - **Old keys are retired.** A key the library stops keeping is retired at the
   directory: the kernel's `wret.` without a successor, signed by `W` itself,
   on bento/home's own route (never through the sign-in host). That happens at
@@ -558,9 +573,9 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
 | route | request | answer |
 |---|---|---|
-| `POST /v1/home/challenge` | `{address}` | `{nonce}` |
-| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'retired' \| 'cap' \| 'unknown', incidents}` |
-| `POST /v1/home/retire/challenge` | `{address}` | `{nonce}` |
+| `POST /v1/home/challenge` | `{address}` | `{nonce}`, or 410 `{error: 'deleted', deleted: {text, sig}}` |
+| `POST /v1/home/checkin` | `{wren, sig, pin?}` | `{watt, wattSig, signer, assertion, roster, incidents}`, or 403 `{error: 'revoked' \| 'retired' \| 'cap' \| 'unknown', incidents}`, or 403 `{error: 'deleted', deleted: {text, sig}}` |
+| `POST /v1/home/retire/challenge` | `{address}` | `{nonce}`, or 410 `{error: 'deleted', deleted: {text, sig}}` |
 | `POST /v1/home/retire` | `{wret, sig}` | `{ok, retiredAt}` |
 
 `scripts/lib/id-web-directory-stub.mjs` is the full contract, with every check
