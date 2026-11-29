@@ -16628,6 +16628,67 @@ edit is named and not checked: the tripwire's manifest edit, which
 anchors in a copy its rig rewrites first. That rig throws if the manifest loses
 the shape it rewrites.
 
+## 2026-11-29 — A host frame declares its relay; the kernel lets the relay socket and blob fetch through, and nothing else
+
+**The problem.** kernel/src/net.ts `sandboxed()` keeps a document off the
+network when it is framed, opaque and storage-less: that is a Microsoft Teams
+preview, and a pane that reports a policy violation is a pane that breaks. The
+bento/home library frame is all three as well, so a live document cannot join
+its session there, though the same file joins from file://. The two cannot be
+told apart from the document's side: both are sandboxed frames with no storage.
+
+**The rule.** The host says so. Before any document can run, a host frame
+installs `window.__bentoHostNet`, an own data property, non-writable and
+non-configurable, holding a frozen plain object with exactly `v: 1` and `relay`
+(null, or an exact `wss:` origin; `ws:` only to a loopback host). The kernel
+reads it once, when net.ts is evaluated, before any content renders; anything
+else (a writable or configurable property, an accessor, an unfrozen or
+non-plain object, an extra key, a wildcard or `;` host, a path, upper case,
+markup that clobbers the name) is no declaration. With one, a sandboxed
+document may make exactly the requests that ask for it (`{ relay: true }`: the
+relay socket in sync/online.ts and the three relay blob requests in
+sync/blobs.ts) to exactly that origin (its `https:` twin for blobs), and only
+after the app has called `allowHostRelay()`. `sandboxed()` itself does not
+change, so update checks, language packs and every other request stay
+refused, and the offline switch still wins. A fetch let through this way never
+follows a redirect (`redirect: 'error'`); the frame's CSP would refuse a hop
+off the relay anyway. The frame's CSP stays the bound: the declaration only
+stops the kernel suppressing itself.
+
+bento/home's frame installs the declaration in every build, first thing,
+naming the relay only in a `--live` build (`--dev` only) and null otherwise,
+so a plain frame cannot be talked into one. If something that ran in the
+frame's realm before its script (an extension, an embedder) already planted a
+non-configurable one, the frame refuses to boot; a configurable one it
+overwrites. dash's own transport calls `netWebSocket(url)` without asking, so
+its socket stays refused in a `--live` frame. Production has no relay until the
+maintainer rules on it; before a production frame gets one, either the release
+floor for live rooms ships or in-place handle writes are off for live opens.
+
+**What it does not do.** A document's own script owns its realm and could make
+the same declaration itself; the guard is against content (markup can only
+clobber a named property, never an own one) and against a loose or late
+declaration, and a forging script gains nothing its own `new WebSocket` would
+not, since the CSP decides. No app calls `allowHostRelay()` yet and no release
+carries this kernel, so no shell joins anything new: slides' join, spaces and
+type opt in in their own changes.
+
+**Measured.** scripts/test-net-hostrelay.ts (56 rows: forgeries, including
+hosts that only start or end with a loopback name, origins including another
+port or scheme, scope, opt-in, late, offline, redirects, an unframed document,
+dash's call) and 31 mutants, each red on its row; scripts/test-home-web-live.mjs `[Ld]` runs this kernel inside the
+real frame (a probe release whose first script records what it finds: the
+declaration already installed and fixed; a real relay socket and blob fetch
+pass, an update check to the release channel the CSP allows is refused by the
+kernel, a url off the declared origin by scheme, port or host spelling is
+refused with no violation, dash's bare call is refused; a declaration planted
+before the frame's script makes the frame refuse; the plain frame refuses the
+relay) and `[Lt]` a non-host sandboxed frame (clobbering markup and a loose
+assignment are no declaration; a host-shaped one made by a script is read, the
+positive control). Five frame mutants are red on their rows; installing the
+declaration right after `document.close()` instead of first is equivalent
+(every document script is a blob: src and runs only after that task).
+
 ## 2026-11-23 — bento/id directory: account deletion by a member, queued like any change
 
 The directory now takes a member's `adel.` at `POST /v1/roster/delete` (its

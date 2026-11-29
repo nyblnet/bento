@@ -746,3 +746,20 @@ runs:
       # red on the row that guards it, after the unmutated copy passes.
       shell: bento-step {0}
       run: node scripts/test-identityport-mutants.ts
+
+    - name: The host-frame relay exception
+      # kernel/src/net.ts hostRelay: a host that bounds its frame's network may
+      # declare ONE relay (window.__bentoHostNet, frozen, non-configurable,
+      # read once at load), and then the relay socket and relay blob fetch,
+      # asked for, to that origin, after the app opts in, and nothing else,
+      # leave a sandboxed frame. Forgeries, late declarations, other origins,
+      # update checks and the offline switch are rows; the Teams-pane case
+      # (nobody declares) is unchanged. In-frame rows: test-home-web-live.mjs.
+      shell: bento-step {0}
+      run: node scripts/test-net-hostrelay.ts
+
+    - name: Host-frame relay exception mutants
+      # Each mutant loosens one rule in a copy of kernel/src; the rig must go
+      # red on the row that guards it, after the unmutated copy passes.
+      shell: bento-step {0}
+      run: node scripts/test-net-hostrelay-mutants.ts
