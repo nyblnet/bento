@@ -9,17 +9,26 @@
 //   - fullscreen is left first, and the dialog goes live only once
 //     document.fullscreenElement is null (a fullscreen frame would hide it);
 //   - the frame is made `inert` and covered by an opaque layer while it is up;
-//   - the buttons ignore activation for ACTIVATE_DELAY_MS after the dialog is
-//     shown, and again after any focus or visibility change of this page (a
-//     double click, or a click aimed at something the document showed a moment
-//     before, lands on nothing);
-//   - nothing affirmative has focus when it opens (the dialog itself has);
+//   - the buttons ignore activation until the dialog has been QUIET for
+//     ACTIVATE_DELAY_MS: the wait starts when it is shown, and starts again on
+//     any press or key during the wait (a stream of clicks or a burst of typing
+//     never straddles it; security Q6 F2), on any focus or visibility change of
+//     this page, and on any fullscreen change (a double click, or a click aimed
+//     at something the document showed a moment before, lands on nothing);
+//   - fullscreen entered while the dialog is up (the frame may still hold the
+//     activation of the click that asked) is left again at once, so the
+//     document can never hide the live dialog and uncover it just before a
+//     click it asked for (Q6 F1);
+//   - nothing affirmative has focus when it opens (the dialog itself has), and
+//     Tab cycles the dialog's own buttons only (nothing behind the layer);
 //   - a keyboard activation counts only for a key pressed after the dialog went
 //     live, never a key held from typing in the document or one that dismissed
 //     its alert();
 //   - a click counts only when its press started after the dialog went live;
 //   - the file is named by the name this page shows for it, never the
-//     document's own title, and the light tier's caveat is in the dialog.
+//     document's own title, on a line of its own (whoever sent the file chose
+//     its name: it is never read as part of the question), and the light
+//     tier's caveat is in the dialog.
 // One dialog at a time, per open (idport.ts asks at most once per open).
 //
 // Text only (textContent): the library requires Trusted Types and allows none.
@@ -82,7 +91,9 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     card.tabIndex = -1
     const title = el('h2', 'Use your bento/id in this document?')
     title.id = 'idc-title'
-    const file = el('p', `“${o.name}” asks who you are.`, 'idc-file')
+    const asks = el('p', 'The document in this file asks who you are:')
+    // the file's name alone, set apart: never quoted into a sentence
+    const file = el('p', o.name, 'idc-file')
     file.id = 'idc-file'
     const what = el('p', `If you allow it, this document is told ${o.address} and can sign its own routine changes as this browser, until you close it.`)
     const caveat = el('p', 'This is bento/id’s light tier: this browser keeps your key, without the protection of a device’s own secure hardware. Others see your ✓ marked as a passkey sign-in.', 'idc-caveat')
@@ -95,7 +106,7 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     yes.id = 'idc-yes'
     yes.type = 'button'
     row.append(no, yes)
-    card.append(title, file, what, caveat, row)
+    card.append(title, asks, file, what, caveat, row)
     layer.append(card)
 
     let liveAt = Infinity
@@ -108,12 +119,24 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
       setTimeout(() => { if (!over && performance.now() >= liveAt) root.setAttribute('data-bento-consent', 'live') }, ACTIVATE_DELAY_MS + 5)
     }
     const onKey = (e: KeyboardEvent) => {
-      // a key counts only when it was pressed (not repeated) after the dialog went live
-      keyArmed = !e.repeat && performance.now() >= liveAt ? e.key : null
+      // a key during the wait starts it again; a key counts only when it was pressed (not repeated) after the dialog went live
+      const early = performance.now() < liveAt
+      if (early) arm()
+      keyArmed = !e.repeat && !early ? e.key : null
+      if (e.key === 'Tab') {
+        // focus stays in the dialog: Tab and Shift+Tab cycle its two buttons
+        e.preventDefault()
+        const order = [no, yes]
+        const i = order.indexOf(document.activeElement as HTMLButtonElement)
+        order[i < 0 ? (e.shiftKey ? 1 : 0) : 1 - i].focus()   // two buttons: either way is the other one
+      }
       if (e.key === 'Escape' && keyArmed === 'Escape') finish(false)
     }
-    const onDown = () => { downAt = performance.now() }
+    // a press during the wait starts it again
+    const onDown = () => { if (performance.now() < liveAt) arm(); downAt = performance.now() }
     const onChange = () => arm()
+    // fullscreen while the dialog is up: leave it again, and wait again (also when it ends)
+    const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm() }
     const act = (v: boolean) => (e: MouseEvent) => {
       if (!e.isTrusted) return
       // the delay is enforced at the START of the gesture: a press (or key) before
@@ -133,12 +156,14 @@ export function askConsent(o: ConsentAsk): { answer: Promise<boolean>; cancel():
     addEventListener('focus', onChange)
     addEventListener('blur', onChange)
     document.addEventListener('visibilitychange', onChange)
+    document.addEventListener('fullscreenchange', onFs)
 
     teardown = () => {
       removeEventListener('keydown', onKey, true)
       removeEventListener('focus', onChange)
       removeEventListener('blur', onChange)
       document.removeEventListener('visibilitychange', onChange)
+      document.removeEventListener('fullscreenchange', onFs)
       layer.remove()
       o.frame.inert = false
       root.removeAttribute('data-bento-consent')

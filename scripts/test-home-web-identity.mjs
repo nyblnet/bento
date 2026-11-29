@@ -1318,6 +1318,21 @@ async function consented(dist, o = {}) {
   await answer(st, true)
   return { st, frame, me: await p }
 }
+/** Where the real "Use here" is drawn: the layout is fixed and public (an attacker computes it; the rig measures it once). */
+let yesPosCache = null
+async function yesPos(dist) {
+  if (yesPosCache) return yesPosCache
+  const st = await session(dist)
+  await ceremony(st)
+  const frame = await openDoc(st)
+  const p = whoamiCall(frame)
+  await live(st)
+  yesPosCache = await st.page.evaluate(() => { const r = document.getElementById('idc-yes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+  await answer(st, false)
+  await p
+  await close(st)
+  return yesPosCache
+}
 /** Has a promise settled within `ms`? */
 const settledWithin = (p, ms) => Promise.race([p.then(() => true, () => true), sleep(ms).then(() => false)])
 const b64 = (n) => b64uEnc(crypto.getRandomValues(new Uint8Array(n)))
@@ -1492,8 +1507,13 @@ Object.assign(ROWS, {
     const view = await st.page.evaluate(() => {
       const f = document.querySelector('iframe.doc'), r = f.getBoundingClientRect()
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const l = document.getElementById('id-consent'), cs = l && getComputedStyle(l)
+      const alpha = (c) => { const m = /rgba?\(([^)]*)\)/.exec(c || ''); const p = m ? m[1].split(/[ ,/]+/).filter(Boolean) : []; return p.length === 4 ? Number(p[3]) : p.length === 3 ? 1 : 0 }
+      const card = document.querySelector('.idc-card')
       return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
-        file: document.getElementById('idc-file')?.textContent ?? '', caveat: document.getElementById('idc-caveat')?.textContent ?? '' }
+        opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
+        file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '' }
     })
     const early = await settledWithin(p, 1200)
     // a fake dialog the document paints, clicked where it drew it: it is under the library's layer
@@ -1513,7 +1533,9 @@ Object.assign(ROWS, {
     return [
       [view.inert && view.covered, `while it is up the frame is inert and covered by the library's layer (inert ${view.inert}, covered ${view.covered})`],
       [view.focus !== 'idc-yes', `nothing affirmative has focus when it opens (${view.focus})`],
-      [view.file.includes(name) && !view.file.includes('Trustworthy'), `it names the file by the library's name, not the document's title ("${view.file}")`],
+      [view.opaque, `the layer is opaque: nothing of the document shows through (${view.bg})`],
+      [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
+        `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
       [/light tier/.test(view.caveat) && /this browser keeps your key/.test(view.caveat), 'the light tier\'s caveat is in the dialog'],
       [!early, 'whoami waits for the person: no answer while the dialog is up'],
       [fake === 0 && stillUp, `a click on a dialog the document painted reaches neither it nor the library's buttons (${fake}, still up ${stillUp})`],
@@ -1781,6 +1803,118 @@ Object.assign(ROWS, {
     ]
   },
 
+  async '[W5] consent: a steady stream of clicks where "Use here" appears never answers (Q6 C2)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const pos = await yesPos(dist)
+    const frame = await openDoc(st)
+    // a clicking game in the document, its target where "Use here" will be; the document asks on the third press
+    await docCall(frame, () => { let n = 0; document.body.addEventListener('mousedown', () => { if (++n === 3) window.__p = window.__bentoIdentity.whoami() }) })
+    const t0 = Date.now()
+    let k = 0
+    while (Date.now() - t0 < 2500) { await st.page.mouse.click(pos.x, pos.y); k++; await sleep(150) }
+    const done = await settledWithin(docCall(frame, () => window.__p), 300)
+    const got = done ? await docCall(frame, () => window.__p) : 'pending'
+    const shown = await st.page.evaluate(() => document.documentElement.getAttribute('data-bento-consent-shown'))
+    await answer(st, false)
+    await close(st)
+    return [
+      [shown === '1', `control: the dialog was shown mid-stream (${shown})`],
+      [got === 'pending' || got === null, `${k} clicks 150 ms apart on that spot never answer (${got && typeof got === 'object' ? 'GRANTED' : got})`],
+    ]
+  },
+
+  async '[W5] consent: a burst of Tab, Tab, Enter typed through the wait never answers (Q6 D3)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const out = {}
+    for (const startAt of [300, 600]) {
+      const frame = await openDoc(st, { name: `k${startAt}.bento.html` })
+      const p = whoamiCall(frame)
+      await until(async () => (await consentState(st)) === 'waiting', 4000)
+      await sleep(startAt)
+      // the person typing what the document told them to, 120 ms apart, without stopping
+      for (const key of ['Tab', 'Tab', 'Enter']) { await st.page.keyboard.press(key); await sleep(120) }
+      const a = await settledWithin(p, 800)
+      out[startAt] = a ? ((await p) ? 'GRANTED' : 'null') : 'pending'
+      if (!a) await answer(st, false)
+    }
+    await close(st)
+    return [[out[300] !== 'GRANTED' && out[600] !== 'GRANTED', `begun 300 and 600 ms after it showed, the burst does not grant (${JSON.stringify(out)})`]]
+  },
+
+  async '[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)'(dist) {
+    const out = {}
+    for (const lead of [80, 200]) {
+      const st = await session(dist)
+      await ceremony(st)
+      const pos = await yesPos(dist)
+      const frame = await openDoc(st)
+      // in the click that asks, the document also goes fullscreen (the frame allows it, the activation is still live)
+      // and paints a "click when it turns green" game whose target sits over "Use here"
+      await docCall(frame, (pos) => {
+        document.body.addEventListener('click', () => {
+          window.__p = window.__bentoIdentity.whoami()
+          document.documentElement.requestFullscreen().then(() => {
+            window.__fs = 'ok'
+            const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#123;z-index:2147483647'
+            const b = document.createElement('div'); b.style.cssText = `position:fixed;left:${pos.x - 70}px;top:${pos.y - 30}px;width:140px;height:60px;background:#c33`
+            d.append(b); document.body.appendChild(d)
+          }, (e) => { window.__fs = 'refused: ' + e })
+        }, { once: true })
+      }, pos)
+      // how long the dialog had been uncovered (nothing fullscreen) when the person pressed
+      await st.page.evaluate(() => {
+        window.__unc = performance.now()
+        document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) window.__unc = performance.now() })
+        addEventListener('pointerdown', () => { window.__uncoveredFor = Math.round(performance.now() - window.__unc) }, true)
+      })
+      const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+      await st.page.mouse.click(fr.x, fr.y)
+      await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+      await st.page.mouse.move(pos.x, pos.y)
+      await sleep(2000)
+      const before = await st.page.evaluate(() => !!document.fullscreenElement)
+      // "green": the document leaves fullscreen (if it still is); the person, already aiming, clicks `lead` ms later
+      await docCall(frame, () => document.exitFullscreen().catch(() => {})).catch(() => {})
+      await sleep(lead)
+      await st.page.mouse.click(pos.x, pos.y)
+      const a = await settledWithin(docCall(frame, () => window.__p), 1200)
+      const got = a ? await docCall(frame, () => window.__p) : 'pending'
+      out[lead] = { fs: await docCall(frame, () => window.__fs), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
+      await answer(st, false)
+      await close(st)
+    }
+    return [
+      [out[80].fs === 'ok', `control: the document's fullscreen request succeeded (${out[80].fs})`],
+      [out[80].stillFullscreen === false && out[200].stillFullscreen === false, `the library left that fullscreen again at once (${out[80].stillFullscreen}, ${out[200].stillFullscreen})`],
+      // a grant counts against the dialog only from a press made less than 750 ms after it was last uncovered
+      [!(out[80].got === 'GRANTED' && out[80].uncoveredFor < 750), `no grant from a press within 750 ms of the reveal; the document's reveal 80 ms before the click (${JSON.stringify(out[80])})`],
+      [!(out[200].got === 'GRANTED' && out[200].uncoveredFor < 750), `nor 200 ms before (${JSON.stringify(out[200])})`],
+    ]
+  },
+
+  async '[W5] consent: Tab and Shift+Tab cycle the dialog\'s own buttons, never what is behind its layer (Q6 K)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    const where = () => st.page.evaluate(() => { const a = document.activeElement; return a ? (a.id || a.className || a.tagName) + (a.closest('#id-consent') ? '' : '[behind]') : null })
+    const trail = []
+    for (let i = 0; i < 6; i++) { await st.page.keyboard.press('Tab'); trail.push(await where()) }
+    await st.page.evaluate(() => document.querySelector('.idc-card').focus())
+    for (let i = 0; i < 4; i++) { await st.page.keyboard.press('Shift+Tab'); trail.push(await where()) }
+    await st.page.evaluate(() => document.querySelector('.idc-card').focus())
+    await answer(st, false)
+    await p
+    await close(st)
+    return [
+      [trail.every((x) => x === 'idc-no' || x === 'idc-yes'), `focus stays on the dialog's buttons (${trail.join(' ')})`],
+      [trail.includes('idc-no') && trail.includes('idc-yes'), 'and reaches both'],
+    ]
+  },
+
   async '[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -1938,7 +2072,7 @@ const MUTANTS = {
   'refocus-not-rearmed': ['[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses', [
     A('consent.ts', "    addEventListener('focus', onChange)\n    addEventListener('blur', onChange)\n", '')]],
   'pre-dialog-key': ['[W5] consent: only a key pressed after the dialog went live activates it', [
-    A('consent.ts', 'keyArmed = !e.repeat && performance.now() >= liveAt ? e.key : null', 'keyArmed = e.key')]],
+    A('consent.ts', 'keyArmed = !e.repeat && !early ? e.key : null', 'keyArmed = e.key')]],
   'fullscreen-kept': ['[W5] consent: in fullscreen the library leaves fullscreen before the dialog is drawn', [
     A('consent.ts', '  if (!document.fullscreenElement) return true\n', '  return true\n')]],
   'consent-by-docid': ['[W6] consent is per open: a second file with the same docId is asked again; resolve is null before it', [
@@ -1957,6 +2091,20 @@ const MUTANTS = {
     A('frame.ts', '!(ports.length === 2 || (__IDENTITY_PORT__ && ports.length === 3))', '!(ports.length === 2 || ports.length === 3)'),
     A('frame.ts', '    if (__IDENTITY_PORT__ && ports.length === 3) {\n', '    if (ports.length >= 2) {\n'),
     A('frame.ts', '      const idp: MessagePort = ports[2]\n', '      const idp: MessagePort = ports[2] ?? new MessageChannel().port1\n')]],
+  'quiet-wait-clicks': ['[W5] consent: a steady stream of clicks where "Use here" appears never answers (Q6 C2)', [
+    A('consent.ts', '    const onDown = () => { if (performance.now() < liveAt) arm(); downAt = performance.now() }\n', '    const onDown = () => { downAt = performance.now() }\n')]],
+  'quiet-wait-keys': ['[W5] consent: a burst of Tab, Tab, Enter typed through the wait never answers (Q6 D3)', [
+    A('consent.ts', '      if (early) arm()\n', '')]],
+  'fullscreen-reentry-ignored': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
+    A('consent.ts', "    document.addEventListener('fullscreenchange', onFs)\n", '')]],
+  'fullscreen-reentry-kept': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
+    A('consent.ts', 'const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm() }', 'const onFs = () => { arm() }')]],
+  'tab-escapes': ["[W5] consent: Tab and Shift+Tab cycle the dialog's own buttons, never what is behind its layer (Q6 K)", [
+    A('consent.ts', "      if (e.key === 'Tab') {\n", "      if (false) {\n")]],
+  'layer-transparent': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    layer.id = 'id-consent'\n", "    layer.id = 'id-consent'\n    layer.style.background = 'transparent'\n")]],
+  'name-in-sentence': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    const asks = el('p', 'The document in this file asks who you are:')\n", "    const asks = el('p', `“${o.name}” asks who you are.`)\n")]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }

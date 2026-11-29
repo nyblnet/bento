@@ -560,11 +560,15 @@ file names a production kid or key.
   document's first `whoami` in an open asks the person, once; "Not here" is
   final for that open, and nothing is remembered across opens (never by
   docId: a copy of a file carries its docId). The dialog leaves fullscreen
-  first, makes the frame `inert` under an opaque layer, takes focus itself
-  (nothing affirmative is focused), ignores any press that started within
-  750 ms of it showing or of the page regaining focus or visibility, counts a
-  key only if it was pressed after it went live, names the file by the name
-  this page shows, and says that a browser sign-in is bento/id's light tier.
+  first, and leaves it again if the document re-enters it while the dialog is
+  up. It makes the frame `inert` under an opaque layer, takes focus itself
+  (nothing affirmative is focused) and keeps Tab on its own two buttons. It
+  answers only after 750 ms of QUIET: the wait starts again on any press or
+  key during it, and on any focus, visibility or fullscreen change, so a
+  stream of clicks or a burst of typing never straddles it. A key counts only
+  if it was pressed after the dialog went live. It names the file on a line of
+  its own, by the name this page shows, never inside a sentence, and says that
+  a browser sign-in is bento/id's light tier.
   For rigs and security's probes the root element carries
   `data-bento-consent` (`waiting`, `live`) and `data-bento-id` (served,
   dropped, gated, prompts).

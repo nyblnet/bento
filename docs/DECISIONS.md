@@ -16651,10 +16651,15 @@ over the kernel's identity port and peer resolver (entry of 2026-11-26).
   gets nothing.
 - **Consent is per open, asked once, in the library's own dialog.** Stage 1
   holds no file handle, so nothing is remembered across opens, and never by
-  docId. The dialog leaves fullscreen first, makes the frame inert under an
-  opaque layer, has no affirmative default focus, ignores any press or key
-  that began within 750 ms of it showing or of the page regaining focus or
-  visibility, names the file by the library's shown name, and states that a
+  docId. The dialog leaves fullscreen first, and again whenever the document
+  re-enters it while the dialog is up (otherwise the document can hide the
+  live dialog and uncover it just before a click it asked for). It makes the
+  frame inert under an opaque layer, has no affirmative default focus, keeps
+  Tab on its own buttons, and answers only after 750 ms of quiet: any press or
+  key during the wait, and any focus, visibility or fullscreen change, starts
+  the wait again, so a stream of clicks or a burst of typing cannot straddle
+  it (one fixed window could be). It names the file by the library's shown
+  name on a line of its own, never inside a sentence, and states that a
   browser sign-in is the light tier. "Not here" is final for the open.
 - **Routine signing within a session.** `sign` refuses with 'reauth' an hour
   after the last signature, a day after the ceremony, or when the clock reads
