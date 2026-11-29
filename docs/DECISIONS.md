@@ -16758,28 +16758,33 @@ port's change. scripts/test-gate1-oracle.mjs also asks the browser what
 fails against the previous gate 1 in Chromium and WebKit and passes against this
 one. Nine gate-1 mutants are pinned to their rows.
 
-## 2026-11-29 — Gate 1 refuses markup that requests something on its own
+## 2026-11-29 — Gate 1 refuses four markup shapes Bento never writes (not a beacon ban)
 
 **The rule.** A file is not genuine if it carries a `<form>`, any `ping=`
-attribute, an svg `<use>`/`<image>` whose `href` or `xlink:href` is anything but
-`#…` or a `data:` URL, or a `<link>` other than a `rel="icon"` with a `data:`
-href. URL values are read as a browser reads them (numeric references decoded,
-C0 controls and spaces trimmed, the scheme case-insensitive); `rel` is trimmed of
-ASCII whitespace only, as a browser splits tokens, so every port agrees exactly.
+attribute, an svg `<use>`/`<image>`/`<feImage>` whose `href` or `xlink:href` is
+anything but `#…` or a `data:` URL, or a `<link>` other than a `rel="icon"` with a
+`data:` href. URL values are read as a browser reads them: the tokenizer has
+already made a raw NUL U+FFFD (which the URL parser does not trim), then numeric
+references are decoded, C0 controls and spaces trimmed, and the scheme compared
+case-insensitively. `rel` is trimmed of ASCII whitespace only, as a browser splits
+tokens, so every port agrees exactly.
 
-**Why these, and why not more.** They are beacons and form posts in markup a
-document cannot otherwise run. Measured before the rule, across the real slides
-1.2.10 shell, the 1.3.0 fixture, all four freshly built shells and each app's
-own save: none carries any of them, and every slides file carries exactly the
-data: favicon the exception allows. Previews paint images as CSS
-`background-image:url(…)`, so a deck with a linked image still names that URL in
-its own preview; that is a preview-design question for slides, not a gate-1 rule.
+**What it is not.** Gate 1 does not stop a file from fetching. `<img>` and
+`srcset`, `<picture>`, media `src` and `poster`, `<input type=image>`,
+`background=`, CSS `url()` and svg paint servers all pass and fetch; they are the
+host CSP's to govern (img-src, media-src), and how previews name linked images is
+a preview-design question for slides. The four shapes above are refused because
+Bento never writes them and each is a form post or a request from markup alone.
 
-**Measured.** Sixteen conformance rows (eleven refused, five genuine controls),
-reached by every port; the Rust corpus test fails on all eleven without the
-port's change. scripts/test-gate1-oracle.mjs now counts every request a page
-makes beyond the document: against the previous gate 1 it finds request-making
-files judged genuine in Chromium and WebKit, against this one none. Twelve
-gate-1 mutants are pinned to their rows, four of them over-refusals red on a
-genuine control.
-
+**Measured.** Before the rule, across the real slides 1.2.10 shell, the 1.3.0
+fixture, all four freshly built shells and each app's own save: none carries any
+of the four, and every slides file carries exactly the data: favicon the exception
+allows. Twenty-one conformance rows (fourteen refused, seven genuine controls),
+reached by every port; the Rust corpus test fails on the refused ones without the
+port's change. scripts/test-gate1-oracle.mjs counts every request a page makes:
+it fails against the previous gate 1 in Chromium and WebKit, passes against this
+one, and shows an allowed-by-design image or medium fetching under a genuine
+verdict. Fourteen gate-1 mutants are pinned to their rows, four of them
+over-refusals red on a genuine control. home/web's build judges its own library
+page with the same rules and excuses exactly one `<link rel="manifest">` ELEMENT
+found by gate 1's own walk.

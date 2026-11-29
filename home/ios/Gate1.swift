@@ -260,9 +260,11 @@ enum Gate1 {
     /// decimal digits, or "&#x"/"&#X" and hex digits, the ";" optional; zero, a
     /// surrogate or past U+10FFFF is U+FFFD. Named references stay as written:
     /// none decodes to a code id's characters. Exact for every ASCII result.
-    /// A URL attribute's value as a browser reads it: numeric references decoded, C0 controls and spaces trimmed.
+    /// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+    /// tokenizer's doing, and the URL parser does not trim it), then numeric references
+    /// decoded, C0 controls and spaces trimmed.
     static func urlValue(_ v: String) -> String {
-        var a = Array(decodeNumericRefs(v).utf16)
+        var a = Array(decodeNumericRefs(str(Array(v.utf16).map { $0 == 0 ? 0xFFFD : $0 })).utf16)
         while let f = a.first, f <= 0x20 { a.removeFirst() }
         while let l = a.last, l <= 0x20 { a.removeLast() }
         return str(a)
@@ -361,7 +363,7 @@ enum Gate1 {
             // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
             if name == "form" { problems.append("a <form>") }
             if tag.has("ping") { problems.append("a ping= attribute on <\(name)>") }
-            if name == "use" || name == "image", ["href", "xlink:href"].contains(where: { n in tag.get(n).map { !localRef($0) } ?? false }) {
+            if name == "use" || name == "image" || name == "feimage", ["href", "xlink:href"].contains(where: { n in tag.get(n).map { !localRef($0) } ?? false }) {
                 problems.append("a <\(name)> whose href is not \"#…\" or data:")
             }
             if name == "link", !(str(asciiLower(u(tag.get("rel") ?? ""))).trimmingCharacters(in: .init(charactersIn: " \t\n\u{0C}\r")) == "icon" && isDataUrl(tag.get("href") ?? "")) {

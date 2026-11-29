@@ -338,6 +338,33 @@
       "why": "\" &#35;s\" is \"#s\" to a browser: references decoded, whitespace trimmed"
     },
     {
+      "case": "served/svg-use-nul-before-fragment.html",
+      "verdict": "unknown",
+      "why": "the tokenizer makes a raw NUL U+FFFD, which a URL does not trim: a document-relative fetch, not \"#s\""
+    },
+    {
+      "case": "served/svg-image-nul-before-data.html",
+      "verdict": "unknown",
+      "why": "a raw NUL before data: is U+FFFD to the URL parser: not a data: URL"
+    },
+    {
+      "case": "served/svg-use-c0-before-fragment.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "a C0 control other than NUL is trimmed by the URL parser: still \"#s\""
+    },
+    {
+      "case": "served/svg-feimage-external.html",
+      "verdict": "unknown",
+      "why": "an svg <feImage> loading a remote picture: the same shape as <image>"
+    },
+    {
+      "case": "served/svg-feimage-fragment.html",
+      "verdict": "genuine",
+      "release": "1.0.0",
+      "why": "an <feImage> of this document's own element"
+    },
+    {
       "case": "served/svg-image-data.html",
       "verdict": "genuine",
       "release": "1.0.0",

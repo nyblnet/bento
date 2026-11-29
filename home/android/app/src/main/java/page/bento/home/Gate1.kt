@@ -161,8 +161,8 @@ object Gate1 {
      * surrogate or past U+10FFFF is U+FFFD. Named references stay as written: none
      * decodes to a code id's characters. Exact for every ASCII result.
      */
-    /** A URL attribute's value as a browser reads it: numeric references decoded, C0 controls and spaces trimmed. */
-    private fun urlValue(v: String): String = decodeNumericRefs(v).trim { it <= ' ' }
+    /** A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the tokenizer's doing, and the URL parser does not trim it), then numeric references decoded, C0 controls and spaces trimmed. */
+    private fun urlValue(v: String): String = decodeNumericRefs(v.replace('\u0000', '\uFFFD')).trim { it <= ' ' }
     /** A data: URL, the scheme compared ASCII case-insensitively. */
     private fun isDataUrl(v: String): Boolean = asciiLower(urlValue(v)).startsWith("data:")
     /** "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry. */
@@ -262,7 +262,7 @@ object Gate1 {
             // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
             if (name == "form") problems += "a <form>"
             if (tag.attrs.containsKey("ping")) problems += "a ping= attribute on <$name>"
-            if ((name == "use" || name == "image") && listOf("href", "xlink:href").any { n -> tag.attrs[n]?.let { !localRef(it) } ?: false })
+            if ((name == "use" || name == "image" || name == "feimage") && listOf("href", "xlink:href").any { n -> tag.attrs[n]?.let { !localRef(it) } ?: false })
                 problems += "a <$name> whose href is not \"#…\" or data:"
             if (name == "link" && !(asciiLower(tag.attrs["rel"] ?: "").trim { it == '\t' || it == '\n' || it == '\u000C' || it == '\r' || it == ' ' } == "icon" && isDataUrl(tag.attrs["href"] ?: "")))
                 problems += "a <link> other than a data: icon"

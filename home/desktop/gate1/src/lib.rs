@@ -284,7 +284,7 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
         // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
         if name == "form" { problems.push("a <form>".into()) }
         if tag.get("ping").is_some() { problems.push(format!("a ping= attribute on <{name}>")) }
-        if (name == "use" || name == "image") && ["href", "xlink:href"].iter().any(|n| tag.get(n).is_some_and(|v| !local_ref(v))) {
+        if (name == "use" || name == "image" || name == "feimage") && ["href", "xlink:href"].iter().any(|n| tag.get(n).is_some_and(|v| !local_ref(v))) {
             problems.push(format!("a <{name}> whose href is not \"#…\" or data:"))
         }
         if name == "link" && !(ascii_lower(tag.get("rel").unwrap_or("")).trim_matches(|c| matches!(c, '\t' | '\n' | '\x0C' | '\r' | ' ')) == "icon" && is_data_url(tag.get("href").unwrap_or(""))) {
@@ -331,8 +331,10 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
 /// "&#x"/"&#X" and hex digits, the ";" optional; zero, a surrogate or past U+10FFFF
 /// is U+FFFD. Named references stay as written: none decodes to a code id's
 /// characters. Exact for every ASCII result.
-/// A URL attribute's value as a browser reads it: numeric references decoded, C0 controls and spaces trimmed.
-fn url_value(v: &str) -> String { decode_numeric_refs(v).trim_matches(|c: char| c <= '\u{20}').to_string() }
+/// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+/// tokenizer's doing, and the URL parser does not trim it), then numeric references
+/// decoded, C0 controls and spaces trimmed.
+fn url_value(v: &str) -> String { decode_numeric_refs(&v.replace('\0', "\u{FFFD}")).trim_matches(|c: char| c <= '\u{20}').to_string() }
 /// A data: URL, the scheme compared ASCII case-insensitively.
 fn is_data_url(v: &str) -> bool { url_value(v).get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) }
 /// "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry.
