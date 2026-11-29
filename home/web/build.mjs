@@ -317,8 +317,14 @@ const { scanBlocks, markupProblems } = await import('../../kernel/src/gate1.ts')
 const oneScript = (html, js, what) => {
   const scripts = scanBlocks(html).filter((b) => b.tag === 'script')
   if (scripts.length !== 1 || scripts[0].text !== js) die(`${what}: the tokenizer does not see exactly the one script we wrote`)
-  // our own page carries one meta CSP on purpose; anything else gate 1 objects to is refused
-  const p = markupProblems(html).filter((x) => x !== 'a <meta> refresh or CSP' || html.split('http-equiv="Content-Security-Policy"').length !== 2)
+  // our own page carries one meta CSP and (the library) one web-app manifest link on
+  // purpose: it is the app's page, not a document. Anything else gate 1 objects to is refused.
+  let manifest = html.split('<link rel="manifest" href="/manifest.webmanifest">').length === 2 ? 1 : 0
+  const p = markupProblems(html).filter((x) => {
+    if (x === 'a <meta> refresh or CSP') return html.split('http-equiv="Content-Security-Policy"').length !== 2
+    if (x === 'a <link> other than a data: icon' && manifest) { manifest--; return false }
+    return true
+  })
   if (p.length) die(`${what}: ${p[0]}`)
 }
 oneScript(libHtml, libJs, 'library page')
