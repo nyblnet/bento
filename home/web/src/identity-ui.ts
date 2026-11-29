@@ -18,7 +18,8 @@ import { Agent, indexedStore, onStoreChanged, SIGNIN_ORIGIN, CHECKIN_EVERY_MS, t
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
-const agent = new Agent(indexedStore, (url, init) => fetch(url, init))
+/** This page's one agent (idport.ts answers documents with it, in an identity-port build). */
+export const agent = new Agent(indexedStore, (url, init) => fetch(url, init))
 
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -68,22 +69,29 @@ function render(s: Status) {
   out.hidden = s.kind === 'none' || working
 }
 
-function wire() {
-  $('id-act').addEventListener('click', () => {
-    if (working || stopped) return
-    const s = agent.status()
-    // opened here, synchronously inside the click: a browser blocks a popup opened after an await
-    const win = window.open(SIGNIN_ORIGIN + '/', `bento-id-${crypto.getRandomValues(new Uint32Array(1))[0]}`, 'popup,width=480,height=640')
-    working = true
-    note = ''
-    render(s)
-    void agent.signIn(win, s.kind !== 'none').then((r) => {
-      working = false
-      note = r.ok ? '' : failed(r.reason)
-      $('id-box').dataset.reason = r.ok ? '' : r.reason
-      render(agent.status())
-    })
+/**
+ * Open the sign-in host for a ceremony: "Sign in", or "Confirm it's you" for
+ * the account signed in here. Call it synchronously inside the person's click
+ * (a browser blocks a popup opened after an await). False when nothing started.
+ */
+export function confirmItsYou(): boolean {
+  if (!started || working || stopped) return false
+  const s = agent.status()
+  const win = window.open(SIGNIN_ORIGIN + '/', `bento-id-${crypto.getRandomValues(new Uint32Array(1))[0]}`, 'popup,width=480,height=640')
+  working = true
+  note = ''
+  render(s)
+  void agent.signIn(win, s.kind !== 'none').then((r) => {
+    working = false
+    note = r.ok ? '' : failed(r.reason)
+    $('id-box').dataset.reason = r.ok ? '' : r.reason
+    render(agent.status())
   })
+  return true
+}
+
+function wire() {
+  $('id-act').addEventListener('click', () => { confirmItsYou() })
   $('id-out').addEventListener('click', () => {
     if (working || stopped) return
     note = ''

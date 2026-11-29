@@ -37,8 +37,20 @@
 // getFile, so the kernel takes no disk stamp. Every other path the shell has
 // to write a file is a download, and the frame has no allow-downloads:
 // downloads go through the library only.
+//
+// bento/id (an identity-port build only: build.mjs, never production until the
+// security floor exists). The library may send a THIRD port, the document's
+// identity session (kernel/src/identityport.ts). This script, and only when that
+// port came, defines `window.__bentoIdentity` BEFORE the document is written: a
+// data property, non-writable and non-configurable, a frozen object whose
+// methods are closures over the port and the built-ins captured above (never
+// `this`), the shape kernel/src/identity.ts identityAgent() captures. The
+// document never sees the port. Everything is decided on the library's end
+// (consent, purposes, limits); this side only numbers requests and hands back
+// answers. Exactly 2 ports or exactly 3: anything else is refused.
 
 declare const __LIBRARY_ORIGIN__: string
+declare const __IDENTITY_PORT__: boolean
 declare const __HOST_RELAY__: string | null
 
 (() => {
@@ -146,7 +158,7 @@ declare const __HOST_RELAY__: string | null
     if (evSource(ev) !== PARENT || evOrigin(ev) !== LIBRARY) return
     const d = evData(ev)
     const ports = evPorts(ev)
-    if (!d || d.kind !== 'bento-serve' || typeof d.html !== 'string' || !isArray(d.plan) || !ports || ports.length !== 2) return
+    if (!d || d.kind !== 'bento-serve' || typeof d.html !== 'string' || !isArray(d.plan) || !ports || !(ports.length === 2 || (__IDENTITY_PORT__ && ports.length === 3))) return
     done = true
     unlisten(win, 'message', onHandshake)
     port = ports[0]
@@ -184,6 +196,44 @@ declare const __HOST_RELAY__: string | null
     defineProperty(win, 'showSaveFilePicker', { value: showSaveFilePicker, writable: false, configurable: false, enumerable: false })
     let store: MessagePort | null = ports[1]
     defineProperty(win, '__bentoDocStore', { value: freeze({ v: 1, take: () => { const p = store; store = null; return p } }), writable: false, configurable: false, enumerable: false })
+    if (__IDENTITY_PORT__ && ports.length === 3) {
+      // Before the document is written, so these built-ins are still the realm's own.
+      const idp: MessagePort = ports[2]
+      const objectCreate = Object.create
+      // The identity client: request ids only go up, each answer settles the one
+      // request with its id. The pending table has no prototype, so nothing the
+      // document does to Object.prototype reaches it.
+      let nextId = 0
+      const pending: Record<number, (v: unknown) => void> = objectCreate(null)
+      listen(idp, 'message', (e: MessageEvent) => {
+        const m = evData(e)
+        if (!m || typeof m !== 'object' || m.t !== 'bento-id' || m.v !== 1 || typeof m.id !== 'number') return
+        const settle = pending[m.id]
+        if (!settle) return
+        delete pending[m.id]
+        settle(m)
+      })
+      portStart(idp)
+      const ask = (req: Record<string, unknown>, pick: (m: Record<string, unknown>) => unknown, fallback: unknown) =>
+        new PromiseCtor((ok) => {
+          const id = ++nextId
+          pending[id] = (m) => ok(pick(m as Record<string, unknown>))
+          // an object literal: its keys are own data properties, whatever the document set on Object.prototype
+          try { portPost(idp, { t: 'bento-id', v: 1, id, ...req }) } catch { delete pending[id]; ok(fallback) }
+        })
+      const UNAVAILABLE = freeze({ ok: false, reason: 'unavailable' })
+      const whoami = () => ask({ op: 'whoami' }, (m) => m.identity ?? null, null)
+      const sign = (purpose: unknown, payload: unknown) =>
+        ask({ op: 'sign', purpose: String(purpose), payload: String(payload) }, (m) => m.result ?? UNAVAILABLE, UNAVAILABLE)
+      const resolve = (q: unknown) => {
+        let pub: unknown, proof: unknown
+        try { pub = (q as { pub?: unknown })?.pub; proof = (q as { proof?: unknown })?.proof } catch { return promiseResolve(null) }
+        // by address: phase 2, never asked here
+        if (typeof pub !== 'string') return promiseResolve(null)
+        return ask(proof === undefined ? { op: 'resolve', pub } : { op: 'resolve', pub, proof }, (m) => m.identity ?? null, null)
+      }
+      defineProperty(win, '__bentoIdentity', { value: freeze({ contract: 1, whoami, sign, resolve }), writable: false, configurable: false, enumerable: false })
+    }
     tell('booting')
     docOpen(doc)
     docWrite(doc, out)

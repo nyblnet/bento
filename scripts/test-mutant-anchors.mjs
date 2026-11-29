@@ -40,6 +40,7 @@ const SUITES = [
   'scripts/test-webext-tripwire-mutants.mjs', 'scripts/test-home-web-host.mjs', 'scripts/test-home-web-live.mjs',
   'scripts/test-home-web-writeback.mjs', 'scripts/test-home-status-sign.mjs', 'scripts/test-home-web-404.mjs',
   'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts', 'scripts/test-directory-g-rows-mutants.ts',
+  'scripts/test-home-web-identity.mjs',
   'scripts/test-net-hostrelay-mutants.ts',
 ]
 
@@ -53,7 +54,6 @@ const NOT_COVERED = {
   'scripts/test-check-id-hosting.mjs': 'mutants are functions over a fake host table, not text edits',
   'scripts/test-home-web-kill-drill.mjs': 'mutants are named host behaviours the rig switches on, not text edits',
   // tuple-shaped text mutants, not yet handing their anchors over
-  'scripts/test-home-web-identity.mjs': 'its MUTANTS come after a top-level browser launch: reading them would need a browser',
   'scripts/test-identity.ts': 'tuple-shaped ([file, from, to]), applied to files it reads in a block',
   'scripts/test-signin-host-pages.mjs': 'tuple-shaped ([file, from, to]) under server/signin/',
   'scripts/test-signin-host-browser.mjs': 'tuple-shaped ([file, from, to]) under server/signin/',

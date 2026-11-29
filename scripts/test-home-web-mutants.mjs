@@ -70,7 +70,7 @@ const MUTANTS = [
   },
   {
     name: 'frame-may-navigate', why: '[B4] a frame that navigates away is kept',
-    src: { file: 'library.ts', from: 'if (session === s && s.pong < n) fail(', to: 'if (false && s.pong < n) fail(' },
+    src: { file: 'library.ts', from: '      if (session !== s || s.pong >= n) return\n', to: '      return\n' },
     expect: '[B4] a document that navigates its frame away is closed',
   },
   {

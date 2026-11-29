@@ -16872,3 +16872,54 @@ the lenient reading and unknown through ServedBytes; two in-rig mutants (each
 guard removed) turn their rows red; source pins over both hosts' decode paths,
 each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
 BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
+
+## 2026-11-29 — bento/home in a browser: documents ask bento/id through the frame's identity port (development builds only)
+
+The home/web half of ID3: the frame client and the library's consent dialog,
+over the kernel's identity port and peer resolver (entry of 2026-11-26).
+
+- **Development builds only, removed at build time elsewhere.** Only a
+  `--dev --identity --directory-keys` build (test keys; the build refuses a
+  production kid or key in the file) bundles the identity port. Every other
+  build, production included, carries none of its code in the library or the
+  frame, until the security floor exists. Turning it on in production is the
+  maintainer's call, after that floor.
+- **Exactly two ports, or three.** The frame accepts the session and store
+  ports, or, in that build, those plus the identity port, and only then defines
+  `__bentoIdentity` before writing the document: a non-writable,
+  non-configurable data property holding a frozen object of closures over
+  built-ins captured before the document runs. A frame site that accepts
+  three ports must be deployed before any library that sends three.
+- **Holding the port is the capability.** The library adds no window `message`
+  listener for identity; a second frame, the document itself or a
+  cross-origin page it embeds posting identity requests to the library window
+  gets nothing.
+- **Consent is per open, asked once, in the library's own dialog.** Stage 1
+  holds no file handle, so nothing is remembered across opens, and never by
+  docId. The dialog leaves fullscreen first, and again whenever the document
+  re-enters it while the dialog is up (otherwise the document can hide the
+  live dialog and uncover it just before a click it asked for), and it
+  answers nothing while anything is fullscreen, since the browser may refuse
+  or delay that exit. It makes the frame inert under an opaque layer, has no
+  affirmative default focus, keeps Tab on its own buttons, takes the focus
+  back whenever it leaves (an inert cross-origin frame can still take it from
+  its own script), and answers only after 750 ms of quiet: any press or
+  key during the wait, and any focus or visibility change, or entering or
+  leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
+  it (one fixed window could be). It names the file by the library's shown
+  name on a line of its own, never inside a sentence, says what the document
+  will see (the address, when the account was set up, when its passkeys were
+  added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
+  Consent is for the account the dialog named, compared by its anchor: when
+  another tab signs in as someone else, that open's whoami answers null and
+  its sign is declined, never handing out the second account.
+- **Routine signing within a session.** `sign` refuses with 'reauth' an hour
+  after the last signature, a day after the ceremony, or when the clock reads
+  earlier than the latest time this browser has read (kept with the sign-in, so
+  a reload does not reset it) or than the directory's last countersign less 5
+  minutes (logged at or after the ceremony, so it holds even with the stored
+  clock gone). "Confirm it's you" from the document's bar is the
+  re-authentication: a new ceremony and a new `W`, which the same open gets.
+- **The agent's own proof carries the chain from seq 0.** The library keeps
+  the chain from setup beside the one from its pin, and a record an older page
+  wrote fetches it with one full check-in (its own account only).
