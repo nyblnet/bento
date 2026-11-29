@@ -17024,3 +17024,20 @@ off together; trailing library-initiated legs kept as targets; the leg list's
 session read removed. Each turns its row red. The `oversized` row now polls
 the report page instead of a fixed 500 ms sleep (a red that could only be
 false).
+
+## 2026-11-29 — The tripwire's missing-legs count is taken over the chain, not the padding
+
+Security's second check of #1012 (M13): the longest chain that still lands (19
+redirects; 20 is `ERR_TOO_MANY_REDIRECTS` and commits no document), then a
+burst of `WindowClient.navigate('/')` calls at the landed client. The trailing
+library-initiated legs are not targets, but they still evicted the chain from
+the 24-leg list, and the missing-legs check counted them, so it never fired
+(silent 3 of 3). The count is now taken over the legs left once the trailing
+library-initiated ones are dropped. A consequence, accepted: a redirected
+navigation that the library page itself started is loud too, since its legs
+cannot be told from padding; the honest library starts only `location.reload()`
+of the URL it is on, which no honest server redirects. Row
+`nav-sw-redirect-pad-evict` retries the visit until a burst has evicted the
+`/?s=` leg (the burst races the extension's read; positive controls show the
+leg left the list and the query reached the server), and its mutant (count over
+the whole window) turns it red.

@@ -293,6 +293,8 @@ export function redirectedOf(sender, obs) {
  *   WindowClient.navigate('/') the moment the client exists). Such a navigation carries the library origin
  *   as its initiator (measured, M7), and navigationOf judges it on its own. A typed chain's legs carry
  *   none. So the library-initiated legs at the END of the list are not this document's redirect targets.
+ * - M13, enough of those padding legs to evict the chain from the bounded list. So the missing-legs count is
+ *   taken over what remains once they are dropped, never over the whole window.
  */
 const LEGS_PREFIX = 'twg:'
 const LEGS = new Map()
@@ -336,8 +338,10 @@ export function redirectTargetsOf(sender, obs, legs) {
   if (urls[urls.length - 1] !== last.url.slice(0, MAX_HERE)) urls.push(last.url)
   const targets = urls.slice(-last.redirects)
   const out = [...new Set(targets)].map((url) => ({ ...last, url }))
-  // M11: fewer legs seen than the redirects the page counts: a leg is missing, so say so, loud
-  if (inWindow.length < last.redirects) out.push({ ...last, legsMissing: { redirects: last.redirects, legs: inWindow.length } })
+  // M11: fewer legs seen than the redirects the page counts: a leg is missing, so say so, loud. Counted
+  // over the legs left once the trailing library-initiated ones are dropped (M13): those still evict from
+  // the bounded list, so counting them would let a burst of them push the chain out unnoticed
+  if (end < last.redirects) out.push({ ...last, legsMissing: { redirects: last.redirects, legs: inWindow.length } })
   return out
 }
 function noteRedirected(sender, obs) {

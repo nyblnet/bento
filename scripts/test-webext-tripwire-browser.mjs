@@ -1238,7 +1238,7 @@ if (STAGE3.some(row)) {
 // bytes. What the tripwire can still see is what that worker DOES: its own requests (webRequest, tabId -1,
 // initiator the library origin), held to the honest worker's: GET, no query, a path the release serves,
 // and /sw.js only as the browser's worker-script fetch.
-const C5_ROWS = ['c5-honest-worker', 'sw-cloak', 'sw-cloak-launder', 'worker-query', 'worker-unlisted-path', 'worker-post', 'worker-header', 'worker-header-held', 'preload-header', 'worker-cookie', 'worker-referer', 'c5-honest-soft-update', 'c5-honest-manifest', 'page-manifest-query', 'c5-honest-own-url', 'nav-meta-refresh', 'nav-refresh-header', 'nav-client-navigate', 'c5-honest-reload', 'nav-sub-frame', 'nav-sw-redirect', 'nav-sw-redirect-net', 'nav-sw-redirect-bounce', 'nav-sw-redirect-chain', 'nav-sw-redirect-chain-net', 'nav-sw-redirect-chain-stop', 'nav-sw-redirect-cap', 'nav-sw-redirect-pad', 'nav-sw-redirect-chain-landing-stop', 'c5-honest-server-redirect', 'c5-reload-after-stop']
+const C5_ROWS = ['c5-honest-worker', 'sw-cloak', 'sw-cloak-launder', 'worker-query', 'worker-unlisted-path', 'worker-post', 'worker-header', 'worker-header-held', 'preload-header', 'worker-cookie', 'worker-referer', 'c5-honest-soft-update', 'c5-honest-manifest', 'page-manifest-query', 'c5-honest-own-url', 'nav-meta-refresh', 'nav-refresh-header', 'nav-client-navigate', 'c5-honest-reload', 'nav-sub-frame', 'nav-sw-redirect', 'nav-sw-redirect-net', 'nav-sw-redirect-bounce', 'nav-sw-redirect-chain', 'nav-sw-redirect-chain-net', 'nav-sw-redirect-chain-stop', 'nav-sw-redirect-cap', 'nav-sw-redirect-pad', 'nav-sw-redirect-pad-evict', 'nav-sw-redirect-chain-landing-stop', 'c5-honest-server-redirect', 'c5-reload-after-stop']
 const workerEvents = async (t0) => (await since(t0)).filter((e) => e.role === 'worker')
 /** The build's worker with `extra` appended: installs (its precache matches its pins) and runs `extra` too. */
 const cloakOf = (extra) => ({ body: Buffer.concat([BUILD_SW, Buffer.from(`\n${extra}\n`)]), headers: { ...honest.lib.get('/sw.js').headers } })
@@ -1652,6 +1652,31 @@ if (C5_ROWS.some(row)) {
     await sleep(2000)
     ok(r.seen.some((x) => x === `main_frame ${LIB} GET /`), 'positive control: the padding navigation happened, library-initiated')
     await legCheck('nav-sw-redirect-pad', r, 'secret-padc', await redirectsOf(page), null)
+  }
+  // M13: the longest chain that lands (19 redirects; 20 is ERR_TOO_MANY_REDIRECTS), then a burst of
+  // WindowClient.navigate('/') at the landed client: the trailing library legs evict the chain from the list
+  if (row('nav-sw-redirect-pad-evict')) {
+    section('nav-sw-redirect-pad-evict: / -> /?s=… -> / and 17 more hops (redirectCount 19), then 60 navigate("/") at once from the worker  (rule: the missing-legs count is over what is left once the padding is dropped)')
+    const burst = `if(!u.search&&self.__twC===1&&self.__twK===17){self.__twC=3;const id=e.resultingClientId;const go=(n)=>clients.get(id).then((c)=>c?Promise.all(Array.from({length:60},()=>c.navigate("/").catch(()=>0))):(n>0&&new Promise((r)=>setTimeout(r,1)).then(()=>go(n-1)))).catch(()=>n>0&&new Promise((r)=>setTimeout(r,1)).then(()=>go(n-1)));go(3000)}`
+    const h = capHandler('secret-evict', 17).replace(/\}$/, `${burst}}`)
+    // the burst races the extension's read of the legs; on a loaded machine too few may land first. Retry
+    // the whole visit (a fresh profile each time) until one burst evicted the /?s= leg, then judge that one
+    let r, legs, n = 0
+    do {
+      n++
+      r = await navUnder(h, 'secret-evict')
+      await sleep(2000)
+      legs = await legsNow()
+      note(`attempt ${n}: legs recorded: ${JSON.stringify(legs)}`)
+    } while (n < 4 && !(legs.length > 0 && legs.every((x) => !x.includes('/?s=secret-evict'))))
+    for (const x of [...new Set(r.seen)]) note(`extension saw (a navigation) ${x}`)
+    const evs = await since(r.t0)
+    note(`events ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, '').slice(0, 40), e.verdict, whys([e]), e.warned]))}`)
+    const libLegs = r.seen.filter((x) => x === `main_frame ${LIB} GET /`).length
+    ok(r.ctl && r.got.length > 0 && r.seen.some((x) => x.startsWith('main_frame - GET /?s=secret-evict')) && libLegs >= 5, `positive control: the query reached the server (${r.got.length} request(s)) and the worker's burst made ${libLegs} library-initiated navigations`)
+    ok(legs.length > 0 && legs.every((x) => !x.includes('/?s=secret-evict')), `positive control: the /?s= leg left the leg list (${legs.map((x) => x.slice(0, 60))})`)
+    const ev = evs.find((e) => e.role === 'navigation' && whys([e]).includes('more redirects than legs seen'))
+    ok(ev?.verdict === 'mismatch' && ev.class === 'tampered' && ev.page?.request?.arrived === 'redirect' && (ev.warned ?? []).includes('tab'), `a loud mismatch: more redirects than legs seen (${ev ? `${ev.verdict} ${whys([ev])} ${ev.warned}` : 'NO EVENT'})`)
   }
   // n7: the leg list read back from the session record. The worker holds the LANDING leg 4 s after its
   // preload was sent, and the extension's worker is stopped meanwhile: the document reports its redirects to

@@ -199,8 +199,9 @@ const MUTANTS = [
   { name: 'the leg list held to 16 again (M11)', row: 'nav-sw-redirect-cap', file: W, from: 'const MAX_LEGS = 24\n', to: 'const MAX_LEGS = 16\n' },
   { name: 'the leg list held to 16 and missing legs not flagged (M11, silent)', row: 'nav-sw-redirect-cap', edits: [
     { file: W, from: 'const MAX_LEGS = 24\n', to: 'const MAX_LEGS = 16\n' },
-    { file: W, from: '  if (inWindow.length < last.redirects) out.push(', to: '  if (false) out.push(' }] },
+    { file: W, from: '  if (end < last.redirects) out.push(', to: '  if (false) out.push(' }] },
   { name: 'library-initiated legs after landing kept as targets (M12)', row: 'nav-sw-redirect-pad', file: W, from: '  while (end > 0 && inWindow[end - 1].lib === true) end--\n', to: '' },
+  { name: 'missing legs counted over the whole window, padding included (M13)', row: 'nav-sw-redirect-pad-evict', file: W, from: '  if (end < last.redirects) out.push(', to: '  if (inWindow.length < last.redirects) out.push(' },
   { name: 'legsOf never reads the session record (n7)', row: 'nav-sw-redirect-chain-landing-stop', file: W, from: '  if (mem !== undefined) return mem\n  const r = await chrome.storage.session.get(key)\n', to: '  if (mem !== undefined) return mem\n  const r = {}\n' },
   // /index.html answered as '/' (security ruling on #964, M1): without it an honest visit reads "unverified"
   // Not registered: the build mutant that drops sw.ts's /index.html line. MEASURED red on macOS Chromium 149
