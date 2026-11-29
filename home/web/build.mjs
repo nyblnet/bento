@@ -39,6 +39,14 @@
 //                            "<raw P-256 point, base64url>"}, pinned into the build.
 //                            Refused in a production build, with or without
 //                            --identity: a production key comes from the kernel.
+//                            A --dev --identity build with --directory-keys also
+//                            carries the identity PORT: documents in the frame
+//                            ask bento/id (whoami, sign, resolve) through a
+//                            frozen __bentoIdentity, after the library's own
+//                            consent dialog. The frame site of such a build must
+//                            be deployed BEFORE its library (the frame accepts a
+//                            third port; an older frame refuses every open).
+//                            Never in a production build (security ruling ID3, A12).
 //   --live                   --dev only: the frame's connect-src gains exactly one
 //                            relay origin (as wss: and https:, the second for its
 //                            encrypted blobs), so a document can join its live
@@ -184,6 +192,22 @@ if (identity) {
     directoryKeySource = DIRECTORY_KEYS_MODULE
   }
 } else if (opt('directory-keys')) die('--directory-keys needs --identity')
+// The identity PORT (security ruling ID3, A9 and A12): documents ask bento/id
+// through a third port the frame turns into a frozen `__bentoIdentity`. Only in
+// a --dev --identity build pinning a TEST key file, never in a production
+// build, until the security floor (B5) exists. Eliminated at build time: a
+// production build's library and frame carry none of its code.
+const identityPort = identity && dev && directoryKeySource === 'file'
+if (identityPort) {
+  // a module that is there but unreadable is a broken kernel, never "no production keys": refuse
+  let pinned
+  try { pinned = await pinnedDirectoryKeys(root) } catch (e) { die(`--identity --dev: the production key module cannot be read, so the test keys cannot be checked against it (${e.message})`) }
+  const prod = pinned.keys ? Object.entries(pinned.keys) : []
+  for (const [kid, pub] of Object.entries(directoryKeys)) {
+    if (prod.some(([k, p]) => k === kid || p === pub)) die(`--identity --dev: the identity port pins test keys only, and ${kid} is a production key (${DIRECTORY_KEYS_MODULE})`)
+  }
+  console.warn('home/web build: IDENTITY PORT build (--dev, test directory keys): documents may ask bento/id; never a release')
+}
 
 // --- live sessions: --dev only until the maintainer rules on a production default ----
 // A document names its relay in its own collab.room (kernel/src/sync/online.ts),
@@ -255,6 +279,7 @@ const defines = {
   __RELEASE_BASE__: releaseBase,
   __SIGNED_BASE__: SIGNED_BASE,
   __SAVE_CAP__: saveCap,
+  __IDENTITY_PORT__: identityPort,
 }
 function bundle(entry, extra = {}) {
   const outfile = path.join(tmp, path.basename(entry) + '.js')
@@ -275,7 +300,7 @@ function bundle(entry, extra = {}) {
   js = js.replace(/<\/(script)/gi, '<\\/$1').replace(/<(!--|script)/gi, '\\x3C$1')
   return js.trim()
 }
-const libJs = bundle(identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys } : {}) })
+const libJs = bundle(identityPort ? 'main-identity-port.ts' : identity ? 'main-identity.ts' : 'library.ts', { __RELEASE_KEY__: key, __HISTORIES__: historyTexts, ...(identity ? { __DIRECTORY_KEYS__: directoryKeys } : {}) })
 // the frame declares its relay to the kernel (null unless --live, and --live is
 // --dev only): the one switch a production relay would have to pass
 const frameJs = bundle('frame.ts', { __HOST_RELAY__: live ? syncOrigins.ws : null })
@@ -413,7 +438,7 @@ fs.writeFileSync(path.join(out, 'frame/_headers'),
 
 const historyBytes = historyTexts.reduce((n, t) => n + Buffer.byteLength(JSON.stringify(t)), 0)
 const info = {
-  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity,
+  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity, identityPort,
   // where the pinned directory keys came from (the kernel's module, or a --dev file) and their kids
   ...(identity ? { directoryKeySource, directoryKids: Object.keys(directoryKeys) } : {}),
   live, syncOrigin: live ? syncOrigins.ws : null,

@@ -80,6 +80,7 @@ ok(threw === '', `the real sources meet every page rule ${threw}`)
 // --- content: option G's records ---
 const P = pages.privacy.replace(/\s+/g, ' ')
 const D = pages.delete.replace(/\s+/g, ' ')
+ok(SRC.privacy.includes('We keep that\nrecord __DELETION_RECORD_RETENTION__.'), 'the deletion record\'s retention is its own placeholder, the maintainer\'s (DELETION_RECORD_RETENTION)')
 for (const [what, re] of [
   ['the passkey list', /list of <b>passkeys<\/b>/], ['every version is kept', /every version of the list/], ['the countersignature', /countersignature/],
   ['the list is public', /This list is public/], ['setup by emailed link', /Setting up, by emailed link/], ['no typed codes', /never type or paste a code/],
@@ -97,7 +98,13 @@ for (const [what, re] of [
   ['an expired setup link\'s hash goes at expiry', /The hash of a link that expired unused is deleted when it expires/],
   ['an expired reset link\'s hash goes at expiry', /It is deleted when a reset starts, or when the link expires/],
   ['the reset\'s stop link\'s hash: the same keep', /The link in the email that says a reset is waiting is kept the same way as a change's: only its hash, while the reset waits, and for 31 days after it takes effect or is stopped/],
-  ['the undo link\'s hash: the same keep', /kept the same way: while the removal waits, and for 31 days after/], ['deletion is planned', /Planned<\/span> Deleting an account is not running yet/],
+  ['the undo link\'s hash: the same keep', /kept the same way: while the removal waits, and for 31 days after/],
+  ['deletion asks with a passkey', /you ask on the sign-in page with one of\s+your passkeys/],
+  ['deletion without a passkey is planned', /Planned<\/span> Deleting an account\s+when you no longer have any of its passkeys/],
+  ['a reset cancels a waiting deletion', /A reset asked for while it waits cancels it/],
+  ['the deletion record is open to anyone who asks about the address', /Anyone who asks us about your\s+address can see that record/],
+  ['a guessed address can be confirmed', /The hash does not\s+hide the address from someone who already has it in mind/],
+  ['the deletion record\'s retention is filled in', /We keep that record (?!__)\S/],
   ['the notice links the deletion page', /href="\/id\/delete"/],
 ]) ok(re.test(P), `notice says: ${what}`)
 for (const [what, re] of [
@@ -105,7 +112,7 @@ for (const [what, re] of [
   ['the void link\'s hash only while waiting', /keep it only while the change is waiting/],
   ['lookups', /[Ll]ookups? match/], ['one-time codes', /one-time code/], ['the 13-month expiry', /13 months/],
   ['the recovery blob', /[Rr]ecovery data/], ['a tombstone', /tombstone/i], ['the `ever` key-hash', /\bever:/],
-  ['a retained recovery verifier', /verifier/i], ['an account key', /account key/i], ['a code sent to the address', /code sent to/],
+  ['a retained recovery verifier', /verifier/i], ['the record as anonymised', /not the address itself/], ['an account key', /account key/i], ['a code sent to the address', /code sent to/],
 ]) ok(!re.test(P), `notice no longer mentions ${what}`)
 for (const [what, re] of [
   ['no app needed', /You don't need bento\/home or any other app/], ['no typed code', /never type a code/],

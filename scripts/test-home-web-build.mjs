@@ -184,6 +184,22 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
   refusal(pbuild(['--identity']), /--history/, 'production --identity without --history, where the kernel pins keys: refused')
   refusal(pbuild(['--history', REAL_HISTORY, '--identity'], { BENTO_HOME_WEB_MUTANT: JSON.stringify({ file: 'verify.ts', from: 'x', to: 'y' }) }), /MUTANT/,
     'production --identity with BENTO_HOME_WEB_MUTANT, where the kernel pins keys: refused')
+  // The identity PORT build (--dev --identity --directory-keys) pins TEST keys only: a key file naming a
+  // production kid, or a production key under any kid, is refused; and so is a production module that is
+  // there but cannot be read (it is never taken for "no production keys": that would let any file through).
+  {
+    const other = await pub()
+    const portBuild = (keys) => pbuild(['--dev', '--history', REAL_HISTORY, '--identity', '--directory-keys', W(`port-keys-${++n}.json`, JSON.stringify(keys))])
+    refusal(portBuild({ 'dir-1': other }), /the identity port pins test keys only, and dir-1 is a production key/, 'identity-port build: a test key file reusing a production kid is refused')
+    refusal(portBuild({ 'test-9': PINS['dir-2'] }), /the identity port pins test keys only, and test-9 is a production key/, 'identity-port build: a production key under another kid is refused')
+    const ok3 = portBuild({ 'test-9': other })
+    ok(ok3.status === 0 && ok3.info?.identityPort === true && JSON.stringify(ok3.info?.directoryKids) === '["test-9"]', `control: disjoint test keys build the identity port (exit ${ok3.status})`)
+    writePins('export const DIRECTORY_KEYS = { "dir-1": "not-a-point" }\n')
+    refusal(portBuild({ 'test-9': other }), /the production key module cannot be read/, 'identity-port build: a malformed production key module is refused, never read as "none"')
+    writePins('export const DIRECTORY_KEYS = {\n')
+    refusal(portBuild({ 'test-9': other }), /the production key module cannot be read/, 'identity-port build: a production key module that does not parse is refused')
+    writePins(`export const DIRECTORY_KEYS: Readonly<Record<string, string>> = Object.freeze(${JSON.stringify(PINS)})\n`)
+  }
   // absent fields: a module that exports nothing, an empty set, no module
   writePins('export const SOMETHING_ELSE = 1\n')
   refusal(pbuild(['--history', REAL_HISTORY, '--identity']), /no pinned directory keys \(kernel\/src\/directory-keys\.ts exports no DIRECTORY_KEYS\)/, 'a kernel module without DIRECTORY_KEYS: refused "no pinned directory keys"')
