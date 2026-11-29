@@ -16873,6 +16873,461 @@ guard removed) turn their rows red; source pins over both hosts' decode paths,
 each with a mutant. scripts/test-home-gate1-host.mjs runs the UTF-16 and UTF-8
 BOM rows in the app on a simulator. Android's rows are `ServedBytesTest`.
 
+## 2026-11-29 — bento/home in a browser: documents ask bento/id through the frame's identity port (development builds only)
+
+The home/web half of ID3: the frame client and the library's consent dialog,
+over the kernel's identity port and peer resolver (entry of 2026-11-26).
+
+- **Development builds only, removed at build time elsewhere.** Only a
+  `--dev --identity --directory-keys` build (test keys; the build refuses a
+  production kid or key in the file) bundles the identity port. Every other
+  build, production included, carries none of its code in the library or the
+  frame, until the security floor exists. Turning it on in production is the
+  maintainer's call, after that floor.
+- **Exactly two ports, or three.** The frame accepts the session and store
+  ports, or, in that build, those plus the identity port, and only then defines
+  `__bentoIdentity` before writing the document: a non-writable,
+  non-configurable data property holding a frozen object of closures over
+  built-ins captured before the document runs. A frame site that accepts
+  three ports must be deployed before any library that sends three.
+- **Holding the port is the capability.** The library adds no window `message`
+  listener for identity; a second frame, the document itself or a
+  cross-origin page it embeds posting identity requests to the library window
+  gets nothing.
+- **Consent is per open, asked once, in the library's own dialog.** Stage 1
+  holds no file handle, so nothing is remembered across opens, and never by
+  docId. The dialog leaves fullscreen first, and again whenever the document
+  re-enters it while the dialog is up (otherwise the document can hide the
+  live dialog and uncover it just before a click it asked for), and it
+  answers nothing while anything is fullscreen, since the browser may refuse
+  or delay that exit. It makes the frame inert under an opaque layer, has no
+  affirmative default focus, keeps Tab on its own buttons, takes the focus
+  back whenever it leaves (an inert cross-origin frame can still take it from
+  its own script), and answers only after 750 ms of quiet: any press or
+  key during the wait, and any focus or visibility change, or entering or
+  leaving fullscreen, starts the wait again, so a stream of clicks or a burst of typing cannot straddle
+  it (one fixed window could be). It names the file by the library's shown
+  name on a line of its own, never inside a sentence, says what the document
+  will see (the address, when the account was set up, when its passkeys were
+  added or removed), and states that a browser sign-in is the light tier. "Not here" is final for the open.
+  Consent is for the account the dialog named, compared by its anchor: when
+  another tab signs in as someone else, that open's whoami answers null and
+  its sign is declined, never handing out the second account.
+- **Routine signing within a session.** `sign` refuses with 'reauth' an hour
+  after the last signature, a day after the ceremony, or when the clock reads
+  earlier than the latest time this browser has read (kept with the sign-in, so
+  a reload does not reset it) or than the directory's last countersign less 5
+  minutes (logged at or after the ceremony, so it holds even with the stored
+  clock gone). "Confirm it's you" from the document's bar is the
+  re-authentication: a new ceremony and a new `W`, which the same open gets.
+- **The agent's own proof carries the chain from seq 0.** The library keeps
+  the chain from setup beside the one from its pin, and a record an older page
+  wrote fetches it with one full check-in (its own account only).
+
+## 2026-11-29 — Gate 1 refuses four markup shapes Bento never writes (not a beacon ban)
+
+**The rule.** A file is not genuine if it carries a `<form>`, any `ping=`
+attribute, an svg `<use>`/`<image>`/`<feImage>` whose `href` or `xlink:href` is
+anything but `#…` or a `data:` URL, or a `<link>` other than a `rel="icon"` with a
+`data:` href. URL values are read as a browser reads them: the tokenizer has
+already made a raw NUL U+FFFD (which the URL parser does not trim), then numeric
+references are decoded, C0 controls and spaces trimmed, and the scheme compared
+case-insensitively. `rel` is trimmed of ASCII whitespace only, as a browser splits
+tokens, so every port agrees exactly.
+
+**What it is not.** Gate 1 does not stop a file from fetching. `<img>` and
+`srcset`, `<picture>`, media `src` and `poster`, `<input type=image>`,
+`background=`, CSS `url()` and svg paint servers all pass and fetch; they are the
+host CSP's to govern (img-src, media-src), and how previews name linked images is
+a preview-design question for slides. The four shapes above are refused because
+Bento never writes them and each is a form post or a request from markup alone.
+
+**Measured.** Before the rule, across the real slides 1.2.10 shell, the 1.3.0
+fixture, all four freshly built shells and each app's own save: none carries any
+of the four, and every slides file carries exactly the data: favicon the exception
+allows. Twenty-one conformance rows (fourteen refused, seven genuine controls),
+reached by every port; the Rust corpus test fails on the refused ones without the
+port's change. scripts/test-gate1-oracle.mjs counts every request a page makes:
+it fails against the previous gate 1 in Chromium and WebKit, passes against this
+one, and shows an allowed-by-design image or medium fetching under a genuine
+verdict. Fourteen gate-1 mutants are pinned to their rows, four of them
+over-refusals red on a genuine control. home/web's build judges its own library
+page with the same rules and excuses exactly one `<link rel="manifest">` ELEMENT
+found by gate 1's own walk.
+
+## 2026-11-29 — Gate 1 refuses a raw NUL anywhere in the file
+
+**The rule.** A file carrying a raw U+0000 anywhere, script, style and data blocks
+included, is not genuine. Bento writes none: its JSON escapes control characters
+(`\u0000` is six ordinary characters), and its runtime payloads use alphabets
+without one. Every tag a UTF-16 misreading of a file could hide carries a NUL, so
+this is defence in depth beside the native hosts' exact-UTF-8 requirement (above),
+not a replacement for it.
+
+**Measured first.** Across 210 files (every tracked HTML file in the repository,
+including the gate-1 corpus and the real 1.2.10 and 1.3.0 shells, the four freshly
+built shells, and each app's own file save): one raw NUL, in the corpus row that
+was already refused. No embedded asset carries one; the "%00" sequences in the
+shells are ordinary characters of the compressed payloads' text encoding.
+
+**Measured after.** Five conformance rows (three refused, two genuine controls:
+the escaped `\u0000` text and a `&#0;` reference in text), reached by every port;
+the Rust corpus test fails on the three without the port's change. Two mutants are
+pinned to their rows. The URL reading's own NUL handling (raw NUL is U+FFFD) is
+kept: its mutant is judged with the file-wide rule off, so it stands on its own.
+
+## 2026-11-29 — Saved files never carry a raw NUL
+
+**The rule.** Where a save writes document text outside the escaped JSON (the
+`<title>` and the first-page preview, in kernel/src/save.ts), a U+0000 is written
+as U+FFFD, the character a browser shows for it. The document keeps the
+character: its data block holds it escaped (`\u0000`), so nothing is lost.
+
+**Why.** Hosts refuse any file carrying a raw NUL (gate 1, above), and document
+text can hold one: Replace from JSON, `loadDoc`, or a collaborator's edit. Before
+this, `outerHTML` wrote it raw into the title (every app, measured) and into
+preview text (spaces, measured), so one such character made the owner's own save
+unknown on every host, and in a shared document it did so for every member's next
+save. The fix is in the writer, not the gate: the gate stays exact.
+
+**Measured.** scripts/test-save-no-nul.mjs: a harness runs the real `save.ts`
+with a preview written through text, an attribute and a comment (seven rows, five
+mutants each red on its row); the built slides and spaces shells save a document
+holding NUL, and gate 1 judges the file the shell's own release. With the
+previous `save.ts` built in, those rows fail on both apps.
+
+
+
+## 2026-11-22 — The bento/home tripwire holds the library's worker to the honest worker's own requests
+
+Security's review of stage 3 (#954, its F-W and C5): the release list names
+`/sw.js`, and the tripwire checks the bytes it fetches itself, but a server can
+answer the browser's own worker fetch (`Service-Worker: script`) with a
+different worker, which the browser installs and runs on every visit while the
+extension's check sees the release's bytes. The installed copy cannot be read.
+What can be seen is what that worker does.
+
+- **Measured (Chromium 149):** webRequest reports the library worker's own
+  requests with `tabId` -1 and the library origin as their initiator; the
+  browser's fetch of the worker script and its update checks are type
+  `script` with `Service-Worker: script` and `Sec-Fetch-Dest: serviceworker`
+  (visible to `onSendHeaders` with `extraHeaders`); the worker's own `fetch()`
+  calls are `xmlhttprequest` with neither; the extension's own fetches carry a
+  `chrome-extension://` initiator. A worker's request to another origin is not
+  reported at all: the extension has host permission for home.bento.page only.
+- **The allowlist.** A request from the library's worker must be a GET with no
+  query (not even a bare `?`), to a path some release in the list serves on
+  the library origin (the served files: a superset of the worker's precache,
+  so the list needs no new field), and the worker script only as the
+  browser's worker-script fetch. Anything else is a mismatch (rule
+  `worker-request`, class "tampered"), recorded as an event of its own and
+  announced like a page's (notification and report tab; no tab to badge),
+  once per kind of request per session. A request with no initiator is
+  recorded as `worker-request-unattributed`, class "unverified": it cannot be
+  tied to the worker or ruled out as it, so it is never allowed in silence.
+  Its request headers are held too (security's review of #983, measured: a
+  worker GET to a listed path carried a header of its own, `x-exfil`, to the
+  server with verdict ok). `Cookie` and `Referer` are forbidden header
+  NAMES whose VALUES a worker still chooses (security's second review of
+  #983, measured: `cookieStore.set` then a GET to a listed path sent the
+  worker's cookie, and `fetch(..., { referrer, referrerPolicy: 'unsafe-url' })`
+  sent the worker's Referer, both with verdict ok), and the honest worker's
+  requests carry neither (its precache fetches omit credentials, and the
+  library's `Referrer-Policy` is `no-referrer`), so either one on a worker
+  request is a finding. The one exception is measured too: the browser's own
+  update check of the worker script (a soft update after a navigation) names
+  the script's own URL as its Referer, a value no worker chooses, and that
+  value is allowed on that request only. A `Cookie` on a library navigation
+  is a mismatch on the page too (rule `request-cookie`; only its presence is
+  recorded, never its value), since a worker-set cookie rides every later
+  request. So
+  home.bento.page must set no cookie of its own, a CDN's included, and no host
+  under bento.page may set a `Domain=bento.page` cookie, which would ride every
+  home.bento.page navigation and make each visit loud (standard cookie
+  scoping, not measured here). A `Cookie` on a FRAMED library document is not
+  flagged. The other
+  forbidden names, `Sec-*` and `Proxy-*` are the browser's: their values are
+  its settings, or one of the few the fetch spec derives from the request's
+  mode and destination, which is the covert channel below. Every other header
+  must be one the honest worker's requests carry, with its value: `Accept: */*`,
+  `Service-Worker: script`, and `Accept-Language` and `User-Agent` equal to
+  what the library's latest document request sent (top-level or framed: a
+  framed library page registers the worker too) (measured: a worker can set
+  Accept and Accept-Language, not User-Agent). Headers not read, or no
+  navigation to hold them to, are findings. And the navigation preload header
+  must be the browser's `true`: a worker's `navigationPreload.setHeaderValue`
+  sends bytes on every later navigation (measured), so any other value is a
+  mismatch on the page, rule `preload-header`.
+  With no list held, nothing is judged (the visits are on record as
+  unchecked).
+- **What it does not do**, stated in both READMEs: it does not verify the
+  worker's bytes, and it sees only what the worker fetches. Without making any
+  request, a cloaked worker can change the text and attribute values of every
+  page it answers (same length, no new element; security measured one text
+  byte changed from the preload response, verdict ok): the CSP and
+  Cache-Control the tripwire reads are the navigation preload's, not the
+  worker's answer. A worker that keeps to the honest worker's requests can
+  still pass data out through which of them it, or the page, makes, and when,
+  and requests to other origins are unseen; seeing those needs host permissions beyond
+  home.bento.page, a store-listing change for the maintainer.
+- **The page's own requests** (security's third review of #983, M6). An
+  attribute value the worker changes can make the BROWSER fetch something:
+  measured (Chromium 149, no DevTools attached, 4 of 4 runs), a cloaked worker
+  answered the navigation from its preload with
+  `href="/manifest.webmanifest?s=…"` (and the viewport attribute shortened to
+  keep the size), let the manifest fetch through, and Chrome's own manifest
+  fetch carried the query to the server, verdict ok. The exact-path
+  `manifest-src` does not stop it: CSP source matching ignores the query.
+  webRequest does see that request, with the tab's id, type `other`, and the
+  library origin as initiator, but neither listener took it (documents only;
+  tabId -1 only). A third listener now takes every other request to the
+  library origin and judges a tab's non-document requests whose initiator is
+  the library origin (or absent: `page-request-unattributed`, class
+  "unverified") by the worker's rules: GET, no query, a path a release
+  serves, and no `Cookie` or `Referer` (the page is `no-referrer`, the
+  manifest fetch omits credentials). The rule is `page-request`, class
+  "tampered", announced on that tab. Its other headers are the browser's: a
+  page with no script of its own cannot set one. One measured exception: the
+  tripwire's own content script re-reads the tab's document URL from the HTTP
+  cache, which webRequest shows as a tab `xmlhttprequest`, so a request to
+  exactly the URL that tab's navigation asked for is not judged on its query
+  or path (without this, an honest visit to `/?from=link` was a loud
+  mismatch). The navigation record is read before anything is awaited
+  (webRequest's `documentUrl` is absent on these requests, measured), since
+  the tab may navigate on while the list is fetched. Two more measured
+  exceptions, both from an honest host's 404 page: Chrome's default
+  `/favicon.ico` fetch (a fixed path; with a query it is still a finding), and
+  a Referer that is the origin or the tab's own document URL (a 404 page has no
+  `no-referrer` policy), values no worker chooses. A request the worker answers itself never reaches webRequest,
+  and its bytes go only to the worker, whose own requests are held.
+
+Guards: rows `c5-honest-worker` (the build's worker, two visits and an update
+check: no finding), `sw-cloak`, `sw-cloak-launder`, `worker-query`,
+`worker-unlisted-path` and `worker-post` in
+`scripts/test-webext-tripwire-browser.mjs`, each with a mutant (the listener
+not registered, the worker-script check off, the query, path and method checks
+off, and the initiator and tab filters dropped, which flags the extension's own
+`/sw.js` read and a page's own requests); unit rows in
+`scripts/test-webext-tripwire.ts`, including an absent initiator and absent
+request headers. Added after security's review of #983: rows
+`worker-header`, `worker-header-held` and `preload-header`, each with a mutant
+(the header hold off, the held values off, the preload value not judged or not
+recorded), and unit rows that route requests through tripwire.js's
+`workerRequestOf` (an absent initiator must come out as
+`worker-request-unattributed`; dropping it is a red mutant). Added after
+security's second review: rows `worker-cookie` and `worker-referer` (the
+cloaked worker's cookie and Referer reach the server; each is a worker-request
+finding, and the cookie also a `request-cookie` mismatch on the next visit)
+and `c5-honest-soft-update` (the honest worker's soft update: no finding),
+each with a mutant (Cookie and Referer back among the browser's names; the
+navigation's cookie not recorded); the browser's update-check Referer not allowed).
+The header set was measured over HTTPS and HTTP/2 too (`TW_H2=1`, a
+throwaway certificate trusted by its SPKI hash; a CI step re-runs the C5 rows
+that way): on the wire Chromium adds `priority` (and `cache-control` and
+`pragma` on some requests), but webRequest with `extraHeaders` does not show
+them, so the extension sees the same names as over HTTP/1.1 and the honest
+worker raises no finding. HTTP/3 was not measured.
+Added after security's third review: rows `page-manifest-query` (the
+rewritten manifest href: a loud `page-request` mismatch), `c5-honest-manifest`
+(two honest visits; the browser's own manifest fetch reaches the server and
+webRequest shows it as a tab request; no finding) and `c5-honest-own-url` (an
+honest visit to `/?from=link`; webRequest shows the content script's re-read;
+no finding), each with a mutant (the listener not registered, the query check
+off, tab requests never routed; manifests held to document paths; the own-URL
+exemption off); `unlisted-404` now also guards the favicon and own-Referer
+exceptions (its mutant drops both: a loud tab on an honest 404); and unit rows for `pageRequestOf` and `pageRequestFailures`
+with an absent initiator, absent headers and an absent navigation record.
+
+**Navigations a library page starts** (security's fourth review of #983, M7).
+Holding the page's fetches left its navigations. A page the worker rewrites can
+make the browser navigate with no request of the page's own and no script:
+measured (Chromium 149), the worker turned the CSP `<meta>` into
+`http-equiv="refresh" content="0;url=/?s=…"` (two attribute values, padded to
+the same length) and a 469-character URL reached the server in the navigation
+preload, verdict ok, no tab; a `Refresh` header the worker added to its answer
+and the worker's own `WindowClient.navigate()` did the same. webRequest shows
+each as a `main_frame` request whose initiator is the library origin, as it
+does the honest Reload button's `location.reload()`; typed, reload, back and
+forward navigations carry no initiator (measured), and the honest library has
+no same-origin links and its worker navigates no client. So a `main_frame` or
+`sub_frame` navigation to the library origin whose initiator IS the library
+origin is held to the page-request URL rules: GET, no query, a path a release
+serves (rule `navigation`, class "tampered", announced on that tab). The one
+exception is a navigation to exactly the URL that tab or frame is on now,
+which is the last library navigation webRequest showed for it (any
+initiator), compared whole, never by a cut prefix; a URL over 8192 characters
+is not remembered, so a reload of it is judged. Navigations with no initiator,
+another site's, or an opaque one are not judged on their URL. Measured, in
+headless and headed Chromium 149: back and forward to a library page made a
+request every time. A back that restored a page from the back/forward cache
+with no request would leave the record stale, and pressing Reload there would
+be a loud finding, never a silent pass.
+
+An opaque-origin library page (a worker-added `sandbox` CSP) is held by the
+page judge's "could not tell" rules (`bytes-unread`, `cache-unread`,
+`workers-unread`; security measured it loud), not by `page-request` or
+`navigation`, which ignore an initiator of `"null"`. Chrome made no manifest
+fetch from such a page; no later change should rely on the request rules for
+this case.
+
+Guards, added after security's fourth review: rows `nav-meta-refresh`,
+`nav-refresh-header` and `nav-client-navigate` (each with a positive control
+that the query reached the server in the navigation, and a loud `navigation`
+mismatch from the URL the tab was on) and `c5-honest-reload` (honest visits to
+`/?from=link` and `/`, each reloaded by the library's own Reload button, whose
+navigations webRequest shows with the library origin as initiator: no
+finding), each with a mutant (the navigation hook not called, the query check
+off, library-initiated navigations never routed, the reload exemption off);
+and unit rows for `navigationOf` and `navigationFailures`, with an absent
+initiator, method, URL and record, and a URL longer than the record cut.
+
+**Navigations that arrive by a redirect; the tripwire's storage keys** (security's
+fifth review of #983, M8 and M9). A worker can send a typed navigation, which
+carries no initiator and so is not judged as one the page started, to a URL of
+its choosing: it answers with `Response.redirect("/?s=…")`. Measured (Chromium
+149): the browser follows it, the redirected leg keeps the absent initiator, the
+navigation preload carries the query to the server, and webRequest shows only an
+aborted first leg (no `onBeforeRedirect`). The document that lands knows: its
+navigation entry's `redirectCount` is 1 (0 on an honest typed visit). The
+content script reads it in its isolated world (the page cannot change it) and
+sends it in both reports, and a library document whose count is above 0 is held
+to the `navigation` rules on the URL it landed on: GET, no query, a path a
+release serves, and never excused as a reload of where the tab was. A server
+redirect to a served path with no query stays quiet (measured: a 301 from
+`/index.html` to `/`). Two cases stay open and are stated in the README: a
+redirected navigation that commits no document (the worker answers the second
+leg with a 204 or a network error page; measured, the query reached the server
+with no finding), and a hop through another origin (`redirectCount` then reads
+0, and the bytes reach that origin first). Catching the first from webRequest
+alone would also flag a site that opens the library and navigates it away twice
+in quick succession, so it waits for a ruling rather than shipping a warning any
+site can trigger.
+
+The record of the URL a tab is on, which the Reload exception reads, shared its
+storage prefix (`twh:`) with the navigation-headers record: the headers listener
+overwrote it and the full report removed it, so once the extension's own worker
+had stopped (Chrome stops an idle one after about 30 seconds) an honest Reload
+of `/?from=link` was a loud finding. It now has its own prefix, and so does the
+page-request marker, which had shared `twp:` with the pending reports. Every
+prefix is exported and a unit row checks that none is a prefix of another. The
+page-request own-URL test now compares whole URLs, as the navigation test does
+(nit n4).
+
+Guards: rows `nav-sw-redirect`, `nav-sw-redirect-net` and
+`nav-sw-redirect-bounce` (the redirect, with the second leg answered from the
+preload, left to the network, and bounced back to `/` by a meta refresh; each
+with a positive control that the query reached the server with no initiator
+and the page counted the redirect), `c5-honest-server-redirect` (a 301 to `/`,
+counted and quiet), `c5-reload-after-stop` (an honest `/?from=link`, the
+extension's worker stopped through the DevTools protocol, then the Reload
+button: quiet, with a control that the worker came back with empty memory and
+the session held the record), and `nav-sub-frame` (a frame the page adds,
+navigated to `/?s=…`: a `sub_frame` finding; nit n5). Each has a mutant.
+
+**Every target of a redirect chain** (security's sixth review of #983, M10).
+Judging the URL a redirected document landed on left every hop before it: a
+worker answered a typed `/` with `Response.redirect("/?s=…")`, then answered that
+leg with a redirect straight back to `/`. Measured (Chromium 149): the server
+received the query in the navigation preload, webRequest showed that leg as a
+`main_frame` request with no initiator, and the page landed on `/` with
+`redirectCount` 2 and a clean verdict. The tripwire now records every library
+`main_frame` leg per tab and frame (bounded, in memory and in the session record
+so it survives the extension's worker stopping), and a document that reports N
+redirects has its last N legs inside its own navigation window judged by the
+`navigation` rules: every redirect target, never the first leg, which the person
+chose. A typed `/index.html?from=link` that the server sends to `/` stays quiet
+(its only target is `/`). A leg the worker answered itself never reached the
+network and carried nothing to the server.
+
+The redirect that commits no document is ruled (same review): accepted for
+launch 1. The worker answers the redirected leg with a 204, or with
+`Response.error()` (a network error page); the bytes reach the server with no
+finding, but every use visibly breaks the navigation, since the library does not
+open, so it is not a silent channel. The `home/web` and extension READMEs name it.
+
+Guards: rows `nav-sw-redirect-chain` and `nav-sw-redirect-chain-net` (the chain,
+the second redirect immediate or after the preload; each with a positive control
+that the query reached the server and that the page landed on `/` with
+`redirectCount` 2), `nav-sw-redirect-chain-stop` (the extension's worker stopped
+mid-chain: the middle leg is read from the session record), and a typed
+`/index.html?from=link` added to `c5-honest-server-redirect` (quiet). Mutants:
+only the final URL judged, only a redirect count of 1 taken, legs not recorded,
+legs never read from the session, and the first leg judged as a target; each
+turns its row red. Unit rows cover `redirectTargetsOf` with an absent
+`timeOrigin`, a leg from an earlier visit, a landing leg webRequest had not yet
+shown, and a leg served twice.
+
+## 2026-11-29 — The tripwire's redirect legs: a whole chain, a missing leg is loud, and legs after landing are not targets
+
+Security's check of #1012 found two ways to push the leg that carried bytes out
+of "the last N legs", both measured silent (the server got `/?s=…`, no
+finding):
+
+- A chain longer than the list. The worker redirects out to `/?s=…`, back to
+  `/`, then `/` to `/` sixteen more times (`redirectCount` 18, under Chromium's
+  limit of 20). The list held 16 legs, so the `/?s=` leg was evicted. Now the
+  list holds 24 (a chain has at most 21 legs), and a document that counts more
+  redirects than there are legs in its window is a finding of its own ("more
+  redirects than legs seen", tampered), never judged on what is left. Measured
+  honest: a server 301 `/index.html` to `/`, repeated (the second time it may
+  come from the browser's cache), stays quiet.
+- A clean leg appended after landing. The same chain, then the worker calls
+  `WindowClient.navigate('/')` the moment the landed client exists; that leg
+  was recorded before the legs were read, so the last two legs were both `/`.
+  Each leg now records whether the library origin started it. Such a
+  navigation carries the library initiator (measured in #983, M7) and is
+  judged by the navigation rule on its own, so library-initiated legs at the
+  END of the list are not this document's redirect targets. A library-initiated
+  leg inside the chain stays a target. Bounding the legs by the document's own
+  commit time (`responseStart`) was the other option, not taken: it compares
+  webRequest's clock with the page's.
+
+Rows: `nav-sw-redirect-cap`, `nav-sw-redirect-pad`, and
+`nav-sw-redirect-chain-landing-stop` (the landing leg held while the
+extension's worker is stopped, so the leg list is read from the session
+record). Mutants: the list held to 16 again; that and the missing-legs rule
+off together; trailing library-initiated legs kept as targets; the leg list's
+session read removed. Each turns its row red. The `oversized` row now polls
+the report page instead of a fixed 500 ms sleep (a red that could only be
+false).
+
+## 2026-11-29 — The tripwire's missing-legs count is taken over the chain, not the padding
+
+Security's second check of #1012 (M13): the longest chain that still lands (19
+redirects; 20 is `ERR_TOO_MANY_REDIRECTS` and commits no document), then a
+burst of `WindowClient.navigate('/')` calls at the landed client. The trailing
+library-initiated legs are not targets, but they still evicted the chain from
+the 24-leg list, and the missing-legs check counted them, so it never fired
+(silent 3 of 3). The count is now taken over the legs left once the trailing
+library-initiated ones are dropped. A consequence, accepted: a redirected
+navigation that the library page itself started is loud too, since its legs
+cannot be told from padding; the honest library starts only `location.reload()`
+of the URL it is on, which no honest server redirects. Row
+`nav-sw-redirect-pad-evict` retries the visit until a burst has evicted the
+`/?s=` leg (the burst races the extension's read; positive controls show the
+leg left the list and the query reached the server), and its mutant (count over
+the whole window) turns it red.
+
+## 2026-11-29 — The tripwire guards the eviction of a redirect leg, not a count of legs
+
+Security's third check of #1012 (F1), a false alarm for an honest user,
+measured: the library is on `/index.html`, the host then starts to 301
+`/index.html` to `/` (a deploy turning on pretty URLs), and the person presses
+the library's Reload button more than a second later. Both legs of that chain
+are library-initiated, so the missing-legs count of the entry above was 0
+against 1 redirect, and the page drew a loud "tampered" finding. No count over
+library-initiated legs can tell a chain the library started from padding after
+a landing. What M11 and M13 need is EVICTION: the leg that carried the bytes
+pushed out of the bounded list. So the list now keeps an eviction marker at its
+head (when the newest leg it pushed out was sent), and a document is loud ("a
+redirect leg evicted unjudged") only when that marker falls in its own
+navigation window. A leg missing for any other reason was answered by the
+worker itself and reached no server. This supersedes the count in the entry
+above. Row `c5-honest-reload-301` (quiet, with the Reload more than a second
+after the visit); mutants: the marker never written (red on
+`nav-sw-redirect-pad-evict`) and the chain count restored (red on the honest
+row).
+
 ## 2026-11-29 — bento/id directory: every call to the incident lever's day index is bounded
 
 Each call the directory makes to the lever's day index (`ObIndex`) now fails

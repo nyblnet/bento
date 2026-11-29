@@ -390,11 +390,43 @@ the navigation, worker or not. Measured with this build's own worker in control
 navigation preload those rows pass a hostile page, which is the C1 mutant there.
 Still open:
 
-- **The tripwire trusts the worker by its URL.** It lists `/sw.js` and checks
-  the bytes it fetches itself, but a server can answer the browser's own
-  worker request (`Service-Worker: script`) differently from the extension's,
-  and the browser installs what it was given. Watching the worker's own
-  requests is a tripwire follow-up; until then a worker is trusted by its URL.
+- **The tripwire cannot read the installed worker's bytes.** It lists
+  `/sw.js` and checks the bytes it fetches itself, but a server can answer the
+  browser's own worker request (`Service-Worker: script`) differently from the
+  extension's, and the browser installs what it was given. The tripwire holds
+  that worker to the honest worker's own requests instead (GET, no query, the
+  release's paths, `/sw.js` only as the browser's script fetch, the honest
+  worker's request headers, no `Cookie` or `Referer` on them, and the
+  navigation preload header left at the browser's `true`; see
+  `home/webext/README.md`). A `Cookie` on a top-level library navigation is a
+  mismatch too (on a framed one it is not flagged), so this host must set no
+  cookie, a CDN's included, and no host under bento.page may set a
+  `Domain=bento.page` cookie. It does not verify the
+  bytes, and it sees only what such a worker fetches. A cloaked worker can
+  still change the text and attribute values of every page it answers (same
+  length, no new element) without making any request at all (measured: one
+  byte of text changed from the preload response, verdict ok). What the
+  browser then fetches from this origin because of such a change (measured: a
+  rewritten manifest `href` carried a query in Chrome's own manifest fetch) is
+  held to the same rules as the worker's requests, and so is a navigation the
+  page starts (measured: a meta refresh made of two rewritten attribute
+  values, a `Refresh` header on the worker's answer, and the worker's
+  `WindowClient.navigate()` each sent a query to the server in the navigation
+  preload): one the library origin starts must have no query and a path a
+  release serves, unless it reloads the URL the tab is already on. A
+  navigation that arrives by a same-origin redirect is held to the same
+  rules on every redirect target, not only where it lands (measured: a
+  worker sent a typed visit out to `/?s=…` and straight back to `/`). So on a
+  page that opens, such a change's bytes cannot ride in a URL or a header to
+  this origin. One case is accepted for launch 1: a worker that redirects a
+  navigation to a URL carrying bytes and then answers that leg with no
+  document (a 204, or `Response.error()`, which shows a network error page)
+  sends the bytes with no finding (measured). Every use visibly breaks the
+  navigation, since the library does not open, so it is not a silent
+  per-visit channel. The worker
+  can still pass data out through which allowed requests it, or the page,
+  makes, and when (a reload included); and requests to other origins are not
+  seen, since the extension has no host permission there.
 
 **Install.** `manifest.webmanifest` (name, `start_url` and `scope` `/`,
 standalone, 192 and 512 px icons), linked from the page and allowed by an exact
@@ -518,10 +550,9 @@ code.
 
 Still to come before production identity can deploy: the kernel's pinned
 directory keys; the security floor (no identity below it); signed incident
-records verified under the pinned keys; the bridge identity ops that give a
-document `__bentoIdentity`; retiring the old `W` at a new ceremony; and the
-device runs (iOS popups, a backgrounded tab, a Safari restart, the installed
-app).
+records verified under the pinned keys; turning the identity port (below) on
+in production; and the device runs (iOS popups, a backgrounded tab, a Safari
+restart, the installed app).
 
 bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
@@ -535,6 +566,83 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 `scripts/lib/id-web-directory-stub.mjs` is the full contract, with every check
 in order. `scripts/test-home-web-identity.mjs` drives the real library and the
 real sign-in host against it (`--chrome`, and `--mutants`: a mutant per rule).
+
+## Documents ask bento/id (the identity port, development builds only)
+
+A `--dev --identity --directory-keys <test keys>` build also gives each open
+document bento/id: `whoami`, `sign` and `resolve` (kernel/src/identity.ts,
+contract 1). No other build has any of it, production included, until the
+security floor exists: the library bundles `src/idport.ts` and `src/consent.ts`
+only in that build (`main-identity-port.ts`), and the frame's code for it is
+removed at build time elsewhere. Neither page of any other build carries the
+port's code; the library keeps only its unused hook, which never sends a third
+port (`build.json` says `identityPort`). The build refuses if a test key file
+names a production kid or key, and refuses outright if the kernel's production
+key module is there but cannot be read.
+
+- **The wire is a third port.** The library hands the frame the session port,
+  the store port and, in this build, an identity port answered by the kernel's
+  `serveIdentity` (kernel/src/identityport.ts: a closed op list, exact keys,
+  caps, counted drops, consent first, every answer type-checked). The frame
+  accepts exactly two ports, or exactly three in this build, and for three it
+  defines `window.__bentoIdentity` before writing the document: a data
+  property, non-writable and non-configurable, a frozen object of closures
+  over the port and built-ins captured before the document runs. The library
+  listens to no window message for identity: holding the port is the
+  capability.
+- **Consent is per open, in the library's own dialog** (`src/consent.ts`). A
+  document's first `whoami` in an open asks the person, once; "Not here" is
+  final for that open, and nothing is remembered across opens (never by
+  docId: a copy of a file carries its docId). Consent is for the account the
+  dialog named, by its anchor: if another tab signs in as someone else, this
+  open's `whoami` answers null and `sign` is declined. The dialog leaves fullscreen
+  first, and leaves it again if the document re-enters it while the dialog is
+  up, and answers nothing while anything is fullscreen (the browser may
+  refuse or delay that exit). It makes the frame `inert` under an opaque
+  layer, takes focus itself (nothing affirmative is focused), keeps Tab on its
+  own two buttons, and takes the focus back whenever it leaves (an inert frame
+  can still take it from its own script, measured in Chromium). It
+  answers only after 750 ms of QUIET: the wait starts again on any press or
+  key during it, on any focus or visibility change, and on entering or
+  leaving fullscreen, so a
+  stream of clicks or a burst of typing never straddles it. A key counts only
+  if it was pressed after the dialog went live. It names the file on a line of
+  its own, by the name this page shows, never inside a sentence, says what the
+  document will see (the address, when the account was set up, and when its
+  passkeys were added or removed: what the proof carries), and says that a
+  browser sign-in is bento/id's light tier.
+  For rigs and security's probes the root element carries
+  `data-bento-consent` (`waiting`, `live`) and `data-bento-id` (served,
+  dropped, gated, prompts).
+- **`sign` is routine only, within a session.** The port refuses invite and
+  revoke ('unavailable') and any payload not of its purpose's shape; the agent
+  signs with `W` (raw r‖s, low-S). A signature is refused with 'reauth' an
+  hour after the last one, a day after the ceremony, or when this browser's
+  clock reads earlier than the latest time it has read (kept with the sign-in,
+  so a reload does not reset it) or than the directory's
+  last countersign less 5 minutes. "Confirm it's you" in the document's bar
+  is the re-authentication: a new ceremony and a new `W`, which the same open
+  then gets from `whoami`.
+- **`resolve` checks a peer's proof offline.** One kernel resolver per open
+  (`createProofResolver`), under this build's pinned directory keys only, with
+  no network request; `{email}` answers null. The agent's own proof carries
+  the roster chain from seq 0 (`Held.chain0`, fetched by one full check-in for
+  a record an older page wrote).
+
+**Deploy order.** The frame site of an identity-port build must be deployed
+BEFORE its library: an older frame refuses a three-port handshake, so every
+open would fail (the library then says the two pages are different versions).
+
+Running it end to end needs bento/id's real names (the passkeys belong to
+`id.bento.page`, and the sign-in host accepts only `https://home.bento.page`
+as its opener), so it runs in a browser that routes them in process:
+`node scripts/test-home-web-identity.mjs --try` opens a headed Chromium with
+the library built this way, the real sign-in host, a CDP virtual authenticator
+holding the test passkey, and the directory contract stub with test keys, its
+clock at the fixtures' time. It signs in, opens a deck, and leaves the window to
+you: the dialog, "Confirm it's you" in the bar, and `__bentoIdentity` in the
+document's console (pick the frame in DevTools). The rows are in the same rig
+(`[W1]`…`[W10]`, `[A9]`, each with mutants).
 
 ## Live sessions (`--dev --live`, development only)
 

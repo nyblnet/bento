@@ -260,6 +260,20 @@ enum Gate1 {
     /// decimal digits, or "&#x"/"&#X" and hex digits, the ";" optional; zero, a
     /// surrogate or past U+10FFFF is U+FFFD. Named references stay as written:
     /// none decodes to a code id's characters. Exact for every ASCII result.
+    /// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+    /// tokenizer's doing, and the URL parser does not trim it), then numeric references
+    /// decoded, C0 controls and spaces trimmed.
+    static func urlValue(_ v: String) -> String {
+        var a = Array(decodeNumericRefs(str(Array(v.utf16).map { $0 == 0 ? 0xFFFD : $0 })).utf16)
+        while let f = a.first, f <= 0x20 { a.removeFirst() }
+        while let l = a.last, l <= 0x20 { a.removeLast() }
+        return str(a)
+    }
+    /// A data: URL, the scheme compared ASCII case-insensitively.
+    static func isDataUrl(_ v: String) -> Bool { str(asciiLower(u(urlValue(v)))).hasPrefix("data:") }
+    /// "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry.
+    static func localRef(_ v: String) -> Bool { urlValue(v).hasPrefix("#") || isDataUrl(v) }
+
     static func decodeNumericRefs(_ value: String) -> String {
         let v = Array(value.utf16)
         var out: S = [], i = 0
@@ -346,6 +360,15 @@ enum Gate1 {
                 }
             }
             if tag.attrs.contains(where: { $0.0.starts(with: u("on")) }) { problems.append("an on*= attribute on <\(name)>") }
+            // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
+            if name == "form" { problems.append("a <form>") }
+            if tag.has("ping") { problems.append("a ping= attribute on <\(name)>") }
+            if name == "use" || name == "image" || name == "feimage", ["href", "xlink:href"].contains(where: { n in tag.get(n).map { !localRef($0) } ?? false }) {
+                problems.append("a <\(name)> whose href is not \"#…\" or data:")
+            }
+            if name == "link", !(str(asciiLower(u(tag.get("rel") ?? ""))).trimmingCharacters(in: .init(charactersIn: " \t\n\u{0C}\r")) == "icon" && isDataUrl(tag.get("href") ?? "")) {
+                problems.append("a <link> other than a data: icon")
+            }
             if name == "script", tag.duplicate || tag.slash {
                 problems.append("a <script> start tag with a \(tag.duplicate ? "duplicate attribute" : "\"/\" between attributes") (Bento writes neither)")
             }
@@ -397,6 +420,8 @@ enum Gate1 {
         let (blocks, problems0) = walk(html)
         var problems = problems0
         for b in blocks where isDataScript(b) && b.text.contains(0x3C) { problems.append("the \(b.type ?? "") block contains \"<\"") }
+        // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+        if html.contains(0) { problems.append("a raw NUL character (Bento writes none)") }
         return problems
     }
 
