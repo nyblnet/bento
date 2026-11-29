@@ -16502,7 +16502,8 @@ also ran 8 steps at once, the mutant suites made about 30 heavy processes, and
 every run slowed (build mutants 266 s inside it against 53 s alone; a
 directory shard 414 s against 90 s). The two knobs are now one budget:
 check.mjs, in a release or full run, makes a folder of slots, as many as the
-cores (`--jobs` sets it), and hands it to every step (scripts/lib/job-slots.mjs).
+cores but at most 4 (`--jobs` sets it), and hands it to every step
+(scripts/lib/job-slots.mjs). The quick check runs at most 4 steps at once too.
 Each running step holds one slot. A mutant suite runs its first mutant on its
 step's slot and takes a slot for every further one it runs at once, waiting
 while none is free. While the queue of steps is long, the suites run one mutant

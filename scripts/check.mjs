@@ -47,7 +47,7 @@
 // --dry-run          with --affected or --release: print the plan, run nothing
 // --head REV         with --dry-run: plan REF...REV on REV's tree (no working tree)
 // --no-cache         run every step (passes are still remembered)
-// --jobs N           steps at once (default: the cores). In a release or full run
+// --jobs N           steps at once (default: the cores, at most 4). In a release or full run
 //                    this is ONE budget of slots shared with the mutants inside
 //                    the steps (scripts/lib/job-slots.mjs).
 // --memory MB        the memory budget of a release or full run (default: 3/4 of the
@@ -116,6 +116,8 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '-h' || a === '--help') usage()
   else usage(`unknown option ${a}`)
 }
+// at most 4 at once unless --jobs says otherwise: steps and the mutant runs inside them together
+const JOBS = opts.jobs || Math.min(CORES, 4)
 if ((opts.dryRun || opts.head) && !opts.affected) usage('--dry-run and --head go with --affected')
 if (opts.head && !opts.dryRun) usage('--head plans a commit\'s tree: it needs --dry-run')
 
@@ -190,7 +192,7 @@ if (opts.release) {
   }
   // further out: nearest first, then quickest, while the estimate fits the budget
   const budget = Number(process.env.BENTO_QUICK_SECONDS || 15)
-  const workers = opts.jobs || CORES
+  const workers = JOBS
   let spent = chosen.reduce((n, c) => n + estimate(c.step), 0) / workers
   candidates.sort((a, b) => a.distance - b.distance || estimate(a) - estimate(b))
   for (const s of candidates) {
@@ -499,12 +501,12 @@ async function runStepOnce(c, key) {
 }
 
 const deadline = () => Number(process.env.BENTO_QUICK_DEADLINE || (opts.affected && !opts.release ? 45 : 1e9)) * 1000
-// ONE MACHINE-WIDE JOB BUDGET (a release or full run): SLOTS slots, the cores by
-// default (--jobs sets it). Each step holds one while it runs, and a mutant suite
+// ONE MACHINE-WIDE JOB BUDGET (a release or full run): SLOTS slots, the cores (at
+// most 4) by default (--jobs sets it). Each step holds one while it runs, and a mutant suite
 // inside a step draws one for every further mutant it runs at once
 // (scripts/lib/job-slots.mjs, scripts/lib/mutant-guard.mjs pool): no more
 // steps-times-mutants at once.
-const SLOTS = opts.jobs || CORES
+const SLOTS = JOBS
 const slotEnv = opts.affected && !opts.release ? {} : makeSlots(join(CACHE, 'slots', `run-${process.pid}`), SLOTS)
 process.on('exit', () => { if (slotEnv.BENTO_JOB_SLOTS) rmSync(slotEnv.BENTO_JOB_SLOTS, { recursive: true, force: true }) })
 // ...and memory: each step holds its measured per-run peak against MEMORY_MB, as
@@ -606,7 +608,7 @@ if (!chosen.length) {
   console.log(`\nnothing to run${opts.affected ? ': the diff reaches no fast step' : ''} (${since()})`)
 } else {
   // (a release or full run: one budget of SLOTS for steps and the mutants inside them)
-  const workers = opts.affected && !opts.release ? opts.jobs || CORES : SLOTS
+  const workers = opts.affected && !opts.release ? JOBS : SLOTS
   // builds first, in parallel with everything that needs none
   for (const a of builds) provide(`build:${a}`)
   if (opts.release) {
