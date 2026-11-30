@@ -693,6 +693,9 @@ try {
     ok(large && seen.made > 64 * MB && seen.made < 72 * MB, `a body that would inflate to 1 GB is refused, and stopped at 64 MB (${(seen.made / MB).toFixed(1)} MB came out)`)
     ok(seen.most === 4096 && seen.fed < bomb.length / 4, `the decompressor was fed a little at a time (${seen.fed} of ${bomb.length} bytes, at most ${seen.most} at once)`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
   // ─────────────────────────────────────────── J. turning, waypoints, touch
   section('J. turning, waypoints, touch')
   // one rectangle, a second one, a frame and a connector, seen at zoom 1
