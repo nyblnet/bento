@@ -1,13 +1,976 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// The mail view. (Placeholder: the view lands in its own change.)
+// The mail view: folders and labels, a list of conversations, and a reader,
+// over the mail stored in the document.
+//
+// WHAT IS WHERE. The document holds the mail (`folders[].messages[]`) and the
+// labels. Everything the view works out from it is kept in memory and thrown
+// away: the conversations (thread.ts), the body-text search index, parsed
+// bodies (a small cache: a message is parsed when it is opened, never to draw
+// a list). What the viewer chose (the folder open, images allowed for a
+// sender, the address they write from) is viewer state, never in the file.
+//
+// EVERY CHANGE IS ONE COMMIT, so one undo takes back one thing the person did.
+//
+// A MAILBOX IS BIG. The list draws a window of rows and grows as it is
+// scrolled; a file with ten thousand messages builds its conversations in a
+// few milliseconds from the stored summaries and never reads a body to do it.
+//
+// Nothing a message says is ever parsed as markup in this document: see
+// mail-reader.ts for how a body is shown.
 
+import './mailview.css';
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext, View } from './ctx.ts';
+import type { Folder, FolderRole, Label, MailDoc, StoredMessage } from './model.ts';
+import { uid } from './model.ts';
+import { parseMessage, binaryToBytes, type ParsedMessage } from './mime.ts';
+import {
+  buildThreads, threadsIn, threadsLabelled, threadUnread, threadStarred, isApart,
+  type Thread, type ThreadIndex, type ThreadMessage,
+} from './thread.ts';
+import { parseQuery, matches, bodyText, type Query } from './search.ts';
+import {
+  icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
+  listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem,
+} from './mail-ui.ts';
+import { createReader, showSource, type MessageAction } from './mail-reader.ts';
+import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
+import { readMailFiles } from './mail-import.ts';
 
-export function mountMailView(root: HTMLElement, _ctx: AppContext): View {
-  root.append(el('p', 'm-empty', t('Mail')));
-  return {};
+export { registerMessageCard } from './mail-reader.ts';
+export type { MessageCard } from './mail-reader.ts';
+
+const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'sent', 'archive', 'spam', 'trash'];
+const ROLE_ICON: Record<FolderRole, string> = { inbox: 'inbox', drafts: 'drafts', sent: 'sent', archive: 'archive', spam: 'spam', trash: 'trash' };
+const WINDOW = 200;
+const PARSE_CACHE = 24;
+
+type Selection = { kind: 'folder' | 'label'; id: string };
+type Pane = 'folders' | 'list' | 'reader';
+
+export function mountMailView(root: HTMLElement, ctx: AppContext): View {
+  const { store } = ctx;
+
+  // ───────────────────────────────────────────────────────────── state
+  let sel: Selection = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+  let queryText = '';
+  let query: Query | null = null;
+  let index: ThreadIndex = { threads: [], of: new Map() };
+  let rows: Thread[] = [];
+  let rowAt = new Map<string, number>();
+  let limit = WINDOW;
+  /** a message id inside the conversation the cursor is on / the one that is open */
+  let cursorMsg = '';
+  let openMsg = '';
+  let importing = false;
+  let tz = ctx.viewerTz();
+
+  // Role names are the app's words, in the viewer's language; other folders
+  // carry the name the person gave them.
+  const roleName = (r: FolderRole): string => ({
+    inbox: t('Inbox'), drafts: t('Drafts'), sent: t('Sent'), archive: t('Archive'), spam: t('Spam'), trash: t('Trash'),
+  })[r];
+  const folderName = (f: Folder): string => (f.role ? roleName(f.role) : f.name);
+  const folderById = (id: string): Folder | undefined => store.doc.folders.find((f) => f.id === id);
+  const currentFolder = (): Folder | undefined => (sel.kind === 'folder' && !query ? folderById(sel.id) : undefined);
+  const orderedFolders = (): Folder[] => {
+    const rank = (f: Folder) => (f.role ? ROLE_ORDER.indexOf(f.role) : ROLE_ORDER.length);
+    return store.doc.folders.slice().sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  };
+
+  // ───────────────────────────────────── parsed bodies: a small LRU cache
+  const parsed = new Map<string, { raw: string; p: ParsedMessage }>();
+  function parse(m: StoredMessage): ParsedMessage {
+    const hit = parsed.get(m.id);
+    if (hit && hit.raw === m.raw) { parsed.delete(m.id); parsed.set(m.id, hit); return hit.p; }
+    const p = parseMessage(m.raw);
+    parsed.set(m.id, { raw: m.raw, p });
+    if (parsed.size > PARSE_CACHE) parsed.delete(parsed.keys().next().value!);
+    return p;
+  }
+
+  // ─────────────────────── who has written before: for the reader's notices
+  let senders: { count: Map<string, number>; names: Map<string, Set<string>> } | null = null;
+  function senderIndex() {
+    if (senders) return senders;
+    const cnt = new Map<string, number>();
+    const names = new Map<string, Set<string>>();
+    for (const f of store.doc.folders) {
+      for (const m of f.messages) {
+        const a = m.sum.from;
+        if (!a || m.flags.draft) continue;
+        cnt.set(a, (cnt.get(a) ?? 0) + 1);
+        // Junk does not get to be "someone you know".
+        if (isApart(f) || !m.sum.fromName) continue;
+        const key = m.sum.fromName.trim().toLowerCase();
+        if (!key) continue;
+        let set = names.get(key);
+        if (!set) names.set(key, set = new Set());
+        set.add(a);
+      }
+    }
+    return (senders = { count: cnt, names });
+  }
+
+  // ─────────────────── remote images: the senders the viewer said yes to
+  const remoteKey = () => `bento-mail-remote-${store.doc.docId}`;
+  function remoteList(): string[] {
+    try {
+      const v = JSON.parse(mem.get(remoteKey()) ?? '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch { return []; }
+  }
+
+  // ─────────────────────────── body text for search, built in idle time
+  // Memory only, never written to the document: it is derived, it is large,
+  // and for a password-protected file it would be plaintext on disk.
+  const bodies = new Map<string, { n: number; text: string }>();
+  let indexing = false;
+  const idle: (fn: (d?: { timeRemaining(): number }) => void) => void =
+    typeof requestIdleCallback === 'function'
+      ? (fn) => { requestIdleCallback(fn, { timeout: 2000 }); }
+      : (fn) => { setTimeout(() => fn(), 60); };
+  function indexBodies() {
+    if (indexing) return;
+    indexing = true;
+    let fi = 0, mi = 0, added = 0;
+    const step = (deadline?: { timeRemaining(): number }) => {
+      const started = performance.now();
+      const more = () => (deadline ? deadline.timeRemaining() > 2 : true) && performance.now() - started < 12;
+      const folders = store.doc.folders;
+      while (fi < folders.length) {
+        const list = folders[fi].messages;
+        while (mi < list.length) {
+          const m = list[mi++];
+          const have = bodies.get(m.id);
+          if (have && have.n === m.raw.length) continue;
+          const p = parseMessage(m.raw);
+          bodies.set(m.id, { n: m.raw.length, text: bodyText(p.text, p.html) });
+          added++;
+          if (!more()) { idle(step); return; }
+        }
+        fi++; mi = 0;
+      }
+      indexing = false;
+      // forget what is no longer in the file
+      if (bodies.size > 0) {
+        const live = new Set<string>();
+        for (const f of folders) for (const m of f.messages) live.add(m.id);
+        for (const id of Array.from(bodies.keys())) if (!live.has(id)) bodies.delete(id);
+      }
+      // a search that was waiting on body text gets its late hits
+      if (added && query) renderList(true);
+    };
+    idle(step);
+  }
+  const bodyOf = (id: string): string | undefined => bodies.get(id)?.text;
+
+  // ───────────────────────────────────────────────────────────── skeleton
+  const view = el('div', 'mv');
+  view.dataset.pane = 'list';
+  const side = el('nav', 'mv-side');
+  side.setAttribute('aria-label', t('Folders and labels'));
+  const listPane = el('section', 'mv-list');
+  const readPane = el('section', 'mv-read');
+  view.append(side, listPane, readPane);
+  root.append(view);
+
+  const setPane = (p: Pane) => { view.dataset.pane = p; };
+
+  // ── list pane
+  const searchBox = el('div', 'mv-search');
+  const search = el('input', 'mv-search-input');
+  search.type = 'search';
+  search.placeholder = t('Search mail');
+  search.title = t('Search (/). Try from:ana, has:attachment, is:unread, before:2026-12-01');
+  search.setAttribute('aria-label', t('Search mail'));
+  search.autocomplete = 'off';
+  search.spellcheck = false;
+  searchBox.append(icon('search', 15), search);
+  const listHead = el('div', 'mv-list-head');
+  const toFolders = iconButton('back', t('Folders'), () => setPane('folders'));
+  toFolders.classList.add('mv-narrow-only');
+  const listTitle = el('h2', 'mv-list-title');
+  const listCount = el('span', 'mv-list-count');
+  listHead.append(toFolders, listTitle, listCount);
+  const rowsBox = el('div', 'mv-rows');
+  rowsBox.setAttribute('role', 'listbox');
+  rowsBox.tabIndex = -1;
+  listPane.append(searchBox, listHead, rowsBox);
+
+  // ── reader pane
+  const toolbar = el('div', 'mv-toolbar');
+  const scroller = el('div', 'mv-read-scroll');
+  const readHead = el('div', 'mv-read-head');
+  const emptyRead = el('div', 'mv-read-empty');
+  const replyBar = el('div', 'mv-replybar');
+  readPane.append(toolbar, scroller, emptyRead);
+
+  const reader = createReader({
+    ctx, parse,
+    fromCount: (a) => senderIndex().count.get(a) ?? 0,
+    nameTwin: (name, addr) => {
+      const set = senderIndex().names.get(name.trim().toLowerCase());
+      if (!set) return '';
+      for (const a of set) if (a !== addr) return a;
+      return '';
+    },
+    me: () => myAddress()?.addr ?? '',
+    remoteAllowed: (a) => remoteList().includes(a),
+    allowRemote: (a) => { const l = remoteList(); if (a && !l.includes(a)) { l.push(a); mem.set(remoteKey(), JSON.stringify(l.slice(-2000))); } },
+    act: (what, item) => messageAction(what, item),
+    mailto: (href) => openComposer(ctx, mailtoDraft(href)),
+    folderName,
+    currentFolderId: () => currentFolder()?.id ?? '',
+  }, scroller);
+  scroller.append(readHead, reader.root, replyBar);
+
+  // ───────────────────────────────────────────────────────────── sidebar
+  const fileInput = el('input');
+  fileInput.type = 'file';
+  fileInput.multiple = true;
+  fileInput.hidden = true;
+  fileInput.className = 'mv-file';
+  fileInput.addEventListener('change', () => {
+    const files = Array.from(fileInput.files ?? []);
+    fileInput.value = '';
+    if (files.length) void importFiles(files);
+  });
+
+  function renderSide() {
+    const unread = new Map<string, number>();
+    const total = new Map<string, number>();
+    const labelUnread = new Map<string, number>();
+    for (const f of store.doc.folders) {
+      let n = 0;
+      for (const m of f.messages) {
+        if (m.flags.seen || m.flags.draft) continue;
+        n++;
+        if (!isApart(f)) for (const l of m.labels) labelUnread.set(l, (labelUnread.get(l) ?? 0) + 1);
+      }
+      unread.set(f.id, n);
+      total.set(f.id, f.messages.length);
+    }
+
+    const item = (ico: SVGSVGElement | HTMLElement, name: string, n: number, active: boolean, pick: () => void, bold = true): HTMLButtonElement => {
+      const b = el('button', 'mv-side-item');
+      b.type = 'button';
+      if (active) b.setAttribute('aria-current', 'true');
+      b.append(ico, el('span', 'mv-side-name', name));
+      if (n > 0) b.append(el('span', bold ? 'mv-side-count' : 'mv-side-count mv-side-count-quiet', count(n)));
+      b.addEventListener('click', pick);
+      return b;
+    };
+
+    const top = el('div', 'mv-side-top');
+    const compose = textButton(t('New message'), () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' }), 'mv-primary mv-compose-btn');
+    compose.prepend(icon('compose', 15));
+    compose.title = t('New message (c)');
+    top.append(compose);
+
+    const folders = el('div', 'mv-side-group');
+    for (const f of orderedFolders()) {
+      const drafts = f.role === 'drafts';
+      const b = item(icon(f.role ? ROLE_ICON[f.role] : 'folder'), folderName(f),
+        drafts ? total.get(f.id) ?? 0 : unread.get(f.id) ?? 0,
+        !query && sel.kind === 'folder' && sel.id === f.id, () => select({ kind: 'folder', id: f.id }), !drafts);
+      b.dataset.folder = f.id;
+      if (f.role) b.dataset.role = f.role;
+      folders.append(b);
+    }
+
+    const labelsHead = el('div', 'mv-side-head');
+    labelsHead.append(el('span', '', t('Labels')), iconButton('plus', t('New label'), () => labelDialog(null)));
+    const labels = el('div', 'mv-side-group');
+    for (const l of store.doc.labels) {
+      const dot = el('span', 'mv-dot');
+      dot.style.background = hex(l.color) || 'var(--muted)';
+      const row = el('div', 'mv-side-row');
+      const b = item(dot, l.name, labelUnread.get(l.id) ?? 0, !query && sel.kind === 'label' && sel.id === l.id, () => select({ kind: 'label', id: l.id }));
+      b.dataset.label = l.id;
+      const edit = iconButton('edit', t('Rename, recolour or delete this label'), () => labelDialog(l));
+      edit.classList.add('mv-side-edit');
+      row.append(b, edit);
+      labels.append(row);
+    }
+    if (!store.doc.labels.length) labels.append(el('div', 'mv-side-none', t('No labels yet')));
+
+    const foot = el('div', 'mv-side-foot');
+    const imp = iconButton('import', t('Import .eml or .mbox files. You can also drop them anywhere on this window.'), () => fileInput.click(), t('Import'));
+    imp.classList.add('mv-import-btn');
+    foot.append(imp, fileInput);
+
+    const scroll = el('div', 'mv-side-scroll');
+    scroll.append(folders, labelsHead, labels);
+    side.replaceChildren(top, scroll, foot);
+  }
+
+  function labelDialog(label: Label | null) {
+    const name = el('input', 'mv-input');
+    name.type = 'text';
+    name.value = label?.name ?? '';
+    name.maxLength = 60;
+    name.placeholder = t('Label name');
+    name.setAttribute('aria-label', t('Label name'));
+    let color = hex(label?.color) || LABEL_COLORS[store.doc.labels.length % LABEL_COLORS.length];
+    const swatches = el('div', 'mv-swatches');
+    swatches.setAttribute('role', 'radiogroup');
+    swatches.setAttribute('aria-label', t('Colour'));
+    const paint = () => { for (const s of Array.from(swatches.children)) s.setAttribute('aria-checked', String((s as HTMLElement).dataset.color === color)); };
+    for (const c of LABEL_COLORS) {
+      const s = el('button', 'mv-swatch');
+      s.type = 'button';
+      s.setAttribute('role', 'radio');
+      s.setAttribute('aria-label', c);
+      s.dataset.color = c;
+      s.style.background = c;
+      s.addEventListener('click', () => { color = c; paint(); });
+      swatches.append(s);
+    }
+    paint();
+    const err = el('div', 'mv-field-err');
+    const save = (): void | false => {
+      const n = name.value.trim();
+      if (!n) { err.textContent = t('Give the label a name.'); name.focus(); return false; }
+      if (store.doc.labels.some((l) => l.id !== label?.id && l.name.toLowerCase() === n.toLowerCase())) {
+        err.textContent = t('There is already a label with that name.'); name.focus(); return false;
+      }
+      if (label) {
+        if (n === label.name && color === label.color) return;
+        store.commit((doc) => { const l = doc.labels.find((x) => x.id === label.id); if (l) { l.name = n; l.color = color; } }, t('Edit label'));
+      } else {
+        store.commit((doc) => {
+          let id = uid('l');
+          while (doc.labels.some((l) => l.id === id)) id = uid('l');
+          doc.labels.push({ id, name: n, color });
+        }, t('New label'));
+      }
+    };
+    const actions = [{ label: label ? t('Save') : t('Create'), kind: 'primary' as const, run: save }];
+    const dlg = openDialog({
+      title: label ? t('Edit label') : t('New label'), cls: 'mv-labeldlg', body: [name, swatches, err],
+      actions: label ? [{
+        label: t('Delete label'), kind: 'danger' as const,
+        tip: t('Removes the label from every message. The messages stay.'),
+        run: () => {
+          store.commit((doc) => {
+            doc.labels = doc.labels.filter((l) => l.id !== label.id);
+            for (const f of doc.folders) for (const m of f.messages) if (m.labels.includes(label.id)) m.labels = m.labels.filter((x) => x !== label.id);
+          }, t('Delete label'));
+          if (sel.kind === 'label' && sel.id === label.id) select({ kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' });
+        },
+      }, ...actions] : actions,
+    });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (save() !== false) dlg.close(); } });
+  }
+
+  // ─────────────────────────────────────────────────────────────── list
+  function computeRows() {
+    if (query) {
+      const q = query;
+      const labels = store.doc.labels;
+      rows = index.threads.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
+    } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
+    else rows = threadsIn(index, sel.id);
+    rowAt = new Map();
+    rows.forEach((th, i) => rowAt.set(th.id, i));
+  }
+
+  const shortName = (m: StoredMessage, me: string): string => {
+    if (m.flags.draft) return t('Draft');
+    if (me && m.sum.from === me) return t('me');
+    return m.sum.fromName || m.sum.from.split('@')[0] || t('(no sender)');
+  };
+
+  function rowFor(th: Thread, now: number, me: string, folder: Folder | undefined): HTMLElement {
+    const last = th.items[th.items.length - 1].msg;
+    const unread = threadUnread(th);
+    const row = el('div', 'mv-row');
+    row.setAttribute('role', 'option');
+    row.dataset.key = th.id;
+    if (unread) row.classList.add('mv-unread');
+
+    // who: in Sent and Drafts the other side is the news, elsewhere the senders
+    let whoText: string;
+    if (folder && (folder.role === 'sent' || folder.role === 'drafts')) {
+      const to = last.sum.to.slice(0, 3).join(', ');
+      whoText = to ? t('To: {names}', { names: to }) : (folder.role === 'drafts' ? t('Draft') : t('(no recipients)'));
+    } else {
+      const names: string[] = [];
+      for (const it of th.items) { const n = shortName(it.msg, me); if (!names.includes(n)) names.push(n); }
+      whoText = names.length > 3 ? `${names[0]} … ${names[names.length - 2]}, ${names[names.length - 1]}` : names.join(', ');
+    }
+    const from = el('span', 'mv-row-from', whoText);
+    const top = el('div', 'mv-row-top');
+    top.append(from);
+    if (th.items.length > 1) top.append(el('span', 'mv-row-n', count(th.items.length)));
+    const marks = el('span', 'mv-row-marks');
+    if (th.items.some((it) => it.msg.flags.draft) && !(folder && folder.role === 'drafts')) marks.append(el('span', 'mv-pill mv-pill-draft', t('Draft')));
+    if (th.items.some((it) => it.msg.sum.cal)) { const c = icon('calendar', 13); c.classList.add('mv-mark'); const s = el('span', 'mv-mark-box'); s.title = t('Has an invitation'); s.append(c); marks.append(s); }
+    if (th.items.some((it) => it.msg.sum.att > 0)) { const s = el('span', 'mv-mark-box'); s.title = t('Has an attachment'); s.append(icon('clip', 13)); marks.append(s); }
+    const date = el('time', 'mv-row-date', listDate(th.latest, tz, now));
+    date.title = fullDate(th.latest, tz);
+    top.append(marks, date);
+
+    const subject = el('div', 'mv-row-subject', th.items[0].msg.sum.subject || t('(no subject)'));
+    const snip = el('div', 'mv-row-snip');
+    const ids = new Set<string>();
+    for (const it of th.items) for (const l of it.msg.labels) ids.add(l);
+    if (ids.size) {
+      for (const l of store.doc.labels) {
+        if (!ids.has(l.id) || (sel.kind === 'label' && !query && sel.id === l.id)) continue;
+        const chip = el('span', 'mv-chip', l.name);
+        chip.style.setProperty('--c', hex(l.color) || 'var(--muted)');
+        snip.append(chip);
+      }
+    }
+    snip.append(el('span', 'mv-row-sniptext', last.sum.snippet));
+
+    const main = el('div', 'mv-row-main');
+    main.append(top, subject, snip);
+    const starred = threadStarred(th);
+    const star = el('button', 'mv-star');
+    star.type = 'button';
+    star.setAttribute('aria-pressed', String(starred));
+    star.title = starred ? t('Remove star') : t('Add star (s)');
+    star.setAttribute('aria-label', star.title);
+    star.append(icon('star', 15));
+    row.append(el('span', 'mv-row-dot'), main, star);
+    return row;
+  }
+
+  function paintMarks() {
+    const cur = index.of.get(cursorMsg)?.id ?? '';
+    const open = index.of.get(openMsg)?.id ?? '';
+    for (const n of Array.from(rowsBox.children) as HTMLElement[]) {
+      if (!n.dataset.key) continue;
+      n.classList.toggle('mv-cursor', n.dataset.key === cur);
+      n.classList.toggle('mv-open', n.dataset.key === open);
+      n.setAttribute('aria-selected', String(n.dataset.key === open));
+    }
+  }
+
+  function appendRows(from: number, to: number) {
+    const now = Date.now();
+    const me = myAddress()?.addr ?? '';
+    const folder = currentFolder();
+    const frag = document.createDocumentFragment();
+    for (let i = from; i < to; i++) frag.append(rowFor(rows[i], now, me, folder));
+    rowsBox.querySelector('.mv-more')?.remove();
+    rowsBox.append(frag);
+    if (to < rows.length) {
+      const more = textButton(t('Show more ({n} left)', { n: count(rows.length - to) }), () => grow(), 'mv-more');
+      rowsBox.append(more);
+    }
+  }
+
+  function grow() {
+    if (limit >= rows.length) return;
+    const from = limit;
+    limit = Math.min(rows.length, limit + WINDOW);
+    appendRows(from, limit);
+    paintMarks();
+  }
+
+  /** Redraw the list. `keep` holds the scroll position and the window size. */
+  function renderList(keep = false) {
+    computeRows();
+    const top = keep ? rowsBox.scrollTop : 0;
+    if (!keep) limit = WINDOW;
+    const f = currentFolder();
+    if (query) listTitle.textContent = t('Search results');
+    else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
+    else listTitle.textContent = f ? folderName(f) : t('Mail');
+    listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
+    rowsBox.replaceChildren();
+    if (!rows.length) {
+      const none = el('div', 'mv-rows-none');
+      const totalMail = store.doc.folders.reduce((n, x) => n + x.messages.length, 0);
+      if (query) none.append(el('p', '', t('Nothing matches this search.')));
+      else if (!totalMail) {
+        none.append(el('p', 'mv-rows-none-lead', t('This mailbox is empty.')),
+          el('p', '', t('Drop .eml or .mbox files here, or use Import.')));
+      } else none.append(el('p', '', t('Nothing here.')));
+      rowsBox.append(none);
+    } else appendRows(0, Math.min(limit, rows.length));
+    rowsBox.scrollTop = top;
+    paintMarks();
+  }
+
+  rowsBox.addEventListener('click', (e) => {
+    const target = e.target as Element;
+    const row = target.closest<HTMLElement>('.mv-row');
+    if (!row?.dataset.key) return;
+    const th = index.of.get(row.dataset.key);
+    if (!th) return;
+    if (target.closest('.mv-star')) { toggleStar(th); return; }
+    openThread(th);
+  });
+  rowsBox.addEventListener('scroll', () => {
+    if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
+  }, { passive: true });
+
+  let searchTimer = 0;
+  function runSearch() {
+    clearTimeout(searchTimer);
+    const text = search.value.trim();
+    if (text === queryText) return;
+    queryText = text;
+    const q = text ? parseQuery(text) : null;
+    query = q && q.terms.length ? q : null;
+    renderList();
+    renderSide();
+  }
+  search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(runSearch, 110); });
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runSearch(); rowsBox.focus(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (search.value) { search.value = ''; runSearch(); } else search.blur();
+    }
+  });
+
+  function select(next: Selection) {
+    sel = next;
+    if (query) { search.value = ''; queryText = ''; query = null; }
+    cursorMsg = '';
+    setPane('list');
+    renderSide();
+    renderList();
+  }
+
+  // ───────────────────────────────────────────────────────────── reader
+  const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
+  const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
+  /** what a key or a toolbar button acts on */
+  const target = (): Thread | null => openedThread() ?? cursorThread();
+
+  function tool(ico: string, tip: string, run: (b: HTMLButtonElement) => void, label = ''): HTMLButtonElement {
+    const b: HTMLButtonElement = iconButton(ico, tip, () => run(b), label);
+    return b;
+  }
+
+  function buildToolbar() {
+    const back = tool('back', t('Back to the list'), () => closeThread());
+    back.classList.add('mv-narrow-only');
+    const g1 = el('div', 'mv-tool-group');
+    g1.append(
+      tool('archive', t('Archive (e)'), () => archive()),
+      tool('trash', t('Delete (#)'), () => remove()),
+      tool('folder', t('Move to…'), (b) => moveMenu(b)),
+      tool('tag', t('Label…'), (b) => labelMenu(b)),
+    );
+    const g2 = el('div', 'mv-tool-group');
+    const starBtn = tool('star', t('Star (s)'), () => { const th = target(); if (th) toggleStar(th); });
+    starBtn.classList.add('mv-tool-star');
+    g2.append(starBtn, tool('mail', t('Mark unread (u)'), () => markUnread()));
+    const g3 = el('div', 'mv-tool-group mv-tool-reply');
+    g3.append(
+      tool('reply', t('Reply (r)'), () => actOnFocused('reply')),
+      tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll')),
+      tool('forward', t('Forward (f)'), () => actOnFocused('forward')),
+    );
+    const more = tool('more', t('More'), (b) => openMenu(b, [
+      { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
+      { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
+    ]));
+    const spacer = el('div', 'mv-tool-space');
+    toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
+
+    replyBar.replaceChildren(
+      tool('reply', t('Reply (r)'), () => actOnFocused('reply'), t('Reply')),
+      tool('replyall', t('Reply all (a)'), () => actOnFocused('replyAll'), t('Reply all')),
+      tool('forward', t('Forward (f)'), () => actOnFocused('forward'), t('Forward')),
+    );
+    emptyRead.replaceChildren(icon('mail', 40), el('p', '', t('Select a conversation to read it')));
+  }
+
+  function renderReader() {
+    const th = openedThread();
+    const has = !!th;
+    toolbar.hidden = !has;
+    scroller.hidden = !has;
+    emptyRead.hidden = has;
+    if (!th) { reader.show('', []); return; }
+    const subject = el('h1', 'mv-subject', th.items[0].msg.sum.subject || t('(no subject)'));
+    const meta = el('div', 'mv-subject-meta');
+    const ids = new Set<string>();
+    for (const it of th.items) for (const l of it.msg.labels) ids.add(l);
+    for (const l of store.doc.labels) {
+      if (!ids.has(l.id)) continue;
+      const chip = el('button', 'mv-chip mv-chip-x', l.name);
+      chip.type = 'button';
+      chip.style.setProperty('--c', hex(l.color) || 'var(--muted)');
+      chip.title = t('Remove the label {name}', { name: l.name });
+      chip.append(icon('close', 11));
+      chip.addEventListener('click', () => setLabel(th, l.id, false));
+      meta.append(chip);
+    }
+    if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
+    readHead.replaceChildren(subject, meta);
+    toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
+    reader.show(th.id, th.items);
+  }
+
+  function openThread(th: Thread) {
+    const last = th.items[th.items.length - 1].msg;
+    // A lone draft opens where it can be finished.
+    if (th.items.length === 1 && last.flags.draft) {
+      cursorMsg = last.id;
+      paintMarks();
+      openComposer(ctx, editDraft(parse(last), last));
+      return;
+    }
+    cursorMsg = openMsg = last.id;
+    setPane('reader');
+    renderReader();
+    paintMarks();
+    // Opening is reading. After the reader has drawn, so what was unread is
+    // still shown open.
+    const unread = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id);
+    if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
+  }
+
+  function closeThread() {
+    openMsg = '';
+    setPane('list');
+    renderReader();
+    paintMarks();
+  }
+
+  // ───────────────────────────────────────────────────────────── actions
+  function eachMessage(doc: MailDoc, ids: Set<string>, fn: (m: StoredMessage, f: Folder) => void) {
+    for (const f of doc.folders) for (const m of f.messages) if (ids.has(m.id)) fn(m, f);
+  }
+
+  function setFlags(ids: string[], flags: { seen?: boolean; star?: boolean }, label: string) {
+    const set = new Set(ids);
+    store.commit((doc) => eachMessage(doc, set, (m) => { Object.assign(m.flags, flags); }), label);
+  }
+
+  function toggleStar(th: Thread) {
+    if (threadStarred(th)) setFlags(th.items.filter((it) => it.msg.flags.star).map((it) => it.msg.id), { star: false }, t('Remove star'));
+    else setFlags([th.items[th.items.length - 1].msg.id], { star: true }, t('Add star'));
+  }
+
+  function markUnread() {
+    const th = target();
+    if (!th) return;
+    const real = th.items.filter((it) => !it.msg.flags.draft);
+    if (!real.length) return;
+    const id = real[real.length - 1].msg.id;
+    if (openedThread() === th) { openMsg = ''; setPane('list'); }
+    setFlags([id], { seen: false }, t('Mark unread'));
+  }
+
+  /** The messages Archive and Move act on: those in the folder being looked at, or all that are not sent or drafts. */
+  function movable(th: Thread): ThreadMessage[] {
+    const f = currentFolder();
+    if (f) { const here = th.items.filter((it) => it.folder.id === f.id); if (here.length) return here; }
+    const rest = th.items.filter((it) => it.folder.role !== 'sent' && it.folder.role !== 'drafts');
+    return rest.length ? rest : th.items;
+  }
+
+  /** Leave the conversation that is about to go, with the cursor on the next one. */
+  function stepPast(th: Thread) {
+    const i = rowAt.get(th.id);
+    const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
+    cursorMsg = next ? next.items[next.items.length - 1].msg.id : '';
+    if (openedThread() === th) { openMsg = ''; setPane('list'); }
+  }
+
+  function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string) {
+    const ids = new Set(items.filter((it) => (role ? it.folder.role !== role : it.folder.id !== folderId)).map((it) => it.msg.id));
+    if (!ids.size) return;
+    stepPast(th);
+    store.commit((doc) => {
+      let dest = role ? doc.folders.find((f) => f.role === role) : doc.folders.find((f) => f.id === folderId);
+      if (!dest) {
+        if (!role) throw new Error('bento/mail: the folder is gone');
+        let id = `f-${role}`;
+        while (doc.folders.some((f) => f.id === id)) id = uid('f');
+        dest = { id, name: role[0].toUpperCase() + role.slice(1), role, messages: [] };
+        doc.folders.push(dest);
+      }
+      const moved: StoredMessage[] = [];
+      for (const f of doc.folders) {
+        if (f === dest || !f.messages.some((m) => ids.has(m.id))) continue;
+        const keep: StoredMessage[] = [];
+        for (const m of f.messages) (ids.has(m.id) ? moved : keep).push(m);
+        f.messages = keep;
+      }
+      dest.messages.push(...moved);
+    }, label);
+    ctx.toast(done);
+  }
+
+  function archive() {
+    const th = target();
+    if (!th) return;
+    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived. Undo with ⌘Z.'));
+  }
+
+  function remove() {
+    const th = target();
+    if (!th) return;
+    const inTrash = th.items.every((it) => it.folder.role === 'trash');
+    if (!inTrash) { moveTo(th, th.items, 'trash', '', t('Delete'), t('Moved to Trash. Undo with ⌘Z.')); return; }
+    const ids = new Set(th.items.map((it) => it.msg.id));
+    confirmDialog(
+      t('Delete for good?'),
+      ids.size === 1 ? t('This message will be removed from the file.') : t('These {n} messages will be removed from the file.', { n: count(ids.size) }),
+      t('Delete for good'),
+      () => {
+        stepPast(th);
+        store.commit((doc) => {
+          for (const f of doc.folders) if (f.messages.some((m) => ids.has(m.id))) f.messages = f.messages.filter((m) => !ids.has(m.id));
+        }, t('Delete for good'));
+      }, true);
+  }
+
+  function moveMenu(anchor: HTMLElement) {
+    const th = target();
+    if (!th) return;
+    const items = movable(th);
+    const from = new Set(items.map((it) => it.folder.id));
+    const menu: MenuItem[] = orderedFolders()
+      .filter((f) => !(from.size === 1 && from.has(f.id)) && f.role !== 'drafts')
+      .map((f) => ({
+        label: folderName(f), icon: f.role ? ROLE_ICON[f.role] : 'folder',
+        run: () => moveTo(th, items, null, f.id, t('Move'), t('Moved to {folder}. Undo with ⌘Z.', { folder: folderName(f) })),
+      }));
+    menu.push({ label: t('New folder…'), icon: 'plus', run: () => folderDialog(th, items) });
+    openMenu(anchor, menu, t('Move to'));
+  }
+
+  function folderDialog(th: Thread, items: ThreadMessage[]) {
+    const name = el('input', 'mv-input');
+    name.type = 'text';
+    name.maxLength = 60;
+    name.placeholder = t('Folder name');
+    name.setAttribute('aria-label', t('Folder name'));
+    const err = el('div', 'mv-field-err');
+    const save = (): void | false => {
+      const n = name.value.trim();
+      if (!n) { err.textContent = t('Give the folder a name.'); name.focus(); return false; }
+      if (store.doc.folders.some((f) => folderName(f).toLowerCase() === n.toLowerCase())) { err.textContent = t('There is already a folder with that name.'); name.focus(); return false; }
+      const ids = new Set(items.map((it) => it.msg.id));
+      stepPast(th);
+      // creating the folder and filing into it is one thing the person did
+      store.commit((doc) => {
+        let id = uid('f');
+        while (doc.folders.some((f) => f.id === id)) id = uid('f');
+        const dest: Folder = { id, name: n, messages: [] };
+        for (const f of doc.folders) {
+          if (!f.messages.some((m) => ids.has(m.id))) continue;
+          const keep: StoredMessage[] = [];
+          for (const m of f.messages) (ids.has(m.id) ? dest.messages : keep).push(m);
+          f.messages = keep;
+        }
+        doc.folders.push(dest);
+      }, t('Move'));
+      ctx.toast(t('Moved to {folder}. Undo with ⌘Z.', { folder: n }));
+    };
+    const dlg = openDialog({ title: t('New folder'), body: [name, err], actions: [{ label: t('Create and move'), kind: 'primary', run: save }] });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (save() !== false) dlg.close(); } });
+  }
+
+  function setLabel(th: Thread, labelId: string, on: boolean) {
+    const ids = new Set(th.items.map((it) => it.msg.id));
+    store.commit((doc) => eachMessage(doc, ids, (m) => {
+      const has = m.labels.includes(labelId);
+      if (on && !has) m.labels.push(labelId);
+      else if (!on && has) m.labels = m.labels.filter((x) => x !== labelId);
+    }), on ? t('Add label') : t('Remove label'));
+  }
+
+  function labelMenu(anchor: HTMLElement) {
+    const th = target();
+    if (!th) return;
+    const menu: MenuItem[] = store.doc.labels.map((l) => {
+      const on = th.items.every((it) => it.msg.labels.includes(l.id));
+      return { label: l.name, dot: hex(l.color) || '#6F7785', checked: on, run: () => setLabel(th, l.id, !on) };
+    });
+    menu.push({ label: t('New label…'), icon: 'plus', run: () => labelDialog(null) });
+    openMenu(anchor, menu, t('Label'));
+  }
+
+  function exportEml(m: StoredMessage) {
+    // byte for byte what was received
+    download(binaryToBytes(m.raw), `${safeName(m.sum.subject, t('message'))}.eml`, 'message/rfc822');
+  }
+
+  function messageAction(what: MessageAction, item: ThreadMessage) {
+    const { msg } = item;
+    const me = myAddress()?.addr ?? '';
+    if (what === 'reply' || what === 'replyAll') openComposer(ctx, replyDraft(parse(msg), msg, what === 'replyAll', me, tz));
+    else if (what === 'forward') openComposer(ctx, forwardDraft(parse(msg), msg, tz));
+    else if (what === 'edit') openComposer(ctx, editDraft(parse(msg), msg));
+    else if (what === 'export') exportEml(msg);
+    else if (what === 'source') showSource(msg, () => exportEml(msg));
+    else if (what === 'star') setFlags([msg.id], { star: !msg.flags.star }, msg.flags.star ? t('Remove star') : t('Add star'));
+  }
+
+  function actOnFocused(what: MessageAction) {
+    let item = openedThread() ? reader.focused() : null;
+    if (!item) { const th = cursorThread(); item = th ? th.items[th.items.length - 1] : null; }
+    if (item) messageAction(item.msg.flags.draft && what === 'reply' ? 'edit' : what, item);
+  }
+
+  // ───────────────────────────────────────────────────────────── import
+  const progress = el('div', 'mv-progress');
+  progress.hidden = true;
+  progress.setAttribute('role', 'status');
+  const progressText = el('span', 'mv-progress-text');
+  const progressBar = el('div', 'mv-progress-bar');
+  const progressFill = el('div', 'mv-progress-fill');
+  progressBar.append(progressFill);
+  let cancelImport = false;
+  progress.append(progressText, progressBar, textButton(t('Cancel'), () => { cancelImport = true; }, 'mv-progress-cancel'));
+  view.append(progress);
+
+  async function importFiles(files: File[]) {
+    if (importing) { ctx.toast(t('An import is already running.')); return; }
+    importing = true;
+    cancelImport = false;
+    const known = new Set<string>();
+    const taken = new Set<string>();
+    for (const f of store.doc.folders) for (const m of f.messages) { taken.add(m.id); if (m.sum.msgid) known.add(m.sum.msgid); }
+    progressText.textContent = t('Reading…');
+    progressFill.style.width = '0%';
+    progress.hidden = false;
+    try {
+      const res = await readMailFiles(files, known, taken, {
+        progress(done, total) {
+          progressText.textContent = total > 0
+            ? t('Reading {done} of about {total}', { done: count(done), total: count(Math.max(done, total)) })
+            : t('Reading…');
+          progressFill.style.width = total > 0 ? `${Math.min(100, Math.round((done / total) * 100))}%` : '0%';
+        },
+        cancelled: () => cancelImport,
+      });
+      if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
+      if (res.added.length) {
+        // one commit: one undo takes the whole import back
+        store.commit((doc) => {
+          let inbox = doc.folders.find((f) => f.role === 'inbox');
+          if (!inbox) { inbox = { id: doc.folders.some((f) => f.id === 'f-inbox') ? uid('f') : 'f-inbox', name: 'Inbox', role: 'inbox', messages: [] }; doc.folders.unshift(inbox); }
+          for (const m of res.added) inbox.messages.push(m);
+        }, t('Import'));
+      }
+      const said: string[] = [];
+      if (res.added.length || res.skipped) {
+        said.push(res.skipped
+          ? t('Imported {n}, skipped {m} already here', { n: count(res.added.length), m: count(res.skipped) })
+          : t('Imported {n}', { n: count(res.added.length) }));
+      }
+      if (res.notMail.length === 1) said.push(t('{name} is not a mail file', { name: res.notMail[0] }));
+      else if (res.notMail.length > 1) said.push(t('{n} files are not mail files', { n: count(res.notMail.length) }));
+      if (res.calendars) said.push(t('Open the calendar to import .ics'));
+      if (said.length) ctx.toast(said.join(' · '));
+    } catch (e) {
+      console.warn('bento/mail: import failed', e);
+      ctx.toast(t('The import did not finish. Nothing was added.'));
+    } finally {
+      importing = false;
+      progress.hidden = true;
+    }
+  }
+
+  // dropping files anywhere on the view imports them
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  let dragDepth = 0;
+  view.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; view.classList.add('mv-dropping'); } });
+  view.addEventListener('dragleave', () => { if (dragDepth > 0 && --dragDepth === 0) view.classList.remove('mv-dropping'); });
+  view.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; } });
+  view.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    view.classList.remove('mv-dropping');
+    const files = Array.from(e.dataTransfer!.files);
+    if (files.length) void importFiles(files);
+  });
+  const dropHint = el('div', 'mv-drop');
+  dropHint.append(icon('import', 28), el('span', '', t('Drop .eml or .mbox files to import them')));
+  view.append(dropHint);
+
+  // ────────────────────────────────────────────────────────── the cursor
+  function moveCursor(by: number) {
+    if (!rows.length) return;
+    const cur = cursorThread();
+    let i = cur ? rowAt.get(cur.id) ?? -1 : -1;
+    i = i < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, i + by));
+    while (i >= limit) grow();
+    const th = rows[i];
+    cursorMsg = th.items[th.items.length - 1].msg.id;
+    paintMarks();
+    const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
+    rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ─────────────────────────────────────────────────────────── refresh
+  function refresh() {
+    tz = ctx.viewerTz();
+    senders = null;
+    index = buildThreads(store.doc.folders);
+    if (sel.kind === 'folder' && !folderById(sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (sel.kind === 'label' && !store.doc.labels.some((l) => l.id === sel.id)) sel = { kind: 'folder', id: store.doc.folders.find((f) => f.role === 'inbox')?.id ?? store.doc.folders[0]?.id ?? '' };
+    if (openMsg && !index.of.has(openMsg)) openMsg = '';
+    if (cursorMsg && !index.of.has(cursorMsg)) cursorMsg = '';
+    if (!openMsg && view.dataset.pane === 'reader') setPane('list');
+    renderSide();
+    renderList(true);
+    renderReader();
+    indexBodies();
+  }
+
+  store.on((_doc, why) => {
+    if (why === 'saved') return;
+    if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); }
+    refresh();
+  });
+
+  buildToolbar();
+  refresh();
+
+  return {
+    shown() {
+      // dates are relative to now, and the viewer's zone may have changed
+      tz = ctx.viewerTz();
+      renderList(true);
+    },
+    key(e) {
+      if (overlayOpen()) {
+        if (e.key === 'Escape') return closeTop();
+        return false;
+      }
+      switch (e.key) {
+        // the arrow keys scroll an open conversation; j and k always move
+        case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;
+        case 'ArrowUp': if (openMsg) return false; moveCursor(-1); return true;
+        case 'j': moveCursor(1); return true;
+        case 'k': moveCursor(-1); return true;
+        case 'Enter': case 'o': { const th = cursorThread(); if (th) openThread(th); return !!th; }
+        case '/': search.focus(); search.select(); setPane('list'); return true;
+        case 'c': openComposer(ctx, { to: [], cc: [], subject: '', text: '' }); return true;
+        case 'e': archive(); return true;
+        case '#': remove(); return true;
+        case 's': { const th = target(); if (th) toggleStar(th); return !!th; }
+        case 'u': markUnread(); return true;
+        case 'r': actOnFocused('reply'); return true;
+        case 'a': actOnFocused('replyAll'); return true;
+        case 'f': actOnFocused('forward'); return true;
+        case 'Escape':
+          if (openMsg) { closeThread(); return true; }
+          if (query) { search.value = ''; runSearch(); return true; }
+          return false;
+      }
+      return false;
+    },
+  };
 }

@@ -71,6 +71,7 @@ export const ENTRIES = [
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
+  { rig: 'test-mail-reader-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for mail, its only one: boots the built shell and opens a hostile message' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
   // ---- platforms: what only a GitHub runner of another kind can run

@@ -17812,3 +17812,24 @@ a list of exact-shape response envelopes.
   in `duplicateAsNew` too.
 - **Mute is viewer state**, in the browser by `docId`. It hides the unread
   count and never a mention of the reader.
+
+## 2026-11-30 — bento/mail: a message is shown in a frame the app cannot reach into, with no links in it (unreleased)
+
+- **The frame's sandbox is empty.** No script, and an opaque origin, so message
+  content never shares the mailbox's origin, even if something in it ran. The
+  app cannot read the frame, so it cannot measure it or see a click: the frame
+  has a fixed height and scrolls (by keyboard too). Never add
+  `allow-same-origin` to size it, or `allow-scripts`. Its policy, with
+  `default-src 'none'`, is the second layer.
+- **No element in a message has an `href`.** Links are numbered, and the app
+  lists them with their real destinations. Only http and https open, on a
+  confirming click, with noopener and noreferrer; mailto opens a draft.
+  **The sandbox was not enough.** With hrefs put back, modified clicks on a
+  link in the empty-sandbox frame opened three pages and requested the site in
+  Chromium, despite `<base target="_blank">`. In WebKit the same clicks opened
+  none. Measured on Playwright 1.61.1's builds; the reader rig keeps both as
+  rows.
+- **CSS from a message is rebuilt from the browser's parse, never edited as
+  text.** Deleting text joins its neighbours: `ur<l(` became `url(`. The
+  allowlist covers the functions a value may call, not properties. CSS loads
+  nothing, even after the reader allows images.
