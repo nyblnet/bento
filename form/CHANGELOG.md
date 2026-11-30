@@ -30,6 +30,13 @@ bento/form has not been released yet.
   seals the answers so only the owner file can open them, as a
   `.bento-response` file or a pasteable code; the owner file imports them,
   summarises them and exports CSV. No network code: a form never phones home.
+- **Password protection for the owner file.** "Set password…" in the menu
+  encrypts the file that holds people's answers (`bento/enc`): it then opens
+  at a password gate, every save stays encrypted, and the browser keeps no
+  plaintext recovery snapshot of it. "Change password…" and "Remove
+  password…" follow. The form copy for respondents is never encrypted and
+  never carries the password. The first response to arrive suggests setting
+  one, once. A lost password cannot be recovered by anyone.
 - **More question types.** Yes / No, Rating (numbered 1 to a top of 3 to 10),
   Ranking (move up / move down buttons, no dragging; the starting order is not
   an answer until something moves or "Keep this order" is ticked), Grid (rows
@@ -41,3 +48,19 @@ bento/form has not been released yet.
   of it is additive to format version 1: a form that uses none of it is
   unchanged, and so is its revision. A question of a type this build does not
   know no longer blocks Submit when it is marked required.
+- **A collector for one shared device.** "Save collector for one shared
+  device…" writes a copy for a tablet, a front desk or fieldwork: fill in,
+  Submit, "Next person". Every response is sealed at Submit and only the
+  sealed envelope is kept, so the device cannot read what it has collected and
+  a lost one gives nothing away. No drafts are kept, browser autofill is off,
+  and "Clear and start over" blanks a half-filled form. Responses are kept in
+  the browser until the file is saved, and in the file after each response
+  once Save has picked it (where the browser can rewrite a file). The owner
+  file imports the collector file itself, or the responses file it saves.
+- **Eight more languages.** The builder, the results and, above all, the form
+  people fill in now read in Japanese, Simplified and Traditional Chinese,
+  Spanish, French, German, Italian and Portuguese as well as English. The
+  language follows the reader and is never written into the file: the owner
+  picks it in the ⋯ menu, and a form copy or a collector offers it in its header, where
+  changing it keeps the answers typed so far. What the author typed is shown
+  as written.

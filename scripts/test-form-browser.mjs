@@ -21,12 +21,24 @@
 //      ranking, grid, time, email, web address, phone, consent, and "Other")
 //      is answered through its real controls, the ranking by keyboard alone,
 //      and the row comes out of the owner's CSV as typed.
+//   7. a collector: two people answer on one device; the confirmation shows no
+//      code and no answer; a change of language keeps what is being typed and
+//      never what was cleared; no storage of any kind holds anything typed (with a
+//      form copy's draft as the control); the next person starts blank; a
+//      reload brings the sealed responses back; its recovery snapshot is not
+//      the owner's; and the owner file imports both ways it can be handed back.
+//   8. the interface follows the READER's language and the file never learns
+//      it: German chrome and German errors with `bento-lang` set to de, a
+//      typed answer kept when the language is changed in the form copy's
+//      header, no English left in fill mode under the audit locale, and a
+//      form copy saved from a German window identical in its <html> and
+//      <body> tags to the shell, with no language in its document.
 //
 // Never skips: with no browser the import below throws and the rig fails.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -39,15 +51,25 @@ const CHOICE = 'Yes, I will be there'
 const tmp = mkdtempSync(join(tmpdir(), 'bento-form-rig-'))
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   // Everything the pages ask for, and nothing let out: http(s) is aborted and
   // sockets are closed, so a request is counted without ever leaving.
   const requests = []
   const sockets = []
   const errors = []
-  context.on('request', (r) => requests.push(r.url()))
-  await context.route(/^https?:/, (r) => r.abort())
-  await context.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
+  const contexts = []
+  /** A browser profile of its own (its own localStorage), under the same
+   *  guards. `lang` is the reader's stored language choice, set before any
+   *  page script runs: 'bento-lang' is the key kernel/src/i18n.ts reads. */
+  const newContext = async (lang) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    c.on('request', (r) => requests.push(r.url()))
+    await c.route(/^https?:/, (r) => r.abort())
+    await c.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
+    if (lang) await c.addInitScript((l) => { try { localStorage.setItem('bento-lang', l) } catch { /* the checks below would show it */ } }, lang)
+    contexts.push(c)
+    return c
+  }
+  const context = await newContext()
   const watch = (page, name) => {
     page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: console: ${m.text()}`) })
@@ -154,6 +176,123 @@ try {
   const after = await owner.evaluate(() => Object.keys(window.bento.doc.responses ?? {}).length)
   ok(foreign.rejected === 1 && foreign.added === 0 && after === 1,
     `a response sealed for another form is rejected (${JSON.stringify(foreign)}; ${after} held)`)
+
+  // ---- 7. a collector (run here, while the owner file still asks the picnic's questions)
+  {
+    const colHtml = await owner.evaluate(() => window.bento.serializeCollector())
+    ok(!!colHtml && colHtml.includes(key.pub) && !colHtml.includes(key.priv) && !colHtml.includes(NAME),
+      'the collector file holds the public key, and neither the private key nor an answer')
+    const colFile = join(tmp, 'picnic-collector.bento.html')
+    writeFileSync(colFile, colHtml)
+    /** Everything this browser holds for file:// pages, as text. */
+    const stored = (page) => page.evaluate(async () => {
+      const out = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })]
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        for (const s of db.objectStoreNames) {
+          out.push(JSON.stringify(await new Promise((res) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => res(r.result) })))
+        }
+        db.close()
+      }
+      return out.join('\n')
+    })
+    const typeName = (page, name) => page.locator('[data-item="q-name"] input').fill(name)
+
+    // the control: a form copy DOES keep a draft, and the probe sees it
+    const draft = await context.newPage()
+    watch(draft, 'draft')
+    await draft.goto(pathToFileURL(copyFile).href)
+    await draft.waitForFunction(() => window.bento?.doc)
+    await typeName(draft, 'Control Draft Person')
+    await draft.waitForFunction(() => JSON.stringify({ ...localStorage }).includes('Control Draft Person'), null, { timeout: 4000 }).catch(() => {})
+    ok((await stored(draft)).includes('Control Draft Person'), 'a form copy keeps a draft in the browser, and the probe sees it (the control)')
+    await draft.close()
+
+    const col = await context.newPage()
+    watch(col, 'collector')
+    await col.goto(pathToFileURL(colFile).href)
+    await col.waitForFunction(() => window.bento?.mode === 'collector')
+    const shape = await col.evaluate(() => ({
+      api: Object.keys(window.bento).sort().join().replace(',loader', ''), docId: window.bento.doc.docId, collects: window.bento.doc.collects,
+      owner: document.querySelectorAll('[data-builder], [data-results], [role="tab"]').length,
+      off: document.querySelector('form[data-fill]')?.autocomplete,
+    }))
+    ok(shape.api === 'doc,format,mode,serialize,version' && shape.owner === 0 && shape.off === 'off',
+      `the collector is fill mode with no owner call, and autofill is off (${JSON.stringify(shape)})`)
+    ok(shape.collects === copy.docId && shape.docId !== copy.docId, 'it has its own docId and collects for the owner file\'s')
+
+    // a change of language redraws the form: the answers cross it in memory only
+    const LANG = 'Half Typed-Answer'
+    await typeName(col, LANG)
+    await col.waitForTimeout(500) // a pause: no draft timer (400 ms) is left pending to hand the answer over
+    await col.locator('.fm-lang').selectOption('de')
+    const inDe = { name: await col.locator('[data-item="q-name"] input').inputValue(), save: await col.locator('.fm-right .fm-primary').innerText(), stored: (await stored(col)).includes(LANG) }
+    await col.locator('[data-clear-all]').click()
+    await col.locator('.fm-lang').selectOption('en')
+    const cleared = await col.locator('[data-item="q-name"] input').inputValue()
+    ok(inDe.name === LANG && inDe.save === 'Speichern' && !inDe.stored && cleared === '',
+      `changing the language keeps a half-typed answer without storing it, and never brings back a cleared one (${JSON.stringify({ ...inDe, cleared })})`)
+
+    const person = async (name, dwell = 0) => {
+      await typeName(col, name)
+      if (dwell) await col.waitForTimeout(dwell)
+      const typing = await stored(col)
+      await col.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+      for (let i = 0; i < 10; i++) {
+        const next = col.locator('[data-fill] button', { hasText: /^Next$/ })
+        if (await next.count() && await next.isVisible()) await next.click()
+        else break
+      }
+      await col.locator('[data-fill] button[type="submit"]').click()
+      await col.waitForSelector('[data-next-person]', { timeout: 5000 })
+      return { typing, text: await col.evaluate(() => document.documentElement.outerHTML), kept: await stored(col), saved: await col.evaluate(() => window.bento.serialize()) }
+    }
+    const P1 = 'Hedy Collector-One', P2 = 'Grace Collector-Two'
+    const one = await person(P1, 700) // past the draft delay a form copy has
+    const ct = await col.evaluate(() => window.bento.doc.sealed[0]?.ct ?? '')
+    ok(!one.typing.includes(P1), 'what is being typed is never kept in the browser')
+    ok(!one.text.includes(P1) && !one.text.includes('data-response-code'), 'after Submit the page holds no answer and no response code')
+    ok(ct.length > 100 && one.kept.includes(ct) && !one.kept.includes(P1), 'the browser keeps the sealed envelope and no answer')
+    ok(one.saved.includes(ct) && !one.saved.includes(P1) && !one.saved.includes(key.priv), 'and so do the bytes Save writes')
+    await col.locator('[data-next-person]').click()
+    ok(await col.locator('[data-item="q-name"] input').inputValue() === '' && await col.locator('[data-fill] input:checked').count() === 0,
+      'the next person starts with a blank form')
+    await typeName(col, 'Walked Away')
+    await col.locator('[data-clear-all]').click()
+    ok(await col.locator('[data-item="q-name"] input').inputValue() === '', '"Clear and start over" blanks a half-filled form')
+    const two = await person(P2)
+    ok(!two.kept.includes(P2) && !two.text.includes(P1) && !two.text.includes(P2), 'the second person\'s answers stay sealed too, and nothing of the first shows')
+
+    const rows = await col.evaluate(async () => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-form-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const all = await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').getAll(); r.onsuccess = () => res(r.result) })
+      db.close()
+      return all.map((s) => ({ docId: s.docId, copy: JSON.parse(s.json).copy ?? 'owner' }))
+    })
+    ok(rows.some((r) => r.docId === shape.docId && r.copy === 'collector') && !rows.some((r) => r.docId === copy.docId && r.copy === 'collector'),
+      `its recovery snapshot is its own, never the owner file's (${JSON.stringify(rows)})`)
+
+    // the file on disk still holds none: a reload is the crash case
+    col.once('dialog', (d) => { void d.accept() })
+    await col.goto('about:blank')
+    await col.goto(pathToFileURL(colFile).href)
+    await col.waitForFunction(() => window.bento?.doc?.sealed?.length === 2, null, { timeout: 5000 }).catch(() => {})
+    const back = await col.evaluate(() => ({ n: window.bento.doc.sealed.length, says: document.querySelector('[data-collected]')?.textContent ?? '' }))
+    ok(back.n === 2 && /2/.test(back.says), `reopened without a save, both sealed responses are back (${JSON.stringify(back)})`)
+
+    const dl = col.waitForEvent('download')
+    await col.locator('[data-handover]').click()
+    const handed = readFileSync(await (await dl).path(), 'utf8')
+    ok(!handed.includes(P1) && !handed.includes(P2), 'the responses file handed over holds no answer in the clear')
+    const whole = await col.evaluate(() => window.bento.serialize())
+    await col.close()
+    const got = await owner.evaluate((t) => window.bento.importResponses([t]), whole)
+    const gotCsv = await owner.evaluate(() => window.bento.toCSV())
+    ok(got.added === 2 && got.rejected === 0 && gotCsv.includes(P1) && gotCsv.includes(P2),
+      `the owner file imports the collector file itself, both answers readable there (${JSON.stringify(got)})`)
+    const twice = await owner.evaluate((t) => window.bento.importResponses([t]), handed)
+    ok(twice.added === 0 && twice.duplicate === 2, `and the responses file is the same two again (${JSON.stringify(twice)})`)
+  }
 
   // ---- 6. one of each later question type, through the real controls
   {
@@ -281,12 +420,114 @@ try {
     ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
       'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
   }
+  // ---- 8. the reader's language, and a file that never learns it
+  const openIn = async (ctx, url, name) => {
+    const page = await ctx.newPage()
+    watch(page, name)
+    await page.goto(url)
+    await page.waitForFunction(() => window.bento?.doc)
+    return page
+  }
+  const copyUrl = pathToFileURL(copyFile).href
+
+  // German: the owner bar, then the form copy, where a typed answer has to
+  // survive a change of language made in the header.
+  const de = await newContext('de')
+  const deOwner = await openIn(de, SHELL, 'owner (de)')
+  const deSave = await deOwner.evaluate(() => {
+    const b = document.querySelector('.fm-bar .fm-primary')
+    return { text: b?.textContent ?? '', name: b?.getAttribute('aria-label') ?? '', lang: document.documentElement.lang }
+  })
+  const deFill = await openIn(de, copyUrl, 'form copy (de)')
+  await deFill.locator('[data-item="q-name"] input').fill(NAME)
+  await deFill.locator('.fm-lang').selectOption('ja')
+  const ja = await deFill.evaluate(() => ({
+    name: document.querySelector('[data-item="q-name"] input')?.value ?? '',
+    next: [...document.querySelectorAll('[data-fill] button')].filter((b) => !b.hidden).map((b) => b.textContent).join('|'),
+    lang: document.documentElement.lang,
+  }))
+  await deFill.locator('.fm-lang').selectOption('de')
+  await deFill.locator('[data-fill] button', { hasText: /^Weiter$/ }).click()
+  const deErr = await deFill.evaluate(() => ({
+    name: document.querySelector('[data-item="q-name"] input')?.value ?? '',
+    err: [...document.querySelectorAll('.fm-fill-err')].filter((e) => !e.hidden).map((e) => e.textContent).join('|'),
+    summary: document.querySelector('.fm-fill-summary h2')?.textContent ?? '',
+  }))
+  ok(deSave.text === 'Speichern' && deSave.name === 'Speichern' && deSave.lang === 'de'
+    && ja.name === NAME && ja.next === '次へ' && ja.lang === 'ja'
+    && deErr.name === NAME && deErr.err === 'Fehler: Bitte wählen Sie eine Option.' && deErr.summary === 'Eine Antwort muss überprüft werden',
+  `in German the Save button and a fill-mode error are German, and a typed answer survives changing the language in the header (${JSON.stringify({ deSave, ja, deErr })})`)
+
+  // The audit locale wraps every string that went through t() in ⟦ ⟧. What is
+  // left on the page, once the document's own words (what the author typed),
+  // the wordmark and the language names are taken away, must hold no letter.
+  const leftovers = async (page) => {
+    // Next, whatever it is called in this language
+    await page.locator('[data-fill] .fm-fill-nav button.fm-primary:not([type="submit"])').click()
+    await page.waitForSelector('.fm-fill-summary:not([hidden])')
+    return page.evaluate(() => {
+      const doc = window.bento.doc
+      const own = [doc.title, doc.description, doc.settings?.confirm]
+      for (const p of doc.pages) {
+        own.push(p.title)
+        for (const i of p.items) own.push(i.label, i.help, i.minLabel, i.maxLabel, ...(i.options ?? []).map((o) => o.label))
+      }
+      const authored = own.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).sort((a, b) => b.length - a.length)
+      const found = []
+      const visible = (el) => !el.closest('[hidden]') && el.getClientRects().length > 0
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement
+        if (!el || el.closest('script, style, .fm-mark, .fm-lang') || !visible(el)) continue
+        found.push(n.nodeValue)
+      }
+      for (const el of document.body.querySelectorAll('[aria-label], [title], [placeholder]')) {
+        if (!visible(el)) continue
+        for (const a of ['aria-label', 'title', 'placeholder']) if (el.hasAttribute(a)) found.push(el.getAttribute(a))
+      }
+      let wrapped = 0
+      const left = []
+      for (let text of found) {
+        wrapped += (text.match(/⟦/g) ?? []).length
+        text = text.replace(/⟦[^⟧]*⟧/g, '')
+        for (const a of authored) text = text.split(a).join('')
+        if (/\p{L}/u.test(text)) left.push(text.trim())
+      }
+      return { wrapped, left: [...new Set(left)] }
+    })
+  }
+  const pseudo = await leftovers(await openIn(await newContext('x-pseudo'), copyUrl, 'form copy (x-pseudo)'))
+  const pseudoCol = await leftovers(await openIn(await newContext('x-pseudo'), pathToFileURL(join(tmp, 'picnic-collector.bento.html')).href, 'collector (x-pseudo)'))
+  ok(pseudoCol.left.length === 0 && pseudoCol.wrapped > pseudo.wrapped,
+    `nor does the collector, its bar included (${pseudoCol.wrapped} wrapped, left over ${JSON.stringify(pseudoCol.left)})`)
+  // the control: the same sweep over the English page must find the English
+  const plain = await leftovers(await openIn(await newContext('en'), copyUrl, 'form copy (en)'))
+  ok(pseudo.left.length === 0 && pseudo.wrapped >= 10 && plain.left.length >= 10 && plain.wrapped === 0,
+    `under the audit locale fill mode's first page and error summary hold no interface string that missed t(): ${pseudo.wrapped} wrapped, left over ${JSON.stringify(pseudo.left)} (control: the English page leaves ${plain.left.length})`)
+
+  // The language is the reader's. A form copy saved from the German window is
+  // the shell's own <html> and <body> tags around a document with no language.
+  const deCopy = await deOwner.evaluate(() => ({ html: window.bento.serializeCopy(), doc: window.bento.respondentCopy() }))
+  const tags = (text) => [/<html[^>]*>/i, /<body[^>]*>/i].map((re) => re.exec(text)?.[0] ?? '(none)').join(' ')
+  const shellTags = /^file:/.test(SHELL) ? tags(readFileSync(fileURLToPath(SHELL), 'utf8')) : tags(html)
+  const langKeys = []
+  const walk = (v, at) => {
+    if (!v || typeof v !== 'object') return
+    for (const [k, x] of Object.entries(v)) {
+      if (/^(lang|language|locale|dir|direction)$/i.test(k)) langKeys.push(`${at}.${k}`)
+      walk(x, `${at}.${k}`)
+    }
+  }
+  walk(deCopy.doc, 'doc')
+  ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
+    && langKeys.length === 0,
+  `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
   ok(outside().length === 0 && sockets.length === 0,
     `no request left the file: ${requests.length} file/blob/data, ${outside().length} other, ${sockets.length} socket(s) ${JSON.stringify([...outside(), ...sockets])}`)
-  await context.close()
+  for (const c of contexts) await c.close()
 } finally {
   await browser.close()
   rmSync(tmp, { recursive: true, force: true })

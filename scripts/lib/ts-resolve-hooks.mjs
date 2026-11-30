@@ -35,7 +35,7 @@ import { access } from 'node:fs/promises';
 // in a worktree where only another app's dependencies were installed — an
 // environment difference reported as a test failure, which is the most
 // expensive kind of false alarm: it looks exactly like a real regression.
-const CANDIDATES = ['slides', 'type', 'spaces', 'dash'];
+const CANDIDATES = ['slides', 'type', 'spaces', 'dash', 'draw'];
 let esbuild;
 for (const app of CANDIDATES) {
   const url = new URL(`../../${app}/node_modules/esbuild/lib/main.js`, import.meta.url);

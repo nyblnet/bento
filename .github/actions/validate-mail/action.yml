@@ -44,3 +44,36 @@ runs:
       # key that could be a credential survives a load.
       shell: bento-step {0}
       run: node scripts/test-mail-model.ts
+
+    - name: Mail MIME rig
+      # Parsing hostile mail: headers, encoded words, nested multiparts,
+      # charsets, mbox splitting, and building a message that reads back the
+      # same. Includes a seeded fuzz: the parser never throws.
+      shell: bento-step {0}
+      run: node scripts/test-mail-mime.ts
+
+    - name: Mail iCalendar rig
+      # Wall time plus zone: a weekly 10:00 stays at 10:00 across a clock
+      # change. Recurrence, exceptions, overrides, invitation replies, and
+      # rules from a stranger that must never hang.
+      shell: bento-step {0}
+      run: node scripts/test-mail-ical.ts
+
+    - name: Mail JMAP rig
+      # The protocol layer against a mock server on 127.0.0.1 (no real
+      # account or host): the token goes only in the Authorization header,
+      # only to the session's own origin, never after a redirect elsewhere;
+      # paging, batching, incremental sync, flags, moves, sending (a message
+      # that may have been sent is never undone), the bytes of a source; and
+      # a hostile server gets a typed error, nothing else.
+      shell: bento-step {0}
+      run: node scripts/test-mail-jmap.ts
+
+    - name: Mail calendar layout rig
+      # The calendar view's arithmetic, with every zone passed explicitly (the
+      # machine's zone must never reach the grid): month weeks for any week
+      # start, bars continued across week rows, overlap columns, the 23- and
+      # 25-hour days of a clock change, the repeat presets, and where a
+      # "this event" or "all events" edit lands.
+      shell: bento-step {0}
+      run: node scripts/test-mail-callayout.ts

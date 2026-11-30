@@ -19,14 +19,15 @@
 import { t } from './i18n.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
 import { counted, summarize } from './results.ts'
+import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { cleanAnswer, otherText } from './logic.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
 
 const TEXTS_SHOWN = 50
-/** A response file is a few hundred kilobytes at most; anything far larger is
- *  not one, and reading it would only stall the page. */
-const MAX_FILE_BYTES = 4 * 1024 * 1024
-const ACCEPT = '.bento-response,.json,.txt,application/json,text/plain'
+/** A collector file holds thousands of responses and the shell around them;
+ *  anything larger is not one, and reading it would only stall the page. */
+const MAX_FILE_BYTES = MAX_COLLECTOR_FILE_CHARS
+const ACCEPT = '.bento-response,.json,.txt,.html,application/json,text/plain,text/html'
 
 let mounts = 0
 

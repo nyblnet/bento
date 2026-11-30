@@ -44,6 +44,23 @@
 //      no translated string; and under the pseudo-locale no chrome string is
 //      left in plain English (nothing bypasses t()).
 //
+//  12. files: picked, pasted and refused; an image is shown from bytes that
+//      ARE an image, whatever its name says; an SVG, an HTML file and a bento
+//      document (the built shell itself) are offered as downloads, never
+//      framed, opened, rendered or run; hostile names are text on screen and
+//      safe on disk; nothing a message names is fetched. Live, a file too big
+//      for a relay frame reaches the other person as an encrypted blob through
+//      the worker's real blob route; a sealed talk's file hides its files.
+//
+//  13. an open thread pane and the password gate, both on screen, are said
+//      again when the language changes.
+//
+//  14. pins and mute: a message is pinned from its own controls, marked,
+//      counted in the header and listed newest first; picking one from the
+//      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
+//      unread count but still shows a mention of the reader; the mute survives
+//      a reload and is in no byte of the file.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -63,6 +80,15 @@
 // that re-say the ⋯ trigger's tip → four rows of 11 go red, each naming the
 // tip still in the language before. (The catalogs' own mutant is on the build
 // script: see the header of scripts/build-talk-i18n.mjs.)
+//
+// Mutation for 12, same way: in talk/src/files.ts imageType, also answer
+// 'image/svg+xml' for bytes that start with `<svg` → "an SVG… is offered as a
+// file" goes red. For 13: in talk/src/view.ts relabel(), drop
+// `this.paneRows.clear()` → the thread pane row goes red.
+
+// Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
+// branch show nothing (drop its mention badge) → "a mention still shows" goes
+// red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -842,6 +868,325 @@ try {
       `a banner already on screen is said again in the new language (${JSON.stringify(now9.text.slice(0, 24))})`)
     ok(lerrors.length === 0, `and none of it raised a page error (${JSON.stringify(lerrors)})`)
     await lc.close()
+  }
+
+  // ---- 12. files ------------------------------------------------------------------------------------
+  {
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const asked = []   // every request that left the page
+    const fc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await fc.route((url) => url.origin !== ORIGIN, (r) => { asked.push(r.request().url()); return r.abort() })
+    await fc.routeWebSocket(/.*/, (ws) => { asked.push(ws.url()); ws.close() })
+    await fc.addInitScript(() => { delete window.showSaveFilePicker })
+    const f = await openIn(fc, '/fresh.html')
+    const ferrors = []
+    f.on('pageerror', (e) => ferrors.push(e.message))
+    // a picture tall enough to push the end away once it is decoded
+    const tall = Buffer.from(await f.evaluate(async () => {
+      const c = new OffscreenCanvas(40, 400)
+      c.getContext('2d').fillRect(0, 0, 40, 400)
+      return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())]
+    }))
+    await named(f, 'Ana Example')
+    const attach = async (files) => {
+      await f.setInputFiles('#tkFile', files)
+      await f.waitForFunction((n) => document.querySelectorAll('#tkPending .tk-pend').length === n, files.length, { timeout: 8000 }).catch(() => {})
+    }
+    const rowOf = async () => { const id = await f.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id); return `#tkList .tk-msg[data-id="${id}"]` }
+
+    // an image, with no text
+    await attach([{ name: 'sunset.png', mimeType: 'image/png', buffer: PNG }])
+    await f.press('#tkInput', 'Enter')
+    let row = await rowOf()
+    await f.waitForSelector(`${row} .tk-thumb img`, { timeout: 8000 }).catch(() => {})
+    await f.waitForFunction((r) => document.querySelector(r + ' .tk-thumb img')?.naturalWidth === 1, row, { timeout: 8000 }).catch(() => {})
+    const img = await f.$eval(`${row} .tk-thumb img`, (n) => ({ src: n.src.slice(0, 5), w: n.naturalWidth })).catch(() => null)
+    ok(img?.src === 'blob:' && img.w === 1 && await f.$eval('#tkPending', (n) => n.hidden), `a picked image is sent with no text and shown from our own bytes (${JSON.stringify(img)})`)
+    await f.click(`${row} .tk-thumb`)
+    ok(await f.waitForSelector('.tk-zoom img', { timeout: 4000 }).then(() => true, () => false) && fc.pages().length === 1, 'it opens larger in the page, never in another tab')
+    await f.locator('.bkd-actions .tk-primary').click()
+
+    for (let i = 0; i < 12; i++) await f.evaluate((n) => window.bento.post('line ' + n), i)
+    await attach([{ name: 'tall.png', mimeType: 'image/png', buffer: tall }])
+    await f.press('#tkInput', 'Enter')
+    row = await rowOf()
+    await f.waitForFunction((r) => (document.querySelector(r + ' .tk-thumb img')?.getBoundingClientRect().height ?? 0) > 200, row, { timeout: 8000 }).catch(() => {})
+    await f.waitForTimeout(100)
+    const end = await f.evaluate((r) => { const s = document.querySelector('#tkScroll'); return { over: s.scrollHeight - s.clientHeight, gap: s.scrollHeight - s.scrollTop - s.clientHeight, h: document.querySelector(r + ' .tk-thumb img').getBoundingClientRect().height } }, row)
+    ok(end.over > 100 && end.h > 200 && end.gap < 2, `a tall picture that decodes after it is posted keeps the list at its end (${JSON.stringify(end)})`)
+
+    // a paste
+    await f.evaluate((b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }))
+      document.querySelector('#tkInput').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, PNG.toString('base64'))
+    await f.waitForSelector('#tkPending .tk-pend', { timeout: 4000 }).catch(() => {})
+    ok(await f.$$eval('#tkPending .tk-pend-name', (ns) => ns.map((n) => n.textContent).join()) === 'pasted.png', 'a pasted image waits with the next message')
+    await f.click('#tkPending .tk-pend button')
+    ok(await f.$eval('#tkPending', (n) => n.hidden), 'and can be taken back')
+
+    // hostile names, and bytes that are not what they say
+    const EVILNAME = '<img src=x onerror=window.pwnedFile=1>.png'
+    const SVG = '<svg xmlns="http://www.w3.org/2000/svg" onload="window.pwnedFile=2"><script>window.pwnedFile=3</scr' + 'ipt></svg>'
+    await attach([
+      { name: 'hostile.png', mimeType: 'image/png', buffer: PNG },
+      { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SVG) },
+      { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<script>window.pwnedFile=4</scr' + 'ipt><img src="https://evil.example/x.png">') },
+      { name: 'really-a-page.png', mimeType: 'image/png', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>window.pwnedFile=5</scr' + 'ipt></svg>') },
+    ])
+    await f.fill('#tkInput', 'four files')
+    await f.press('#tkInput', 'Enter')
+    row = await rowOf()
+    await f.waitForFunction((r) => document.querySelectorAll(r + ' .tk-files > *').length === 4, row, { timeout: 8000 }).catch(() => {})
+    const shown = await f.$eval(row, (n) => ({ thumbs: n.querySelectorAll('.tk-thumb').length, files: [...n.querySelectorAll('.tk-file-name')].map((x) => x.textContent), risky: n.querySelectorAll('iframe, object, embed, .tk-files svg, a[target]').length }))
+    ok(shown.thumbs === 1 && shown.files.join() === 'logo.svg,page.html,really-a-page.png' && shown.risky === 0,
+      `an SVG, an HTML page and a page named .png is offered as a file; only the real image is shown (${JSON.stringify(shown)})`)
+    // what a peer can put in the document, past everything the picker cleans
+    await f.evaluate((name) => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      const pngKey = d.channels[0].messages.flatMap((m) => m.files ?? []).find((x) => x.name === 'logo.svg').key
+      d.assets.remote = 'https://evil.example/track.png'
+      d.channels[0].messages.push({ id: 'm-evil', by: 'u-x', name: 'Eve', at: Date.now(), text: '', files: [
+        { key: pngKey, name, mime: 'image/png', size: 5 },
+        { key: pngKey, name: '../../etc/pass\nwd', mime: 'text/html', size: 5 },
+        { key: 'remote', name: 'remote.png', mime: 'image/png', size: 10 },
+        { key: 'sNOPE', name: 'budget.xlsx', mime: 'x', size: 23456 }] })
+      window.bento.loadDoc(d)
+    }, EVILNAME)
+    await f.waitForSelector('#tkList .tk-msg[data-id="m-evil"] .tk-file-gone', { timeout: 4000 }).catch(() => {})
+    const evil = await f.$eval('#tkList .tk-msg[data-id="m-evil"]', (n) => ({ names: [...n.querySelectorAll('.tk-file-name')].map((x) => x.textContent), imgs: n.querySelectorAll('img').length, gone: n.querySelectorAll('.tk-file-gone').length }))
+    ok(evil.names[0] === EVILNAME && evil.imgs === 0 && evil.gone === 2, `a name made of markup is text; an address for bytes and bytes this copy lacks say so (${JSON.stringify(evil)})`)
+    const saveAs = async (sel) => { const [dl] = await Promise.all([f.waitForEvent('download'), f.click(sel)]); return { name: dl.suggestedFilename(), bytes: readFileSync(await dl.path()) } }
+    const unsafe = await saveAs('#tkList .tk-msg[data-id="m-evil"] .tk-file:nth-child(2) .tk-btn')
+    ok(!/[\\/\n]/.test(unsafe.name) && !unsafe.name.startsWith('.') && unsafe.bytes.toString() === SVG, `it downloads byte for byte under a name that cannot leave the folder (${JSON.stringify(unsafe.name)})`)
+
+    // a bento document: the built shell itself, far over the inline limit
+    const deck = withDoc(shell, { format: 'bento/slides', title: 'Q3 <b>review</b>' }).replace('</body>', '<script>window.pwnedFile=6</scr' + 'ipt></body>')
+    await attach([{ name: 'Q3.bento.html', mimeType: 'text/html', buffer: Buffer.from(deck) }])
+    await f.press('#tkInput', 'Enter')
+    row = await rowOf()
+    await f.waitForSelector(`${row} .tk-file-bento`, { timeout: 8000 }).catch(() => {})
+    const card = await f.$eval(`${row} .tk-file-bento`, (n) => ({ title: n.querySelector('.tk-file-name').textContent, sub: n.querySelector('.tk-file-sub').textContent, buttons: n.querySelectorAll('button, a').length })).catch(() => null)
+    ok(card?.title === 'Q3 <b>review</b>' && card.sub.startsWith('bento/slides') && card.buttons === 1, `a bento document (${Math.round(deck.length / 1024)} KB) is a card with its app and title, and one action (${JSON.stringify(card)})`)
+    const here = f.url()
+    const got12 = await saveAs(`${row} .tk-file-bento .tk-btn`)
+    ok(got12.name === 'Q3.bento.html' && got12.bytes.equals(Buffer.from(deck)) && f.url() === here && fc.pages().length === 1 && f.frames().length === 1,
+      'Download saves exactly those bytes: no navigation, no tab, no frame')
+
+    // refusals
+    await f.setInputFiles('#tkFile', [{ name: 'huge.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(7 * 1024 * 1024 + 1) }])
+    await f.waitForFunction(() => /too large/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 8000 }).catch(() => {})
+    ok(/“huge\.bin” is too large: a file can be up to 7 MB/.test(await f.$eval('#tkStatus', (n) => n.textContent)) && await f.$eval('#tkPending', (n) => n.hidden), 'a file over the limit is refused in one sentence')
+    ok(await f.evaluate(() => window.pwnedFile) === undefined && asked.length === 0 && ferrors.length === 0,
+      `nothing a file holds ran, and nothing was fetched (${JSON.stringify(asked)}, errors ${JSON.stringify(ferrors)})`)
+
+    // sealed: neither a file's bytes nor its name is in the saved file
+    const NEEDLE = 'MANGOSTEEN-PIER-58 '.repeat(30)
+    await attach([{ name: 'persimmon-ledger-2026.txt', mimeType: 'text/plain', buffer: Buffer.from(NEEDLE) }])
+    await f.press('#tkInput', 'Enter')
+    const b64 = Buffer.from(NEEDLE).toString('base64').slice(0, 60)
+    const clear = await f.evaluate(() => window.bento.serialize())
+    ok(clear.includes(b64) && clear.includes('persimmon-ledger'), 'before a password the saved file holds both (the needles are real)')
+    await f.click('#tkMark')
+    await f.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    for (const i of [0, 1]) await f.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
+    await f.locator('.bkd-actions .tk-primary').click()
+    await f.waitForFunction(() => window.bento.sealed === true)
+    const hidden12 = await f.evaluate(() => window.bento.serializeAuto())
+    ok(!hidden12.includes(b64) && !hidden12.includes('persimmon-ledger') && !hidden12.includes('MANGOSTEEN'), 'with one, neither a file\'s bytes nor its name is in the saved file')
+    await fc.close()
+
+    // ---- live: a large file crosses as an encrypted blob ----
+    const w2 = relayWorld()
+    const peer = async (tag) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w2.attach(c, tag)
+      await w2.attachBlobs(c, tag) // after the catch-all: the newest route is asked first
+      return c
+    }
+    const ac = await peer('ana'), a2 = await openIn(ac, '/fresh.html')
+    await named(a2, 'Ana Example')
+    await a2.click('#tkLive')
+    await a2.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite12.html', await downloadOf(a2, () => menuItem(a2, 'Save an invite copy…')))
+    const bc = await peer('ben'), b2 = await openIn(bc, '/invite12.html')
+    await b2.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b2, 'Ben Example')
+    // 3 MB: over the relay's frame ceiling, so only the blob route can carry it
+    const big = Buffer.alloc(3 * 1024 * 1024)
+    for (let i = 0; i < big.length; i += 4) big.writeUInt32LE((i * 2654435761) >>> 0, i)
+    const MARK = 'TAMARIND-QUAY-71 '.repeat(8)
+    big.write(MARK, 1000)
+    await a2.setInputFiles('#tkFile', [{ name: 'survey.bin', mimeType: 'application/octet-stream', buffer: big }, { name: 'Q3.bento.html', mimeType: 'text/html', buffer: Buffer.from(deck) }])
+    await a2.waitForFunction(() => document.querySelectorAll('#tkPending .tk-pend').length === 2, null, { timeout: 8000 })
+    await a2.press('#tkInput', 'Enter')
+    const arrived = await b2.waitForFunction(() => {
+      const m = window.bento.doc.channels[0].messages.at(-1)
+      return m.files?.length === 2 && m.files.every((x) => window.bento.doc.assets?.[x.key])
+    }, null, { timeout: 20000 }).then(() => true, () => false)
+    const puts = w2.log.blobs.filter((x) => x.method === 'PUT' && x.status === 200)
+    const gets = w2.log.blobs.filter((x) => x.tag === 'ben' && x.method === 'GET' && x.status === 200)
+    ok(arrived && puts.length === 2 && puts.every((x) => x.tag === 'ana') && gets.length === 2,
+      `a 3 MB file and a bento document reach the other person through the relay's blob route (arrived ${arrived}, ${JSON.stringify(w2.log.blobs)})`)
+    const liveFile = async (n) => { const [dl] = await Promise.all([b2.waitForEvent('download'), b2.locator('#tkList .tk-file .tk-btn').nth(n).click()]); return readFileSync(await dl.path()) }
+    ok(arrived && (await liveFile(0)).equals(big) && (await liveFile(1)).equals(Buffer.from(deck)), 'byte for byte, both of them')
+    ok(arrived && await b2.$eval('#tkList .tk-file-bento .tk-file-name', (n) => n.textContent) === 'Q3 <b>review</b>' && await b2.evaluate(() => window.pwnedFile) === undefined && b2.frames().length === 1,
+      'the document that arrived is a card there too, and did not run')
+    const stored = [...w2.blobs.values()]
+    const frames2 = w2.log.frames.map((x) => x.text).join('\n')
+    ok(stored.length === 2 && stored.every((x) => !x.includes('TAMARIND') && !x.includes('bento-doc')) && !/survey\.bin|TAMARIND|Q3\.bento/.test(frames2) && !frames2.includes(Buffer.from(MARK).toString('base64').slice(0, 40)) && w2.log.frames.every((x) => x.text.length < 1024 * 1024),
+      `the relay holds ${stored.length} blobs and no readable byte or name, and no frame carried the file (largest ${Math.max(...w2.log.frames.map((x) => x.text.length))})`)
+    // deleting the message takes the bytes from both copies
+    await a2.evaluate(() => window.bento.remove(window.bento.doc.channels[0].messages.at(-1).id))
+    const dropped = await b2.waitForFunction(() => !Object.keys(window.bento.doc.assets ?? {}).length && !Object.keys(window.bento.doc.blobs ?? {}).length, null, { timeout: 8000 }).then(() => true, () => false)
+    ok(dropped && await a2.evaluate(() => !Object.keys(window.bento.doc.assets ?? {}).length), 'deleting the message drops the bytes, and what would fetch them back, from both copies')
+    await ac.close(); await bc.close()
+  }
+
+  // ---- 13. what is open when the language changes ------------------------------------------------------
+  {
+    const tc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await tc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await tc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await tc.addInitScript(() => { delete window.showSaveFilePicker })
+    const tp = await openIn(tc, '/fresh.html')
+    await named(tp, 'Ana Example')
+    const root = await tp.evaluate(() => { const r = window.bento.post('the root'); window.bento.post('an answer', undefined, r); return r })
+    await tp.click(`#tkList .tk-msg[data-id="${root}"] .tk-thread-link`)
+    await tp.waitForSelector('#tkThread .tk-msg')
+    const pane = () => tp.$eval('#tkThread', (n) => {
+      const said = []
+      for (const x of n.querySelectorAll('[title], [placeholder], [aria-label]')) for (const a of ['title', 'placeholder', 'aria-label']) {
+        const v = x.getAttribute(a)
+        if (v && /\p{L}/u.test(v) && !x.closest('.tk-picker, .tk-reacts') && !x.matches('time, .tk-time')) said.push(v)
+      }
+      return { said, rowActs: [...n.querySelectorAll('.tk-msg .tk-act')].map((x) => x.title), open: !n.hidden }
+    })
+    const before13 = await pane()
+    await tp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    const after13 = await pane()
+    ok(before13.open && after13.open && before13.rowActs.length > 2 && before13.said.every((s) => !s.includes('⟦'))
+      && after13.rowActs.length === before13.rowActs.length && after13.rowActs.every((s) => s.includes('⟦')) && after13.said.every((s) => s.includes('⟦')),
+      `an open thread pane stays open and says everything again (${after13.said.length} strings; plain: ${JSON.stringify(after13.said.filter((s) => !s.includes('⟦')).slice(0, 4))})`)
+
+    const gp = await tc.newPage()
+    await gp.goto(ORIGIN + '/sealed.html')
+    await gp.waitForSelector('.tk-gate input')
+    const gateWords = () => gp.evaluate(() => ({
+      words: [...document.querySelectorAll('.tk-gate h1, .tk-gate p:not(.tk-gate-err), .tk-gate button')].map((n) => n.textContent).concat(document.querySelector('.tk-gate input').getAttribute('aria-label')),
+      err: document.querySelector('.tk-gate-err').textContent, locked: window.bento.locked, doc: 'doc' in window.bento,
+    }))
+    await gp.evaluate(() => window.bento.i18n.setLocale('en'))
+    await gp.fill('.tk-gate input', 'not the password')
+    await gp.press('.tk-gate input', 'Enter')
+    await gp.waitForFunction(() => document.querySelector('.tk-gate-err').textContent, null, { timeout: 15000 })
+    const g0 = await gateWords()
+    await gp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    const g1 = await gateWords()
+    ok(g0.words.length === 4 && g0.words.every((s) => !s.includes('⟦')) && !!g0.err && g1.words.every((s) => s.includes('⟦')) && g1.err.includes('⟦') && g1.locked === true && !g1.doc,
+      `the password gate says itself again, its refusal included, and stays locked (${JSON.stringify(g1.words)})`)
+    await tc.close()
+  }
+
+  // ---- 14. pins and mute ------------------------------------------------------------------------------
+  {
+    const w14 = relayWorld()
+    const peer14 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w14.attach(c)
+      return c
+    }
+    const ac = await peer14(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    const [m1, m2] = await a.evaluate(() => [window.bento.post('pin me first'), window.bento.post('pin me second')])
+    for (let i = 0; i < 25; i++) await a.evaluate((n) => window.bento.post('filler line ' + n), i)
+    const press = async (pg, id) => {
+      const r = `#tkList .tk-msg[data-id="${id}"]`
+      await pg.locator(r).scrollIntoViewIfNeeded()
+      await pg.hover(r)
+      await pg.click(`${r} .tk-act-pin`)
+    }
+    const state = (pg, id) => pg.$eval(`#tkList .tk-msg[data-id="${id}"]`, (n) => ({ mark: !!n.querySelector('.tk-pinned'), pressed: n.querySelector('.tk-act-pin').getAttribute('aria-pressed') }))
+    const onScreen = (id) => {
+      const r = document.querySelector(`#tkList .tk-msg[data-id="${id}"]`).getBoundingClientRect(), s = document.querySelector('#tkScroll').getBoundingClientRect()
+      return r.top >= s.top - 1 && r.bottom <= s.bottom + 1
+    }
+    ok(await a.$eval('#tkPins', (n) => n.hidden) && (await state(a, m1)).pressed === 'false', 'with nothing pinned, the header offers no list')
+    await press(a, m1)
+    await a.waitForTimeout(5) // two pins, two times
+    await press(a, m2)
+    const s1 = await state(a, m1)
+    ok(s1.mark && s1.pressed === 'true' && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '2' && await a.$eval('#tkPins', (n) => /2/.test(n.getAttribute('aria-label')) && !n.hidden),
+      `a message pinned from its controls is marked, pressed and counted (${JSON.stringify(s1)})`)
+    await a.evaluate(() => { document.querySelector('#tkScroll').scrollTop = 1e6 })
+    const away = !(await a.evaluate(onScreen, m1))
+    await a.click('#tkPins')
+    const listed = await a.$$eval('.tk-pinlist .tk-hit .tk-text', (ns) => ns.map((n) => n.textContent))
+    ok(listed.join() === 'pin me second,pin me first', `the list is newest pin first (${JSON.stringify(listed)})`)
+    await a.locator('.tk-pinlist .tk-hit').nth(1).click()
+    await a.waitForFunction(onScreen, m1, { timeout: 5000 }).catch(() => {})
+    ok(away && await a.evaluate(onScreen, m1) && await a.$('.tk-pinlist') === null, 'picking one closes the list and brings a message that was off screen into view')
+    await press(a, m1)
+    ok(!(await state(a, m1)).mark && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '1', 'pressing it again unpins')
+
+    // Ben's pin reaches Ana
+    const room = await a.evaluate(() => window.bento.addChannel('standup'))
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite14.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer14(), b = await openIn(bc, '/invite14.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b, 'Ben Example')
+    await b.evaluate(() => window.bento.open('c-general'))
+    await b.waitForSelector(`#tkList .tk-msg[data-id="${m1}"]`)
+    ok((await state(b, m2)).mark, 'a pin is in the copy Ben was given')
+    await press(b, m1)
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.waitForFunction((id) => document.querySelector(`#tkList .tk-msg[data-id="${id}"] .tk-pinned`), m1, { timeout: 8000 }).catch(() => {})
+    ok((await state(a, m1)).mark && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '2', 'a pin Ben makes appears for Ana, live')
+
+    // mute: Ana mutes standup and reads general
+    const ch = (id) => `#tkChannels .tk-ch[data-id="${id}"]`
+    await a.evaluate((id) => window.bento.open(id), room)
+    await a.click('#tkMute')
+    ok(await a.$eval('#tkMute', (n) => n.getAttribute('aria-pressed')) === 'true' && await a.$eval(ch(room), (n) => n.classList.contains('muted') && !!n.querySelector('.tk-ch-muted[aria-label]')),
+      'muting from the header presses the button and marks the channel')
+    await a.evaluate(() => window.bento.open('c-general'))
+    await b.evaluate((id) => { window.bento.post('nothing urgent', id) }, room)
+    await a.waitForFunction((id) => window.bento.doc.channels.find((c) => c.id === id).messages.some((m) => m.text === 'nothing urgent'), room, { timeout: 8000 })
+    await a.waitForTimeout(150)
+    ok(await a.$eval(ch(room), (n) => !n.classList.contains('unread') && !n.querySelector('.tk-badge')), 'a message in a muted channel shows no unread count')
+    // the control: the same kind of message in a channel Ana did not mute
+    const other = await b.evaluate(() => window.bento.addChannel('loud'))
+    await b.evaluate((id) => { window.bento.post('hello', id) }, other)
+    await a.waitForSelector(`${ch(other)} .tk-badge`, { timeout: 8000 }).catch(() => {})
+    ok(await a.$eval(`${ch(other)} .tk-badge`, (n) => n.textContent).catch(() => '') === '1', 'while one that is not muted counts it')
+    await b.evaluate((id) => window.bento.open(id), room)
+    await b.click('#tkInput')
+    await b.locator('#tkInput').pressSequentially('ask @Ana')
+    await b.waitForSelector('.tk-mentions:not([hidden])', { timeout: 5000 }).catch(() => {})
+    await b.press('#tkInput', 'Enter') // picks Ana
+    await b.press('#tkInput', 'Enter') // sends
+    await a.waitForSelector(`${ch(room)} .tk-badge.mention`, { timeout: 8000 }).catch(() => {})
+    const badge = await a.$eval(`${ch(room)} .tk-badge`, (n) => ({ n: n.textContent, mention: n.classList.contains('mention') })).catch(() => null)
+    ok(badge?.n === '1' && badge.mention && await a.$eval(ch(room), (n) => !n.classList.contains('unread')), `a mention still shows, counted alone (${JSON.stringify(badge)})`)
+
+    // the reader's own: not in the file, kept across a reopen
+    const file14 = await a.evaluate(() => window.bento.serialize())
+    const doc14 = docOf(file14)
+    ok(!/"muted?"/.test(JSON.stringify(doc14)) && Object.keys(doc14.pins ?? {}).length === 2, `the saved talk holds both pins and no mute (${Object.keys(doc14).join()})`)
+    pages.set('/muted.html', file14)
+    const again = await openIn(ac, '/muted.html')
+    ok(await again.$eval(ch(room), (n) => n.classList.contains('muted')) && await again.$eval(ch(other), (n) => !n.classList.contains('muted')), 'the mute is still there when this browser opens the file again')
+    const bens = await openIn(bc, '/muted.html')
+    ok(await bens.$eval(ch(room), (n) => !n.classList.contains('muted')), 'and Ben, opening the same file, has muted nothing')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()

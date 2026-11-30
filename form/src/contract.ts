@@ -8,6 +8,7 @@
 //   logic.ts        visibility, validation, scoring          (pure)
 //   seal.ts         the sealed response envelope             (WebCrypto)
 //   results.ts      summaries and CSV                        (pure)
+//   collectorfile.ts  the envelopes inside a collector file  (pure)
 //   dashdoc.ts      the responses as a bento/dash document   (pure)
 //   fill.ts         fill mode: the form people answer        (DOM)
 //   builder.ts      the owner's editor                       (DOM)
@@ -67,10 +68,24 @@ export interface Lint { item?: string; code: LintCode }
 //       tampered, malformed, oversize). Never throws.
 //   encodeCode(env): string          one line of text a person can paste
 //   encodeFile(env): string          the JSON text of a `.bento-response` file
+//   encodeFileMany(envs): string     the same file holding many: a JSON array
 //   readEnvelopes(text): Envelope[]  every envelope found in a pasted text or
 //       a file's text: a file's JSON, one code, or several codes separated by
 //       whitespace. Shape-checked; junk is skipped, never thrown on.
 //   fingerprint(pub): Promise<string>  a short display hash of the collect key
+//
+// The envelope's shape check (isEnvelope) and its bounds live in model.ts: a
+// collector file holds envelopes, so they are part of the format.
+
+// ───────────────────────────────────────────────────────────────── collectorfile.ts
+//
+//   readCollectorFile(text, formId): { ok: true; envelopes; dropped } | { ok: false }
+//       the sealed envelopes of a collector file's TEXT, for the form `formId`
+//       (the owner file's docId; the collector file has its own).
+//       A bounded string scan for the one #bento-doc block; the file is never
+//       parsed as HTML. Not this form's collector file, in any way: ok false.
+//   envelopesFromFileText(text, formId): Envelope[]   the same, [] when unreadable
+//   looksLikeHtml(text): boolean     a file for this module, not a response file
 
 /** `v: 1` is frozen: ephemeral ECDH P-256, HKDF-SHA-256
  *  (info "bento/form/seal/v1"), AES-GCM-256, AAD = docId + "\n" + rev. */
@@ -154,7 +169,8 @@ export interface ItemSummary {
 /** What Submit hands back to fill mode. */
 export interface Submitted {
   envelope: Envelope
-  /** the pasteable form of the same envelope */
+  /** the pasteable form of the same envelope; empty from a collector, which
+   *  keeps the envelope itself and hands nothing back */
   code: string
   /** the rid, shown as the receipt */
   rid: string
@@ -176,6 +192,17 @@ export interface FillOpts {
   /** A draft in progress, restored on open (viewer state; never in the file). */
   loadDraft(): Answers | null
   saveDraft(answers: Answers | null): void
+  /** A response this window already sealed: mount on the page that hands it
+   *  back, not on an empty form. Set when fill mode is drawn again in another
+   *  language after Submit. */
+  resume?: Submitted
+  /** Set on a collector copy: one device, many people. After Submit there is
+   *  nothing to hand back (the host has kept the envelope): the confirmation
+   *  offers "Next person" only, which blanks the form and then calls onNext.
+   *  The host stores no drafts in this mode. Unmounting always hands it the
+   *  answers through saveDraft, so it can redraw the form in another language
+   *  with them, from memory. */
+  collector?: { onNext(): void }
 }
 
 export interface BuilderOpts {

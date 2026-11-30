@@ -13,13 +13,20 @@ still settling.
 
 This first slice has no network code at all: no update check and no live
 session. A form never phones home, and a response travels by whatever channel
-its sender picks (a file, or a pasted code). Password protection (`bento/enc`)
-is not wired yet: a password-protected form is refused rather than opened
-wrong.
+its sender picks (a file, or a pasted code).
+
+An **owner file can carry a password** (`bento/enc`, docs/PLATFORM.md §4):
+"Set password…" in the menu, and from the next save the file is an encrypted
+envelope that opens at a password gate. The password is held in memory only, a
+lost one cannot be recovered by anyone, and while one is set the browser keeps
+no recovery snapshot of the form. The **form copy is never encrypted** and
+never carries the password: the people answering have to be able to open it.
+"Duplicate as new form…" is another owner file and is written under the same
+password. The first response to arrive suggests setting one, once.
 
 ## The model in a few lines
 
-One format (`bento/form`, `src/model.ts`), two copies of it:
+One format (`bento/form`, `src/model.ts`), three copies of it:
 
 - The **owner file** holds the questions, the collection key pair and every
   response gathered so far. It opens into three tabs: Build, Preview, Results.
@@ -27,6 +34,16 @@ One format (`bento/form`, `src/model.ts`), two copies of it:
   without the private key, the responses and, unless the quiz gives instant
   feedback, the answer key. It opens straight into fill mode and cannot become
   an owner file again, because the private key is not in it.
+- The **collector** (menu → "Save collector for one shared device…") is a form
+  copy for one device and many people: answer, Submit, "Next person". Each
+  response is kept only as its sealed envelope, in the file and in the
+  browser's recovery store, so the device cannot read what it collected. There
+  are no drafts, and nothing typed is stored unsealed. It has its own `docId`
+  (`collects` names the form), so it never shares a recovery snapshot or a
+  remembered file with the owner file. The owner imports the collector file
+  itself or the responses file it saves. This protects what was already
+  collected. It cannot protect against somebody who alters the collector file
+  or watches a person typing.
 
 A **response** is not a document. Submitting seals the answers to the form's
 public key (ephemeral ECDH P-256, HKDF-SHA-256, AES-GCM-256; `src/seal.ts`) and
@@ -68,6 +85,30 @@ npm run build:single   # a local build; not a release
 `form/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone.
 `src/contract.ts` names the seams between the modules. The rigs are
-`scripts/test-form-*`: five run in node (model, logic, seal, results, box) and one
-drives the built shell in a browser through the whole loop, from the owner
-file to a form copy, a sealed response and back.
+`scripts/test-form-*`: seven run in node (model, logic, seal, results, dashdoc,
+box, i18n) and two drive the built shell in a browser: the whole loop, from the
+owner file to a form copy, a sealed response and back, and the password gate.
+
+### Languages
+
+The interface follows the reader, never the file: a form written in one
+language opens with the reader's chrome, and what the author typed (titles,
+questions, options) is shown as written. Every interface string goes through
+`t()` with the English sentence as its key. The translations are the
+per-locale files in `src/i18n/`; what ships is `src/i18n/packed.ts`, generated
+from them. The list of languages is `LOCALES` in
+`scripts/build-form-i18n.mjs` and nowhere else.
+
+A new or changed interface string needs its translation in **every** file in
+`src/i18n/` in the same change, then:
+
+```sh
+node scripts/build-form-i18n.mjs   # repack; names any string a catalog lacks
+node scripts/test-form-i18n.ts     # the gate CI runs
+```
+
+The owner picks a language in the ⋯ menu; a form copy or a collector offers it
+in its header, and changing it there keeps the answers typed so far (on a
+collector in memory only, never in storage). To find a string that
+missed `t()`, set `bento-lang` to `x-pseudo` in localStorage and reload: every
+translated string is then wrapped in ⟦ ⟧, and what is not wrapped stands out.
