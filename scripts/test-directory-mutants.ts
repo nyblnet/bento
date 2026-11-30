@@ -51,8 +51,9 @@ function scriptImports(entries: string[]): string[] {
 }
 const RIG_IMPORTS = scriptImports(RIGS)
 // server/signin/public: the roster rig cross-checks the sign-in host's seam and FAILS without it (security's seam-row note on #952);
-// the lever rig also runs the maintainer's script (server/directory/lever.mjs) and reads home/web's covers()
-const TREE = ['kernel/src', 'kernel/fixtures', 'server/directory/src', 'server/directory/fixtures', 'server/directory/wrangler.toml', 'server/signin/public', 'server/directory/lever.mjs', 'server/directory/drill.mjs', 'home/web/src/identity.ts']
+// the lever rig also runs the maintainer's script (server/directory/lever.mjs) and reads home/web's covers();
+// the log rig runs logkeys.mjs
+const TREE = ['kernel/src', 'kernel/fixtures', 'server/directory/src', 'server/directory/fixtures', 'server/directory/wrangler.toml', 'server/signin/public', 'server/directory/lever.mjs', 'server/directory/drill.mjs', 'server/directory/logkeys.mjs', 'home/web/src/identity.ts']
 let failures = 0, checks = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
