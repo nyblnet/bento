@@ -17882,18 +17882,25 @@ A live document opened in bento/home gets a line saying it is not live here.
 With slides joining through a declared relay, that line has to go when the
 document really is live. **Provisional:** asked of the document at runtime.
 
-- **No version list, nothing new in the signed history.** A list would name a
-  release that does not exist yet, and a notice is no reason to change what
-  the release key signs.
-- **"Live" is connected, not started.** `bento.sync.online()` is `'open'` only
-  once the relay's socket has opened. For a collaborator the Room checks the
-  join before it answers the upgrade (a refusal is a 403, so no socket opens).
-  It does not mean the relay's `ready` has arrived: apps do not expose that.
-  An audience copy can be refused by opening its socket and closing it
-  (4002, 4003), so it is never asked and keeps the line.
+- **No version list, nothing new in the signed history.** Which release joins
+  is not something the page should guess, and a notice is no reason to change
+  what the release key signs.
+- **"Live" means the relay accepted the connection.** It does not mean the
+  room has caught up or that edits have been saved. A transport that has only
+  started is not live. `bento.sync.online()` is `'open'` only
+  once the relay's socket has opened. For every join but an audience one, the
+  Room makes its 400 and 403 checks, on any credentials presented, before it
+  accepts the socket, so a refused one never opens. It does not wait for the
+  relay's `ready`. Only an audience join can be refused by opening the socket
+  and closing it (4002, 4003), so an audience copy is never asked and keeps the
+  line. A copy joins as audience by its invite's role, so the page reads that
+  as well as the copy's own. The relay can also close a socket it accepted (a
+  revoked key); the next answer brings the line back.
 - **Both ways, by a poll.** The transport's one status callback is the
   editor's and nothing public carries an event, so the library asks every
-  2 seconds and stops when the open closes. Silence brings the line back.
+  2 seconds and stops when the open closes. Silence brings the line back. A
+  change shows up to one poll late, and a silent drop only once the document's
+  heartbeat notices.
 - **The answer is untrusted.** Only `true`, for the newest question on this
   open's port, hides the line. It decides nothing about the relay, writing or
   identity, and it is asked only where the frame lets a relay through and the

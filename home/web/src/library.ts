@@ -445,8 +445,11 @@ function fail(text: string) {
  * Nothing is asked unless the frame lets a relay through (a --live build;
  * production frames let none) and the open is writable. An AUDIENCE copy is
  * never asked: the relay refuses one by opening its socket and closing it, so
- * for that copy an open socket is not an accepted join. For any other copy
- * the relay checks who is joining before the socket can open.
+ * for that copy an open socket is not an accepted join. (A copy joins as one
+ * by its invite's role, so both roles are read.) For any other copy the relay
+ * checks any credentials it presents before the socket can open. Open means
+ * the relay accepted the connection, not that the room has caught up or that
+ * an edit has been saved.
  */
 const LIVE_POLL_MS = 2000
 function liveNotice(s: Session, docText: string | null, liveFrame: boolean) {
@@ -455,7 +458,8 @@ function liveNotice(s: Session, docText: string | null, liveFrame: boolean) {
   try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
   if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
   show('live-notice', true)
-  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return
+  const c = collab as { role?: unknown; invite?: { role?: unknown } | null }
+  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return
   const ask = () => {
     if (s.liveHeard !== s.liveAsked) show('live-notice', true)
     s.port?.postMessage({ kind: 'live?', n: ++s.liveAsked })

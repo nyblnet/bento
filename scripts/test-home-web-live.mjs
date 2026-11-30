@@ -55,7 +55,9 @@
  *         sharing and Offline mode bring it back. Only the boolean true, for
  *         the newest question of THIS open, hides it: a malformed, stale or
  *         unasked report, one on an earlier open's port, or silence keeps it.
- *         An audience copy, a plain build and a read-only open are never asked,
+ *         A socket the relay closes (a revoked key) brings it back, and one that
+ *         keeps dropping never hides it, while down, for longer than one poll.
+ *         An audience copy (by its role or its invite's), a plain build and a read-only open are never asked,
  *         and the asking stops when the open closes.
  *   [L6]  the kill switch and a joining document: withdrawn while it is open,
  *         the page stops and the socket closes with the frame; withdrawn
@@ -149,13 +151,13 @@ const MUTANTS = [
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
   { name: "notice-asks-plain-frame", plain: true, row: "[Ln] the plain build asks nothing",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!s.writable || (collab as { role?: unknown }).role === 'audience') return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
   { name: "plain-frame-claims-relay", plain: true, row: "[Ln] the plain build asks nothing",
     src: { file: 'frame.ts', from: "liveFrame: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "liveFrame: true }" } },
   { name: "notice-asks-readonly", row: "[L5] a read-only open is never asked",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!liveFrame || (collab as { role?: unknown }).role === 'audience') return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
   { name: "notice-asks-audience", row: "[Ln] an audience copy is never asked",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!liveFrame || !s.writable) return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || !s.writable || c.invite?.role === 'audience') return\n" } },
   { name: "notice-loose-boolean", row: "[Ln] a malformed report keeps it",
     src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', !d.live)" } },
   { name: "notice-any-number", row: "[Ln] a report for an older question keeps it",
@@ -168,6 +170,12 @@ const MUTANTS = [
     src: { file: 'library.ts', from: "    if (s.liveHeard !== s.liveAsked) show('live-notice', true)\n", to: "" } },
   { name: "notice-asks-once", row: "[Ln] an open connection hides it",
     src: { file: 'library.ts', from: "s.liveTimer = setInterval(ask, LIVE_POLL_MS)", to: "s.liveTimer = setTimeout(ask, LIVE_POLL_MS)" } },
+  { name: "notice-asks-audience-invite", row: "[Ln] a copy with an audience invite",
+    src: { file: 'library.ts', from: " || c.invite?.role === 'audience') return", to: ") return" } },
+  { name: "frame-closed-is-live", row: "[Ln] closed by the relay",
+    src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'connecting'" } },
+  { name: "notice-slow-poll", row: "[Ln] a connection that keeps dropping",
+    src: { file: 'library.ts', from: "const LIVE_POLL_MS = 2000", to: "const LIVE_POLL_MS = 5000" } },
   { name: "notice-one-way", row: "[Ln] a drop brings it back",
     src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "if (d.live === true) show('live-notice', false)" } },
   { name: "notice-never-hides", row: "[Lj] the notice goes",
@@ -177,7 +185,7 @@ const MUTANTS = [
   { name: "frame-says-started", row: "[Ln] started but not connected keeps it",
     src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'off'" } },
   { name: 'notice-claims-live', row: '[L5] the notice still names it a live document',
-    src: { file: 'library.ts', from: "  show('live-notice', true)\n  if (!liveFrame", to: "  if (!liveFrame" } },
+    src: { file: 'library.ts', from: "  show('live-notice', true)\n  const c = collab", to: "  const c = collab" } },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
@@ -804,6 +812,68 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
     const av = await ui(au.page)
     ok(av.viewing && /it is not live here/.test(av.live) && av.asked === 0, `[Ln] an audience copy is never asked, and keeps it (asked ${av.asked})`)
     await au.ctx.close()
+
+    // a copy joins as audience by its INVITE's role, whatever its own role says
+    fs.writeFileSync(F('joinInvite'), variant((d) => { delete d.collab.role; delete d.collab.ownerPriv; d.collab.invite = { role: 'audience' } }))
+    const ai = await openIn(LIVE, 'join-invite', F('joinInvite'))
+    await sleep(5000)
+    const aiv = await ui(ai.page)
+    ok(aiv.viewing && /it is not live here/.test(aiv.live) && aiv.asked === 0, `[Ln] a copy with an audience invite is never asked, and keeps it (asked ${aiv.asked})`)
+    await ai.ctx.close()
+
+    // the real Room opens a member's socket, then closes it: the owner revokes that member's key
+    const EC = { name: 'ECDSA', namedCurve: 'P-256' }, b64u = (b) => Buffer.from(b).toString('base64url')
+    const oc = jdoc.collab
+    const ownerKey = await webcrypto.subtle.importKey('pkcs8', Buffer.from(oc.ownerPriv, 'base64url'), EC, false, ['sign'])
+    const ownerSig = async (s) => b64u(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ownerKey, new TextEncoder().encode(s)))
+    const ik = await webcrypto.subtle.generateKey(EC, true, ['sign', 'verify'])
+    const ipub = b64u(await webcrypto.subtle.exportKey('raw', ik.publicKey)), ipriv = b64u(await webcrypto.subtle.exportKey('pkcs8', ik.privateKey))
+    const invite = { pub: ipub, priv: ipriv, role: 'writer', sig: await ownerSig(`inv.${ipub}.writer.0`) }
+    fs.writeFileSync(F('joinMember'), variant((d) => { d.collab = { room: oc.room, key: oc.key, on: true, v: 2, owner: oc.owner, invite } }))
+    const mb = await openIn(LIVE, 'join-member', F('joinMember'))
+    const ms = await until(async () => inRoom(mb.mark).find((x) => x.open && x.tag === 'join-member' && x.server))
+    const mw = ms ? new URL(ms.url).searchParams.get('w') : null
+    const mHid = await until(async () => (await ui(mb.page)).live === '', 8000)
+    if (mw) {
+      const rr = relay.rooms.get(room)
+      await (rr.queue = rr.queue.then(async () => rr.room.webSocketMessage(oj.server, JSON.stringify({ ctl: 'revoke', p: mw, o: oc.owner, g: await ownerSig(`rev.${mw}`) }))))
+    }
+    const mBack = await until(async () => /it is not live here/.test((await ui(mb.page)).live), 8000)
+    const mSays = await mb.fr?.evaluate(() => window.bento.sync.online())
+    ok(!!mHid && !!mBack && ms?.closedBy === 'relay' && mSays === 'closed',
+      `[Ln] closed by the relay after it opened (a revoked key): hidden while open (${!!mHid}), then back (${!!mBack}; closed by ${ms?.closedBy}, the document says ${mSays})`)
+    await mb.ctx.close()
+
+    // a connection that keeps dropping: hidden while it is up, and while it is down shown again
+    // within one poll (2 s, and 1 s for a busy machine) and until it is up again
+    {
+      const fctx = await context('flap', { routeSockets: false })
+      const fs2 = []
+      await fctx.routeWebSocket(/.*/, (ws) => new Promise((opened) => { ws.onMessage(() => {}); fs2.push({ ws, opened }) }))
+      const fp = await fctx.newPage()
+      await fp.goto(LIVE.library + '/')
+      await open(fp, F('joinLive'))
+      await booted(fp)
+      const cycles = []
+      for (let k = 0; k < 3; k++) {
+        const sk = await until(async () => fs2.length > k && fs2[k], 20000)
+        sk?.opened()
+        const hid = !!(await until(async () => (await ui(fp)).live === '', 8000))
+        const down = Date.now()
+        await sk?.ws.close({ code: 1011, reason: 'down' })
+        let lastHidden = 0, samples = 0
+        while (Date.now() - down < 4500) {
+          const live = (await ui(fp)).live
+          samples++
+          if (live === '') lastHidden = Date.now() - down
+          await sleep(100)
+        }
+        cycles.push({ hid, lastHidden, samples })
+      }
+      ok(cycles.length === 3 && cycles.every((c) => c.hid && c.samples > 10 && c.lastHidden <= 3000),
+        `[Ln] a connection that keeps dropping never hides it, while down, beyond one poll (${cycles.map((c) => `hidden up: ${c.hid}, last hidden ${c.lastHidden} ms after the drop`).join('; ')})`)
+      await fctx.close()
+    }
 
     // a frame that lets no relay through: nothing is asked, so a report is one nobody asked for
     const pl = await openIn(PLAIN, 'notice-plain', F('joinLive'))
