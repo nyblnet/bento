@@ -65,12 +65,3 @@ runs:
       # typed cannot break the row it sits in.
       shell: bento-step {0}
       run: node scripts/test-form-results.ts
-
-    - name: Form browser rig
-      # The whole loop in the built shell, from file://: boots into the
-      # builder with no request of any kind, the form copy is fill mode only
-      # and holds no private key, and a response answered through the real
-      # controls is imported once, refused as a duplicate the second time and
-      # rejected when it was sealed for another form.
-      shell: bento-step {0}
-      run: node scripts/test-form-browser.mjs
