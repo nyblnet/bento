@@ -17813,6 +17813,69 @@ a list of exact-shape response envelopes.
 - **Mute is viewer state**, in the browser by `docId`. It hides the unread
   count and never a mention of the reader.
 
+## 2026-11-30 — bento/draw: how an imported drawing is read
+
+The draw.io reader (`draw/src/io/`) sets the rules for draw's later importers.
+
+- **No DOM.** A small linear XML reader returns plain objects. It knows the
+  five named entities and numeric ones, and refuses an internal DTD subset.
+  HTML labels are flattened by a scanner and never meet an HTML parser.
+- **Items are built from empty.** Only known kinds, checked colours, bounded
+  numbers and plain text reach one, and every id is minted here. Nothing is
+  fetched: pictures and links are left out.
+- **One size budget covers everything a file inflates to**, charged as it
+  inflates. The decompressor is fed 4 KB at a time, because a browser may
+  inflate a whole chunk before handing any of it back. A file past any limit
+  is refused whole, never cut short.
+- **What is lost is reported, never silent**, and an import adds pages in one
+  undo step. It never replaces what is open.
+
+Guarded by `scripts/test-draw-drawio.ts` and the import section of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30 — bento/home in a browser: a deleted account still says so, and a lapsed countersign does not end an open's identity
+
+Two lifecycle breaks the bento/id end-to-end run found in the library's
+identity port (`home/web/src/idport.ts`).
+
+- **A deleted account (PROVISIONAL, the lead's default pending the
+  maintainer).** When this browser stops holding the account an open was
+  given, the open's identity ends (2026-11-29 entry above). That also
+  silenced `resolve`, so a person whose account was deleted never saw their
+  other browsers read "account deleted": the own-account answer (A7) could
+  never be given. Now, when the account the consent named is the one this
+  browser holds as DELETED, `whoami` answers null and `sign` is declined as
+  before, but `resolve` stays, for one answer only: a proof of that same
+  account, marked `deleted`. Every other proof answers null. Any other end
+  (a sign-out, another account, "Stop using it") still ends all three.
+  Residual: if the document asks `whoami` again after the deletion, the
+  kernel's port takes that null as final and stops `resolve` too; the slides
+  session asks `whoami` again only when a signature is refused for
+  re-authentication, which a deleted account's open never gets (it is
+  declined).
+- **A countersign that ran out is not the end of the open's identity.** After
+  a browser sleeps past a day, the document's session can ask `whoami` again
+  before the hourly check-in comes round; the agent had no countersign, the
+  port answered null, and both the port and the document take a null as
+  final, so the ✓ never came back in that open, even after "Confirm it's
+  you". Now a sign-in held here without a countersign checks in first, on
+  the hourly path (kill switch first; at most one asked-for check-in a
+  minute), and `whoami` answers the renewed identity. If it still has none
+  (offline, or the release channel unanswered), an open already given this
+  account is told the identity it already holds, so the document keeps it
+  and asks again later. Nothing new is handed out by that: the proof was
+  given to this open before, and a peer checks its countersign itself.
+- **"Stop" ends it; "unreachable" does not.** Repeating the identity is only
+  for a kill switch that did not answer. Once it has answered that this build
+  must not run (withdrawn, or an answer that cannot be trusted, here or in
+  another tab), the open gets nothing more: `whoami` and `resolve` answer null
+  and `sign` is declined, including an answer already being worked out when
+  the stop came, and no check-in is made. A stop keeps the held sign-in, so
+  "the account is still held" is never enough. Two locks: the page closes the
+  open and its port as it stops, and the port checks for the stop itself.
+- Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
+  mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
 ## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
 
 Replaces two "known limits" of *files in messages* and the pin cleanup rule of
