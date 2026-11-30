@@ -95,6 +95,9 @@ jobs:
       - name: validate (type)
         uses: ./.github/actions/validate-type
 
+      - name: validate (mail)
+        uses: ./.github/actions/validate-mail
+
       - name: validate (convert)
         uses: ./.github/actions/validate-convert
 

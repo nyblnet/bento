@@ -1,0 +1,46 @@
+# validate, mail slice: bento/mail: install, typecheck, shell + splice gate, and the mail rigs.
+#
+# Read by scripts/check.mjs: `validate` runs the steps a diff reaches, the
+# release full check runs them all. The slices listed before this one in
+# .github/checks/ci-full.yml run first, on the same runner, so what they
+# installed and built is on disk here. A failing step here fails `validate`
+# and blocks the merge.
+#
+# Add a new rig's step to the slice of the zone that owns the rig, at the
+# end. Every `run:` needs `shell: bento-step {0}`: GitHub refuses a composite
+# step with no shell, and bento-step (scripts/ci/) fails the step if a rig
+# reports a skip CI does not allow (scripts/lib/ci-skips.mjs). A step here
+# counts as registered for scripts/test-ci-registered.ts.
+
+name: validate-mail
+description: validate, mail slice (runs inside the required validate job)
+runs:
+  using: composite
+  steps:
+    # bento/mail: the mail and calendar client. Same pipeline, same gate.
+    - name: Install (mail)
+      working-directory: mail
+      shell: bento-step {0}
+      run: npm ci
+
+    - name: Typecheck (mail)
+      working-directory: mail
+      shell: bento-step {0}
+      run: node_modules/.bin/tsc -b
+
+    - name: Build single-file shell (mail)
+      working-directory: mail
+      shell: bento-step {0}
+      run: npm run build:single
+
+    - name: Splice conformance gate (mail)
+      shell: bento-step {0}
+      run: node scripts/shell-gate.mjs mail/dist-single/Bento_Mail.bento.html
+
+    - name: Mail model rig
+      # The load contract (an unreadable or newer file must never become an
+      # empty mailbox over live data), deterministic repair, unknown fields
+      # preserved, and the rule that an account carries descriptors only: no
+      # key that could be a credential survives a load.
+      shell: bento-step {0}
+      run: node scripts/test-mail-model.ts
