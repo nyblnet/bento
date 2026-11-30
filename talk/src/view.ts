@@ -123,6 +123,10 @@ export function hueOf(id: string): number {
   return h % 360
 }
 
+/** Words for the screen: fixed, or said afresh each time they are asked for. */
+export type Words = string | (() => string)
+const say = (w: Words): string => (typeof w === 'function' ? w() : w)
+
 const initial = (name: string): string => ([...(name || '?').trim()][0] ?? '?').toUpperCase()
 
 /** How many of a channel's newest messages are painted at once. */
@@ -145,6 +149,8 @@ export class View {
   private menu: Menu
   private typingTimer = 0
   private pendingNew = 0
+  /** one relabel function per banner on screen */
+  private banners = new Set<() => void>()
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -184,23 +190,48 @@ export class View {
     if (text) s.dataset.timer = String(window.setTimeout(() => { s.textContent = '' }, 4000))
   }
 
-  banner(text: string, action?: { label: string; run: () => void }): HTMLElement {
+  /** A banner's words given as a FUNCTION are said again when the reader
+   *  changes language (relabel); a plain string stays as it was written. */
+  banner(text: Words, action?: { label: Words; run: () => void }): HTMLElement {
     const b = el('div', 'tk-banner')
-    b.appendChild(el('span', '', text))
-    if (action) {
-      const a = el('button', 'tk-btn', action.label)
-      a.type = 'button'
-      a.onclick = () => { action.run(); b.remove() }
-      b.appendChild(a)
+    const span = b.appendChild(el('span'))
+    const a = action ? b.appendChild(el('button', 'tk-btn')) : null
+    const x = b.appendChild(el('button', 'tk-btn tk-icon', '×'))
+    const label = (): void => {
+      span.textContent = say(text)
+      if (a && action) a.textContent = say(action.label)
+      x.title = t('Dismiss')
+      x.setAttribute('aria-label', t('Dismiss'))
     }
-    const x = el('button', 'tk-btn tk-icon', '×')
+    const gone = (): void => { this.banners.delete(label); b.remove() }
+    if (a && action) {
+      a.type = 'button'
+      a.onclick = () => { action.run(); gone() }
+    }
     x.type = 'button'
-    x.title = t('Dismiss')
-    x.setAttribute('aria-label', t('Dismiss'))
-    x.onclick = () => b.remove()
-    b.appendChild(x)
+    x.onclick = gone
+    label()
+    this.banners.add(label)
     this.$('tkBanners').appendChild(b)
     return b
+  }
+
+  /**
+   * The reader chose another language. paint() already re-says most labels;
+   * this also redoes the ones that are set once: the ⋯ trigger's tip and the
+   * rows it last opened with, the banners, the reply bar, the new-messages
+   * pill, and the message rows (their tips and "(edited)" are built with the
+   * row and kept while it is unchanged).
+   */
+  relabel(): void {
+    this.menu.trigger.title = t('More')
+    this.menu.trigger.setAttribute('aria-label', t('More'))
+    this.fillMenu()
+    for (const label of this.banners) label()
+    this.rows.clear()
+    if (this.replyTo) this.setReply(this.replyTo, false)
+    this.paint(false)
+    if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
@@ -386,8 +417,8 @@ export class View {
   private paintPeople(): void {
     const ul = this.$('tkPeople')
     const self = el('li', 'tk-person')
-    self.appendChild(this.avatar(authorId(), authorName() || 'Guest'))
-    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || 'Guest' })))
+    self.appendChild(this.avatar(authorId(), authorName() || t('Guest')))
+    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || t('Guest') })))
     const others = this.host.peers().map((p) => {
       const li = el('li', 'tk-person' + (p.away ? ' away' : ''))
       const dot = el('span', 'tk-avatar', initial(p.name))

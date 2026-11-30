@@ -17497,3 +17497,41 @@ exactly this; that recheck can go once this ships).
   the changed path. Member-key proofs (`keyProven`) are untouched.
 - Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
   app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 — bento/talk: translations (provisional, recommended; unreleased)
+
+bento/talk gets its catalogs before its first release, as the first slice said
+it would. What is settled here, so the next change to `talk/` does not have to
+re-decide it:
+
+- **The language set is bento/type's, and it is derived, never restated.**
+  `LOCALES` in `scripts/build-talk-i18n.mjs` is the list. The About picker is
+  built from the generated `PACKED_LOCALES` (a packed language with no label is
+  a type error), and the browser rig reads the same table for both the
+  languages and the words it expects. No rig, facade or document holds a
+  second copy.
+- **The build script refuses what its siblings skip.** A catalog file missing
+  from `LOCALES`, a `LOCALES` entry with no file, a missing key, a dead key, a
+  changed `{placeholder}` and a `t()` call whose key is not a string literal
+  are all errors, in every mode; `--check` adds a stale `packed.ts`. Keys are
+  swept with the TypeScript parser talk already installs, so a comment that
+  mentions `t()` is not a call.
+- **`pt` is Brazilian in wording**, following bento/slides (see 2026-08-29,
+  the open question on `pt`); `pt-BR` and `pt-PT` both map to it.
+- **A translation reused from another app is reused only in the same sense.**
+  The relay refusals, Save, Cancel, Done, Theme, Dark and the like are
+  bento/slides' wording verbatim. Where the identical English key means
+  something else there, talk says its own thing: slides' "Light" is a font
+  weight, its "New" is "create", its "Edit" is a menu name.
+- **Changing language repaints in place.** `View.relabel()` re-says what is
+  set once (the ⋯ tip and its rows, banners, the reply bar, message rows);
+  banner words are passed as functions for that reason. `window.bento.i18n
+  .setLocale` repaints too, so the pseudo-locale audit exercises the same path
+  as the picker.
+- **Not translated, deliberately or for now:** what people wrote; the starter
+  talk's own messages; the name "Guest" a message is written under when its
+  author set none (it is document content; the People list shows a translated
+  "Guest"); dates and clock times (the browser's locale); and the load
+  refusals `parseDoc` words in `model.ts`, which node rigs import without the
+  i18n runtime.
+- The catalogs are machine-drafted and unreviewed by native speakers.

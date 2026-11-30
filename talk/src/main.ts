@@ -23,7 +23,7 @@ import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
-import { t } from './i18n.ts'
+import { t, locale, setLocale, localeChoices } from './i18n.ts'
 import {
   FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText,
   type TalkDoc,
@@ -232,14 +232,15 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     about: () => openAbout(),
   })
 
-  if (frozen) view.banner(t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
-  else if (isReaderCopy(doc)) view.banner(t('This is a view-only copy. It follows the talk live but cannot write to it.'))
-  else if (doc.readonly) view.banner(t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
-  if (repaired.length) view.banner(t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+  // (functions, so a banner is said again when the reader changes language)
+  if (frozen) view.banner(() => t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
+  else if (isReaderCopy(doc)) view.banner(() => t('This is a view-only copy. It follows the talk live but cannot write to it.'))
+  else if (doc.readonly) view.banner(() => t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
+  if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
 
   if (session) {
     session.onPeers(() => view.refreshLive())
-    session.onNotice((n) => view.banner(noticeText(n)))
+    session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
@@ -285,11 +286,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) return
     const extra = messageCount(recovered) - messageCount(store.doc)
     view.banner(
-      extra > 0
+      () => extra > 0
         ? t('This browser kept {n} message(s) that are not in this file.', { n: extra })
         : t('This browser kept a different version of this talk than the file holds.'),
       {
-        label: t('Restore'),
+        label: () => t('Restore'),
         run: () => { store.replaceDoc(recovered); view.status(t('Restored — save to keep it in the file')) },
       },
     )
@@ -337,7 +338,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     ta.focus()
   }
 
-  function openAbout(): void {
+  function openAbout(atLanguage = false): void {
     const body = document.createElement('div')
     body.className = 'tk-form tk-about'
     const p = (text: string, cls = ''): HTMLElement => {
@@ -366,6 +367,30 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     themeRow.append(sel)
     body.append(themeRow)
 
+    // The language is the READER's (this browser's), like the theme: it is
+    // never written into the talk. Each choice is labelled in its own language.
+    const langRow = document.createElement('label')
+    langRow.textContent = t('Language')
+    const lang = document.createElement('select')
+    lang.id = 'tkLang'
+    for (const c of localeChoices()) {
+      const o = document.createElement('option')
+      o.value = c.code
+      o.lang = c.code
+      o.textContent = c.label
+      o.selected = c.code === locale()
+      lang.append(o)
+    }
+    lang.onchange = () => {
+      setLocale(lang.value)
+      view.relabel()
+      // this dialog's own words are rebuilt by opening it again
+      d.close()
+      openAbout(true)
+    }
+    langRow.append(lang)
+    body.append(langRow)
+
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
     upd.onclick = async () => {
@@ -387,6 +412,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     const d = createDialog({ title: t('About'), content: body, actions: [close] })
     close.onclick = () => d.close()
     d.open()
+    if (atLanguage) lang.focus()
   }
 
   // ─────────────────────────────────────────────────────────── scripting
@@ -421,7 +447,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     get channel() { return store.channelId },
     peers,
     live: liveState,
-    i18n: i18nApi,
+    // setLocale here repaints, as the picker in About does
+    i18n: { ...i18nApi, setLocale: (code: string) => { setLocale(code); view.relabel() } },
     canWriteInPlace,
   })
 }

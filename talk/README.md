@@ -39,9 +39,33 @@ talking.
 Channels (create, rename, topic, delete), messages with a little markdown,
 replies, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
-light and dark themes, a phone layout, and the scripting surface every bento app
-has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`).
+light and dark themes, a phone layout, translations, and the scripting surface
+every bento app has (`window.bento`: `doc`, `read()`, `serialize()`,
+`loadDoc()`, `post()`, `edit()`, `remove()`, `react()`, `addChannel()`).
+
+### Languages
+
+The interface is English plus the catalogs in `src/i18n/`: Japanese (`ja`),
+Simplified and Traditional Chinese (`zh-Hans`, `zh-Hant`), Spanish (`es`),
+French (`fr`), German (`de`), Italian (`it`) and Portuguese (`pt`, Brazilian in
+wording, as in bento/slides). That sentence is a description, not the list:
+the list is `LOCALES` in `scripts/build-talk-i18n.mjs`, `ls talk/src/i18n/` is
+the check, and the script fails when the two disagree. The picker in About is
+built from the packed table, so it cannot offer a different set.
+
+- The language is the **reader's**: the browser's, or the choice made in About
+  (kept in this browser). It is never written into the talk, and what people
+  wrote is never translated.
+- **A new UI string goes into every catalog in the same pull request.** Strings
+  are English-as-key through `t()` (never at module scope), the per-locale
+  files are the source, and `node scripts/build-talk-i18n.mjs` packs them into
+  `src/i18n/packed.ts`. `--check` (run in CI) fails on a stale table, a missing
+  or dead key, a changed `{placeholder}`, a `t()` call whose key is not a
+  literal, and a catalog file `LOCALES` does not name.
+- The catalogs were **machine-drafted and have not been reviewed by native
+  speakers**. Corrections are welcome as ordinary edits to one catalog file.
+- Dates and clock times follow the browser's own locale, not the language
+  chosen in About.
 
 ## What is not, yet
 
@@ -49,8 +73,6 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
   message rather than opened: this build has no password gate, and opening an
   encrypted file as a new talk would put an empty conversation one save away
   from overwriting it.
-- **Translations.** Every string goes through the shared i18n runtime, with no
-  catalogs yet; the interface is English.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
@@ -100,6 +122,7 @@ npm run build:single   # → dist-single/Bento_Talk.bento.html; a local build, n
 ```sh
 cd talk && node_modules/.bin/tsc -b && npm run build:single
 node ../scripts/shell-gate.mjs dist-single/Bento_Talk.bento.html
+node ../scripts/build-talk-i18n.mjs --check # catalogs complete, packed table current
 node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine

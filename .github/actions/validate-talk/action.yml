@@ -56,3 +56,12 @@ runs:
       # copy written to offline merges back both ways.
       shell: bento-step {0}
       run: node scripts/test-talk-sync.ts
+
+    - name: Talk i18n packed table is current
+      # The catalogs are the source; what ships is the key-once table packed
+      # from them. Fails on a stale table, a key the source uses and a catalog
+      # lacks, a key a catalog kept after the source dropped it, a translation
+      # whose {placeholders} differ from its key's, a t() call whose key is not
+      # a literal, and a catalog file the script's LOCALES does not list.
+      shell: bento-step {0}
+      run: node scripts/build-talk-i18n.mjs --check

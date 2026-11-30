@@ -22,11 +22,21 @@
 //      (server/sync-worker's Room over routeWebSocket): Start live session, an
 //      invite copy, messages both ways, presence, typing, unread, concurrent
 //      reactions, a view-only copy that follows and cannot write — and nothing
-//      the relay carried is readable.
+//      the relay carried is readable;
+//   9. the interface follows the READER's language and the file never learns
+//      it: a stored choice puts the bar, the composer and the menu in that
+//      language; the About picker offers every packed language and repaints
+//      everything on a change; the saved bytes carry no language attribute and
+//      no translated string; and under the pseudo-locale no chrome string is
+//      left in plain English (nothing bypasses t()).
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
+// Mutation for 9, same way: in talk/src/view.ts relabel(), drop the two lines
+// that re-say the ⋯ trigger's tip → four rows of 9 go red, each naming the
+// tip still in the language before. (The catalogs' own mutant is on the build
+// script: see the header of scripts/build-talk-i18n.mjs.)
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -389,6 +399,151 @@ try {
   ok(docOf(await ana.evaluate(() => window.bento.serialize())).collab.on === false, 'Stop sharing takes this copy offline and saves it dormant')
   ok(outside.length === 0 && world.log.other.length === 0, `no request left the page and no socket went anywhere but the relay (requests ${outside.length}, other sockets ${world.log.other.length})`)
   await anaCtx.close(); await benCtx.close(); await eveCtx.close()
+  // ---- 9. the reader's language ----------------------------------------------------------------
+  // The languages and the expected words are DERIVED from the generated table
+  // (never restated here), so this section cannot disagree with the build.
+  {
+    const { PACKED, PACKED_LOCALES } = await import('../talk/src/i18n/packed.ts')
+    const first9 = PACKED_LOCALES[0]
+    const last9 = PACKED_LOCALES.at(-1)
+    const word = (loc, key, vars = {}) => {
+      let out = PACKED[key]?.[PACKED_LOCALES.indexOf(loc)] || key
+      for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, String(v))
+      return out
+    }
+    ok(PACKED_LOCALES.length > 1 && first9 !== last9 && word(first9, 'Save') !== 'Save' && word(last9, 'Save') !== word(first9, 'Save'),
+      `the packed table holds more than one language (${PACKED_LOCALES.join(', ')})`)
+
+    const lc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await lc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await lc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await lc.addInitScript((l) => { if (!localStorage.getItem('bento-lang')) localStorage.setItem('bento-lang', l) }, first9)
+    const lp = await lc.newPage()
+    const lerrors = []
+    lp.on('pageerror', (e) => lerrors.push(e.message))
+    await lp.goto(ORIGIN + '/fresh.html')
+    await lp.waitForFunction(() => window.bento && window.bento.doc)
+
+    const bar = await lp.evaluate(() => ({
+      save: document.querySelector('#tkSave').textContent,
+      live: document.querySelector('#tkLive .tk-long').textContent,
+      composer: document.querySelector('#tkInput').placeholder,
+      more: document.querySelector('#tkRight .bkm-trigger').title,
+    }))
+    ok(bar.save === word(first9, 'Save') && bar.live === word(first9, 'Start live session') && bar.more === word(first9, 'More'),
+      `with ${first9} chosen in this browser, the bar is in that language (${bar.save} / ${bar.live})`)
+    ok(bar.composer === word(first9, 'Message #{name}', { name: 'general' }), `and so is the composer's prompt (${bar.composer})`)
+    await lp.click('#tkRight .bkm-trigger')
+    const rows = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
+    ok(rows.some((r) => r.includes(word(first9, 'Save a copy…'))) && rows.some((r) => r.includes(word(first9, 'About bento/talk'))) && !rows.some((r) => r.includes('Save a copy…')),
+      `and so are the menu's rows (${rows.length} rows)`)
+
+    // the picker, in About: every packed language, each under its own code
+    await lp.locator('#tkRight .bkm-menu').getByText(word(first9, 'About bento/talk'), { exact: true }).click()
+    await lp.waitForSelector('#tkLang')
+    const offered = await lp.$$eval('#tkLang option', (os) => os.map((o) => o.value))
+    ok(JSON.stringify(offered) === JSON.stringify(['en', ...PACKED_LOCALES]) && await lp.$eval('#tkLang', (s) => s.value) === first9,
+      `About offers English and every packed language, with the current one chosen (${offered.join(' ')})`)
+    await lp.selectOption('#tkLang', last9)
+    await lp.waitForFunction((w) => document.querySelector('#tkSave').textContent === w, word(last9, 'Save'), { timeout: 5000 }).catch(() => {})
+    const after = await lp.evaluate(() => ({
+      save: document.querySelector('#tkSave').textContent,
+      more: document.querySelector('#tkRight .bkm-trigger').title,
+      composer: document.querySelector('#tkInput').placeholder,
+      about: document.querySelector('.bkd-title')?.textContent,
+      dialogs: document.querySelectorAll('.bkd-card').length,
+      stored: localStorage.getItem('bento-lang'),
+      picked: document.querySelector('#tkLang')?.value,
+    }))
+    ok(after.save === word(last9, 'Save') && after.more === word(last9, 'More') && after.composer === word(last9, 'Message #{name}', { name: 'general' }),
+      `choosing ${last9} repaints the bar, the ⋯ tip and the composer at once (${after.save} / ${after.more})`)
+    ok(after.about === word(last9, 'About') && after.dialogs === 1 && after.picked === last9 && after.stored === last9,
+      `the dialog itself is in the new language, and the choice is kept in this browser (${after.about}; stored ${after.stored})`)
+
+    // the file never learns the reader's language
+    await lp.keyboard.press('Escape')
+    await lp.evaluate(() => { window.bento.post('written while the interface was translated') })
+    const bytes = await lp.evaluate(() => window.bento.serialize())
+    const tag = (html, name) => (html.match(new RegExp(`<${name}\\b[^>]*>`)) ?? [''])[0]
+    ok(tag(bytes, 'html') === tag(shell, 'html') && tag(bytes, 'body') === tag(shell, 'body') && !/\sdir=/.test(tag(bytes, 'html') + tag(bytes, 'body')),
+      `the saved file's html and body tags are the shell's own: no language or direction was written (${tag(bytes, 'html')})`)
+    // every translation in both languages that is long or non-ASCII enough not
+    // to turn up in base64 by chance, and that the pristine shell does not hold
+    const needles = [...new Set([first9, last9].flatMap((loc) => Object.keys(PACKED).map((k) => [k, word(loc, k)])
+      .filter(([k, v]) => v !== k && (v.length >= 12 || /[^\x00-\x7f]/.test(v)) && !shell.includes(v)).map(([, v]) => v)))]
+    const leaked = needles.filter((v) => bytes.includes(v))
+    ok(needles.length > 100 && leaked.length === 0 && docOf(bytes).channels[0].messages.at(-1).text === 'written while the interface was translated',
+      `and none of ${needles.length} translated strings is in its bytes (found ${JSON.stringify(leaked.slice(0, 3))})`)
+    ok(!/"lang"|"locale"/.test(JSON.stringify(docOf(bytes))), 'nor is there a language field in the talk')
+
+    // ---- the pseudo-locale: nothing on screen bypasses t() ----
+    // Set through window.bento.i18n, which repaints as the picker does. Put as
+    // much chrome on screen as one page holds first: a named author, an own
+    // message that was edited (its controls and "(edited)"), the reply bar.
+    await lp.click('#tkMe')
+    await lp.fill('.bkd-card input', 'Ana Example')
+    await lp.press('.bkd-card input', 'Enter')
+    const mine = await lp.evaluate(() => { const id = window.bento.post('first draft'); window.bento.edit(id, 'second draft'); return id })
+    await lp.waitForSelector(`#tkList .tk-msg[data-id="${mine}"] .tk-edited`)
+    await lp.hover(`#tkList .tk-msg[data-id="${mine}"]`)
+    await lp.click(`#tkList .tk-msg[data-id="${mine}"] .tk-act:nth-child(2)`)
+    await lp.waitForFunction(() => !document.querySelector('#tkReplying').hidden)
+    await lp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+
+    // Every string a person can see or a screen reader says, outside what the
+    // talk itself contains (message text, names, channel names, topics, the
+    // title), clock times, emoji, the wordmark, and the language names (each
+    // is written in its own language on purpose). A day divider counts unless
+    // it is a date (digits): "Today", "Yesterday" and "New" are chrome.
+    const plain = () => lp.evaluate(() => {
+      const SKIP = 'script, style, .tk-word, .tk-name, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
+      const bad = []
+      let seen = 0
+      const check = (s, what = '') => { if (!/\p{L}/u.test(s)) return; if (s.includes('⟦')) seen++; else bad.push(what + s) }
+      const walk = (node) => {
+        if (node.nodeType === 3) { check(node.nodeValue.trim()); return }
+        if (node.nodeType !== 1 || node.matches(SKIP)) return
+        if (node.matches('.tk-day:not(.tk-new)') && /\d/.test(node.textContent)) return
+        for (const a of ['title', 'placeholder', 'aria-label']) check(node.getAttribute(a) ?? '', a + '=')
+        // .tk-text holds the message: only its "(edited)" mark is chrome
+        if (node.matches('.tk-text')) { for (const c of node.children) if (c.matches('.tk-edited')) walk(c); return }
+        // the button's words are the reader's own name once one is set
+        if (node.id === 'tkMe') return
+        for (const c of node.childNodes) walk(c)
+      }
+      walk(document.body)
+      return { bad, seen }
+    })
+    const main9 = await plain()
+    ok(main9.bad.length === 0 && main9.seen > 30,
+      `under the pseudo-locale no chrome string in the bar, the list or the composer is left in English (${main9.seen} strings checked; plain: ${JSON.stringify(main9.bad.slice(0, 5))})`)
+    ok(await lp.$eval('#tkReplying', (n) => n.textContent.includes('⟦')) && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-edited`, (n) => n.textContent.includes('⟦'))
+      && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-act`, (n) => n.title.includes('⟦')),
+      'including what is built once: the reply bar, "(edited)" and a message\'s own controls')
+    await lp.click('#tkRight .bkm-trigger')
+    const menu9 = await plain()
+    const rows9 = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
+    ok(menu9.bad.length === 0 && rows9.length === rows.length && rows9.every((r) => r.includes('⟦')),
+      `nor in the ⋯ menu's ${rows9.length} rows (plain: ${JSON.stringify(menu9.bad.slice(0, 5))})`)
+    await lp.locator('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item').last().click()
+    await lp.waitForSelector('#tkLang')
+    const about9 = await plain()
+    ok(about9.bad.length === 0 && await lp.$eval('.bkd-title', (n) => n.textContent.includes('⟦')), `nor in About (plain: ${JSON.stringify(about9.bad.slice(0, 5))})`)
+    await lp.close()
+
+    // a banner is said once, when the file opens: it too follows a change
+    const bp = await lc.newPage()
+    await bp.goto(ORIGIN + '/reading.html')
+    await bp.waitForFunction(() => window.bento && window.bento.doc)
+    await bp.evaluate((l) => window.bento.i18n.setLocale(l), last9)
+    const was = await bp.$eval('#tkBanners .tk-banner span', (n) => n.textContent)
+    await bp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    const now9 = await bp.$eval('#tkBanners .tk-banner', (n) => ({ text: n.querySelector('span').textContent, tip: n.querySelector('.tk-icon').title }))
+    ok(was === word(last9, 'This is a reading copy: the conversation as it was saved. Nothing you do here changes it.') && now9.text.startsWith('⟦') && now9.tip.startsWith('⟦'),
+      `a banner already on screen is said again in the new language (${JSON.stringify(now9.text.slice(0, 24))})`)
+    ok(lerrors.length === 0, `and none of it raised a page error (${JSON.stringify(lerrors)})`)
+    await lc.close()
+  }
 } finally {
   await browser.close()
   server.close()
