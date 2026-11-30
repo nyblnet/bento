@@ -77,3 +77,11 @@ runs:
       # "this event" or "all events" edit lands.
       shell: bento-step {0}
       run: node scripts/test-mail-callayout.ts
+
+    - name: Mail conversations and search rig
+      # Which messages are one conversation (by reference chain, never by
+      # subject; the same in every folder; Trash and Spam kept apart), and
+      # what a search matches: every operator, negation, phrases, day edges
+      # in a stated zone, the body index. Also the starter mail's shape.
+      shell: bento-step {0}
+      run: node scripts/test-mail-thread.ts

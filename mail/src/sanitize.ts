@@ -33,6 +33,9 @@ export interface SafeHtml {
   blocked: number;
   /** tracking-sized images dropped even when remote content is allowed */
   trackers: number;
+  /** the message's links, in order. The markup holds no href: `<a data-link="3">`
+   *  is links[2], and the reader opens it only after showing where it goes */
+  links: Array<{ href: string; text: string }>;
 }
 
 export interface SanitizeOptions {
@@ -62,6 +65,7 @@ const ATTRS = new Set([
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|bmp);base64,[a-z0-9+/=\s]*$/i;
 const MAX_NODES = 60_000;
 const MAX_DEPTH = 300;
+const MAX_LINKS = 500;
 
 /** The only functions a style value may call. None can name a resource.
  *  url(), src(), image(), image-set(), cross-fade(), var() and anything a
@@ -156,7 +160,7 @@ export function safeHref(raw: string): string {
 }
 
 export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
-  const res: SafeHtml = { html: '', blocked: 0, trackers: 0 };
+  const res: SafeHtml = { html: '', blocked: 0, trackers: 0, links: [] };
   let src: Document;
   try { src = new DOMParser().parseFromString(source, 'text/html'); }
   catch { return res; }
@@ -194,7 +198,10 @@ export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
 
       if (tag === 'a') {
         const href = safeHref(el.getAttribute('href') ?? '');
-        if (href) { made.setAttribute('href', href); made.setAttribute('rel', 'noreferrer noopener'); }
+        if (href && res.links.length < MAX_LINKS) {
+          const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+          made.setAttribute('data-link', String(res.links.push({ href, text })));
+        }
       }
 
       if (tag === 'img') {
