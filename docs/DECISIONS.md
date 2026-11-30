@@ -17443,3 +17443,18 @@ exactly this; that recheck can go once this ships).
   the changed path. Member-key proofs (`keyProven`) are untouched.
 - Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
   app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 · The People panel's identity recheck is removed
+
+The session now keeps a peer's previous identity verdict while it verifies the
+next beat (entry above), so the slides People panel no longer needs the 250 ms
+recheck it kept for a row that had shown a proven identity ("One recheck",
+2026-11-30). A row reads what the session reports when it is built: a peer
+whose identity is no longer proven reads "not verified" at once, and a peer
+who keeps proving never reads it in between.
+
+- Guarded by `scripts/test-slides-people-tiers-browser.mjs`: the last peer to
+  beat keeps its ✓ across re-beats (red when the session's transient unproven
+  is put back), and a peer whose later beats stop proving reads "not verified"
+  within 300 ms while every peer beats every 100 ms (red when the row keeps its
+  cached answer).
