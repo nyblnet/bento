@@ -17944,6 +17944,35 @@ there is no route to delete either. An upload already running is not stopped.
 - **The rig parses the export back** with its own stricter scanner, on fixed
   hostile rows and 2,000 seeded talks. It replaces `toPlainText` and its row.
 
+## 2026-11-30 — bento/mail: a message is shown in a frame the app cannot reach into, with no links in it (unreleased)
+
+- **The frame's sandbox is empty.** No script, and an opaque origin, so message
+  content never shares the mailbox's origin, even if something in it ran. The
+  app cannot read the frame, so it cannot measure it or see a click: the frame
+  has a fixed height and scrolls (by keyboard too). Never add
+  `allow-same-origin` to size it, or `allow-scripts`. Its policy, with
+  `default-src 'none'`, is the second layer.
+- **No element in a message has an `href`.** Links are numbered, and the app
+  lists them with their real destinations. Only http and https open, on a
+  confirming click, with noopener and noreferrer; mailto opens a draft.
+  **The sandbox was not enough.** With hrefs put back, modified clicks on a
+  link in the empty-sandbox frame opened three pages and requested the site in
+  Chromium, despite `<base target="_blank">`. In WebKit the same clicks opened
+  none. Measured on Playwright 1.61.1's builds; the reader rig keeps both as
+  rows.
+- **CSS from a message is rebuilt from the browser's parse, never edited as
+  text.** Deleting text joins its neighbours: `ur<l(` became `url(`. The
+  allowlist covers the functions a value may call, not properties. CSS loads
+  nothing, even after the reader allows images.
+- **Remote images are allowed for one drawing of one message, never
+  remembered.** A redraw would fetch them again, so saving a reply told the
+  sender when (a rig row found it); now every redraw starts with them off. `From` is not
+  authenticated: after one "always for this sender", anyone who forges that
+  address gets their images loaded. A per-sender choice needs verified senders
+  first.
+- **A reply or forward quotes text.** The composer has no HTML, so nothing from
+  a message's markup leaves the sealed frame that way.
+
 ## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
 
 - **One way out, with an exact check.** `outgoing()` filters account fields
