@@ -239,8 +239,13 @@ runs:
       # The log's account index is ECVRF-P256-SHA256-TAI (RFC 9381): every
       # Appendix B.1 vector proves and verifies byte for byte, tampered proofs,
       # keys and inputs are refused, and an address's index is the VRF output,
-      # never a plain hash of the address. A roster-log change touches no
-      # shipped surface. Its mutants are in test-directory-mutants.ts.
+      # never a plain hash of the address. The log object: the strict leaf
+      # grammar, the genesis leaf, the RFC 6962 tree against the reference
+      # vectors and a naive implementation, C2SP checkpoints an independent
+      # Ed25519 verify accepts, a local test witness (cosign, bad proof, 409
+      # resync, outage), the time rules, and config drift answering 500. A
+      # roster-log change touches no shipped surface. Its mutants are in
+      # test-directory-mutants.ts.
       shell: bento-step {0}
       run: node scripts/test-directory-log.ts
 
