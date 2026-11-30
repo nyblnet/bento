@@ -15,7 +15,7 @@ import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, saveFile, serializeAuto, currentFileName, canWriteInPlace, parseEnvelope,
-  decryptEnvelope, setEncryptionPassword, isEncryptionActive, type EncEnvelope,
+  decryptEnvelope, setEncryptionPassword, isEncryptionActive, registerPreview, type EncEnvelope,
 } from '../../kernel/src/save.ts'
 import { checkForUpdates, applyUpdate, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts'
 import { startTheme, setTheme, themeChoice, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -33,6 +33,7 @@ import { Store } from './store.ts'
 import { Canvas, Z_MAX, Z_MIN, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
+import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -217,6 +218,9 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     },
   })
   if (saved.snap === false) canvas.snap = false
+  // a still of the first page in every save; the kernel keeps it out of an
+  // encrypted one
+  registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
 
   // ── the bar
   const mark = el('span', 'd-mark')

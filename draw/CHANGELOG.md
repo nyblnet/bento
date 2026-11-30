@@ -75,6 +75,11 @@ The first slice: one person, one file, diagrams and a whiteboard.
   in one undo step: shapes, connectors still attached, labels, colours and
   corners. A list says what could not be brought in, such as pictures, links
   and shapes this app does not have. Nothing in the file is run or fetched.
+- **A picture in file managers.** A saved file carries a still of its first
+  page, which thumbnails and preview panes can show. It is at most about
+  64 KB: a large drawing is shown without its words, or as its title. A
+  password-protected drawing never has one, and protecting a drawing removes
+  the one it had.
 - **Eight more languages.** The interface also reads in Japanese, Simplified
   and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
   Pick one in About. The choice belongs to the reader and is never written
