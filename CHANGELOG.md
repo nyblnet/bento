@@ -49,6 +49,10 @@ pre-1.0.
   When the app you opened the file in has seen your bento/id account deleted,
   your other devices in the session show "account deleted", with no ✓,
   instead of "this sign-in was revoked". Other people's rows never show it.
+- **A live deck can join its session inside an app that allows it.** An
+  embedded view keeps a deck off the network. When the app showing it names
+  the one relay its deck may use, a live deck now joins its session there,
+  and nothing else is let through. Anywhere that names none, nothing changes.
 
 ## [1.3.0] — 2026-11-22
 
