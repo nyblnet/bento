@@ -641,7 +641,8 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       const e2 = await until(async () => { const x = await box(alice2.page); return x?.state === 'ended' && x }, 30000)
       ok(e2?.why === 'deleted', `[alice-2] bento/home ended the sign-in as deleted (${e2?.why ?? (await box(alice2.page))?.state})`)
       await tab2.close()
-      rowsB = await until(async () => { const r = await peopleRows(fb); return !rowsFor(r, PEOPLE.alice).some(verified) && r }, 30000) || await peopleRows(fb)
+      // a possession proof bob accepted stands up to ID_RESEND_WINDOW_MS (45 s), and the panel caches an answer 30 s
+      rowsB = await until(async () => { const r = await peopleRows(fb); return !rowsFor(r, PEOPLE.alice).some(verified) && r }, 90000) || await peopleRows(fb)
       ok(!rowsFor(rowsB, PEOPLE.alice).some(verified), `[bob] no browser of alice's is verified any more: ${JSON.stringify(rowsB.map((r) => r.text))}`)
       const bb = await box(bob.page)
       ok(bb?.state === 'signed-in', `[bob] is still signed in (${bb?.state}: ${bb?.text})`)
