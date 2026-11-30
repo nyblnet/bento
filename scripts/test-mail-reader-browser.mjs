@@ -37,15 +37,19 @@
 // Every http(s) request is aborted and recorded: the rig never touches the
 // network, and any attempt is a failure unless a step expects it.
 //
-// Mutations (each run, judged by exit code; all went red in Chromium, and in
-// WebKit unless marked "Chromium"):
-//   - frame.ts sandbox 'allow-same-origin', and 'allow-scripts': row 2;
-//   - sanitize.ts leaving the href in the markup: the href row in both
-//     engines. In Chromium the click row too: the modified clicks opened three
-//     pages. In WebKit none opened;
+// Mutations (each judged by exit code, on a build that succeeded; run on both
+// engines unless marked). All went red:
+//   - frame.ts sandbox 'allow-same-origin', and 'allow-scripts': the sandbox
+//     rows, here and in the imported message;
+//   - sanitize.ts leaving the href in the markup: the href row. In Chromium the
+//     click rows too: modified clicks opened three pages. In WebKit none did;
 //   - frame.ts wrapping the body in opacity:0: the pixel row, alone;
-//   - mail-reader.ts passing `remote: true` to sanitizeHtml always (Chromium):
-//     3 and 4. 1 stays green: the frame's policy still refuses the loads.
+//   - mail-reader.ts remembering the sender, saved: reply, forward, import,
+//     same-sender and opened-again rows; keeping the yes across redraws: reply,
+//     forward and opened-again. Each then stops the run at the next wait;
+//   - reading the senders an older build saved, without removing them: the
+//     rows on the saved and reopened file;
+//   - mail-compose.ts quoting the raw HTML (Chromium): all four quoting rows.
 //
 // BENTO_BROWSER=webkit runs the same rows on WebKit.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
