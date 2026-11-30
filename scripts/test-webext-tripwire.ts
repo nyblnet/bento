@@ -41,11 +41,17 @@ ok(new URL(C.LIST_URL).origin !== C.LIBRARY_ORIGIN, 'the list is not served by t
 ok(JSON.stringify(C.KEY) === JSON.stringify(RELEASE_KEY), 'the list must be signed with the release key (release.js, pinned to the kernel\'s)')
 ok(['kty', 'crv', 'x', 'y'].every((k) => (C.KEY as any)[k] === (releasePublicKey() as any)[k]), 'and that key is kernel/src/update.ts\'s PUBLIC_KEY_JWK')
 ok(Array.isArray(C.FRAME_ORIGINS) && C.FRAME_ORIGINS.every((o: string) => new URL(o).origin === o && o.startsWith('https://')), `frame origins are https origins (${JSON.stringify(C.FRAME_ORIGINS)})`)
+ok(C.SIGNIN_ORIGIN === 'https://signin.id.bento.page', `the sign-in host is https://signin.id.bento.page (${C.SIGNIN_ORIGIN})`)
+ok(C.SIGNIN_LIST_URL === 'https://bento.page/releases/id-signin/served.json', `its list is read from the release channel, a list of its own (${C.SIGNIN_LIST_URL})`)
+ok(new URL(C.SIGNIN_LIST_URL).origin !== C.SIGNIN_ORIGIN && C.SIGNIN_LIST_URL !== C.LIST_URL, 'not served by the host it describes, and not bento/home\'s list')
 const man = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'))
-const watched = [C.LIBRARY_ORIGIN, ...C.FRAME_ORIGINS].map((o: string) => `${o}/*`)
+const watched = [C.LIBRARY_ORIGIN, ...C.FRAME_ORIGINS, C.SIGNIN_ORIGIN].map((o: string) => `${o}/*`)
 const cs = man.content_scripts.filter((c: any) => c.js.includes('src/tripwire-observe.js'))
-ok(cs.length === 1 + (C.FRAME_ORIGINS.length ? 1 : 0), 'one tripwire content script for the library (and one for the frame site once named)')
-ok(JSON.stringify(cs.flatMap((c: any) => c.matches)) === JSON.stringify(watched), `it runs on exactly the watched origins (${JSON.stringify(cs.flatMap((c: any) => c.matches))})`)
+ok(cs.length === 2 + (C.FRAME_ORIGINS.length ? 1 : 0), 'one tripwire content script for the library, one for the sign-in host (and one for the frame site once named)')
+ok(JSON.stringify(cs.flatMap((c: any) => c.matches).sort()) === JSON.stringify([...watched].sort()), `they run on exactly the watched origins (${JSON.stringify(cs.flatMap((c: any) => c.matches))})`)
+const csSignin = cs.find((c: any) => JSON.stringify(c.matches) === JSON.stringify([`${C.SIGNIN_ORIGIN}/*`]))
+ok(csSignin?.world === 'ISOLATED' && csSignin?.run_at === 'document_start' && csSignin?.all_frames === false && csSignin?.match_origin_as_fallback === true,
+  'the sign-in host is watched as a TOP-LEVEL page (frame-ancestors \'none\'), isolated, from document_start, and in blob:/about: documents of its origin')
 ok(JSON.stringify(cs[0]?.matches) === JSON.stringify([`${C.LIBRARY_ORIGIN}/*`]), 'the first is the library\'s')
 ok(cs[0]?.world === 'ISOLATED' && cs[0]?.run_at === 'document_start', 'isolated world, from document_start')
 ok(cs[0]?.all_frames === false && cs[0]?.match_origin_as_fallback === true, 'the library is watched as a TOP-LEVEL page only (it is never framed), and in blob:/about: documents of its origin too (ruling C1, C3)')
@@ -535,6 +541,88 @@ fs.writeFileSync(out, JSON.stringify(tampered))
 const r3 = runS('--build', build, '--out', path.join(work, 'x.json'), '--key', throwaway, '--dev', '--held', out)
 ok(r3.status !== 0 && !fs.existsSync(path.join(work, 'x.json')), 'a held list whose signature fails is never built on')
 void execFileSync
+
+// --- the sign-in host: a list of its own -----------------------------------------------
+section('the sign-in host\'s list (bento/id-signin/served): written from server/signin, read by the extension')
+{
+  const S = await import(path.join(ROOT, 'scripts/lib/signin-served.mjs'))
+  const { siteHandler } = await import(path.join(ROOT, 'server/signin/local.mjs'))
+  const { FILES, HEADERS } = await import(path.join(ROOT, 'server/signin/src/worker.js'))
+  const SO = 'https://signin.id.bento.page'
+  const relS = await S.describeSignin({ at: '2026-11-01T00:00:00.000Z' })
+  const siteS = relS.origins[SO]
+  const listS = S.nextSignin(null, relS, '2026-11-01T00:00:00.000Z')
+  ok(S.SIGNIN_TYPE === J.SIGNIN_TYPE && S.SIGNIN_ORIGIN === C.SIGNIN_ORIGIN && listS.type === J.SIGNIN_TYPE && listS.v === J.SERVED_V, 'type, version and origin agree on both sides')
+  ok(J.servedProblem(listS, J.SIGNIN_TYPE) === null, `the reader accepts the writer's sign-in list (${J.servedProblem(listS, J.SIGNIN_TYPE)})`)
+  ok(siteS?.role === 'signin' && JSON.stringify(relS.workers) === '[]', 'one origin, role signin, no worker')
+  ok(JSON.stringify(Object.keys(siteS.files).sort()) === JSON.stringify(Object.keys(FILES).sort()), `every path the worker serves is listed, and nothing else (${Object.keys(siteS.files).length})`)
+  // the list against what the honest worker actually answers
+  const handler = await siteHandler()
+  let same = 0
+  const off: string[] = []
+  for (const [p, e] of Object.entries(siteS.files) as [string, any][]) {
+    const r = await handler(new Request(`${SO}${p}`))
+    const body = Buffer.from(await r.arrayBuffer())
+    const good = r.status === 200 && sha(body) === e.sha256 && body.length === e.bytes &&
+      (e.kind !== 'document' || (r.headers.get('content-security-policy') === e.csp && r.headers.get('cache-control') === e.cacheControl))
+    if (good) same++; else off.push(p)
+  }
+  ok(off.length === 0 && same === Object.keys(FILES).length, `the honest worker's answer at every listed path is the listed bytes, CSP and Cache-Control (${off.join(' ') || 'all'})`)
+  const docs = Object.entries(siteS.files).filter(([, e]: any) => e.kind === 'document') as [string, any][]
+  ok(docs.length >= 4 && docs.every(([, e]) => e.csp === HEADERS['content-security-policy'] && e.scripts.length >= 1 && e.scripts.every((x: any) => x.src && siteS.files[x.src]?.kind === 'asset') && e.elements.length > 0),
+    `each document lists its external scripts (files the host serves), its element sequence and the host's CSP (${docs.map(([p]) => p).join(' ')})`)
+  ok(J.servedProblem(listS) !== null && J.servedProblem(list1, J.SIGNIN_TYPE) !== null, 'neither list\'s type stands in for the other\'s')
+  ok((await J.acceptServed(null, await sign(list1), K.jwk, J.SIGNIN_TYPE)).status === 'invalid' && (await J.acceptServed(null, await sign(listS), K.jwk)).status === 'invalid',
+    'a genuine bento/home list offered at the sign-in URL is invalid, and the other way round')
+  ok((await J.acceptServed(null, await sign(listS), K.jwk, J.SIGNIN_TYPE)).status === 'ok', 'the genuine sign-in list is taken (positive control)')
+  const asRole = (l: any, o: string, role: string) => JSON.parse(JSON.stringify(l).replace(`"role":"${l.releases[0].origins[o].role}"`, `"role":"${role}"`))
+  ok(J.servedProblem(asRole(listS, SO, 'library'), J.SIGNIN_TYPE) !== null, 'a sign-in list cannot describe a library')
+  ok(J.servedProblem(asRole(list1, 'https://home.bento.page', 'signin')) !== null, 'a bento/home list cannot describe the sign-in host')
+  ok(J.servedProblem({ ...listS, releases: [{ ...relS, workers: ['/signin.js'] }] }, J.SIGNIN_TYPE) !== null, 'a sign-in release that registers a worker is malformed (the host sends worker-src \'none\')')
+  ok(J.servedProblem({ ...listS, app: 'bento-slides' }, J.SIGNIN_TYPE) !== null, 'a sign-in list carrying `app` is refused')
+
+  // the judge on the sign-in host
+  const doc = siteS.files['/account']
+  const loadedOf = (over: Record<string, string | null> = {}) => ['/account.js', '/account-client.js', '/directory-client.js', '/signin.css']
+    .map((p) => ({ url: `${SO}${p}`, sha256: p in over ? over[p] : siteS.files[p].sha256 }))
+  const sObs = (o: any = {}) => ({
+    role: 'signin', url: `${SO}/account`, complete: true, viaWorker: false, size: doc.bytes, bytes: { sha256: doc.sha256 }, csp: [doc.csp], cacheControl: [doc.cacheControl],
+    scripts: [{ src: '/account.js', sha256: siteS.files['/account.js'].sha256 }], elements: doc.elements, flags: [], workers: [], cache: [], loaded: loadedOf(), ...o,
+  })
+  const vs = (o: any, list: any = listS) => J.judge(o, list, SO, Date.parse('2026-11-02T00:00:00.000Z'))
+  ok(vs(sObs()).verdict === 'ok', `the honest sign-in page, its imports and stylesheet: ok (${rulesOf(vs(sObs()))})`)
+  ok(rulesOf(vs(sObs({ loaded: loadedOf({ '/account-client.js': 'c'.repeat(64) }) }))) === 'loaded', 'an imported module with other bytes is a mismatch on loaded (no <script> names it)')
+  ok(rulesOf(vs(sObs({ loaded: [...loadedOf(), { url: `${SO}/evil.js`, sha256: 'd'.repeat(64) }] }))) === 'loaded', 'a loaded file the host does not serve is a mismatch')
+  ok(rulesOf(vs(sObs({ loaded: [...loadedOf(), { url: `${SO}/account-client.js?x=1`, sha256: siteS.files['/account-client.js'].sha256 }] }))) === 'loaded', 'a loaded file with a query is a mismatch')
+  ok(rulesOf(vs(sObs({ loaded: loadedOf({ '/account-client.js': null }) }))) === 'loaded-unread' && J.classOf(vs(sObs({ loaded: loadedOf({ '/account-client.js': null }) })).failures) === 'unverified', 'a listed loaded file whose bytes were not read is loaded-unread (unverified, never a pass)')
+  ok(rulesOf(vs(sObs({ loaded: null }))) === 'loaded-unread', 'no loaded list at all is loaded-unread')
+  ok(rulesOf(vs(sObs({ workers: [{ scriptURL: `${SO}/signin.js`, sha256: siteS.files['/signin.js'].sha256 }] }))) === 'worker', 'any worker registered on the sign-in host is a mismatch')
+  ok(rulesOf(vs(sObs({ bytes: null }))) === 'bytes-unread' && vs(sObs({ bytes: null, crossSite: true })).verdict === 'ok', 'its page bytes unread are a mismatch (no worker: always cached), but for a navigation another site started')
+  ok(rulesOf(vs(sObs({ workers: null, cache: null }))) === 'cache-unread,workers-unread', 'its cache and worker list must be read')
+  ok(rulesOf(vs(sObs({ bytes: { sha256: 'e'.repeat(64) } }))) === 'bytes', 'its page with other bytes is a mismatch on bytes')
+  ok(vs(sObs(), list1).verdict === 'mismatch' && vs({ ...honestObs(), role: 'library' }, listS).verdict === 'mismatch', 'a sign-in page judged by the bento/home list, or a library page by the sign-in list, never matches')
+  ok(J.observed(sObs()).loaded === true && !('loaded' in J.observed(honestObs())), 'the record says whether the loaded files were observed (sign-in pages only)')
+
+  // the signer
+  const signerS = path.join(ROOT, 'scripts/sign-signin-served.mjs')
+  const outS = path.join(work, 'site/releases/id-signin/served.json')
+  const runSS = (...a: string[]) => spawnSync(process.execPath, [signerS, ...a], { encoding: 'utf8' })
+  ok(runSS('--out', outS, '--key', throwaway, '--first').status !== 0 && !fs.existsSync(outS), 'without --dev a key other than the release key is refused, nothing written')
+  ok(runSS('--out', outS, '--key', fakeRelease, '--dev', '--first').status !== 0 && !fs.existsSync(outS), '--dev with the release key is refused')
+  ok(runSS('--out', outS, '--key', fakeRelease, '--first', '--origin', 'https://staging.example').status !== 0 && !fs.existsSync(outS), 'a release for another origin is refused (--origin is for rehearsals)')
+  ok(runSS('--out', outS, '--key', throwaway, '--dev').status !== 0 && !fs.existsSync(outS), 'neither --held nor --first is refused')
+  const s1 = runSS('--out', outS, '--key', throwaway, '--dev', '--first')
+  const b1 = await J.acceptServed(null, fs.readFileSync(outS, 'utf8'), pubForJudge, J.SIGNIN_TYPE)
+  ok(s1.status === 0 && b1.status === 'ok' && b1.list.serial === 1 && Object.keys(b1.list.releases[0].origins).join() === SO, `a rehearsal signs the sign-in list, and the extension's reader takes it (${s1.stderr.trim().split('\n').at(-1) ?? ''})`)
+  ok((await J.acceptServed(null, fs.readFileSync(outS, 'utf8'), pubForJudge)).status === 'invalid', 'the same file offered as bento/home\'s list is invalid')
+  const s2 = runSS('--out', outS, '--key', throwaway, '--dev', '--held', outS)
+  const b2 = await J.acceptServed(b1.held, fs.readFileSync(outS, 'utf8'), pubForJudge, J.SIGNIN_TYPE)
+  ok(s2.status === 0 && b2.status === 'ok' && b2.list.serial === 2 && b2.list.releases.length === 2, 'the next signing builds on the held list: serial 2, two releases')
+  const outH = path.join(work, 'home-genuine.json')
+  const h1 = runS('--build', build, '--out', outH, '--key', throwaway, '--dev', '--first')
+  const z = runSS('--out', path.join(work, 'z.json'), '--key', throwaway, '--dev', '--held', outH)
+  ok(h1.status === 0 && z.status !== 0 && /bento\/id-signin\/served/.test(z.stderr) && !fs.existsSync(path.join(work, 'z.json')), 'a genuine bento/home list given as --held is never built on as the sign-in list')
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

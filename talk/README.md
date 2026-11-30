@@ -37,11 +37,47 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
-light and dark themes, a phone layout, translations, and the scripting surface
-every bento app has (`window.bento`: `doc`, `read()`, `serialize()`,
-`loadDoc()`, `post()`, `edit()`, `remove()`, `react()`, `addChannel()`).
+a password (below), light and dark themes, a phone layout, translations
+(below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
+`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
+
+- **Threads.** A reply stays in the channel, quoting its parent. A message
+  that has replies also shows "N replies · last reply …", which opens the
+  thread beside the channel (over it on a phone): the root, every reply whose
+  chain of parents leads to it, and a composer that answers the root. Esc
+  closes it. A thread is computed from `re`; nothing new is stored for it, and
+  which thread is open belongs to the reader.
+- **Mentions.** `@` in a composer offers the people who have written in the
+  talk and the people here now. The text keeps a plain `@Name`; the message
+  stores the author ids that were picked. A message that mentions you is
+  marked, and its channel's unread badge is drawn stronger. A mention is a
+  claim by the copy that sent it, exactly as the author is: it changes how a
+  message is drawn and nothing else.
+
+### A password
+
+*About → Set a password…* seals the talk with the suite's `bento/enc` envelope
+(`docs/PLATFORM.md` §4): from the next save on, the file's document block is
+ciphertext, and the file opens at a password gate. There is no recovery: a
+forgotten password leaves a file nobody can open.
+
+- **Everything written while it is set is encrypted**: ⌘S, every *Save a …
+  copy* (under the same password), and the download of a newer version.
+- **The browser keeps no readable copy.** The recovery snapshot is not written
+  while a password is set, the one an earlier session left for this talk is
+  deleted when the password is set and when a sealed file is opened, and none
+  is offered.
+- **The tab and the file name go neutral** (`bento/talk`) while it is set.
+- **Scripting.** At the gate `window.bento` is `{ format, locked: true }`.
+  After unlocking, `serialize()` — the unencrypted path — throws, and
+  `serializeAuto()` returns the bytes a save writes (a promise; it works on an
+  unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
+  *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+- **What it does not cover.** The password protects the file at rest. A live
+  session is encrypted by the talk's own sharing key, as before, and anyone
+  holding an unlocked copy can save it without the password.
 
 ### Languages
 
@@ -69,10 +105,6 @@ built from the packed table, so it cannot offer a different set.
 
 ## What is not, yet
 
-- **Passwords.** A password-protected talk (`bento/enc`) is refused with a
-  message rather than opened: this build has no password gate, and opening an
-  encrypted file as a new talk would put an empty conversation one save away
-  from overwriting it.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
@@ -93,7 +125,8 @@ built from the packed table, so it cannot offer a different set.
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
-          "re": "m…", "edited": 1764500060000 } ] } ],
+          "re": "m…", "edited": 1764500060000,
+          "mentions": ["u…"] } ] } ],
   "reacts": { "m… 👍 u…": 1764500000000 } }
 ```
 
@@ -102,8 +135,14 @@ built from the packed table, so it cannot offer a different set.
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
-- What a reader has read, their open channel, their draft and their name are in
-  the browser's storage, never in the document.
+- `re` is the id of the message a reply answers, in the same channel. A thread
+  is the root and everything whose `re` chain reaches it; the walk stops at a
+  parent that is gone and at a cycle, so any file resolves.
+- `mentions` is optional: the author ids a message names. A file without it
+  loads unchanged.
+- What a reader has read, their open channel, their open thread, their draft
+  and their name are in the browser's storage or in memory, never in the
+  document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
   parent nodes, `messages` child nodes, `text` the merged text. Those three
   names are frozen from the first shared file.

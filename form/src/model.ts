@@ -36,11 +36,35 @@ export const VERSION = 1
 // ───────────────────────────────────────────────────────────────── shape
 
 /** `note` is text shown between questions; it takes no answer. */
-export const ITEM_TYPES = ['text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date', 'note'] as const
+export const ITEM_TYPES = [
+  'text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date',
+  'yesno', 'rating', 'ranking', 'matrix', 'time', 'email', 'url', 'phone', 'consent',
+  'note',
+] as const
 export type ItemType = typeof ITEM_TYPES[number]
 
 /** The types whose answer is one or more option ids. */
 export const OPTION_TYPES: readonly ItemType[] = ['choice', 'multi', 'dropdown']
+
+/** Every type that carries `options`: the option types, a ranking (the things
+ *  ranked) and a matrix (its columns). */
+export const HAS_OPTIONS: readonly ItemType[] = [...OPTION_TYPES, 'ranking', 'matrix']
+
+/** The types that may offer "Other" (`Item.other`). */
+export const OTHER_TYPES: readonly ItemType[] = ['choice', 'multi']
+
+/** The option id an "Other" answer stores. `~` is outside the safe-id
+ *  alphabet, so no real option can ever carry this id. */
+export const OTHER_ID = '~other'
+
+/** The answers key that holds the text typed beside "Other" for an item. Not
+ *  a safe id either, so it can never collide with a question's own key. */
+export const otherKey = (itemId: string): string => `${itemId}~other`
+
+/** A rating runs from 1 to `max`. */
+export const RATING_MIN_MAX = 3
+export const RATING_MAX_MAX = 10
+export const RATING_DEFAULT_MAX = 5
 
 export interface Option {
   id: string
@@ -72,9 +96,18 @@ export interface Item {
   label: string
   help?: string
   required?: boolean
-  /** choice / multi / dropdown */
+  /** choice / multi / dropdown: the options. ranking: the things ranked.
+   *  matrix: the columns. */
   options?: Option[]
-  /** scale: the ends (default 1..5). number: the allowed range. */
+  /** matrix: the rows, each answered against the columns in `options`. */
+  rows?: Option[]
+  /** matrix: a row takes several columns (checkboxes) instead of one. */
+  multiple?: boolean
+  /** choice / multi: also offer "Other" with a text field. The answer then
+   *  holds OTHER_ID, and the text sits under otherKey(id) in the answers. */
+  other?: boolean
+  /** scale: the ends (default 1..5). number: the allowed range.
+   *  rating: `max` is the top of 1..max (default 5, allowed 3..10). */
   min?: number
   max?: number
   /** scale: words under the two ends */
@@ -99,9 +132,18 @@ export interface Page {
   [extra: string]: unknown
 }
 
-/** text, paragraph, date (YYYY-MM-DD), choice and dropdown (an option id):
- *  string. number and scale: number. multi: option ids. */
-export type Answer = string | number | string[]
+/** A matrix answer: row id -> the column chosen (or, for `multiple`, the
+ *  columns chosen). Rows left unanswered are absent. */
+export type MatrixAnswer = Record<string, string | string[]>
+
+/** text, paragraph, date (YYYY-MM-DD), time (HH:MM), email, url, phone, choice
+ *  and dropdown (an option id), yesno ('yes' | 'no'), consent ('yes'): string.
+ *  number, scale and rating: number. multi: option ids. ranking: EVERY option
+ *  id once, best first. matrix: MatrixAnswer.
+ *
+ *  An item with `other: true` may also hold OTHER_ID as (one of) its option
+ *  ids, and then the answers carry the typed text under otherKey(item.id). */
+export type Answer = string | number | string[] | MatrixAnswer
 export type Answers = Record<string, Answer>
 
 export interface Response {
@@ -207,6 +249,14 @@ export function newItem(type: ItemType): Item {
     item.options = [{ id: uid('o'), label: 'Option 1' }, { id: uid('o'), label: 'Option 2' }]
   }
   if (type === 'scale') { item.min = 1; item.max = 5 }
+  if (type === 'rating') item.max = RATING_DEFAULT_MAX
+  if (type === 'ranking') {
+    item.options = [{ id: uid('o'), label: 'Option 1' }, { id: uid('o'), label: 'Option 2' }, { id: uid('o'), label: 'Option 3' }]
+  }
+  if (type === 'matrix') {
+    item.rows = [{ id: uid('r'), label: 'Row 1' }, { id: uid('r'), label: 'Row 2' }]
+    item.options = [{ id: uid('o'), label: 'Column 1' }, { id: uid('o'), label: 'Column 2' }, { id: uid('o'), label: 'Column 3' }]
+  }
   return item
 }
 
@@ -304,18 +354,22 @@ export function parseDoc(text: string): ParseResult {
         if (typeof item.type !== 'string') { item.type = 'note'; repaired.push(`${where}: type`) }
       }
       if (typeof item.label !== 'string') { item.label = ''; repaired.push(`${where}: label`) }
-      if (OPTION_TYPES.includes(item.type)) {
-        if (!Array.isArray(item.options)) { item.options = []; repaired.push(`${where}: options`) }
+      // the lists a type cannot work without: unique safe ids, text labels
+      const list = (key: 'options' | 'rows', word: string, stem: string): void => {
+        if (!Array.isArray(item[key])) { item[key] = []; repaired.push(`${where}: ${key}`) }
         const oseen = new Set<string>()
-        item.options = (item.options.filter(isObj) as Option[]).slice(0, MAX_OPTIONS)
-        item.options.forEach((o, oi) => {
-          let oid = isSafeId(o.id) && !oseen.has(o.id) ? o.id : `o${oi + 1}`
+        const kept = ((item[key] as unknown[]).filter(isObj) as unknown as Option[]).slice(0, MAX_OPTIONS)
+        item[key] = kept
+        kept.forEach((o, oi) => {
+          let oid = isSafeId(o.id) && !oseen.has(o.id) ? o.id : `${stem}${oi + 1}`
           while (oseen.has(oid)) oid += 'x'
           oseen.add(oid)
-          if (oid !== o.id) { o.id = oid; repaired.push(`${where} option ${oi + 1}: id`) }
-          if (typeof o.label !== 'string') { o.label = ''; repaired.push(`${where} option ${oi + 1}: label`) }
+          if (oid !== o.id) { o.id = oid; repaired.push(`${where} ${word} ${oi + 1}: id`) }
+          if (typeof o.label !== 'string') { o.label = ''; repaired.push(`${where} ${word} ${oi + 1}: label`) }
         })
       }
+      if (HAS_OPTIONS.includes(item.type)) list('options', 'option', 'o')
+      if (item.type === 'matrix') list('rows', 'row', 'r')
     })
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
@@ -415,10 +469,32 @@ export async function formRev(doc: FormDoc): Promise<string> {
 
 export type Accepted = 'added' | 'updated' | 'duplicate'
 
-const isAnswer = (v: unknown): v is Answer =>
-  (typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) ||
-  (typeof v === 'number' && Number.isFinite(v)) ||
-  (Array.isArray(v) && v.length <= MAX_OPTIONS && v.every((x) => typeof x === 'string' && x.length <= 64))
+const isIdList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= MAX_OPTIONS && v.every((x) => typeof x === 'string' && x.length <= 64)
+
+/**
+ * One answer of a bounded, known shape, or undefined. A matrix answer is
+ * REBUILT rather than passed through: at most MAX_OPTIONS rows, every key a
+ * safe id (so never `__proto__`), every value an id or a bounded list of
+ * them. One bad row refuses the whole answer; nothing of it is kept.
+ * Which shape belongs to which question is logic.ts cleanAnswer's business.
+ */
+export function readAnswer(v: unknown): Answer | undefined {
+  if (typeof v === 'string') return v.length <= MAX_TEXT_ANSWER ? v : undefined
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  if (Array.isArray(v)) return isIdList(v) ? v : undefined
+  if (!isObj(v)) return undefined
+  const keys = Object.keys(v)
+  if (keys.length > MAX_OPTIONS) return undefined
+  const out: MatrixAnswer = {}
+  for (const k of keys) {
+    const x = v[k]
+    if (!isSafeId(k)) return undefined
+    if (typeof x === 'string' ? x.length > 64 : !isIdList(x)) return undefined
+    out[k] = x as string | string[]
+  }
+  return out
+}
 
 /**
  * Judge an opened envelope's payload as a response: an exact, bounded shape,
@@ -430,12 +506,25 @@ export function readResponse(doc: FormDoc, payload: unknown): Response | null {
   const { rid, at, rev, answers } = payload
   if (!isSafeId(rid) || typeof at !== 'number' || !Number.isFinite(at) || typeof rev !== 'string' || rev.length > 64) return null
   if (!isObj(answers)) return null
-  const known = new Set(questions(doc).map((i) => i.id))
+  const known = new Set<string>()
+  // the ONE derived key a response may carry: the text beside "Other", and
+  // only for a question that offers it
+  const others = new Set<string>()
+  for (const i of questions(doc)) {
+    known.add(i.id)
+    if (i.other === true && OTHER_TYPES.includes(i.type)) others.add(otherKey(i.id))
+  }
   const clean: Answers = {}
   for (const k of Object.keys(answers)) {
-    if (!known.has(k) || !Object.hasOwn(answers, k)) continue
+    if (!Object.hasOwn(answers, k)) continue
     const v = answers[k]
-    if (isAnswer(v)) clean[k] = v
+    if (others.has(k)) {
+      if (typeof v === 'string' && v.length <= MAX_TEXT_ANSWER) clean[k] = v
+      continue
+    }
+    if (!known.has(k)) continue
+    const a = readAnswer(v)
+    if (a !== undefined) clean[k] = a
   }
   return { rid, at, rev, answers: clean }
 }
