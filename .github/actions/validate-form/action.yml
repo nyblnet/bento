@@ -1,0 +1,74 @@
+# validate, form slice: bento/form: install, typecheck, shell + splice gate, and the form rigs.
+#
+# Read by scripts/check.mjs: `validate` runs the steps a diff reaches, the
+# release full check runs them all. The step list in .github/checks/ci-full.yml
+# names this action after the slices listed before it there, so what earlier
+# slices installed and built is on disk here. A failing step here fails
+# `validate` and blocks the merge.
+#
+# Add a new rig's step to the slice of the zone that owns the rig, at the
+# end. Every `run:` needs `shell: bento-step {0}`: GitHub refuses a composite
+# step with no shell, and bento-step (scripts/ci/) fails the step if a rig
+# reports a skip CI does not allow (scripts/lib/ci-skips.mjs). A step here
+# counts as registered for scripts/test-ci-registered.ts.
+
+name: validate-form
+description: validate, form slice (runs inside the required validate job)
+runs:
+  using: composite
+  steps:
+    # bento/form: forms and surveys. Same pipeline, same gate.
+    - name: Install (form)
+      working-directory: form
+      shell: bento-step {0}
+      run: npm ci
+
+    - name: Typecheck (form)
+      working-directory: form
+      shell: bento-step {0}
+      run: node_modules/.bin/tsc -b
+
+    - name: Build single-file shell (form)
+      working-directory: form
+      shell: bento-step {0}
+      run: npm run build:single
+
+    - name: Splice conformance gate (form)
+      shell: bento-step {0}
+      run: node scripts/shell-gate.mjs form/dist-single/Bento_Form.bento.html
+
+    - name: Form model rig
+      # The load contract (an unreadable file must never become an empty form
+      # over somebody's responses), deterministic id repair, and the one place
+      # a form copy is made: no private key, no responses and no answer key
+      # may leave the owner file in it.
+      shell: bento-step {0}
+      run: node scripts/test-form-model.ts
+
+    - name: Form logic rig
+      # Which questions are shown for a set of answers, what counts as a valid
+      # answer, and the score. A condition read differently by the form copy
+      # and the owner file would collect answers to questions nobody was asked.
+      shell: bento-step {0}
+      run: node scripts/test-form-logic.ts
+
+    - name: Form seal rig
+      # The sealed response: only the owner file's key opens it, a response
+      # for another form or a tampered one opens as nothing, and nothing a
+      # stranger pastes can throw. The envelope's v1 layout is frozen.
+      shell: bento-step {0}
+      run: node scripts/test-form-seal.ts
+
+    - name: Form results rig
+      # The summaries and the CSV: test responses stay out, answers are read by
+      # id (a renamed option does not move a count), and a cell a respondent
+      # typed cannot break the row it sits in.
+      shell: bento-step {0}
+      run: node scripts/test-form-results.ts
+
+    - name: Form to dash hand-off rig
+      # The responses as a bento/dash document, read by dash's own parseDoc
+      # and validator: no repairs, typed columns, test responses left out, and
+      # a cell a respondent typed (=1+1) arrives as text, never as a formula.
+      shell: bento-step {0}
+      run: node scripts/test-form-dashdoc.ts

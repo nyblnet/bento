@@ -37,7 +37,7 @@ const payload = await import(path.join(ROOT, 'scripts/lib/payload.mjs'))
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 
-const APPS = ['slides', 'spaces', 'dash', 'type']
+const APPS = ['slides', 'spaces', 'dash', 'type', 'talk']
 const shells = process.argv.slice(2).length ? process.argv.slice(2) : [
   ...APPS.flatMap((a) => { const d = path.join(ROOT, a, 'dist-single'); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.bento.html')).map((f) => path.join(d, f)) : [] }),
   path.join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/Bento_Slides.bento.html'),
@@ -60,7 +60,7 @@ function readAll(html) {
 // what a shell may name, with why
 const ALLOWED = [
   [/^bento\.page$/, 'the name in notices, the About dialog and hint copy'],
-  [/^bento\.page\/releases\/(slides|spaces|dash|type)(\/(manifest|history)\.json)?$/, 'the signed release channel'],
+  [/^bento\.page\/releases\/(slides|spaces|dash|type|talk)(\/(manifest|history)\.json)?$/, 'the signed release channel'],
   [/^sync\.bento\.page$/, 'the relay'],
   [/^(signin\.)?id\.bento\.page(\/l)?$/, 'the bento/id directory, its sign-in origin and its link page'],
   [/^bento\.page\/(help|agents\.md|llms\.txt|convert|import|slides|spaces|dash|type|schema\/[a-z]+\.json)$/, 'a hint link the person follows'],

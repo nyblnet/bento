@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/form, the whole loop in the packaged shell: an owner file makes a form
+// copy, somebody answers it, and the sealed response comes back.
+//
+//   npm run build:single --prefix form && node scripts/test-form-browser.mjs
+//
+// WHAT THIS PROVES, in the built single file, opened from file://:
+//   1. it boots into the builder with no page error and NO request of any
+//      kind beyond the file itself: a form never phones home, and this slice
+//      has no network code to do it with;
+//   2. the copy for respondents carries no private key and no responses, as
+//      an object and as the bytes of the file that would be sent;
+//   3. that file, opened on its own, is fill mode and nothing else: no
+//      builder, no results, no tabs to reach them;
+//   4. answering it through the real controls yields a response code the
+//      owner file imports: one response, the answers in the CSV;
+//   5. the same code again is a duplicate, and a response sealed for another
+//      form (same key, another docId) is rejected.
+//   6. a form holding one of each later question type (yes / no, rating,
+//      ranking, grid, time, email, web address, phone, consent, and "Other")
+//      is answered through its real controls, the ranking by keyboard alone,
+//      and the row comes out of the owner's CSV as typed.
+//
+// Never skips: with no browser the import below throws and the rig fails.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const SHELL = process.env.FORM_SHELL || new URL('../form/dist-single/Bento_Form.bento.html', import.meta.url).href
+const NAME = 'Ada Lovelace'
+const CHOICE = 'Yes, I will be there'
+
+const tmp = mkdtempSync(join(tmpdir(), 'bento-form-rig-'))
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  // Everything the pages ask for, and nothing let out: http(s) is aborted and
+  // sockets are closed, so a request is counted without ever leaving.
+  const requests = []
+  const sockets = []
+  const errors = []
+  context.on('request', (r) => requests.push(r.url()))
+  await context.route(/^https?:/, (r) => r.abort())
+  await context.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
+  const watch = (page, name) => {
+    page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: console: ${m.text()}`) })
+  }
+  const outside = () => requests.filter((u) => !/^(?:file|blob|data):/.test(u))
+
+  // ---- 1. the owner file
+  const owner = await context.newPage()
+  watch(owner, 'owner')
+  await owner.goto(SHELL)
+  await owner.waitForFunction(() => window.bento?.doc)
+  ok(await owner.locator('[data-builder]').count() > 0, 'a fresh shell boots into the builder')
+  ok(await owner.locator('[role="tablist"] [role="tab"][data-tab]').count() === 3
+    && await owner.locator('[data-tab="build"][aria-selected="true"]').count() === 1,
+  'the owner file has the three tabs, Build selected')
+  // the collection key is minted at boot (WebCrypto, so a moment later)
+  await owner.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+  const key = await owner.evaluate(() => ({ ...window.bento.doc.collect }))
+  ok(!!key.pub && !!key.priv, 'the owner file holds a collection key pair')
+
+  // ---- 2. the copy for respondents
+  const copy = await owner.evaluate(() => window.bento.respondentCopy())
+  ok(!!copy && copy.copy === 'form' && copy.collect?.pub === key.pub && !('priv' in copy.collect) && !('responses' in copy),
+    'respondentCopy() has the public key, no private key and no responses')
+  const html = await owner.evaluate(() => window.bento.serializeCopy())
+  ok(typeof html === 'string' && html.includes(key.pub) && !!key.priv && !html.includes(key.priv),
+    'the form copy\'s file does not contain the private key anywhere')
+  const copyFile = join(tmp, 'picnic-form.bento.html')
+  writeFileSync(copyFile, html)
+
+  /** Open a form copy and answer the required questions through its controls. */
+  const answer = async (file, name) => {
+    const page = await context.newPage()
+    watch(page, name)
+    await page.goto(pathToFileURL(file).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    const shape = await page.evaluate(() => ({
+      mode: window.bento.mode,
+      fill: document.querySelectorAll('[data-fill]').length,
+      builder: document.querySelectorAll('[data-builder]').length,
+      results: document.querySelectorAll('[data-results]').length,
+      tabs: document.querySelectorAll('[role="tablist"], [role="tab"]').length,
+      api: Object.keys(window.bento).sort().join(),
+    }))
+    await page.locator('[data-item="q-name"] input').fill(NAME)
+    await page.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+    // walk the pages: Next while there is one, then Submit
+    for (let i = 0; i < 10; i++) {
+      const next = page.locator('[data-fill] button', { hasText: /^Next$/ })
+      if (await next.count() && await next.isVisible()) await next.click()
+      else break
+    }
+    await page.locator('[data-fill] button[type="submit"]').click()
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    await page.close()
+    return { shape, code }
+  }
+
+  // ---- 3 and 4. fill the copy, bring the response home
+  const filled = await answer(copyFile, 'form copy')
+  ok(filled.shape.mode === 'fill' && filled.shape.fill === 1 && filled.shape.builder === 0 && filled.shape.results === 0 && filled.shape.tabs === 0,
+    `the form copy boots into fill mode and nothing else (${JSON.stringify(filled.shape)})`)
+  // (`loader` is the shell loader's own note of the path it took)
+  ok(filled.shape.api.replace(',loader', '') === 'doc,format,mode,version',
+    `the form copy's scripting surface has none of the owner's calls (${filled.shape.api})`)
+  ok(filled.code.length > 40, `submitting through the real controls gives a response code (${filled.code.length} characters)`)
+
+  const first = await owner.evaluate((c) => window.bento.importResponses([c]), filled.code)
+  ok(first.added === 1 && first.rejected === 0, `the owner file imports it: added 1 (${JSON.stringify(first)})`)
+  const held = await owner.evaluate(() => ({
+    n: Object.keys(window.bento.doc.responses ?? {}).length,
+    tab: document.querySelector('[data-tab="results"]')?.textContent ?? '',
+    csv: window.bento.toCSV(),
+  }))
+  ok(held.n === 1 && /1/.test(held.tab), `the owner file holds one response and the Results tab says so ("${held.tab}")`)
+  const lines = held.csv.split(/\r?\n/).filter(Boolean)
+  ok(lines.length === 2 && lines[1].includes(NAME) && lines[1].includes(CHOICE),
+    `the CSV is a header and one row carrying the answers (${lines.length} lines; row ${JSON.stringify(lines[1] ?? '')})`)
+
+  // the typed hand-off to bento/dash, from the same owner page
+  const dash = await owner.evaluate(() => {
+    const d = window.bento.toDashDoc()
+    const s = d.sheets[0]
+    return { format: d.format, sheets: d.sheets.length, runs: s.rids, json: JSON.stringify(d) }
+  })
+  ok(dash.format === 'bento/dash' && dash.sheets === 1 && JSON.stringify(dash.runs) === '[[1,1]]' && dash.json.includes(NAME),
+    `toDashDoc() is a bento/dash document with one row carrying the answer (${dash.format}, rows ${JSON.stringify(dash.runs)})`)
+  ok(outside().length === 0 && sockets.length === 0,
+    `building it made no request: ${outside().length} non-file, ${sockets.length} socket(s)`)
+
+  // ---- 5. again, and for another form
+  const again = await owner.evaluate((c) => window.bento.importResponses([c]), filled.code)
+  ok(again.added === 0 && again.duplicate === 1, `the same code again is a duplicate (${JSON.stringify(again)})`)
+
+  // The same form copy under another docId: the key is right, the form is not.
+  const otherId = '00000000-0000-4000-8000-00000000f0f0'
+  const otherFile = join(tmp, 'other-form.bento.html')
+  writeFileSync(otherFile, html.split(copy.docId).join(otherId))
+  ok(html.includes(copy.docId) && copy.docId !== otherId, 'the second copy differs from the first in its docId only')
+  const other = await answer(otherFile, 'other form')
+  ok(other.code.length > 40 && other.code !== filled.code, 'the other form seals a response of its own')
+  const foreign = await owner.evaluate((c) => window.bento.importResponses([c]), other.code)
+  const after = await owner.evaluate(() => Object.keys(window.bento.doc.responses ?? {}).length)
+  ok(foreign.rejected === 1 && foreign.added === 0 && after === 1,
+    `a response sealed for another form is rejected (${JSON.stringify(foreign)}; ${after} held)`)
+
+  // ---- 6. one of each later question type, through the real controls
+  {
+    const tea = [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }, { id: 'c', label: 'Water' }]
+    const loaded = await owner.evaluate((options) => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000a11a', title: 'Every type',
+      collect: { ...window.bento.doc.collect },
+      pages: [{ id: 'p1', items: [
+        { id: 't-yn', type: 'yesno', label: 'Coming', required: true },
+        { id: 't-rt', type: 'rating', label: 'Stars' },
+        { id: 't-rk', type: 'ranking', label: 'Order', options },
+        { id: 't-g', type: 'matrix', label: 'Grid', required: true, rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+        { id: 't-tm', type: 'time', label: 'At' },
+        { id: 't-em', type: 'email', label: 'Email' },
+        { id: 't-ur', type: 'url', label: 'Site' },
+        { id: 't-ph', type: 'phone', label: 'Phone' },
+        { id: 't-ok', type: 'consent', label: 'I agree', required: true },
+        { id: 't-c', type: 'choice', label: 'Pick', other: true, options: [{ id: 'o1', label: 'One' }] },
+        { id: 't-x', type: 'hologram', label: 'A type from the future', required: true },
+      ] }],
+    }), tea)
+    ok(loaded === true, 'loadDoc takes a document holding one of each new type')
+    ok(await owner.locator('[data-builder] [data-item]').count() === 11
+      && await owner.locator('[data-builder] button', { hasText: /^(Yes \/ No|Rating|Ranking|Grid|Time|Email|Web address|Phone|Consent)$/ }).count() === 9,
+    'the builder draws a card for each and offers the nine new types by plain names')
+    const typesFile = join(tmp, 'every-type.bento.html')
+    writeFileSync(typesFile, await owner.evaluate(() => window.bento.serializeCopy()))
+
+    const page = await context.newPage()
+    watch(page, 'every type')
+    await page.goto(pathToFileURL(typesFile).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    const q = (id) => page.locator(`[data-item="${id}"]`)
+
+    // the grid is a real table when there is room, and one group per row on a phone
+    const grid = () => q('t-g').evaluate((el) => ({
+      tables: el.querySelectorAll('table').length,
+      colHeads: el.querySelectorAll('thead th[scope="col"]').length,
+      rowHeads: el.querySelectorAll('tbody th[scope="row"]').length,
+      groups: el.querySelectorAll('fieldset fieldset').length,
+      radios: el.querySelectorAll('input[type="radio"]').length,
+    }))
+    const wide = await grid()
+    ok(wide.tables === 1 && wide.colHeads === 2 && wide.rowHeads === 2 && wide.groups === 0 && wide.radios === 4,
+      `the grid is a table with column and row headers (${JSON.stringify(wide)})`)
+    await page.getByRole('radio', { name: 'Food: Good' }).check()
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.waitForFunction(() => document.querySelectorAll('[data-item="t-g"] fieldset fieldset').length === 2)
+    const narrow = await grid()
+    ok(narrow.tables === 0 && narrow.groups === 2 && narrow.radios === 4
+      && await q('t-g').locator('fieldset fieldset').first().locator('input:checked').count() === 1,
+    `under 560px it is one group per row, the answer carried over (${JSON.stringify(narrow)})`)
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'and the page does not scroll sideways at 360px')
+    await q('t-g').locator('fieldset fieldset').nth(1).locator('label', { hasText: 'Bad' }).click()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.waitForFunction(() => document.querySelectorAll('[data-item="t-g"] table').length === 1)
+    ok(await page.getByRole('radio', { name: 'Venue: Bad' }).isChecked() && await page.getByRole('radio', { name: 'Food: Good' }).isChecked(),
+      'back at full width both rows still hold their answers, named "row: option"')
+
+    await q('t-yn').locator('label', { hasText: 'Yes' }).click()
+    await q('t-rt').locator('label', { hasText: /^4$/ }).click()
+
+    // ranking, by keyboard alone: Tea down twice. Focus has to follow Tea.
+    const down = q('t-rk').locator('li').first().locator('button', { hasText: 'Move down' })
+    ok((await down.getAttribute('aria-label')) === 'Move Tea down. It is number 1 of 3.'
+      && await q('t-rk').locator('input[type="checkbox"]').isChecked() === false,
+    'a ranking button names its option and position; the starting order is not yet an answer')
+    await down.focus()
+    await page.keyboard.press('Enter')
+    const mid = await page.evaluate(() => ({
+      focus: document.activeElement?.getAttribute('aria-label'),
+      live: document.querySelector('[data-item="t-rk"] [aria-live]')?.textContent,
+    }))
+    ok(mid.focus === 'Move Tea down. It is number 2 of 3.' && mid.live === 'Tea is now number 2 of 3.',
+      `Enter moves it, focus follows it and the new position is announced (${JSON.stringify(mid)})`)
+    await page.keyboard.press('Enter')
+    const end = await page.evaluate(() => ({
+      order: [...document.querySelectorAll('[data-item="t-rk"] li .fm-fill-rank-name')].map((e) => e.textContent).join(),
+      focus: document.activeElement?.getAttribute('aria-label'),
+      kept: document.querySelector('[data-item="t-rk"] input[type="checkbox"]')?.checked,
+    }))
+    ok(end.order === 'Coffee,Water,Tea' && end.focus === 'Move Tea up. It is number 3 of 3.' && end.kept === true,
+      `at the end focus turns to Move up rather than falling off, and the order now counts (${JSON.stringify(end)})`)
+
+    await q('t-tm').locator('input[type="time"]').fill('14:30')
+    await q('t-em').locator('input[type="email"]').fill('not an address')
+    await q('t-ur').locator('input[type="url"]').fill('https://example.org/a')
+    await q('t-ph').locator('input[type="tel"]').fill('555 0100')
+    // typing beside "Other" chooses it
+    await q('t-c').locator('input[type="text"]').fill('Something else')
+    ok(await q('t-c').locator('input[type="radio"]').last().isChecked(), 'typing an "Other" answer chooses Other')
+    ok(await q('t-x').locator('input, select, textarea, button').count() === 0 && (await q('t-x').textContent()) === 'A type from the future',
+      'a type this build does not know is its label and no control')
+
+    // the format check and the unticked consent stop the first Submit, in words
+    await page.locator('[data-fill] button[type="submit"]').click()
+    const stopped = await page.evaluate(() => ({
+      links: [...document.querySelectorAll('.fm-fill-summary a')].map((a) => a.textContent),
+      described: document.querySelector('[data-item="t-em"] input')?.getAttribute('aria-describedby') ?? '',
+      invalid: document.querySelector('[data-item="t-em"] input')?.getAttribute('aria-invalid'),
+      sealed: document.querySelectorAll('[data-response-code]').length,
+    }))
+    ok(stopped.links.length === 2 && /^Email: Enter an email address/.test(stopped.links[0]) && /^I agree: Tick the box/.test(stopped.links[1])
+      && stopped.invalid === 'true' && /-err$/.test(stopped.described) && stopped.sealed === 0,
+    `a malformed email and an unticked required consent are reported as text and nothing is sealed (${JSON.stringify(stopped)})`)
+    await q('t-em').locator('input[type="email"]').fill('ada@example.org')
+    await q('t-ok').locator('input[type="checkbox"]').check()
+    await page.locator('[data-fill] button[type="submit"]').click()
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    await page.close()
+
+    const got = await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    // (replacing the questions keeps the responses already held, so the picnic's row is still there)
+    const mine = csv.filter((l) => l.includes('ada@example.org'))
+    ok(got.added === 1 && mine.length === 1, `the owner file imports it (${JSON.stringify(got)}; ${csv.length} CSV lines)`)
+    ok(csv[0] === 'response,submitted,revision,Coming,Stars,Order: Tea,Order: Coffee,Order: Water,Grid: Food,Grid: Venue,At,Email,Site,Phone,I agree,Pick,Pick: Other,A type from the future',
+      `the CSV has a column per option of the ranking, per row of the grid, and one for "Other" (${csv[0]})`)
+    const cells = (mine[0] ?? '').split(',').slice(3).join(',')
+    ok(cells === 'TRUE,4,3,1,2,Good,Bad,14:30,ada@example.org,https://example.org/a,555 0100,TRUE,Other,Something else,',
+      `and the row holds every answer as it was given (${cells})`)
+    await owner.locator('[data-tab="results"]').click()
+    const summary = await owner.locator('[data-results]').innerText()
+    ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
+      'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
+  }
+
+  // ---- and through all of it
+  ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
+  ok(outside().length === 0 && sockets.length === 0,
+    `no request left the file: ${requests.length} file/blob/data, ${outside().length} other, ${sockets.length} socket(s) ${JSON.stringify([...outside(), ...sockets])}`)
+  await context.close()
+} finally {
+  await browser.close()
+  rmSync(tmp, { recursive: true, force: true })
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)

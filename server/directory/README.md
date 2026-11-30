@@ -121,6 +121,20 @@ node scripts/test-directory-void-page.mjs [--chrome]  # the void page in a real 
 Both rigs drive the real worker and Durable Object classes against an
 in-memory namespace and a hand-moved clock.
 
+End to end, with every other piece of bento/id (the sign-in host, bento/home
+in a browser, a live slides deck) and this directory under `wrangler dev`, on
+test keys only:
+
+```sh
+node scripts/test-id-local-e2e.mjs          # the rig
+node scripts/test-id-local-e2e.mjs --try    # the same, in browser windows you click through
+```
+
+A local directory cannot wait 72 hours, so the rig restarts it with
+`--var DEV_CLOCK_SKEW_MS:<ms>` (`src/devclock.js`): every `Date.now()` reads
+that much later. It is honoured only with `DEV=1` and `MAILER=log`, so a
+deployed directory ignores it.
+
 ## Mail
 
 Every mail the directory sends (setup and reset links, roster notices, what

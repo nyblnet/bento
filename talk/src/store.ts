@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// The open talk, and who is told when it changes.
+//
+// EVENTS, and what each one means — the sync session and the view both hang
+// off these names, so they are a contract:
+//
+//   'doc'     THIS person changed the talk (commit). The session diffs and
+//             sends on it; the view repaints.
+//   'remote'  somebody ELSE changed it (the session applied their ops straight
+//             to `doc`). The view repaints; nothing is sent.
+//   'view'    this tab moved: another channel, a search, a reply target.
+//             Never a change to the talk.
+//   'dirty'   the unsaved mark changed.
+//
+// There is no undo stack. A chat's undo is the explicit one each message has —
+// edit and delete — and a ⌘Z that silently unsent a message other people have
+// already read would be worse than none.
+
+import type { TalkDoc } from './model.ts'
+import { GENERAL } from './model.ts'
+
+type Fn = () => void
+
+export class Store {
+  doc: TalkDoc
+  /** No local edits: a reading copy, a view-only copy, or a newer build's file.
+   *  Remote changes still arrive — the session writes to `doc` directly. */
+  readOnly = false
+  /** Advances on EVERY change to the talk, local or remote. The save queue
+   *  compares it to know whether the bytes it wrote are still the talk. */
+  revision = 0
+  dirty = false
+  /** The channel this tab is reading. Viewer state: never saved in the file. */
+  channelId: string
+
+  private listeners = new Map<string, Set<Fn>>()
+
+  constructor(doc: TalkDoc) {
+    this.doc = doc
+    this.channelId = doc.channels[0]?.id ?? GENERAL
+  }
+
+  on(event: string, fn: Fn): () => void {
+    let set = this.listeners.get(event)
+    if (!set) this.listeners.set(event, (set = new Set()))
+    set.add(fn)
+    return () => set.delete(fn)
+  }
+
+  emit(event: string): void {
+    for (const fn of [...(this.listeners.get(event) ?? [])]) fn()
+  }
+
+  /** Change the talk as this person. Refused on a locked copy. */
+  commit(fn: () => void): void {
+    if (this.readOnly) return
+    fn()
+    this.doc.modified = new Date().toISOString()
+    this.setDirty(true)
+    this.emit('doc')
+  }
+
+  /** Called by the session after a remote change too, so the revision moves
+   *  for every change whoever made it. Clearing never advances it. */
+  setDirty(v: boolean): void {
+    if (v) this.revision++
+    if (this.dirty === v) return
+    this.dirty = v
+    this.emit('dirty')
+  }
+
+  /** Swap in another document (Replace from JSON, a recovered snapshot). */
+  replaceDoc(doc: TalkDoc): void {
+    this.doc = doc
+    this.clampChannel()
+    this.setDirty(true)
+    this.emit('doc')
+    this.emit('view')
+  }
+
+  /** Keep `channelId` on a channel that exists. True if it had to move. */
+  clampChannel(): boolean {
+    if (this.doc.channels.some((c) => c.id === this.channelId)) return false
+    this.channelId = this.doc.channels[0]?.id ?? GENERAL
+    return true
+  }
+
+  openChannel(id: string): void {
+    if (id === this.channelId || !this.doc.channels.some((c) => c.id === id)) return
+    this.channelId = id
+    this.emit('view')
+  }
+}
