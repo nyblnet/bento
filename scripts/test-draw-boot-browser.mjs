@@ -25,6 +25,10 @@
 //   6. DRAG. A pointer drag moves the node on screen (measured rectangles,
 //      never a style read back), moves the model, carries the glued connector,
 //      costs exactly one undo step, and Meta+Z / Control+Z put it back.
+//   7. STILL. Every save carries one still of the first page, before the app.
+//      A drawing that is given a password loses it on the next save. The rest
+//      (no script, its contents, its size, repeated saves) is section L of
+//      test-draw-editor-browser.mjs.
 //
 // Mutations, each judged by exit code:
 //   1. call `console.error('x')` at the top of mount() in draw/src/main.ts
@@ -37,6 +41,12 @@
 //      refuses, and the rig stops on its error).
 //   6. empty the commit in the 'move' branch of Canvas.onUp (no
 //      `store.change`) -> 6 goes red: no undo step is recorded.
+//   7. take #bento-splash out of draw/index.html -> 7 goes red (the still lands
+//      after the app, and a newly protected file is no longer tested).
+//      Do not call registerPreview in main.ts -> 7 goes red. In the kernel's
+//      save.ts, make previewAllowed return true -> 7 goes red (an encrypted
+//      file gets a still); do the removal of the old still only when a new
+//      one is allowed -> 7 goes red (a newly protected file keeps its old one).
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -169,6 +179,41 @@ try {
   await p.keyboard.press('Control+z')
   const afterCtrl = await content(p)
   ok(redone === m.x && isDeepStrictEqual(afterCtrl, model0), `redo brings the move back (x ${redone}) and Control+Z undoes it again`)
+
+  // 7. the still for thumbnails
+  const previews = (html) => (html.match(/<div data-bento-preview/g) ?? []).length
+  const words = ['Validate cart', 'Order placed', 'Send receipt']
+  const still = (html) => /<div data-bento-preview[\s\S]*?<script data-bento-preview/.exec(html)?.[0] ?? ''
+  const plain = still(html1).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+  ok(previews(html1) === 1 && previews(html2) === 1 && /Validate cart|Validate.*cart/.test(plain), `every save carries one still of the page (${previews(html1)}, then ${previews(html2)})`)
+  const still0 = html1.indexOf('<div data-bento-preview'), remover = html1.indexOf('<script data-bento-preview')
+  ok(still0 > 0 && still0 < remover && remover < html1.indexOf('<div id="app"'), `it and the script that deletes it come before the app, so no reader sees it and no save copies it (at ${still0}, ${remover})`)
+
+  // A copy whose still is NOT removed while it loads, so the copy of the page
+  // that a save is made from holds it. That is the file a new password must
+  // clean: an ordinary one has already dropped its still by then.
+  const kept = join(dir, 'kept.bento.html')
+  writeFileSync(kept, html1.replace(/<script data-bento-preview[\s\S]*?<\/script>/, ''))
+  const k = await open(pathToFileURL(kept).href)
+  await k.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+  const had = await k.evaluate(() => {
+    const hosts = [...document.querySelectorAll('[data-bento-preview]')]
+    for (const h of hosts) h.remove() // off the screen; the save's copy keeps its own
+    return hosts.length
+  })
+  const before7 = await k.evaluate(() => window.bento.file())
+  await k.click('button.bkm-trigger[aria-label="More"]')
+  await k.getByRole('menuitem', { name: 'Protect with a password…' }).click()
+  await k.fill('input[aria-label="New password"]', 'correct horse 42')
+  await k.fill('input[aria-label="Repeat the password"]', 'correct horse 42')
+  await k.getByRole('button', { name: 'Set password' }).click()
+  await k.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 3000 }).catch(() => {})
+  const sealed = await k.evaluate(() => window.bento.file())
+  const told = words.filter((w) => sealed.includes(w))
+  ok(had === 1 && previews(before7) === 1, `control: the old still was there, and an unprotected save replaces it (${had}, ${previews(before7)})`)
+  ok(/"format":\s*"bento\/enc"/.test(sealed) && !/data-bento-preview="1"/.test(sealed) && told.length === 0,
+    `a drawing that is given a password loses its old still and gets no new one (${previews(sealed)} stills; words found ${JSON.stringify(told)})`)
+  await k.close()
 
   // 2. nothing left the page, through all of the above
   ok(requests.length === 0, `no network request of any kind left the page (${requests.length}: ${JSON.stringify(requests.slice(0, 5))})`)

@@ -35,6 +35,10 @@ export class Store {
   /** The channel this tab is reading. Viewer state: never saved in the file. */
   channelId: string
 
+  /** Runs inside every local change, after it, so what it tidies goes out with
+   *  that change (main.ts: pins of deleted messages). */
+  tidy: ((doc: TalkDoc) => void) | null = null
+
   private listeners = new Map<string, Set<Fn>>()
 
   constructor(doc: TalkDoc) {
@@ -57,6 +61,7 @@ export class Store {
   commit(fn: () => void): void {
     if (this.readOnly) return
     fn()
+    this.tidy?.(this.doc)
     this.doc.modified = new Date().toISOString()
     this.setDirty(true)
     this.emit('doc')
