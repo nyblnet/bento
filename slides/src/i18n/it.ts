@@ -1278,6 +1278,8 @@ export const it: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "Nulla garantisce il nome di questa persona: è solo ciò che ha digitato.",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "La chiave di questa persona non può ancora essere verificata, quindi il suo nome è solo ciò che ha digitato.",
   "The identity service didn’t answer. Try again in a minute.": "Il servizio di identità non ha risposto. Riprova tra un minuto.",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Non hai scelto di usare la tua identità in questo file, quindi qui non si può verificare nessuno.",
+  "{role} (unconfirmed)": "{role} (non confermato)",
   "(passkey sign-in)": "(accesso con passkey)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Accesso effettuato solo con una passkey, in un browser o su un nuovo dispositivo. Questo tipo di accesso dura al massimo una settimana.",
   "new account": "account nuovo",

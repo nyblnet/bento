@@ -17370,3 +17370,53 @@ was gone, and the document can paint anything it likes.
   nothing asks again until the file is opened again (consent stays per open).
   A signature still being made when it is pressed is not handed out. Stop is
   per open, like consent: another tab's open of the file keeps its own.
+## 2026-11-29 — slides People panel: the ✓ comes from the identity proven in presence
+
+The People panel no longer looks up a collaborator by the room member key in
+their presence. It asks the session (`resolvePeer`), which asks the host's
+agent only about a bento/id identity that actor proved in this session
+(2026-11-28 entry above, A4), and answers 'unproven' otherwise.
+
+- **The name is the address (security ruling A5).** A verified row shows the
+  answer's `email`, the address in normal form from the verified roster chain.
+  The answer's `name` is never shown: under option G no signed statement
+  carries a display name, and a device label is chosen by whatever page asked.
+- **A ✓ is not membership.** The owner's ✕ remove control still comes from
+  the member key and its own proof (`keyProven`); a proven identity with a
+  claimed member key keeps the "?". The role in a row is the peer's own claim
+  in presence: where an identity agent is present, a role whose member key is
+  not proven reads "Editor (unconfirmed)", "Viewer (unconfirmed)" and so on,
+  for every viewer, so no ✓ stands beside a role nobody proved. With no agent
+  the row is unchanged. A reader's ✓ is shown like anyone's, and resolve is
+  never gated on role (maintainer, 2026-11-29).
+- **Our own identity, once per open.** The editor calls
+  `useIdentity(agent)` once per document, only while the deck is live, so the
+  host's whoami consent is never asked for a deck nobody else can see; Stop
+  sharing withdraws it. No agent, or the `bento-people-vouch` kill switch, and
+  nothing is asked or sent, as before.
+- **No peer is checked before our own consent.** The host resolves peers only
+  after whoami has answered an identity in this open (ruling R3); before that
+  every answer is null. So until then the panel asks nothing, and a peer who
+  proved an identity reads "couldn't check" with "you haven't chosen to use
+  your own identity in this file", never "not verified", which a null would
+  otherwise read as. Nothing is asked while a whoami prompt is pending, so no
+  answer waits behind it and no wait is cached as a failure.
+- **Answers per open.** Kept for one session, document and agent, and all
+  forgotten when a peer shows an identity or proof not seen before in this
+  open: the host's resolver judges each device against the longest chain it
+  holds (A3), so a second device arriving can change the first's answer.
+- **One recheck.** The session marks an actor unproven while it verifies each
+  beat, and the panel is rebuilt inside that window by the same beat's
+  member-key verdict; the identity verdict that follows changes nothing the
+  session reports, so nothing rebuilds the panel again. Measured: the last
+  peer to beat read "not verified" in 11 of 12 samples. A row that was showing
+  a proven identity now keeps its state for 250 ms, timed from when the
+  session first stopped reporting that identity (every beat rebuilds the
+  panel, so a timer per rebuild would never run out), and is checked once more
+  at that deadline; still unproven then, it says so. A row that never proved
+  anything is unproven at once. This is a workaround: it goes once the kernel
+  reports the identity verdict itself.
+- Guarded by `scripts/test-slides-people-tiers.ts` (the address and
+  'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
+  (peers carrying real identity possession proofs: unproven, fork, reader,
+  label, membership, whoami once, the recheck, each with a mutant).
