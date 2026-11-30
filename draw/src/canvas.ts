@@ -167,7 +167,6 @@ export class Canvas {
     root.className = 'd-canvas'
     root.tabIndex = 0
     root.setAttribute('role', 'application')
-    root.setAttribute('aria-label', t('Drawing canvas'))
     // A document must look the same to every reader: the surface that draws it
     // is pinned left-to-right whatever the chrome's direction (PLATFORM §8).
     root.dir = 'ltr'
@@ -196,6 +195,7 @@ export class Canvas {
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
     this.rebuild()
+    this.relabel()
   }
 
   // ─────────────────────────────────────────────────────────── coordinates
@@ -303,6 +303,15 @@ export class Canvas {
     for (const it of page.shapes) if (isEdge(it)) this.grid.set(it.id, this.boundsOf(it))
     this.cull()
     this.paintOverlay()
+  }
+
+  /** Say everything again in the reader's new language: what the canvas and
+   *  each mounted item are called. */
+  relabel(): void {
+    this.root.setAttribute('aria-label', t('Drawing canvas'))
+    const byId = this.byId()
+    for (const [id, node] of this.nodes) { const it = byId.get(id); if (it) this.draw(it, node) }
+    this.announceSelection()
   }
 
   private onDoc(): void {

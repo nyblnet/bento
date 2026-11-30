@@ -107,6 +107,8 @@ export function relayWorld(opts = {}) {
    *  route: Playwright asks the newest route first. */
   const attachBlobs = (ctx, tag = '') => ctx.route((url) => url.origin === httpOrigin && url.pathname.startsWith('/b/'), async (route) => {
     const q = route.request()
+    // a rig may hold a request here, to make something else happen meanwhile
+    await world.beforeBlob?.({ tag, method: q.method(), path: new URL(q.url()).pathname })
     const body = q.postDataBuffer()
     const headers = { ...q.headers(), ...(body ? { 'content-length': String(body.length) } : {}) }
     const res = await worker.fetch({ url: q.url(), method: q.method(), body, headers: { get: (k) => headers[k.toLowerCase()] ?? null } }, env)
@@ -114,5 +116,6 @@ export function relayWorld(opts = {}) {
     log.blobs.push({ tag, method: q.method(), path: new URL(q.url()).pathname, status: res.status, size: (body ?? out).length })
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: out })
   })
-  return { origin, rooms, log, blobs, attach, attachBlobs, open: () => log.sockets.filter((s) => s.open) }
+  const world = { origin, rooms, log, blobs, attach, attachBlobs, beforeBlob: null, open: () => log.sockets.filter((s) => s.open) }
+  return world
 }

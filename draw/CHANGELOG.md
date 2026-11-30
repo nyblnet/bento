@@ -80,5 +80,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   64 KB: a large drawing is shown without its words, or as its title. A
   password-protected drawing never has one, and protecting a drawing removes
   the one it had.
-- **Not in this version.** No live collaboration, no importer but draw.io's,
-  and the interface is in English only.
+- **Eight more languages.** The interface also reads in Japanese, Simplified
+  and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
+  Pick one in About. The choice belongs to the reader and is never written
+  into the file.
+- **Not in this version.** No live collaboration, and no importer but
+  draw.io's.
