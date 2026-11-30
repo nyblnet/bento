@@ -15,7 +15,7 @@ import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, saveFile, serializeAuto, currentFileName, canWriteInPlace, parseEnvelope,
-  decryptEnvelope, setEncryptionPassword, isEncryptionActive, type EncEnvelope,
+  decryptEnvelope, setEncryptionPassword, isEncryptionActive, registerPreview, type EncEnvelope,
 } from '../../kernel/src/save.ts'
 import { checkForUpdates, applyUpdate, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts'
 import { startTheme, setTheme, themeChoice, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -33,6 +33,7 @@ import { Store } from './store.ts'
 import { Canvas, Z_MAX, Z_MIN, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
+import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -207,6 +208,9 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     },
   })
   if (saved.snap === false) canvas.snap = false
+  // a still of the first page in every save; the kernel keeps it out of an
+  // encrypted one
+  registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
 
   // ── the bar
   const mark = el('span', 'd-mark')
@@ -496,6 +500,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       props.append(el('span', 'd-sep'))
       props.append(select<RouteKind>(t('Route'), [['elbow', 'Elbow'], ['straight', 'Straight'], ['curve', 'Curve']], e.route ?? 'elbow',
         (v) => canvas.setProps({ route: v === 'elbow' ? undefined : v, pts: undefined }, onlyEdges)))
+      const one = items.length === 1 ? e : null
+      if (one) props.append(button('+◦', t('Add a waypoint (Shift+W)'), () => { canvas.addWaypoint(); canvas.root.focus() }))
       props.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
       props.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
     }
@@ -513,6 +519,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       props.append(select(t('Text alignment'), [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
+    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => canvas.rotate(15)))
     props.append(
       el('span', 'd-sep'),
       button(ICON.front, t('Bring to front (])'), () => canvas.restackSelection('front')),

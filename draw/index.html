@@ -13,6 +13,11 @@
     <script type="application/bento+json" id="bento-doc"></script>
   </head>
   <body>
+    <!-- Where a save puts its still (kernel save.ts): before the app, so a
+         thumbnailer meets it first and a browser deletes it before the app
+         starts. Draw has no splash to show, so this one stays empty. The inner
+         div is the form postbuild-compress.mjs carries into the built file. -->
+    <div id="bento-splash" hidden><div></div></div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
