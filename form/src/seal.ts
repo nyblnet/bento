@@ -27,35 +27,18 @@
 //      no padding, must re-encode to itself) and a frame must sit in exactly
 //      the bucket seal() would have chosen, with zero padding.
 
-import { MAX_RESPONSE_BYTES } from './model.ts'
+// The envelope's SHAPE and its bounds are the format's (model.ts): a collector
+// file holds envelopes, so parseDoc judges them with the same isEnvelope.
+import {
+  MAX_RESPONSE_BYTES, ENVELOPE_TYPE as TYPE, b64len, bucketFor, isEnvelope,
+  ENV_MIN_BUCKET as MIN_BUCKET, ENV_PUB_BYTES as PUB_BYTES, ENV_IV_BYTES as IV_BYTES, ENV_TAG_BYTES as TAG_BYTES,
+  ENV_MAX_FRAME as MAX_FRAME, ENV_MAX_CT_CHARS as MAX_CT_CHARS, ENV_MAX_FORM_ID as MAX_FORM_ID, ENV_MAX_REV as MAX_REV,
+} from './model.ts'
 import { CODE_PREFIX } from './contract.ts'
 import type { Envelope, SealedPayload } from './contract.ts'
 
 const INFO = 'bento/form/seal/v1'
-const TYPE = 'bento-form-response'
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' } as const
-
-const PUB_BYTES = 65
-const IV_BYTES = 12
-const TAG_BYTES = 16
-const MIN_BUCKET = 1024
-
-const b64len = (bytes: number): number => Math.ceil((bytes * 4) / 3)
-
-/** The bucket a frame of `n` bytes is padded to. */
-const bucketFor = (n: number): number => {
-  let b = MIN_BUCKET
-  while (b < n) b *= 2
-  return b
-}
-
-const MAX_FRAME = bucketFor(4 + MAX_RESPONSE_BYTES)
-const PUB_CHARS = b64len(PUB_BYTES)
-const IV_CHARS = b64len(IV_BYTES)
-const MIN_CT_CHARS = b64len(MIN_BUCKET + TAG_BYTES)
-const MAX_CT_CHARS = b64len(MAX_FRAME + TAG_BYTES)
-const MAX_FORM_ID = 256
-const MAX_REV = 64
 
 /** readEnvelopes: the most text it will look through, and the most it returns. */
 const MAX_SCAN_CHARS = 64 * 1024 * 1024
@@ -148,25 +131,6 @@ export async function seal(payload: SealedPayload, to: { docId: string; pub: str
   return { t: TYPE, v: 1, form: to.docId, rev: payload.rev, e: toB64u(ePub), iv: toB64u(iv), ct: toB64u(ct) }
 }
 
-// ───────────────────────────────────────────────────────────────── shape
-
-const KEYS = ['ct', 'e', 'form', 'iv', 'rev', 't', 'v']
-
-/** Exactly an envelope: these seven keys and no others, the right types, and
- *  every length bounded (rule 2). */
-function isEnvelope(v: unknown): v is Envelope {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
-  const keys = Object.keys(v).sort()
-  if (keys.length !== KEYS.length || keys.some((k, i) => k !== KEYS[i])) return false
-  const o = v as Record<string, unknown>
-  return o.t === TYPE && o.v === 1 &&
-    typeof o.form === 'string' && o.form.length > 0 && o.form.length <= MAX_FORM_ID &&
-    typeof o.rev === 'string' && o.rev.length <= MAX_REV &&
-    typeof o.e === 'string' && o.e.length === PUB_CHARS &&
-    typeof o.iv === 'string' && o.iv.length === IV_CHARS &&
-    typeof o.ct === 'string' && o.ct.length >= MIN_CT_CHARS && o.ct.length <= MAX_CT_CHARS
-}
-
 // ───────────────────────────────────────────────────────────────── open
 
 /** The recipient's raw public point, recovered from the private key (the
@@ -228,6 +192,12 @@ export function encodeCode(env: Envelope): string {
 /** The text of a `.bento-response` file. */
 export function encodeFile(env: Envelope): string {
   return JSON.stringify(env, null, 1)
+}
+
+/** The text of a `.bento-response` file holding many: a JSON array, one
+ *  envelope per line (readEnvelopes reads it back). */
+export function encodeFileMany(envs: Envelope[]): string {
+  return `[\n${envs.map((e) => JSON.stringify(e)).join(',\n')}\n]\n`
 }
 
 const B64U_CHAR = /[A-Za-z0-9_-]/

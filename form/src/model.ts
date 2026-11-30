@@ -3,14 +3,17 @@
 //
 // The `bento/form` document model. This file IS the format.
 //
-// One format, two copies in this version:
+// One format, three copies in this version:
 //
 //   - the OWNER FILE holds the questions, the collection key pair and every
 //     response it has gathered; it boots into the builder;
 //   - the FORM (`copy: 'form'`) is the same document with the private key,
 //     the responses and (for a graded quiz) the answer key removed; it boots
 //     into fill mode and can never become an owner file again, because the
-//     private key is simply not in it.
+//     private key is simply not in it;
+//   - the COLLECTOR (`copy: 'collector'`) is a form copy for one device that
+//     gathers answers from many people. It keeps each response as the sealed
+//     envelope only (`sealed`), so the device cannot read what it collected.
 //
 // A response is not a document. It is a small sealed envelope (seal.ts) that
 // only a holder of the owner file can open.
@@ -20,15 +23,22 @@
 //   1. ANSWERS ARE KEYED BY ID. An answer names its item by `Item.id` and a
 //      chosen option by `Option.id`, never by label, so renaming, reordering
 //      or translating a question cannot corrupt what was collected.
-//   2. `respondentCopy()` IS THE ONLY PLACE A FORM COPY IS MADE. Every
-//      owner-only field is listed in OWNER_ONLY and removed there.
+//   2. `respondentCopy()` IS THE ONLY PLACE THE OWNER'S FIELDS ARE REMOVED.
+//      Every owner-only field is listed in OWNER_ONLY and removed there, and
+//      `collectorCopy()` is respondentCopy() plus a mark and an empty
+//      `sealed`: a field added to one can never be forgotten in the other.
 //   3. LOGIC IS DATA. Conditions are plain objects (logic.ts evaluates them);
 //      nothing in a document is ever code.
 //   4. THE REVISION (`formRev`) names the question set a response answered.
-//      It is computed over what BOTH copies hold (no answer key, no keys, no
-//      responses), so the form copy and the owner file agree on it.
+//      It is computed over what EVERY copy holds (no answer key, no keys, no
+//      responses, no sealed envelopes), so all three agree on it.
 //   5. Unknown fields are preserved: a newer build's document survives a
 //      round trip through this one.
+//   6. `sealed` IS CIPHERTEXT, ON A COLLECTOR ONLY. Exact-shape envelopes for
+//      this docId, append-only, bounded; anything else in the list is dropped
+//      on load and reported. No other copy carries the field.
+
+import type { Envelope } from './contract.ts'
 
 export const FORMAT = 'bento/form'
 export const VERSION = 1
@@ -200,8 +210,10 @@ export interface FormDoc {
   collect?: Collect
   /** OWNER-ONLY. Keyed by `rid`. */
   responses?: Record<string, Response>
-  /** Present on the copy people fill in. Absent on an owner file. */
-  copy?: 'form'
+  /** Present on the copies people fill in. Absent on an owner file. */
+  copy?: 'form' | 'collector'
+  /** COLLECTOR-ONLY (rule 6): the sealed responses gathered on this device. */
+  sealed?: Envelope[]
   readonly?: boolean
   template?: boolean
   policy?: string
@@ -220,6 +232,9 @@ export const MAX_LABEL = 2000
 export const MAX_TEXT_ANSWER = 20_000
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
+/** What one collector file holds: this many envelopes and this much JSON. */
+export const MAX_SEALED = 5000
+export const MAX_SEALED_BYTES = 32 * 1024 * 1024
 
 // ───────────────────────────────────────────────────────────────── ids
 
@@ -271,7 +286,7 @@ export function emptyDoc(title = 'Untitled form'): FormDoc {
 
 // ───────────────────────────────────────────────────────────────── reading
 
-export const isOwnerFile = (doc: FormDoc): boolean => doc.copy !== 'form'
+export const isOwnerFile = (doc: FormDoc): boolean => doc.copy !== 'form' && doc.copy !== 'collector'
 
 export const allItems = (doc: FormDoc): Item[] => doc.pages.flatMap((p) => p.items)
 
@@ -377,16 +392,27 @@ export function parseDoc(text: string): ParseResult {
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
     // a form copy with no usable key cannot seal: say so rather than guess
-    if (doc.copy === 'form') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }
+    if (doc.copy === 'form' || doc.copy === 'collector') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }
     delete doc.collect
     repaired.push('collect')
   }
-  if (doc.copy !== undefined && doc.copy !== 'form') { delete doc.copy; repaired.push('copy') }
-  // A form copy carries no private key and no responses, whatever the file says.
-  if (doc.copy === 'form') {
+  if (doc.copy !== undefined && doc.copy !== 'form' && doc.copy !== 'collector') { delete doc.copy; repaired.push('copy') }
+  // A form or collector copy carries no private key and no responses, whatever the file says.
+  if (doc.copy !== undefined) {
     if (doc.collect?.priv !== undefined) { delete doc.collect.priv; repaired.push('collect.priv') }
     if (doc.responses !== undefined) { delete doc.responses; repaired.push('responses') }
     if (!doc.collect) return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }
+  }
+  // Rule 6. Junk among the envelopes costs only the junk: what a device has
+  // gathered is never refused because part of the list is damaged.
+  if (doc.copy === 'collector') {
+    const read = readSealed(doc.sealed, doc.docId)
+    if (read.dropped) repaired.push(`sealed: ${read.dropped} dropped`)
+    else if (doc.sealed !== undefined && !Array.isArray(doc.sealed)) repaired.push('sealed')
+    doc.sealed = read.kept
+  } else if (doc.sealed !== undefined) {
+    delete doc.sealed
+    repaired.push('sealed')
   }
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
 }
@@ -405,7 +431,9 @@ export const keyTravels = (doc: FormDoc): boolean => !!doc.quiz?.on && !!doc.qui
  */
 export function respondentCopy(doc: FormDoc): FormDoc | null {
   if (!doc.collect?.pub) return null
-  const copy = clone(doc)
+  // `sealed` is skipped before the clone: it can be megabytes, and no copy made here keeps it
+  const { sealed: _sealed, ...rest } = doc
+  const copy = clone(rest) as FormDoc
   for (const k of OWNER_ONLY) delete copy[k]
   // the kernel's collab block (a co-authoring room) is the owners', never a respondent's
   delete copy.collab
@@ -416,6 +444,18 @@ export function respondentCopy(doc: FormDoc): FormDoc | null {
   }
   delete copy.readonly
   delete copy.template
+  return copy
+}
+
+/**
+ * The copy for one device that gathers answers from many people: exactly the
+ * form copy (rule 2), marked, with nothing collected yet.
+ */
+export function collectorCopy(doc: FormDoc): FormDoc | null {
+  const copy = respondentCopy(doc)
+  if (!copy) return null
+  copy.copy = 'collector'
+  copy.sealed = []
   return copy
 }
 
@@ -431,6 +471,7 @@ export function duplicateAsNew(doc: FormDoc): FormDoc {
   delete copy.collect
   delete copy.collab
   delete copy.copy
+  delete copy.sealed
   delete copy.readonly
   return copy
 }
@@ -463,6 +504,89 @@ export async function formRev(doc: FormDoc): Promise<string> {
   let s = ''
   for (const b of h) s += String.fromCharCode(b)
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 22)
+}
+
+// ───────────────────────────────────────────────────────────────── envelopes
+//
+// The SHAPE of a sealed response lives here because a collector file holds
+// them (rule 6); making and opening one is seal.ts.
+
+export const ENVELOPE_TYPE = 'bento-form-response'
+export const b64len = (bytes: number): number => Math.ceil((bytes * 4) / 3)
+export const ENV_MIN_BUCKET = 1024
+/** The bucket a frame of `n` bytes is padded to. */
+export const bucketFor = (n: number): number => {
+  let b = ENV_MIN_BUCKET
+  while (b < n) b *= 2
+  return b
+}
+export const ENV_PUB_BYTES = 65
+export const ENV_IV_BYTES = 12
+export const ENV_TAG_BYTES = 16
+export const ENV_MAX_FRAME = bucketFor(4 + MAX_RESPONSE_BYTES)
+export const ENV_MAX_CT_CHARS = b64len(ENV_MAX_FRAME + ENV_TAG_BYTES)
+export const ENV_MAX_FORM_ID = 256
+export const ENV_MAX_REV = 64
+const ENV_KEYS = ['ct', 'e', 'form', 'iv', 'rev', 't', 'v']
+
+/** Exactly an envelope: these seven keys and no others, the right types, and
+ *  every length bounded, so nothing is decoded before its size is known. */
+export function isEnvelope(v: unknown): v is Envelope {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false
+  const keys = Object.keys(v).sort()
+  if (keys.length !== ENV_KEYS.length || keys.some((k, i) => k !== ENV_KEYS[i])) return false
+  const o = v as Record<string, unknown>
+  return o.t === ENVELOPE_TYPE && o.v === 1 &&
+    typeof o.form === 'string' && o.form.length > 0 && o.form.length <= ENV_MAX_FORM_ID &&
+    typeof o.rev === 'string' && o.rev.length <= ENV_MAX_REV &&
+    typeof o.e === 'string' && o.e.length === b64len(ENV_PUB_BYTES) &&
+    typeof o.iv === 'string' && o.iv.length === b64len(ENV_IV_BYTES) &&
+    typeof o.ct === 'string' && o.ct.length >= b64len(ENV_MIN_BUCKET + ENV_TAG_BYTES) && o.ct.length <= ENV_MAX_CT_CHARS
+}
+
+/** What one envelope adds to a file's JSON (itself and its comma). */
+const sealedCost = (env: Envelope): number => JSON.stringify(env).length + 1
+
+/**
+ * The envelopes of a list a collector may keep: exact shape, sealed for THIS
+ * form, each ciphertext once, within MAX_SEALED and MAX_SEALED_BYTES. `list`
+ * is a stranger's data (a file, a recovery snapshot); the rest is counted, not
+ * thrown on. Deterministic: first come, first kept.
+ */
+export function readSealed(list: unknown, docId: string): { kept: Envelope[]; bytes: number; dropped: number } {
+  const kept: Envelope[] = []
+  if (!Array.isArray(list)) return { kept, bytes: 0, dropped: 0 }
+  const seen = new Set<string>()
+  let bytes = 0
+  for (const v of list) {
+    if (kept.length >= MAX_SEALED) break
+    if (!isEnvelope(v) || v.form !== docId || seen.has(v.ct)) continue
+    const cost = sealedCost(v)
+    if (bytes + cost > MAX_SEALED_BYTES) continue
+    seen.add(v.ct)
+    bytes += cost
+    kept.push(v)
+  }
+  return { kept, bytes, dropped: list.length - kept.length }
+}
+
+/**
+ * Append envelopes to a collector's `sealed` (append-only: nothing already
+ * held moves or changes). Returns how many were added; one already held (by
+ * ciphertext) or one the bounds have no room for is not.
+ */
+export function appendSealed(doc: FormDoc, more: Envelope[]): number {
+  const had = doc.sealed ?? []
+  const next = readSealed([...had, ...more], doc.docId).kept
+  // readSealed keeps the first of everything, so `had` (already clean) is its prefix
+  doc.sealed = next
+  return next.length - had.length
+}
+
+/** Whether a collector can take one more response of any size. */
+export function sealedFull(doc: FormDoc): boolean {
+  const { kept, bytes } = readSealed(doc.sealed ?? [], doc.docId)
+  return kept.length >= MAX_SEALED || bytes + ENV_MAX_CT_CHARS + 512 > MAX_SEALED_BYTES
 }
 
 // ───────────────────────────────────────────────────────────────── responses
