@@ -45,7 +45,7 @@ import { parseResetLink } from '../server/directory/src/links.js'
 import { HOME_ORIGIN, SIGNIN_ORIGIN, passkeyOrigins } from '../server/directory/src/passkey.js'
 import { parseSetupLink } from '../server/directory/src/links.js'
 import { REQUESTERS } from '../server/directory/src/roster.js'
-import { BROWSER_LIMITS } from '../server/directory/src/browsers.js'
+import { BROWSER_LIMITS, incidentsOf } from '../server/directory/src/browsers.js'
 import { HOME_ROUTES, WEB_ROUTES, STATUS_ROUTE } from '../server/directory/src/seam.js'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildRos, buildWout, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
@@ -1347,7 +1347,7 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   // #1046 review: a variable record is countersigned only once its i leaf is in the roster log, issued when the
   // directory first signs it, and kept, so it is logged and signed once; an edited window is issued, logged and signed again
   {
-    const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean }
+    const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean; afterAppend: (() => void | Promise<void>) | null }
     const iLeaves = () => LOG.leaves().map((l) => parseLeaf(l)!).filter((l) => l.T === 'i')
     const incs = ((r.j.incidents ?? []) as { inc: string }[]).map((x) => x.inc)
     const ils = iLeaves()
@@ -1371,6 +1371,22 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
     const c1 = ((cl.j.incidents ?? []) as { id: string; to: number | null; inc: string }[]).find((x) => x.id === 'inc-1')
     ok(cl.status === 200 && c1?.to === now && LOG.leaves().length === n0 + 1 && iLeaves().at(-1)!.commit === (await commitOf(new Uint8Array(0), c1.inc)) && iLeaves().at(-1)!.t1 === now,
       'an edited window (inc-1 closed in the variable) is issued now, logged (one i leaf) and signed again')
+    // two first answers at once over a new window: both may be logged, but one record is kept, and it is the one both serve
+    env.INCIDENTS = JSON.stringify([{ id: 'inc-1', from: inc[0].from, to: now - 1 }, inc[1]])
+    const n2 = LOG.leaves().length
+    let second = () => {}, first = () => {}, taken = 0
+    const secondIn = new Promise<void>((r) => { second = r }), firstIn = new Promise<void>((r) => { first = r })
+    LOG.afterAppend = () => { if (++taken === 1) { first(); return secondIn } second() }
+    const one = incidentsOf(env as never)
+    await firstIn // the first answer's record is logged, not yet kept; the second comes a millisecond later
+    now++
+    const two = incidentsOf(env as never)
+    await Promise.race([secondIn, new Promise((r) => { setTimeout(r, 500) })])
+    second()
+    const atOnce = await Promise.all([one, two])
+    LOG.afterAppend = null
+    const texts = atOnce.map((l) => (l as { id: string; inc: string }[]).find((x) => x.id === 'inc-1')?.inc)
+    ok(LOG.leaves().length === n2 + 2 && !!texts[0] && texts[0] === texts[1], `two first answers at once over an edited window serve the same signed text (${LOG.leaves().length - n2} leaves)`)
     env.INCIDENTS = JSON.stringify(inc)
   }
   const st = await api('GET', `${STATUS_ROUTE}?e=${fay}&c=x`)

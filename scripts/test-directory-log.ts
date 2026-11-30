@@ -36,7 +36,7 @@ import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { prove, verify, proofToHash, publicKey, accountIndex, addressAlpha, accountAlpha, PI_LEN, ADDR_PREFIX, _internals } from '../server/directory/src/vrf.js'
 import { addressKey } from '../server/directory/src/address.js'
-import { RosterLog, MerkleStore, LOG_LIMITS, ZERO_IDX, parseLeaf, buildLeaf, commitOf, leafHash, vkeyOf, checkpointBody } from '../server/directory/src/rosterlog.js'
+import { accountLeaf, RosterLog, MerkleStore, LOG_LIMITS, ZERO_IDX, parseLeaf, buildLeaf, commitOf, leafHash, vkeyOf, checkpointBody } from '../server/directory/src/rosterlog.js'
 import { b64uEnc } from '../kernel/src/statements.ts'
 // @ts-ignore: a .mjs helper
 import { testWitness, verifyConsistency } from './lib/test-witness.mjs'
@@ -576,6 +576,27 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok(past === 'LogError' && (await sizeNow()) === quiet, 'incident: a record issued an hour ago is never signed: the log refuses its leaf (backdated), nothing appended')
   const unbound = await signIncident({ ...denv, ROSTER_LOG: undefined }, { id: 'inc-var', from: now - HOUR, to: null, issuedAt: now }).then(() => 'signed', (e: Error) => e.name)
   ok(unbound === 'LogError', 'incident: with no log bound no record is signed (no signer path skips the log)')
+}
+
+// ---------- an account's append: the gate closed around it, bounded, its error kept out of the platform's callback ----------
+{
+  let inside = false, depth = 0, escaped = false
+  const gate = async (f: () => Promise<void>) => { depth++; try { await f() } catch (e) { escaped = true; throw e } finally { depth-- } }
+  const acct = store()
+  const hungLog = { idFromName: (n: string) => n, get: () => ({ fetch: () => { inside = depth > 0; return new Promise<Response>(() => {}) } }) }
+  const aenv = { ...logEnv(), ROSTER_LOG: hungLog }
+  const gen = b64uEnc(new Uint8Array(32))
+  const leaf = (state: unknown) => accountLeaf(aenv as never, state as never, 'gate@example.com', 'r', now, now, 'x', gen).then(() => null, (e: Error & { unreachable?: boolean }) => e)
+  const realTimeout = globalThis.setTimeout
+  let waited = -1
+  globalThis.setTimeout = ((f: () => void, ms?: number) => { if (ms === LOG_LIMITS.APPEND_TIMEOUT_MS) { waited = ms; return realTimeout(f, 5) } return realTimeout(f, ms) }) as never
+  const e1 = await Promise.race([leaf({ storage: acct.storage, blockConcurrencyWhile: gate }), new Promise<null>((r) => { realTimeout(() => r(null), 1500) })])
+  globalThis.setTimeout = realTimeout
+  ok(inside && !escaped && e1?.name === 'LogError' && e1.unreachable === true && waited > 0 && waited < 30_000,
+    'append: the call to the log runs with the account gate closed; a log that never answers ends it as unreachable within the limit, and nothing is thrown inside the gate (it would reset the object)')
+  inside = false
+  const e2 = await Promise.race([leaf({ storage: acct.storage }), new Promise<null>((r) => { realTimeout(() => r(null), 500) })])
+  ok(e2?.name === 'LogError' && !inside, 'append: with no way to close the gate the log is not called at all')
 }
 
 Date.now = realNow
