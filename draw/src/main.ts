@@ -519,7 +519,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       props.append(select(t('Text alignment'), [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
-    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => canvas.rotate(15)))
+    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => { canvas.rotate(15); canvas.root.focus() }))
     props.append(
       el('span', 'd-sep'),
       button(ICON.front, t('Bring to front (])'), () => canvas.restackSelection('front')),

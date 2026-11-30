@@ -43,6 +43,12 @@
 //      back, by pointer, by keyboard and by finger; a turned shape is still
 //      sized along its own sides. A pinch moves only the camera: what the
 //      first finger had started is put back, and nothing is placed.
+//   L. THE STILL. Its deleting script follows it at once; it shows with script
+//      off; a hostile drawing puts no script, handler, link or address in it;
+//      it keeps to its budget; repeated saves never pile stills up; and an
+//      encrypted drawing has none, before or after it is opened again.
+//
+// BENTO_BROWSER=webkit runs section J in WebKit and says what it did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -73,6 +79,12 @@
 //      press; start a pinch without cancelDrag; leave out the point between
 //      the fingers; turn frames; let Delete take the connector; give each
 //      arrow press its own step.
+//   J, the buttons: drop canvas.root.focus() from either one's action, give
+//      either an empty name, or offer the turn button for a frame -> J goes red.
+//   L. (Kernel mutants run in a scratch copy of the tree, never here.) In
+//      save.ts: allow a still in an encrypted file; never remove the old one;
+//      put a space between the still and its script. In preview.ts: add a
+//      link or an onclick, or lift the budget. Each turns L red.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
@@ -80,7 +92,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const ENGINE = process.env.BENTO_BROWSER || 'chromium'
+const WEBKIT = ENGINE === 'webkit'
+const engine = (await import(process.env.PLAYWRIGHT_MODULE || 'playwright'))[ENGINE]
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -94,7 +108,7 @@ function gate(file) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'bento-draw-'))
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await engine.launch({ executablePath: WEBKIT ? undefined : process.env.CHROME_PATH, headless: true })
 
 /** A fresh browser profile on `url`: nothing reaches the network, and what
  *  tried to is kept. Waits for the app to say how the open went. */
@@ -145,12 +159,16 @@ const drag = async (p, from, to, steps = 6) => {
   await frames(p)
 }
 const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? null
-const section = (name) => console.log(`\n${name}`)
+/** Start a section; false when this engine does not run it, which is said. */
+const section = (name) => {
+  const runs = !WEBKIT || name.startsWith('J.')
+  console.log(`\n${name}${runs ? '' : `  NOT RUN in ${ENGINE} (only J is)`}`)
+  return runs
+}
 
 try {
   // ───────────────────────────────────────────────────────────── A. connect
-  section('A. connect')
-  {
+  if (section('A. connect')) {
     const { ctx, p, errors } = await fresh()
     const n0 = (await items(p)).length
     const done = await midOf(p, 'done')
@@ -199,8 +217,7 @@ try {
   }
 
   // ─────────────────────────────────────────────── B. notes, and text is text
-  section('B. notes, and text is text')
-  {
+  if (section('B. notes, and text is text')) {
     const { ctx, p, requests, errors } = await fresh()
     const TYPED = 'Hello <img src=x onerror="window.__pwned=1"> <b>x</b>'
     // empty paper: a page point with nothing on it, under no floating chrome
@@ -279,8 +296,7 @@ try {
   }
 
   // ───────────────────────────────────────────────────────────── C. keyboard
-  section('C. keyboard')
-  {
+  if (section('C. keyboard')) {
     const { ctx, p, errors } = await fresh()
     await p.evaluate(() => window.bento.canvas.root.focus())
     await p.keyboard.press('Tab')
@@ -324,8 +340,7 @@ try {
   }
 
   // ──────────────────────────────────────────────────────────────── D. pages
-  section('D. pages')
-  {
+  if (section('D. pages')) {
     const { ctx, p, errors } = await fresh()
     const state = () => p.evaluate(() => ({
       pages: window.bento.doc.pages.map((x) => ({ id: x.id, n: x.shapes.length, texts: x.shapes.map((s) => s.text).filter(Boolean) })),
@@ -360,8 +375,7 @@ try {
   }
 
   // ────────────────────────────────────────────────── E. scale and culling
-  section('E. scale and culling')
-  {
+  if (section('E. scale and culling')) {
     const { ctx, p, errors } = await fresh()
     const loadMs = await p.evaluate(async () => {
       const d = JSON.parse(window.bento.serialize())
@@ -457,8 +471,7 @@ try {
   }
 
   // ───────────────────────────────────────────────────────────── F. password
-  section('F. password')
-  {
+  if (section('F. password')) {
     const PASSWORD = 'correct horse 42'
     const { ctx, p, errors } = await fresh()
     const docId = await p.evaluate(() => window.bento.doc.docId)
@@ -511,8 +524,7 @@ try {
   }
 
   // ───────────────────────────────────────────── G. refusals (the load contract)
-  section('G. refusals')
-  {
+  if (section('G. refusals')) {
     const shell = readFileSync(fileURLToPath(SHELL_URL), 'utf8')
     const EMPTY = '<script type="application/bento+json" id="bento-doc"><' + '/script>'
     ok(shell.split(EMPTY).length === 2, 'the build ships exactly one, empty, #bento-doc block')
@@ -558,8 +570,7 @@ try {
   }
 
   // ─────────────────────────────────────────────── H. accessibility surface
-  section('H. accessibility surface')
-  {
+  if (section('H. accessibility surface')) {
     const { ctx, p, errors } = await fresh()
     const shapes = (await items(p)).filter((x) => x.kind !== 'edge')
     await p.click('button[aria-label^="Outline"]')
@@ -590,8 +601,7 @@ try {
   }
 
   // ────────────────────────────────────────────────────────────── I. import
-  section('I. import')
-  {
+  if (section('I. import')) {
     const { ctx, p, requests, errors } = await fresh()
     const doc = () => p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; return d })
     const choose = async (name, text) => {
@@ -777,6 +787,44 @@ try {
     await undo(p)
     ok((await item(p, 'r')).rot === undefined && !!mid, 'one undo takes the keyboard turns back')
 
+    // ── the toolbar buttons, by keyboard
+    const toolbar = async (label) => {
+      const b = p.locator('.d-props').getByRole('button', { name: label, exact: true })
+      return { b, n: await b.count(), title: await b.getAttribute('title').catch(() => null) }
+    }
+    const inCanvas = () => p.evaluate(() => document.activeElement === window.bento.canvas.root)
+    await pick(p, ['r'])
+    const TURN = 'Turn 15° (. and , turn it back)'
+    const turnBtn = await toolbar(TURN)
+    const t0 = await depth(p)
+    await turnBtn.b.focus()
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const once = (await item(p, 'r')).rot
+    const kept = await inCanvas()
+    await p.keyboard.press(',')
+    await frames(p)
+    ok(turnBtn.n === 1 && turnBtn.title === TURN && once === 15 && kept, `the turn button is named, Enter on it turns 15°, and the keys still reach the canvas (${JSON.stringify([turnBtn.n, turnBtn.title, once, kept])})`)
+    ok((await item(p, 'r')).rot === undefined, 'so the , key turns it straight back')
+    while (await depth(p) > t0) await undo(p)
+    await pick(p, ['f'])
+    ok((await toolbar(TURN)).n === 0, 'a frame is not offered the turn button')
+    await pick(p, ['k'])
+    const ADD = 'Add a waypoint (Shift+W)'
+    const addBtn = await toolbar(ADD)
+    await addBtn.b.focus()
+    await p.keyboard.press('Space')
+    await frames(p)
+    const made = (await item(p, 'k')).pts
+    const there = await inCanvas()
+    await p.keyboard.press('ArrowDown')
+    await frames(p)
+    const nudged = (await item(p, 'k')).pts
+    ok(addBtn.n === 1 && addBtn.title === ADD && made?.length === 2 && there && nudged[1] === made[1] + 8,
+      `the waypoint button is named, Space on it adds one, and the arrow keys move it (${JSON.stringify([addBtn.title, made, there, nudged])})`)
+    while (await depth(p) > t0) await undo(p)
+    await p.keyboard.press('Escape')
+
     // ── waypoints
     await pick(p, ['k'])
     const k0 = await item(p, 'k')
@@ -835,7 +883,11 @@ try {
     await ctx.close()
   }
   {
-    // real touches, through the browser's own input path
+    // In Chromium, real touches through the browser's own input path. No
+    // multi-touch input reaches Playwright's WebKit: there, the finger gestures
+    // are synthetic pointer events, which prove this app's code in that engine
+    // and NOT WebKit's touch handling (its own pan and pinch, touch-action,
+    // pointercancel, capture). Only the single tap is real there.
     const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 }, hasTouch: true })
     const errors = []
     await ctx.route(/^https?:/, (r) => r.abort())
@@ -845,8 +897,25 @@ try {
     await p.goto(SHELL_URL)
     await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
     await board(p)
-    const cdp = await ctx.newCDPSession(p)
-    const touch = async (type, pts) => { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, id) => ({ x: q.x, y: q.y, id })) }); await frames(p) }
+    const cdp = WEBKIT ? null : await ctx.newCDPSession(p)
+    let down = []
+    const touch = async (type, pts) => {
+      if (cdp) await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, id) => ({ x: q.x, y: q.y, id })) })
+      else {
+        // which fingers went down, moved or lifted, as the browser would say it
+        const send = (kind, id, q) => p.evaluate(([kind, id, q]) => {
+          window.bento.canvas.root.dispatchEvent(new PointerEvent(kind, {
+            pointerId: 100 + id, pointerType: 'touch', isPrimary: id === 0, clientX: q.x, clientY: q.y, button: kind === 'pointermove' ? -1 : 0, bubbles: true, cancelable: true,
+          }))
+        }, [kind, id, q])
+        for (let id = 0; id < Math.max(down.length, pts.length); id++) {
+          if (!pts[id]) await send('pointerup', id, down[id])
+          else await send(down[id] ? 'pointermove' : 'pointerdown', id, pts[id])
+        }
+        down = pts
+      }
+      await frames(p)
+    }
     const doc = () => p.evaluate(() => JSON.stringify(window.bento.store.page))
     const cam = () => p.evaluate(() => ({ ...window.bento.canvas.cam }))
     const pageAt = (q) => p.evaluate((q) => window.bento.canvas.toPage(q.x, q.y), q)
@@ -883,8 +952,8 @@ try {
     await touch('touchEnd', [])
     ok(await doc() === before && await depth(p) === d0, 'a pinch with a shape tool chosen places nothing')
     await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
-    await touch('touchStart', [{ x: 300, y: 600 }])
-    await touch('touchEnd', [])
+    await p.touchscreen.tap(300, 600)
+    await frames(p)
     ok((await items(p)).length === 5 && await depth(p) === d0 + 1, 'a single tap still places it')
     await p.evaluate(() => { window.bento.canvas.root.focus() })
     await undo(p)
@@ -910,6 +979,116 @@ try {
     ok((await item(p, 'k')).pts?.length === 2 && await depth(p) === d0 + 1, `a finger makes a waypoint, one step (${JSON.stringify((await item(p, 'k')).pts)})`)
     await undo(p)
     ok(await doc() === before && errors.length === 0, `undo leaves the drawing as it was, and no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────── L. the still
+  if (section('L. the still')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const write = (name, html) => { const f = join(dir, name); writeFileSync(f, html); return pathToFileURL(f).href }
+    const REMOVER = /<script data-bento-preview[\s\S]*?<\/script>/
+    /** The still in a saved file, read by a parser that runs nothing. */
+    const read = (html) => p.evaluate((html) => {
+      const d = new DOMParser().parseFromString(html, 'text/html')
+      const all = [...d.querySelectorAll('[data-bento-preview]')]
+      const host = all.find((n) => n.localName === 'div')
+      const inside = host ? [...host.querySelectorAll('*')] : []
+      const attrs = inside.flatMap((n) => [...n.attributes].map((a) => [a.name, a.value]))
+      return {
+        hosts: all.filter((n) => n.localName === 'div').length, removers: all.filter((n) => n.localName === 'script').length,
+        next: host?.nextSibling?.nodeName === 'SCRIPT' && host.nextSibling.hasAttribute('data-bento-preview'),
+        tags: [...new Set(inside.map((n) => n.localName))].sort(),
+        bad: attrs.filter(([k, v]) => /^on/i.test(k) || /^(xlink:)?(href|src|srcset|action)$/i.test(k) || (k !== 'xmlns' && /url\(|https?:|javascript:|data:|@import/i.test(v))),
+        bytes: host ? new TextEncoder().encode(host.innerHTML).length : 0, text: host?.textContent ?? '',
+      }
+    }, html)
+
+    const plain = await p.evaluate(() => window.bento.file())
+    const one = await read(plain)
+    ok(one.hosts === 1 && one.removers === 1 && one.next, `the script that deletes the still follows it at once, with nothing between, not even space (${JSON.stringify([one.hosts, one.removers, one.next])})`)
+
+    // script off in the engine itself, so no loader, app or remover runs
+    const off = await ctx.newPage()
+    const cdp = await ctx.newCDPSession(off)
+    await cdp.send('Emulation.setScriptExecutionDisabled', { value: true })
+    await off.goto(write('still.bento.html', plain))
+    const svg = await off.locator('[data-bento-preview] svg').boundingBox()
+    const word = await off.locator('[data-bento-preview] svg text').first().boundingBox()
+    const ran = await off.locator('.d-canvas').count()
+    ok(ran === 0 && svg?.width === 1440 && svg.height === 900 && word?.width > 5 && word.x >= 0 && word.y >= 0 && word.x < 1440 && word.y < 900,
+      `with script off, the app does not run, and the still fills the window with its words on screen (${JSON.stringify([ran, svg, word])})`)
+    await off.close()
+
+    // hostile words, colours and paper
+    const E = 'https://example.test/'
+    await p.evaluate((E) => {
+      const d = JSON.parse(window.bento.serialize())
+      const evil = `"><script src=${E}s><` + `/script><img src=${E}i onerror=window.__pwned=1><a href=${E}a>`
+      d.pages = [{ id: 'p-1', name: 'H', bg: `url(${E}b)`, shapes: [
+        { id: 'a', kind: 'rect', x: 0, y: 0, w: 300, h: 200, text: evil, fill: `url(${E}f)`, stroke: evil, color: `red" onload="x` },
+        { id: 'k', kind: 'edge', from: { el: 'a' }, to: { x: 600, y: 60 }, text: evil, stroke: `url(${E}k)` },
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    }, E)
+    const evil = await read(await p.evaluate(() => window.bento.file()))
+    ok(evil.hosts === 1 && evil.text.includes('onerror') && evil.bad.length === 0 && evil.tags.every((x) => ['div', 'g', 'path', 'rect', 'svg', 'text', 'tspan'].includes(x)),
+      `a hostile drawing's words are in its still as text; no script, handler, link or address is (${JSON.stringify([evil.tags, evil.bad])})`)
+
+    // past the budget with its words, then without them
+    const sized = async (n, text) => {
+      await p.evaluate(([n, text]) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.pages = [{ id: 'p-1', name: 'B', shapes: Array.from({ length: n }, (_, i) => ({ id: `s${i}`, kind: 'rect', x: (i % 40) * 160, y: Math.floor(i / 40) * 100, w: 120, h: 60, text: `${text} ${i}` })) }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, [n, text])
+      return read(await p.evaluate(() => window.bento.file()))
+    }
+    const big = await sized(300, 'a fairly long label on every one of these shapes')
+    const huge = await sized(1900, 'word')
+    const LIMIT = 64 * 1024 + 1024 // and the element around the picture
+    ok(big.hosts === 1 && big.bytes <= LIMIT && big.tags.includes('svg') && !big.tags.includes('text') && huge.hosts === 1 && huge.bytes <= LIMIT && !huge.tags.includes('svg'),
+      `a large drawing's still stays in its budget: no words, then only the title (${big.bytes} and ${huge.bytes} bytes)`)
+
+    // Each save reopened WITH its still in the page, so the next save starts
+    // from a copy that holds one. A still that was added to would pile up.
+    let html = plain
+    const counts = []
+    for (let i = 0; i < 3; i++) {
+      const g = await ctx.newPage()
+      await g.goto(write(`gen${i}.bento.html`, html.replace(REMOVER, '')))
+      await g.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      const had = await g.evaluate(() => document.querySelectorAll('div[data-bento-preview]').length)
+      const twice = await g.evaluate(async () => { await window.bento.file(); return window.bento.file() })
+      const got = await read(twice)
+      counts.push([had, got.hosts, got.removers, twice.length])
+      html = twice
+      await g.close()
+    }
+    ok(counts.every(([had, h, r]) => had === 1 && h === 1 && r === 1) && Math.abs(counts[2][3] - counts[0][3]) < 200,
+      `saving over and over never piles stills up (held before, stills, scripts, size: ${JSON.stringify(counts)})`)
+
+    // encrypted, opened with its password, and saved again
+    const PASSWORD = 'correct horse 42'
+    const s = await fresh(write('plain.bento.html', plain))
+    await s.p.click('button.bkm-trigger[aria-label="More"]')
+    await s.p.getByRole('menuitem', { name: 'Protect with a password…' }).click()
+    await s.p.fill('input[aria-label="New password"]', PASSWORD)
+    await s.p.fill('input[aria-label="Repeat the password"]', PASSWORD)
+    await s.p.getByRole('button', { name: 'Set password' }).click()
+    await s.p.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 3000 })
+    const sealed = await s.p.evaluate(() => window.bento.file())
+    await s.ctx.close()
+    const u = await fresh(write('sealed.bento.html', sealed))
+    await u.p.fill('input[type="password"]', PASSWORD)
+    await u.p.keyboard.press('Enter')
+    await u.p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    const again = await u.p.evaluate(() => window.bento.file())
+    await u.ctx.close()
+    const none = [await read(sealed), await read(again)]
+    ok([sealed, again].every((x) => /"format":\s*"bento\/enc"/.test(x) && !x.includes('Validate cart')) && none.every((x) => x.hosts === 0 && x.removers === 0),
+      `an encrypted drawing has no still, nor after it is opened and saved again (${JSON.stringify(none.map((x) => [x.hosts, x.removers]))})`)
+    const asked = [...requests, ...s.requests, ...u.requests], broke = [...errors, ...s.errors, ...u.errors]
+    ok(asked.length === 0 && broke.length === 0 && await p.evaluate(() => window.__pwned === undefined), `no request, no page error, and nothing ran (${JSON.stringify([asked, broke])})`)
     await ctx.close()
   }
 } finally {
