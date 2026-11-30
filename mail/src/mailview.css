@@ -207,6 +207,7 @@
 .mv-link-item:hover { background: var(--hover); }
 .mv-link-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--blue); }
 .mv-link-item-host { flex: none; max-width: 50%; overflow-wrap: anywhere; color: var(--muted); }
+.mv-body .m-frame:focus { outline: 2px solid var(--blue); outline-offset: 2px; }
 /* the frame cannot be measured (empty sandbox): a fixed height that scrolls */
 .mv-body .m-frame { display: block; width: 100%; height: min(60vh, 640px); min-height: 240px; resize: vertical; border: 0; border-radius: 8px; background: #fff; color-scheme: light; }
 .mv-text {

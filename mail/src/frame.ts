@@ -41,6 +41,8 @@ export function messageFrame(safe: SafeHtml, remote: boolean): HTMLIFrameElement
   frame.setAttribute('sandbox', '');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.title = t('Message');
+  // Reachable with Tab, so the arrow and page keys scroll a long message.
+  frame.tabIndex = 0;
   // Attribute text, assembled from fixed strings around the sanitized body.
   // The policy comes first, so it covers everything after it. A name lookup
   // for a link would tell its owner the message was opened, hence the second

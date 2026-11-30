@@ -50,7 +50,9 @@ const HOSTILE_HTML = `<html><head>
 <base href="https://evil.example/base/">
 <meta http-equiv="refresh" content="0;url=https://evil.example/refresh">
 <link rel="stylesheet" href="https://evil.example/link.css">
-<style>@import url("https://evil.example/import.css"); body{background:url(https://evil.example/bg.png)} .keep{color:#a00}</style>
+<style>@import url("https://evil.example/import.css"); body{background:url(https://evil.example/bg.png)} .keep{color:#a00}
+:root{--u:url(https://evil.example/var.png)} p{background:var(--u)} div{background:image-set("https://evil.example/set.png" 1x)} @font-face{font-family:F;src:url(https://evil.example/font.woff)} .keep{font-family:F}
+</style>
 </head><body onload="${PWN(1)}" background="https://evil.example/body.png">
 <script>${PWN(2)}</script>
 <p class="keep">Visible text of the message.</p>
@@ -66,6 +68,9 @@ const HOSTILE_HTML = `<html><head>
 <iframe srcdoc="&lt;script&gt;${PWN(9)}&lt;/script&gt;"></iframe>
 <object data="https://evil.example/object"></object><embed src="https://evil.example/embed">
 <div style="background:url(https://evil.example/div.png);width:40px" onmouseover="${PWN(10)}">a styled div</div>
+<a href="mailto:someone@example.com">write to us</a>
+<div style="background-color:rgb(12, 200, 90);width:200px;height:60px"></div>
+<div style="height:3000px"></div><p>The last line.</p>
 <math><mtext><script>${PWN(11)}</script></mtext></math>
 </body></html>`
 
@@ -100,6 +105,13 @@ const hostileRaw = [
 
 const stored = (id, raw, flags = {}, labels = []) => ({ id, raw, sum: summarize(raw), flags, labels, added: 1 })
 
+const picture = (id, from, subject) => stored(id, [
+  `From: ${from}`, 'To: you@example.com', `Subject: ${subject}`, 'Date: Sun, 29 Nov 2026 10:00:00 +0000', `Message-ID: <${id}@x.example>`,
+  'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '',
+  `<p>Visible text of ${id}.</p><img src="https://img.example/${id}.png" width="300" height="80">`, '',
+].join('\r\n'))
+const OTHERS = [picture('same-sender', 'mallory@evil.example', 'Same sender'), picture('other-sender', 'trent@else.example', 'Other sender')]
+
 const browser = await ENGINE.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -109,25 +121,32 @@ try {
   const popups = []
   p.on('pageerror', (e) => errors.push(e.message))
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
-  await context.route(/^https?:/, (r) => { requests.push(r.request().url()); return r.abort() })
+  await context.route(/^https?:/, (r) => {
+    const url = r.request().url()
+    requests.push(url)
+    // the one page the rig opens on purpose; everything else is refused
+    return url === 'https://evil.example/login' && r.request().isNavigationRequest()
+      ? r.fulfill({ contentType: 'text/html', body: '<title>opened</title>' }) : r.abort()
+  })
+  await context.routeWebSocket(/.*/, (ws) => { requests.push(ws.url()); ws.close() })
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc)
   const shellUrl = p.url()
 
   // ── the hostile document
-  await p.evaluate(({ hostile, label }) => {
+  await p.evaluate(({ hostile, others, label }) => {
     const d = JSON.parse(window.bento.serialize())
     // a fresh file opens with sample mail and events: start from an empty mailbox
     for (const f of d.folders) f.messages = []
     for (const c of d.calendars) c.events = []
     d.labels = []
     d.labels.push({ id: 'l-x', name: label, color: '#E5484D' })
-    d.folders.find((f) => f.role === 'inbox').messages.push(hostile)
+    d.folders.find((f) => f.role === 'inbox').messages.push(hostile, ...others)
     window.bento.loadDoc(JSON.stringify(d))
-  }, { hostile: stored('m-hostile', hostileRaw, {}, ['l-x']), label: LABEL })
+  }, { hostile: stored('m-hostile', hostileRaw, {}, ['l-x']), others: OTHERS, label: LABEL })
   await p.waitForSelector('.mv-row')
-  ok(await p.locator('.mv-row').count() === 1, 'the document loads and the list shows its one conversation')
-  await p.click('.mv-row')
+  ok(await p.locator('.mv-row').count() === 3, 'the document loads and the list shows its three conversations')
+  await p.locator('.mv-row', { hasText: SUBJECT }).click()
   await p.waitForSelector('iframe.m-frame')
   const mf = async () => (await p.$('iframe.m-frame')).contentFrame()
   await p.frameLocator('iframe.m-frame').locator('text=Visible text of the message.').waitFor()
@@ -175,7 +194,7 @@ try {
   ok(notices.remote === '2 remote images were not loaded', `the notice counts the blocked images (${notices.remote})`)
   ok(notices.trackers === '1 tracking image was removed', `the tracking pixel is reported as removed (${notices.trackers})`)
   ok(/^Replies go to a different address: other@evil\.example$/.test(notices.replyto ?? ''), `a different Reply-To is shown (${notices.replyto})`)
-  ok(notices.first === 'First message from this address', 'a first-time sender is marked')
+  ok(notices.first === undefined, 'a sender with two messages here is not marked as new')
   const shown = await p.evaluate(() => document.querySelector('.mv-msg .mv-from').textContent)
   ok(shown.includes('<mallory@evil.example>'), `the sender's address is on screen beside the name (${shown})`)
 
@@ -185,8 +204,10 @@ try {
   await p.waitForTimeout(300)
   ok(p.url() === shellUrl && popups.length === 0 && requests.length === 0 && (await mf()).url() === 'about:srcdoc' && await p.locator('.mv-linkdlg').count() === 0,
     `clicking the link in the frame, four ways, goes nowhere (${popups.length}, ${JSON.stringify(requests)}, ${(await mf()).url()})`)
-  ok(await p.locator('.mv-link-item').count() === 1, 'the reader lists the one real link, and not the javascript: one')
-  await p.click('.mv-link-item')
+  const listed = await p.locator('.mv-link-item').allTextContents()
+  ok(listed.length === 2 && listed[0].includes('evil.example') && listed[1].includes('someone@example.com'),
+    `the reader lists the web link and the mailto: one with where each really goes, and not the javascript: one (${JSON.stringify(listed)})`)
+  await p.locator('.mv-link-item').first().click()
   await p.waitForSelector('.mv-linkdlg')
   const dlg = await p.evaluate(() => ({
     host: document.querySelector('.mv-link-host')?.textContent,
@@ -198,6 +219,49 @@ try {
   ok(p.url() === shellUrl && popups.length === 0 && requests.length === 0, `and nothing navigated, opened or was requested (${p.url() === shellUrl}, ${popups.length}, ${requests.length})`)
   await p.keyboard.press('Escape')
   ok(await p.locator('.mv-linkdlg').count() === 0, 'Esc closes the dialog')
+
+  // ── opening a link, only on the dialog's own button
+  await p.evaluate(() => { const real = window.open; window.__opens = []; window.open = (...a) => { window.__opens.push(a); return real.apply(window, a) } })
+  await p.locator('.mv-link-item').first().click()
+  await p.waitForSelector('.mv-linkdlg')
+  ok(await p.evaluate(() => window.__opens.length) === 0 && popups.length === 0, 'choosing a link in the list opens nothing yet')
+  const popup = context.waitForEvent('page')
+  await p.locator('.mv-linkdlg button', { hasText: /^Open$/ }).click()
+  const opened = await popup
+  await opened.waitForLoadState()
+  const opens = await p.evaluate(() => window.__opens)
+  ok(JSON.stringify(opens) === JSON.stringify([['https://evil.example/login', '_blank', 'noopener,noreferrer']]),
+    `Open asks for exactly the shown address, with noopener and noreferrer (${JSON.stringify(opens)})`)
+  ok(opened.url() === 'https://evil.example/login' && await opened.evaluate(() => window.opener === null), `the new page is that address and has no opener (${opened.url()})`)
+  await opened.close()
+  popups.length = 0
+  requests.length = 0
+  if (await p.locator('.mv-linkdlg').count()) await p.keyboard.press('Escape')
+
+  // ── the message really rendered: pixels, not markup
+  const shot = `data:image/png;base64,${(await p.locator('iframe.m-frame').screenshot()).toString('base64')}`
+  const green = await p.evaluate(async (src) => {
+    const img = new Image(); img.src = src; await img.decode()
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 12) < 12 && Math.abs(d[i + 1] - 200) < 12 && Math.abs(d[i + 2] - 90) < 12) n++
+    return n
+  }, shot)
+  ok(green > 8000, `the message's green block is on screen (${green} pixels of its colour)`)
+
+  // ── reading with the keyboard
+  ok(await p.evaluate(() => document.querySelector('iframe.m-frame').title) === 'Message', 'the frame has a title')
+  await p.locator('.mv-msg-side button').last().focus()
+  let tabs = 0
+  while (tabs < 12 && !(await p.evaluate(() => document.activeElement?.matches('iframe.m-frame')))) { await p.keyboard.press(ENGINE === webkit ? 'Alt+Tab' : 'Tab'); tabs++ }
+  const reached = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame'))
+  const y0 = await (await mf()).evaluate(() => document.scrollingElement.scrollTop)
+  await p.keyboard.press('PageDown')
+  await p.waitForTimeout(500)
+  const y1 = await (await mf()).evaluate(() => document.scrollingElement.scrollTop)
+  ok(reached && y0 === 0 && y1 > 100, `Tab reaches the message (${reached}, ${tabs} presses) and Page Down scrolls it (${y0} to ${y1})`)
   await p.frameLocator('iframe.m-frame').locator('a', { hasText: 'javascript' }).click()
   await p.waitForTimeout(150)
   ok(await p.locator('.mv-linkdlg').count() === 0 && p.url() === shellUrl && await p.evaluate(() => typeof window.PWNED) === 'undefined',
@@ -232,11 +296,30 @@ try {
   await p.waitForTimeout(600)
   const asked = [...new Set(requests)].sort()
   ok(JSON.stringify(asked) === JSON.stringify(['https://img.example/one.png', 'https://img.example/two.png']),
-    `"Load for this message" requests exactly the two pictures, and not the tracking pixel (${JSON.stringify(asked)})`)
+    `"Load for this message" requests exactly the two pictures: not the tracking pixel, and nothing from any style (${JSON.stringify(asked)})`)
   ok(await p.locator('.mv-notice[data-kind="remote"]').count() === 0 && await p.locator('.mv-notice[data-kind="trackers"]').count() === 1,
     'the blocked-images notice is gone; the tracker stays removed')
   ok(await p.evaluate(() => localStorage.getItem(`bento-mail-remote-${window.bento.doc.docId}`)) === null,
     'loading for one message adds no sender to the allow-list')
+
+  // ── the choice covers that message, then that sender, and no one else
+  const openMsg = async (subject, text) => {
+    requests.length = 0
+    await p.locator('.mv-row', { hasText: subject }).click()
+    await p.frameLocator('iframe.m-frame').locator(`text=${text}`).waitFor()
+    await p.waitForTimeout(400)
+    return [...new Set(requests)]
+  }
+  const same = await openMsg('Same sender', 'Visible text of same-sender.')
+  ok(same.length === 0, `another message from the same sender still loads nothing (${JSON.stringify(same)})`)
+  requests.length = 0
+  await p.click('.mv-notice[data-kind="remote"] button:has-text("Always for this sender")')
+  await p.frameLocator('iframe.m-frame').locator('img[src^="https://img.example/"]').first().waitFor({ state: 'attached' })
+  await p.waitForTimeout(400)
+  ok(JSON.stringify([...new Set(requests)]) === '["https://img.example/same-sender.png"]', `"Always for this sender" loads that message's picture (${JSON.stringify(requests)})`)
+  const other = await openMsg('Other sender', 'Visible text of other-sender.')
+  ok(await p.locator('.mv-notice[data-kind="first"]').textContent() === 'First message from this address', 'a first-time sender is marked')
+  ok(other.length === 0, `and a different sender's message loads nothing (${JSON.stringify(other)})`)
   // WebKit reports the rig's own contentDocument probe above as one page error.
   const probe = ENGINE === webkit ? errors.filter((e) => /^Blocked a frame .*lacks the "allow-same-origin" flag/.test(e)) : []
   ok(probe.length <= 1 && errors.length === probe.length, `no page error (${JSON.stringify(errors)})`)
