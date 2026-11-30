@@ -23,3 +23,14 @@ bento/form has not been released yet.
   seals the answers so only the owner file can open them, as a
   `.bento-response` file or a pasteable code; the owner file imports them,
   summarises them and exports CSV. No network code: a form never phones home.
+- **More question types.** Yes / No, Rating (numbered 1 to a top of 3 to 10),
+  Ranking (move up / move down buttons, no dragging; the starting order is not
+  an answer until something moves or "Keep this order" is ticked), Grid (rows
+  against columns, one or several answers per row; a real table that becomes
+  one group per row on a phone), Time, Email, Web address, Phone and Consent,
+  plus an optional "Other" with a text field on multiple choice and
+  checkboxes. Each is in the builder, fill mode, the summary and the CSV.
+  The email, web address, phone and time checks are format checks only. All
+  of it is additive to format version 1: a form that uses none of it is
+  unchanged, and so is its revision. A question of a type this build does not
+  know no longer blocks Submit when it is marked required.
