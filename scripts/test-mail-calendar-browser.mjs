@@ -15,6 +15,7 @@
 //   5. an untrusted .ics whose title, description, place, name and calendar
 //      name are markup: shown as its characters in every view and in the
 //      dialog, no element made from it, nothing run, nothing requested;
+//      The file's and the calendar's names too, wherever they are shown;
 //   6. export, then import into an empty document: the same events;
 //   7. phone width (390 px): no sideways page scroll, the dialog fits, and
 //      creating works; dark theme: the colours really painted change, and text
@@ -189,6 +190,34 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(200)
   ok(await p.evaluate(() => typeof window.PWNED) === 'undefined' && requests.length === 0 && popups.length === 0, `nothing ran, was requested or opened (${JSON.stringify(requests)})`)
+
+  // The names. A file's name is shown in the import notes; a calendar's name
+  // in the sidebar, the agenda, the event dialog and the export menu. (The
+  // name INSIDE an .ics, X-WR-CALNAME, is not shown anywhere: see below.)
+  const made = () => p.evaluate(() => document.querySelectorAll('#app img, #app script, #app b, body > img').length)
+  const FILE = '<img src=x onerror=window.PWNED=5>.ics'
+  await p.setInputFiles('[data-act="import-file"]', { name: FILE, mimeType: 'text/calendar', buffer: Buffer.from('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n') })
+  await p.waitForFunction((n) => document.querySelector('.cal-notes')?.textContent.includes(n), FILE)
+  ok(await made() === 0, 'a file name that is markup is shown in the import notes as its characters')
+  await p.evaluate((name) => window.bento.store.commit((d) => { d.calendars[0].name = name }), `${PWN}cal`)
+  await mode('agenda')
+  const names = await p.evaluate(() => ({ side: document.querySelector('.cal-cal-name')?.textContent, agenda: document.querySelector('.cal-ag-cal')?.textContent }))
+  ok(names.side === `${PWN}cal` && names.agenda === `${PWN}cal` && await made() === 0, `so is a calendar name, in the sidebar and the agenda (${JSON.stringify(names)})`)
+  await p.locator('.cal-stage [data-ev]').first().click()
+  await p.waitForSelector('.cal-editor')
+  const picked = await p.evaluate(() => document.querySelector('.cal-editor [data-field="calendar"] option').textContent)
+  await p.keyboard.press('Escape')
+  await p.click('[data-act="export"]')
+  const item = await p.locator('.cal-menu [data-act^="export-"]').last().textContent()
+  const named = p.waitForEvent('download')
+  await p.locator('.cal-menu [data-act^="export-"]').last().click()
+  const saved = (await named).suggestedFilename()
+  ok(picked === `${PWN}cal` && item === `${PWN}cal` && await made() === 0, 'and in the event dialog and the export menu')
+  ok(!/[<>"=:/\\]/.test(saved) && saved.endsWith('.ics'), `and the exported file's name drops the markup characters (${saved})`)
+  const inside = await p.evaluate(() => ({ names: window.bento.doc.calendars.map((c) => c.name), text: document.body.textContent }))
+  ok(ICS.includes('X-WR-CALNAME:') && inside.names.length === 1 && inside.names[0] === `${PWN}cal`, 'the calendar name inside the imported .ics (control: it has one) made no calendar and renamed none')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => typeof window.PWNED) === 'undefined' && requests.length === 0 && popups.length === 0, `still nothing ran, was requested or opened (${JSON.stringify(requests)})`)
 
   H('export and import')
   const two = [

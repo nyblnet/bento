@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/mail writes nothing that holds a sign-in token: every way out, through
-// the app's own code.
+// bento/mail checks everything it writes for a sign-in token the page holds:
+// every way out, through the app's own code. The check is exact and has limits
+// (an encoded token, one split across two values: see outgoing.ts), so this is
+// not proof that a saved file cannot contain one.
 //
 //   npm ci --prefix mail && node scripts/test-mail-outgoing-browser.mjs
 //
