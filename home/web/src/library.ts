@@ -122,6 +122,8 @@ interface Session extends Serving {
   identity: { close(): void } | null
   /** the frame said it took the handshake (its 'booting'): a frame that never does refused it */
   booted: boolean
+  /** the live notice's poll (liveNotice): its timer, the newest question, the newest one answered */
+  liveTimer: ReturnType<typeof setInterval> | null; liveAsked: number; liveHeard: number
   served: string; name: string; lastN: number; busy: boolean; window: number; inWindow: number; drops: number
   /** The hash of what the handle's file holds as far as this open knows: the opened bytes, then each write. */
   onDisk: string
@@ -195,11 +197,13 @@ function closeDocument(ask = false): boolean {
   // a recovery copy outlives the open, in memory, unless the document became encrypted
   if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)
   while (kept.size > KEEP_ENTRIES) memory.dropEntry(kept.keys().next().value!)
+  if (session.liveTimer !== null) clearInterval(session.liveTimer)
   session.port?.close()
   session.frame.remove()
   session = null
   document.body.classList.remove('viewing')
   show('notice', false)
+  show('live-notice', false)
   chip()
   return true
 }
@@ -218,7 +222,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   frame.title = shownName(name)
   frame.className = 'doc'
   const { release, writable, handle, kept: k } = opts
-  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, release, writable, handle, kept: k,
+  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, liveTimer: null, liveAsked: 0, liveHeard: 0, release, writable, handle, kept: k,
     served: html, name, lastN: 0, busy: false, window: 0, inWindow: 0, drops: 0, held: null, onDisk: k.opened }
   document.documentElement.setAttribute('data-bento-save-drops', '0')
   s.onReady = (ev: MessageEvent) => {
@@ -233,8 +237,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
-    // the frame says whether it lets a relay through; the notice waits for it
-    liveNotice(opts.liveText, ev.data.relay === true && opts.writable && joinsHere(release))
+    // the frame says whether it lets a relay through (before any document runs in it)
+    liveNotice(s, opts.liveText, ev.data.relay === true)
     const { port1, port2 } = new MessageChannel()
     s.port = port1
     port1.onmessage = (e) => fromFrame(s, e.data)
@@ -295,6 +299,8 @@ function fromFrame(s: Session, d: unknown) {
   if (kind === 'pong') {
     const n = (d as { n?: unknown }).n
     if (typeof n === 'number' && n > s.pong) s.pong = n
+  } else if (kind === 'live') {
+    onLive(s, d)
   } else if (kind === 'save') {
     void onSave(s, d)
   } else if (kind === 'booting') {
@@ -425,37 +431,43 @@ function fail(text: string) {
 }
 
 /**
- * The first release of each app that joins its live session inside this frame
- * (it opts in to the frame's declared relay: kernel/src/net.ts hostRelay).
- * Every earlier release keeps itself off the network in an opaque,
- * storage-less frame (sandboxed()), declared relay or not.
+ * THE LIVE NOTICE. A document that carries a live session is shown as it was
+ * last saved, and this page says so, unless the document is CONNECTED here.
+ * Which release joins is not a version this page knows. It asks the document,
+ * over this open's own port, every LIVE_POLL_MS, and the frame answers whether
+ * the document says its relay connection is open.
+ *
+ * The answer comes from the document's realm, so it is untrusted: it only
+ * shows or hides this line, and decides nothing else. The line hides only for
+ * the boolean true, answering this open's newest question. No answer by the
+ * next question, or any other answer, and it is back.
+ *
+ * Nothing is asked unless the frame lets a relay through (a --live build;
+ * production frames let none) and the open is writable. An AUDIENCE copy is
+ * never asked: the relay refuses one by opening its socket and closing it, so
+ * for that copy an open socket is not an accepted join. For any other copy
+ * the relay checks who is joining before the socket can open.
  */
-const JOINS_FROM: Readonly<Record<string, string>> = { 'bento-slides': '1.3.1' }
-const versionParts = (v: string) => v.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : NaN))
-/** a.b.c >= floor, numerically; anything unreadable is not. */
-function atLeast(version: string, floor: string): boolean {
-  const a = versionParts(version), b = versionParts(floor)
-  if (a.length !== 3 || b.length !== 3 || a.some(Number.isNaN) || b.some(Number.isNaN)) return false
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
-  return true
-}
-/** Does this release join its live session in a frame that lets a relay through? */
-const joinsHere = (r: { appId: string; version: string }) => r.appId in JOINS_FROM && atLeast(r.version, JOINS_FROM[r.appId])
-
-/**
- * A document that carries a live session is shown as it was last saved,
- * unless it joins its session here: the frame lets a relay through (a --live
- * build, build.mjs; production frames let none) AND its release is one that
- * joins (JOINS_FROM). Then the document's own Live button is the status, and
- * this line says nothing.
- */
-function liveNotice(docText: string | null, joins: boolean) {
-  if (docText === null || joins) return
+const LIVE_POLL_MS = 2000
+function liveNotice(s: Session, docText: string | null, relay: boolean) {
+  if (docText === null) return
   let collab: unknown
   try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
   if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
-  say('notice', 'This is a live document. You are seeing it as it was last saved: it is not live here.')
-  show('notice', true)
+  show('live-notice', true)
+  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return
+  const ask = () => {
+    if (s.liveHeard !== s.liveAsked) show('live-notice', true)
+    s.port?.postMessage({ kind: 'live?', n: ++s.liveAsked })
+  }
+  s.liveTimer = setInterval(ask, LIVE_POLL_MS)
+}
+
+/** The frame's answer to the newest `live?` (see liveNotice): it moves the notice, nothing else. */
+function onLive(s: Session, d: { n?: unknown; live?: unknown }) {
+  if (s.liveTimer === null || d.n !== s.liveAsked) return
+  s.liveHeard = s.liveAsked
+  show('live-notice', d.live !== true)
 }
 
 /**

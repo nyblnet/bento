@@ -714,10 +714,16 @@ type do not yet.
 
 The frame tells the library, in its ready message, whether it lets a relay
 through (its own declaration, read back). The page says a live document is not
-live here unless both hold: the frame lets a relay through, and the file's
-release is one that joins (`JOINS_FROM` in library.ts: slides from 1.3.1).
-Then the document's own Live button is its status. A document whose session
-is off, or that has none, gets no notice and opens no socket.
+live here unless the document is connected, and it knows no release numbers:
+every 2 seconds it asks, over that open's own port, and the frame answers
+whether `window.bento.sync.online()` is `'open'`. Only the boolean `true`, for
+the newest question of this open, hides the line. Any other answer, no answer
+by the next question, a dropped connection, Stop sharing or Offline mode
+brings it back (a connection that dies silently is noticed when the document's
+own heartbeat notices). The answer comes from the document, so it decides
+nothing else. A frame with no relay, a read-only open and an audience copy are
+never asked, and an app that does not report keeps the line. A document whose
+saved session is off, or that has none, gets no line and opens no socket.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials

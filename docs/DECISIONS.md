@@ -17875,3 +17875,29 @@ identity port (`home/web/src/idport.ts`).
   open and its port as it stops, and the port checks for the stop itself.
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
+## 2026-11-30: bento/home's live notice follows the connection, not a version (provisional)
+
+A live document opened in bento/home gets a line saying it is not live here.
+With slides joining through a declared relay, that line has to go when the
+document really is live. **Provisional:** asked of the document at runtime.
+
+- **No version list, nothing new in the signed history.** A list would name a
+  release that does not exist yet, and a notice is no reason to change what
+  the release key signs.
+- **"Live" is connected, not started.** `bento.sync.online()` is `'open'` only
+  once the relay's socket has opened. For a collaborator the Room checks the
+  join before it answers the upgrade (a refusal is a 403, so no socket opens).
+  It does not mean the relay's `ready` has arrived: apps do not expose that.
+  An audience copy can be refused by opening its socket and closing it
+  (4002, 4003), so it is never asked and keeps the line.
+- **Both ways, by a poll.** The transport's one status callback is the
+  editor's and nothing public carries an event, so the library asks every
+  2 seconds and stops when the open closes. Silence brings the line back.
+- **The answer is untrusted.** Only `true`, for the newest question on this
+  open's port, hides the line. It decides nothing about the relay, writing or
+  identity, and it is asked only where the frame lets a relay through and the
+  open is writable. Apps that do not report keep the line.
+- The line has its own element, so it never overwrites a save message.
+
+Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.
