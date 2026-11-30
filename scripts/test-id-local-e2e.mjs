@@ -64,7 +64,7 @@ import { savedBy } from './lib/saved-by.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TRY = process.argv.includes('--try')
-const KEEP = process.argv.includes('--keep') || TRY
+const KEEP = process.argv.includes('--keep')
 const argOf = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null)
 const WRANGLER_VERSION = '4.166.0'
 const HOME = 'https://home.bento.page', FRAME = 'https://frame.example', S = 'https://signin.id.bento.page'
@@ -465,9 +465,25 @@ Skipping more than a day at once lets your sign-ins run out (and the ✓ in an o
 }
 
 // ---- run ----------------------------------------------------------------------------------------
-const browser = await pw.chromium.launch({ headless: !TRY, executablePath: process.env.CHROME_PATH || undefined })
+const browser = await pw.chromium.launch({ headless: !TRY || process.argv.includes('--headless'), executablePath: process.env.CHROME_PATH || undefined })
 console.log(`${browser.version()}; scratch folder ${work}`)
 try {
+  section('the directory\'s development clock (src/devclock.js) moves only a DEV, log-only directory')
+  {
+    const skewOf = (env) => {
+      const code = `const { devClock } = await import(${JSON.stringify(join(ROOT, 'server/directory/src/devclock.js'))}); const a = Date.now(); devClock(${JSON.stringify(env)}); console.log(Math.round((Date.now() - a) / 1000))`
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' })
+      return Number(r.stdout.trim())
+    }
+    const DAYMS = String(24 * H)
+    ok(skewOf({ DEV: '1', MAILER: 'log', DEV_CLOCK_SKEW_MS: DAYMS }) === 86400, 'DEV=1, MAILER=log: the clock reads a day on')
+    ok(skewOf({ MAILER: 'ses', DEV_CLOCK_SKEW_MS: DAYMS }) === 0, 'a deployed directory (MAILER=ses, no DEV): unmoved')
+    ok(skewOf({ DEV: '1', MAILER: 'ses', DEV_CLOCK_SKEW_MS: DAYMS }) === 0, 'DEV=1 but a real mailer: unmoved')
+    ok(skewOf({ MAILER: 'log', DEV_CLOCK_SKEW_MS: DAYMS }) === 0, 'MAILER=log without DEV: unmoved')
+    ok(skewOf({ DEV: '1', MAILER: 'log', DEV_CLOCK_SKEW_MS: '-5' }) === 0 && skewOf({ DEV: '1', MAILER: 'log', DEV_CLOCK_SKEW_MS: String(31 * 24 * H) }) === 0 && skewOf({ DEV: '1', MAILER: 'log', DEV_CLOCK_SKEW_MS: '1e3x' }) === 0,
+      'a negative, an over-30-day or an unreadable skew: unmoved')
+  }
+
   section('the pieces (test keys only)')
   await startDirectory()
   const keys = await (await fetch(`http://127.0.0.1:${dir.port}/v1/keys`)).json().catch(() => null)
@@ -507,8 +523,8 @@ try {
     const sync = setInterval(() => { for (const p of people) void syncCreds(p).then(() => pushCreds(p)).catch(() => {}) }, 1000)
     console.log(`
 Three windows are open: Alice, Bob, and Alice's second browser. Each has three tabs:
-the test mailbox, the bento/id account page, and bento/home. Follow
-working/design/bento-id-local-try.md. The deck the Open button picks: ${join(work, deckName)}
+the test mailbox, the bento/id account page, and bento/home. In bento/home,
+the Open button picks the test deck for you (${deckName}).
 Close every window (or press Ctrl+C here) to stop; the directory stops with it.`)
     await new Promise((r) => { browser.on('disconnected', r); createInterface({ input: process.stdin }).on('close', r) })
     clearInterval(sync)
@@ -596,7 +612,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
       rowsB = await peopleRows(fb)
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 1, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design): ${JSON.stringify(rowsB.map((r) => r.text))}`)
-      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.alice).some((r) => /account deleted/i.test(r.text)) && rowsA }, 20000)
+      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.alice).some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
       // KNOWN BREAK: the library withdraws an open whose account is no longer held (#1027 R1) before the
       // resolver can apply ownAccount()'s 'deleted' (#1029), so the row says "not verified". When this
       // goes green the break is fixed: make it a plain ok() row.
