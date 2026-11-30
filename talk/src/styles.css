@@ -410,7 +410,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-composer { padding-inline: 10px; }
   .tk-search { flex-basis: 110px; }
   .tk-pins-word { display: none; }
-  .tk-acts { display: flex; position: static; border: 0; box-shadow: none; background: none; align-self: flex-start; }
+  /* floating, as on a wide screen: beside the text, five buttons leave it
+     less than half the row */
+  .tk-acts { inset-inline-end: 8px; top: -16px; }
   .tk-act { width: 30px; height: 30px; }
   .tk-msg .tk-acts { display: none; }
   .tk-msg:focus-within .tk-acts, .tk-msg:hover .tk-acts { display: flex; }
