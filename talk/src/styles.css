@@ -320,6 +320,37 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-composer textarea { flex: 1; min-height: 38px; max-height: 200px; line-height: 1.4; }
 .tk-composer .tk-btn { min-height: 38px; min-width: 38px; }
 
+/* ————— files ————— */
+.tk-composer.tk-drop textarea { border-color: var(--blue); border-style: dashed; }
+.tk-pending {
+  flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 6px;
+}
+.tk-pend {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 2px 2px 10px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--chrome); font-size: 13px;
+}
+.tk-pend-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-pend-size { flex: none; color: var(--muted); font-size: 12px; }
+.tk-pend .tk-btn { min-height: 22px; min-width: 22px; border-color: transparent; background: none; }
+.tk-files { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0; }
+.tk-file {
+  display: flex; align-items: center; gap: 12px; width: min(420px, 100%); padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--chrome);
+}
+.tk-file-bento { border-inline-start: 4px solid var(--accent); }
+.tk-file-gone { border-style: dashed; color: var(--muted); }
+.tk-file-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tk-file-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-file-sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.tk-thumb {
+  display: block; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  background: var(--chrome-2); cursor: zoom-in; line-height: 0; max-width: 100%;
+}
+.tk-thumb:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-thumb img { display: block; max-width: min(320px, 100%); max-height: 240px; min-width: 32px; min-height: 32px; object-fit: contain; }
+.tk-zoom { display: grid; place-items: center; min-width: min(380px, 80vw); }
+.tk-zoom img { max-width: min(80vw, 900px); max-height: 70vh; object-fit: contain; }
+
 /* ————— dialogs and the refusal card ————— */
 .tk-form { display: flex; flex-direction: column; gap: 10px; min-width: min(380px, 80vw); }
 .tk-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
@@ -374,6 +405,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-thread-back { display: inline-flex; }
   .tk-thread-close { display: none; }
   .tk-mentions { inset-inline-start: 10px; }
+  .tk-pending { padding-inline: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tk-side { transition: none; }

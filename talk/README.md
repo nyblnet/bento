@@ -37,7 +37,7 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, threads, @mentions, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -55,6 +55,28 @@ a password (below), light and dark themes, a phone layout, translations
   marked, and its channel's unread badge is drawn stronger. A mention is a
   claim by the copy that sent it, exactly as the author is: it changes how a
   message is drawn and nothing else.
+
+- **Files.** The paperclip, a paste or a drop onto a composer attaches files
+  to the next message: up to 4 a message, 7 MB a file, 32 MB of files a talk.
+  - The bytes are in the document's asset pool, once per content; a message
+    holds only a name and a pointer. Deleting the last message that carries a
+    file drops its bytes.
+  - **Only an image is shown**, and what is an image is decided from its first
+    bytes (png, jpeg, gif, webp, avif), never from the name or type its sender
+    wrote. Everything else, SVG and HTML included, is a row with one action,
+    Download, saved as plain bytes under a name that cannot leave the folder.
+  - **A bento document is a card** with its app and title, read from its bytes
+    as text, and it is download-only too. Shown in a frame or opened from a
+    `blob:` URL it would run as this page, with this talk's keys and storage.
+    Downloaded, it opens in its own app as its own file.
+  - **Nothing is fetched because a message says so.** A pool entry that is an
+    address is not a file. In a live talk a file too large for an op travels
+    as an encrypted blob through the talk's own relay (`docs/blob-offload.md`),
+    which every open copy collects.
+  - A copy that does not hold a file's bytes shows its name and says so. That
+    is also what a second tab shows for a file over 64 KB when the talk is
+    **not** live: the tab-to-tab channel carries no large file. Save from the
+    tab that has it; a save from the other one would not contain it.
 
 ### A password
 
@@ -75,6 +97,7 @@ forgotten password leaves a file nobody can open.
   `serializeAuto()` returns the bytes a save writes (a promise; it works on an
   unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
   *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+- **Files too.** Attachments are inside the encrypted block, names included.
 - **What it does not cover.** The password protects the file at rest. A live
   session is encrypted by the talk's own sharing key, as before, and anyone
   holding an unlocked copy can save it without the password.
@@ -108,8 +131,7 @@ built from the packed table, so it cannot offer a different set.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
-- **Private channels, calls, notifications while closed, attachments.** Not in
-  this slice.
+- **Private channels, calls, notifications while closed.** Not yet.
 - **Long histories.** The whole conversation lives in the document, and the
   sync session compares the whole document on every change. Fine for thousands
   of messages; not yet measured beyond that.
@@ -126,7 +148,9 @@ built from the packed table, so it cannot offer a different set.
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
           "re": "m…", "edited": 1764500060000,
-          "mentions": ["u…"] } ] } ],
+          "mentions": ["u…"],
+          "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
+  "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000 } }
 ```
 
@@ -140,6 +164,10 @@ built from the packed table, so it cannot offer a different set.
   parent that is gone and at a cycle, so any file resolves.
 - `mentions` is optional: the author ids a message names. A file without it
   loads unchanged.
+- `files` is optional too. `key` names an entry of `assets`, keyed by the
+  content's hash and always stored as `application/octet-stream`. `mime` and
+  `size` are what the sender said and decide nothing. `blobs` is the kernel's:
+  where a live talk's large files are, for a copy that lacks the bytes.
 - What a reader has read, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.

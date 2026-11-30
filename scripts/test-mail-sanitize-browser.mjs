@@ -9,8 +9,9 @@
 // sanitized message becomes a plain page with no sandbox and no policy, where
 // script runs and every load is allowed. Then:
 //
-//   1. the CONTROL: the same attacks UNSANITIZED run and reach the network, so
-//      the rig can see both kinds of failure;
+//   1. the CONTROL: three active attacks and every stylesheet row UNSANITIZED.
+//      Each must run or reach the network, except the rows named in INERT,
+//      which must not (see there);
 //   2. sanitized, nothing runs, nothing is requested, no active element and
 //      no on* attribute is left, with remote images off;
 //   3. stylesheet and inline-style tricks (a name rebuilt when text between
@@ -18,15 +19,16 @@
 //      custom properties) request nothing, with remote images off AND on,
 //      while ordinary rules survive;
 //   4. with remote images on, exactly the ordinary image is requested and the
-//      tracking pixel is not;
+//      tracking pixel is not; a cid: image shows only a data: image, whatever
+//      the callback returns;
 //   5. links: which schemes survive, and what inspectLink warns about.
 //
 // Every request is answered here or aborted: the rig never uses the network.
 //
-// Mutations (each run on Chromium, judged by exit code; all went red): the
-// function list and the url( check after it removed (20 rows), safeSheet
-// returning its input (24), every attribute copied (18), and opts.remote
-// ignored (1: the remote-off image row).
+// Mutations (each run on Chromium, judged by exit code; all went red): a cid
+// answer used unchecked (10 rows), the function list and the url( check after
+// it removed (40), safeSheet returning its input (34), style="" copied as
+// written (21), every attribute copied (38), opts.remote ignored (1).
 //
 // BENTO_BROWSER=webkit runs the same rows on WebKit. MAIL_SANITIZE=<file>
 // tests another copy of sanitize.ts.
@@ -88,7 +90,29 @@ const STYLES = {
   'inline image-set': `<p style="background:image-set('${E}/t' 1x)">kept text</p>`,
   'inline comment': `<p style="background:/**/url(${E}/u)">kept text</p>`,
   'inline unclosed url(': `<p style="color:red;background:url(${E}/v">kept text</p>`,
+  '-webkit-image-set with a bare string': body(`body{background:-webkit-image-set("${E}/w" 1x)}`),
+  'src()': body(`body{background:src("${E}/x")}`),
+  'escaped url( with a space': body(`body{background:\\75 rl(${E}/y)}`),
+  'custom property on another element': body(`:root{--v:url(${E}/z)}p{background:var(--v)}`),
+  'a quoted ; before url(': body(`p{font-family:"a;b";background:url(${E}/aa)}`),
+  'a quoted } before url(': body(`p{font-family:"a}b";background:url(${E}/ab)}`),
+  'inline escape, no space': `<p style="background:\\75rl(${E}/ac)">kept text</p>`,
+  'inline comment in the name': `<p style="background:u/**/rl(${E}/ad)">kept text</p>`,
+  'inline -webkit-image-set with a bare string': `<p style="background:-webkit-image-set('${E}/ae' 1x)">kept text</p>`,
+  'inline src()': `<p style="background:src('${E}/af')">kept text</p>`,
+  'inline custom property': `<p style="--w:url(${E}/ag);background:var(--w)">kept text</p>`,
+  'inline quoted ; before url(': `<p style="font-family:'a;b';background:url(${E}/ah)">kept text</p>`,
+  'inline property name with a comment': `<p style="back/**/ground:red;/**/background:url(${E}/ai)">kept text</p>`,
 }
+// Unsanitized, these load nothing: no engine here accepts them as written. The
+// first two are live only in what a text-deleting sanitizer would leave, and
+// the rest are there for an engine that accepts them one day. Every other
+// row MUST load unsanitized, or it proves nothing.
+const INERT = new Set([
+  'url( rebuilt when < is deleted', '@import rebuilt when @import is deleted',
+  'url( rebuilt when a comment is deleted', 'inline comment in the name',
+  'src()', 'inline src()',
+])
 const CONTROLS = ['script', 'image error handler', 'link stylesheet']
 
 const browser = await (ENGINE === 'webkit' ? webkit : chromium).launch({ executablePath: process.env.CHROME_PATH, headless: true })
@@ -134,9 +158,10 @@ try {
     const r = await show(ACTIVE[name])
     ok(r.pwned || r.requests.length > 0, `unsanitized "${name}" runs or reaches the network`)
   }
-  for (const name of ['plain url()', 'plain @import', 'unclosed url( at the end', 'escaped url(', 'image-set with a string', 'inline escape']) {
-    const r = await show(STYLES[name])
-    ok(r.requests.length > 0, `unsanitized "${name}" reaches the network`)
+  for (const [name, html] of Object.entries(STYLES)) {
+    const r = await show(html)
+    if (INERT.has(name)) ok(r.requests.length === 0, `unsanitized "${name}" is inert, as listed (${JSON.stringify(r.requests)})`)
+    else ok(r.requests.length > 0, `unsanitized "${name}" reaches the network`)
   }
 
   console.log('\n=== active content ===')
@@ -158,7 +183,7 @@ try {
   const kept = await show((await clean(body('.keep{color:rgb(1, 2, 3)!important}@media all{.keep{font-weight:700}}'), false)).html)
   ok(kept.keep === 'rgb(1, 2, 3)', `an ordinary rule still applies (${kept.keep})`)
   const inline = await clean('<p style="color:red;background:linear-gradient(red,blue);width:calc((1px + 2px)*2);position:fixed">x</p>', false)
-  ok(/color:red/.test(inline.html) && /linear-gradient\(red,blue\)/.test(inline.html) && /calc\(/.test(inline.html) && !/position/.test(inline.html),
+  ok(/color:red/.test(inline.html) && /linear-gradient\(red, ?blue\)/.test(inline.html) && /calc\(/.test(inline.html) && !/[;"]position:/.test(inline.html),
     `ordinary inline styles survive and position:fixed does not (${inline.html})`)
 
   console.log('\n=== images ===')
@@ -168,6 +193,25 @@ try {
   ok(off.blocked === 1 && off.trackers === 1 && offShown.requests.length === 0, `remote off: one image blocked, one tracker removed, no request (${off.blocked}, ${off.trackers}, ${offShown.requests})`)
   const on = await show((await clean(IMAGES, true)).html)
   ok(JSON.stringify(on.requests) === JSON.stringify([`${E}/photo.png`]), `remote on: only the ordinary image is requested (${JSON.stringify(on.requests)})`)
+
+  console.log('\n=== cid images: the callback is not trusted ===')
+  const PNG = await lab.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 8; return c.toDataURL('image/png') })
+  const withCid = (answer, remote) => lab.evaluate(({ answer, remote }) =>
+    window.S.sanitizeHtml('<img src="cid:x" width="1" height="1"><img src="cid:y" width="40" height="40">', { remote, cid: () => answer }), { answer, remote })
+  for (const answer of [`${E}/cid.png`, 'http://evil.example/cid.png', '//evil.example/cid.png', 'data:image/svg+xml;base64,AAAA', 'blob:http://rig.example/x']) {
+    for (const remote of [false, true]) {
+      const out = await withCid(answer, remote)
+      const r = await show(out.html)
+      ok(r.requests.length === 0 && !/\ssrc=/.test(out.html), `cid answered with ${answer.slice(0, 30)}, remote ${remote ? 'on' : 'off'}: no src, no request (${JSON.stringify(r.requests)})`)
+    }
+  }
+  const goodCid = await withCid(PNG, false)
+  page = `<!doctype html><body>${goodCid.html}</body>`
+  const cp = await context.newPage()
+  await cp.goto('http://rig.example/')
+  const widths = await cp.evaluate(() => Array.from(document.images).map((i) => (i.complete ? i.naturalWidth : 0)))
+  await cp.close()
+  ok(JSON.stringify(widths) === '[8,8]', `control: a data: image from the callback is decoded and shown (${widths})`)
 
   console.log('\n=== links ===')
   const links = await lab.evaluate(() => {

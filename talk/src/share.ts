@@ -90,6 +90,10 @@ export function duplicateAsNew(doc: TalkDoc, keepMessages = true, now = new Date
   if (!keepMessages) {
     for (const c of out.channels) c.messages = []
     delete out.reacts
+    // the files went with the messages that carried them: a fresh talk that
+    // kept the pool would hand on every attachment of the old conversation
+    delete out.assets
+    delete out.blobs
   }
   return out
 }

@@ -6,8 +6,13 @@
 //
 //   1. sanitizeHtml (here): the source is parsed in an INERT document
 //      (DOMParser runs no script and loads nothing) and a copy is rebuilt node
-//      by node with DOM APIs. Tags, attributes, URL schemes and the functions
-//      a style value may call are each on a list; what is not listed is gone.
+//      by node with DOM APIs. Tags, attributes and URL schemes are each on a
+//      list; what is not listed is gone. Styles, in <style> and style="" alike,
+//      are rebuilt from the browser's own parse. The allowlist for them covers
+//      the FUNCTIONS a value may call, not properties: no listed function can
+//      name a resource, so no property can load one. Properties are open
+//      except custom ones and the two script-era ones (behavior,
+//      -moz-binding), which are refused.
 //      scripts/test-mail-sanitize-browser.mjs shows the result with NO frame
 //      and NO policy around it, so this layer is tested by itself.
 //   2. the reader's sandboxed frame and its Content-Security-Policy.
@@ -84,15 +89,13 @@ function safeDeclaration(prop: string, val: string): boolean {
   return !(prop === 'position' && /fixed|sticky/.test(v));
 }
 
-/** A style declaration list with everything that can fetch or escape removed. */
-export function safeStyle(css: string): string {
+/** The declarations of one parsed block that pass, read back from the
+ *  browser's own parse: no CSS text from the message is split or edited. */
+function safeDeclarations(style: CSSStyleDeclaration): string {
   const out: string[] = [];
-  for (const decl of css.split(';')) {
-    const i = decl.indexOf(':');
-    if (i < 1) continue;
-    const prop = decl.slice(0, i).trim().toLowerCase();
-    const val = decl.slice(i + 1).trim();
-    if (safeDeclaration(prop, val)) out.push(`${prop}:${val}`);
+  for (const prop of Array.from(style)) {
+    const val = style.getPropertyValue(prop);
+    if (val && safeDeclaration(prop, val)) out.push(`${prop}:${val}${style.getPropertyPriority(prop) ? ' !important' : ''}`);
   }
   return out.join(';');
 }
@@ -118,15 +121,9 @@ export function safeSheet(css: string): string {
     for (const rule of Array.from(rules)) {
       if (--budget < 0) break;
       if (rule instanceof CSSStyleRule) {
-        const decls: string[] = [];
-        for (const prop of Array.from(rule.style)) {
-          const val = rule.style.getPropertyValue(prop);
-          if (val && safeDeclaration(prop, val)) {
-            decls.push(`${prop}:${val}${rule.style.getPropertyPriority(prop) ? ' !important' : ''}`);
-          }
-        }
+        const decls = safeDeclarations(rule.style);
         // the sheet is text inside <style>: nothing in it may close that
-        if (decls.length && !/[<{}]/.test(rule.selectorText)) out += `${rule.selectorText}{${decls.join(';')}}\n`;
+        if (decls && !/[<{}]/.test(rule.selectorText)) out += `${rule.selectorText}{${decls}}\n`;
       } else if (rule instanceof CSSMediaRule && depth < 3 && !/[<{}@;\\]/.test(rule.media.mediaText)) {
         const inner = write(rule.cssRules, depth + 1);
         if (inner) out += `@media ${rule.media.mediaText}{${inner}}\n`;
@@ -194,7 +191,8 @@ export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
       for (const a of Array.from(el.attributes)) {
         const name = a.name.toLowerCase();
         if (ATTRS.has(name)) { made.setAttribute(name, a.value.slice(0, 2000)); continue; }
-        if (name === 'style') { const st = safeStyle(a.value); if (st) made.setAttribute('style', st); continue; }
+        // parsed already, in the inert document, where nothing loads
+        if (name === 'style') { const st = safeDeclarations((el as HTMLElement).style); if (st) made.setAttribute('style', st); continue; }
         if (name === 'class') { made.setAttribute('class', a.value.slice(0, 400)); continue; }
       }
 
@@ -209,14 +207,17 @@ export function sanitizeHtml(source: string, opts: SanitizeOptions): SafeHtml {
       if (tag === 'img') {
         const raw = (el.getAttribute('src') ?? '').trim();
         let use = '';
-        if (/^cid:/i.test(raw)) use = opts.cid?.(raw.slice(4)) ?? '';
+        if (/^cid:/i.test(raw)) {
+          // The callback is not trusted: a part of the message, or nothing.
+          const part = opts.cid?.(raw.slice(4)) ?? '';
+          use = DATA_IMAGE.test(part) ? part : '';
+        }
         else if (/^data:/i.test(raw)) use = DATA_IMAGE.test(raw) ? raw : '';
         else if (/^https?:\/\//i.test(raw)) {
           if (isTracker(el)) { res.trackers++; continue; }
           if (opts.remote) { try { use = new URL(raw).href; } catch { use = ''; } }
           else res.blocked++;
         }
-        if (use && !/^https?:/i.test(use) && !DATA_IMAGE.test(use)) use = '';
         if (use) { made.setAttribute('src', use); made.setAttribute('referrerpolicy', 'no-referrer'); }
         else {
           made.setAttribute('data-blocked', '');

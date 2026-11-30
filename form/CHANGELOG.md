@@ -48,3 +48,12 @@ bento/form has not been released yet.
   of it is additive to format version 1: a form that uses none of it is
   unchanged, and so is its revision. A question of a type this build does not
   know no longer blocks Submit when it is marked required.
+- **A collector for one shared device.** "Save collector for one shared
+  device…" writes a copy for a tablet, a front desk or fieldwork: fill in,
+  Submit, "Next person". Every response is sealed at Submit and only the
+  sealed envelope is kept, so the device cannot read what it has collected and
+  a lost one gives nothing away. No drafts are kept, browser autofill is off,
+  and "Clear and start over" blanks a half-filled form. Responses are kept in
+  the browser until the file is saved, and in the file after each response
+  once Save has picked it (where the browser can rewrite a file). The owner
+  file imports the collector file itself, or the responses file it saves.
