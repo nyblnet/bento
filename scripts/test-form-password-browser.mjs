@@ -15,7 +15,8 @@
 //      snapshot, and no plaintext snapshot is written while it is set;
 //   4. the saved file's #bento-doc block is a bento/enc envelope, and neither
 //      an answer, the private key nor the form's title is anywhere in its bytes;
-//   5. the form copy saved from that protected owner file is NOT an envelope,
+//   5. the form copy saved from that protected owner file is NOT an envelope
+//      (nor is the collector: a collecting device never needs the password),
 //      holds no private key and no answers, and opens straight into fill mode;
 //      the duplicate saved at the same moment IS an envelope (the control: the
 //      password was held when the form copy was written plain);
@@ -204,6 +205,11 @@ try {
     `the form copy saved from a protected owner file is a plain bento/form document, not an envelope, under its own name (${copyDoc?.format}, ${copy.name})`)
   ok(!copy.html.includes(priv) && !copy.html.includes(PASS) && !copy.html.includes(NAME) && !('responses' in (copyDoc ?? {})) && !/"salt"|bento\/enc/.test(blockOf(copy.html)),
     'it holds no private key, no password, no answers and no mark of encryption')
+  const collector = await downloadOf(owner, () => menuItem(owner, 'Save collector for one shared device…'))
+  const colDoc = parsed(collector.html)
+  ok(colDoc?.format === 'bento/form' && colDoc.copy === 'collector' && colDoc.collects === docId && JSON.stringify(colDoc.sealed) === '[]'
+    && !collector.html.includes(priv) && !collector.html.includes(PASS) && !collector.html.includes(NAME),
+  `the collector saved beside it is plain too, with no private key, password or answer (${colDoc?.format}, ${colDoc?.copy})`)
   const dup = await downloadOf(owner, () => menuItem(owner, 'Duplicate as new form…'))
   ok(parsed(dup.html)?.format === 'bento/enc' && leaks(dup.html).length === 0,
     'the duplicate saved at the same moment IS an envelope: the password was held when the form copy was written plain')
