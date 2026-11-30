@@ -14,7 +14,8 @@
 //               <date>" where they apply
 //   changed     the binding differs from the one this device saw before: no ✓
 //   revoked     "this sign-in was revoked": no ✓; after an incident the room
-//               owner also sees a flag on the row
+//               owner also sees a flag on the row; "account deleted" when the
+//               agent says its own account was deleted
 //   unverified  the agent knows nobody by that key (or its proof forks,
 //               or names another key: the resolver answers null)
 //   unproven    the person has not proven, in this session, that they hold
@@ -267,7 +268,7 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       tips.push(t('This person’s verified identity differs from the one this device saw before. Check with them before you trust it.'))
       break
     case 'revoked':
-      label(t('this sign-in was revoked'))
+      label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))
       tips.push(t('This sign-in was revoked, so their name is only what they typed.'))
       break
     case 'unverified':

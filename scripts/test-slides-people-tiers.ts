@@ -8,7 +8,8 @@
 // no ✓ without the completeness marker (ResolvedIdentity.fields), "unconfirmed
 // since <date>", "(passkey sign-in)", "new account" (14 days), "account changed
 // on <date>" (7 days; 30 after a reset), "this sign-in was revoked" (no ✓; an
-// incident flags the row), vouchedBy as a bare voucher (never parsed), and the
+// incident flags the row; "account deleted" for revoked 'deleted'), vouchedBy as
+// a bare voucher (never parsed), and the
 // name's tick and invisible-character strip. The marker counts only as the
 // answer's own data property; a changed binding, like a revocation, is shown
 // with or without it; and a reset or roster change dated in the viewer's
@@ -104,7 +105,9 @@ const ROWS: Row[] = [
   ['revoked outranks a full verified binding', (m) => st(m, bind({ revoked: 'incident', tier: 'native', accountSince: 1 })).kind === 'revoked'],
   ['revoked with an unknown value -> failed, never a ✓', (m) => st(m, bind({ revoked: 'maybe' })).kind === 'failed'],
   ['revoked false -> verified as normal', (m) => st(m, bind({ revoked: false })).kind === 'verified'],
-  ['revoked deleted (not in this contract) -> couldn\'t check, never a ✓', (m) => failed(m, bind({ revoked: 'deleted' }))],
+  ['revoked deleted (the agent\'s own account) -> "account deleted", no ✓, no flag', (m) => { const s = st(m, bind({ revoked: 'deleted', tier: 'native', accountSince: 1 })); return s.kind === 'revoked' && s.deleted === true && s.incident === false }],
+  ['no marker, revoked deleted -> "account deleted" all the same (the safe direction)', (m) => { const s = st(m, six({ revoked: 'deleted' })); return s.kind === 'revoked' && s.deleted === true }],
+  ['only deleted reads "account deleted"', (m) => ['signout', 'incident', true].every((rv) => st(m, bind({ revoked: rv })).deleted === undefined)],
   // vouchstate is the only type check on revoked (the kernel passes the host's
   // answer through): a serialiser that writes null, 0, '' or NaN for "not
   // revoked" must not earn a ✓ on a marked answer with a good name and voucher
@@ -211,6 +214,9 @@ function run(m: Mod): string[] {
 const MUTANTS: [string, string, string][] = [
   ['revocation ignored', 'if (rv !== undefined && rv !== false) {', 'if (false) {'],
   ['incident not flagged', "return { kind: 'revoked', incident: true }", "return { kind: 'revoked', incident: false }"],
+  ['deleted read as couldn\'t check', "    if (rv === 'deleted') return { kind: 'revoked', incident: false, deleted: true }\n", ''],
+  ['deleted read as a plain revocation', "return { kind: 'revoked', incident: false, deleted: true }", "return { kind: 'revoked', incident: false }"],
+  ['every revocation read as deleted', "if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false }", "if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false, deleted: true }"],
   ['tier fails open', "a.tier === 'native' ? 'native' : 'passkey'", "a.tier === 'passkey' ? 'passkey' : 'native'"],
   ['missing accountSince reads as old', '!isTime(since) || now - since', 'isTime(since) && now - since'],
   ['new-account window 7 days', 'now - since < NEW_ACCOUNT_MS', 'now - since < CHANGED_SHOWN_MS'],

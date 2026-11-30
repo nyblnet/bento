@@ -45,6 +45,10 @@ pre-1.0.
   only where the app you opened it in has bento/id; until you agree to use it
   there, others read "couldn't check". Opened as a plain file or on
   bento.page, nothing changes.
+- **The People panel says "account deleted" for your own deleted account.**
+  When the app you opened the file in has seen your bento/id account deleted,
+  your other devices in the session show "account deleted", with no ✓,
+  instead of "this sign-in was revoked". Other people's rows never show it.
 
 ## [1.3.0] — 2026-11-22
 

@@ -1290,6 +1290,7 @@ export const zhHans: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "此人的电子邮件地址自 {date} 起未再确认，可能已无法联系到对方。登录本身已验证。",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "打开此文件的应用没有完整转达身份服务的回答，因此这里不为任何人担保。更新该应用可能会解决此问题。",
   "this sign-in was revoked": "此登录已被撤销",
+  "account deleted": "账户已删除",
   "This sign-in was revoked, so their name is only what they typed.": "此登录已被撤销，因此其名字只是对方自己输入的。",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "此登录在一次安全事件后被撤销。此密钥在本演示文稿中所做的操作可能并非本人所为：保留对方，或用 ✕ 移除此设备。",
 }
