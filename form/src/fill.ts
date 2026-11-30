@@ -919,6 +919,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     badNumber.clear()
     const form = h('form', 'fm-fill-form')
     form.noValidate = true
+    // rule 6: the browser neither restores these fields on a reload nor offers
+    // one person's entries to the next
+    if (o.collector) form.autocomplete = 'off'
     form.dataset.fill = ''
 
     titleEl = h('h1', 'fm-fill-title', doc.title.trim() || t('Untitled form'))
@@ -955,6 +958,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     submitBtn.type = 'submit'
     const nav = h('div', 'fm-fill-nav')
     nav.append(backBtn, nextBtn, submitBtn)
+    if (o.collector) {
+      // somebody who walks away part way through leaves nothing on the screen
+      const clear = h('button', 'fm-btn', t('Clear and start over'))
+      clear.type = 'button'
+      clear.dataset.clearAll = ''
+      clear.addEventListener('click', startOver)
+      nav.append(clear)
+    }
 
     form.append(summaryEl, progressEl, headingEl, itemsEl, nav)
     form.addEventListener('submit', (e) => {
@@ -1020,6 +1031,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function showCollected(s: Submitted): void {
     for (const k of Object.keys(answers)) delete answers[k]
     problems.clear()
+    // the fields still hold what was typed, so they go too
+    dropNodes()
+    badNumber.clear()
     const box = h('div', 'fm-fill-done')
     const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
     head.dir = 'auto'

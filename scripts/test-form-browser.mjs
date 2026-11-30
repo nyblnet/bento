@@ -21,9 +21,14 @@
 //      ranking, grid, time, email, web address, phone, consent, and "Other")
 //      is answered through its real controls, the ranking by keyboard alone,
 //      and the row comes out of the owner's CSV as typed.
+//   7. a collector: two people answer on one device; the confirmation shows no
+//      code and no answer; no storage of any kind holds anything typed (with a
+//      form copy's draft as the control); the next person starts blank; a
+//      reload brings the sealed responses back; its recovery snapshot is not
+//      the owner's; and the owner file imports both ways it can be handed back.
 //
 // Never skips: with no browser the import below throws and the rig fails.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -128,6 +133,17 @@ try {
   ok(lines.length === 2 && lines[1].includes(NAME) && lines[1].includes(CHOICE),
     `the CSV is a header and one row carrying the answers (${lines.length} lines; row ${JSON.stringify(lines[1] ?? '')})`)
 
+  // the typed hand-off to bento/dash, from the same owner page
+  const dash = await owner.evaluate(() => {
+    const d = window.bento.toDashDoc()
+    const s = d.sheets[0]
+    return { format: d.format, sheets: d.sheets.length, runs: s.rids, json: JSON.stringify(d) }
+  })
+  ok(dash.format === 'bento/dash' && dash.sheets === 1 && JSON.stringify(dash.runs) === '[[1,1]]' && dash.json.includes(NAME),
+    `toDashDoc() is a bento/dash document with one row carrying the answer (${dash.format}, rows ${JSON.stringify(dash.runs)})`)
+  ok(outside().length === 0 && sockets.length === 0,
+    `building it made no request: ${outside().length} non-file, ${sockets.length} socket(s)`)
+
   // ---- 5. again, and for another form
   const again = await owner.evaluate((c) => window.bento.importResponses([c]), filled.code)
   ok(again.added === 0 && again.duplicate === 1, `the same code again is a duplicate (${JSON.stringify(again)})`)
@@ -143,6 +159,111 @@ try {
   const after = await owner.evaluate(() => Object.keys(window.bento.doc.responses ?? {}).length)
   ok(foreign.rejected === 1 && foreign.added === 0 && after === 1,
     `a response sealed for another form is rejected (${JSON.stringify(foreign)}; ${after} held)`)
+
+  // ---- 7. a collector (run here, while the owner file still asks the picnic's questions)
+  {
+    const colHtml = await owner.evaluate(() => window.bento.serializeCollector())
+    ok(!!colHtml && colHtml.includes(key.pub) && !colHtml.includes(key.priv) && !colHtml.includes(NAME),
+      'the collector file holds the public key, and neither the private key nor an answer')
+    const colFile = join(tmp, 'picnic-collector.bento.html')
+    writeFileSync(colFile, colHtml)
+    /** Everything this browser holds for file:// pages, as text. */
+    const stored = (page) => page.evaluate(async () => {
+      const out = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })]
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        for (const s of db.objectStoreNames) {
+          out.push(JSON.stringify(await new Promise((res) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => res(r.result) })))
+        }
+        db.close()
+      }
+      return out.join('\n')
+    })
+    const typeName = (page, name) => page.locator('[data-item="q-name"] input').fill(name)
+
+    // the control: a form copy DOES keep a draft, and the probe sees it
+    const draft = await context.newPage()
+    watch(draft, 'draft')
+    await draft.goto(pathToFileURL(copyFile).href)
+    await draft.waitForFunction(() => window.bento?.doc)
+    await typeName(draft, 'Control Draft Person')
+    await draft.waitForFunction(() => JSON.stringify({ ...localStorage }).includes('Control Draft Person'), null, { timeout: 4000 }).catch(() => {})
+    ok((await stored(draft)).includes('Control Draft Person'), 'a form copy keeps a draft in the browser, and the probe sees it (the control)')
+    await draft.close()
+
+    const col = await context.newPage()
+    watch(col, 'collector')
+    await col.goto(pathToFileURL(colFile).href)
+    await col.waitForFunction(() => window.bento?.mode === 'collector')
+    const shape = await col.evaluate(() => ({
+      api: Object.keys(window.bento).sort().join().replace(',loader', ''), docId: window.bento.doc.docId, collects: window.bento.doc.collects,
+      owner: document.querySelectorAll('[data-builder], [data-results], [role="tab"]').length,
+      off: document.querySelector('form[data-fill]')?.autocomplete,
+    }))
+    ok(shape.api === 'doc,format,mode,serialize,version' && shape.owner === 0 && shape.off === 'off',
+      `the collector is fill mode with no owner call, and autofill is off (${JSON.stringify(shape)})`)
+    ok(shape.collects === copy.docId && shape.docId !== copy.docId, 'it has its own docId and collects for the owner file\'s')
+
+    const person = async (name, dwell = 0) => {
+      await typeName(col, name)
+      if (dwell) await col.waitForTimeout(dwell)
+      const typing = await stored(col)
+      await col.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+      for (let i = 0; i < 10; i++) {
+        const next = col.locator('[data-fill] button', { hasText: /^Next$/ })
+        if (await next.count() && await next.isVisible()) await next.click()
+        else break
+      }
+      await col.locator('[data-fill] button[type="submit"]').click()
+      await col.waitForSelector('[data-next-person]', { timeout: 5000 })
+      return { typing, text: await col.evaluate(() => document.documentElement.outerHTML), kept: await stored(col), saved: await col.evaluate(() => window.bento.serialize()) }
+    }
+    const P1 = 'Hedy Collector-One', P2 = 'Grace Collector-Two'
+    const one = await person(P1, 700) // past the draft delay a form copy has
+    const ct = await col.evaluate(() => window.bento.doc.sealed[0]?.ct ?? '')
+    ok(!one.typing.includes(P1), 'what is being typed is never kept in the browser')
+    ok(!one.text.includes(P1) && !one.text.includes('data-response-code'), 'after Submit the page holds no answer and no response code')
+    ok(ct.length > 100 && one.kept.includes(ct) && !one.kept.includes(P1), 'the browser keeps the sealed envelope and no answer')
+    ok(one.saved.includes(ct) && !one.saved.includes(P1) && !one.saved.includes(key.priv), 'and so do the bytes Save writes')
+    await col.locator('[data-next-person]').click()
+    ok(await col.locator('[data-item="q-name"] input').inputValue() === '' && await col.locator('[data-fill] input:checked').count() === 0,
+      'the next person starts with a blank form')
+    await typeName(col, 'Walked Away')
+    await col.locator('[data-clear-all]').click()
+    ok(await col.locator('[data-item="q-name"] input').inputValue() === '', '"Clear and start over" blanks a half-filled form')
+    const two = await person(P2)
+    ok(!two.kept.includes(P2) && !two.text.includes(P1) && !two.text.includes(P2), 'the second person\'s answers stay sealed too, and nothing of the first shows')
+
+    const rows = await col.evaluate(async () => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-form-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      const all = await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').getAll(); r.onsuccess = () => res(r.result) })
+      db.close()
+      return all.map((s) => ({ docId: s.docId, copy: JSON.parse(s.json).copy ?? 'owner' }))
+    })
+    ok(rows.some((r) => r.docId === shape.docId && r.copy === 'collector') && !rows.some((r) => r.docId === copy.docId && r.copy === 'collector'),
+      `its recovery snapshot is its own, never the owner file's (${JSON.stringify(rows)})`)
+
+    // the file on disk still holds none: a reload is the crash case
+    col.once('dialog', (d) => { void d.accept() })
+    await col.goto('about:blank')
+    await col.goto(pathToFileURL(colFile).href)
+    await col.waitForFunction(() => window.bento?.doc?.sealed?.length === 2, null, { timeout: 5000 }).catch(() => {})
+    const back = await col.evaluate(() => ({ n: window.bento.doc.sealed.length, says: document.querySelector('[data-collected]')?.textContent ?? '' }))
+    ok(back.n === 2 && /2/.test(back.says), `reopened without a save, both sealed responses are back (${JSON.stringify(back)})`)
+
+    const dl = col.waitForEvent('download')
+    await col.locator('[data-handover]').click()
+    const handed = readFileSync(await (await dl).path(), 'utf8')
+    ok(!handed.includes(P1) && !handed.includes(P2), 'the responses file handed over holds no answer in the clear')
+    const whole = await col.evaluate(() => window.bento.serialize())
+    await col.close()
+    const got = await owner.evaluate((t) => window.bento.importResponses([t]), whole)
+    const gotCsv = await owner.evaluate(() => window.bento.toCSV())
+    ok(got.added === 2 && got.rejected === 0 && gotCsv.includes(P1) && gotCsv.includes(P2),
+      `the owner file imports the collector file itself, both answers readable there (${JSON.stringify(got)})`)
+    const twice = await owner.evaluate((t) => window.bento.importResponses([t]), handed)
+    ok(twice.added === 0 && twice.duplicate === 2, `and the responses file is the same two again (${JSON.stringify(twice)})`)
+  }
 
   // ---- 6. one of each later question type, through the real controls
   {

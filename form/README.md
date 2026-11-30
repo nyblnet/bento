@@ -19,7 +19,7 @@ wrong.
 
 ## The model in a few lines
 
-One format (`bento/form`, `src/model.ts`), two copies of it:
+One format (`bento/form`, `src/model.ts`), three copies of it:
 
 - The **owner file** holds the questions, the collection key pair and every
   response gathered so far. It opens into three tabs: Build, Preview, Results.
@@ -27,6 +27,16 @@ One format (`bento/form`, `src/model.ts`), two copies of it:
   without the private key, the responses and, unless the quiz gives instant
   feedback, the answer key. It opens straight into fill mode and cannot become
   an owner file again, because the private key is not in it.
+- The **collector** (menu → "Save collector for one shared device…") is a form
+  copy for one device and many people: answer, Submit, "Next person". Each
+  response is kept only as its sealed envelope, in the file and in the
+  browser's recovery store, so the device cannot read what it collected. There
+  are no drafts, and nothing typed is stored unsealed. It has its own `docId`
+  (`collects` names the form), so it never shares a recovery snapshot or a
+  remembered file with the owner file. The owner imports the collector file
+  itself or the responses file it saves. This protects what was already
+  collected. It cannot protect against somebody who alters the collector file
+  or watches a person typing.
 
 A **response** is not a document. Submitting seals the answers to the form's
 public key (ephemeral ECDH P-256, HKDF-SHA-256, AES-GCM-256; `src/seal.ts`) and
@@ -38,6 +48,12 @@ response sealed for another form is rejected.
 Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
 this when…") are plain data, never code.
+
+The responses leave as CSV or as a typed hand-off to bento/dash
+(`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
+per counted response and a typed column per question. form/ does not import
+dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
+holds it to dash's own reader and validator.
 
 The client half of **collecting online** exists and is not wired in:
 `src/box.ts` posts a sealed response to a write-only box on the relay and lets

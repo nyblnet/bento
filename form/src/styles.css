@@ -130,6 +130,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   padding-inline-end: max(12px, env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
 }
+.fm-collectbar { flex-wrap: wrap; gap: 8px; }
+.fm-collect-count { font-size: 13px; color: var(--muted); }
 .fm-fillmain { flex: 1; min-width: 0; }
 
 /* ————— dialogs this file opens ————— */

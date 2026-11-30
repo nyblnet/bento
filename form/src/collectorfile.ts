@@ -57,15 +57,15 @@ function blockBody(text: string): string | null {
 }
 
 /**
- * Read a collector file's text for the form `docId`. `ok: false` for anything
+ * Read a collector file's text for the form `formId` (the owner file's docId). `ok: false` for anything
  * that is not this form's collector file: too large, no block, an ambiguous or
  * unterminated block, not JSON, another format (a password-protected file's
  * block is a `bento/enc` envelope), another form, or no `sealed` list.
  * Never throws.
  */
-export function readCollectorFile(text: string, docId: string): CollectorFile {
+export function readCollectorFile(text: string, formId: string): CollectorFile {
   if (typeof text !== 'string' || text.length > MAX_COLLECTOR_FILE_CHARS) return NO
-  if (typeof docId !== 'string' || !docId) return NO
+  if (typeof formId !== 'string' || !formId) return NO
   const body = blockBody(text)
   if (body === null) return NO
   let raw: unknown
@@ -74,15 +74,15 @@ export function readCollectorFile(text: string, docId: string): CollectorFile {
   const doc = raw as Record<string, unknown>
   // own properties only: JSON.parse makes `__proto__` an own key, never a prototype
   const own = (k: string): unknown => (Object.hasOwn(doc, k) ? doc[k] : undefined)
-  if (own('format') !== FORMAT || own('docId') !== docId) return NO
+  if (own('format') !== FORMAT || own('copy') !== 'collector' || own('collects') !== formId) return NO
   const sealed = own('sealed')
   if (!Array.isArray(sealed)) return NO
-  const { kept, dropped } = readSealed(sealed, docId)
+  const { kept, dropped } = readSealed(sealed, formId)
   return { ok: true, envelopes: kept, dropped }
 }
 
 /** The envelopes alone; an unreadable file is an empty list. */
-export function envelopesFromFileText(text: string, docId: string): Envelope[] {
-  const r = readCollectorFile(text, docId)
+export function envelopesFromFileText(text: string, formId: string): Envelope[] {
+  const r = readCollectorFile(text, formId)
   return r.ok ? r.envelopes : []
 }

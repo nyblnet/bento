@@ -9,6 +9,7 @@
 //   seal.ts         the sealed response envelope             (WebCrypto)
 //   results.ts      summaries and CSV                        (pure)
 //   collectorfile.ts  the envelopes inside a collector file  (pure)
+//   dashdoc.ts      the responses as a bento/dash document   (pure)
 //   fill.ts         fill mode: the form people answer        (DOM)
 //   builder.ts      the owner's editor                       (DOM)
 //   resultsview.ts  the owner's results                      (DOM)
@@ -78,11 +79,12 @@ export interface Lint { item?: string; code: LintCode }
 
 // ───────────────────────────────────────────────────────────────── collectorfile.ts
 //
-//   readCollectorFile(text, docId): { ok: true; envelopes; dropped } | { ok: false }
-//       the sealed envelopes of a collector file's TEXT, for the form `docId`.
+//   readCollectorFile(text, formId): { ok: true; envelopes; dropped } | { ok: false }
+//       the sealed envelopes of a collector file's TEXT, for the form `formId`
+//       (the owner file's docId; the collector file has its own).
 //       A bounded string scan for the one #bento-doc block; the file is never
 //       parsed as HTML. Not this form's collector file, in any way: ok false.
-//   envelopesFromFileText(text, docId): Envelope[]   the same, [] when unreadable
+//   envelopesFromFileText(text, formId): Envelope[]   the same, [] when unreadable
 //   looksLikeHtml(text): boolean     a file for this module, not a response file
 
 /** `v: 1` is frozen: ephemeral ECDH P-256, HKDF-SHA-256
@@ -123,6 +125,12 @@ export const CODE_PREFIX = 'bento-form-response:1:'
 //                                   `multiple`). "Other": a `label: Other`
 //                                   column holding the typed text.
 //   counted(doc): Response[]        the responses a summary counts
+//
+// dashdoc.ts
+//
+//   toDashDoc(doc): object          the counted responses as a complete
+//                                   bento/dash document: one dataset, typed
+//                                   columns, the CSV's rows and headers
 
 export interface OptionCount { id: string; label: string; n: number }
 /** ranking: one option's average position (1 = first). */

@@ -35,8 +35,14 @@
 //   5. Unknown fields are preserved: a newer build's document survives a
 //      round trip through this one.
 //   6. `sealed` IS CIPHERTEXT, ON A COLLECTOR ONLY. Exact-shape envelopes for
-//      this docId, append-only, bounded; anything else in the list is dropped
-//      on load and reported. No other copy carries the field.
+//      the form it collects for, append-only, bounded; anything else in the
+//      list is dropped on load and reported. No other copy carries the field.
+//   7. A COLLECTOR IS A DIFFERENT DOCUMENT: it is saved over and over with
+//      content of its own, so it has its own docId, and `collects` names the
+//      form. Sharing the owner's docId would share the owner's recovery
+//      snapshot and remembered save handle, so a collector opened in the
+//      owner's browser could overwrite either. Answers are sealed to
+//      sealingId(), never straight to `docId`.
 
 import type { Envelope } from './contract.ts'
 
@@ -212,6 +218,8 @@ export interface FormDoc {
   responses?: Record<string, Response>
   /** Present on the copies people fill in. Absent on an owner file. */
   copy?: 'form' | 'collector'
+  /** COLLECTOR-ONLY (rule 7): the docId of the form this copy collects for. */
+  collects?: string
   /** COLLECTOR-ONLY (rule 6): the sealed responses gathered on this device. */
   sealed?: Envelope[]
   readonly?: boolean
@@ -285,6 +293,9 @@ export function emptyDoc(title = 'Untitled form'): FormDoc {
 }
 
 // ───────────────────────────────────────────────────────────────── reading
+
+/** The form answers are sealed for: the owner file's docId, whichever copy this is. */
+export const sealingId = (doc: FormDoc): string => (doc.copy === 'collector' && doc.collects ? doc.collects : doc.docId)
 
 export const isOwnerFile = (doc: FormDoc): boolean => doc.copy !== 'form' && doc.copy !== 'collector'
 
@@ -406,13 +417,16 @@ export function parseDoc(text: string): ParseResult {
   // Rule 6. Junk among the envelopes costs only the junk: what a device has
   // gathered is never refused because part of the list is damaged.
   if (doc.copy === 'collector') {
-    const read = readSealed(doc.sealed, doc.docId)
+    if (typeof doc.collects !== 'string' || !doc.collects || doc.collects.length > ENV_MAX_FORM_ID) {
+      return { ok: false, err: 'shape', detail: 'This collector file no longer says which form it collects for. Ask the form\'s owner for a fresh copy.' }
+    }
+    const read = readSealed(doc.sealed, sealingId(doc))
     if (read.dropped) repaired.push(`sealed: ${read.dropped} dropped`)
     else if (doc.sealed !== undefined && !Array.isArray(doc.sealed)) repaired.push('sealed')
     doc.sealed = read.kept
-  } else if (doc.sealed !== undefined) {
-    delete doc.sealed
-    repaired.push('sealed')
+  } else {
+    if (doc.sealed !== undefined) { delete doc.sealed; repaired.push('sealed') }
+    if (doc.collects !== undefined) { delete doc.collects; repaired.push('collects') }
   }
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
 }
@@ -432,7 +446,7 @@ export const keyTravels = (doc: FormDoc): boolean => !!doc.quiz?.on && !!doc.qui
 export function respondentCopy(doc: FormDoc): FormDoc | null {
   if (!doc.collect?.pub) return null
   // `sealed` is skipped before the clone: it can be megabytes, and no copy made here keeps it
-  const { sealed: _sealed, ...rest } = doc
+  const { sealed: _sealed, collects: _collects, ...rest } = doc
   const copy = clone(rest) as FormDoc
   for (const k of OWNER_ONLY) delete copy[k]
   // the kernel's collab block (a co-authoring room) is the owners', never a respondent's
@@ -449,12 +463,15 @@ export function respondentCopy(doc: FormDoc): FormDoc | null {
 
 /**
  * The copy for one device that gathers answers from many people: exactly the
- * form copy (rule 2), marked, with nothing collected yet.
+ * form copy (rule 2), marked, with its own docId (rule 7) and nothing
+ * collected yet.
  */
 export function collectorCopy(doc: FormDoc): FormDoc | null {
   const copy = respondentCopy(doc)
   if (!copy) return null
   copy.copy = 'collector'
+  copy.collects = doc.docId
+  copy.docId = newDocId()
   copy.sealed = []
   return copy
 }
@@ -472,6 +489,7 @@ export function duplicateAsNew(doc: FormDoc): FormDoc {
   delete copy.collab
   delete copy.copy
   delete copy.sealed
+  delete copy.collects
   delete copy.readonly
   return copy
 }
@@ -553,14 +571,14 @@ const sealedCost = (env: Envelope): number => JSON.stringify(env).length + 1
  * is a stranger's data (a file, a recovery snapshot); the rest is counted, not
  * thrown on. Deterministic: first come, first kept.
  */
-export function readSealed(list: unknown, docId: string): { kept: Envelope[]; bytes: number; dropped: number } {
+export function readSealed(list: unknown, formId: string): { kept: Envelope[]; bytes: number; dropped: number } {
   const kept: Envelope[] = []
   if (!Array.isArray(list)) return { kept, bytes: 0, dropped: 0 }
   const seen = new Set<string>()
   let bytes = 0
   for (const v of list) {
     if (kept.length >= MAX_SEALED) break
-    if (!isEnvelope(v) || v.form !== docId || seen.has(v.ct)) continue
+    if (!isEnvelope(v) || v.form !== formId || seen.has(v.ct)) continue
     const cost = sealedCost(v)
     if (bytes + cost > MAX_SEALED_BYTES) continue
     seen.add(v.ct)
@@ -577,7 +595,7 @@ export function readSealed(list: unknown, docId: string): { kept: Envelope[]; by
  */
 export function appendSealed(doc: FormDoc, more: Envelope[]): number {
   const had = doc.sealed ?? []
-  const next = readSealed([...had, ...more], doc.docId).kept
+  const next = readSealed([...had, ...more], sealingId(doc)).kept
   // readSealed keeps the first of everything, so `had` (already clean) is its prefix
   doc.sealed = next
   return next.length - had.length
@@ -585,7 +603,7 @@ export function appendSealed(doc: FormDoc, more: Envelope[]): number {
 
 /** Whether a collector can take one more response of any size. */
 export function sealedFull(doc: FormDoc): boolean {
-  const { kept, bytes } = readSealed(doc.sealed ?? [], doc.docId)
+  const { kept, bytes } = readSealed(doc.sealed ?? [], sealingId(doc))
   return kept.length >= MAX_SEALED || bytes + ENV_MAX_CT_CHARS + 512 > MAX_SEALED_BYTES
 }
 
