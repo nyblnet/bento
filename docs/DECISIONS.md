@@ -17420,3 +17420,26 @@ agent only about a bento/id identity that actor proved in this session
   'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
   (peers carrying real identity possession proofs: unproven, fork, reader,
   label, membership, whoami once, the recheck, each with a mutant).
+
+## 2026-11-30 · An identity verdict in presence is recorded in one step
+
+The session used to mark a peer's bento/id identity unproven the moment each
+beat arrived, for as long as that beat took to verify. A member-key verdict
+landing inside that window rebuilt an app's People panel with the identity
+missing, and the identity verdict that followed changed nothing the session
+reports, so no peers event corrected it (slides keeps a 250 ms recheck for
+exactly this; that recheck can go once this ships).
+
+- **While a beat is verified, readers see the previous beat's verdict.** The
+  new verdict (proven or not, and the key and proof hash it names) is written
+  in one step when the beat is judged. A beat that fails ends the earlier
+  verdict when it is judged, as before.
+- **A beat's key is never readable before it is proven.** A beat naming another
+  key leaves the earlier key's verdict in place until it is judged; the new key
+  reads unproven until then.
+- **Nothing changes without an identity agent.** A frame carrying no identity
+  fields is still judged at once, on the same path as before; only frames that
+  carry identity fields (sent only by a copy whose agent answered whoami) take
+  the changed path. Member-key proofs (`keyProven`) are untouched.
+- Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
+  app reading `peerIdentity` on every peers event) and its mutants.
