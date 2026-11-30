@@ -241,5 +241,8 @@ declare const __HOST_RELAY__: string | null
   }
   listen(win, 'message', onHandshake)
   mark('waiting')
-  PARENT.postMessage(freeze({ kind: 'bento-frame-ready' }), LIBRARY)
+  // whether this frame lets a relay through (its own declaration, read back:
+  // no second literal, so a live and a plain frame still differ in one place).
+  // The library only uses it to say whether a live document is live here.
+  PARENT.postMessage(freeze({ kind: 'bento-frame-ready', relay: gp(win, '__bentoHostNet')!.value.relay !== null }), LIBRARY)
 })()

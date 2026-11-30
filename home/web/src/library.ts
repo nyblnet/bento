@@ -209,7 +209,7 @@ function closeDocument(ask = false): boolean {
  * reused; the session is the MessagePort handed over at boot, not the frame's
  * WindowProxy. Window messages are listened to only until that handshake.
  */
-function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean } & Serving) {
+function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null } & Serving) {
   closeDocument()
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-modals')
@@ -233,6 +233,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
+    // the frame says whether it lets a relay through; the notice waits for it
+    liveNotice(opts.liveText, ev.data.relay === true && opts.writable && joinsHere(release))
     const { port1, port2 } = new MessageChannel()
     s.port = port1
     port1.onmessage = (e) => fromFrame(s, e.data)
@@ -423,14 +425,32 @@ function fail(text: string) {
 }
 
 /**
- * A document that carries a live session is shown as it was last saved. A
- * --live build's frame policy lets the relay through (build.mjs), but every
- * released shell so far keeps itself off the network inside an opaque,
- * storage-less frame (kernel/src/net.ts sandboxed()), so none joins here yet.
- * This line changes only with a release that does, and a way to tell.
+ * The first release of each app that joins its live session inside this frame
+ * (it opts in to the frame's declared relay: kernel/src/net.ts hostRelay).
+ * Every earlier release keeps itself off the network in an opaque,
+ * storage-less frame (sandboxed()), declared relay or not.
  */
-function liveNotice(docText: string | null) {
-  if (docText === null) return
+const JOINS_FROM: Readonly<Record<string, string>> = { 'bento-slides': '1.3.1' }
+const versionParts = (v: string) => v.split('.').map((x) => (/^\d+$/.test(x) ? Number(x) : NaN))
+/** a.b.c >= floor, numerically; anything unreadable is not. */
+function atLeast(version: string, floor: string): boolean {
+  const a = versionParts(version), b = versionParts(floor)
+  if (a.length !== 3 || b.length !== 3 || a.some(Number.isNaN) || b.some(Number.isNaN)) return false
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return true
+}
+/** Does this release join its live session in a frame that lets a relay through? */
+const joinsHere = (r: { appId: string; version: string }) => r.appId in JOINS_FROM && atLeast(r.version, JOINS_FROM[r.appId])
+
+/**
+ * A document that carries a live session is shown as it was last saved,
+ * unless it joins its session here: the frame lets a relay through (a --live
+ * build, build.mjs; production frames let none) AND its release is one that
+ * joins (JOINS_FROM). Then the document's own Live button is the status, and
+ * this line says nothing.
+ */
+function liveNotice(docText: string | null, joins: boolean) {
+  if (docText === null || joins) return
   let collab: unknown
   try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
   if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
@@ -454,6 +474,8 @@ function withoutSession(text: string): string {
   return JSON.stringify(d).replace(/</g, '\\' + 'u003c')
 }
 
+/** The document text of a file's data block, or null. */
+const docTextOf = (html: string): string | null => { const d = extractDoc(html); return 'text' in d ? d.text : null }
 const appName = (appId: string) => APPS.find((a) => a.appId === appId)?.name ?? appId
 
 /**
@@ -490,9 +512,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   if (v.verdict === 'genuine') {
     const k = await entryFor(bytes)
     serve(html, v.plan, file.name, `${appName(v.appId)} ${v.release.version}${handle ? ' · saves to this file' : ''}`,
-      { download: true, release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k })
-    const d = extractDoc(html)
-    liveNotice('text' in d ? d.text : null)
+      { download: true, liveText: docTextOf(html), release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k })
     return
   }
   // Unverifiable: its code never runs. Offer the document read-only in the
@@ -517,8 +537,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
     show('problem-box', false)
     // read-only: no handle, ever; a save is kept only as a new file, in that newest release
     serve(spliced, v2.plan, file.name, `Read-only in ${app.name} ${shell.version}`,
-      { download: false, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes) })
-    liveNotice(doc.text)
+      { download: false, liveText: doc.text, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes) })
   }
 }
 
