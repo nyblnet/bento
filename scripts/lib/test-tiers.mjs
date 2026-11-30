@@ -69,6 +69,8 @@ export const ENTRIES = [
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
 
+  { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 9 s here: one page per attack, more than sixty, so a load cannot be hidden by the next' },
+
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },
   { job: /^home-android-/, tier: 'deep', why: 'needs Java and the Android SDK (Gradle), absent on the release Mac today: listed NOT RUN until it has them' },
