@@ -85,3 +85,12 @@ runs:
       # in a stated zone, the body index. Also the starter mail's shape.
       shell: bento-step {0}
       run: node scripts/test-mail-thread.ts
+
+    - name: Mail invitation rig
+      # An invitation is mail from anyone. An update or a cancellation may
+      # change a stored event only from the stored organiser (who cannot be
+      # changed), same UID, sequence not lower, for every stored copy, and
+      # never a whole series for one date. Every field it would change is
+      # listed. Reading one changes nothing. Also the day shown beside it.
+      shell: bento-step {0}
+      run: node scripts/test-mail-invite.ts
