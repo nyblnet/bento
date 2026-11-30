@@ -86,3 +86,11 @@ runs:
       # saying so, or let a file's own markup or addresses into a drawing.
       shell: bento-step {0}
       run: node scripts/test-draw-drawio.ts
+
+    - name: Draw static preview rig
+      # Every unencrypted save carries a still of the first page for
+      # thumbnails. If this goes red, the still can outgrow its budget in
+      # every saved file, show the wrong page, or carry markup or an address
+      # from the drawing.
+      shell: bento-step {0}
+      run: node scripts/test-draw-preview.ts

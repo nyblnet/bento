@@ -218,6 +218,8 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
     st.dirHits.push(new URL(r.url()).pathname)
     st.dirFrom ??= []
     st.dirFrom.push((() => { try { return r.frame().page() } catch { return null } })())
+    // a row may hold the NEXT directory call (st.holdDir = { p, reached: false }): answered once p resolves
+    if (st.holdDir && !st.holdDir.reached) { st.holdDir.reached = true; await st.holdDir.p }
     const a = await st.dir.handle({ method: r.method(), path: new URL(r.url()).pathname, origin: r.headers().origin, body: r.postData() })
     return route.fulfill({ status: a.status, headers: a.headers, body: a.body })
   })
@@ -2870,6 +2872,49 @@ Object.assign(ROWS, {
       [!chip, `no document is open, and the bar shows no identity in use (${chip ? 'SHOWN' : 'hidden'})`],
     ]
   },
+
+  async "[N3] a closed open's late answer does not hide the next open's \"in use\", or take its Stop away"(dist) {
+    // A (given alice) is closed while its whoami waits on the directory; another tab switches to bob; B is
+    // given bob; only then does A's whoami finish, find another account, and end A's (long gone) identity.
+    const { st, frame, me } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await st.setTime(st.now() + 25 * HOUR)
+    let letGo
+    const hold = st.holdDir = { p: new Promise((res) => { letGo = res }), reached: false }
+    const pa = whoamiCall(frame).catch(() => 'gone')
+    const waiting = await until(async () => hold.reached)
+    await st.page.click('#close')
+    await until(() => st.page.evaluate(() => document.querySelectorAll('iframe').length === 0))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    await setAccount(st, BOB)
+    await ceremony(sb)
+    const isBob = await until(async () => (await box(st)).text.includes(BOB))
+    const fb = await openDoc(st, { name: 'Second.bento.html' })
+    const p = whoamiCall(fb)
+    await answer(st, true)
+    const given = await Promise.race([p, sleep(5000).then(() => null)])
+    const chip = () => st.page.evaluate(() => ({ shown: !document.getElementById('id-in-use').hidden, text: document.getElementById('id-in-use-text').textContent }))
+    const before = await chip()
+    letGo()
+    await Promise.race([pa, sleep(1000)])
+    await sleep(1500)
+    const after = await chip()
+    const s1 = await signCall(fb, 'show', 'live')
+    const pressed = await st.page.click('#id-withdraw', { timeout: 2000 }).then(() => true, () => false)
+    const s2 = await signCall(fb, 'show', 'live')
+    await close(st)
+    return [
+      [me?.email === ADDRESS && !!waiting && !!isBob && given?.email === BOB && before.shown && before.text.includes(BOB),
+        `control: the first open was waiting when it closed, and the second was given ${BOB}, with the bar saying so (${!!waiting}, ${given?.email ?? 'null'}, ${before.shown ? before.text : 'hidden'})`],
+      [s1.ok === true, `control: the second open still has the identity after the late answer: it signs (${s1.ok ? 'signed' : s1.reason})`],
+      [after.shown && after.text.includes(BOB), `the bar still says so (${after.shown ? after.text : 'HIDDEN'})`],
+      [pressed && s2.ok === false, `and "Stop using it" still takes it back (${pressed ? 'pressed' : 'NO BUTTON'}, then ${s2.ok ? 'SIGNED' : s2.reason})`],
+    ]
+  },
 })
 
 // ---- mutants: [the row that must go red, the edits (home/web/src) or a dist edit] -------------------
@@ -3174,6 +3219,8 @@ const MUTANTS = {
     A('identity-ui.ts', '      if (!(await gate.hourly()) || stopped || working) return\n', '      if (!(await gate.hourly())) stopped = true\n      if (stopped || working) return\n')]],
   'stop-keeps-open': ["[L1] lapsed, then the kill switch stops the page during the check-in whoami asked for: the open is closed, nothing is told, and no check-in is made", [
     A('library.ts', "    closeDocument()\n    say('withdrawn-text'", "    say('withdrawn-text'")]],
+  'in-use-hidden-by-closed-open': ["[N3] a closed open's late answer does not hide the next open's \"in use\", or take its Stop away", [
+    A('idport.ts', '  const hideInUse = () => { if (closed) return; chip.box.hidden', '  const hideInUse = () => { chip.box.hidden')]],
   'in-use-after-close': ["[L1] a document closed while whoami waits for its check-in: the late answer does not bring the bar's \"in use\" back", [
     A('idport.ts', '    if (closed) return\n', '')]],
   'lapse-no-checkin': ["[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open", [

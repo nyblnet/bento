@@ -39,6 +39,10 @@
 //      file that cannot be read changes nothing. Entities, addresses of every
 //      kind and a 1 GB compressed body are tried, the last by what the
 //      browser's own decompressor was fed and gave back.
+//   J. TURNING, WAYPOINTS, TOUCH. Each is one undo step and Escape puts it
+//      back, by pointer, by keyboard and by finger; a turned shape is still
+//      sized along its own sides. A pinch moves only the camera: what the
+//      first finger had started is put back, and nothing is placed.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -62,6 +66,13 @@
 //      colorOf -> I goes red (an address reaches the page).
 //      (Making svg.ts esc() return its argument is caught by the label
 //      section before I is reached.)
+//   J. each of these in canvas.ts turns J red: commit in onMove while turning;
+//      skip the commit of a waypoint drag; do not put a turn or a waypoint
+//      back in cancelDrag; resize in page coordinates, or keep the stored
+//      corner, for a turned shape; give a finger the mouse's reach; place on
+//      press; start a pinch without cancelDrag; leave out the point between
+//      the fingers; turn frames; let Delete take the connector; give each
+//      arrow press its own step.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
@@ -682,6 +693,223 @@ try {
     ok(large && seen.made > 64 * MB && seen.made < 72 * MB, `a body that would inflate to 1 GB is refused, and stopped at 64 MB (${(seen.made / MB).toFixed(1)} MB came out)`)
     ok(seen.most === 4096 && seen.fed < bomb.length / 4, `the decompressor was fed a little at a time (${seen.fed} of ${bomb.length} bytes, at most ${seen.most} at once)`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────── J. turning, waypoints, touch
+  section('J. turning, waypoints, touch')
+  // one rectangle, a second one, a frame and a connector, seen at zoom 1
+  const board = async (p) => {
+    await p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p-1', name: 'J', shapes: [
+        { id: 'r', kind: 'rect', x: 400, y: 300, w: 160, h: 80, text: 'turn me' },
+        { id: 'q', kind: 'rect', x: 880, y: 440, w: 160, h: 80, text: 'other' },
+        { id: 'f', kind: 'frame', x: 0, y: 700, w: 200, h: 80 },
+        { id: 'k', kind: 'edge', from: { el: 'r', side: 'right' }, to: { el: 'q', side: 'left' }, route: 'straight' },
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await frames(p) // loadDoc fits the page a frame later
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }); window.bento.canvas.root.focus() })
+    await frames(p)
+  }
+  const depth = (p) => p.evaluate(() => window.bento.store.undoDepth)
+  const pick = async (p, ids) => { await p.evaluate((ids) => { window.bento.select(ids); window.bento.canvas.root.focus() }, ids); await frames(p) }
+  /** The middle of the first overlay handle matching `sel`, in viewport pixels. */
+  const handle = (p, sel, n = 0) => p.evaluate(([sel, n]) => {
+    const h = document.querySelectorAll(`.d-overlay ${sel}`)[n]
+    if (!h) return null
+    const r = h.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  }, [sel, n])
+  const undo = async (p) => { await p.keyboard.press('ControlOrMeta+z'); await frames(p) }
+  const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
+  {
+    const { ctx, p, errors } = await fresh()
+    await board(p)
+    await pick(p, ['r'])
+    const r0 = await rectOf(p, 'r')
+    const mid = await midOf(p, 'r')
+    const c = { x: r0.x + r0.w / 2, y: r0.y + r0.h / 2 }
+    const d0 = await depth(p)
+    await drag(p, await handle(p, '.d-h-rotate'), { x: c.x + 150, y: c.y })
+    const r1 = await rectOf(p, 'r')
+    const turned = await item(p, 'r')
+    ok(turned.rot === 90 && near(r1.w, r0.h) && near(r1.h, r0.w) && near(r1.x + r1.w / 2, c.x), `the handle turns a shape about its middle, on screen too (rot ${turned.rot}; ${r0.w}×${r0.h} → ${r1.w}×${r1.h})`)
+    ok(await depth(p) === d0 + 1, `as one undo step (${d0} → ${await depth(p)})`)
+
+    // the east handle of a shape turned 90° points down the screen
+    const east = await p.evaluate(() => {
+      const c = window.bento.canvas, box = c.root.getBoundingClientRect()
+      const s = window.bento.store.page.shapes.find((x) => x.id === 'r')
+      const q = c.toScreen({ x: s.x + s.w / 2, y: s.y + s.h / 2 + s.w / 2 })
+      return { x: box.left + q.x, y: box.top + q.y }
+    })
+    await drag(p, east, { x: east.x, y: east.y + 40 })
+    const r2 = await rectOf(p, 'r')
+    const sized = await item(p, 'r')
+    ok(near(sized.w, 200) && near(sized.h, 80) && sized.rot === 90 && near(r2.y, r1.y) && near(r2.h, r1.h + 40),
+      `a turned shape is sized along its own side, and its far side stays put (w ${sized.w}, top ${r1.y} → ${r2.y})`)
+    await undo(p)
+    await undo(p)
+    const back = await item(p, 'r')
+    ok(back.rot === undefined && isDeepStrictEqual(await rectOf(p, 'r'), r0), `two undos take the size and the turn back, and upright is not written (${JSON.stringify(back.rot)})`)
+
+    await pick(p, ['r'])
+    const grip = await handle(p, '.d-h-rotate')
+    await p.mouse.move(grip.x, grip.y)
+    await p.mouse.down()
+    await p.mouse.move(c.x + 100, c.y + 20, { steps: 4 })
+    const during = (await item(p, 'r')).rot
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    ok(during > 0 && (await item(p, 'r')).rot === undefined && await depth(p) === d0, `Escape during a turn puts it back and records nothing (was ${during}°)`)
+
+    await pick(p, ['r', 'f'])
+    await p.keyboard.press('.')
+    await p.keyboard.press('.')
+    await p.keyboard.press('<')
+    await frames(p)
+    ok((await item(p, 'r')).rot === 29 && (await item(p, 'f')).rot === undefined && await depth(p) === d0 + 1,
+      `. turns by 15° and < back by 1°, joined into one step; a frame is not turned (${(await item(p, 'r')).rot}°)`)
+    await undo(p)
+    ok((await item(p, 'r')).rot === undefined && !!mid, 'one undo takes the keyboard turns back')
+
+    // ── waypoints
+    await pick(p, ['k'])
+    const k0 = await item(p, 'k')
+    const rk0 = await rectOf(p, 'k')
+    const add = await handle(p, '.d-h-add')
+    const d1 = await depth(p)
+    await drag(p, add, { x: add.x, y: add.y + 160 })
+    const k1 = await item(p, 'k')
+    const rk1 = await rectOf(p, 'k')
+    ok(k1.pts?.length === 2 && rk1.h > rk0.h + 60 && await depth(p) === d1 + 1,
+      `dragging the middle of a connector makes a waypoint and bends the line on screen, one step (${JSON.stringify(k1.pts)}; height ${rk0.h} → ${rk1.h})`)
+    const way = await handle(p, '.d-h-way')
+    await drag(p, way, { x: way.x + 80, y: way.y - 40 })
+    const k2 = await item(p, 'k')
+    ok(k2.pts.length === 2 && k2.pts[0] === k1.pts[0] + 80 && k2.pts[1] === k1.pts[1] - 40 && await depth(p) === d1 + 2, `dragging the waypoint moves it, one step (${JSON.stringify(k2.pts)})`)
+    const way2 = await handle(p, '.d-h-way')
+    await p.mouse.move(way2.x, way2.y)
+    await p.mouse.down()
+    await p.mouse.move(way2.x + 90, way2.y + 50, { steps: 4 })
+    const moved = (await item(p, 'k')).pts
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    ok(!isDeepStrictEqual(moved, k2.pts) && isDeepStrictEqual(await item(p, 'k'), k2) && await depth(p) === d1 + 2, 'Escape during a waypoint drag puts it back')
+    const way3 = await handle(p, '.d-h-way')
+    await p.mouse.dblclick(way3.x, way3.y)
+    await frames(p)
+    ok((await item(p, 'k')).pts === undefined && !(await p.$('textarea.d-edit')) && await depth(p) === d1 + 3, 'a double-click on a waypoint removes it, one step')
+    await undo(p)
+    await undo(p)
+    await undo(p)
+    ok(isDeepStrictEqual(await item(p, 'k'), k0), 'three undos bring the straight connector back')
+
+    // ── waypoints by keyboard
+    await pick(p, ['r'])
+    const d2 = await depth(p)
+    await p.keyboard.press('e')
+    const sel = await p.evaluate(() => [...window.bento.store.selection])
+    await p.keyboard.press('Shift+W')
+    const live = await p.evaluate(() => document.querySelector('.d-sr[aria-live]').textContent)
+    const a0 = (await item(p, 'k')).pts
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowDown')
+    await frames(p)
+    const a1 = (await item(p, 'k')).pts
+    ok(isDeepStrictEqual(sel, ['k']) && a0?.length === 2 && /1 of 1/.test(live), `E reaches the shape's connector, Shift+W adds a waypoint and says so (${JSON.stringify(sel)}, ${JSON.stringify(live)})`)
+    ok(a1[0] === a0[0] && a1[1] === a0[1] + 24 && await depth(p) === d2 + 2, `three arrow presses move the waypoint 24 down, one step (${JSON.stringify(a0)} → ${JSON.stringify(a1)})`)
+    await undo(p)
+    const undone = (await item(p, 'k')).pts
+    await p.keyboard.press('Escape') // lets go of the waypoint, not the connector
+    const still = await p.evaluate(() => [...window.bento.store.selection])
+    await p.keyboard.press('w')
+    await p.keyboard.press('Delete')
+    await frames(p)
+    ok(isDeepStrictEqual(undone, a0) && isDeepStrictEqual(still, ['k']) && !!(await item(p, 'k')) && (await item(p, 'k')).pts === undefined, `one undo takes the arrows back; W then Delete removes the waypoint, not the connector (${JSON.stringify([undone, await item(p, 'k')])})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+  {
+    // real touches, through the browser's own input path
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 800 }, hasTouch: true })
+    const errors = []
+    await ctx.route(/^https?:/, (r) => r.abort())
+    await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    const p = await ctx.newPage()
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto(SHELL_URL)
+    await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    await board(p)
+    const cdp = await ctx.newCDPSession(p)
+    const touch = async (type, pts) => { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, id) => ({ x: q.x, y: q.y, id })) }); await frames(p) }
+    const doc = () => p.evaluate(() => JSON.stringify(window.bento.store.page))
+    const cam = () => p.evaluate(() => ({ ...window.bento.canvas.cam }))
+    const pageAt = (q) => p.evaluate((q) => window.bento.canvas.toPage(q.x, q.y), q)
+    const r = await rectOf(p, 'r')
+    const m = { x: r.x + r.w / 2, y: r.y + r.h / 2 }
+    const before = await doc()
+    const d0 = await depth(p)
+
+    // a finger starts to move a shape, and then a second one lands
+    await touch('touchStart', [m])
+    await touch('touchMove', [{ x: m.x + 40, y: m.y + 40 }])
+    const mid = await doc()
+    const A = { x: m.x + 40, y: m.y + 40 }, B = { x: m.x + 140, y: m.y + 40 }
+    await touch('touchStart', [A, B])
+    const held = await doc()
+    const under = await pageAt({ x: (A.x + B.x) / 2, y: A.y })
+    const A2 = { x: A.x - 20, y: A.y + 30 }, B2 = { x: A.x + 180, y: A.y + 30 }
+    await touch('touchMove', [{ x: A.x - 10, y: A.y + 15 }, { x: A.x + 140, y: A.y + 15 }])
+    await touch('touchMove', [A2, B2])
+    const z1 = (await cam()).z
+    const under1 = await pageAt({ x: (A2.x + B2.x) / 2, y: A2.y })
+    ok(mid !== before && held === before, 'a second finger puts back what the first had started')
+    ok(near(z1, 2, 0.05) && near(under1.x, under.x) && near(under1.y, under.y), `fingers twice as far apart zoom to twice the size, about the point between them (zoom ${z1.toFixed(2)}; ${JSON.stringify(under)} → ${JSON.stringify(under1)})`)
+    await touch('touchEnd', [A2])
+    const c1 = await cam()
+    await touch('touchMove', [{ x: A2.x + 60, y: A2.y + 60 }])
+    await touch('touchEnd', [])
+    ok(isDeepStrictEqual(await cam(), c1) && await doc() === before && await depth(p) === d0, 'the finger left behind moves nothing; the drawing and its undo steps are as they were')
+
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }); window.bento.canvas.setTool({ t: 'place', kind: 'rect' }) })
+    await touch('touchStart', [{ x: 300, y: 600 }])
+    await touch('touchStart', [{ x: 300, y: 600 }, { x: 400, y: 600 }])
+    await touch('touchMove', [{ x: 320, y: 600 }, { x: 380, y: 600 }])
+    await touch('touchEnd', [])
+    ok(await doc() === before && await depth(p) === d0, 'a pinch with a shape tool chosen places nothing')
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await touch('touchStart', [{ x: 300, y: 600 }])
+    await touch('touchEnd', [])
+    ok((await items(p)).length === 5 && await depth(p) === d0 + 1, 'a single tap still places it')
+    await p.evaluate(() => { window.bento.canvas.root.focus() })
+    await undo(p)
+
+    await pick(p, ['r'])
+    const grip = await handle(p, '.d-h-rotate')
+    // a fingertip off the handle, where a mouse would miss
+    await touch('touchStart', [{ x: grip.x + 12, y: grip.y }])
+    const from = await p.evaluate((q) => { const b = window.bento.canvas.toPage(q.x, q.y); const s = window.bento.store.page.shapes.find((x) => x.id === 'r'); return Math.atan2(b.y - s.y - s.h / 2, b.x - s.x - s.w / 2) }, { x: grip.x + 12, y: grip.y })
+    const to = { x: grip.x + 80, y: grip.y + 40 }
+    const want = Math.round(((Math.atan2(to.y - m.y, to.x - m.x) - from) * 180) / Math.PI)
+    await touch('touchMove', [to])
+    await touch('touchEnd', [])
+    ok((await item(p, 'r')).rot === want && want > 10 && await depth(p) === d0 + 1, `a finger turns a shape from near its handle, one step (${(await item(p, 'r')).rot}°, want ${want}°)`)
+    await undo(p)
+
+    await pick(p, ['k'])
+    const add = await handle(p, '.d-h-add')
+    await touch('touchStart', [{ x: add.x, y: add.y + 10 }])
+    await touch('touchMove', [{ x: add.x, y: add.y + 60 }])
+    await touch('touchMove', [{ x: add.x, y: add.y + 120 }])
+    await touch('touchEnd', [])
+    ok((await item(p, 'k')).pts?.length === 2 && await depth(p) === d0 + 1, `a finger makes a waypoint, one step (${JSON.stringify((await item(p, 'k')).pts)})`)
+    await undo(p)
+    ok(await doc() === before && errors.length === 0, `undo leaves the drawing as it was, and no page error (${JSON.stringify(errors)})`)
     await ctx.close()
   }
 } finally {
