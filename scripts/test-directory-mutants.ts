@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const RIGS = ['test-directory.ts', 'test-directory-roster.ts', 'test-directory-browsers.ts', 'test-directory-consent.ts', 'test-directory-lever.ts']
+const RIGS = ['test-directory.ts', 'test-directory-roster.ts', 'test-directory-browsers.ts', 'test-directory-consent.ts', 'test-directory-lever.ts', 'test-directory-log.ts']
 /**
  * Every file under scripts/ the rigs reach through relative imports (the roster
  * rig runs the hosting check, which imports scripts/lib/), found by walking the
@@ -58,7 +58,7 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 
 type Edit = { from: string; to: string }
 /** `also`: further edits in the same file, for a rule held at two doors */
-type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
+type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
 const MUTANTS: Mutant[] = [
   // --- the first design's routes, retired ---
   { name: 'retired routes served again (fall through)', file: 'worker.js',
@@ -852,7 +852,14 @@ const MUTANTS: Mutant[] = [
     from: "verifyRosterChain(await this.storedChain(), chainOpts(this.env, now))", to: "verifyRosterChain(await this.storedChain(), { ...chainOpts(this.env, now), consentRp: undefined })" },
   { name: 'chain-reads: the reset stop\'s chain drops a consent key\'s proof', file: 'roster.js',
     from: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map(linkOut)\n",
-    to: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map((l) => ({ ...linkOut(l), cns: undefined, sig: undefined }))\n" },
+    to: "    return [...(await this.state.storage.list({ prefix: 'link:' })).values()].map((l) => ({ ...linkOut(l), cns: undefined, sig: undefined }))\n" },  // --- the roster log's account index (vrf.js, ECVRF-P256-SHA256-TAI) ---
+  { name: 'rlog idx: a plain hash of the address, not the VRF output', file: 'vrf.js',
+    from: '  return { idx: await proofToHash(pi), pi }', to: '  return { idx: await sha256(addressAlpha(normalized)), pi }' },
+  { name: 'vrf: s >= q accepted (decode_proof step 8)', file: 'vrf.js', from: '  if (s >= Q) return null\n', to: '' },
+  { name: 'vrf: the challenge never compared', file: 'vrf.js',
+    from: '  return c2 === D.c ? gammaToHash(D.Gamma) : null', to: '  return gammaToHash(D.Gamma)' },
+  { name: 'vrf: the RFC 6979 nonce takes h_string unhashed', file: 'vrf.js',
+    from: '  const h1 = await sha256(hString)', to: '  const h1 = hString.subarray(1)' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -907,6 +914,7 @@ const JUDGED_BY: Record<string, string[]> = {
   'roster.js': ['test-directory-roster.ts'],
   'browsers.js': ['test-directory-browsers.ts'],
   'retire.js': ['test-directory-browsers.ts'],
+  'vrf.js': ['test-directory-log.ts'],
 }
 for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 
