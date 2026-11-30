@@ -141,6 +141,7 @@ node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
+node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 ```
 
 The browser rigs drive the built file with Playwright, so build first
