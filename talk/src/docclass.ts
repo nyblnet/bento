@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// How each TOP-LEVEL field of a bento/talk document is copied and synced — the
+// talk's row in the kernel's field classification (kernel/src/docfields.ts).
+//
+// THE MAP IS EXHAUSTIVE, and the compiler holds it to that: `satisfies` over
+// the document's DECLARED keys fails tsc on a key that is missing here, so a
+// new field cannot reach an invite copy, a reading copy or the sync stream
+// without somebody deciding what it is.
+
+import type { FieldClass, ModeFieldsOk } from '../../kernel/src/docfields.ts'
+import type { TalkDoc } from './model.ts'
+
+/** The keys TalkDoc declares, its index signature removed (it would make
+ *  `keyof` plain `string` and the map exhaustive over nothing). */
+type DeclaredKeys<T> = keyof {
+  [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K]
+}
+
+export const TALK_FIELDS = {
+  // identity — re-minted on a duplicate, never on any other copy
+  docId: 'identity',
+  // mode — SET per copy by the kernel's rules, never simply stripped
+  readonly: 'mode',
+  template: 'mode',
+  // capability — the room, its keys, the stamped sync state
+  collab: 'capability',
+  // content — the talk itself
+  format: 'content',
+  version: 'content',
+  policy: 'content',
+  title: 'content',
+  created: 'content',
+  modified: 'content',
+  channels: 'content',
+  reacts: 'content',
+  assets: 'content',
+  blobs: 'content',
+} satisfies Record<DeclaredKeys<TalkDoc>, FieldClass>
+
+/** tsc fails here if the fields classed 'mode' stop being exactly the kernel's
+ *  two (readonly, template). */
+const _modeOk: ModeFieldsOk<typeof TALK_FIELDS> = true
+void _modeOk
+
+/** Doc-level keys merged PER KEY by the sync engine rather than as one value.
+ *  ONE list, read by sync/crdt.ts. `reacts` is here so two people reacting at
+ *  the same moment both keep theirs (model.ts rule 3). */
+export const DOC_MAPS = ['reacts'] as const
