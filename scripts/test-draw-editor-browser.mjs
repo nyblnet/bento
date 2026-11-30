@@ -804,15 +804,15 @@ try {
     // ── the toolbar buttons, by keyboard
     const toolbar = async (label) => {
       const b = p.locator('.d-props').getByRole('button', { name: label, exact: true })
-      return { b, n: await b.count(), title: await b.getAttribute('title').catch(() => null) }
+      const n = await b.count()
+      return { b, n, title: n ? await b.getAttribute('title') : null }
     }
     const inCanvas = () => p.evaluate(() => document.activeElement === window.bento.canvas.root)
     await pick(p, ['r'])
     const TURN = 'Turn 15° (. and , turn it back)'
     const turnBtn = await toolbar(TURN)
     const t0 = await depth(p)
-    await turnBtn.b.focus()
-    await p.keyboard.press('Enter')
+    if (turnBtn.n) { await turnBtn.b.focus(); await p.keyboard.press('Enter') }
     await frames(p)
     const once = (await item(p, 'r')).rot
     const kept = await inCanvas()
@@ -826,15 +826,14 @@ try {
     await pick(p, ['k'])
     const ADD = 'Add a waypoint (Shift+W)'
     const addBtn = await toolbar(ADD)
-    await addBtn.b.focus()
-    await p.keyboard.press('Space')
+    if (addBtn.n) { await addBtn.b.focus(); await p.keyboard.press('Space') }
     await frames(p)
     const made = (await item(p, 'k')).pts
     const there = await inCanvas()
     await p.keyboard.press('ArrowDown')
     await frames(p)
     const nudged = (await item(p, 'k')).pts
-    ok(addBtn.n === 1 && addBtn.title === ADD && made?.length === 2 && there && nudged[1] === made[1] + 8,
+    ok(addBtn.n === 1 && addBtn.title === ADD && made?.length === 2 && there && nudged?.[1] === made[1] + 8,
       `the waypoint button is named, Space on it adds one, and the arrow keys move it (${JSON.stringify([addBtn.title, made, there, nudged])})`)
     while (await depth(p) > t0) await undo(p)
     await p.keyboard.press('Escape')
