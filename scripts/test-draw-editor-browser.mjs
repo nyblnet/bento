@@ -33,6 +33,10 @@
 //      replaced by a new drawing; a newer version's drawing opens read-only.
 //   H. ACCESSIBILITY SURFACE. The outline lists every shape and selects from a
 //      row; every button and swatch has a name.
+//   I. IMPORT. A draw.io file chosen from the menu adds its pages in one undo
+//      step and leaves the open page alone; its markup makes no element, its
+//      addresses are never asked for, and what was lost is listed as text. A
+//      file that cannot be read changes nothing.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -48,6 +52,9 @@
 //   G. in main.ts open(), start the starter for every parse failure
 //      (`if (parsed.err)`) -> G goes red.
 //   H. remove the title and aria-label from main.ts swatches() -> H goes red.
+//   I. in main.ts lostDialog, write the line with innerHTML -> I goes red (an
+//      img element). In importDrawio, push the pages without store.changeDoc
+//      -> I goes red (the import cannot be undone).
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -559,6 +566,54 @@ try {
     await frames(p)
     const withEdge = await unnamed()
     ok(withEdge.swatches > 3 && withEdge.bad.length === 0, `with a connector selected, all ${withEdge.n} have a name (${JSON.stringify(withEdge.bad)})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ────────────────────────────────────────────────────────────── I. import
+  section('I. import')
+  {
+    const { ctx, p, requests, errors } = await fresh()
+    const doc = () => p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; return d })
+    const choose = async (name, text) => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: 'Import from draw.io…' }).click()])
+      await chooser.setFiles({ name, mimeType: 'application/xml', buffer: Buffer.from(text) })
+    }
+    const before = await doc()
+    const cell = (id, style, value, x) => `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="0" width="120" height="60" as="geometry"/></mxCell>`
+    const IMG = '&lt;img src=https://example.test/a.png onerror=window.__pwned=1&gt;'
+    const xml = `<mxfile><diagram name="Imported"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>`
+      + cell('a', 'html=1;', `One${IMG}`, 0) + cell('b', '', IMG, 300) + cell('c', `shape=${IMG};`, 'Three', 600)
+      + cell('d', 'shape=image;image=https://example.test/b.png;', 'Four', 900)
+      + '<mxCell id="e" edge="1" parent="1" source="a" target="b" style=""><mxGeometry relative="1" as="geometry"/></mxCell>'
+      + '</root></mxGraphModel></diagram></mxfile>'
+    const imgs0 = await p.evaluate(() => document.querySelectorAll('img').length)
+    await choose('x.drawio', xml)
+    await p.waitForSelector('.bkd-card .d-lost')
+    await frames(p)
+    const after = await doc()
+    const got = await p.evaluate(() => ({
+      name: window.bento.store.page.name, texts: window.bento.store.page.shapes.map((s) => s.text).filter(Boolean),
+      mounted: document.querySelectorAll('.d-world .d-item').length, imgs: document.querySelectorAll('img').length,
+      pwned: window.__pwned ?? null, lost: [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent),
+    }))
+    ok(after.pages.length === before.pages.length + 1 && isDeepStrictEqual(after.pages[0], before.pages[0]) && after.docId === before.docId,
+      `the import adds a page and leaves the page that was there, and the docId, alone (${after.pages.length} pages)`)
+    ok(got.name === 'Imported' && got.mounted === 5 && got.texts.includes('One') && got.texts.some((x) => x.startsWith('<img')),
+      `the new page is open with its five items drawn; a label that was markup is text (${JSON.stringify(got.texts)}; ${got.mounted} nodes)`)
+    ok(got.imgs === imgs0 && got.pwned === null && requests.length === 0,
+      `nothing in it became an element, ran, or was asked for (img ${imgs0} → ${got.imgs}, __pwned ${got.pwned}, requests ${JSON.stringify(requests)})`)
+    ok(got.lost.some((x) => x.includes('<img src=')) && got.lost.some((x) => /picture/.test(x)),
+      `what was lost is listed, a hostile shape name as text (${JSON.stringify(got.lost)})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok(isDeepStrictEqual((await doc()).pages, before.pages), 'one undo takes the whole import back')
+    await choose('bad.drawio', xml.slice(0, 300))
+    const said = await p.waitForFunction(() => /damaged/.test(document.body.innerText), null, { timeout: 5000 }).then(() => true, () => false)
+    ok(said && isDeepStrictEqual((await doc()).pages, before.pages), 'a damaged file is refused, in words, and changes nothing')
     ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
     await ctx.close()
   }
