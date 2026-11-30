@@ -34,8 +34,11 @@
 // blocks an append or the self-signed checkpoint.
 //
 // THE TIME RULES an append must meet: every time >= MIN_COUNTERSIGN_AT; at(leaf)
-// no earlier than the last checkpoint minus SKEW_MS (no leaf may claim a time a
-// checkpoint already excluded: this is what later makes backdating visible);
+// no earlier than SKEW_MS before NOW, nor before the last checkpoint minus
+// SKEW_MS (no leaf may claim a time a checkpoint already excluded: this is what
+// later makes backdating visible; and judged against now too, because no
+// checkpoint is made while the log is idle or down, so the last one can be
+// hours old and would let a leaf claim any time since);
 // nothing later than now + SKEW_MS except a queued request's t2 (when it
 // ripens). An identical leaf already in the log is answered with its index,
 // without the time rules: a retry after a crash adds nothing new.
@@ -301,7 +304,8 @@ export class RosterLog {
     if (Number.isSafeInteger(seen)) return json(200, { index: seen, size, again: true })
     if (L.t1 < cfg.floor || (L.t2 !== null && L.t2 < cfg.floor)) return json(400, { error: 'floor' })
     const cpAt = (await s.get('cpAt')) ?? 0
-    if (L.at < cpAt - LOG_LIMITS.SKEW_MS) return json(409, { error: 'backdated' })
+    // against now as well as the last checkpoint: an idle or unreachable log makes no checkpoint, and a clock moved back never lowers the bar
+    if (L.at < Math.max(cpAt, now) - LOG_LIMITS.SKEW_MS) return json(409, { error: 'backdated' })
     if (L.at > now + LOG_LIMITS.SKEW_MS || L.t1 > now + LOG_LIMITS.SKEW_MS) return json(400, { error: 'future' })
     await this.put(size, text)
     await s.put('size', size + 1)

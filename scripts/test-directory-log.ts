@@ -353,8 +353,24 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   now += MINUTE
   const r1 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW - 1) })
   ok(r1.status === 409 && r1.j.error === 'backdated', 'backdating: after a checkpoint at T, a leaf at T - SKEW - 1 is refused')
-  const r2 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW) })
-  ok(r2.status === 200, 'backdating: a leaf at T - SKEW is accepted')
+  const r2 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', now - SKEW) })
+  ok(r2.status === 200, 'backdating: a leaf at now - SKEW is accepted')
+  // an idle log makes no checkpoint: the bar is now - SKEW as well, never only the last checkpoint (#1035 review)
+  {
+    const quiet = store(), ql = new RosterLog(quiet as never, logEnv() as never)
+    await op({ op: 'info' }, ql); await fire(ql, quiet)
+    const t0 = (await quiet.storage.get('cpAt')) as number
+    now += 6 * HOUR // idle: nothing appended, so no checkpoint since t0
+    const stale = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', t0, t0 + 10 * MINUTE) }, ql)
+    const edge = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', t0, now - SKEW) }, ql)
+    ok(stale.status === 409 && stale.j.error === 'backdated' && edge.status === 200 && (await quiet.storage.get('cpAt')) === t0,
+      'backdating: after 6 idle hours with no checkpoint, a ripening dated 10 min after the last checkpoint (5 h 50 min ago) is refused; one at now - SKEW is taken')
+    // a log clock moved back never lowers the bar below the last checkpoint
+    now -= 6 * HOUR + HOUR
+    const back = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', now - MINUTE) }, ql)
+    ok(back.status === 409 && back.j.error === 'backdated', 'backdating: with the log clock moved back an hour before its last checkpoint, a leaf before that checkpoint - SKEW is still refused')
+    now += 6 * HOUR + HOUR
+  }
   const r3 = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', cpAt - 3 * HOUR, now) })
   ok(r3.status === 200, 'backdating: judged on at() (a ripening\'s t2), not on its request time')
   const sz = await sizeNow()
