@@ -17531,11 +17531,12 @@ person accepts the update.
   this page. Packs matter because the update writes in place with no backup,
   so one left out would be lost. The result is judged: it must be the newest
   release in the held history and unmarked, so a replayed older manifest can
-  neither open a marked file nor update it. It is written in place through the open's handle, never over a
-  file that changed since it was read; without a handle it downloads as a new
-  file. It then opens like any genuine file of the newest release: writable,
-  with its own live credentials and identity eligibility. Unsaved changes made
-  in the read-only view are not carried: the person is asked first.
+  neither open a marked file nor update it. It is written in place through the
+  open's handle, never over a file that changed since it was read; without a
+  handle it downloads as a new file. It then opens like any genuine file of
+  the newest release: writable, with its own live credentials and identity
+  eligibility. Unsaved changes made in the read-only view are not carried: the
+  person is asked first.
 - The advisory id is the only mark text shown; the mark ships with the fix, so
   it discloses nothing new.
 - Guarded by `scripts/test-home-web.mjs` ([B5 H1]-[B5 H3]),
