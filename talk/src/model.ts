@@ -501,9 +501,12 @@ export const MAX_FILES = 4
  * bounds growth and is not a promise about what a peer wrote.
  *
  * The files are in the document, and every save, recovery snapshot and change
- * handles the whole document: this bounds what each of those costs.
+ * handles the whole document. Measured on a fast laptop (2026-11-30): the
+ * session's pass after one posted message blocks the page for about 85 ms at
+ * 16 MB and 175 ms at 32 MB, and a phone is slower. A talk already over this
+ * still opens and saves; it only takes no more files.
  */
-export const MAX_POOL_BYTES = 32 * 1024 * 1024
+export const MAX_POOL_BYTES = 16 * 1024 * 1024
 /** Longest file name kept. */
 export const MAX_FILE_NAME = 120
 

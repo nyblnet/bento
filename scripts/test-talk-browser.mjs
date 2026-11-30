@@ -55,6 +55,14 @@
 //  13. an open thread pane and the password gate, both on screen, are said
 //      again when the language changes.
 //
+//  16. a file a message names is never lost and one it no longer names is not
+//      kept: a large file reaches a second tab with no relay; a tab that lacks
+//      a file's bytes will not save over the file (nor quietly), says why and
+//      still writes a copy; its recovery snapshot keeps the other tab's bytes;
+//      a file survives its other message being deleted at the same moment; a
+//      delete during the upload or the download leaves nothing. Also drag and
+//      drop, the refusals, and the thread's composer.
+//
 //  14. pins and mute: a message is pinned from its own controls, marked,
 //      counted in the header and listed newest first; picking one from the
 //      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
@@ -86,6 +94,15 @@
 // file" goes red. For 13: in talk/src/view.ts relabel(), drop
 // `this.paneRows.clear()` → the thread pane row goes red.
 
+// Mutations for 16, each applied alone and judged by its own rows (2026-11-30;
+// every row of 16 but the composers' also fails on the build before the fix):
+// tabfiles.ts answer() posts nothing → the second tab's two rows (with
+// IndexedDB there they passed, through recovery); keep.ts wouldLose() finds
+// nothing → the three save rows; main.ts keepRecovery() without gatherFiles()
+// → the recovery row; keep.ts without `restore` → the small file's race,
+// without `offer` → the large one's, without `drop` → the two delete rows,
+// without `forget` → the download one.
+//
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
@@ -96,7 +113,9 @@ import { fileURLToPath } from 'node:url'
 
 import { relayWorld } from './lib/relay-route.mjs'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+// TALK_ENGINE=webkit (or firefox) runs the same rows in that engine, by hand
+const ENGINE = process.env.TALK_ENGINE || 'chromium'
+const { [ENGINE]: engine } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -129,7 +148,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const ORIGIN = `http://127.0.0.1:${server.address().port}`
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await engine.launch({ executablePath: ENGINE === 'chromium' ? process.env.CHROME_PATH : undefined, headless: true })
 const outside = []   // every request that left the page's own origin
 let sockets = 0      // every socket anything tried to open
 const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
@@ -1212,9 +1231,11 @@ try {
     /** a saved, never-live copy of a fresh talk: every tab of it is one talk */
     const twin = async (c, path) => { const p = await openIn(c, '/fresh.html'); pages.set(path, await p.evaluate(() => window.bento.serialize())); await p.close() }
 
-    // (a) two tabs of a talk that is not live
+    // (a) two tabs of a talk that is not live. No IndexedDB here: the recovery
+    // snapshot both tabs write could hand the file over too, and hide a
+    // transfer that does not work (it did: the mutant survived)
     {
-      const c = await person16()
+      const c = await person16(() => { Object.defineProperty(window, 'indexedDB', { value: undefined }) })
       await twin(c, '/twin-a.html')
       const one = await openIn(c, '/twin-a.html'), two = await openIn(c, '/twin-a.html')
       const file = bytesOf(200 * 1024, 1)

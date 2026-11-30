@@ -57,7 +57,7 @@ a password (below), light and dark themes, a phone layout, translations
   message is drawn and nothing else.
 
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
-  to the next message: up to 4 a message, 7 MB a file, 32 MB of files a talk.
+  to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.
   - The bytes are in the document's asset pool, once per content; a message
     holds only a name and a pointer. Deleting the last message that carries a
     file drops its bytes.
@@ -73,10 +73,18 @@ a password (below), light and dark themes, a phone layout, translations
     address is not a file. In a live talk a file too large for an op travels
     as an encrypted blob through the talk's own relay (`docs/blob-offload.md`),
     which every open copy collects.
-  - A copy that does not hold a file's bytes shows its name and says so. That
-    is also what a second tab shows for a file over 64 KB when the talk is
-    **not** live: the tab-to-tab channel carries no large file. Save from the
-    tab that has it; a save from the other one would not contain it.
+  - **Two tabs of one talk pass files to each other**, live or not. What comes
+    back must hash to the key its message names.
+  - **A save does not quietly drop a file.** A copy that does not hold a file's
+    bytes shows its name and says so. If the bytes went missing since the talk
+    was opened, the tab first asks the other tabs and the browser's recovery
+    copy. If they still are not here, it will not save over the file: it says
+    why and offers *Save a copy…*, and a copy says how many files it lacks.
+    (Bytes the file already lacked when it was opened do not block a save.)
+    `serialize()` and `serializeAuto()` return what this tab holds, unchecked.
+  - If someone deletes another message with the same file while you send yours,
+    your copy puts the bytes back. If a message is deleted while its file is
+    being sent or fetched, the copies let the bytes go.
 - **Pins.** Anyone who can write can pin or unpin any message from its
   controls. A pinned message is marked, and the channel header shows a count
   that opens the list, newest pin first. Pins are part of the talk, so everyone
@@ -169,8 +177,9 @@ built from the packed table, so it cannot offer a different set.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
 - `pins` is optional and merges the same way, one key per message. `by` is a
-  claim and grants nothing. A pin whose message is gone is not listed, and the
-  next pin or delete drops it. A `pins.<id>` key written at the top level by a
+  claim and grants nothing. A pin whose message is not here is not listed. It is
+  dropped, with the next change, only once that message is known to be deleted:
+  a pin can arrive before its message. A `pins.<id>` key written at the top level by a
   build from before the map is folded back into it on load (`foldDottedMapKeys`).
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
