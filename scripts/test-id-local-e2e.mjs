@@ -14,6 +14,7 @@
 // other browser as "account deleted".
 //
 //   node scripts/test-id-local-e2e.mjs          # the rig (headless), tier: full
+//   node scripts/test-id-local-e2e.mjs --mutants  # the same story with the wrong browser keeping its ✓: its row must go red
 //   node scripts/test-id-local-e2e.mjs --try    # the same world, headed, to click through by hand
 //
 // Options: --keep (leave the scratch folder), --shell <Bento_Slides.bento.html>
@@ -61,6 +62,7 @@ import { savedBy } from './lib/saved-by.mjs'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TRY = process.argv.includes('--try')
 const KEEP = process.argv.includes('--keep')
+const MUTANTS_RUN = process.argv.includes('--mutants')
 const argOf = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null)
 const WRANGLER_VERSION = '4.166.0'
 const HOME = 'https://home.bento.page', FRAME = 'https://frame.example', S = 'https://signin.id.bento.page'
@@ -378,15 +380,25 @@ async function useHere(p) {
   if (!live) return false
   return p.page.click('#idc-yes', { timeout: 5000 }).then(() => true, () => false)
 }
-/** The People panel's rows, read in the document's frame (opened if closed). */
+/**
+ * The People panel's rows, read in the document's frame (opened if closed). `actor` is which open
+ * copy a row is for: alice's two browsers have the same address, and the same key (one deck file), so
+ * nothing in the row's text tells them apart. The panel draws session.peers() in its order, and
+ * window.bento.sync.peers() is that list. Null when the two do not line up.
+ */
 async function peopleRows(frame) {
   return frame.evaluate(() => {
     if (!document.querySelector('.ed-dropdown.open .ed-share-pop')) document.querySelector('.ed-btn-share')?.click()
-    return [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].map((r) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '' }))
+    const rows = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')], peers = window.bento.sync.peers()
+    return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', actor: rows.length === peers.length ? peers[i].actor : null }))
   })
 }
 const rowsFor = (rows, email) => rows.filter((r) => r.text.includes(email))
 const verified = (r) => /✓/.test(r.text) && r.text.includes('id.bento.page')
+/** The open copies whose row for `email` carries the ✓. */
+const verifiedActors = (rows, email) => rowsFor(rows, email).filter(verified).map((r) => r.actor)
+/** Past every way an old ✓ can still stand: an accepted possession proof (ID_RESEND_WINDOW_MS, 45 s) and then the panel's cached answer (30 s). */
+const OLD_PROOF_MS = 80_000
 
 /** "Confirm it's you" from the bar, after routine signing lapsed: a new ceremony in the sign-in window. */
 async function confirmAgain(p) {
@@ -453,6 +465,8 @@ Skipping more than a day at once lets your sign-ins run out: an open deck asks y
 }
 
 // ---- run ----------------------------------------------------------------------------------------
+/** The mutant run ends at its row: what comes after it tells the story of the other browser. */
+class MutantDone extends Error {}
 const browser = await pw.chromium.launch({ headless: !TRY || process.argv.includes('--headless'), executablePath: process.env.CHROME_PATH || undefined })
 console.log(`${browser.version()}; scratch folder ${work}`)
 try {
@@ -604,19 +618,48 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `day ${day}: [bob] after "Confirm it's you", both of alice's browsers are verified again: ${JSON.stringify(rowsB.map((r) => r.text))}`)
 
       }
+      const first = await fa.evaluate(() => window.bento.sync.actor), second = await f2.evaluate(() => window.bento.sync.actor)
+      const both = verifiedActors(await peopleRows(fb), PEOPLE.alice)
+      ok(first !== second && both.length === 2 && both.includes(first) && both.includes(second), `control: [bob] the two verified rows are alice's first and second browser, each by its own actor (${both.map((a) => (a === first ? 'first' : a === second ? 'second' : a)).join(', ')})`)
       // 50 minutes more: the deletion is due (72 h 40 min in). No hourly check-in comes round (the last
       // ran at the jump), and an idle hour has not passed.
       await jumpClock(50 * 60_000)
       // alice opens bento/home in another tab of her first browser: its load checks in, and the tab she
       // has the deck open in learns from the shared store
-      const tab = await newPage(alice, `${HOME}/`)
-      const ended = await until(async () => { const x = await box(alice.page); return x?.state === 'ended' && x }, 30000)
-      ok(ended?.why === 'deleted', `[alice] bento/home ended the sign-in as deleted: "${ended?.text ?? (await box(alice.page))?.text}" (${ended?.why ?? (await box(alice.page))?.state})`)
+      // (the mutant: her SECOND browser learns instead, so the wrong one keeps its ✓; still exactly one)
+      const learns = MUTANTS_RUN ? alice2 : alice
+      const tab = await newPage(learns, `${HOME}/`)
+      const ended = await until(async () => { const x = await box(learns.page); return x?.state === 'ended' && x }, 30000)
+      ok(ended?.why === 'deleted', `[${learns.name}] bento/home ended the sign-in as deleted: "${ended?.text ?? (await box(learns.page))?.text}" (${ended?.why ?? (await box(learns.page))?.state})`)
       await tab.close()
       const inUse = await alice.page.evaluate(() => { const b = document.getElementById('id-in-use'); return b ? !b.hidden : null })
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
-      rowsB = await peopleRows(fb)
-      ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 1, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design): ${JSON.stringify(rowsB.map((r) => r.text))}`)
+      // The ✓ of the browser that learned goes once its last proof and the panel's answer run out; read
+      // too early, both still stand (seen once; that this timing is the cause is inferred, not proven).
+      // Waiting for ONE ✓ would not be enough: the one left could be the wrong browser's, or about to go.
+      // So: exactly one, still one past every old proof, and the second browser's in every reading.
+      {
+        const read = async () => verifiedActors(rowsB = await peopleRows(fb), PEOPLE.alice)
+        const name = (a) => (a === first ? 'first' : a === second ? 'second' : String(a))
+        const t0 = Date.now()
+        const waiting = [], after = []
+        while (Date.now() - t0 < 90_000) { const a = await read(); waiting.push(a); if (a.length === 1) break; await sleep(1000) }
+        const one = waiting.at(-1).length === 1
+        const oneMs = Date.now() - t0
+        for (const t1 = Date.now(); one && Date.now() - t1 < OLD_PROOF_MS;) { await sleep(2000); after.push(await read()) }
+        const stays = one && after.length > 0 && after.every((a) => a.length === 1)
+        const right = [...waiting, ...after].every((a) => a.includes(second)) && after.every((a) => a[0] === second)
+        const seen = [...new Set([...waiting, ...after].map((a) => a.map(name).join('+') || 'none'))].join(', then ')
+        const b2 = await box(alice2.page)
+        const held = stays && right && b2?.state === 'signed-in'
+        const said = `one ✓ after ${(oneMs / 1000).toFixed(1)} s, ${after.length} readings over ${OLD_PROOF_MS / 1000} s more; verified: ${seen}; second browser ${b2?.state}`
+        if (MUTANTS_RUN) {
+          // red for the right reason: a steady single ✓ (a count alone would pass), on the wrong browser
+          ok(!held && stays && after.every((a) => a[0] === first), `MUTANT wrong-browser: the row is red because the one steady ✓ is the first browser's (${said})`)
+          throw new MutantDone()
+        }
+        ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
+      }
       // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
       const del = await until(async () => { rowsA = await peopleRows(fa); return rowsA.some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
       // the open's identity ends with the account, but its resolve stays for this one answer (idport.ts)
@@ -639,8 +682,9 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     const stray = refused.filter((u) => !u.startsWith('https://fonts.') && !u.startsWith('data:'))
     ok(stray.length === 0, `nothing was fetched outside the routed origins (${JSON.stringify(stray.slice(0, 5))})`)
   }
+  if (MUTANTS_RUN) ok(false, 'MUTANT wrong-browser: the run never reached its row')
 } catch (e) {
-  ok(false, `crashed: ${e.stack || e.message}`)
+  if (!(e instanceof MutantDone)) ok(false, `crashed: ${e.stack || e.message}`)
 } finally {
   await browser.close().catch(() => {})
   await stopDirectory()

@@ -91,7 +91,10 @@ op read and what it stores. Per-account leaves are salted with a
 secret the account's deletion destroys; the deletion record keeps its own
 leaf's salt. An account's index is a VRF over its address and its
 generation (the hash of its first chain link), so an account set up again at
-a deleted address gets a new index.
+a deleted address gets a new index. **That index input is PROVISIONAL until
+the maintainer confirms it, which must happen before the first deploy. From
+the first deploy on it is PERMANENT:** every leaf carries an index made from
+it, so it can never change in this log.
 
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
