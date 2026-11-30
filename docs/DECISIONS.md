@@ -17825,5 +17825,13 @@ identity port (`home/web/src/idport.ts`).
   account is told the identity it already holds, so the document keeps it
   and asks again later. Nothing new is handed out by that: the proof was
   given to this open before, and a peer checks its countersign itself.
+- **"Stop" ends it; "unreachable" does not.** Repeating the identity is only
+  for a kill switch that did not answer. Once it has answered that this build
+  must not run (withdrawn, or an answer that cannot be trusted, here or in
+  another tab), the open gets nothing more: `whoami` and `resolve` answer null
+  and `sign` is declined, including an answer already being worked out when
+  the stop came, and no check-in is made. A stop keeps the held sign-in, so
+  "the account is still held" is never enough. Two locks: the page closes the
+  open and its port as it stops, and the port checks for the stop itself.
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.

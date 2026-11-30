@@ -23,7 +23,9 @@
 //            sign-in checks in first (identity-ui.ts checkInNow, kill switch
 //            first), and if it still has no countersign, the consented open is
 //            told the identity it already holds, so the document asks again
-//            later instead of ending the identity for the open.
+//            later instead of ending the identity for the open. Only a switch
+//            that did not answer does that: once it has answered "stop"
+//            (identityStopped), whoami, sign and resolve all end.
 //   sign     routine purposes only (the port refuses the rest), signed with W
 //            within the routine session's limits (identity.ts signRoutine,
 //            A11). 'reauth' shows "Confirm it's you" in the bar.
@@ -40,7 +42,7 @@
 // <gated> <prompts>" summed over this tab's opens.
 
 import { setIdentityHook } from './library.ts'
-import { agent, checkInNow, confirmItsYou, onSignInChanged } from './identity-ui.ts'
+import { agent, checkInNow, confirmItsYou, identityStopped, onSignInChanged } from './identity-ui.ts'
 import { askConsent } from './consent.ts'
 import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
 import type { PublicIdentity } from '../../../kernel/src/identity.ts'
@@ -107,8 +109,11 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   let withdrawn = false
   // the identity this open was last told (whoami), for a countersign that ran out (see current())
   let given: PublicIdentity | null = null
+  // this open was closed: an answer still being worked out (a check-in takes a while) never shows the chip again
+  let closed = false
   const chip = inUse()
   const showInUse = () => {
+    if (closed) return
     chip.text.textContent = `Your bento/id here: ${consentedAddress}`
     chip.stop.onclick = () => { withdrawn = true; hideInUse() }
     chip.box.hidden = false
@@ -134,14 +139,22 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   // the document's session can ask before the hourly check-in comes round) checks in first. If it
   // still has none (offline, the kill switch unanswered), an open already given this account is told
   // the same identity again: the document keeps it and asks later, where a null would end it for
-  // the open (the port and the document both take a null as final).
+  // the open (the port and the document both take a null as final). A switch that answered "stop"
+  // is the opposite: nothing is told again, and the stop can land in any of these awaits (a stop
+  // keeps the held sign-in, so the account still matches).
   const current = async (): Promise<PublicIdentity | null> => {
     const me = await agent.publicIdentity()
-    if (me || (await agent.heldAnchor()) === null) return me
+    if (identityStopped()) return null
+    if (me) return me
+    const a = await agent.heldAnchor()
+    if (identityStopped() || a === null) return null
     await checkInNow()
+    if (identityStopped()) return null
     const again = await agent.publicIdentity()
+    if (identityStopped()) return null
     if (again) return again
-    return given && !withdrawn && (await sameAccount()) ? given : null
+    const same = await sameAccount()
+    return given && !withdrawn && same && !identityStopped() ? given : null
   }
   let cancel: (() => void) | null = null
   // the agent's own account, read before each resolve (A7): the kernel's option is synchronous
@@ -192,8 +205,20 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       return r
     },
   }
+  // Stopped (the kill switch): every answer ends, also one already being worked out when the stop
+  // came. The page closes this open as it stops (library.ts onStop), so this is the second lock.
+  const unlessStopped = async <T>(ended: T, answer: () => Promise<T>): Promise<T> => {
+    if (identityStopped()) return ended
+    const r = await answer()
+    return identityStopped() ? ended : r
+  }
+  const guarded: IdentityHost = {
+    whoami: (ctx) => unlessStopped(null, async () => host.whoami(ctx)),
+    sign: (ctx, purpose, payload) => unlessStopped({ ok: false, reason: 'declined' }, async () => host.sign(ctx, purpose, payload)),
+    resolve: (ctx, query) => unlessStopped(null, async () => host.resolve(ctx, query)),
+  }
   const session: IdentitySession = serveIdentity(port1, {
-    entry, docId, agent: host,
+    entry, docId, agent: guarded,
     onEvent: (e) => {
       // an answer finished after the close is counted by the session but never sent: not served here
       if (session?.closed) return
@@ -212,6 +237,7 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       const b = document.getElementById('id-reauth')
       if (b) b.hidden = true
       hideInUse()
+      closed = true
       offChanged()
     },
   }

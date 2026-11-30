@@ -185,6 +185,13 @@ export function startIdentity(gate: Gate) {
   })()
 }
 
+/**
+ * Whether bento/id was stopped in this page: the kill switch answered that this build must not run
+ * (here or in another tab). Once true, it stays true. A release channel that did not answer is NOT a
+ * stop. A stop keeps the held sign-in (withdrawal is about code), so holding one proves nothing.
+ */
+export function identityStopped(): boolean { return stopped }
+
 /** Stop bento/id in this page for good: no check-in, no line, no button (the page has stopped). */
 export function stopIdentity() {
   stopped = true
