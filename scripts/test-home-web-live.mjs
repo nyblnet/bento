@@ -149,13 +149,13 @@ const MUTANTS = [
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
   { name: "notice-asks-plain-frame", plain: true, row: "[Ln] the plain build asks nothing",
-    src: { file: 'library.ts', from: "  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!s.writable || (collab as { role?: unknown }).role === 'audience') return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!s.writable || (collab as { role?: unknown }).role === 'audience') return\n" } },
   { name: "plain-frame-claims-relay", plain: true, row: "[Ln] the plain build asks nothing",
-    src: { file: 'frame.ts', from: "relay: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "relay: true }" } },
+    src: { file: 'frame.ts', from: "liveFrame: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "liveFrame: true }" } },
   { name: "notice-asks-readonly", row: "[L5] a read-only open is never asked",
-    src: { file: 'library.ts', from: "  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!relay || (collab as { role?: unknown }).role === 'audience') return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!liveFrame || (collab as { role?: unknown }).role === 'audience') return\n" } },
   { name: "notice-asks-audience", row: "[Ln] an audience copy is never asked",
-    src: { file: 'library.ts', from: "  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!relay || !s.writable) return\n" } },
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!liveFrame || !s.writable) return\n" } },
   { name: "notice-loose-boolean", row: "[Ln] a malformed report keeps it",
     src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', !d.live)" } },
   { name: "notice-any-number", row: "[Ln] a report for an older question keeps it",
@@ -177,7 +177,7 @@ const MUTANTS = [
   { name: "frame-says-started", row: "[Ln] started but not connected keeps it",
     src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'off'" } },
   { name: 'notice-claims-live', row: '[L5] the notice still names it a live document',
-    src: { file: 'library.ts', from: "  show('live-notice', true)\n  if (!relay", to: "  if (!relay" } },
+    src: { file: 'library.ts', from: "  show('live-notice', true)\n  if (!liveFrame", to: "  if (!liveFrame" } },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')

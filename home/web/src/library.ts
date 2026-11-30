@@ -238,7 +238,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
     // the frame says whether it lets a relay through (before any document runs in it)
-    liveNotice(s, opts.liveText, ev.data.relay === true)
+    liveNotice(s, opts.liveText, ev.data.liveFrame === true)
     const { port1, port2 } = new MessageChannel()
     s.port = port1
     port1.onmessage = (e) => fromFrame(s, e.data)
@@ -449,13 +449,13 @@ function fail(text: string) {
  * the relay checks who is joining before the socket can open.
  */
 const LIVE_POLL_MS = 2000
-function liveNotice(s: Session, docText: string | null, relay: boolean) {
+function liveNotice(s: Session, docText: string | null, liveFrame: boolean) {
   if (docText === null) return
   let collab: unknown
   try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
   if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
   show('live-notice', true)
-  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return
+  if (!liveFrame || !s.writable || (collab as { role?: unknown }).role === 'audience') return
   const ask = () => {
     if (s.liveHeard !== s.liveAsked) show('live-notice', true)
     s.port?.postMessage({ kind: 'live?', n: ++s.liveAsked })
