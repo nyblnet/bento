@@ -456,13 +456,15 @@ try {
       off.disk.hold = new Promise((r) => { go = r })
       const before = off.disk.writes
       const fromA = submit(a)
-      while (off.disk.writes === before) await new Promise((r) => setTimeout(r, 20))
+      // Bounded: a build that never writes fails this row instead of hanging the rig.
+      for (let i = 0; i < 250 && off.disk.writes === before; i++) await new Promise((r) => setTimeout(r, 20))
+      const wrote = off.disk.writes === before + 1
       const fromB = submit(b)
       await new Promise((r) => setTimeout(r, 700))
       const waited = off.disk.writes === before + 1
       go()
       const pair = await Promise.all([fromA, fromB])
-      ok(waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (waited ${waited}, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
+      ok(wrote && waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (A wrote ${wrote}, waited ${waited}, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
     }
     ok(!await warns(a) && !await warns(b) && !await asksToClose(a), 'with everything in the file nothing warns and closing does not ask')
 
@@ -518,9 +520,11 @@ try {
     a.once('dialog', (d) => { asked++; void d.dismiss() })
     await a.close({ runBeforeUnload: true })
     await new Promise((r) => setTimeout(r, 300))
-    const dl = a.waitForEvent('download')
-    await risk.locator('button').click()
-    const rescued = readFileSync(await (await dl).path(), 'utf8')
+    // Both bounded: a hidden warning fails the rows below instead of ending the rig.
+    const dl = a.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await risk.locator('button').click({ timeout: 2000 }).catch(() => {})
+    const got = await dl
+    const rescued = got ? readFileSync(await got.path(), 'utf8') : ''
     ok([...first, ...after].every(Boolean) && /Speichern/.test(inGerman) && asked === 1 && !a.isClosed(),
       `with the file and the browser's store both failing, the response stays in the window, the warning outlasts the next person and a change of language, and closing really asks (${[...first, ...after].join()}, asked ${asked})`)
     ok(rescued.includes(lost) && await warns(a), 'its only button saves the responses as their own file, and a download does not count as saved')
