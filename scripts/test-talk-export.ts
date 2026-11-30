@@ -31,8 +31,9 @@
 // the top level.
 //
 // MUTANT (applied by hand, 2026-11-30, judged by exit code): in
-// talk/src/export.ts bodyLine(), delete `.replace(LEAD, '$1\\#')` → 5 rows go
-// red, first "a message of `# not a channel` adds no heading".
+// talk/src/export.ts bodyLine(), delete `.replace(LEAD, '$1\\#')` → 9 rows go
+// red, first "a message of `# not a channel` adds no heading", and "a message
+// cannot write an author's line" among them.
 
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
