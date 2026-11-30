@@ -17370,6 +17370,169 @@ was gone, and the document can paint anything it likes.
   nothing asks again until the file is opened again (consent stays per open).
   A signature still being made when it is pressed is not handed out. Stop is
   per open, like consent: another tab's open of the file keeps its own.
+## 2026-11-29 — slides People panel: the ✓ comes from the identity proven in presence
+
+The People panel no longer looks up a collaborator by the room member key in
+their presence. It asks the session (`resolvePeer`), which asks the host's
+agent only about a bento/id identity that actor proved in this session
+(2026-11-28 entry above, A4), and answers 'unproven' otherwise.
+
+- **The name is the address (security ruling A5).** A verified row shows the
+  answer's `email`, the address in normal form from the verified roster chain.
+  The answer's `name` is never shown: under option G no signed statement
+  carries a display name, and a device label is chosen by whatever page asked.
+- **A ✓ is not membership.** The owner's ✕ remove control still comes from
+  the member key and its own proof (`keyProven`); a proven identity with a
+  claimed member key keeps the "?". The role in a row is the peer's own claim
+  in presence: where an identity agent is present, a role whose member key is
+  not proven reads "Editor (unconfirmed)", "Viewer (unconfirmed)" and so on,
+  for every viewer, so no ✓ stands beside a role nobody proved. With no agent
+  the row is unchanged. A reader's ✓ is shown like anyone's, and resolve is
+  never gated on role (maintainer, 2026-11-29).
+- **Our own identity, once per open.** The editor calls
+  `useIdentity(agent)` once per document, only while the deck is live, so the
+  host's whoami consent is never asked for a deck nobody else can see; Stop
+  sharing withdraws it. No agent, or the `bento-people-vouch` kill switch, and
+  nothing is asked or sent, as before.
+- **No peer is checked before our own consent.** The host resolves peers only
+  after whoami has answered an identity in this open (ruling R3); before that
+  every answer is null. So until then the panel asks nothing, and a peer who
+  proved an identity reads "couldn't check" with "you haven't chosen to use
+  your own identity in this file", never "not verified", which a null would
+  otherwise read as. Nothing is asked while a whoami prompt is pending, so no
+  answer waits behind it and no wait is cached as a failure.
+- **Answers per open.** Kept for one session, document and agent, and all
+  forgotten when a peer shows an identity or proof not seen before in this
+  open: the host's resolver judges each device against the longest chain it
+  holds (A3), so a second device arriving can change the first's answer.
+- **One recheck.** The session marks an actor unproven while it verifies each
+  beat, and the panel is rebuilt inside that window by the same beat's
+  member-key verdict; the identity verdict that follows changes nothing the
+  session reports, so nothing rebuilds the panel again. Measured: the last
+  peer to beat read "not verified" in 11 of 12 samples. A row that was showing
+  a proven identity now keeps its state for 250 ms, timed from when the
+  session first stopped reporting that identity (every beat rebuilds the
+  panel, so a timer per rebuild would never run out), and is checked once more
+  at that deadline; still unproven then, it says so. A row that never proved
+  anything is unproven at once. This is a workaround: it goes once the kernel
+  reports the identity verdict itself.
+- Guarded by `scripts/test-slides-people-tiers.ts` (the address and
+  'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
+  (peers carrying real identity possession proofs: unproven, fork, reader,
+  label, membership, whoami once, the recheck, each with a mutant).
+
+## 2026-11-30 — bento/talk: a messenger whose file is the conversation (first slice, unreleased)
+
+`talk/` is a new app zone. Nothing is released; these are the choices its first
+slice bakes in, written down so the next change does not contradict them.
+
+- **One file is one talk.** A talk is a set of channels with one membership,
+  and the same format serves a workspace, a community and two people. Format
+  `bento/talk`, version 1, shell `Bento_Talk.bento.html`, appId `bento-talk`,
+  release path `releases/talk/`. Not registered in `scripts/apps.mjs`: there is
+  no release.
+- **The file is the record; the relay is delivery.** Messages are written to
+  the document first. The relay's log is transport and catch-up (it expires
+  with the room), never the archive. A recovery snapshot holds what arrived
+  since the last save where the browser cannot rewrite the file itself.
+- **The sync shape is `shape('channels', 'messages', 'text')`**, bound once in
+  `talk/src/sync/crdt.ts` and frozen from the first shared file. A message is a
+  child node, so two people posting at once both land in one order on every
+  replica, by position key and never by clock; `at` is the sender's clock and
+  is only shown. The kernel engine, session and transport are used unchanged.
+- **Reactions are a doc-level map, one key per (message, emoji, person)**
+  (`reacts`, in `DOC_MAPS`), not a field of the message. As a message field
+  they are one last-writer-wins value and two concurrent reactions lose one;
+  `scripts/test-talk-sync.ts` carries that as a mutant.
+- **A message is plain text and is never parsed as markup.** `md.ts` turns text
+  into a data tree; the view builds nodes with `textContent`. Links are offered
+  for http, https and mailto only. Nothing is fetched to render a message: no
+  link previews, no remote images or avatars.
+- **Viewer state never enters the file**: read marks, the open channel, drafts
+  and the display name are browser storage keyed by `docId`.
+- **A talk goes live only when its holder starts a live session.** The kernel
+  mints credentials at creation with `on: true`, and a saved file carrying them
+  joins the relay on its next open. For a messenger that would mean a talk
+  nobody shared dialling out when its saved file is reopened, so a talk that
+  has never been live is written with `on: false`; *Start live session* arms
+  it, and from then on every copy joins on open. *Stop sharing* disarms this
+  copy. This is narrower than slides, where saving is itself the opt-in.
+- **No undo stack.** Edit and delete are the explicit undo each message has; a
+  ⌘Z that unsent a message others had read would be worse than none.
+- **`by` is a claim.** The relay checks that a frame came from a member key;
+  the engine applies any writer's op, so a writer can edit or delete any
+  message through the document. The UI offers edit and delete on one's own
+  messages only, which is a courtesy and is documented as one. A talk is for
+  people who would hand each other an editable file until the engine can be
+  given a verified author.
+- **Not in this slice, and said so in `talk/README.md`:** the `bento/enc`
+  password gate (an encrypted talk is refused, never opened as a new one),
+  i18n catalogs (every string already goes through `t()`), private channels,
+  calls, attachments, delivery while closed.
+- **Checks.** The talk rigs are in `.github/actions/validate-talk` (model,
+  message text, the messenger on the sync engine) and `.github/checks/ci-talk.yml`
+  (the headless load, fast tier; the full browser rig, which also runs two
+  browser contexts through `server/sync-worker`'s `Room` over routed sockets).
+  `talk` joins the app lists the check plans from; GitHub's workflow file is
+  unchanged.
+## 2026-11-30 · An identity verdict in presence is recorded in one step
+
+The session used to mark a peer's bento/id identity unproven the moment each
+beat arrived, for as long as that beat took to verify. A member-key verdict
+landing inside that window rebuilt an app's People panel with the identity
+missing, and the identity verdict that followed changed nothing the session
+reports, so no peers event corrected it (slides keeps a 250 ms recheck for
+exactly this; that recheck can go once this ships).
+
+- **While a beat is verified, readers see the previous beat's verdict.** The
+  new verdict (proven or not, and the key and proof hash it names) is written
+  in one step when the beat is judged. A beat that fails ends the earlier
+  verdict when it is judged, as before.
+- **A beat's key is never readable before it is proven.** A beat naming another
+  key leaves the earlier key's verdict in place until it is judged; the new key
+  reads unproven until then.
+- **Nothing changes without an identity agent.** A frame carrying no identity
+  fields is still judged at once, on the same path as before; only frames that
+  carry identity fields (sent only by a copy whose agent answered whoami) take
+  the changed path. Member-key proofs (`keyProven`) are untouched.
+- Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
+  app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 — bento/form: one format, two copies, and a response that is a sealed envelope
+
+A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
+
+- **One format, two copies.** `bento/form` is one document format. The owner
+  file holds the questions, the collection key pair and every response
+  gathered; it boots into the builder. The form copy (`copy: 'form'`) is the
+  same document without the private key, the responses and, unless the quiz
+  gives instant feedback, the answer key; it boots into fill mode and has no
+  path to the builder, because the private key is not in it. `respondentCopy()`
+  in `form/src/model.ts` is the only place that copy is made.
+- **A response is not a document.** Submitting seals the answers to the form's
+  own public key in the respondent's browser: an ephemeral ECDH P-256 key,
+  HKDF-SHA-256 (info `bento/form/seal/v1`), AES-GCM-256, with the form's docId
+  and revision as additional data, padded to a size bucket. Only a holder of
+  the owner file can open it. The key is per form, never an account key, so
+  forms stay unlinkable to each other and need no identity. `v: 1` of the
+  envelope is frozen by a known-answer vector in `scripts/test-form-seal.ts`.
+- **Answers are keyed by item id and option id, never by label**, so a rename,
+  a reorder or a translation cannot corrupt what was collected. Each response
+  records the revision of the question set it answered.
+- **No network code in this slice.** A response travels as a `.bento-response`
+  file or a pasteable code, by whatever channel the sender picks, and the owner
+  file imports it. Collecting online needs a write-only drop on the relay: a
+  relay room replays everything to every socket that can reach it, so a room
+  cannot be the box. That is a kernel-zone change of its own, later.
+- **A quiz says where its key is.** With instant feedback the answer key
+  travels in the form copy (practice); without it the form copy carries no key
+  and only the owner file grades.
+- Guarded by `scripts/test-form-{model,logic,seal,results}.ts` and
+  `scripts/test-form-browser.mjs` (the built shell from `file://`: no request
+  of any kind, the form copy is fill mode only and holds no private key, a
+  response is imported once, refused as a duplicate, and rejected when sealed
+  for another form).
+
 
 ## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
 

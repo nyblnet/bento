@@ -36,7 +36,11 @@
 //   unconfirmedSince the ✓ is qualified "unconfirmed since <date>" for as long
 //                    as the agent sends it (the address, not the account)
 //   revoked          no ✓ at all: "this sign-in was revoked"; 'incident' (the
-//                    post-compromise lever) also flags the row for the owner
+//                    post-compromise lever) also flags the row for the owner;
+//                    'deleted' reads "account deleted". The agent says
+//                    'deleted' only for its OWN account (a deletion it verified,
+//                    kernel identityport.ts createProofResolver step 5), never
+//                    for a peer's, so this row is the person's own other device
 //   managedBy        not shown (organisation identity is later); never parsed
 //
 // The three time fields above that are stronger when missing must be ABSENT or
@@ -44,6 +48,16 @@
 // string, 0, a fraction, past 8.64e15) is "couldn't check", never read as
 // absent. vouchedBy is the voucher alone (isVoucher); any other text in it is
 // "couldn't check": no qualifier is ever parsed out of it.
+//
+// THE NAME IS THE ADDRESS (security-ruling ID3, A5). A verified row shows the
+// answer's `email`, the address in normal form from the verified roster chain
+// (composeResolved sets `name` to the same address). `name` itself is never
+// shown: under option G no signed statement carries a display name, and the
+// only free text near one is a device label, chosen by whatever page asked.
+//
+// 'unproven' (SyncSession.resolvePeer: the peer has not proven, in this
+// session, that it holds the key its identity names) is its own state, never
+// an answer read as one: stateFromResolve.
 
 import { RESOLVED_FIELDS, isVoucher } from '../../../kernel/src/identity.ts'
 
@@ -64,11 +78,13 @@ export type VouchState =
       unconfirmedOn: number | null
     }
   | { kind: 'changed'; name: string; via: string }
-  | { kind: 'revoked'; incident: boolean }
+  | { kind: 'revoked'; incident: boolean; deleted?: true }
   | { kind: 'unverified' }
   | { kind: 'unproven' }
-  /** 'incomplete': the answer lacks the marker, so it may have lost fields */
-  | { kind: 'failed'; why?: 'incomplete' }
+  /** 'incomplete': the answer lacks the marker, so it may have lost fields;
+   *  'consent': our own whoami has not answered an identity in this open, so
+   *  the host checks nobody (vouch.ts) */
+  | { kind: 'failed'; why?: 'incomplete' | 'consent' }
 
 const DAY = 86_400_000
 /** "new account" is shown for this long after setup (G5). */
@@ -129,6 +145,11 @@ export function stateFromAnswer(r: unknown, now: number): VouchState {
   try { return decide(r, now) } catch { return { kind: 'failed' } }
 }
 
+/** What SyncSession.resolvePeer said, as a state: 'unproven' is never looked up. */
+export function stateFromResolve(r: unknown, now: number): VouchState {
+  return r === 'unproven' ? { kind: 'unproven' } : stateFromAnswer(r, now)
+}
+
 function decide(r: unknown, now: number): VouchState {
   if (r === null) return { kind: 'unverified' }
   if (!r || typeof r !== 'object') return { kind: 'failed' }
@@ -141,9 +162,11 @@ function decide(r: unknown, now: number): VouchState {
   if (rv !== undefined && rv !== false) {
     if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false }
     if (rv === 'incident') return { kind: 'revoked', incident: true }
+    if (rv === 'deleted') return { kind: 'revoked', incident: false, deleted: true }
     return { kind: 'failed' }
   }
-  const name = claimedName(a.name)
+  // the address from the verified chain (A5), never `name`
+  const name = claimedName(a.email)
   const via = a.vouchedBy
   // a changed binding is one of the original six fields and only ever takes
   // the ✓ away, so like a revocation it is shown with or without the marker

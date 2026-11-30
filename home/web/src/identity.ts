@@ -147,9 +147,11 @@ export interface SignedRecord { text: string; sig: string }
 /**
  * Remembered after a sign-in ends, so "Confirm it's you" knows whose sign-in it
  * was. A deletion keeps the directory's rdel. record it was judged on (verified
- * under the pinned keys before it was written).
+ * under the pinned keys before it was written), and the account anchor of the
+ * sign-in it ended (from its verified chain from seq 0, when it held one), so
+ * the resolver can say the OWN account was deleted (ownAccount).
  */
-export interface Last { v: 1; address: string; why: Ended; deleted?: SignedRecord }
+export interface Last { v: 1; address: string; why: Ended; deleted?: SignedRecord; anchor?: string }
 
 /**
  * Every tab of the library shares this store. A write that follows a check-in
@@ -363,9 +365,15 @@ export class Agent {
     return v.ok ? { text: d.text, sig: d.sig } : null
   }
 
-  /** End `h`'s sign-in as deleted: the sign-out's exit, and NOTHING after it (no retirement, no retry, no ceremony). */
+  /**
+   * End `h`'s sign-in as deleted: the sign-out's exit, and NOTHING after it (no
+   * retirement, no retry, no ceremony). The anchor it held is kept with the
+   * record, read before the keys go.
+   */
   private async deleted(h: Held, rec: SignedRecord): Promise<boolean> {
-    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null
+    const anchor = await this.anchorOf(h)
+    if (this.held !== h) return false
+    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) }, h.Wpub)) !== null
   }
 
   /** The kernel's verdict on a certificate, its countersign and the roster it names. */
@@ -541,10 +549,19 @@ export class Agent {
     }
   }
 
-  /** This browser's own account, for the resolver: its anchor, and that its standing is good (a sign-in that ended holds nothing). */
-  async ownAccount(): Promise<{ anchor: string; revoked: false } | null> {
+  /**
+   * This browser's own account, for the resolver (A7): its anchor and its
+   * standing. In force: good. Ended by a deletion this page verified: the
+   * anchor that sign-in held, as 'deleted' (the kernel applies it to answers
+   * for that anchor only, never to a peer's). Any other end holds nothing.
+   */
+  async ownAccount(): Promise<{ anchor: string; revoked: false | 'deleted' } | null> {
     const h = this.held
-    if (!h || this.now() >= h.expires) return null
+    if (!h) {
+      const l = this.last
+      return l && l.why === 'deleted' && str(l.anchor) && l.anchor ? { anchor: l.anchor, revoked: 'deleted' } : null
+    }
+    if (this.now() >= h.expires) return null
     const anchor = await this.anchorOf(h)
     return anchor ? { anchor, revoked: false } : null
   }

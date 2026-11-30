@@ -1278,6 +1278,8 @@ export const ja: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "この人の名前を保証するものはありません — 本人が入力しただけの名前です。",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "この人の鍵はまだ確認できないため、名前は本人が入力しただけのものです。",
   "The identity service didn’t answer. Try again in a minute.": "ID サービスから応答がありませんでした。しばらくしてからもう一度お試しください。",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "このファイルではまだ自分の ID を使うことを選んでいないため、ここにいる人を確認できません。",
+  "{role} (unconfirmed)": "{role}（未確認）",
   "(passkey sign-in)": "（パスキーでサインイン）",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "ブラウザまたは新しい端末で、パスキーだけを使ってサインインしています。この種類のサインインの有効期間は最長 1 週間です。",
   "new account": "新しいアカウント",
@@ -1288,6 +1290,7 @@ export const ja: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "このメールアドレスは {date} 以降確認されていないため、本人に届かなくなっている可能性があります。サインイン自体は確認済みです。",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "このファイルを開いているアプリが ID サービスの回答をすべて伝えなかったため、ここでは誰の身元も保証されません。アプリを更新すると直る場合があります。",
   "this sign-in was revoked": "このサインインは取り消されました",
+  "account deleted": "アカウント削除済み",
   "This sign-in was revoked, so their name is only what they typed.": "このサインインは取り消されたため、名前は本人が入力しただけのものです。",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "このサインインはセキュリティインシデントの後に取り消されました。この鍵がこのデッキで行った操作は本人によるものではない可能性があります。そのままにするか、✕ でこの端末を削除してください。",
 }

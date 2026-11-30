@@ -112,7 +112,7 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   const sameAccount = async () => consentedFor !== null && (await agent.heldAnchor()) === consentedFor
   let cancel: (() => void) | null = null
   // the agent's own account, read before each resolve (A7): the kernel's option is synchronous
-  let own: { anchor: string; revoked: false } | null = null
+  let own: { anchor: string; revoked: false | 'deleted' } | null = null
   const resolver = createProofResolver({
     directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now: () => Date.now(),
     incidents: () => agent.incidents(), own: () => own,

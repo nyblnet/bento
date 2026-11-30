@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// What belongs to the READER, not to the talk: their name, their author id,
+// what they have read, and what they were in the middle of typing.
+//
+// None of it is ever written into the document. Two people opening the same
+// file are two readers — the same rule the suite follows for locale, theme and
+// reduced motion — and a read mark saved into a shared file would tell
+// everyone what one person had seen.
+//
+// Storage goes through the kernel's guarded accessors: reading `localStorage`
+// can throw (blocked site data, sandboxed frames), and a preference must never
+// take the conversation down with it. Everything here degrades to "not
+// remembered".
+
+import { lsGet, lsSet, lsJson, lsSetJson } from '../../kernel/src/storage.ts'
+import { uid, type TalkDoc, type Author } from './model.ts'
+
+const NAME_KEY = 'bento-author' // shared with the suite's comment author name
+const ID_KEY = 'bento-talk-author-id'
+
+let memoId = ''
+
+/** This device's author id. Minted once per browser profile; a claim, not a
+ *  proof (model.ts Message.by). */
+export function authorId(): string {
+  if (memoId) return memoId
+  memoId = lsGet(ID_KEY) ?? ''
+  if (!memoId) { memoId = uid('u'); lsSet(ID_KEY, memoId) }
+  return memoId
+}
+
+export const authorName = (): string => (lsGet(NAME_KEY) ?? '').trim()
+export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().slice(0, 60)) }
+
+export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
+
+interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string> }
+
+const key = (docId: string): string => `bento-talk-view-${docId}`
+const load = (docId: string): Marks => {
+  const m = lsJson<Marks>(key(docId), { read: {} })
+  return m && typeof m === 'object' && m.read && typeof m.read === 'object' ? m : { read: {} }
+}
+const save = (docId: string, m: Marks): void => { lsSetJson(key(docId), m) }
+
+/** The id of the last message this reader has seen in a channel. */
+export const lastRead = (docId: string, channelId: string): string | undefined => load(docId).read[channelId]
+
+export function markRead(doc: TalkDoc, channelId: string): void {
+  const ch = doc.channels.find((c) => c.id === channelId)
+  const last = ch?.messages.at(-1)?.id
+  const m = load(doc.docId)
+  if (!last || m.read[channelId] === last) return
+  m.read[channelId] = last
+  save(doc.docId, m)
+}
+
+/**
+ * Messages in a channel this reader has not seen, written by someone else.
+ *
+ * Counted from the read mark's POSITION. A mark whose message was since
+ * deleted is not in the list any more; then nothing is called unread, because
+ * the alternative is every old message lighting up at once.
+ */
+export function unreadCount(doc: TalkDoc, channelId: string, self = authorId()): number {
+  const ch = doc.channels.find((c) => c.id === channelId)
+  if (!ch || !ch.messages.length) return 0
+  const mark = lastRead(doc.docId, channelId)
+  if (mark === undefined) return ch.messages.filter((m) => m.by !== self).length
+  const at = ch.messages.findIndex((m) => m.id === mark)
+  if (at < 0) return 0
+  return ch.messages.slice(at + 1).filter((m) => m.by !== self).length
+}
+
+export const rememberedChannel = (docId: string): string | undefined => load(docId).channel
+export function rememberChannel(docId: string, channelId: string): void {
+  const m = load(docId)
+  if (m.channel === channelId) return
+  m.channel = channelId
+  save(docId, m)
+}
+
+export const draft = (docId: string, channelId: string): string => load(docId).drafts?.[channelId] ?? ''
+export function setDraft(docId: string, channelId: string, text: string): void {
+  const m = load(docId)
+  const drafts = (m.drafts ??= {})
+  if (text) drafts[channelId] = text.slice(0, 16_000)
+  else delete drafts[channelId]
+  save(docId, m)
+}

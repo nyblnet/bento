@@ -1371,6 +1371,42 @@ const ROWS = {
     return out
   },
 
+  async "[A7] the OWN account deleted: ownAccount() answers its anchor as 'deleted', past a reload; the resolver says so for that anchor only"(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const { createProofResolver } = await import('../kernel/src/identityport.ts')
+    const out = []
+    try {
+      const { agent: A, store, net } = await raceSetup(Agent)
+      await A.checkIn()                           // fetches the chain from seq 0: the anchor
+      const before = await A.ownAccount()
+      const me = await A.publicIdentity()
+      const peer = await peerProof({ dir: raceDir })
+      await raceDir.deleteAccount(ADDRESS)
+      const s = await A.checkIn()
+      const after = await A.ownAccount()
+      const B = new Agent(store, net, () => raceClock)
+      await B.load()
+      const reloaded = await B.ownAccount()
+      const kept = store.rec().last?.anchor
+      const resolver = createProofResolver({ directoryKeys: PINNED, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now: () => raceClock, own: () => reloaded })
+      const mine = me && await resolver.resolve({ pub: me.devicePub, proof: me.proof })
+      const theirs = await resolver.resolve({ pub: peer.pub, proof: peer.proof })
+      await B.signOut()
+      const out1 = await B.ownAccount()
+      out.push(
+        [before?.revoked === false && /^g:/.test(before?.anchor ?? '') && s.kind === 'ended' && s.why === 'deleted',
+          `positive control: signed in with an anchor, then ended as deleted (${JSON.stringify(before)}, ${s.kind} ${s.why ?? ''})`],
+        [after?.revoked === 'deleted' && after.anchor === before?.anchor, `ownAccount() after the deletion: the same anchor, as 'deleted' (${JSON.stringify(after)})`],
+        [reloaded?.revoked === 'deleted' && reloaded.anchor === before?.anchor && kept === before?.anchor,
+          `a reload (another tab's agent on the same store) answers the same: the anchor is kept with the deletion (${JSON.stringify(reloaded)})`],
+        [!!mine && mine.revoked === 'deleted' && mine.accountPub === before?.anchor, `the resolver answers this account's own proof as deleted (${mine && mine.revoked})`],
+        [!!theirs && theirs.revoked === undefined && theirs.name === BOB, `a peer's proof is never marked deleted (${theirs ? String(theirs.revoked) : 'null'})`],
+        [out1 === null, `after Sign out, no own account at all (${JSON.stringify(out1)})`],
+      )
+    } finally { raceDir.restoreAccount(ADDRESS) }
+    return out
+  },
+
   async 'the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more'(dist) {
     const st = await session(dist)
     await ceremony(st)
@@ -2673,8 +2709,8 @@ const MUTANTS = {
     A('identity.ts', "      return (await this.deleted(h, rec)) ? this.status() : this.load()\n",
       "      if (!(this as any).again) { (this as any).again = true; return this.checkInOnce() }\n      return (await this.deleted(h, rec)) ? this.status() : this.load()\n")]],
   'deleted-retires-key': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
-    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
-      "    const ks = await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)\n    for (const k of ks ?? []) void this.retire(k)\n    return ks !== null\n")]],
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) }, h.Wpub)) !== null\n",
+      "    const ks = await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) }, h.Wpub)\n    for (const k of ks ?? []) void this.retire(k)\n    return ks !== null\n")]],
   'deleted-in-ceremony-kept': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
     A('identity.ts', "        if (rec && h && this.held === h && (await this.deleted(h, rec))) return no('deleted')\n", '')]],
   'deleted-unverified': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
@@ -2688,10 +2724,16 @@ const MUTANTS = {
   'deleted-any-403': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
     A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return r.status === 403 || (r.status === 410 && isObj(r.body) && r.body.error === 'deleted')\n")]],
   'deleted-unconditional': ["two tabs: a deletion one tab saw shows in the other, and never ends the other tab's newer sign-in", [
-    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
-      "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec })) !== null\n")]],
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) }, h.Wpub)) !== null\n",
+      "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) })) !== null\n")]],
   'deleted-offers-confirm': ['the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more', [
     A('identity-ui.ts', "const fresh = (s: Status) => s.kind === 'none' || (s.kind === 'ended' && s.why === 'deleted')\n", "const fresh = (s: Status) => s.kind === 'none'\n")]],
+  'own-deleted-forgotten': ["[A7] the OWN account deleted: ownAccount() answers its anchor as 'deleted', past a reload; the resolver says so for that anchor only", [
+    A('identity.ts', "      return l && l.why === 'deleted' && str(l.anchor) && l.anchor ? { anchor: l.anchor, revoked: 'deleted' } : null\n", "      return null\n")]],
+  'own-deleted-anchor-not-kept': ["[A7] the OWN account deleted: ownAccount() answers its anchor as 'deleted', past a reload; the resolver says so for that anchor only", [
+    A('identity.ts', "why: 'deleted', deleted: rec, ...(anchor ? { anchor } : {}) }, h.Wpub)", "why: 'deleted', deleted: rec }, h.Wpub)")]],
+  'own-deleted-as-good': ["[A7] the OWN account deleted: ownAccount() answers its anchor as 'deleted', past a reload; the resolver says so for that anchor only", [
+    A('identity.ts', "{ anchor: l.anchor, revoked: 'deleted' }", "{ anchor: l.anchor, revoked: false }")]],
   'coop-same-origin': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
     (t) => t.replace(/Cross-Origin-Opener-Policy: same-origin-allow-popups/g, 'Cross-Origin-Opener-Policy: same-origin'), ['library/_headers']],
   'framing-dropped': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',

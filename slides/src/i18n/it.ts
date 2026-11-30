@@ -1278,6 +1278,8 @@ export const it: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "Nulla garantisce il nome di questa persona: è solo ciò che ha digitato.",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "La chiave di questa persona non può ancora essere verificata, quindi il suo nome è solo ciò che ha digitato.",
   "The identity service didn’t answer. Try again in a minute.": "Il servizio di identità non ha risposto. Riprova tra un minuto.",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Non hai scelto di usare la tua identità in questo file, quindi qui non si può verificare nessuno.",
+  "{role} (unconfirmed)": "{role} (non confermato)",
   "(passkey sign-in)": "(accesso con passkey)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Accesso effettuato solo con una passkey, in un browser o su un nuovo dispositivo. Questo tipo di accesso dura al massimo una settimana.",
   "new account": "account nuovo",
@@ -1288,6 +1290,7 @@ export const it: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "Il suo indirizzo email non è stato confermato dal {date}, quindi potrebbe non raggiungerla più. L’accesso in sé è verificato.",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "L’app in cui è aperto questo file non ha trasmesso tutto ciò che ha detto il servizio di identità, quindi qui nessuno è garantito. Aggiornare quell’app potrebbe risolvere.",
   "this sign-in was revoked": "questo accesso è stato revocato",
+  "account deleted": "account eliminato",
   "This sign-in was revoked, so their name is only what they typed.": "Questo accesso è stato revocato, quindi il suo nome è solo ciò che ha digitato.",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "Questo accesso è stato revocato dopo un incidente di sicurezza. Ciò che questa chiave ha fatto in questa presentazione potrebbe non essere opera di questa persona: mantienila o rimuovi questo dispositivo con ✕.",
 }

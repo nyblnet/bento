@@ -1276,6 +1276,8 @@ export const pt: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "Nada garante o nome desta pessoa — é apenas o que ela digitou.",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "A chave desta pessoa ainda não pode ser verificada, então o nome é apenas o que ela digitou.",
   "The identity service didn’t answer. Try again in a minute.": "O serviço de identidade não respondeu. Tente novamente em um minuto.",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Você não escolheu usar a sua própria identidade neste arquivo, então ninguém aqui pode ser verificado.",
+  "{role} (unconfirmed)": "{role} (não confirmado)",
   "(passkey sign-in)": "(login com chave de acesso)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Entrou apenas com uma chave de acesso, em um navegador ou em um dispositivo novo. Esse tipo de login dura no máximo uma semana.",
   "new account": "conta nova",
@@ -1286,6 +1288,7 @@ export const pt: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "O endereço de e-mail desta pessoa não é confirmado desde {date}, então talvez não chegue mais até ela. O login em si está verificado.",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "O app em que este arquivo está aberto não repassou tudo o que o serviço de identidade disse, então aqui ninguém é garantido. Atualizar esse app pode resolver.",
   "this sign-in was revoked": "este login foi revogado",
+  "account deleted": "conta excluída",
   "This sign-in was revoked, so their name is only what they typed.": "Este login foi revogado, então o nome é apenas o que a pessoa digitou.",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "Este login foi revogado após um incidente de segurança. O que esta chave fez nesta apresentação pode não ter sido feito pela pessoa: mantenha-a ou remova este dispositivo com ✕.",
 }
