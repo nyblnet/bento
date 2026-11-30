@@ -94,6 +94,7 @@ export function duplicateAsNew(doc: TalkDoc, keepMessages = true, now = new Date
     // kept the pool would hand on every attachment of the old conversation
     delete out.assets
     delete out.blobs
+    delete out.pins // they name the old talk's messages and people
   }
   return out
 }
