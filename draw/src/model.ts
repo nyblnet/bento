@@ -40,6 +40,8 @@
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save, on the document, a page and an item.
 
+import type { BlobRef, CollabCreds } from '../../kernel/src/sync/crdt.ts'
+
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
 /** The newest routing rules this build can draw (router.ts). */
@@ -142,9 +144,19 @@ export interface DrawDoc {
   router: number
   pages: Page[]
   assets?: Record<string, string>
+  /** Assets too large to travel inside a sync op: the bytes sit in the room's
+   *  blob store and this names them (kernel/src/sync/blobs.ts). */
+  blobs?: Record<string, BlobRef>
+  /** The room this file belongs to and the keys this COPY holds for it. The
+   *  file is the capability (docs/PLATFORM.md §5); never synced, never undone,
+   *  projected per copy by share.ts. */
+  collab?: CollabCreds
   /** A reading copy: opens locked. */
   readonly?: boolean
   template?: boolean
+  /** An encoding tag every Bento format reserves, like format and version. A
+   *  peer can never set it (the sync engine refuses it in both directions). */
+  policy?: string
   [extra: string]: unknown
 }
 
@@ -487,6 +499,21 @@ export function addPage(doc: DrawDoc, name?: string): Page {
 export function removePage(doc: DrawDoc, id: string): boolean {
   if (doc.pages.length <= 1 || !doc.pages.some((p) => p.id === id)) return false
   doc.pages = doc.pages.filter((p) => p.id !== id)
+  return true
+}
+
+/**
+ * Give a drawing with no page its first one back. True if it had to.
+ *
+ * Only a merge can empty the list (two people each removing the other's last
+ * page at the same moment), so this is the sync session's repair. The page is
+ * FIRST_PAGE, never a fresh id: the repair travels as an ordinary edit, and
+ * two replicas repairing at once must make the same page or the merge keeps
+ * both.
+ */
+export function ensurePage(doc: DrawDoc): boolean {
+  if (doc.pages.length > 0) return false
+  doc.pages.push({ id: FIRST_PAGE, name: 'Page 1', shapes: [] })
   return true
 }
 

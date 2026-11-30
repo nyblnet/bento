@@ -155,6 +155,12 @@ export class Canvas {
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
+    // Somebody else's change repaints through the same path. A drag in flight
+    // is left alone: it keeps the dragged items' pre-drag JSON and rewrites
+    // them from it on every move and on release (`restore`), so a remote edit
+    // to an item at the instant it is being dragged is overwritten by the
+    // drag's commit. Last writer wins, and the store records it that way.
+    store.on('remote', () => this.onDoc(true))
     store.on('view', () => this.onView())
     this.rebuild()
   }
@@ -256,7 +262,7 @@ export class Canvas {
     this.hover = null
     const page = this.page
     this.pageShown = page.id
-    this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
+    this.paintPaper()
     page.shapes.forEach((it, i) => this.z.set(it.id, i))
     // shapes first: an edge's bounds need its route, and a route needs shapes
     for (const it of page.shapes) if (isShape(it)) this.grid.set(it.id, this.boundsOf(it))
@@ -265,9 +271,27 @@ export class Canvas {
     this.paintOverlay()
   }
 
-  private onDoc(): void {
+  private paintPaper(): void {
+    const bg = this.page.bg
+    this.root.style.backgroundColor = bg && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
+  }
+
+  /**
+   * Repaint for a change to the drawing. `remote` is somebody else's.
+   *
+   * A local change that is `full`, or lands on another page, starts again
+   * from the model. A remote one must not: rebuilding drops the gesture and
+   * the label editor this person has open, and a colleague adding a page or
+   * drawing on another one would do that many times a minute. The store says
+   * exactly what moved on the open page even when a remote change is `full`
+   * (store.ts Change), so that is all that is redrawn, plus the paper colour.
+   */
+  private onDoc(remote = false): void {
     const c = this.store.lastChange
-    if (c.full || c.pageId !== this.pageShown || this.store.pageId !== this.pageShown) { this.rebuild(); return }
+    if (this.store.pageId !== this.pageShown || (c.full && !remote)) { this.rebuild(); return }
+    if (c.full) this.paintPaper()
+    // not this page: another page's items, or nothing that is drawn
+    if (c.pageId !== this.pageShown) return
     this.refresh(c.ids)
     if (c.order) {
       this.z.clear()

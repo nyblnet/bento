@@ -77,3 +77,12 @@ runs:
       # undo depth, and undo never moves the file's identity or mode.
       shell: bento-step {0}
       run: node scripts/test-draw-store.ts
+
+    - name: Draw sync rig
+      # The drawing on the shared sync engine: two people adding, moving,
+      # recolouring, relabelling, deleting and re-stacking at once must end
+      # equal, a remote change must never enter this person's undo step, and
+      # no copy may carry a key it should not. Red here means a wrong shape
+      # binding, or an undo that reverts a colleague's work.
+      shell: bento-step {0}
+      run: node scripts/test-draw-sync.ts
