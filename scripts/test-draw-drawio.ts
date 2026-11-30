@@ -170,6 +170,8 @@ H('5. hostile files are refused, quickly')
     ok(got === want && ms < 5000, `${name}: ${got} (want ${want}; ${Math.round(ms)} ms)`)
   }
   await quick('entity declarations', 'damaged', () => `<!DOCTYPE mxfile [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>${file(FLOW)}`)
+  // no '>' inside the subset: only the subset guard can refuse this one
+  await quick('a DTD subset of any kind', 'damaged', () => `<!DOCTYPE mxfile [ %x; ]>${file(FLOW)}`)
   await quick('a body that inflates past the budget', 'too-big', () => file(deflateRawSync(Buffer.alloc(MAX_INFLATED + 1024, 0x20)).toString('base64')))
   await quick('pages that only together pass it', 'too-big', () => {
     const part = deflateRawSync(Buffer.from(encodeURIComponent(model(box('a', '', 'A'))) + ' '.repeat(MAX_INFLATED / 4))).toString('base64')
@@ -188,7 +190,8 @@ H('5. hostile files are refused, quickly')
 
   const t0 = performance.now()
   plainText('<script>'.repeat(40_000))
-  plainText('<script></script>'.repeat(12_000))
+  // upper case, so lowering the label again at every tag would show
+  plainText('<SCRIPT></SCRIPT>'.repeat(6_000))
   plainText('<'.repeat(200_000))
   const deep = Array.from({ length: 20_000 }, (_, i) => box(`n${i}`, '', i ? '' : 'top', 'x="1" y="1" width="9" height="9"', i ? `n${i - 1}` : '1')).join('')
   const chain = await read(file(model(deep)))
