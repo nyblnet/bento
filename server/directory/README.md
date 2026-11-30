@@ -55,10 +55,10 @@ The roster's routes and the sign-in host's are below.
 `src/vrf.js`). The directory appends a leaf for roster events and publishes
 witnessed checkpoints; no route returns a leaf, an account index or a proof,
 and any other `/v1/log/` path or method answers 404. The public reads never
-keep the log object busy (every write needs it): the latest checkpoint and the
-info are read from it at most once a minute per isolate, an archived
-checkpoint is kept a day, and an archived size not kept yet costs the caller's
-per-IP `logArchive` budget (`LIMITS`) first. Leaf, index and
+keep the log object busy (every write needs it): each answer is kept in the
+isolate for a minute, and a read it has not kept costs the caller's per-IP
+`logRead` budget (`LIMITS`, 120 an hour; over it, 429) before the log object
+is asked. Leaf, index and
 checkpoint formats are fixed (docs/DECISIONS.md, 2026-11-30), so entry and
 proof routes can be added later without changing anything already logged.
 The log's keys are minted offline with `node server/directory/logkeys.mjs
@@ -71,7 +71,7 @@ the log before its `rip.` is signed, a deletion record (`d`) before its
 `INCIDENTS` ones alike, before its `inc.`; a log that refuses or is
 unreachable signs and stores nothing. A hand-published record is issued when
 the directory first signs its window, and its signed copy is kept in the
-incidents object, so each window is logged and signed once (an edited window
+incidents object, so every answer serves one text per window (an edited window
 is issued again; one that ends in the future cannot be issued). Each queued
 request (`q`: a member change, a reset, the removal after a Remove or a
 lever revert, a deletion, and the reset an undo puts back) is appended after
@@ -83,9 +83,11 @@ person and a cancel; Remove and an undo change the chain, so they need the
 log, and while it is down they change nothing and answer `503 mail` (try
 again). A change that comes due while the log is down stays waiting (a void
 still stops it) and is retried a minute on; the op that ripened it carries
-on. Its ripening time is the time the log takes the leaf: a refused try
-forgets its time, and an unreachable one keeps it only while the log still
-takes it (within five minutes of now). Per-account leaves are salted with a
+on. A try the log refused forgets its ripening time; one that got no answer
+keeps it, and a retry reuses it only within five minutes of it. Stopping the
+change drops it. An append closes the account's gate (`blockConcurrencyWhile`,
+at most 10 seconds), so no other request acts on the account between what an
+op read and what it stores. Per-account leaves are salted with a
 secret the account's deletion destroys; the deletion record keeps its own
 leaf's salt. An account's index is a VRF over its address and its
 generation (the hash of its first chain link), so an account set up again at

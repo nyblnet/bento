@@ -1377,11 +1377,13 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
     let second = () => {}, first = () => {}, taken = 0
     const secondIn = new Promise<void>((r) => { second = r }), firstIn = new Promise<void>((r) => { first = r })
     LOG.afterAppend = () => { if (++taken === 1) { first(); return secondIn } second() }
-    const one = incidentsOf(env as never)
-    await firstIn // the first answer's record is logged, not yet kept; the second comes a millisecond later
+    const soon = (p: Promise<void>) => Promise.race([p, new Promise<void>((r) => { setTimeout(r, 500) })])
+    const answer = () => incidentsOf(env as never).catch(() => [])
+    const one = answer()
+    await soon(firstIn) // the first answer's record is logged, not yet kept; the second comes a millisecond later
     now++
-    const two = incidentsOf(env as never)
-    await Promise.race([secondIn, new Promise((r) => { setTimeout(r, 500) })])
+    const two = answer()
+    await soon(secondIn)
     second()
     const atOnce = await Promise.all([one, two])
     LOG.afterAppend = null

@@ -47,7 +47,7 @@ const MUTANTS: Mutant[] = [
   { name: 'a deletion with no time is executed (Number(undefined) clock)', file: 'deletion.js',
     from: '  if (!Number.isSafeInteger(p.ripensAt) || !Number.isSafeInteger(p.requestedAt) || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false\n', to: '' },
   { name: 'the deletion record is signed AFTER the purge (nothing is kept when the key is missing)', file: 'deletion.js',
-    from: '  const rec = await signRecord(obj.env, s, address, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, s, address, {" },
+    from: '  const rec = await signRecord(obj.env, obj.state, address, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, obj.state, address, {" },
   // D-A1
   { name: "D-A1: Cancel's cooldown for member changes only (main's rule)", file: 'roster.js',
     from: "        const until = kind === 'member' || kind === 'deletion' ? now + ROSTER_LIMITS.voidCooldownMs : null", to: "        const until = kind === 'member' ? now + ROSTER_LIMITS.voidCooldownMs : null" },

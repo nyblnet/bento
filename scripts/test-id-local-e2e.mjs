@@ -57,6 +57,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { mintLogKeys } from '../server/directory/logkeys.mjs'
 import { siteHandler } from '../server/signin/local.mjs'
 import { parseHeaders } from '../home/web/serve.mjs'
 import { derivePins } from './lib/release-pins.mjs'
@@ -127,6 +128,9 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify((({ kty, crv, x, y, d }) => ({ kty, crv, x, y, d }))(await crypto.subtle.exportKey('jwk', dirKp.privateKey)))
 const dirKeysFile = join(work, 'directory-keys.json')
 writeFileSync(dirKeysFile, JSON.stringify({ 'dev-1': b64u(await crypto.subtle.exportKey('raw', dirKp.publicKey)) }))
+// the roster log: the directory signs nothing without its keys and the minimum countersign date (test values)
+const rosterLog = (await mintLogKeys('id.bento.page/roster-log/v1')).secrets
+const MIN_COUNTERSIGN_AT = String(Date.parse('2026-01-01T00:00:00Z'))
 const CHALLENGE_KEY = b64u(crypto.getRandomValues(new Uint8Array(32)))
 const relKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
 const relKeyFile = join(work, 'release-pub.json')
@@ -142,6 +146,7 @@ async function startDirectory(skew = 0) {
   dir.log = []
   const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
     '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
+    '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
   children.add(child)
