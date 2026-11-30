@@ -37,7 +37,7 @@
 import {
   FORMAT, VERSION, GENERAL, parseDoc, emptyDoc, post, editMessage, deleteMessage, toggleReact,
   reactionsOf, addChannel, renameChannel, setTopic, deleteChannel, search, cleanChannelName,
-  messageCount, toPlainText, MAX_TEXT, type TalkDoc,
+  messageCount, MAX_TEXT, type TalkDoc,
   threadRoot, threadRoots, threadOf, repliesOf, people, splitMentions, mentionIds, mentionsOf,
   filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
@@ -165,8 +165,6 @@ console.log('bento/talk — the format\n')
   ok(search(d, '   ').length === 0 && search(d, 'zzz').length === 0, 'an empty query or a miss finds nothing')
   ok(search(d, 'numbers')[0].message.at === 2, 'newest first')
   ok(messageCount(d) === 3, 'messageCount counts across channels')
-  const txt = toPlainText(d)
-  ok(txt.includes('# Search') && txt.includes('## #other') && txt.includes('**Ben**') && txt.includes('numbers look fine'), 'the text export reads as a transcript')
 }
 
 // ---- field classes and copies ------------------------------------------------------------
@@ -311,7 +309,7 @@ console.log('bento/talk — the format\n')
   ok(post(d, GENERAL, ANA, '  ', undefined, 3, undefined, []) === null, 'nothing to say and nothing to carry is not a message')
   const many = post(d, GENERAL, ANA, 'many', undefined, 4, undefined, await Promise.all(Array.from({ length: MAX_FILES + 2 }, (_, i) => file(`f${i}`, `file ${i}`))))!
   ok(many.files!.length === MAX_FILES && Object.keys(d.assets!).length === 1 + MAX_FILES, `a message keeps at most ${MAX_FILES} files, and the pool holds no others`)
-  ok(search(d, 'notes.txt').length === 1 && toPlainText(d).includes('[attachment: notes.txt (14 B)]'), 'search finds a file by name, and the text export names it')
+  ok(search(d, 'notes.txt').length === 1, 'search finds a file by name')
 
   deleteMessage(d, m1.id)
   ok(!!assetBytes(d, a.key), 'deleting one of two messages with the same file keeps its bytes')

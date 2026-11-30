@@ -26,9 +26,10 @@ import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
 import {
-  FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText, threadOf,
+  FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
 } from './model.ts'
+import { toMarkdown, type ExportOpts } from './export.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
 import { Store } from './store.ts'
@@ -387,8 +388,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       )
     },
     replaceFromJson: () => replaceFromJson(),
-    exportText: () => {
-      downloadFile(toPlainText(store.doc), suggestedFileName(store.doc).replace(/\.bento\.html$/i, '') + '.md')
+    exportMarkdown: (scope) => {
+      // The file name follows the talk's (neutral while a password is set, so
+      // a channel's name is not added to it then).
+      const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
+      const part = ch && !isBodySealed() ? ch.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') : ''
+      const base = suggestedFileName(store.doc).replace(/\.bento\.html$/i, '')
+      downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
     },
     about: () => openAbout(),
   })
@@ -728,6 +734,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
+    /** the talk as Markdown, the string the menu's export downloads: UTC,
+     *  English structure words, the same for everyone (export.ts) */
+    markdown: (opts?: ExportOpts): string => toMarkdown(store.doc, opts),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,

@@ -17918,3 +17918,28 @@ reference published by someone other than the sender, who then closes the tab
 before cleaning up, stays. The relay still holds a deleted file's encrypted
 blob until the room expires, and a browser may keep its encrypted cached copy:
 there is no route to delete either. An upload already running is not stopped.
+
+## 2026-11-30 — bento/talk: the Markdown export (provisional, recommended; unreleased)
+
+- **An export is a document, not a view.** Times are UTC, dates are ISO, and
+  the words it adds are English, outside `t()`. Otherwise two members
+  exporting one talk would get two different files.
+- **What is literal in talk stays literal in the export.** Talk's own markdown
+  subset passes through. Whatever only a Markdown reader would act on is
+  escaped, behind any quote or list mark: a heading or its underline, a `~~~`
+  fence, `<`, `[`, `|`, an entity, and a backtick with no partner on its line.
+  A fenced block is re-fenced longer than anything inside it and always
+  closed. One-line fields (title, names, topics, quotes) escape every mark.
+- **Authors are headings, not bold text.** An earlier draft wrote
+  `**Ben** · 09:30`, and a message may hold bold text, so anyone could write a
+  line that exported as Ben's. Matching such lines would be a pattern to get
+  around. Nothing in a message can become a heading, so the author line is one
+  (`#### Ben · 09:30`), and the rig checks the exact list of authors. A quote,
+  file or reaction line can still be imitated inside a message, under its real
+  author. Names remain claims.
+- **Files are named, never included or linked. A pin is marked `(pinned)` on
+  the author line.**
+- **The target is CommonMark with GitHub's extensions.** Syntax only some
+  readers add, such as `$$` maths, is not covered.
+- **The rig parses the export back** with its own stricter scanner, on fixed
+  hostile rows and 2,000 seeded talks. It replaces `toPlainText` and its row.
