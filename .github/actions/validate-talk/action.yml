@@ -65,3 +65,11 @@ runs:
       # a literal, and a catalog file the script's LOCALES does not list.
       shell: bento-step {0}
       run: node scripts/build-talk-i18n.mjs --check
+
+    - name: Talk Markdown export
+      # The export is the same bytes whoever makes it (UTC, English structure
+      # words; re-run under two time zones), and nothing a peer typed can forge
+      # its structure: each hostile export, and 2,000 seeded ones, are parsed
+      # back and must hold exactly the real channels and days.
+      shell: bento-step {0}
+      run: node scripts/test-talk-export.ts

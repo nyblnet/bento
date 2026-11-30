@@ -20,10 +20,10 @@ import {
 import { checkForUpdates, applyUpdate, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts'
 import { startTheme, setTheme, themeChoice, type ThemeChoice } from '../../kernel/src/theme.ts'
 import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
-import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
-import { t } from './i18n.ts'
+import { applyDirection, i18nApi, locale, localeChoices, setLocale, t } from './i18n.ts'
+import { msg } from './msg.ts'
 import {
   FORMAT, addPage, describe, isEdge, isShape, itemCount, keepIdentity, parseDoc, removePage, shapeOf, uid,
   type DrawDoc, type Edge, type End, type Item, type RouteKind, type Shape, type Side, type Tip,
@@ -51,6 +51,8 @@ capturePristine()
 // Theme after the capture, for exactly that reason: `data-theme` is the
 // reader's preference and must not travel in the document.
 startTheme()
+// and the reader's language, the same way
+applyDirection()
 
 type Bento = Record<string, unknown>
 const publish = (b: Bento): void => { (window as unknown as { bento: Bento }).bento = b }
@@ -89,14 +91,22 @@ const ICON = {
   mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
 }
 
-/** A bar button. The tip is its name: an icon-only control leans on it. */
-function button(ico: string, tip: string, onClick: () => void, label = ''): HTMLButtonElement {
+/** What the chrome that is built ONCE says: run when it is built, and again
+ *  when the reader picks another language. Whatever is repainted anyway (the
+ *  selection's properties, the page tabs, the menus) does not need it. */
+const spoken: Array<() => void> = []
+const say = (fn: () => void): void => { spoken.push(fn); fn() }
+
+/** A bar button. The tip is its name: an icon-only control leans on it. A
+ *  button that stays on screen passes its words as functions (see `say`). */
+function button(ico: string, tip: string | (() => string), onClick: () => void, label?: () => string): HTMLButtonElement {
   const b = el('button', 'd-btn')
   b.type = 'button'
   b.innerHTML = ico
-  if (label) b.append(el('span', 'd-label', label))
-  b.title = tip
-  b.setAttribute('aria-label', tip)
+  const name = (text: string): void => { b.title = text; b.setAttribute('aria-label', text) }
+  if (typeof tip === 'string') name(tip)
+  else say(() => name(tip()))
+  if (label) { const span = el('span', 'd-label'); b.append(span); say(() => { span.textContent = label() }) }
   b.addEventListener('click', onClick)
   return b
 }
@@ -182,7 +192,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const main = el('div', 'd-main')
   const outline = el('nav', 'd-outline')
   outline.hidden = true
-  outline.setAttribute('aria-label', t('Outline'))
+  say(() => outline.setAttribute('aria-label', t('Outline')))
   const stage = el('div', 'd-stage')
   main.append(outline, stage)
   app.replaceChildren(bar, main)
@@ -217,7 +227,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   mark.innerHTML = ICON.mark
   const title = el('input', 'd-title')
   title.value = doc.title
-  title.setAttribute('aria-label', t('Title'))
+  title.dir = 'auto'
+  say(() => title.setAttribute('aria-label', t('Title')))
   title.readOnly = store.readOnly
   title.addEventListener('change', () => {
     const v = title.value.trim() || t('Untitled drawing')
@@ -225,18 +236,18 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   })
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') title.blur() })
 
-  const tool = (ico: string, tip: string, tl: Tool, on: (x: Tool) => boolean): HTMLButtonElement => {
+  const tool = (ico: string, tip: () => string, tl: Tool, on: (x: Tool) => boolean): HTMLButtonElement => {
     const b = button(ico, tip, () => { canvas.setTool(tl); canvas.root.focus() })
     toolButtons.push([b, on])
     return b
   }
   const placing = (kind: string) => (x: Tool): boolean => x.t === 'place' && x.kind === kind
-  const bSelect = tool(ICON.select, t('Select (V)'), { t: 'select' }, (x) => x.t === 'select')
-  const bPan = tool(ICON.pan, t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan')
-  const bSticky = tool(ICON.sticky, t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'))
-  const bText = tool(ICON.text, t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
-  const bFrame = tool(ICON.frame, t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
-  const bEdge = tool(ICON.edge, t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+  const bSelect = tool(ICON.select, () => t('Select (V)'), { t: 'select' }, (x) => x.t === 'select')
+  const bPan = tool(ICON.pan, () => t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan')
+  const bSticky = tool(ICON.sticky, () => t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'))
+  const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
+  const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
+  const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
   bSelect.classList.add('on')
 
   const shapesMenu = createMenu(t('Shapes'), t('Shapes'), {
@@ -258,20 +269,27 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     },
   })
   shapesMenu.trigger.insertAdjacentHTML('afterbegin', ICON.shapes)
+  const menuTip = (b: HTMLElement, text: string): void => { b.title = text; b.setAttribute('aria-label', text) }
+  say(() => {
+    menuTip(shapesMenu.trigger, t('Shapes'))
+    const word = shapesMenu.trigger.querySelector('.bkm-label')
+    if (word) word.textContent = t('Shapes')
+  })
   toolButtons.push([shapesMenu.trigger, (x) => x.t === 'place' && !['sticky', 'text', 'frame'].includes(x.kind)])
 
-  const bUndo = button(ICON.undo, t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
-  const bRedo = button(ICON.redo, t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
-  const bOutline = button(ICON.outline, t('Outline: the page as a list'), () => {
+  const bUndo = button(ICON.undo, () => t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
+  const bRedo = button(ICON.redo, () => t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
+  const bOutline = button(ICON.outline, () => t('Outline: the page as a list'), () => {
     outline.hidden = !outline.hidden
     bOutline.classList.toggle('on', !outline.hidden)
     bOutline.setAttribute('aria-pressed', String(!outline.hidden))
     paintOutline()
-  }, t('Outline'))
+  }, () => t('Outline'))
   bOutline.setAttribute('aria-pressed', 'false')
   const status = el('span', 'd-status')
   status.setAttribute('role', 'status')
-  const bSave = el('button', 'd-btn d-primary', t('Save'))
+  const bSave = el('button', 'd-btn d-primary')
+  say(() => { bSave.textContent = t('Save') })
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
@@ -300,6 +318,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     },
   })
   more.trigger.innerHTML = ICON.more
+  say(() => menuTip(more.trigger, t('More')))
 
   if (store.readOnly) {
     bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
@@ -316,21 +335,21 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const props = el('div', 'd-props')
   props.hidden = true
   props.setAttribute('role', 'toolbar')
-  props.setAttribute('aria-label', t('Selection'))
+  say(() => props.setAttribute('aria-label', t('Selection')))
   const foot = el('div', 'd-foot')
   const pages = el('div', 'd-pages')
   pages.setAttribute('role', 'tablist')
-  pages.setAttribute('aria-label', t('Pages'))
+  say(() => pages.setAttribute('aria-label', t('Pages')))
   const zoom = el('div', 'd-zoom')
   const pct = el('button', 'd-btn d-pct', '100%')
   pct.type = 'button'
-  pct.title = t('Zoom to 100%')
+  say(() => { pct.title = t('Zoom to 100%') })
   pct.addEventListener('click', () => canvas.zoomAt(1))
   zoom.append(
-    button('−', t('Zoom out'), () => canvas.zoomAt(Math.max(Z_MIN, canvas.cam.z / 1.25))),
+    button('−', () => t('Zoom out'), () => canvas.zoomAt(Math.max(Z_MIN, canvas.cam.z / 1.25))),
     pct,
-    button('+', t('Zoom in'), () => canvas.zoomAt(Math.min(Z_MAX, canvas.cam.z * 1.25))),
-    button(ICON.fit, t('Fit the page (1)'), () => canvas.fit()),
+    button('+', () => t('Zoom in'), () => canvas.zoomAt(Math.min(Z_MAX, canvas.cam.z * 1.25))),
+    button(ICON.fit, () => t('Fit the page (1)'), () => canvas.fit()),
   )
   foot.append(pages, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
@@ -391,6 +410,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       b.type = 'button'
       b.setAttribute('role', 'tab')
       b.setAttribute('aria-selected', String(p.id === store.pageId))
+      b.dir = 'auto'
       b.title = store.readOnly ? p.name : t('{name}: double-click to rename', { name: p.name })
       b.addEventListener('click', () => store.openPage(p.id))
       if (!store.readOnly) b.addEventListener('dblclick', () => {
@@ -434,14 +454,14 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
 
   // ── the selection's properties
   const FILLS: Array<[string, string]> = [
-    ['none', 'No fill'], ['#FFFFFF', 'White'], ['#EEF2F8', 'Grey'], ['#FFE08A', 'Yellow'], ['#BFE8B2', 'Green'],
-    ['#B5D8FF', 'Blue'], ['#FFC2D9', 'Pink'], ['#FFCF9E', 'Orange'], ['#D9C7FF', 'Purple'],
+    ['none', msg('No fill')], ['#FFFFFF', msg('White')], ['#EEF2F8', msg('Grey')], ['#FFE08A', msg('Yellow')], ['#BFE8B2', msg('Green')],
+    ['#B5D8FF', msg('Blue')], ['#FFC2D9', msg('Pink')], ['#FFCF9E', msg('Orange')], ['#D9C7FF', msg('Purple')],
   ]
   const STROKES: Array<[string, string]> = [
-    ['none', 'No outline'], ['#5B6B82', 'Slate'], ['#1E2A3A', 'Ink'], ['#2F6FED', 'Blue'], ['#1C7A45', 'Green'],
-    ['#C0392B', 'Red'], ['#D98200', 'Orange'],
+    ['none', msg('No outline')], ['#5B6B82', msg('Slate')], ['#1E2A3A', msg('Ink')], ['#2F6FED', msg('Blue')], ['#1C7A45', msg('Green')],
+    ['#C0392B', msg('Red')], ['#D98200', msg('Orange')],
   ]
-  const TIPS: Array<[Tip, string]> = [['none', 'No tip'], ['arrow', 'Arrow'], ['triangle', 'Triangle'], ['dot', 'Dot'], ['diamond', 'Diamond'], ['bar', 'Bar']]
+  const TIPS: Array<[Tip, string]> = [['none', msg('No tip')], ['arrow', msg('Arrow')], ['triangle', msg('Triangle')], ['dot', msg('Dot')], ['diamond', msg('Diamond')], ['bar', msg('Bar')]]
 
   function swatches(caption: string, list: Array<[string, string]>, current: string, ring: boolean, pick: (v: string) => void): HTMLElement {
     const g = el('span', 'd-group')
@@ -494,11 +514,11 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       props.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
     }
     props.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
-    props.append(select(t('Line style'), [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
+    props.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
     if (edges.length) {
       const e = edges[0]
       props.append(el('span', 'd-sep'))
-      props.append(select<RouteKind>(t('Route'), [['elbow', 'Elbow'], ['straight', 'Straight'], ['curve', 'Curve']], e.route ?? 'elbow',
+      props.append(select<RouteKind>(t('Route'), [['elbow', msg('Elbow')], ['straight', msg('Straight')], ['curve', msg('Curve')]], e.route ?? 'elbow',
         (v) => canvas.setProps({ route: v === 'elbow' ? undefined : v, pts: undefined }, onlyEdges)))
       const one = items.length === 1 ? e : null
       if (one) props.append(button('+◦', t('Add a waypoint (Shift+W)'), () => { canvas.addWaypoint(); canvas.root.focus() }))
@@ -516,10 +536,10 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     bBold.setAttribute('aria-pressed', String(look.bold))
     props.append(bBold)
     if (shapes.length) {
-      props.append(select(t('Text alignment'), [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], lookOf(shapes[0]).align,
+      props.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
-    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => canvas.rotate(15)))
+    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => { canvas.rotate(15); canvas.root.focus() }))
     props.append(
       el('span', 'd-sep'),
       button(ICON.front, t('Bring to front (])'), () => canvas.restackSelection('front')),
@@ -578,6 +598,19 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   })
   paintStatus()
   paintPages()
+
+  /** Switch the interface to another language. The drawing is not touched:
+   *  nothing here is an edit, and the choice is kept by this browser. */
+  function speak(code: string): void {
+    setLocale(code)
+    applyDirection()
+    for (const fn of spoken) fn()
+    canvas.relabel()
+    paintStatus()
+    paintPages()
+    paintProps()
+    paintOutline()
+  }
 
   if (frozen === 'router') toast(t('This drawing uses newer connector rules than this version knows. It is open read-only.'))
   else if (repaired.length) toast(t('This drawing was repaired while opening ({n} fixes).', { n: String(repaired.length) }))
@@ -761,6 +794,21 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       })),
     )
     if (!canWriteInPlace()) body.append(el('p', 'd-hint', t('This browser cannot write back to the file, so every save makes a new copy. Chrome and Edge on a computer can save in place.')))
+    const langRow = el('label', 'd-lang', t('Language'))
+    const lang = el('select', 'd-select')
+    for (const c of localeChoices()) {
+      const o = el('option', '', c.label) // in its own language
+      o.value = o.lang = c.code
+      o.selected = c.code === locale()
+      lang.append(o)
+    }
+    lang.addEventListener('change', () => {
+      speak(lang.value)
+      dlg.close()
+      aboutDialog() // in the new language
+    })
+    langRow.append(lang)
+    body.append(langRow)
     const upStatus = el('p', 'd-hint')
     upStatus.setAttribute('role', 'status')
     let found: ReleaseInfo | null = null
@@ -780,7 +828,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     })
     apply.addEventListener('click', () => { if (found) void applyUpdate(found, store.doc) })
     body.append(upStatus)
-    createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] }).open()
+    const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
+    dlg.open()
   }
 
   // ── keys and the clipboard, for the whole window
@@ -862,7 +911,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },
-    i18n: i18nApi,
+    // setLocale here also repaints, as the picker in About does
+    i18n: { ...i18nApi, setLocale: speak },
   })
 }
 

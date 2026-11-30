@@ -17876,6 +17876,103 @@ identity port (`home/web/src/idport.ts`).
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
 
+## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
+
+Replaces two "known limits" of *files in messages* and the pin cleanup rule of
+*pins are the talk's*. Changes are ordered per author only, so a pin, a file
+reference or a file can arrive before the message it belongs to. Cleaning up
+on absence deleted valid pins for everyone (reproduced: three copies, one
+late message).
+
+- **A pin is dropped only when its message is known to be deleted.** The sync
+  engine's tombstones say so (`messageGone`), for the message or its channel.
+  The cleanup runs inside local changes, so the map still does not grow.
+- **Only the copy that published a late reference drops it for everyone.**
+  Another person's message with the same bytes may still be on its way. Bytes
+  that arrive with no reference after their message's delete are let go
+  locally, before the differ sees them.
+- **The sender restores.** The copy that sent a message keeps its file's bytes
+  in memory while the message exists. It puts them back if a delete elsewhere
+  took them. If only a large file's reference went, it has the session publish
+  a new one; an old reference belongs to its room and is never put back.
+- **A save over a file never drops bytes that went missing since the talk was
+  opened.** This is judged on the document being written. The quiet save
+  follows the same rule and keeps the recovery copy instead, which first
+  collects what the last one held. Bytes missing at opening do not block, or a
+  talk that lost a file once could never be saved.
+- **Tabs exchange large files over their own channel**
+  (`bento-talk-files-<docId>`), because the session leaves these to the relay.
+  A tab offers only files its messages name. A tab takes only a file it lacks,
+  of a size the session does not carry, whose bytes hash to its key.
+
+- **The pool limit is 16 MB, not 32.** Measured on one fast laptop, median of
+  5 posts in a 300-message talk (Chromium / WebKit): the longest block after a
+  post was 45 / 41 ms at 8 MB, 85 / 72 at 16 and 175 / 143 at 32. At 32 MB,
+  opening took 306 / 354 ms, serializing 50 / 62 ms, and handing all the files
+  to a second tab (its opening included) 313 / 362 ms. The block comes with
+  every message, so it sets the limit. Phones, the file write itself and a
+  live sync over a network were not measured.
+
+**Limits.** Restoring needs the sender's copy to be open, now or later. A
+reference published by someone other than the sender, who then closes the tab
+before cleaning up, stays. The relay still holds a deleted file's encrypted
+blob until the room expires, and a browser may keep its encrypted cached copy:
+there is no route to delete either. An upload already running is not stopped.
+
+## 2026-11-30 — bento/talk: the Markdown export (provisional, recommended; unreleased)
+
+- **An export is a document, not a view.** Times are UTC, dates are ISO, and
+  the words it adds are English, outside `t()`. Otherwise two members
+  exporting one talk would get two different files.
+- **What is literal in talk stays literal in the export.** Talk's own markdown
+  subset passes through. Whatever only a Markdown reader would act on is
+  escaped, behind any quote or list mark: a heading or its underline, a `~~~`
+  fence, `<`, `[`, `|`, an entity, and a backtick with no partner on its line.
+  A fenced block is re-fenced longer than anything inside it and always
+  closed. One-line fields (title, names, topics, quotes) escape every mark.
+- **Authors are headings, not bold text.** An earlier draft wrote
+  `**Ben** · 09:30`, and a message may hold bold text, so anyone could write a
+  line that exported as Ben's. Matching such lines would be a pattern to get
+  around. Nothing in a message can become a heading, so the author line is one
+  (`#### Ben · 09:30`), and the rig checks the exact list of authors. A quote,
+  file or reaction line can still be imitated inside a message, under its real
+  author. Names remain claims.
+- **Files are named, never included or linked. A pin is marked `(pinned)` on
+  the author line.**
+- **The target is CommonMark with GitHub's extensions.** Syntax only some
+  readers add, such as `$$` maths, is not covered.
+- **The rig parses the export back** with its own stricter scanner, on fixed
+  hostile rows and 2,000 seeded talks. It replaces `toPlainText` and its row.
+
+## 2026-11-30 — bento/mail: a message is shown in a frame the app cannot reach into, with no links in it (unreleased)
+
+- **The frame's sandbox is empty.** No script, and an opaque origin, so message
+  content never shares the mailbox's origin, even if something in it ran. The
+  app cannot read the frame, so it cannot measure it or see a click: the frame
+  has a fixed height and scrolls (by keyboard too). Never add
+  `allow-same-origin` to size it, or `allow-scripts`. Its policy, with
+  `default-src 'none'`, is the second layer.
+- **No element in a message has an `href`.** Links are numbered, and the app
+  lists them with their real destinations. Only http and https open, on a
+  confirming click, with noopener and noreferrer; mailto opens a draft.
+  **The sandbox was not enough.** With hrefs put back, modified clicks on a
+  link in the empty-sandbox frame opened three pages and requested the site in
+  Chromium, despite `<base target="_blank">`. In WebKit the same clicks opened
+  none. Measured on Playwright 1.61.1's builds; the reader rig keeps both as
+  rows.
+- **CSS from a message is rebuilt from the browser's parse, never edited as
+  text.** Deleting text joins its neighbours: `ur<l(` became `url(`. The
+  allowlist covers the functions a value may call, not properties. CSS loads
+  nothing, even after the reader allows images.
+- **Remote images are allowed for one drawing of one message, never
+  remembered.** A redraw would fetch them again, so saving a reply told the
+  sender when (a rig row found it); now every redraw starts with them off. `From` is not
+  authenticated: after one "always for this sender", anyone who forges that
+  address gets their images loaded. A per-sender choice needs verified senders
+  first.
+- **A reply or forward quotes text.** The composer has no HTML, so nothing from
+  a message's markup leaves the sealed frame that way.
+
 ## 2026-11-30: bento/home's live notice follows the connection, not a version (provisional)
 
 A live document opened in bento/home gets a line saying it is not live here.

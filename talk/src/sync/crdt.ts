@@ -32,6 +32,25 @@ import { DOC_MAPS, TALK_FIELDS } from '../docclass.ts'
  */
 export const TALK_SHAPE: DocShape = shape('channels', 'messages', 'text', DOC_MAPS, TALK_FIELDS)
 
+/**
+ * Is a message known to be DELETED, as opposed to not here?
+ *
+ * Changes from different people arrive in no fixed order: a pin can be here
+ * before the message it pins. A message's absence therefore says nothing, and
+ * only the engine's own record of deletes (its tombstones) does. True when
+ * every node this id has had, in any channel, is dead, or its channel is.
+ */
+export function messageGone(state: SyncEngine, id: string): boolean {
+  let known = false
+  for (const key of new Set([...Object.keys(state.tombs), ...Object.keys(state.births)])) {
+    const at = key.indexOf('\u001f')
+    if (at < 0 || key.slice(at + 1) !== id) continue
+    if (!state.dead(key) && !state.dead(key.slice(0, at))) return false
+    known = true
+  }
+  return known
+}
+
 /** The engine bound to bento/talk. */
 export class SyncState extends SyncEngine {
   constructor(actor: string) {

@@ -41,7 +41,7 @@ replies, threads, @mentions, files, reactions, edit and delete of your own messa
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
+`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`, `markdown()`).
 
 - **Threads.** A reply stays in the channel, quoting its parent. A message
   that has replies also shows "N replies · last reply …", which opens the
@@ -57,7 +57,7 @@ a password (below), light and dark themes, a phone layout, translations
   message is drawn and nothing else.
 
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
-  to the next message: up to 4 a message, 7 MB a file, 32 MB of files a talk.
+  to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.
   - The bytes are in the document's asset pool, once per content; a message
     holds only a name and a pointer. Deleting the last message that carries a
     file drops its bytes.
@@ -73,10 +73,18 @@ a password (below), light and dark themes, a phone layout, translations
     address is not a file. In a live talk a file too large for an op travels
     as an encrypted blob through the talk's own relay (`docs/blob-offload.md`),
     which every open copy collects.
-  - A copy that does not hold a file's bytes shows its name and says so. That
-    is also what a second tab shows for a file over 64 KB when the talk is
-    **not** live: the tab-to-tab channel carries no large file. Save from the
-    tab that has it; a save from the other one would not contain it.
+  - **Two tabs of one talk pass files to each other**, live or not. What comes
+    back must hash to the key its message names.
+  - **A save does not quietly drop a file.** A copy that does not hold a file's
+    bytes shows its name and says so. If the bytes went missing since the talk
+    was opened, the tab first asks the other tabs and the browser's recovery
+    copy. If they still are not here, it will not save over the file: it says
+    why and offers *Save a copy…*, and a copy says how many files it lacks.
+    (Bytes the file already lacked when it was opened do not block a save.)
+    `serialize()` and `serializeAuto()` return what this tab holds, unchecked.
+  - If someone deletes another message with the same file while you send yours,
+    your copy puts the bytes back. If a message is deleted while its file is
+    being sent or fetched, the copies let the bytes go.
 - **Pins.** Anyone who can write can pin or unpin any message from its
   controls. A pinned message is marked, and the channel header shows a count
   that opens the list, newest pin first. Pins are part of the talk, so everyone
@@ -85,6 +93,23 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+
+### Markdown export
+
+*⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
+file. `window.bento.markdown({ channelId?, since? })` returns the same string.
+
+- **The file does not depend on who exported it.** Dates and times are UTC, and
+  the words the export adds ("(edited)", "(pinned)", "(a deleted message)", the weekday)
+  are English in every interface language.
+- **What people wrote cannot forge its structure.** The title, each channel,
+  each day and each message's author are headings, and no message can make a
+  heading, so it cannot write a line as someone else. (A name is still a claim.)
+  Message text keeps talk's own markdown. Headings, HTML, links, tables and unpaired backticks, which
+  talk shows as plain characters, are escaped, and a code fence left open is
+  closed. Names, topics and titles are one line of escaped text.
+- A message's files are named with their size, never included or linked.
+- An export is **not encrypted**, also when the talk has a password.
 
 ### A password
 
@@ -104,7 +129,7 @@ forgotten password leaves a file nobody can open.
   After unlocking, `serialize()` — the unencrypted path — throws, and
   `serializeAuto()` returns the bytes a save writes (a promise; it works on an
   unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
-  *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+  *Copy talk JSON*, `markdown()` and *Export as Markdown…* are the open conversation, as asked for.
 - **Files too.** Attachments are inside the encrypted block, names included.
 - **What it does not cover.** The password protects the file at rest. A live
   session is encrypted by the talk's own sharing key, as before, and anyone
@@ -169,8 +194,9 @@ built from the packed table, so it cannot offer a different set.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
 - `pins` is optional and merges the same way, one key per message. `by` is a
-  claim and grants nothing. A pin whose message is gone is not listed, and the
-  next pin or delete drops it. A `pins.<id>` key written at the top level by a
+  claim and grants nothing. A pin whose message is not here is not listed. It is
+  dropped, with the next change, only once that message is known to be deleted:
+  a pin can arrive before its message. A `pins.<id>` key written at the top level by a
   build from before the map is folded back into it on load (`foldDottedMapKeys`).
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
@@ -206,6 +232,7 @@ node ../scripts/build-talk-i18n.mjs --check # catalogs complete, packed table cu
 node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
+node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```

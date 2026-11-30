@@ -94,3 +94,12 @@ runs:
       # from the drawing.
       shell: bento-step {0}
       run: node scripts/test-draw-preview.ts
+
+    - name: Draw i18n rig
+      # One catalogue per locale in the generator's LOCALES: every t() and
+      # msg() string in draw/src is in every one of them, every {placeholder}
+      # and … survives translation, no key outlives its string, and the packed
+      # table is exactly what the generator would write. A failure names the
+      # key and the catalogue file it belongs in.
+      shell: bento-step {0}
+      run: node scripts/test-draw-i18n.ts

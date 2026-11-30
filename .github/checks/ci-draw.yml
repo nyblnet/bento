@@ -61,7 +61,7 @@ jobs:
         # Pinned outside app packages: browser automation is not shipped in documents.
         run: |
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
-          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the tested standalone document
         run: |
@@ -73,3 +73,8 @@ jobs:
         # shapes, and the files the app must refuse to open. None of it is
         # visible to a node rig.
         run: node scripts/test-draw-editor-browser.mjs
+      - name: Turning, waypoints and touch in WebKit
+        # Section J only. The mouse, the keyboard and one tap are real input.
+        # The other finger gestures are synthetic pointer events here, so this
+        # says nothing about WebKit's own touch handling.
+        run: BENTO_BROWSER=webkit node scripts/test-draw-editor-browser.mjs
