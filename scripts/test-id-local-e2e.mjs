@@ -15,7 +15,7 @@
 //   node scripts/test-id-local-e2e.mjs --try    # the same world, headed, to click through by hand
 //
 // Options: --keep (leave the scratch folder), --shell <Bento_Slides.bento.html>
-// (skip the slides build: a shell built WITH the opt-in below, e.g. from --keep).
+// (skip the slides build: a shell built from this tree, e.g. from --keep).
 // Environment: PLAYWRIGHT_MODULE (else the check's cached Playwright, else
 // `playwright`), WRANGLER (else wrangler WRANGLER_VERSION, installed once into
 // ~/.cache/bento-check/), CHROME_PATH.
@@ -42,13 +42,6 @@
 // moves every browser's clock (Playwright's) by the same amount, a day
 // (23 h 45 min) at a time so no countersign lapses, with "Confirm it's you"
 // after each day because routine signing stops after an idle hour (A11).
-//
-// PENDING SLIDES OPT-IN. No released or main slides calls the kernel's
-// allowHostRelay(), so a deck in bento/home never joins its live session
-// (kernel/src/net.ts, #1016's carry-forward). This rig builds slides from a
-// SCRATCH COPY of the tree with that one call added (SLIDES_OPT_IN below).
-// When slides lands its own opt-in the edit stops applying and the rig says so:
-// delete SLIDES_OPT_IN then.
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -72,13 +65,6 @@ const HOME = 'https://home.bento.page', FRAME = 'https://frame.example', S = 'ht
 const DIR = 'https://id.bento.page', RELAY = 'wss://sync.bento.page', MAIL = 'https://mail.example'
 const H = 3600_000, DAY_STEP = 23 * H, JUMP = DAY_STEP
 const PEOPLE = { alice: 'alice@example.com', bob: 'bob@example.com' }
-const SLIDES_OPT_IN = [
-  ['slides/src/main.ts', "import { startNetGuard } from '../../kernel/src/net.ts'\n", "import { startNetGuard, allowHostRelay } from '../../kernel/src/net.ts'\n"],
-  ['slides/src/main.ts', 'startNetGuard()\n', 'startNetGuard()\nallowHostRelay() // test-id-local-e2e: the pending slides opt-in\n'],
-  // the editor's join keeps every sandboxed frame off the relay, declared or not
-  ['slides/src/editor/editor.ts', '    if (sandboxed()) return\n', "    if (sandboxed() && !hostRelay()) return\n"],
-  ['slides/src/editor/editor.ts', "import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'\n", "import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'\nimport { hostRelay } from '../../../kernel/src/net.ts'\n"],
-]
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`); return c }
@@ -198,12 +184,7 @@ async function slidesShell() {
   const skip = new Set(['node_modules', '.git', 'dist', 'dist-single', 'dist-sealtest', 'working', '.claude'])
   for (const d of ['slides', 'kernel', 'scripts', 'schema']) cpSync(join(ROOT, d), join(copy, d), { recursive: true, filter: (p) => !skip.has(p.split('/').pop()) })
   symlinkSync(join(ROOT, 'slides/node_modules'), join(copy, 'slides/node_modules'))
-  for (const [f, from, to] of SLIDES_OPT_IN) {
-    const p = join(copy, f), t = readFileSync(p, 'utf8')
-    if (t.split(from).length !== 2) throw new Error(`the pending slides opt-in no longer applies to ${f} ("${from.trim()}"). If slides now calls allowHostRelay() itself, delete SLIDES_OPT_IN in this rig.`)
-    writeFileSync(p, t.replace(from, () => to))
-  }
-  console.log('  building slides (scratch copy, with the opt-in)…')
+  console.log('  building slides (scratch copy)…')
   const r = spawnSync('npm', ['run', 'build:single'], { cwd: join(copy, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
   if (r.status !== 0) throw new Error(`slides build failed:\n${(r.stdout + r.stderr).slice(-3000)}`)
   return join(copy, 'slides/dist-single/Bento_Slides.bento.html')

@@ -17726,6 +17726,7 @@ re-decide it:
 - **The test harness serves the worker's real blob route.**
   `scripts/lib/relay-route.mjs` gains `attachBlobs`: the worker's own `fetch`,
   asking the same Room, over an in-memory bucket in place of R2.
+
 ## 2026-11-30 — bento/draw: a connector's path is derived, and the routing rules are part of the format
 
 **Context.** bento/draw (`draw/`, unreleased) is the diagram and whiteboard
@@ -17792,6 +17793,25 @@ a list of exact-shape response envelopes.
 - A later envelope version must go in a new field or behind a format-version
   bump. A build that does not know a version drops it from `sealed` on load,
   and a save would then lose it.
+
+## 2026-11-30 — bento/talk: pins are the talk's, mute is the reader's (provisional, recommended; unreleased)
+
+- **`pins` is a doc-level map merged per key**, message id → `{ by, at }`, for
+  the reason `reacts` is: as one value, two people pinning different messages
+  at once would lose one. Any writer can pin or unpin; `by` is a claim. The
+  sync rig holds both halves, with the shape that loses a pin as its mutant.
+- **A pin that races its message's delete leaves an entry** nobody lists, and
+  the next pin, unpin or delete removes it on every copy. The cap (50 a
+  channel) is checked by the copy that pins, so a race can exceed it by one.
+- **Adding a map changes what older copies do with it.** A copy whose shape
+  lacks `pins` writes a literal top-level `pins.<id>`. `parseDoc` folds such
+  keys back for every name in `DOC_MAPS`, never over an entry already in the
+  map. Read `foldDottedMapKeys` before adding another map.
+- **A fresh talk drops pins** with the messages: they carry the old talk's
+  message and author ids. A new doc-level field about messages must be dropped
+  in `duplicateAsNew` too.
+- **Mute is viewer state**, in the browser by `docId`. It hides the unread
+  count and never a mention of the reader.
 
 ## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
 

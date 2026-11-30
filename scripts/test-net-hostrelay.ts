@@ -28,7 +28,7 @@
 //   [offline]  the offline switch still refuses a permitted relay request;
 //   [unframed] a top-level document is unaffected (no declaration needed);
 //   [policy]   in the source, only sync/online.ts (the socket) and sync/blobs.ts
-//              (the blob fetch) ask for the exception, and no app opts in yet.
+//              (the blob fetch) ask for the exception, and only slides opts in.
 //
 // Mutants: scripts/test-net-hostrelay-mutants.ts (BENTO_KERNEL_SRC points this
 // rig at a mutated copy of kernel/src).
@@ -254,9 +254,10 @@ ok(sorted(asks) === sorted(want), `[policy] relay: true appears in exactly sync/
   ok(calls.length === 1 && !/,\s*\{/.test(calls[0]),
     `[policy] dash's transport calls netWebSocket(url) alone, so its socket stays refused in a --live frame (${calls.join(' | ')})`)
 }
-// No app opts in yet: the app halves (slides' tryJoin, spaces, type) follow in
-// their own PRs. Until one lands, a declaring frame changes nothing for any shell.
-ok(joins.length === 0, `[policy] no app calls allowHostRelay() yet (${joins.join(', ') || 'none'})`)
+// Slides opts in, once, at boot (its tryJoin then joins only when a host declared
+// a relay: scripts/test-slides-host-relay.mjs). spaces and type follow in their
+// own PRs; dash stays out (above). A new caller must be added here on purpose.
+ok(JSON.stringify(joins.sort()) === JSON.stringify(['slides/src/main.ts']), `[policy] only slides/src/main.ts calls allowHostRelay() (${joins.join(', ') || 'none'})`)
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

@@ -57,3 +57,10 @@ bento/form has not been released yet.
   the browser until the file is saved, and in the file after each response
   once Save has picked it (where the browser can rewrite a file). The owner
   file imports the collector file itself, or the responses file it saves.
+- **Eight more languages.** The builder, the results and, above all, the form
+  people fill in now read in Japanese, Simplified and Traditional Chinese,
+  Spanish, French, German, Italian and Portuguese as well as English. The
+  language follows the reader and is never written into the file: the owner
+  picks it in the ⋯ menu, and a form copy or a collector offers it in its header, where
+  changing it keeps the answers typed so far. What the author typed is shown
+  as written.
