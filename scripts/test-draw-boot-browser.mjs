@@ -40,7 +40,9 @@
 //      refuses, and the rig stops on its error).
 //   6. empty the commit in the 'move' branch of Canvas.onUp (no
 //      `store.change`) -> 6 goes red: no undo step is recorded.
-//   7. do not call registerPreview in main.ts -> 7 goes red. In the kernel's
+//   7. take #bento-splash out of draw/index.html -> 7 goes red (the still lands
+//      after the app, and a newly protected file is no longer tested).
+//      Do not call registerPreview in main.ts -> 7 goes red. In the kernel's
 //      save.ts, make previewAllowed return true -> 7 goes red (an encrypted
 //      file gets a still); do the removal of the old still only when a new
 //      one is allowed -> 7 goes red (a newly protected file keeps its old one).
@@ -183,6 +185,8 @@ try {
   const still = (html) => /<div data-bento-preview[\s\S]*?<script data-bento-preview/.exec(html)?.[0] ?? ''
   const plain = still(html1).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
   ok(previews(html1) === 1 && previews(html2) === 1 && /Validate cart|Validate.*cart/.test(plain), `every save carries one still of the page (${previews(html1)}, then ${previews(html2)})`)
+  const still0 = html1.indexOf('<div data-bento-preview'), remover = html1.indexOf('<script data-bento-preview')
+  ok(still0 > 0 && still0 < remover && remover < html1.indexOf('<div id="app"'), `it and the script that deletes it come before the app, so no reader sees it and no save copies it (at ${still0}, ${remover})`)
   const noJs = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: false })
   const n = await noJs.newPage()
   await n.goto(pathToFileURL(file1).href)
