@@ -28,6 +28,9 @@ What this slice does not have yet, stated plainly:
   drawing is edited by one person at a time.
 - **No importers.** It opens `bento/draw` files and nothing else. "Replace
   from JSON" takes a `bento/draw` document.
+- **Connectors do not follow a turn.** A turned shape is drawn and sized
+  turned, but its connectors still meet its upright outline (router rule set
+  1 does not know about rotation). Frames cannot be turned.
 - **No translated catalogs.** Every UI string goes through `t()`, and the
   interface reads in English only.
 

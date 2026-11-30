@@ -61,5 +61,14 @@ The first slice: one person, one file, diagrams and a whiteboard.
   per line. Copied items paste between drawings.
 - **Scripting.** `window.bento` exposes the document, save, JSON in and out,
   `add`, `connect`, `describe` and `exportSvg`.
+- **Turn shapes.** Drag the handle above a shape, with Shift for steps of
+  15°, or press `.` and `,` (15°) and `>` and `<` (1°). A turned shape can
+  still be resized.
+- **Shape a connector.** Drag the small dots on a selected connector to add
+  waypoints, drag a waypoint to move it, and double-click it to remove it. By
+  keyboard: `E` goes to the next connector, `Shift+W` adds a waypoint, `W`
+  picks one, the arrow keys move it and Delete removes it.
+- **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
+  easier to catch with a finger.
 - **Not in this version.** No live collaboration, no importers from other
   formats, and the interface is in English only.
