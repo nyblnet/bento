@@ -65,3 +65,12 @@ runs:
       # typed cannot break the row it sits in.
       shell: bento-step {0}
       run: node scripts/test-form-results.ts
+
+    - name: Form i18n rig
+      # One catalogue per locale in the generator's LOCALES: every t() string
+      # in form/src is in every one of them, every {placeholder} and … survives
+      # translation, no key outlives the string it came from, and the packed
+      # table is exactly what the generator would write. A failure names the
+      # key and the catalogue file it belongs in.
+      shell: bento-step {0}
+      run: node scripts/test-form-i18n.ts

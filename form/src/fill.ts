@@ -740,7 +740,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   restoreDraft()
-  showForm()
+  if (o.resume && !o.preview) showDone(o.resume)
+  else showForm()
 
   return () => {
     dead = true

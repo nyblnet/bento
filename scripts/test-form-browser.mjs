@@ -17,12 +17,18 @@
 //      owner file imports: one response, the answers in the CSV;
 //   5. the same code again is a duplicate, and a response sealed for another
 //      form (same key, another docId) is rejected.
+//   6. the interface follows the READER's language and the file never learns
+//      it: German chrome and German errors with `bento-lang` set to de, a
+//      typed answer kept when the language is changed in the form copy's
+//      header, no English left in fill mode under the audit locale, and a
+//      form copy saved from a German window identical in its <html> and
+//      <body> tags to the shell, with no language in its document.
 //
 // Never skips: with no browser the import below throws and the rig fails.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -35,15 +41,25 @@ const CHOICE = 'Yes, I will be there'
 const tmp = mkdtempSync(join(tmpdir(), 'bento-form-rig-'))
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
   // Everything the pages ask for, and nothing let out: http(s) is aborted and
   // sockets are closed, so a request is counted without ever leaving.
   const requests = []
   const sockets = []
   const errors = []
-  context.on('request', (r) => requests.push(r.url()))
-  await context.route(/^https?:/, (r) => r.abort())
-  await context.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
+  const contexts = []
+  /** A browser profile of its own (its own localStorage), under the same
+   *  guards. `lang` is the reader's stored language choice, set before any
+   *  page script runs: 'bento-lang' is the key kernel/src/i18n.ts reads. */
+  const newContext = async (lang) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    c.on('request', (r) => requests.push(r.url()))
+    await c.route(/^https?:/, (r) => r.abort())
+    await c.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
+    if (lang) await c.addInitScript((l) => { try { localStorage.setItem('bento-lang', l) } catch { /* the checks below would show it */ } }, lang)
+    contexts.push(c)
+    return c
+  }
+  const context = await newContext()
   const watch = (page, name) => {
     page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`${name}: console: ${m.text()}`) })
@@ -140,11 +156,111 @@ try {
   ok(foreign.rejected === 1 && foreign.added === 0 && after === 1,
     `a response sealed for another form is rejected (${JSON.stringify(foreign)}; ${after} held)`)
 
+  // ---- 6. the reader's language, and a file that never learns it
+  const openIn = async (ctx, url, name) => {
+    const page = await ctx.newPage()
+    watch(page, name)
+    await page.goto(url)
+    await page.waitForFunction(() => window.bento?.doc)
+    return page
+  }
+  const copyUrl = pathToFileURL(copyFile).href
+
+  // German: the owner bar, then the form copy, where a typed answer has to
+  // survive a change of language made in the header.
+  const de = await newContext('de')
+  const deOwner = await openIn(de, SHELL, 'owner (de)')
+  const deSave = await deOwner.evaluate(() => {
+    const b = document.querySelector('.fm-bar .fm-primary')
+    return { text: b?.textContent ?? '', name: b?.getAttribute('aria-label') ?? '', lang: document.documentElement.lang }
+  })
+  const deFill = await openIn(de, copyUrl, 'form copy (de)')
+  await deFill.locator('[data-item="q-name"] input').fill(NAME)
+  await deFill.locator('.fm-lang').selectOption('ja')
+  const ja = await deFill.evaluate(() => ({
+    name: document.querySelector('[data-item="q-name"] input')?.value ?? '',
+    next: [...document.querySelectorAll('[data-fill] button')].filter((b) => !b.hidden).map((b) => b.textContent).join('|'),
+    lang: document.documentElement.lang,
+  }))
+  await deFill.locator('.fm-lang').selectOption('de')
+  await deFill.locator('[data-fill] button', { hasText: /^Weiter$/ }).click()
+  const deErr = await deFill.evaluate(() => ({
+    name: document.querySelector('[data-item="q-name"] input')?.value ?? '',
+    err: [...document.querySelectorAll('.fm-fill-err')].filter((e) => !e.hidden).map((e) => e.textContent).join('|'),
+    summary: document.querySelector('.fm-fill-summary h2')?.textContent ?? '',
+  }))
+  ok(deSave.text === 'Speichern' && deSave.name === 'Speichern' && deSave.lang === 'de'
+    && ja.name === NAME && ja.next === '次へ' && ja.lang === 'ja'
+    && deErr.name === NAME && deErr.err === 'Fehler: Bitte wählen Sie eine Option.' && deErr.summary === 'Eine Antwort muss überprüft werden',
+  `in German the Save button and a fill-mode error are German, and a typed answer survives changing the language in the header (${JSON.stringify({ deSave, ja, deErr })})`)
+
+  // The audit locale wraps every string that went through t() in ⟦ ⟧. What is
+  // left on the page, once the document's own words (what the author typed),
+  // the wordmark and the language names are taken away, must hold no letter.
+  const leftovers = async (page) => {
+    // Next, whatever it is called in this language
+    await page.locator('[data-fill] .fm-fill-nav button.fm-primary:not([type="submit"])').click()
+    await page.waitForSelector('.fm-fill-summary:not([hidden])')
+    return page.evaluate(() => {
+      const doc = window.bento.doc
+      const own = [doc.title, doc.description, doc.settings?.confirm]
+      for (const p of doc.pages) {
+        own.push(p.title)
+        for (const i of p.items) own.push(i.label, i.help, i.minLabel, i.maxLabel, ...(i.options ?? []).map((o) => o.label))
+      }
+      const authored = own.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).sort((a, b) => b.length - a.length)
+      const found = []
+      const visible = (el) => !el.closest('[hidden]') && el.getClientRects().length > 0
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement
+        if (!el || el.closest('script, style, .fm-mark, .fm-lang') || !visible(el)) continue
+        found.push(n.nodeValue)
+      }
+      for (const el of document.body.querySelectorAll('[aria-label], [title], [placeholder]')) {
+        if (!visible(el)) continue
+        for (const a of ['aria-label', 'title', 'placeholder']) if (el.hasAttribute(a)) found.push(el.getAttribute(a))
+      }
+      let wrapped = 0
+      const left = []
+      for (let text of found) {
+        wrapped += (text.match(/⟦/g) ?? []).length
+        text = text.replace(/⟦[^⟧]*⟧/g, '')
+        for (const a of authored) text = text.split(a).join('')
+        if (/\p{L}/u.test(text)) left.push(text.trim())
+      }
+      return { wrapped, left: [...new Set(left)] }
+    })
+  }
+  const pseudo = await leftovers(await openIn(await newContext('x-pseudo'), copyUrl, 'form copy (x-pseudo)'))
+  // the control: the same sweep over the English page must find the English
+  const plain = await leftovers(await openIn(await newContext('en'), copyUrl, 'form copy (en)'))
+  ok(pseudo.left.length === 0 && pseudo.wrapped >= 10 && plain.left.length >= 10 && plain.wrapped === 0,
+    `under the audit locale fill mode's first page and error summary hold no interface string that missed t(): ${pseudo.wrapped} wrapped, left over ${JSON.stringify(pseudo.left)} (control: the English page leaves ${plain.left.length})`)
+
+  // The language is the reader's. A form copy saved from the German window is
+  // the shell's own <html> and <body> tags around a document with no language.
+  const deCopy = await deOwner.evaluate(() => ({ html: window.bento.serializeCopy(), doc: window.bento.respondentCopy() }))
+  const tags = (text) => [/<html[^>]*>/i, /<body[^>]*>/i].map((re) => re.exec(text)?.[0] ?? '(none)').join(' ')
+  const shellTags = /^file:/.test(SHELL) ? tags(readFileSync(fileURLToPath(SHELL), 'utf8')) : tags(html)
+  const langKeys = []
+  const walk = (v, at) => {
+    if (!v || typeof v !== 'object') return
+    for (const [k, x] of Object.entries(v)) {
+      if (/^(lang|language|locale|dir|direction)$/i.test(k)) langKeys.push(`${at}.${k}`)
+      walk(x, `${at}.${k}`)
+    }
+  }
+  walk(deCopy.doc, 'doc')
+  ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
+    && langKeys.length === 0,
+  `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
   ok(outside().length === 0 && sockets.length === 0,
     `no request left the file: ${requests.length} file/blob/data, ${outside().length} other, ${sockets.length} socket(s) ${JSON.stringify([...outside(), ...sockets])}`)
-  await context.close()
+  for (const c of contexts) await c.close()
 } finally {
   await browser.close()
   rmSync(tmp, { recursive: true, force: true })

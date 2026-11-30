@@ -15,6 +15,13 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Eight more languages.** The builder, the results and, above all, the form
+  people fill in now read in Japanese, Simplified and Traditional Chinese,
+  Spanish, French, German, Italian and Portuguese as well as English. The
+  language follows the reader and is never written into the file: the owner
+  picks it in the ⋯ menu, and a form copy offers it in its header, where
+  changing it keeps the answers typed so far. What the author typed is shown
+  as written.
 - **First slice: a form that is a file.** One HTML file builds a form (text,
   paragraph, choice, multiple choice, dropdown, scale, number, date and note
   items over several pages, with show-when conditions and an optional quiz),

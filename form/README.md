@@ -53,6 +53,29 @@ npm run build:single   # a local build; not a release
 `form/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone.
 `src/contract.ts` names the seams between the modules. The rigs are
-`scripts/test-form-*`: four run in node (model, logic, seal, results) and one
-drives the built shell in a browser through the whole loop, from the owner
+`scripts/test-form-*`: five run in node (model, logic, seal, results, i18n) and
+one drives the built shell in a browser through the whole loop, from the owner
 file to a form copy, a sealed response and back.
+
+### Languages
+
+The interface follows the reader, never the file: a form written in one
+language opens with the reader's chrome, and what the author typed (titles,
+questions, options) is shown as written. Every interface string goes through
+`t()` with the English sentence as its key. The translations are the
+per-locale files in `src/i18n/`; what ships is `src/i18n/packed.ts`, generated
+from them. The list of languages is `LOCALES` in
+`scripts/build-form-i18n.mjs` and nowhere else.
+
+A new or changed interface string needs its translation in **every** file in
+`src/i18n/` in the same change, then:
+
+```sh
+node scripts/build-form-i18n.mjs   # repack; names any string a catalog lacks
+node scripts/test-form-i18n.ts     # the gate CI runs
+```
+
+The owner picks a language in the ⋯ menu; a form copy offers it in its header,
+and changing it there keeps the answers typed so far. To find a string that
+missed `t()`, set `bento-lang` to `x-pseudo` in localStorage and reload: every
+translated string is then wrapped in ⟦ ⟧, and what is not wrapped stands out.
