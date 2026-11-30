@@ -64,6 +64,10 @@
  *        purpose 'x', html one byte over a lowered cap (--save-cap), an n that
  *        does not rise, a second save while one is in flight: each gets no
  *        write, no answer, and one more drop (positive control first).
+ *   [B5 W1] the security floor: a mark for the open file's release that lands
+ *        after the open (the visit's history refresh answered late) makes the
+ *        next save write nothing, with the reason; positive control: the same
+ *        late refresh with no mark, and the save is written.
  *   [T2] every request is on the allow-list and none carries the canary or a
  *        marker (plain, base64, URI-encoded); positive control: planted requests
  *        from the library and the frame are seen.
@@ -121,8 +125,11 @@ const MUTANTS = [
     src: { file: 'writeback.ts', from: "  return { html: out, docText: P.doc.text,", to: "  out = out.replace('</body>', '<a href=\"https://home.bento.page/open\">last opened in bento/home</a></body>')\n  return { html: out, docText: P.doc.text," },
     only: 't1e', expect: '[T5-4]' },
   { name: 'read-only-writes', why: '[T4] the verdict is not checked before writing: a read-only serve keeps its handle',
-    src: { file: 'library.ts', from: "writable: false, handle: null, kept: await entryFor(bytes) })", to: "writable: true, handle, kept: await entryFor(bytes) })" },
+    src: { file: 'library.ts', from: "writable: false, handle: null, kept: await entryFor(bytes), identity: false })", to: "writable: true, handle, kept: await entryFor(bytes), identity: false })" },
     only: 't4ro', expect: 'make zero createWritable calls' },
+  { name: 'floor-write-marked', why: '[B5] a save is written into a release marked as having a known security problem',
+    src: { file: 'writeback.ts', from: '  if (v.unsafe !== null) return { refuse:', to: '  if (false) return { refuse:' },
+    only: 'b5', expect: '[B5 W1] a mark that lands after the open' },
   { name: 'recovery-by-docid', why: '[S.1a] the reopened entry is matched without the bytes\' hash',
     src: { file: 'library.ts', from: 'const again = [...kept.values()].find((k) => k.opened === opened && mem.has(', to: 'const again = [...kept.values()].find((k) => mem.has(' },
     only: 's1a', expect: '[S.1a] NEGATIVE' },
@@ -356,8 +363,8 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 const SAVE_CAP = 3_000_000
 const C = want('t8m') ? await build('c', ['--history', path.join(work, 'history-130.json'), '--save-cap', String(SAVE_CAP)]) : null
 if (C) ok(C.info.saveCap === SAVE_CAP && A.info.saveCap === 0, `[T8-m] build c lowers the save cap to ${C.info.saveCap} B; build a keeps the default (${A.info.saveCap})`)
-// [T7] the library's budget, set by this PR (stage 1 set 32 KB; saving adds the write-back)
-const BUDGET = { library: 40 * 1024, frame: 4 * 1024 }
+// [T7] the library's budget (stage 1 set 32 KB; saving adds the write-back: 40 KB; the security floor, B5: 44 KB)
+const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
 ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `[T7] library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
 ok(A.info.bytes.frame <= BUDGET.frame, `[T7] frame page ${A.info.bytes.frame} B, with the save polyfill, is within ${BUDGET.frame} B`)
 
@@ -1161,6 +1168,39 @@ if (want('n3') && CHROMIUM) {
       `[T1 N3-b] ⌘S when the file cannot be read back: the read was tried (${calls}), nothing is written (${u?.writes ?? 0} writes, file unchanged: ${disk === files.deck130}), the changes are held with "Save a copy" offered`)
   } else ok(false, '[T1 N3-b] the deck booted in the frame')
   await ctx.close()
+}
+
+if (want('b5') && CHROMIUM) {
+  section('[B5 W1] a mark that lands mid-open: nothing more is written into the marked release')
+  const marked = await sign(JSON.stringify({ ...p130, releases: [futureEntry, ...p130.releases],
+    unsafe: [{ version: '1.3.0', fixed: '1.3.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-02' }] }))
+  for (const [label, history] of [['positive control: a late refresh with no mark', await sign(historyPlus)], ['a mark that lands after the open', marked]]) {
+    const ctx = await context()
+    // the visit's history refresh answers only once the file is open (past the library's 4 s wait)
+    let answer
+    const late = new Promise((r) => { answer = r })
+    await ctx.route(B.releaseBase + 'slides/history.json', async (route) => { await late; return route.fulfill({ status: 200, contentType: 'application/json', body: history }).catch(() => {}) })
+    const page = await ctx.newPage()
+    await page.goto(B.library + '/')
+    const o = await openByHandle(page, 'deck130')
+    const fr = await booted(page)
+    if (!fr || !/saves to this file/.test(o.u?.label ?? '')) { ok(false, `[B5 W1] ${label}: the 1.3.0 deck opened writable before the refresh answered (${o.u?.label ?? o.u?.problem})`); await ctx.close(); continue }
+    answer()
+    await until(async () => (await page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/slides/history.json') && e.responseEnd > 0))), 5000)
+    await new Promise((r) => setTimeout(r, 500))
+    const mark = await edit(fr)
+    MARKS.push(mark)
+    await cmdS(fr)
+    const u = await until(async () => { const v = await ui(page); return v.writes > 0 || /not written/.test(v.notice) ? v : null }, 20000)
+    const disk = await opfsText(page, o.name)
+    if (history === marked) {
+      ok(!!u && u.writes === 0 && disk === files.deck130 && /1\.3\.0, which this file uses, now has a known security problem/.test(u.notice),
+        `[B5 W1] ${label}: ⌘S writes nothing (${u?.writes ?? 0} writes, file unchanged: ${disk === files.deck130}), and says why ("${(u?.notice ?? '').slice(0, 100)}")`)
+    } else {
+      ok(!!u && u.writes > 0 && disk.includes(mark), `[B5 W1] ${label}: ⌘S writes the file (${u?.writes ?? 0} writes)`)
+    }
+    await ctx.close()
+  }
 }
 
 // ===== [T2] the network over open, edit, save and export =====================================================
