@@ -33,6 +33,7 @@ import { Store } from './store.ts'
 import { Canvas, Z_MAX, Z_MIN, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
+import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -281,6 +282,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
+      more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()
       more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
       more.item(isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…'), passwordDialog, { off: store.readOnly })
@@ -657,6 +659,54 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     dlg.open()
   }
 
+  // ── import
+  function pickDrawio(): void {
+    const input = el('input')
+    input.type = 'file'
+    input.accept = '.drawio,.xml,.svg,.png'
+    input.addEventListener('change', () => {
+      const f = input.files?.[0]
+      if (f) void importDrawio(f)
+    })
+    input.click()
+  }
+
+  /** Add a draw.io file's pages to this drawing: one undo step, and nothing
+   *  already here is touched. A file that cannot be read changes nothing. */
+  async function importDrawio(file: Blob): Promise<Imported | null> {
+    if (store.readOnly) return null
+    let got: Imported
+    try {
+      got = await readDrawio(new Uint8Array(await file.arrayBuffer()))
+    } catch (e) {
+      toast(importRefused(e))
+      return null
+    }
+    if (store.readOnly) return null
+    store.changeDoc(() => { store.doc.pages.push(...got.pages) })
+    store.openPage(got.pages[0].id)
+    requestAnimationFrame(() => canvas.fit())
+    if (got.lost.length) lostDialog(got)
+    else toast(t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) }))
+    return got
+  }
+
+  function lostDialog(got: Imported): void {
+    const body = el('div', 'd-form')
+    const list = el('ul', 'd-lost')
+    // text nodes: a shape's name is whatever the file called it
+    for (const l of got.lost) list.append(el('li', '', `${lostText(l)}${l.names.length ? `: ${l.names.join(', ')}` : ''}`))
+    body.append(
+      el('p', 'd-hint', t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) })),
+      el('p', 'd-caption', t('What could not be brought in as it was')), list,
+    )
+    const done = el('button', 'd-btn d-primary', t('Done'))
+    done.type = 'button'
+    const dlg = createDialog({ title: t('Import from draw.io'), content: body, actions: [done] })
+    done.addEventListener('click', () => dlg.close())
+    dlg.open()
+  }
+
   function passwordDialog(): void {
     const body = el('div', 'd-form')
     const a = el('input'), b = el('input')
@@ -785,6 +835,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     /** the whole file as a save would write it now (encrypted, if a password is set) */
     file: () => serializeAuto(store.doc),
     loadDoc,
+    /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
+    importDrawio,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
@@ -808,4 +860,34 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     updates: { version: APP_VERSION },
     i18n: i18nApi,
   })
+}
+
+function importRefused(e: unknown): string {
+  switch (e instanceof ImportError ? e.code : 'damaged') {
+    case 'not-drawio': return t('That is not a draw.io file. An SVG or PNG works only if it was exported with a copy of the diagram in it.')
+    case 'too-big': return t('That file is too large to import. Nothing was changed.')
+    case 'empty': return t('There is nothing to import in that file.')
+    default: return t('That draw.io file is damaged and could not be read. Nothing was changed.')
+  }
+}
+
+function lostText(l: Lost): string {
+  const n = { n: String(l.n) }
+  switch (l.code) {
+    case 'shape': return t('{n} shape(s) of a kind this app does not have, drawn as rectangles', n)
+    case 'picture': return t('{n} picture(s) left out', n)
+    case 'link': return t('{n} link(s) left out', n)
+    case 'data': return t('{n} shape(s) with data fields, left out', n)
+    case 'hidden': return t('{n} hidden item(s) left out', n)
+    case 'label-format': return t('{n} label(s) whose formatting was flattened', n)
+    case 'label-place': return t('{n} label(s) that sit somewhere else', n)
+    case 'label-long': return t('{n} label(s) cut short', n)
+    case 'gradient': return t('{n} gradient(s) made one colour', n)
+    case 'direction': return t('{n} turned or flipped shape(s) drawn the usual way round', n)
+    case 'tip': return t('{n} line end(s) of a kind this app does not have, drawn as arrows', n)
+    case 'end': return t('{n} line end(s) that came loose', n)
+    case 'points': return t('{n} line(s) with too many corners, simplified', n)
+    case 'unreachable': return t('{n} item(s) that belong to nothing in the file, left out', n)
+    case 'swimlane': return t('{n} swimlane(s) made into frames', n)
+  }
 }

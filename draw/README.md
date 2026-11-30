@@ -26,8 +26,12 @@ What this slice does not have yet, stated plainly:
 - **No live collaboration.** The model is shaped for the shared sync engine
   (flat properties, one item array per page), but no session is wired up. A
   drawing is edited by one person at a time.
-- **No importers.** It opens `bento/draw` files and nothing else. "Replace
-  from JSON" takes a `bento/draw` document.
+- **One importer, draw.io's, and no exporter to it.** Labels become plain
+  text; pictures, links, data fields, gradients and hidden layers are left
+  out; a shape this app does not have becomes a rectangle. The app lists all
+  of it after an import. Nothing else is imported: "Replace from JSON" takes
+  a `bento/draw` document. The reader has only been tried on files written by
+  hand in draw.io's format, never yet on one saved by draw.io itself.
 - **Connectors do not follow a turn.** A turned shape is drawn and sized
   turned, but its connectors still meet its upright outline (router rule set
   1 does not know about rotation). Frames cannot be turned.
@@ -136,6 +140,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 ```
 
 The browser rigs drive the built file with Playwright, so build first
@@ -171,6 +176,7 @@ script or a test harness can tell at once what state the file is in:
 | `serialize()` | The document as JSON text. |
 | `file()` | The whole file as a save would write it now (encrypted, if a password is set). |
 | `loadDoc(json)` | Replace the drawing from `bento/draw` JSON text. The file keeps its identity and mode. Throws if the text is not a readable drawing. |
+| `importDrawio(blob)` | Add a draw.io file's pages. Resolves to `{ pages, items, lost }`, or `null` if the file was refused. |
 | `describe()` | The drawing as text: each shape and what it connects to. |
 | `exportSvg(selectionOnly = false)` | The current page, or the selection, as a standalone SVG document (a string). |
 | `add(kind, x, y, text?, extra?)` | Add a shape centred on a page point. Returns its id. |

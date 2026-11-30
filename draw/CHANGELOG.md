@@ -70,5 +70,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   picks one, the arrow keys move it and Delete removes it.
 - **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
   easier to catch with a finger.
-- **Not in this version.** No live collaboration, no importers from other
-  formats, and the interface is in English only.
+- **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG
+  exports that carry a copy of the diagram. Its pages are added to the drawing
+  in one undo step: shapes, connectors still attached, labels, colours and
+  corners. A list says what could not be brought in, such as pictures, links
+  and shapes this app does not have. Nothing in the file is run or fetched.
+- **Not in this version.** No live collaboration, no importer but draw.io's,
+  and the interface is in English only.

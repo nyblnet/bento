@@ -241,3 +241,6 @@ html, body {
   .d-sel, .d-h, .d-h-arm, .d-marquee, .d-ghost { stroke: Highlight; }
   .d-btn.on { outline: 2px solid Highlight; }
 }
+
+/* what an import could not bring in */
+.d-lost { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
