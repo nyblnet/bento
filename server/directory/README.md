@@ -45,8 +45,21 @@ Every write of one of these brings the alarm forward to its time
 |---|---|
 | `/v1/bind/start`, `/v1/bind/complete`, `/v1/lookup`, `/v1/delete`, `/v1/delete/start`, `/v1/delete/complete` | retired: **410** `{error: "gone"}` for any method (a preflight included) and body; nothing is read, mailed or stored (account deletion uses new paths, `/v1/roster/delete*`) |
 | `GET /v1/keys` | the directory's public keys, for diagnosis (clients trust the list in the signed release) |
+| `GET /v1/log/checkpoint` | the roster transparency log's latest checkpoint (a C2SP signed note) with every witness cosignature, `text/plain; charset=utf-8`, `cache-control: max-age=60` |
+| `GET /v1/log/checkpoint/<size>` | an archived hourly checkpoint, else 404 |
+| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) |
 
 The roster's routes and the sign-in host's are below.
+
+**The roster transparency log is write-only at launch** (`src/rosterlog.js`,
+`src/vrf.js`). The directory appends a leaf for roster events and publishes
+witnessed checkpoints; no route returns a leaf, an account index or a proof,
+and any other `/v1/log/` path or method answers 404. Leaf, index and
+checkpoint formats are fixed (docs/DECISIONS.md, 2026-11-30), so entry and
+proof routes can be added later without changing anything already logged.
+The log's keys are minted offline with `node server/directory/logkeys.mjs
+keygen --out <path>` (prints only the public halves); `MIN_COUNTERSIGN_AT`
+and `LOG_WITNESSES` are `[vars]` in `wrangler.toml`.
 
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
@@ -114,6 +127,7 @@ node scripts/test-directory.ts          # the retired routes, the address normal
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
 node scripts/test-directory-lever.ts    # the incident lever, its records, D1 both ways, and lever.mjs's drill and dry run
+node scripts/test-directory-log.ts      # the roster log: VRF vectors, leaf grammar, tree, checkpoints, a test witness, time rules, routes
 node scripts/test-directory-mutants.ts  # each rule loosened in turn must turn a rig red
 node scripts/test-directory-void-page.mjs [--chrome]  # the void page in a real browser (Playwright; PLAYWRIGHT_MODULE)
 ```

@@ -23,7 +23,11 @@
 //     resyncs after a 409, and whose outage never stops an append or the
 //     self-signed checkpoint; the time rules (floor, backdating, future); an
 //     identical leaf appended once; configuration drift and missing keys
-//     answering 500 to every op.
+//     answering 500 to every op;
+//   · its public routes: GET /v1/log/checkpoint, /v1/log/checkpoint/<size> and
+//     /v1/log/info with their headers, and nothing else (no entry, tile,
+//     proof or index route; POST answers 404); no answer carries a leaf, an
+//     account index or a proof.
 
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -35,6 +39,7 @@ import { b64uEnc } from '../kernel/src/statements.ts'
 import { testWitness, verifyConsistency } from './lib/test-witness.mjs'
 import nodeCrypto from 'node:crypto'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
+import worker, { LOG_ROUTES } from '../server/directory/src/worker.js'
 
 let fails = 0, passes = 0
 const ok = (c: unknown, n: string) => { if (c) { passes++; if (process.env.ROWS) console.log('ok   ' + n) } else { fails++; console.log('FAIL ' + n) } }
@@ -402,6 +407,52 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   const mi = await op({ op: 'info' }, new RosterLog(store() as never, logEnv({ ...minted.secrets }) as never))
   ok(mi.status === 200 && mi.j.logKey === minted.vkey && mi.j.vrfPub === minted.vrfPub && !JSON.stringify(mi.j).includes(JSON.parse(minted.secrets.LOG_KEY_JWK).d) && !JSON.stringify(mi.j).includes(minted.secrets.VRF_KEY), 'logkeys.mjs: minted keys configure the log, and info carries only their public halves')
 }
+// ---------- rows 15 and 16: the public routes, and nothing that reads the log ----------
+{
+  const ns = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) }) }
+  const wenv = { ROSTER_LOG: ns } as Record<string, unknown>
+  const bodies: string[] = []
+  const get = async (path: string, method = 'GET', e = wenv) => {
+    const r = await worker.fetch(new Request(`https://id.bento.page${path}`, { method, ...(method === 'POST' ? { body: '{}' } : {}) }), e as never)
+    const t = await r.text(); bodies.push(t)
+    return { r, t }
+  }
+  const hdr = (r: Response) => r.headers.get('access-control-allow-origin') === '*' && r.headers.get('x-content-type-options') === 'nosniff' && /default-src 'none'/.test(r.headers.get('content-security-policy') ?? '') && r.headers.get('x-frame-options') === 'DENY'
+  const c = await get(LOG_ROUTES.checkpoint)
+  const latest = (await op({ op: 'checkpoint' })).j.note
+  ok(c.r.status === 200 && c.t === latest && c.r.headers.get('content-type') === 'text/plain; charset=utf-8' && c.r.headers.get('cache-control') === 'max-age=60' && hdr(c.r), 'routes: GET /v1/log/checkpoint is the latest checkpoint with its cosignatures, text/plain, max-age=60, CORS *, nosniff, CSP')
+  const sz = Number(latest.split('\n')[1])
+  const a = await get(`${LOG_ROUTES.checkpoint}/${sz}`), a1 = await get(`${LOG_ROUTES.checkpoint}/1`)
+  ok(a.r.status === 200 && a.t === latest && a1.r.status === 200 && a1.t.split('\n')[1] === '1' && hdr(a.r), 'routes: GET /v1/log/checkpoint/<size> answers an archived checkpoint')
+  const miss = await Promise.all(['/2', '/0', '/01', '/x', '/1/', '/9999999999999'].map((s) => get(LOG_ROUTES.checkpoint + s)))
+  ok(miss.every((m) => m.r.status === 404), 'routes: a size never checkpointed, zero, a leading zero, not a number or too long answers 404')
+  const inf = await get(LOG_ROUTES.info)
+  const ij = JSON.parse(inf.t)
+  ok(inf.r.status === 200 && hdr(inf.r) && ij.origin === ORIGIN && ij.logKey === logVkey && ij.vrfPub === b64uEnc(publicKey(vrfSk)) && ij.minCountersignAt === FLOOR && Array.isArray(ij.witnesses) && typeof ij.genesis === 'string' &&
+    Object.keys(ij).sort().join() === 'genesis,logKey,minCountersignAt,origin,vrfPub,witnesses', 'routes: GET /v1/log/info is {origin, logKey, vrfPub, minCountersignAt, witnesses, genesis} and nothing more')
+  const others = await Promise.all(['/v1/log/', '/v1/log', '/v1/log/entries', '/v1/log/tile/0/000', '/v1/log/proof', '/v1/log/index', '/v1/log/leaf/0', '/v1/log/checkpoint/1/proof', '/v1/log/consistency'].map((pth) => get(pth)))
+  ok(others.every((o) => o.r.status === 404), 'routes: no other /v1/log path answers (no entry, tile, proof or index route)')
+  const before = await sizeNow()
+  const posts = await Promise.all([LOG_ROUTES.checkpoint, LOG_ROUTES.info, `${LOG_ROUTES.checkpoint}/1`, '/v1/log/append'].map((pth) => get(pth, 'POST')))
+  ok(posts.every((o) => o.r.status === 404) && (await sizeNow()) === before, 'routes: POST to any /v1/log path answers 404 and appends nothing')
+  const pre = await worker.fetch(new Request(`https://id.bento.page${LOG_ROUTES.checkpoint}`, { method: 'OPTIONS' }), wenv as never)
+  ok(pre.status === 204 && pre.headers.get('access-control-allow-methods') === 'GET, OPTIONS' && pre.headers.get('access-control-allow-origin') === '*', 'routes: a preflight is GET only, CORS *')
+  const down = await get(LOG_ROUTES.checkpoint, 'GET', {})
+  const drift = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => new RosterLog(st as never, logEnv({ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }) as never).fetch(new Request(u, i)) }) }
+  const dr = await get(LOG_ROUTES.info, 'GET', { ROSTER_LOG: drift })
+  ok(down.r.status === 500 && dr.r.status === 500 && JSON.parse(dr.t).error === 'log' && !dr.t.includes('drift'), 'routes: no log binding, or a log in drift, answers 500 and names nothing inside')
+  // write-only: no answer carries a leaf, an account index, or any stored hash but a published root
+  const leaves = [...st.m].filter(([k]) => k.startsWith('leaf:')).map(([, v]) => v as string)
+  const idxs = leaves.map((l) => l.split('.')[2]).filter((i) => i !== ZERO_IDX)
+  const roots = new Set(bodies.flatMap((b) => b.split('\n').filter((_, i, a) => i === 2 && a[0] === ORIGIN)))
+  const hashes = [...st.m].filter(([k]) => k.startsWith('node:')).map(([, v]) => v as string).filter((h) => !roots.has(h))
+  const all = bodies.join('\n')
+  ok(leaves.length > 10 && idxs.length > 5 && hashes.length > 10, 'write-only: the scan has leaves, indexes and hashes to look for')
+  ok(!all.includes('rl1.') && leaves.every((l) => !all.includes(l)), 'write-only: no route answer carries a leaf')
+  ok(idxs.every((i) => !all.includes(i)), 'write-only: no route answer carries an account index')
+  ok(hashes.every((h) => !all.includes(h)), 'write-only: no route answer carries a tree hash other than a published root (no proof)')
+}
+
 Date.now = realNow
 
 // ---------- paths: the roster log never reaches a shipped surface ----------

@@ -874,6 +874,11 @@ const MUTANTS: Mutant[] = [
     to: "      out += line + '\\n'" },
   { name: 'rlog: no retry after a witness 409', file: 'rosterlog.js', from: '{ old = Number(text.trim()); continue }', to: '{ return \'\' }' },
   { name: 'rlog: a missing witness list refused (it must be allowed)', file: 'rosterlog.js', from: "JSON.parse(env.LOG_WITNESSES ?? '[]')", to: 'JSON.parse(env.LOG_WITNESSES)' },
+  { name: 'rlog routes: a POST reaches the log route', file: 'worker.js', from: "  if (req.method !== 'GET' || (p !== LOG_ROUTES.checkpoint", to: "  if ((req.method !== 'GET' && req.method !== 'POST') || (p !== LOG_ROUTES.checkpoint" },
+  { name: 'rlog routes: any /v1/log path answers the latest checkpoint', file: 'worker.js', from: "(p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)", to: "(p !== LOG_ROUTES.info && !archived && !p.startsWith(LOG_ROUTES.prefix))" },
+  { name: 'rlog routes: the checkpoint served without CORS', file: 'worker.js', from: "headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }", to: "headers: { ...BASE, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }" },
+  { name: 'rlog routes: an info op that lists the leaves', file: 'rosterlog.js', from: "genesis: await this.state.storage.get('genesis') })", to: "genesis: await this.state.storage.get('genesis'), leaves: [...(await this.state.storage.list({ prefix: 'leaf:' })).values()] })" },
+  { name: 'rlog routes: a log failure passed through with its reason', file: 'worker.js', from: "  if (r.status !== 200) return json(500, { error: 'log' })\n", to: "  if (r.status !== 200) return json(500, await r.json())\n" },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
