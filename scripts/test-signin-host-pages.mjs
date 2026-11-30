@@ -149,7 +149,7 @@ const storageName = async (address) => hex(await crypto.subtle.digest('SHA-256',
 /** A fresh directory: { handler, mails, stub, store(address) }. */
 function world() {
   const mails = []
-  const env = { ...directoryLogEnv(), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(dirMod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(dirMod.Roster, env)
   env.LEDGER = namespace(dirMod.Ledger, env)
   env.OBINDEX = namespace(dirMod.ObIndex, env)

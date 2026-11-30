@@ -114,6 +114,7 @@ import { indexOb, obDayKey } from './obindex.js'
 import { leverOp, leverRevert } from './lever.js'
 import { chainOpts, checkCosign, ckConsent, linkOut, ripeAt, sinceOf, X5_WAIT_MS } from './consent.js'
 import { floor } from './floor.js'
+import { LogError, accountLeaf } from './rosterlog.js'
 
 const MIN = 60_000, DAY = 86_400_000
 
@@ -207,20 +208,23 @@ export const ownNonce = () => b64uEnc(crypto.getRandomValues(new Uint8Array(16))
 
 let signer = null
 /**
- * The directory's countersign over a rip. text, with its online key
+ * The rip. text the directory will countersign, with its online key
  * (DIR_KEY_JWK, a private P-256 JWK; DIR_KID names it). Throws when the key is
- * not configured, BEFORE anything is stored: no link enters the chain
- * without its countersign.
+ * not configured or a time is before the floor, BEFORE anything is logged or
+ * stored: no link enters the chain without its countersign.
  */
-async function countersign(env, r) {
+function ripText(env, r) {
   if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
+  floor(env, r.requestedAt, r.ripenedAt)
+  return buildRip({ ...r, kid: env.DIR_KID })
+}
+/** The countersign over a rip. text ripText built (and the log took). */
+async function countersign(env, rip) {
   if (!signer || signer.jwk !== env.DIR_KEY_JWK) {
     const key = await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
     signer = { jwk: env.DIR_KEY_JWK, key }
   }
-  floor(env, r.requestedAt, r.ripenedAt)
-  const rip = buildRip({ ...r, kid: env.DIR_KID })
-  return { rip, ripSig: await signStatement(signer.key, rip) }
+  return signStatement(signer.key, rip)
 }
 
 /** An assertion's signature counter (authenticator data bytes 33-36), or null when it does not read. */
@@ -372,7 +376,7 @@ export class Roster {
   async alarm() {
     const s = this.state.storage
     const now = Date.now()
-    await this.ripen(now)
+    await this.ripen(now, true)
     await this.sweepSpent(now)
     const next = []
     const kept = await this.purge(now)
@@ -381,7 +385,7 @@ export class Roster {
     // a held change comes due again once the hold is off (released early, a later run of ripen does it)
     const h = await this.held(now)
     // while a deletion run is under way its hold has no end: keep the run's own retry instead, a minute on
-    if (p && p.mailed === true) next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0))
+    if (p && p.mailed === true) next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))
     for (const k of (await s.list({ prefix: 'spent:', limit: 1 })).keys()) next.push(spentUntil(k))
     if (next.length) await s.setAlarm(Math.max(Math.min(...next), now + 1000)) // never a past time: it would fire in a loop
   }
@@ -437,7 +441,7 @@ export class Roster {
    * slot frees (the person may have had the notice; a change that then never
    * happens is the safe side).
    */
-  async ripen(now) {
+  async ripen(now, fromAlarm = false) {
     const s = this.state.storage
     const p = await s.get('pend')
     if (!p) return
@@ -449,7 +453,18 @@ export class Roster {
     // F1: a Remove or a reset pressed before the deadline holds the change while
     // its mail goes; the change must not take effect under it
     if (await this.held(now)) return
-    await this.apply(p, now, 'ripen')
+    // The roster log takes the ripening leaf before its countersign (link). A
+    // log outage leaves the change WAITING (not in effect: a void still stops
+    // it) and must not take down the op that ripened on its way: the change is
+    // tried again a minute on, and only the alarm says so.
+    try {
+      await this.apply(p, now, 'ripen')
+    } catch (e) {
+      if (!(e instanceof LogError)) throw e
+      this.logRetry = now + 60_000
+      await this.schedule(this.logRetry)
+      if (fromAlarm) console.log(`roster: a due change waits on the roster log: ${e.message}`)
+    }
   }
 
   // --- the hold (F1) ---------------------------------------------------------------
@@ -594,12 +609,40 @@ export class Roster {
     const h = await parseRos(ros)
     if (!h.ok) throw new Error('a link that does not parse') // never: each was built or parsed before
     const hash = await sha256b64u(ros)
-    const { rip, ripSig } = await countersign(this.env, { rosHash: hash, requestedAt, ripenedAt: now, auth, cause })
+    // LOG BEFORE COUNTERSIGN: the ripening leaf is in the roster log before the
+    // rip. is signed, so no countersigned link exists that the log lacks. A
+    // retry after a stop between the two reuses the first ripenedAt (stored
+    // under logged:<hash> before the append), so it logs the same leaf, which
+    // the log answers with its first index; only a time the log has since
+    // excluded (it never took that leaf) is replaced by now.
+    const logged = await s.get(`logged:${hash}`)
+    let ripenedAt = Number.isSafeInteger(logged?.ripenedAt) ? logged.ripenedAt : now
+    let rip
+    for (let attempt = 0; ; attempt++) {
+      rip = ripText(this.env, { rosHash: hash, requestedAt, ripenedAt, auth, cause })
+      await s.put(`logged:${hash}`, { ripenedAt })
+      try {
+        await accountLeaf(this.env, s, h.value.address, 'r', requestedAt, ripenedAt, rip)
+        break
+      } catch (e) {
+        if (!(e instanceof LogError) || e.reason !== 'backdated' || ripenedAt === now || attempt) throw e
+        ripenedAt = now
+      }
+    }
+    const ripSig = await countersign(this.env, rip)
     const prev = await s.get('head')
-    const head = { ros, hash, seq: h.value.seq, members: h.value.members, ripenedAt: now, createdAt: prev?.createdAt ?? now }
-    await s.put(`link:${String(head.seq).padStart(8, '0')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt: now, ...extra })
+    const head = { ros, hash, seq: h.value.seq, members: h.value.members, ripenedAt, createdAt: prev?.createdAt ?? ripenedAt }
+    await s.put(`link:${String(head.seq).padStart(8, '0')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt, ...extra })
     await s.put('head', head)
+    await s.delete(`logged:${hash}`)
     return head
+  }
+
+  /** A per-account leaf (rosterlog.js accountLeaf) for this account; throws LogError. */
+  async logLeaf(T, address, t1, t2, payload) { return accountLeaf(this.env, this.state.storage, address, T, t1, t2, payload) }
+  /** The same, best effort: for a stop, which must never wait on the log. False (and a line) when it failed. */
+  async tryLogLeaf(T, address, t1, t2, payload) {
+    try { await this.logLeaf(T, address, t1, t2, payload); return true } catch (e) { console.log(`roster: a ${T} leaf was not logged: ${e && e.message}`); return false }
   }
 
   /** The waiting change `p` takes effect (or a member's self-removal, at once). */
@@ -952,6 +995,15 @@ export class Roster {
       // mailer accepted lets the change wait to take effect. If the mailer
       // refuses, nothing is queued and the request fails (security's D1).
       await s.put('pend', { ...p, mailed: false })
+      // the roster log takes the request (q) before its notice goes: a refusal queues nothing, as a mailer outage does
+      try {
+        await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)
+      } catch (e) {
+        if (!(e instanceof LogError)) throw e
+        const q = await s.get('pend')
+        if (q && q.mailed === false && q.ros === p.ros && q.requestedAt === p.requestedAt) await s.delete('pend')
+        return out(503, { error: 'mail' })
+      }
       // The notice can take a while (up to the mailer's timeout), and the slot
       // is not held against the rest of the world meanwhile: a send that outlives
       // unsentDropMs lets a later request drop this change and queue its own,
@@ -1026,7 +1078,9 @@ export class Roster {
 
       if (a.choice === 'cancel') {
         // the change is dropped at once; the mail that says so is best effort,
-        // so a mailer outage never stands between the person and a cancel
+        // so a mailer outage never stands between the person and a cancel; and
+        // so is its leaf in the roster log (v): a stop never waits on the log
+        await this.tryLogLeaf('v', address, now, null, `cancel.${p.hash ?? await sha256b64u(p.ros)}`)
         await s.delete('pend')
         // C3: a stopped reset puts back the removal it set aside, with its own time and undo link
         const back = kind === 'reset' && p.parked ? p.parked : null
@@ -1060,6 +1114,7 @@ export class Roster {
         // link), and its queued removal is dropped
         const r = parked ?? p
         const target = r.change.pub
+        await this.tryLogLeaf('v', address, now, null, `undo.${r.hash ?? await sha256b64u(r.ros)}`)
         const back = cur.members.map((m) => (m.pub === target ? { ...m, quarantined: false } : m))
         const uRos = buildRos({ address, seq: cur.seq + 1, prev: cur.hash, members: back, dirNonce: ownNonce(), created: now })
         const head = await this.link(uRos, { auth: 'u', cause: cur.hash, requestedAt: now, now, kind: 'undo' })
@@ -1074,7 +1129,9 @@ export class Roster {
           resetAt = now + ROSTER_WAIT_MS
           const { parked: _set, ...reset } = p
           // C4′: the re-ask keeps the reset's FIRST request time, which a member's stop judges the account's age by
-          await s.put('pend', { ...reset, ros, hash: await sha256b64u(ros), requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
+          const rh = await sha256b64u(ros)
+          await this.tryLogLeaf('q', address, now, resetAt, `reset.${rh}`)
+          await s.put('pend', { ...reset, ros, hash: rh, requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })
           await this.schedule(resetAt)
         } else {
           await s.delete('pend')
@@ -1107,6 +1164,15 @@ export class Roster {
       const removesAt = now + ROSTER_WAIT_MS
       const ut = await mintToken('void')
       const hold = await this.takeHold(now, 'remove')
+      // the roster log takes the stop (v) and the removal it queues (q) before the notice goes: a refusal changes nothing
+      try {
+        await this.logLeaf('v', address, now, null, `remove.${p.hash ?? await sha256b64u(p.ros)}`)
+        await this.logLeaf('q', address, now, removesAt, `removal.${await sha256b64u(xRos)}`)
+      } catch (e) {
+        if (!(e instanceof LogError)) throw e
+        await this.dropHold(hold)
+        return out(503, { error: 'mail' })
+      }
       const sent = await notifyHow(this.env, address, 'A passkey on your bento/id account was suspended', [
         `At ${when(now)} the link in an email cancelled the ${kind === 'deletion' ? 'DELETION of this account' : 'change'} asked for at ${when(p.requestedAt)}, and suspended ${await named(target, records[target])}, which asked for it.`,
         `That ${kind === 'deletion' && p.signerKind && p.signerKind !== 'pk' ? 'key' : 'passkey'} can no longer be used. It will be removed from this account at ${when(removesAt)}.`,
@@ -1203,6 +1269,14 @@ export class Roster {
       const setAside = waiting && waiting.kind === 'removal' ? waiting : null
       // F1: the roster is held while the notice goes, so what it says stays true
       const hold = await this.takeHold(now, 'reset')
+      // the roster log takes the request (q) before its notice goes: a refusal queues nothing
+      try {
+        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)
+      } catch (e) {
+        if (!(e instanceof LogError)) throw e
+        await this.dropHold(hold)
+        return out(503, { error: 'mail' })
+      }
       const sent = await notify(this.env, a.address, 'A reset of your bento/id account is waiting', [
         `At ${when(now)} a reset of this bento/id account was asked for ${HOW[how]}, with a link mailed to this address.`,
         `It takes effect at ${when(resetAt)}, 72 hours after it was asked for. Then every passkey on this account is removed, and its only passkey is the new one, ${await fingerprint(reg.value.pub)}, made at the reset.`,
@@ -1284,6 +1358,7 @@ export class Roster {
       // D6: the kernel's proof does not compare signature counters; the directory does, in this same step
       if ((count !== 0 || rec.signCount !== 0) && count <= rec.signCount) return out(400, { error: 'assertion-sign-count' })
       await s.put(`pk:${who.pub}`, { ...rec, signCount: count })
+      await this.tryLogLeaf('v', (await parseRos(cur.ros)).value.address, now, null, `member.${p.hash ?? await sha256b64u(p.ros)}`)
       const back = await this.stopReset(p, now, 'stopped')
       const records = await this.records(cur.members)
       const address = (await parseRos(cur.ros)).value.address

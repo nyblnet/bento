@@ -475,6 +475,22 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok((await sign({ from: M, to: M - 1, issuedAt: M })) === null, 'floor: inc. with to at MIN - 1 is never signed (from and issuedAt at MIN)')
   ok(/^inc\.inc-floor\./.test(String(await sign({ from: M, to: null, issuedAt: M }))) && /^inc\.inc-floor\./.test(String(await sign({ from: M, to: M, issuedAt: M }))), 'floor: inc. exactly at MIN signs, to null passing as the open sentinel')
   ok((await signIncident({ ...denv, MIN_COUNTERSIGN_AT: undefined }, { id: 'inc-floor', from: M, to: null, issuedAt: M }).then(() => 'signed', () => null)) === null, 'floor: inc. with MIN_COUNTERSIGN_AT missing is never signed (fail closed)')
+  // an incident record the lever issues is logged (i) before it is signed; with the log down it is never signed
+  let logDown = false
+  const ns = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => { if (logDown) throw new TypeError('down'); return log.fetch(new Request(u, i)) } }) }
+  const lenv = { ...denv, ROSTER_LOG: ns }
+  now += MINUTE
+  const before = await sizeNow()
+  logDown = true
+  const refused = await signIncident(lenv, { id: 'inc-log', from: now - HOUR, to: null, issuedAt: now }, { log: true }).then(() => 'signed', (e: Error) => e.name)
+  logDown = false
+  ok(refused === 'LogError' && (await sizeNow()) === before, 'incident: with the log down a lever record is never signed (LogError), nothing appended')
+  const signed = await signIncident(lenv, { id: 'inc-log', from: now - HOUR, to: null, issuedAt: now }, { log: true })
+  const il = parseLeaf((await st.storage.get(`leaf:${String(before).padStart(12, '0')}`)) as string)
+  ok((await sizeNow()) === before + 1 && !!il && il.T === 'i' && il.idx === ZERO_IDX && il.t1 === now && il.commit === (await commitOf(new Uint8Array(0), signed.inc)), 'incident: a lever record appends one public i leaf (unsalted commit to the inc. text, issuedAt) before it is signed')
+  const quiet = await sizeNow()
+  await signIncident(lenv, { id: 'inc-var', from: now - HOUR, to: null, issuedAt: now - HOUR })
+  ok((await sizeNow()) === quiet, 'incident: a hand-published record (no log option) appends nothing')
 }
 
 Date.now = realNow

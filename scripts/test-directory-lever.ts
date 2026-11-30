@@ -59,7 +59,7 @@
 //       F2 end, an id in both stores, a future t0, an early run, signIncident's
 //       to <= issuedAt; N4 a void owed to a failed mail; N5 the script's exit
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import * as workerModule from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
@@ -175,7 +175,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  ...directoryLogEnv(), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)

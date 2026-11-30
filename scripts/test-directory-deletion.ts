@@ -27,7 +27,7 @@
 //     no time never executes; no budget holds the notice back; the routes are
 //     new paths with their own challenge audience.
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { ROSTER_LIMITS } from '../server/directory/src/roster.js'
@@ -41,6 +41,7 @@ import { buildAdel, buildRos, parseRos, verifyDeletion, readAfterDeletion, parse
 import { AsyncLocalStorage } from 'node:async_hooks'
 // @ts-ignore: a .mjs helper
 import { directoryLogEnv } from './lib/directory-log-env.mjs'
+import { parseLeaf, commitOf, leafSalt } from '../server/directory/src/rosterlog.js'
 
 let fails = 0, passes = 0
 /** when set, the delFail-th storage delete from now throws (a storage error part way through a purge) */
@@ -125,7 +126,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  ...directoryLogEnv(), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -1186,6 +1187,48 @@ for (const lapsed of [false, true]) {
   env.MIN_COUNTERSIGN_AT = m0
   const rec = (await storeOf(fl)).get('rdel') as { text?: string } | undefined
   ok(!!rec && parseRdel(String(rec.text)).ok && parseRdel(String(rec.text)).value!.requestedAt === asked && !(await storeOf(fl)).get('head'), 'floor: with the request exactly at MIN_COUNTERSIGN_AT the record is signed and carried out (positive control)')
+}
+
+{
+  // the roster transparency log: the request (q) before its notice, the record (d) before it is signed, and erasure
+  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean }
+  const last = () => parseLeaf(LOG.leaves().at(-1)!)!
+  now += DAY
+  const lg = 'del-log@example.com'
+  const [G1] = await twoKeys(lg)
+  LOG.down = true
+  const m0 = mailbox.length
+  const dn = await askDelete(lg, G1)
+  ok(dn.status === 503 && !(await pendOf(lg)) && mailbox.length === m0, `log down: a deletion request is refused (503), nothing queued, nothing mailed (${dn.status})`)
+  LOG.down = false
+  const n0 = LOG.leaves().length
+  const d = await askDelete(lg, G1)
+  const p = await pendOf(lg)
+  const q = last()
+  const salt0 = (await storeOf(lg)).get('logSalt') as string
+  const opensQ = async (salt: Uint8Array) => q.commit === (await commitOf(await leafSalt(salt, `deletion.${p?.headHash}`), `deletion.${p?.headHash}`))
+  ok(d.status === 202 && LOG.leaves().length === n0 + 1 && q.T === 'q' && q.t1 === now && q.t2 === Number(p?.ripensAt) && (await opensQ(b64uDec(salt0)!)),
+    `a deletion request appends one q leaf (deletion.<the head it names>) under the account's salt (${d.status})`)
+  now += DELETE_WAIT_MS
+  // log down when it comes due: nothing signed, nothing removed, still waiting
+  LOG.down = true
+  await fire(await rosterObj(lg))
+  ok((await storeOf(lg)).get('head') && (await pendOf(lg)) && !(await storeOf(lg)).get('rdel'), 'log down when the deletion is due: no record signed, nothing removed, it still waits')
+  LOG.down = false
+  const n1 = LOG.leaves().length
+  await fire(await rosterObj(lg))
+  const rdel = (await storeOf(lg)).get('rdel') as { text: string; rlSalt: string } | undefined
+  const dl = last()
+  ok(!!rdel && LOG.leaves().length === n1 + 1 && dl.T === 'd' && dl.t2 === now && dl.commit === (await commitOf(b64uDec(rdel.rlSalt)!, rdel.text)),
+    'the deletion appends one d leaf before its record is signed, and it opens from the salt kept in the retained record')
+  // erasure: the account's logSalt is gone with it, and nothing stored anywhere opens its other leaves
+  const st = await storeOf(lg)
+  const everything = allStores.flatMap((m) => [...m.values()]).map((v) => JSON.stringify(v) ?? '')
+  ok(!st.has('logSalt') && !st.has('vrf') && everything.every((v) => !v.includes(salt0)), 'erasure: after the deletion no stored key or value anywhere holds the account\'s logSalt (nor its cached index)')
+  const candidates = allStores.flatMap((m) => [...m.values()]).flatMap((v) => JSON.stringify(v)?.match(/[A-Za-z0-9_-]{43}/g) ?? []).map((x) => b64uDec(x)).filter((b): b is Uint8Array => !!b && b.length === 32)
+  let opened = false
+  for (const c of candidates) if (await opensQ(c)) opened = true
+  ok(candidates.length > 0 && !opened, `erasure: the deletion request's q leaf opens under none of the ${candidates.length} 32-byte values still stored`)
 }
 
 // =====================================================================

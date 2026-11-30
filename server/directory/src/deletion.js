@@ -50,6 +50,7 @@ import { accountNameOf, buildRdel, parseAdel, parseRos, verifyAdel, DELETE_WAIT_
 import { PASSKEY } from './passkey.js'
 import { unindexOb } from './obindex.js'
 import { floor } from './floor.js'
+import { LogError, accountLeaf } from './rosterlog.js'
 
 export const DELETION_OPS = Object.freeze(['deleteRequest'])
 
@@ -70,15 +71,22 @@ function counterOf(ad) {
 }
 
 let dirSigner = null
-/** The directory's signature over the rdel. text, with its online key; throws when it is not configured. */
-async function signRecord(env, rec) {
+/**
+ * The directory's signature over the rdel. text, with its online key; throws
+ * when it is not configured. The roster log takes the record (a d leaf) BEFORE
+ * it is signed; its salt is returned to be kept in the retained record, which
+ * is published anyway, so the d leaf still opens once the account's logSalt
+ * is gone with the rest of it.
+ */
+async function signRecord(env, s, address, rec) {
   if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
   if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
     dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
   floor(env, rec.requestedAt, rec.deletedAt)
   const text = buildRdel({ ...rec, kid: env.DIR_KID })
-  return { text, sig: await signStatement(dirSigner.key, text) }
+  const { salt } = await accountLeaf(env, s, address, 'd', rec.requestedAt, rec.deletedAt, text)
+  return { text, sig: await signStatement(dirSigner.key, text), rlSalt: salt }
 }
 
 /** The stored deletion record, as peers get it: { text, sig }, or null. */
@@ -163,6 +171,14 @@ export async function deletionOp(obj, a, now, h) {
       const q = await s.get('pend')
       return !!q && q.mailed === false && q.ros === p.ros && q.requestedAt === p.requestedAt
     }
+    // the roster log takes the request (q, over the head it names) before its notice goes: a refusal queues nothing
+    try {
+      await accountLeaf(obj.env, s, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)
+    } catch (e) {
+      if (!(e instanceof LogError)) throw e
+      if (await ours()) await s.delete('pend')
+      return out(503, { error: 'mail' })
+    }
     const records = await obj.records(cur.members)
     const asker = member.kind === 'pk' ? await h.named(member.pub, records[member.pub])
       : `the ${KIND_WORD[member.kind]} ${await h.fingerprint(member.pub)}`
@@ -231,7 +247,7 @@ async function executeDeletionOnce(obj, p, now, h) {
   const name = await accountNameOf(address)
   if (!name) throw new Error('an address with no storage name') // never: the head parsed
   // the record FIRST: without the key nothing is removed
-  const rec = await signRecord(obj.env, {
+  const rec = await signRecord(obj.env, s, address, {
     accountName: b64uEnc(name), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: p.requestedAt, deletedAt: now, by: 'm',
   })
   // From here the run holds the roster (security's M6 on #1018): the index calls below open the input gate, and the

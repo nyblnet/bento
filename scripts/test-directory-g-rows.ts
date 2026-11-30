@@ -57,7 +57,7 @@
 // check-id-hosting.mjs's; R7 and U1-U3 need real authenticators.
 // scripts/test-directory-g-rows-mutants.ts breaks each row's guard in turn.
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { HOME_ORIGIN, SIGNIN_ORIGIN } from '../server/directory/src/passkey.js'
@@ -147,7 +147,7 @@ const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirK
 const DIR_KEYS = { 'dir-1': DIR_PUB }
 const leverKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const env: Record<string, unknown> = {
-  ...directoryLogEnv(), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   LEVER_PUBKEY: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', leverKp.publicKey))),
   MAILER: { send: (m: Mail) => outgoing(() => { mailbox.push(m) }) },
 }

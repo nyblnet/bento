@@ -887,6 +887,23 @@ const MUTANTS: Mutant[] = [
   { name: 'floor: the watt. countersign skips it', file: 'browsers.js', from: '  floor(env, now, expires, ...(m === 0 ? [] : [m]))\n', to: '' },
   { name: 'floor: the inc. signer skips it', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '' },
   { name: 'floor: the inc. signer skips its end', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '  floor(env, from, issuedAt)\n' },
+  // --- log before countersign; request, void and incident leaves (rosterlog.js accountLeaf, roster.js, lever.js, obindex.js) ---
+  { name: 'rlog: a ripening leaf\'s failure swallowed (countersigned without the log)', file: 'roster.js',
+    from: "        await accountLeaf(this.env, s, h.value.address, 'r', requestedAt, ripenedAt, rip)\n", to: "        await accountLeaf(this.env, s, h.value.address, 'r', requestedAt, ripenedAt, rip).catch(() => null)\n" },
+  { name: 'rlog: the leaf salt omitted', file: 'rosterlog.js', from: '  const salt = await leafSalt(b64uDec(ls), payload)\n', to: '  const salt = new Uint8Array(0)\n' },
+  { name: 'rlog: a retry makes a second ripening time', file: 'roster.js',
+    from: '    let ripenedAt = Number.isSafeInteger(logged?.ripenedAt) ? logged.ripenedAt : now\n', to: '    let ripenedAt = now\n' },
+  { name: 'rlog: a log outage at ripening takes the op down', file: 'roster.js',
+    from: "      if (!(e instanceof LogError)) throw e\n      this.logRetry = now + 60_000", to: "      throw e\n      this.logRetry = now + 60_000" },
+  { name: 'rlog: a log outage at ripening retries in a tight loop', file: 'roster.js', from: 'h ? h.until : 0, this.logRetry ?? 0))', to: 'h ? h.until : 0))' },
+  { name: 'rlog: a member request logged after its notice', file: 'roster.js',
+    from: "      try {\n        await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      } catch (e) {",
+    to: "      if (false) try {\n        await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      } catch (e) {",
+    also: [{ from: "      await s.put('pend', { ...p, mailed: true })\n      await this.schedule(p.ripensAt)\n", to: "      await s.put('pend', { ...p, mailed: true })\n      await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      await this.schedule(p.ripensAt)\n" }] },
+  { name: 'rlog: a reset request not logged', file: 'roster.js', from: "        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)\n", to: '' },
+  { name: 'rlog: Remove\'s queued removal not logged', file: 'roster.js', from: "        await this.logLeaf('q', address, now, removesAt, `removal.${await sha256b64u(xRos)}`)\n", to: '' },
+  { name: 'rlog: a cancel not logged', file: 'roster.js', from: "        await this.tryLogLeaf('v', address, now, null, `cancel.${p.hash ?? await sha256b64u(p.ros)}`)\n", to: '' },
+  { name: 'rlog: a lever record signed without its i leaf', file: 'obindex.js', from: "  if (log) await publicLeaf(env, 'i', issuedAt, inc)\n", to: '' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper

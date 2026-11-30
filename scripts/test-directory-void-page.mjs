@@ -141,7 +141,7 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey))
 async function world(mod) {
   const mails = []
-  const env = { ...directoryLogEnv(), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(mod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(mod.Roster, env)
   env.LEDGER = namespace(mod.Ledger, env)
   env.OBINDEX = namespace(mod.ObIndex, env)

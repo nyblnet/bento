@@ -17476,3 +17476,36 @@ Guarded by rows in `scripts/test-directory-roster.ts`,
 `test-directory-log.ts`, each signer with its own mutant. Every rig that runs
 the real directory takes its test value from
 `scripts/lib/directory-log-env.mjs`.
+
+## 2026-11-30 — bento/id directory: the roster log is written before anything is countersigned
+
+The roster transparency log (see the earlier entry on its formats) now takes
+its leaves in the directory's write paths
+(`server/directory/src/roster.js`, `deletion.js`, `lever.js`, `obindex.js`):
+
+- **Log before countersign.** A chain link's ripening leaf is appended before
+  its `rip.` is signed, a deletion record's before its `rdel.`, a lever
+  incident record's before its `inc.`. If the log refuses or cannot be
+  reached, nothing is signed or stored, exactly as with a missing key.
+  Over-logging is harmless; a countersigned statement the log lacks is the
+  hole this closes.
+- **Requests before their notice.** Each queued change (member change, reset,
+  the removal after a Remove or a lever revert, deletion) is appended once its
+  slot is held and before its waiting notice is mailed; a refusal queues
+  nothing and answers as a mailer outage does.
+- **Stops never wait on the log.** Cancel, an undo and a member's stop of a
+  reset append their leaf first but act even if the log is down; Remove,
+  which queues a removal, needs its leaves like any request.
+- **A log outage at ripening** leaves the change waiting (not in effect; a
+  void still stops it), retries a minute later, and never fails the request
+  that happened to ripen it. A retry after a stop between the append and the
+  stored link reuses the first ripening time, so it logs the same leaf once.
+- **Erasure.** Per-account leaves are salted with a secret held in the
+  account's object; deleting the account deletes it, so none of that
+  account's leaves can be opened again. The deletion record, which is
+  published anyway, keeps its own leaf's salt.
+- Hand-published incident records (the `INCIDENTS` configuration) are not
+  logged: they live in the deployed configuration and carry their own times.
+- Guarded by rows in `scripts/test-directory-roster.ts`,
+  `test-directory-deletion.ts` and `test-directory-log.ts`, with mutants in
+  `test-directory-mutants.ts` and `test-directory-deletion-mutants.ts`.

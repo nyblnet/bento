@@ -28,6 +28,7 @@ import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
 import { MAIL_TIMEOUT_MS } from './mail.js'
 import { floor } from './floor.js'
+import { publicLeaf } from './rosterlog.js'
 
 /** The instance that holds the incident records and the lever's nonces. */
 export const INCIDENTS_NAME = 'incidents'
@@ -113,10 +114,13 @@ async function dirKey(env) {
  * never later than `issuedAt` (security's nit on #949): an open record has no
  * `to`, and closing one issues it again.
  */
-export async function signIncident(env, { id, from, to, issuedAt }) {
+export async function signIncident(env, { id, from, to, issuedAt }, { log = false } = {}) {
   if (to !== null && to > issuedAt) throw new Error('an incident record may not end after it is issued')
   floor(env, from, issuedAt, ...(to === null ? [] : [to]))
   const inc = buildInc({ id, from, to, issuedAt, kid: env.DIR_KID })
+  // a record the lever issues now goes into the roster log (an i leaf) BEFORE it is signed. The hand-published
+  // INCIDENTS records (browsers.js) are not: they sit in the deployed configuration, and their times are their own
+  if (log) await publicLeaf(env, 'i', issuedAt, inc)
   return { id, from, to, issuedAt, kid: env.DIR_KID, inc, sig: await signStatement(await dirKey(env), inc) }
 }
 

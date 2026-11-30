@@ -61,6 +61,22 @@ The log's keys are minted offline with `node server/directory/logkeys.mjs
 keygen --out <path>` (prints only the public halves); `MIN_COUNTERSIGN_AT`
 and `LOG_WITNESSES` are `[vars]` in `wrangler.toml`.
 
+**Log before countersign.** Every chain link's ripening (`r`) is appended to
+the log before its `rip.` is signed, a deletion record (`d`) before its
+`rdel.`, and an incident record the lever issues (`i`) before its `inc.`; a
+log that refuses or is unreachable signs and stores nothing. Each queued
+request (`q`: a member change, a reset, the removal after a Remove or a
+lever revert, a deletion) is appended after its slot is held and before its
+waiting notice goes; a refusal queues nothing and answers as a mailer
+outage does. Stops (`v`: Cancel, Remove, an undo, a member's stop of a
+reset) are appended before they act; Remove's is required, the others are
+best effort, so a log outage never stands between the person and a stop. A
+change that comes due while the log is down stays waiting (a void still
+stops it) and is retried a minute on; the op that ripened it carries on.
+Hand-published `INCIDENTS` records are not logged: they sit in the deployed
+configuration. Per-account leaves are salted with a secret the account's
+deletion destroys; the deletion record keeps its own leaf's salt.
+
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
 `{error: "internal"}` that names nothing inside.

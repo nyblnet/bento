@@ -66,6 +66,7 @@ import { INCIDENT_ENROL } from './browsers.js'
 import { voidLink } from './links.js'
 import { dayOf, putIncident, shardPage, signIncident, spendLeverNonce, storedIncidents } from './obindex.js'
 import { HOW, fingerprint, mintToken, named, notify, ownNonce, rosterLines, voidLines, when } from './roster.js'
+import { LogError } from './rosterlog.js'
 
 const MIN = 60_000, DAY = 86_400_000
 
@@ -134,7 +135,7 @@ export async function leverRoute(req, env, json) {
   if (c.op === 'open') {
     if (rec) return rec.from === c.t0 && rec.to === null ? json(200, { ok: true, record: { id: rec.id, from: rec.from, to: rec.to } }) : json(409, { error: 'exists' })
     if (c.t0 > now) return json(400, { error: 'future' })
-    const r = await signIncident(env, { id: c.id, from: c.t0, to: null, issuedAt: now })
+    const r = await signIncident(env, { id: c.id, from: c.t0, to: null, issuedAt: now }, { log: true })
     await putIncident(env, r)
     return json(200, { ok: true, record: { id: r.id, from: r.from, to: r.to } })
   }
@@ -142,7 +143,7 @@ export async function leverRoute(req, env, json) {
     if (!rec) return json(404, { error: 'no-incident' })
     if (rec.from !== c.t0 || c.t1 <= rec.from || c.t1 > now) return json(400, { error: 'window' })
     if (rec.to !== null) return rec.to === c.t1 ? json(200, { ok: true, record: { id: rec.id, from: rec.from, to: rec.to } }) : json(409, { error: 'closed' })
-    const r = await signIncident(env, { id: c.id, from: rec.from, to: c.t1, issuedAt: now })
+    const r = await signIncident(env, { id: c.id, from: rec.from, to: c.t1, issuedAt: now }, { log: true })
     await putIncident(env, r)
     return json(200, { ok: true, record: { id: r.id, from: r.from, to: r.to } })
   }
@@ -398,6 +399,14 @@ export async function leverRevert(obj, th, now, origin, out) {
   const ut = await mintToken('void')
   // F1: the undo link must reach the person before anything changes, and stay true while it goes
   const hold = await obj.takeHold(now, 'revert')
+  // the roster log takes the removal the revert queues (q) before the notice goes: a refusal changes nothing
+  try {
+    await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)
+  } catch (e) {
+    if (!(e instanceof LogError)) throw e
+    await obj.dropHold(hold)
+    return out(503, { error: 'mail' })
+  }
   const sent = await notify(obj.env, address, 'A passkey on your bento/id account was suspended', [
     `At ${when(now)} the link in the security incident email reverted the change that added ${await named(rv.target, records[rv.target])}.`,
     `That passkey can no longer be used. It will be removed from this account at ${when(removesAt)}. The passkey that asked for the change is not affected.`,

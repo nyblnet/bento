@@ -41,7 +41,7 @@
 // without the time rules: a retry after a crash adds nothing new.
 
 import { b64uEnc, b64uDec } from '../../../kernel/src/statements.ts'
-import { publicKey as vrfPublicKey } from './vrf.js'
+import { publicKey as vrfPublicKey, accountIndex } from './vrf.js'
 
 const MIN = 60_000, HOUR = 60 * MIN
 export const LOG_LIMITS = {
@@ -381,3 +381,60 @@ export class RosterLog {
     return out
   }
 }
+
+// ---------- the writers' side: what the Roster object and the lever call ----------
+
+/** The log refused a leaf or could not be reached. `reason` is the log's error word, when it gave one. */
+export class LogError extends Error {
+  constructor(message, reason = null) { super(message); this.name = 'LogError'; this.reason = reason }
+}
+
+/** Append one leaf to the log; its index, or a thrown LogError (never a quiet failure). */
+export async function appendLeaf(env, leaf) {
+  const ns = env && env.ROSTER_LOG
+  if (!ns || typeof ns.get !== 'function') throw new LogError('ROSTER_LOG is not bound')
+  let r
+  try { r = await ns.get(ns.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify({ op: 'append', leaf }) }) } catch (e) { throw new LogError(`the log is unreachable: ${e && e.message}`) }
+  let j = null
+  try { j = await r.json() } catch { /* below */ }
+  if (r.status !== 200 || !j || !Number.isSafeInteger(j.index)) throw new LogError(`the log refused a leaf (${r.status})`, j && typeof j.error === 'string' ? j.error : null)
+  return j.index
+}
+
+const vrfPubs = new Map()
+/** The VRF secret and its public key, or a thrown LogError when VRF_KEY is not configured. */
+function vrfKeyOf(env) {
+  const sk = typeof env.VRF_KEY === 'string' ? b64uDec(env.VRF_KEY) : null
+  if (!sk || sk.length !== 32) throw new LogError('VRF_KEY is not configured')
+  if (!vrfPubs.has(env.VRF_KEY)) vrfPubs.set(env.VRF_KEY, b64uEnc(vrfPublicKey(sk)))
+  return { sk, pub: vrfPubs.get(env.VRF_KEY) }
+}
+
+/**
+ * Append a per-account leaf (q r v d) from the account's Roster storage `s`:
+ * its VRF index (proved once, cached under `vrf` with its proof) and a salt
+ * HMAC(logSalt, payload), where logSalt is 32 random bytes minted at the
+ * account's first log event under `logSalt`. Deleting the account deletes
+ * both keys, and with logSalt goes every way to open its leaves.
+ * Returns { index, salt (b64u) }; throws LogError.
+ */
+export async function accountLeaf(env, s, address, T, t1, t2, payload) {
+  const k = vrfKeyOf(env)
+  let v = await s.get('vrf')
+  if (!v || v.pub !== k.pub) {
+    const { idx, pi } = await accountIndex(k.sk, address)
+    v = { idx: b64uEnc(idx), pi: b64uEnc(pi), pub: k.pub }
+    await s.put('vrf', v)
+  }
+  let ls = await s.get('logSalt')
+  if (typeof ls !== 'string') { ls = b64uEnc(crypto.getRandomValues(new Uint8Array(32))); await s.put('logSalt', ls) }
+  const salt = await leafSalt(b64uDec(ls), payload)
+  const leaf = buildLeaf({ T, idx: v.idx, t1, t2, commit: await commitOf(salt, payload) })
+  return { index: await appendLeaf(env, leaf), salt: b64uEnc(salt) }
+}
+
+/** Append a public leaf (i: an incident record), unsalted and not per account. Throws LogError. */
+export async function publicLeaf(env, T, t1, payload) {
+  return appendLeaf(env, buildLeaf({ T, idx: ZERO_IDX, t1, commit: await commitOf(new Uint8Array(0), payload) }))
+}
+
