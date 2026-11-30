@@ -40,7 +40,7 @@ import {
 } from './model.ts'
 import {
   RESPONSE_FILE_EXT,
-  type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
+  type CollectState, type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
 } from './contract.ts'
 import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
@@ -275,6 +275,21 @@ async function holdingLanguage<T>(lang: HTMLSelectElement, run: () => Promise<T>
   try { return await run() } finally { lang.disabled = false }
 }
 
+/**
+ * How long a collector waits for another window's save, and how long its own
+ * may take, before the page says so. Nothing already started is ever cancelled.
+ * Measured on the real app with a real file handle (OPFS), IndexedDB and lock:
+ * a small collector held the lock for up to 36 ms, a full 32 MB one for up to
+ * 1.6 s on a CPU slowed six times. This is five times that. A network or cloud
+ * drive was not measured: one slower than this only brings the warning up.
+ */
+const SAVE_LIMIT_MS = 8000
+/** How often a response that is only in the window is tried again. */
+const SAVE_RETRY_MS = 15000
+
+/** Gave up WAITING for the lock: nothing was read or written. */
+class LockBusyError extends Error {}
+
 /** The form copy: the whole page is the form. No bar, no builder, no results. */
 function bootFill(doc: FormDoc, frozen?: 'version'): void {
   document.getElementById('bento-splash')?.remove()
@@ -373,8 +388,35 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let keptRevision = -1
   /** a copy was downloaded, which this page cannot check */
   let downloaded = false
-  /** a submit or a save is still writing: too early to say it failed */
+  /** saves under way, and how many of them are past their limit */
   let writing = 0
+  let overdue = 0
+  /** the last try ended waiting for another window's save */
+  let blocked = false
+  /** this browser gave no lock: as before, the warning shows and nothing waits */
+  let lockless = false
+  /** what a downloaded file holds, and what somebody said they checked */
+  let exported = new Set<string>()
+  let checked = new Set<string>()
+  const watchers = new Set<() => void>()
+  const atRisk = (): boolean => dirty && keptRevision !== revision
+  const allIn = (cts: Set<string>): boolean => !!doc.sealed?.length && doc.sealed.every((e) => cts.has(e.ct))
+  const collectState = (): CollectState => {
+    const phase = !atRisk() ? 'kept' : writing > overdue ? 'saving' : 'unsaved'
+    return { phase, exported: allIn(exported), next: phase === 'kept' || allIn(checked) || lockless }
+  }
+  /** Time one save. It is never cancelled: past its limit, the page says so. */
+  const begin = (): (() => void) => {
+    let late = false
+    writing++
+    const timer = window.setTimeout(() => { late = true; overdue++; paint() }, SAVE_LIMIT_MS)
+    return () => {
+      window.clearTimeout(timer)
+      writing--
+      if (late) overdue--
+      paint()
+    }
+  }
   const status = (text: string): void => { statusLine.textContent = text }
   /** what the page has to say, as words that can be said again in another language */
   const said: (() => string)[] = []
@@ -385,15 +427,20 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     handBtn.disabled = n === 0
     saveBtn.disabled = !!frozen
     saveBtn.classList.toggle('fm-dirty', dirty)
-    if (!dirty || keptRevision === revision) risk.hidden = true
-    else if (!writing) {
-      risk.hidden = false
-      const words = downloaded
-        ? t('A copy was downloaded, but this page cannot check it. Make sure you have it before closing this window.')
+    // A save under way hides nothing once it is past its limit. A copy read
+    // back from the browser is safe, but a stuck file is still worth saying.
+    const inBrowserOnly = !atRisk() && dirty && overdue > 0 && hasFileHandle()
+    risk.hidden = !inBrowserOnly && collectState().phase !== 'unsaved'
+    if (!risk.hidden) {
+      const words = inBrowserOnly ? t('These responses are kept in this browser, but not in the file yet. A save is still under way.')
+        : downloaded || allIn(exported) ? t('A copy was downloaded, but this page cannot check it. Make sure you have it before closing this window.')
+        : overdue > 0 ? t('Not saved yet: a save is taking a long time. Some responses are only in this window. Keep it open.')
+        : blocked ? t('Not saved yet: another window is still saving. Some responses are only in this window. Keep it open and try again.')
         : t('Some responses are only in this window. Before closing it, press Save, or save the responses as their own file.')
       if (riskWords.textContent !== words) riskWords.textContent = words
       riskBtn.textContent = t('Save responses…')
     }
+    for (const fn of [...watchers]) fn()
   }
 
   const saves = new SaveQueue<FormDoc>({ getDocument: () => doc, getRevision: () => revision })
@@ -403,13 +450,39 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   // the windows. Anything that cannot be taken in stops the write.
 
   /** Run alone among this collector's windows. `alone` is false where the
-   *  browser has no locks. `run` is started once, whatever happens. */
+   *  browser has no locks. `run` is started once, whatever happens.
+   *
+   *  ONLY THE WAIT HAS A LIMIT. A save that has started keeps the lock until
+   *  its own calls finish, however long that is: its write could still land,
+   *  so nothing here steals or lets go of the lock, or writes without it.
+   *  `started` and `gaveUp` are set in one step each and each checks the
+   *  other, so a lock that arrives as the wait runs out either runs or is
+   *  given back unused, and never both. */
   const exclusive = async <T>(run: (alone: boolean) => Promise<T>): Promise<T> => {
     let started = false
+    let gaveUp = false
     const once = (alone: boolean): Promise<T> => { started = true; return run(alone) }
-    try {
-      if (navigator.locks) return await navigator.locks.request(`bento-form-collector-${doc.docId}`, () => once(true)) as T
-    } catch (err) { if (started) throw err }
+    if (navigator.locks) {
+      const wait = new AbortController()
+      const timer = window.setTimeout(() => {
+        if (started) return
+        gaveUp = true
+        wait.abort()
+      }, SAVE_LIMIT_MS)
+      try {
+        return await navigator.locks.request(`bento-form-collector-${doc.docId}`, { signal: wait.signal }, () => {
+          if (gaveUp) throw new LockBusyError()
+          window.clearTimeout(timer)
+          blocked = false
+          return once(true)
+        }) as T
+      } catch (err) {
+        if (started) throw err
+        if (gaveUp) { blocked = true; throw new LockBusyError() }
+        // no lock to be had on this origin: as where there are none
+      } finally { window.clearTimeout(timer) }
+    }
+    lockless = true
     return once(false)
   }
   const absorb = (list: unknown): boolean => {
@@ -507,13 +580,16 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   /** Whether the file now holds everything this document does. */
   const save = async (quiet: boolean): Promise<boolean> => {
     if (frozen) return false
-    writing++
+    // whatever an earlier save said is not about this one
+    status(quiet ? '' : t('Saving…'))
+    let end = (): void => {}
     try {
-      // Before the lock: a picker can stay open for minutes, and the other
+      // Before the lock, and before the clock: a picker can stay open for minutes, and the other
       // windows must still be able to keep what they collect. A sealed
       // collector's file cannot be read here, so it keeps the plain path, with
       // the kernel's own refusal when the file has changed.
-      if (!isBodySealed() && !hasFileHandle() && !(await pickFile())) return false
+      if (!isBodySealed() && !hasFileHandle() && !(await pickFile())) { status(''); return false }
+      end = begin()
       return await exclusive(async (alone) => {
         await keepNow(alone)
         for (let tries = 0; ; tries++) {
@@ -534,7 +610,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
               throw new Error(t('The file does not hold every response. Save the responses as their own file.'))
             }
             if (current && out.isCurrent()) dirty = false
-            if (!quiet) status(t('Saved'))
+            if (!quiet) status(dirty ? '' : t('Saved'))
             return !dirty
           } catch (err) {
             // it changed between the read and the write: read it again
@@ -543,12 +619,16 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
         }
       })
     } catch (err) {
+      if (err instanceof LockBusyError) {
+        if (!quiet) status(t('Not saved yet: another window is still saving. Try again.'))
+        return false
+      }
       status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
       // what was just taken in from the file belongs in the browser's copy too
       await keep()
       return false
     } finally {
-      writing--
+      end()
       paint()
     }
   }
@@ -556,8 +636,32 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   /** Never rejects: by the time it runs the response is already in the
    *  document, and a submit that failed here would be sent in twice. */
   const keep = async (): Promise<boolean> => {
-    try { return await exclusive(keepNow) } catch { return false } finally { paint() }
+    const end = begin()
+    try { return await exclusive(keepNow) } catch { return false } finally { end() }
   }
+
+  /** Keep what this window holds, in its usual place. One at a time: a call
+   *  during a run makes that run go round once more. It only ever stores
+   *  envelopes the document already has, so trying again adds nothing. */
+  let storing = false
+  let again = false
+  const store = async (): Promise<void> => {
+    again = true
+    if (storing) return
+    storing = true
+    try {
+      while (again) {
+        again = false
+        // save() merges the browser's copy first, under the same lock
+        if (hasFileHandle()) await save(true)
+        else await keep()
+      }
+    } finally {
+      storing = false
+      paint()
+    }
+  }
+  window.setInterval(() => { if (atRisk() && !writing) void store() }, SAVE_RETRY_MS)
 
   /** "Saved" is only true while it stays true: another device, or an older
    *  build in another window, can write over either copy. Looked at again
@@ -576,6 +680,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   // longer could give one person's answers to the next.
   let redrawing = false
   let held: Answers | null = null
+  /** the response on the screen after Submit, until the next person starts: a
+   *  redraw comes back to it, never to an empty form */
+  let current: Submitted | null = null
   const opts: FillOpts = {
     ...base,
     loadDraft: () => { const a = held; held = null; return a },
@@ -591,16 +698,20 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
       revision++
       dirty = true
       downloaded = false
-      writing++
-      try {
-        // save() merges the browser's copy first, under the same lock
-        if (hasFileHandle()) await save(true)
-        else await keep()
-      } finally { writing-- }
-      paint()
-      return { ...s, code: '' }
+      // Sealed and held: fill mode clears the answers now. Keeping it goes on
+      // by itself, so a save that never ends can never hold the answers here.
+      current = { ...s, code: '' }
+      void store()
+      return current
     }),
-    collector: { onNext: () => status('') },
+    collector: {
+      onNext: () => { current = null; status('') },
+      state: collectState,
+      watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
+      retry: () => { void store() },
+      exportAll: () => exportAll(),
+      confirmExport: () => { if (allIn(exported)) { checked = new Set(exported); paint() } },
+    },
   }
   let unmount: Unmount | null = null
   /** Everything this page says in the reader's language, as in bootFill. */
@@ -616,7 +727,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     paint()
     redrawing = true
     try { unmount?.() } finally { redrawing = false }
-    unmount = mountFill(main, opts)
+    unmount = mountFill(main, current ? { ...opts, resume: current } : opts)
     held = null
   }
   lang.onchange = () => {
@@ -628,18 +739,30 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   }
 
   saveBtn.onclick = () => { void save(false) }
-  riskBtn.onclick = () => handBtn.click()
-  window.addEventListener('focus', () => { void recheck().catch(() => { dirty = true; paint() }) })
-  handBtn.onclick = () => {
+  riskBtn.onclick = () => exportAll()
+  window.addEventListener('focus', () => {
+    void recheck().catch((err) => {
+      // could not look: nothing new is known about the file
+      if (!(err instanceof LockBusyError)) { dirty = true; paint() }
+    })
+  })
+  /** Every sealed response this window holds, in the file the owner already
+   *  imports (a response is known by its id, so importing it twice adds it
+   *  once). A download: it never touches the file Save writes to, and it
+   *  proves nothing, so nothing stops being "not saved" because of it. */
+  function exportAll(): void {
     if (!doc.sealed?.length) return
     downloadFile(encodeFileMany(doc.sealed), `${fileBase(doc.title)} responses${RESPONSE_FILE_EXT}`)
+    exported = new Set(doc.sealed.map((e) => e.ct))
     status(t('Give that file to the form\'s owner. Only they can open what is in it.'))
+    paint()
   }
+  handBtn.onclick = () => exportAll()
   window.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save(false) }
   })
   window.addEventListener('beforeunload', (e) => {
-    if (dirty && keptRevision !== revision) e.preventDefault()
+    if (atRisk()) e.preventDefault()
   })
 
   if (frozen) said.push(NEWER)

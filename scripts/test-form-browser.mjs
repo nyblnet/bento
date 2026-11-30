@@ -257,7 +257,7 @@ try {
         else break
       }
       await col.locator('[data-fill] button[type="submit"]').click()
-      await col.waitForSelector('[data-next-person]', { timeout: 5000 })
+      await col.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
       return { typing, text: await col.evaluate(() => document.documentElement.outerHTML), kept: await stored(col), saved: await col.evaluate(() => window.bento.serialize()) }
     }
     const P1 = 'Hedy Collector-One', P2 = 'Grace Collector-Two'
@@ -397,13 +397,23 @@ try {
       }
       await p.locator('[data-fill] button[type="submit"]').click()
     }
+    /** The save after a Submit has ended, one way or the other. */
+    const settled = (p) => p.waitForSelector('.fm-fill-done[data-phase]:not([data-phase="saving"])', { timeout: 12000 })
+    /** Save the responses as their own file, and say it is there. Gives its text. */
+    const exportAndCheck = async (p, check = true) => {
+      const dl = p.waitForEvent('download', { timeout: 5000 })
+      await p.locator('[data-export]').click({ timeout: 2000 })
+      const text = readFileSync(await (await dl).path(), 'utf8')
+      if (check) await p.locator('[data-checked]').check({ timeout: 2000 })
+      return text
+    }
     /** One person, start to finish; the new ciphertext. */
     const submit = async (p) => {
-      if (await p.locator('[data-next-person]').count()) await p.locator('[data-next-person]').click()
+      if (await p.locator('[data-next-person]').count()) await p.locator('[data-next-person]').click({ timeout: 5000 })
       const had = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
       await fill(p)
       await send(p)
-      await p.waitForSelector('[data-next-person]', { timeout: 5000 })
+      await settled(p)
       return p.evaluate((h) => window.bento.doc.sealed.map((e) => e.ct).filter((x) => !h.includes(x))[0], had)
     }
     const save = async (p) => {
@@ -511,7 +521,9 @@ try {
     const lost = await submit(a)
     const risk = a.locator('.fm-collect-risk')
     const first = [await warns(a), await a.evaluate((x) => window.bento.doc.sealed.some((e) => e.ct === x), lost)]
-    await a.locator('[data-next-person]').click()
+    const shut = await a.locator('[data-next-person]').isDisabled()
+    await exportAndCheck(a)
+    await a.locator('[data-next-person]').click({ timeout: 5000 })
     await a.locator('.fm-lang').selectOption('de')
     const inGerman = await risk.innerText()
     await a.locator('.fm-lang').selectOption('en')
@@ -525,8 +537,8 @@ try {
     await risk.locator('button').click({ timeout: 2000 }).catch(() => {})
     const got = await dl
     const rescued = got ? readFileSync(await got.path(), 'utf8') : ''
-    ok([...first, ...after].every(Boolean) && /Speichern/.test(inGerman) && asked === 1 && !a.isClosed(),
-      `with the file and the browser's store both failing, the response stays in the window, the warning outlasts the next person and a change of language, and closing really asks (${[...first, ...after].join()}, asked ${asked})`)
+    ok([...first, shut, ...after].every(Boolean) && /heruntergeladen/.test(inGerman) && asked === 1 && !a.isClosed(),
+      `with the file and the browser's store both failing, the response stays in the window, the next person waits for a checked file, the warning outlasts them and a change of language, and closing really asks (${[...first, shut, ...after].join()}, asked ${asked})`)
     ok(rescued.includes(lost) && await warns(a), 'its only button saves the responses as their own file, and a download does not count as saved')
     off.disk.fail = ''
     ok(await save(a) === 'Saved' && inFile(off.disk, [lost]) && !await warns(a), 'once the disk works, Save writes it and the warning goes')
@@ -631,7 +643,7 @@ try {
       if (!locked) await send(p)
       await p.waitForTimeout(100)
       const seals = await p.evaluate(() => { window.__go(); return window.__seals })
-      await p.waitForFunction(() => !document.querySelector('.fm-lang').disabled && document.querySelector('.fm-fill-done'))
+      await p.waitForFunction(() => !document.querySelector('.fm-lang').disabled && document.querySelector('.fm-fill-done'), null, { timeout: 10000 })
       ok(locked && seals === 1, `${what}: the language picker is off while a response is sealed, so it is sent once (sealed ${seals}, picker off ${locked}), and back on after`)
       await x.c.close()
     }
