@@ -450,8 +450,9 @@ dismissSplash()
    * apply() downloads it. check(url) accepts an override for testing.
    */
   /** true inside an embedded view (a sandboxed frame — Teams, SharePoint):
-   *  no update check, no network at all from the app; storage does not
-   *  persist. Decided once at boot by kernel net.ts sandboxed(). */
+   *  no update check and no network from the app, except the one relay its
+   *  host may declare (kernel net.ts hostRelay); storage does not persist.
+   *  Decided once at boot by kernel net.ts sandboxed(). */
   sandboxed: sandboxed(),
   updates: {
     version: APP_VERSION,

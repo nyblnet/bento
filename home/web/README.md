@@ -709,9 +709,9 @@ then on lets exactly two requests leave the frame: the relay socket and the
 relay blob fetch, each asked for, to that origin, after the app has opted in
 with `allowHostRelay()`. `sandboxed()` still says true, so update checks and
 language packs stay refused, and a Teams pane, where nobody declares anything,
-is unchanged. No app opts in yet, and no release carries this kernel, so no
-shell joins from the frame. The app halves (slides' join, spaces, type) and the
-notice that tells a joining release from one that does not come next.
+is unchanged. Slides opts in, from the first release after 1.3.0; spaces and
+type do not yet, and dash stays out. The notice that tells a document that
+joined from one that did not comes next.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials
