@@ -17621,3 +17621,34 @@ set / change / remove in the About dialog.
   title and file name.
 - Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
   §7, with the mutant named in its header.
+
+## 2026-11-30 · bento/talk: replies stay in the channel, and a mention is a claimed author id
+
+Both provisional (recommended); bento/talk is unreleased.
+
+- **Replies stay in the channel.** A thread is not a place messages move to.
+  A reply is an ordinary message of its channel, drawn there with a quote of
+  its parent, and the thread pane is a second view of the same messages: the
+  root and every message whose `re` chain reaches it. A reader who never opens
+  a thread misses nothing, and a talk exported or read by a tool has one order.
+- **No thread object in the format.** A thread is computed from `re`
+  (`threadRoots` in `talk/src/model.ts`), so the frozen sync shape is untouched
+  and there is no second container to merge. `re` is a peer's text: the walk
+  ends at a parent that is not in the channel (the message that named it is a
+  root) and at a cycle (its root is the member first in the channel, the same
+  on every replica).
+- **`mentions` holds claimed author ids.** An optional, additive
+  `mentions: string[]` on a message carries the `by` ids picked from the `@`
+  list; the text keeps a plain `@Name`. Ids and not names, because a name is
+  not unique and changes; a plain name in the text, because the message must
+  read the same in a build, an export or a tool that knows nothing of the
+  field. Like `by`, a mention is whatever the sending copy says: it decides
+  how a message and a badge are drawn and must never grant anything.
+- **Which thread is open, and what mentions me, are the reader's.** Neither is
+  written into the document; the mention badge is derived from the reader's
+  own author id and read mark.
+- **People here now are named through presence.** To offer someone who has
+  joined and not written yet, a copy puts the author id it writes under in
+  the presence field for a selection (`sel`), which a talk has no other use
+  for. It is a claim, shown only as a name to pick. A dedicated presence field
+  would say this more plainly and needs a kernel change.

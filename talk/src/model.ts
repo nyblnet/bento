@@ -46,6 +46,9 @@ export interface Message {
   re?: string
   /** When it was last edited (sender's clock). */
   edited?: number
+  /** The author ids (`by`) this message mentions; its text keeps a plain
+   *  `@Name`. CLAIMS, exactly as `by` is: nothing may grant access on them. */
+  mentions?: string[]
   [extra: string]: unknown
 }
 
@@ -212,22 +215,30 @@ export interface Author { by: string; name: string }
  *  it exists so a pasted file does not become one message. */
 export const MAX_TEXT = 16_000
 
-export function post(doc: TalkDoc, channelId: string, who: Author, text: string, re?: string, now = Date.now()): Message | null {
+export function post(doc: TalkDoc, channelId: string, who: Author, text: string, re?: string, now = Date.now(), mentions?: string[]): Message | null {
   const ch = channelOf(doc, channelId)
   const body = text.replace(/\r\n?/g, '\n').slice(0, MAX_TEXT)
   if (!ch || !body.trim()) return null
   const m: Message = { id: uid('m'), by: who.by, name: who.name, at: now, text: body }
   if (re && ch.messages.some((x) => x.id === re)) m.re = re
+  if (mentions?.length) m.mentions = [...new Set(mentions)]
   ch.messages.push(m)
   return m
 }
 
-export function editMessage(doc: TalkDoc, id: string, text: string, now = Date.now()): boolean {
+/** `mentions`, when given, replaces the message's list (empty removes it);
+ *  left out, the list is untouched. */
+export function editMessage(doc: TalkDoc, id: string, text: string, now = Date.now(), mentions?: string[]): boolean {
   const hit = findMessage(doc, id)
   const body = text.replace(/\r\n?/g, '\n').slice(0, MAX_TEXT)
-  if (!hit || !body.trim() || hit.message.text === body) return false
+  if (!hit || !body.trim()) return false
+  const next = mentions && [...new Set(mentions)]
+  const same = !next || next.join('\n') === mentionsOf(hit.message).join('\n')
+  if (hit.message.text === body && same) return false
   hit.message.text = body
   hit.message.edited = now
+  if (next?.length) hit.message.mentions = next
+  else if (next) delete hit.message.mentions
   return true
 }
 
@@ -311,6 +322,135 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   }
   doc.channels = doc.channels.filter((c) => c.id !== id)
   return true
+}
+
+// ───────────────────────────────────────────────────────────────── threads
+//
+// A thread is a root message and every message whose `re` chain leads to it:
+// a reply to a reply belongs to the root's thread. There is no thread object
+// in the format, only `re`, so a thread is always computed.
+
+/**
+ * message id → the id of its thread's root, for every message of a channel.
+ *
+ * `re` is whatever a peer wrote, so the walk assumes nothing. A parent that is
+ * not in the channel (deleted, or never there) ends the walk: the message that
+ * named it is a root. A cycle, which no build writes but a file can hold, has
+ * no top; its root is the member that comes first in the channel, the same
+ * one on every replica.
+ */
+export function threadRoots(ch: Channel): Map<string, string> {
+  const at = new Map<string, number>()
+  ch.messages.forEach((m, i) => at.set(m.id, i))
+  const roots = new Map<string, string>()
+  for (const m of ch.messages) {
+    if (roots.has(m.id)) continue
+    const path: string[] = []
+    const seen = new Set<string>()
+    let cur = m
+    let root: string
+    for (;;) {
+      path.push(cur.id)
+      seen.add(cur.id)
+      const up = typeof cur.re === 'string' ? at.get(cur.re) : undefined
+      if (up === undefined) { root = cur.id; break }
+      const parent = ch.messages[up]
+      const known = roots.get(parent.id)
+      if (known !== undefined) { root = known; break }
+      if (seen.has(parent.id)) {
+        const loop = path.slice(path.indexOf(parent.id))
+        root = loop.reduce((a, b) => (at.get(a)! <= at.get(b)! ? a : b))
+        break
+      }
+      cur = parent
+    }
+    for (const id of path) roots.set(id, root)
+  }
+  return roots
+}
+
+/** The id of the root of the thread a message is in. */
+export function threadRoot(doc: TalkDoc, id: string): string | undefined {
+  const hit = findMessage(doc, id)
+  return hit && threadRoots(hit.channel).get(id)
+}
+
+/** The messages of the thread `id` is in: the root first, then its replies in
+ *  the channel's order. Empty when there is no such message. */
+export function threadOf(doc: TalkDoc, id: string): Message[] {
+  const hit = findMessage(doc, id)
+  if (!hit) return []
+  const roots = threadRoots(hit.channel)
+  const root = roots.get(id)
+  const out = hit.channel.messages.filter((m) => m.id !== root && roots.get(m.id) === root)
+  const top = hit.channel.messages.find((m) => m.id === root)
+  return top ? [top, ...out] : out
+}
+
+/** The replies of a thread, without its root. */
+export const repliesOf = (doc: TalkDoc, rootId: string): Message[] =>
+  threadRoot(doc, rootId) === rootId ? threadOf(doc, rootId).slice(1) : []
+
+// ───────────────────────────────────────────────────────────────── mentions
+//
+// The text keeps a plain `@Name`; `mentions` holds the author ids that were
+// picked. Both are claims by the sending copy.
+
+/** A message's mentioned ids, whatever the field holds. */
+export const mentionsOf = (m: Message): string[] =>
+  Array.isArray(m.mentions) ? m.mentions.filter((x): x is string => typeof x === 'string' && !!x) : []
+
+/** Everyone who has written in this talk: author id → the names they wrote
+ *  under, oldest first (the last one is the name to offer). */
+export function people(doc: TalkDoc): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const c of doc.channels) {
+    for (const m of c.messages) {
+      if (!m.by || !m.name) continue
+      const names = out.get(m.by)
+      if (!names) out.set(m.by, [m.name])
+      else if (names.at(-1) !== m.name) { const i = names.indexOf(m.name); if (i >= 0) names.splice(i, 1); names.push(m.name) }
+    }
+  }
+  return out
+}
+
+const WORD = /[\p{L}\p{N}_]/u
+
+/** `text` cut into runs, the `@Name` runs for the given names marked. A name
+ *  counts only as a whole word after its `@`, and the longest name wins. */
+export function splitMentions(text: string, names: string[]): Array<{ v: string; name?: string }> {
+  const sorted = [...new Set(names.filter(Boolean))].sort((a, b) => b.length - a.length)
+  const out: Array<{ v: string; name?: string }> = []
+  let from = 0
+  let i = sorted.length ? text.indexOf('@') : -1
+  while (i >= 0) {
+    const name = (i === 0 || !WORD.test(text[i - 1]))
+      ? sorted.find((n) => text.startsWith(n, i + 1) && !WORD.test(text[i + 1 + n.length] ?? ' '))
+      : undefined
+    if (name !== undefined) {
+      if (i > from) out.push({ v: text.slice(from, i) })
+      out.push({ v: '@' + name, name })
+      from = i + 1 + name.length
+    }
+    i = text.indexOf('@', name !== undefined ? from : i + 1)
+  }
+  if (from < text.length) out.push({ v: text.slice(from) })
+  return out
+}
+
+/** Longest list of mentions one message carries. */
+export const MAX_MENTIONS = 50
+
+/** The ids to store with `text`: the picked people whose `@Name` is still in
+ *  it. A pick the author then deleted is not a mention. */
+export function mentionIds(text: string, picks: Author[]): string[] {
+  const out: string[] = []
+  for (const p of picks) {
+    if (!p.by || !p.name || out.includes(p.by)) continue
+    if (splitMentions(text, [p.name]).some((r) => r.name !== undefined)) out.push(p.by)
+  }
+  return out.slice(0, MAX_MENTIONS)
 }
 
 // ───────────────────────────────────────────────────────────────── reading

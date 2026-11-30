@@ -26,7 +26,7 @@ import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import {
-  FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText,
+  FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText, threadOf,
   type TalkDoc,
 } from './model.ts'
 import { starterDoc } from './starter.ts'
@@ -196,6 +196,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   const peers = (): PeerInfo[] => (session?.peers() ?? []).map((p) => ({
     actor: p.actor, name: p.name, color: p.color, where: p.slide, typing: p.editing, away: p.away,
+    by: typeof p.sel?.[0] === 'string' ? p.sel[0] : undefined,
   }))
 
   // ─────────────────────────────────────────────────────────── saving
@@ -583,6 +584,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
+    /** the message ids of the thread `id` is in, its root first */
+    thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,
