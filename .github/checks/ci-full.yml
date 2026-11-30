@@ -40,6 +40,8 @@ jobs:
             spaces/package-lock.json
             dash/package-lock.json
             type/package-lock.json
+            talk/package-lock.json
+            form/package-lock.json
 
       - name: Install
         working-directory: slides
@@ -95,6 +97,10 @@ jobs:
       - name: validate (type)
         uses: ./.github/actions/validate-type
 
+      - name: validate (talk)
+        uses: ./.github/actions/validate-talk
+      - name: validate (form)
+        uses: ./.github/actions/validate-form
       - name: validate (mail)
         uses: ./.github/actions/validate-mail
 
@@ -128,6 +134,7 @@ jobs:
             spaces/package-lock.json
             dash/package-lock.json
             type/package-lock.json
+            form/package-lock.json
 
       - name: Install
         # slides' toolchain: the kernel typecheck runs its tsc, and several

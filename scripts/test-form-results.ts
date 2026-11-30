@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/form results rig.  node scripts/test-form-results.ts
+//
+// What this pins:
+//
+//   1. A TEST RESPONSE IS NEVER COUNTED, in the summary or in the export.
+//   2. THE CSV IS EXACT. It is read by spreadsheets and by bento/dash's
+//      importer, so the text is compared byte for byte: quoting, CRLF,
+//      column order, unique headers.
+//   3. A CELL CANNOT BECOME A FORMULA. A respondent's text opening with = + -
+//      or @ is defused, while real numeric columns stay numbers.
+//   4. A STORED ANSWER OF THE WRONG TYPE COUNTS AS NO ANSWER.
+
+import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
+import { counted, summarize, toCSV } from '../form/src/results.ts'
+
+let checks = 0, failures = 0
+const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const H = (s: string) => console.log(`\n=== ${s} ===`)
+const J = (v: unknown) => JSON.stringify(v)
+
+const T0 = Date.UTC(2026, 10, 30, 12, 0, 0)
+const resp = (rid: string, minutes: number, answers: Record<string, unknown>, over: Record<string, unknown> = {}): Response =>
+  ({ rid, at: T0 + minutes * 60_000, rev: 'rev1', answers, ...over }) as Response
+const form = (items: Item[], responses: Response[] | undefined): FormDoc => ({
+  format: FORMAT, version: 1, docId: 'doc-1', title: 'T',
+  pages: [{ id: 'p1', items: items.slice(0, 4) }, { id: 'p2', items: items.slice(4) }],
+  ...(responses ? { responses: Object.fromEntries(responses.map((r) => [r.rid, r])) } : {}),
+})
+
+const ITEMS: Item[] = [
+  { id: 'name', type: 'text', label: 'Name' },
+  { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }, { id: 'f', label: 'Fish' }] },
+  { id: 'intro', type: 'note', label: 'A note takes no answer.' },
+  { id: 'likes', type: 'multi', label: 'Likes', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee' }, { id: 'z', label: 'Water' }] },
+  { id: 'age', type: 'number', label: 'Age' },
+  { id: 'rate', type: 'scale', label: 'Rating' },
+  { id: 'when', type: 'date', label: 'When' },
+  { id: 'city', type: 'dropdown', label: 'City', options: [{ id: 'o', label: 'Oslo' }, { id: 'r', label: 'Rome' }] },
+  { id: 'why', type: 'paragraph', label: 'Why' },
+]
+const RESPONSES = [
+  resp('r3', 20, { name: 'Lin', pet: 'd', likes: ['x', 'y'], age: 30.5, rate: 5, when: '2026-12-01', city: 'r', why: 'third' }),
+  resp('r1', 0, { name: 'Ada', pet: 'c', likes: ['x'], age: 20, rate: 4, when: '2026-11-30', city: 'o', why: 'first' }),
+  resp('rT', 5, { name: 'TESTER', pet: 'f', likes: ['z'], age: 1000, rate: 1, when: '2000-01-01', city: 'o', why: 'test' }, { test: true }),
+  resp('r2', 10, { name: 'Grace', pet: 'd', age: 40, rate: 4 }),
+  resp('r4', 30, { pet: 'd', likes: ['y'], age: -3, rate: 2 }),
+]
+const doc = form(ITEMS, RESPONSES)
+const by = (d: FormDoc) => Object.fromEntries(summarize(d).map((s) => [s.item.id, s]))
+const ns = (s: { counts?: { n: number }[] }) => (s.counts ?? []).map((c) => c.n).join(',')
+
+H('counted: the responses a summary counts')
+{
+  ok(J(counted(doc).map((r) => r.rid)) === J(['r1', 'r2', 'r3', 'r4']), 'test responses are left out; the rest are oldest first')
+  ok(counted(form(ITEMS, undefined)).length === 0 && counted(form(ITEMS, [])).length === 0, 'no responses map, or an empty one: none')
+  ok(counted(form(ITEMS, [resp('a', 0, {}, { test: false }), resp('b', 1, {}, { test: 'yes' })])).length === 2, 'only `test: true` marks a test')
+}
+
+H('summarize: one per question, by type')
+{
+  const all = summarize(doc)
+  ok(J(all.map((s) => s.item.id)) === J(['name', 'pet', 'likes', 'age', 'rate', 'when', 'city', 'why']), 'one summary per question in form order; a note has none')
+  const s = by(doc)
+  ok(s.name.item === doc.pages[0].items[0], 'a summary carries its item')
+
+  ok(s.name.answered === 3 && J(s.name.texts) === J(['Lin', 'Grace', 'Ada']), 'text: the answers, newest first')
+  ok(s.why.answered === 2 && J(s.why.texts) === J(['third', 'first']), 'paragraph likewise')
+  ok(s.when.answered === 2 && J(s.when.texts) === J(['2026-12-01', '2026-11-30']), 'date likewise')
+  ok(s.name.counts === undefined && s.name.mean === undefined, 'text carries no counts and no statistics')
+
+  ok(s.pet.answered === 4 && J(s.pet.counts) === J([{ id: 'c', label: 'Cat', n: 1 }, { id: 'd', label: 'Dog', n: 3 }, { id: 'f', label: 'Fish', n: 0 }]),
+    'choice: a count per option in the item\'s order, zeros included (the test response\'s Fish is not counted)')
+  ok(s.city.answered === 2 && ns(s.city) === '1,1', 'dropdown likewise')
+  ok(s.likes.answered === 3 && ns(s.likes) === '2,2,0', 'multi: each chosen option counts; answered counts respondents, not ticks')
+  ok(s.pet.texts === undefined && s.pet.mean === undefined, 'option types carry no texts and no statistics')
+
+  ok(s.age.answered === 4 && s.age.mean === 21.875 && s.age.median === 25.25 && s.age.min === -3 && s.age.max === 40, 'number: mean, median (even count = midpoint), min, max')
+  ok(s.age.counts === undefined, 'number carries no counts')
+  ok(s.rate.answered === 4 && ns(s.rate) === '0,1,0,2,1' && J(s.rate.counts!.map((c) => c.id)) === J(['1', '2', '3', '4', '5']), 'scale: a count per step of the default 1..5')
+  ok(s.rate.mean === 3.75 && s.rate.median === 4 && s.rate.min === 2 && s.rate.max === 5, 'scale: statistics too')
+
+  const odd = by(form([{ id: 'n', type: 'number', label: '' }], [resp('a', 0, { n: 9 }), resp('b', 1, { n: 1 }), resp('c', 2, { n: 5 })]))
+  ok(odd.n.median === 5 && odd.n.mean === 5, 'median of an odd count is the middle value, not the middle arrival')
+  const wide = by(form([{ id: 's', type: 'scale', label: '', min: 0, max: 10 }], [resp('a', 0, { s: 0 }), resp('b', 1, { s: 10 }), resp('c', 2, { s: 11 })]))
+  ok(wide.s.counts!.length === 11 && wide.s.counts![0].n === 1 && wide.s.counts![10].n === 1 && wide.s.answered === 2, 'scale honours its own ends, and a step off the scale is no answer')
+
+  const empty = by(form(ITEMS, []))
+  ok(empty.age.answered === 0 && empty.age.mean === undefined && empty.age.median === undefined && empty.age.min === undefined, 'no answers: no statistics rather than NaN')
+  ok(J(empty.name.texts) === '[]' && ns(empty.pet) === '0,0,0' && ns(empty.rate) === '0,0,0,0,0', 'no answers: empty texts and zero counts')
+
+  const wrong = by(form(ITEMS, [resp('a', 0, { name: 7, pet: 'zzz', likes: 'x', age: 'old', rate: 2.5, when: ['x'], city: 3, why: '   ' })]))
+  ok(Object.values(wrong).every((x) => x.answered === 0), 'a stored answer of the wrong type, an unknown option or a blank counts as no answer')
+  const part = by(form(ITEMS, [resp('a', 0, { likes: ['x', 'gone', 'x'] })]))
+  ok(part.likes.answered === 1 && ns(part.likes) === '1,0,0', 'an option the question no longer has is not counted, and a repeat counts once')
+  const proto = by(form(ITEMS, [{ rid: 'a', at: 1, rev: 'r', answers: Object.create({ name: 'inherited' }) }]))
+  ok(proto.name.answered === 0, 'an inherited answer is not an answer')
+}
+
+H('CSV: the exact text of a small fixture')
+{
+  const csv = toCSV(doc)
+  const want = [
+    'response,submitted,revision,Name,Pet,Likes: Tea,Likes: Coffee,Likes: Water,Age,Rating,When,City,Why',
+    'r1,2026-11-30T12:00:00Z,rev1,Ada,Cat,TRUE,FALSE,FALSE,20,4,2026-11-30,Oslo,first',
+    'r2,2026-11-30T12:10:00Z,rev1,Grace,Dog,,,,40,4,,,',
+    'r3,2026-11-30T12:20:00Z,rev1,Lin,Dog,TRUE,TRUE,FALSE,30.5,5,2026-12-01,Rome,third',
+    'r4,2026-11-30T12:30:00Z,rev1,,Dog,FALSE,TRUE,FALSE,-3,2,,,',
+    '',
+  ].join('\r\n')
+  ok(csv === want, 'header, one row per counted response oldest first, CRLF line ends, a final CRLF')
+  if (csv !== want) console.log(J(csv), '\n', J(want))
+  ok(!csv.includes('TESTER') && !csv.includes('rT'), 'the test response is not exported')
+  ok(!/[^\r]\n/.test(csv), 'no bare LF ends a line')
+  ok(toCSV(form(ITEMS, undefined)) === want.split('\r\n')[0] + '\r\n', 'no responses: the header row alone')
+  ok(csv.split('\r\n').slice(0, -1).every((l) => l.split(',').length === 13), 'every row has as many cells as the header')
+}
+
+H('CSV: quoting, numbers, options')
+{
+  const items: Item[] = [
+    { id: 't', type: 'text', label: 'Say, "anything"' },
+    { id: 'p', type: 'paragraph', label: 'Two\nlines' },
+    { id: 'n', type: 'number', label: 'N' },
+    { id: 'c', type: 'choice', label: 'C', options: [{ id: 'a', label: 'Yes, please' }, { id: 'b', label: 'No' }] },
+    { id: 'm', type: 'multi', label: 'M', options: [{ id: 'a', label: 'One, two' }, { id: 'b', label: 'B' }] },
+  ]
+  const d = form(items, [
+    resp('r1', 0, { t: 'a,b', p: 'line one\r\nline "two"', n: 1234567.25, c: 'a', m: ['a'] }),
+    resp('r2', 1, { t: ' padded ', p: 'plain', n: 0, c: 'gone', m: [] }),
+    resp('r3', 2, { n: 1e21, m: ['zzz'] }),
+  ])
+  const want = [
+    '"Say, ""anything""","Two\nlines",N,C,"M: One, two",M: B',
+    '"a,b","line one\r\nline ""two""",1234567.25,"Yes, please",TRUE,FALSE',
+    ' padded ,plain,0,,,',
+    ',,1e+21,,,',
+  ].map((l, i) => (i === 0 ? 'response,submitted,revision,' : `r${i},2026-11-30T12:0${i - 1}:00Z,rev1,`) + l).join('\r\n') + '\r\n'
+  const csv = toCSV(d)
+  ok(csv === want, 'commas, quotes and line breaks are quoted per RFC 4180; numbers are plain; an option is exported by its label')
+  if (csv !== want) console.log(J(csv), '\n', J(want))
+  ok(csv.includes(',1234567.25,') && !csv.includes('1,234,567'), 'a number has "." decimals and no grouping')
+  ok(csv.split('\r\n').some((l) => l.startsWith('r2,') && l.endsWith(',0,,,')), 'zero is exported as 0, and an unknown option or an empty multi as empty cells, not FALSE')
+}
+
+H('CSV: a cell cannot become a formula')
+{
+  const items: Item[] = [
+    { id: 't', type: 'text', label: '=HEADER()' },
+    { id: 'p', type: 'paragraph', label: 'P' },
+    { id: 'd', type: 'date', label: 'D' },
+    { id: 'c', type: 'choice', label: 'C', options: [{ id: 'a', label: '+SUM(A1)' }, { id: 'b', label: 'B' }] },
+    { id: 'n', type: 'number', label: 'N' },
+    { id: 's', type: 'scale', label: 'S', min: -5, max: 5 },
+    { id: 'm', type: 'multi', label: '@M', options: [{ id: 'a', label: 'A' }] },
+  ]
+  const d = form(items, [
+    resp('-r1', 0, { t: '=1+1', p: '+cmd|\' /C calc\'!A0', d: '-2026', c: 'a', n: -5, s: -2, m: ['a'] }, { rev: '=rev' }),
+    resp('r2', 1, { t: '@SUM(A1)', p: '\tTabbed', d: '\rCR', n: -0.5 }),
+    resp('r3', 2, { t: '-12', p: 'safe =1+1', n: 3 }),
+    resp('r4', 3, { t: '=A1,"x"', p: "'already" }),
+  ])
+  const rows = toCSV(d).split('\r\n')
+  ok(rows[0] === "response,submitted,revision,'=HEADER(),P,D,C,N,S,'@M: A", 'a header that would run is defused')
+  ok(rows[1] === "'-r1,2026-11-30T12:00:00Z,'=rev,'=1+1,'+cmd|' /C calc'!A0,'-2026,'+SUM(A1),-5,-2,TRUE", '= + - in text, date, option label, rid and revision cells get a leading apostrophe; numeric columns stay numbers')
+  ok(rows[2] === "r2,2026-11-30T12:01:00Z,rev1,'@SUM(A1),'\tTabbed,\"'\rCR\",,-0.5,,", '@, tab and CR are defused too (and CR is then quoted)')
+  ok(rows[3] === "r3,2026-11-30T12:02:00Z,rev1,'-12,safe =1+1,,,3,,", 'a text answer that looks like a negative number is still text; a formula mid-cell is left alone')
+  ok(rows[4] === "r4,2026-11-30T12:03:00Z,rev1,\"'=A1,\"\"x\"\"\",'already,,,,,", 'defusing happens before quoting; an existing apostrophe is not doubled')
+  ok(rows.slice(1, 5).every((r) => !/(^|,)"?[=+@]/.test(r)), 'no cell in any row begins with = + or @')
+}
+
+H('CSV: headers')
+{
+  const items: Item[] = [
+    { id: 'q1', type: 'text', label: 'Name' },
+    { id: 'q2', type: 'text', label: 'Name' },
+    { id: 'q3', type: 'number', label: 'Name' },
+    { id: 'q4', type: 'text', label: 'Name (2)' },
+    { id: 'q5', type: 'text', label: '' },
+    { id: 'q6', type: 'date', label: '   ' },
+    { id: 'q7', type: 'text', label: 'response' },
+    { id: 'q8', type: 'multi', label: 'Pick', options: [{ id: 'a', label: 'Same' }, { id: 'b', label: 'Same' }] },
+    { id: 'q9', type: 'multi', label: '', options: [{ id: 'a', label: 'Only' }] },
+    { id: 'n', type: 'note', label: 'Name' },
+  ]
+  const d = form(items, [resp('r1', 0, { q1: 'a', q2: 'b', q3: 3, q4: 'd', q8: ['b'] })])
+  const [head, row] = toCSV(d).split('\r\n')
+  ok(head === 'response,submitted,revision,Name,Name (2),Name (3),Name (2) (2),q5,q6,response (2),Pick: Same,Pick: Same (2),q9: Only',
+    `duplicates get " (2)", " (3)"; an empty label falls back to the item id; a note has no column (${head})`)
+  ok(new Set(head.split(',')).size === head.split(',').length, 'every header is unique')
+  ok(row === 'r1,2026-11-30T12:00:00Z,rev1,a,b,3,d,,,,FALSE,TRUE,', 'and each answer lands under its own question')
+}
+
+H('CSV: odd responses do not break the export')
+{
+  const d = form(ITEMS.slice(0, 2), [
+    resp('r1', 0, { name: 'ok' }, { at: 8.64e15 + 1 }),
+    resp('r2', 0, { name: 'neg' }, { at: -1 }),
+    resp('r3', 0, { name: 'frac' }, { at: T0 + 999.5 }),
+  ])
+  let csv = 'THREW'
+  try { csv = toCSV(d) } catch { /* reported below */ }
+  const rows = csv.split('\r\n')
+  ok(rows.length === 5, 'a time no calendar can hold does not throw')
+  ok(rows.includes('r1,,rev1,ok,') && rows.includes('r2,1969-12-31T23:59:59Z,rev1,neg,') && rows.includes('r3,2026-11-30T12:00:00Z,rev1,frac,'), 'it exports as an empty cell; other times are ISO 8601 UTC to the second')
+}
+
+console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
+process.exit(failures ? 1 : 0)

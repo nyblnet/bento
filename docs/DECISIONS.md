@@ -17420,3 +17420,149 @@ agent only about a bento/id identity that actor proved in this session
   'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
   (peers carrying real identity possession proofs: unproven, fork, reader,
   label, membership, whoami once, the recheck, each with a mutant).
+
+## 2026-11-30 — bento/talk: a messenger whose file is the conversation (first slice, unreleased)
+
+`talk/` is a new app zone. Nothing is released; these are the choices its first
+slice bakes in, written down so the next change does not contradict them.
+
+- **One file is one talk.** A talk is a set of channels with one membership,
+  and the same format serves a workspace, a community and two people. Format
+  `bento/talk`, version 1, shell `Bento_Talk.bento.html`, appId `bento-talk`,
+  release path `releases/talk/`. Not registered in `scripts/apps.mjs`: there is
+  no release.
+- **The file is the record; the relay is delivery.** Messages are written to
+  the document first. The relay's log is transport and catch-up (it expires
+  with the room), never the archive. A recovery snapshot holds what arrived
+  since the last save where the browser cannot rewrite the file itself.
+- **The sync shape is `shape('channels', 'messages', 'text')`**, bound once in
+  `talk/src/sync/crdt.ts` and frozen from the first shared file. A message is a
+  child node, so two people posting at once both land in one order on every
+  replica, by position key and never by clock; `at` is the sender's clock and
+  is only shown. The kernel engine, session and transport are used unchanged.
+- **Reactions are a doc-level map, one key per (message, emoji, person)**
+  (`reacts`, in `DOC_MAPS`), not a field of the message. As a message field
+  they are one last-writer-wins value and two concurrent reactions lose one;
+  `scripts/test-talk-sync.ts` carries that as a mutant.
+- **A message is plain text and is never parsed as markup.** `md.ts` turns text
+  into a data tree; the view builds nodes with `textContent`. Links are offered
+  for http, https and mailto only. Nothing is fetched to render a message: no
+  link previews, no remote images or avatars.
+- **Viewer state never enters the file**: read marks, the open channel, drafts
+  and the display name are browser storage keyed by `docId`.
+- **A talk goes live only when its holder starts a live session.** The kernel
+  mints credentials at creation with `on: true`, and a saved file carrying them
+  joins the relay on its next open. For a messenger that would mean a talk
+  nobody shared dialling out when its saved file is reopened, so a talk that
+  has never been live is written with `on: false`; *Start live session* arms
+  it, and from then on every copy joins on open. *Stop sharing* disarms this
+  copy. This is narrower than slides, where saving is itself the opt-in.
+- **No undo stack.** Edit and delete are the explicit undo each message has; a
+  ⌘Z that unsent a message others had read would be worse than none.
+- **`by` is a claim.** The relay checks that a frame came from a member key;
+  the engine applies any writer's op, so a writer can edit or delete any
+  message through the document. The UI offers edit and delete on one's own
+  messages only, which is a courtesy and is documented as one. A talk is for
+  people who would hand each other an editable file until the engine can be
+  given a verified author.
+- **Not in this slice, and said so in `talk/README.md`:** the `bento/enc`
+  password gate (an encrypted talk is refused, never opened as a new one),
+  i18n catalogs (every string already goes through `t()`), private channels,
+  calls, attachments, delivery while closed.
+- **Checks.** The talk rigs are in `.github/actions/validate-talk` (model,
+  message text, the messenger on the sync engine) and `.github/checks/ci-talk.yml`
+  (the headless load, fast tier; the full browser rig, which also runs two
+  browser contexts through `server/sync-worker`'s `Room` over routed sockets).
+  `talk` joins the app lists the check plans from; GitHub's workflow file is
+  unchanged.
+## 2026-11-30 · An identity verdict in presence is recorded in one step
+
+The session used to mark a peer's bento/id identity unproven the moment each
+beat arrived, for as long as that beat took to verify. A member-key verdict
+landing inside that window rebuilt an app's People panel with the identity
+missing, and the identity verdict that followed changed nothing the session
+reports, so no peers event corrected it (slides keeps a 250 ms recheck for
+exactly this; that recheck can go once this ships).
+
+- **While a beat is verified, readers see the previous beat's verdict.** The
+  new verdict (proven or not, and the key and proof hash it names) is written
+  in one step when the beat is judged. A beat that fails ends the earlier
+  verdict when it is judged, as before.
+- **A beat's key is never readable before it is proven.** A beat naming another
+  key leaves the earlier key's verdict in place until it is judged; the new key
+  reads unproven until then.
+- **Nothing changes without an identity agent.** A frame carrying no identity
+  fields is still judged at once, on the same path as before; only frames that
+  carry identity fields (sent only by a copy whose agent answered whoami) take
+  the changed path. Member-key proofs (`keyProven`) are untouched.
+- Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
+  app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 — bento/form: one format, two copies, and a response that is a sealed envelope
+
+A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
+
+- **One format, two copies.** `bento/form` is one document format. The owner
+  file holds the questions, the collection key pair and every response
+  gathered; it boots into the builder. The form copy (`copy: 'form'`) is the
+  same document without the private key, the responses and, unless the quiz
+  gives instant feedback, the answer key; it boots into fill mode and has no
+  path to the builder, because the private key is not in it. `respondentCopy()`
+  in `form/src/model.ts` is the only place that copy is made.
+- **A response is not a document.** Submitting seals the answers to the form's
+  own public key in the respondent's browser: an ephemeral ECDH P-256 key,
+  HKDF-SHA-256 (info `bento/form/seal/v1`), AES-GCM-256, with the form's docId
+  and revision as additional data, padded to a size bucket. Only a holder of
+  the owner file can open it. The key is per form, never an account key, so
+  forms stay unlinkable to each other and need no identity. `v: 1` of the
+  envelope is frozen by a known-answer vector in `scripts/test-form-seal.ts`.
+- **Answers are keyed by item id and option id, never by label**, so a rename,
+  a reorder or a translation cannot corrupt what was collected. Each response
+  records the revision of the question set it answered.
+- **No network code in this slice.** A response travels as a `.bento-response`
+  file or a pasteable code, by whatever channel the sender picks, and the owner
+  file imports it. Collecting online needs a write-only drop on the relay: a
+  relay room replays everything to every socket that can reach it, so a room
+  cannot be the box. That is a kernel-zone change of its own, later.
+- **A quiz says where its key is.** With instant feedback the answer key
+  travels in the form copy (practice); without it the form copy carries no key
+  and only the owner file grades.
+- Guarded by `scripts/test-form-{model,logic,seal,results}.ts` and
+  `scripts/test-form-browser.mjs` (the built shell from `file://`: no request
+  of any kind, the form copy is fill mode only and holds no private key, a
+  response is imported once, refused as a duplicate, and rejected when sealed
+  for another form).
+
+## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
+
+Provisional (recommended). bento/talk now carries the `bento/enc` envelope
+(PLATFORM §4) the way spaces does: a gate on open that publishes
+`window.bento = { format: 'bento/talk', locked: true }`, the password held by
+the kernel (`setEncryptionPassword`) so every write stays encrypted, and
+set / change / remove in the About dialog.
+
+- **The gate has two exits: the document the password opens, or the closed
+  tab.** A wrong password asks again, and so does an envelope no password opens
+  (damaged, or sealed some other way). Neither ever becomes the starter talk,
+  and neither does an envelope whose plaintext is not a readable talk.
+- **`window.bento.serialize()` throws on a sealed talk.** It is the plain path
+  (`serializeFile`), and spaces' `serialize()` returns plaintext shell bytes
+  even when a password is set. talk does not copy that: a script that asks for
+  "the file" and gets the conversation unencrypted, inside bytes that look like
+  a save, has been handed a leak quietly. `serializeAuto()` (spaces' name for
+  it) is the encryption-aware path and is what ⌘S writes; `sealed` says which
+  case a script is in. An unprotected talk's `serialize()` is unchanged.
+- **Copies inherit the password.** Every *Save a … copy* goes through
+  `serializeAuto`, including the invite, view-only, reading and fresh copies.
+  The recipient needs the password as well as the file.
+- **No plaintext in the browser while sealed.** The recovery snapshot is not
+  written; this docId's snapshot is deleted when a password is set and whenever
+  a sealed talk boots; recovery is never offered. The app guards each site
+  itself (`isBodySealed`) rather than leaning on the store's backstop.
+- **Setting or removing a password does not save by itself.** It marks the talk
+  unsaved and says so, as spaces does; the file on disk changes on the next
+  save.
+- **The tab title is neutral while sealed**, matching the saved file's own
+  title and file name.
+- Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
+  §7, with the mutant named in its header.

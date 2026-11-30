@@ -66,7 +66,7 @@ export function commitBlobs(root, rev) {
 /** The toolchain versions keys include: node, and each lockfile's blob. */
 export function toolchain(blobs) {
   const locks = {}
-  for (const a of ['slides', 'spaces', 'dash', 'type', 'mail']) locks[a] = blobs.get(`${a}/package-lock.json`) ?? null
+  for (const a of ['slides', 'spaces', 'dash', 'type', 'talk', 'mail']) locks[a] = blobs.get(`${a}/package-lock.json`) ?? null
   return { node: process.version, locks }
 }
 

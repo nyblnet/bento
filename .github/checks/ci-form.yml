@@ -1,0 +1,48 @@
+# NOT A GITHUB WORKFLOW. GitHub runs only .github/workflows/ci.yml, the quick
+# check. This file is a list of check steps: scripts/check.mjs reads it (with
+# the validate-<zone> actions) and runs its steps locally, the fast tier per
+# change and the full check before a release (scripts/sweep.mjs). A new rig
+# goes in its zone's validate action or here, and needs a tier
+# (scripts/lib/test-tiers.mjs).
+#
+# CI, form: this zone's own step lists — validate, never release.
+#
+# Each job checks out and builds what it needs for itself. Add this zone's
+# new step lists here, at the end; never in ci.yml. Keep each job's id
+# unchanged — the id IS the check name.
+
+name: CI (form)
+
+defaults:
+  run:
+    # Every step fails if a rig in it reports a skip CI does not allow
+    # (scripts/lib/ci-skips.mjs). No job here sets a working-directory, which
+    # this relative path relies on.
+    shell: bash scripts/ci/bento-step {0}
+
+jobs:
+  form-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix form
+          npm run build:single --prefix form
+      - name: Form boots from file://, a form copy is filled in, and its sealed response is imported
+        # The quick check's headless load for form: the built shell from
+        # file:// with no request of any kind; the form copy is fill mode only
+        # and holds no private key; a response answered through the real
+        # controls is imported once, refused as a duplicate, and rejected when
+        # it was sealed for another form.
+        run: node scripts/test-form-browser.mjs
