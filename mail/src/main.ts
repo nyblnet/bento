@@ -10,9 +10,11 @@ import { configureApp } from '../../kernel/src/app.ts';
 import { capturePristine, readEmbeddedDoc, saveFile } from '../../kernel/src/save.ts';
 import { startTheme } from '../../kernel/src/theme.ts';
 import { i18nApi } from './i18n.ts';
-import { parseDoc, emptyDoc, FORMAT, type MailDoc } from './model.ts';
+import { parseDoc, FORMAT, type MailDoc } from './model.ts';
 import { Store } from './store.ts';
 import { mountChrome, APP_NAME } from './chrome.ts';
+import { mountViews, viewerTz } from './views.ts';
+import { starterDoc } from './starter.ts';
 
 // Tell the kernel who this app is: must precede any kernel module use
 // (window title suffix, save-picker label, update manifest).
@@ -38,7 +40,7 @@ if (parsed.ok) {
   doc = parsed.doc;
   if (parsed.repaired.length) console.warn(`${APP_NAME}: repaired on open: ${parsed.repaired.join('; ')}`);
 } else if (parsed.err === 'empty') {
-  doc = emptyDoc();
+  doc = starterDoc(Date.now(), viewerTz());
 } else {
   // NEVER silently start a new mailbox over a file we could not read (the load
   // contract, model.ts). Say what happened and stop.
@@ -85,6 +87,7 @@ async function save(forcePicker = false): Promise<void> {
 }
 
 const chrome = mountChrome(store, save);
+const ctx = mountViews(store, chrome);
 
 addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -101,6 +104,7 @@ addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault();
   format: FORMAT,
   get doc() { return store.doc; },
   store, chrome,
+  show: ctx.show,
   save: (picker = false) => save(picker),
   serialize: () => JSON.stringify(store.doc),
   loadDoc: (json: string) => {

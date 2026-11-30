@@ -39,13 +39,17 @@ const msg = (over: Record<string, unknown> = {}) => ({
          snippet: 'Hello.', msgid: '<1@example.org>', refs: [], att: 0, cal: false },
   flags: { seen: true }, labels: [], added: 1700000000001, ...over,
 });
+/** an event that needs no repair */
+const evt = (over: Record<string, unknown> = {}) => ({
+  id: 'e1', uid: 'u1@example.org', title: 'Lunch', start: '2026-03-05T12:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false, seq: 0, ...over,
+});
 const base = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   format: FORMAT, version: 1, docId: 'doc-1', title: 'T',
   created: '2026-01-01T00:00:00.000Z', modified: '2026-01-02T00:00:00.000Z',
   accounts: [{ id: 'a-local', kind: 'local', name: 'On this file' }],
   folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg()] }],
   labels: [{ id: 'l1', name: 'Work', color: '#aa0000' }],
-  calendars: [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: '', events: [{ id: 'e1', title: 'Lunch' }] }],
+  calendars: [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: '', events: [evt()] }],
   rules: [], templates: [], signatures: [], ...over,
 });
 const parse = (v: unknown): ParseResult => parseDoc(typeof v === 'string' ? v : JSON.stringify(v));
@@ -108,7 +112,7 @@ H('formats are additive — unknown fields are preserved');
     future: { a: [1, { b: 2 }] }, flag: true,
     folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', sort: 'date', messages: [msg({ thread: 't9', sum: { ...msg().sum, lang: 'sv' } })] }],
     labels: [{ id: 'l1', name: 'Work', icon: 'star' }],
-    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: 'Europe/Stockholm', share: { x: 1 }, events: [{ id: 'e1', rrule: 'FREQ=DAILY', alarms: [{ m: 5 }] }] }],
+    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: 'Europe/Stockholm', share: { x: 1 }, events: [evt({ rrule: 'FREQ=DAILY', alarms: [{ before: 'PT5M', m: 5 }], travel: { mins: 20 } })] }],
   }));
   same(r.repaired, [], 'unknown fields are not a repair');
   same(r.doc.future, { a: [1, { b: 2 }] }, 'an unknown top-level object survives');
@@ -119,7 +123,7 @@ H('formats are additive — unknown fields are preserved');
   ok((r.doc.folders[0].messages[0].sum as unknown as Record<string, unknown>).lang === 'sv', 'an unknown summary field survives');
   ok((r.doc.labels[0] as unknown as Record<string, unknown>).icon === 'star', 'an unknown label field survives');
   same((r.doc.calendars[0] as unknown as Record<string, unknown>).share, { x: 1 }, 'an unknown calendar field survives');
-  same(r.doc.calendars[0].events[0], { id: 'e1', rrule: 'FREQ=DAILY', alarms: [{ m: 5 }] }, 'an event keeps every field it came with');
+  same(r.doc.calendars[0].events[0], evt({ rrule: 'FREQ=DAILY', alarms: [{ before: 'PT5M', m: 5 }], travel: { mins: 20 } }), 'an event keeps every field it came with');
   const again = load(JSON.stringify(r.doc));
   same(again.doc, r.doc, 'and all of it survives a second load of what was saved');
 }
@@ -164,7 +168,7 @@ H('prototype keys from a file never land on an object');
     accounts: [{ id: 'a-local', kind: 'local', name: 'x', Y: 1 }],
     folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', Z: 1, messages: [msg({ W: 1, sum: { ...msg().sum, V: 1 }, flags: { seen: true, U: 1 } })] }],
     labels: [{ id: 'l1', name: 'L', T: 1 }],
-    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: '', S: 1, events: [{ id: 'e1', R: 1, deep: { Q: 1 } }] }],
+    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: '', S: 1, events: [evt({ R: 1, deep: { Q: 1 } })] }],
     rules: [{ P: 1 }], templates: [{ O: 1 }], signatures: [{ N: 1 }], keep: { M: 1, list: [{ L: 1 }] },
   })).replace(/"[L-Z]":1/g, proto.slice(1, -1));
   ok((text.match(/__proto__/g) ?? []).length === 15, 'the fixture carries the keys at every one of 15 places');
@@ -217,7 +221,7 @@ H('repair — deterministic, reported, and never a silent loss');
     ],
     labels: [{ id: 'l1', name: 'One' }, { id: 'l1', name: 'Two' }, { name: 'no id' }, { id: 'l2' }, { id: 'l3', name: 'C', color: 'javascript:1' }],
     calendars: [
-      { id: 'c1', events: [{ id: 'e1' }, { id: 'e1', later: true }, { title: 'no id' }, 'junk', { id: 5 }] },
+      { id: 'c1', events: [evt(), evt({ later: true }), { title: 'no id' }, 'junk', { id: 5 }] },
       { id: 'c1', name: 'dup' }, { name: 'no id' },
       { id: 'c2', name: 'N', color: 'blue', tz: 3, events: 'none' },
     ],
@@ -259,7 +263,7 @@ H('repair — deterministic, reported, and never a silent loss');
 
   same(d.labels, [{ id: 'l1', name: 'One' }, { id: 'l2', name: 'l2' }, { id: 'l3', name: 'C' }], 'labels: first duplicate kept, no-id dropped, name defaulted, bad colour dropped');
   same(d.calendars.map((c) => c.id), ['c1', 'c2'], 'calendars: duplicate and no-id dropped');
-  same(d.calendars[0], { id: 'c1', name: 'Calendar', color: '#3B82F6', tz: '', events: [{ id: 'e1' }] }, 'a calendar gets its defaults; events keep the first of a duplicate id and drop what has no string id');
+  same(d.calendars[0], { id: 'c1', name: 'Calendar', color: '#3B82F6', tz: '', events: [evt()] }, 'a calendar gets its defaults; events keep the first of a duplicate id and drop what has no string id');
   same(d.calendars[1], { id: 'c2', name: 'N', color: '#3B82F6', tz: '', events: [] }, 'a colour that is not hex, a tz that is not text and events that is not a list are all repaired');
   same([d.rules, d.templates, d.signatures], [[], [], []], 'rules, templates and signatures that are not lists become empty ones');
   ok(said(a.repaired, /rules was not a list/) && said(a.repaired, /templates was not a list/) && said(a.repaired, /signatures was not a list/), 'each reported');
@@ -292,6 +296,95 @@ H('repair — deterministic, reported, and never a silent loss');
   const noLists = load({ format: FORMAT, version: 1, docId: 'd', title: 'T', created: 'c', modified: 'm' });
   ok(noLists.doc.folders.length === 1 && noLists.doc.accounts.length === 1 && noLists.doc.calendars.length === 0, 'a document with its lists ABSENT loads: an inbox, the local account, no calendar');
   ok(noLists.repaired.length === 9, `and reports each absent list and each re-add (${noLists.repaired.length})`);
+}
+
+H('events — wall time, a zone and both ids, or the event is not kept');
+{
+  const cal = (events: unknown[]) => load(base({ calendars: [{ id: 'c1', name: 'C', color: '#000', tz: '', events }] }));
+  const one = (over: Record<string, unknown>) => cal([evt(over)]);
+
+  const clean = one({});
+  same(clean.repaired, [], 'a complete event is not a repair');
+  same(clean.doc.calendars[0].events[0], evt(), 'and loads exactly as written');
+  const full = evt({
+    rrule: 'FREQ=WEEKLY;BYDAY=TH', exdates: ['2026-03-12T12:00'], rdates: ['2026-03-14T09:00'],
+    overrides: { '2026-03-19T12:00': { start: '2026-03-19T13:00', title: 'Late lunch' } },
+    location: 'Room 4', notes: 'Bring\nthe plan', url: 'https://example.org/x', status: 'tentative', stamp: '2026-03-01T08:00',
+    organizer: { addr: 'ana@example.org', name: 'Ana' },
+    attendees: [{ addr: 'bo@example.org', name: 'Bo', status: 'accepted', role: 'REQ-PARTICIPANT', rsvp: true }],
+    alarms: [{ before: 'PT10M' }], x: [['X-COLOR', 'red']],
+  });
+  const kept = cal([full]);
+  same(kept.repaired, [], 'an event using every field the engine has is not a repair');
+  same(kept.doc.calendars[0].events[0], full, 'and every one of them comes through');
+
+  same(one({ start: '2026-03-05', allDay: true, dur: 'P1D', tz: '' }).doc.calendars[0].events[0].start, '2026-03-05', 'a date is a start');
+  for (const [start, why] of [
+    ['2026-03-05T12:00:00', 'seconds'], ['2026-03-05T12:00Z', 'a Z'], ['20260305T120000', 'the basic form'], ['2026-13-05', 'month 13'],
+    ['2026-03-05T24:00', 'hour 24'], ['2026-3-5', 'no padding'], ['', 'empty'], [' 2026-03-05', 'a leading space'], ['2026-03-05\n', 'a trailing newline'],
+  ] as const) {
+    const r = one({ start });
+    ok(r.doc.calendars[0].events.length === 0 && said(r.repaired, /events\[0\]: dropped, start is not a date/), `a start with ${why} is not a wall time: dropped, reported`);
+  }
+  for (const k of ['uid', 'start', 'tz', 'dur'] as const) {
+    const absent = one({ [k]: undefined });
+    ok(absent.doc.calendars[0].events.length === 0 && said(absent.repaired, new RegExp(`events\\[0\\]: dropped, ${k} was not text`)), `an event with ${k} ABSENT is dropped, reported`);
+    const wrong = one({ [k]: 7 });
+    ok(wrong.doc.calendars[0].events.length === 0 && said(wrong.repaired, new RegExp(`dropped, ${k} was not text`)), `and with ${k} a number`);
+  }
+  ok(one({ uid: '' }).doc.calendars[0].events.length === 0, 'an empty uid is no uid');
+  ok(one({ tz: '' }).doc.calendars[0].events.length === 1 && one({ tz: '' }).repaired.length === 0, 'an EMPTY zone is a floating event, kept');
+  const two = one({ uid: undefined, dur: undefined });
+  ok(said(two.repaired, /dropped, uid, dur were not text/), 'what is missing is named, all of it');
+
+  const noSeq = one({ seq: undefined });
+  ok(noSeq.doc.calendars[0].events[0].seq === 0 && said(noSeq.repaired, /events\[0\]: seq set to 0/), 'seq ABSENT becomes 0, reported');
+  ok(one({ seq: '3' }).doc.calendars[0].events[0].seq === 0 && one({ seq: -1 }).doc.calendars[0].events[0].seq === 0
+     && one({ seq: 1 / 0 }).doc.calendars[0].events[0].seq === 0, 'a seq that is text, negative or not finite becomes 0');
+  ok(one({ seq: 4 }).doc.calendars[0].events[0].seq === 4 && one({ seq: 4 }).repaired.length === 0, 'a real seq is kept');
+  const noTitle = one({ title: undefined });
+  ok(noTitle.doc.calendars[0].events[0].title === '' && said(noTitle.repaired, /title set to empty/), 'title ABSENT becomes empty, reported');
+  ok(one({ title: 5 }).doc.calendars[0].events[0].title === '', 'and a title that is not text');
+  const dayForm = one({ allDay: undefined, start: '2026-03-05', dur: 'P1D' });
+  ok(dayForm.doc.calendars[0].events[0].allDay === true && said(dayForm.repaired, /allDay read from the start \(true\)/), 'allDay ABSENT on a date start is read as all-day, reported');
+  const timeForm = one({ allDay: undefined });
+  ok(timeForm.doc.calendars[0].events[0].allDay === false && said(timeForm.repaired, /allDay read from the start \(false\)/), 'and on a date-and-time start as timed');
+  ok(one({ allDay: 'yes' }).doc.calendars[0].events[0].allDay === false, 'an allDay that is not a boolean is read from the start too');
+  const three = one({ seq: undefined, title: undefined, allDay: undefined });
+  ok(three.repaired.length === 1 && /title set to empty; allDay read from the start \(false\); seq set to 0/.test(three.repaired[0]), 'one event, one report line, every repair in it');
+
+  const wrong = one({ rrule: 5, exdates: 'x', rdates: {}, overrides: [], location: 1, notes: false, url: {}, status: 'maybe', stamp: 2,
+                      organizer: 'ana', attendees: 'everyone', alarms: {}, x: 'y' });
+  same(wrong.doc.calendars[0].events[0], evt(), 'a known optional field of the wrong type is dropped, the event kept');
+  ok(said(wrong.repaired, /dropped rrule, location, notes, url, stamp, exdates, rdates, status, overrides, organizer, attendees, alarms, x of the wrong type/), 'each named');
+  const inner = one({
+    exdates: ['2026-03-12T12:00', 5, null], overrides: { a: 'no', '2026-03-19T12:00': { start: 5, title: 'T', status: 'cancelled', other: 1 } },
+    attendees: [{ addr: 'a@example.org' }, { name: 'no address' }, 'junk', { addr: 'b@example.org', name: 4, status: 'maybe', rsvp: 'yes', badge: 'vip' }],
+    alarms: [{ before: 'PT5M' }, { before: 5 }, 'x'], x: [['A', 'b'], ['A'], ['A', 1], 'x'],
+  }).doc.calendars[0].events[0];
+  same(inner.exdates, ['2026-03-12T12:00'], 'exdates: text only');
+  same(inner.overrides, { '2026-03-19T12:00': { title: 'T', status: 'cancelled' } }, 'overrides: objects only, their known fields only, of the right type');
+  same(inner.attendees, [{ addr: 'a@example.org', name: '', status: 'needs-action' }, { addr: 'b@example.org', name: '', status: 'needs-action', badge: 'vip' }],
+       'attendees: an address is required; name and status get defaults; an unknown field rides along');
+  same([inner.alarms, inner.x], [[{ before: 'PT5M' }], [['A', 'b']]], 'alarms and x keep their well-formed entries');
+
+  const unknown = one({ color: '#ff0000', travel: { mins: 20, via: ['S1'] } }).doc.calendars[0].events[0] as unknown as Record<string, unknown>;
+  same([unknown.color, unknown.travel], ['#ff0000', { mins: 20, via: ['S1'] }], 'unknown keys on an event are preserved');
+  const text = JSON.stringify(base({ calendars: [{ id: 'c1', name: 'C', color: '#000', tz: '', events: [evt({
+    A: 1, overrides: { B: 1, '2026-03-19T12:00': { title: 'T' } }, attendees: [{ addr: 'a@example.org', C: 1 }], alarms: [{ before: 'PT5M', D: 1 }],
+  })] }] })).replace(/"[A-D]":1/g, '"__proto__":{"polluted":true},"constructor":{"polluted":true}');
+  ok((text.match(/__proto__/g) ?? []).length === 4, 'the fixture carries __proto__ and constructor on the event, its overrides, an attendee and an alarm');
+  const hostile = load(text);
+  const hev = hostile.doc.calendars[0].events[0];
+  ok(!/polluted|__proto__|constructor/.test(JSON.stringify(hev)) && Object.getPrototypeOf(hev) === Object.prototype
+     && Object.getPrototypeOf(hev.overrides) === Object.prototype && Object.getPrototypeOf(hev.attendees![0]) === Object.prototype
+     && ({} as Record<string, unknown>).polluted === undefined, '__proto__ and constructor keys are never copied, at any of the four');
+  ok(said(hostile.repaired, /__proto__/), 'and are reported');
+
+  const many = cal([evt(), evt({ id: 'e2', start: 'tomorrow' }), evt({ id: 'e3', uid: 'u3@example.org' }), evt({ id: 'e2', uid: 'u2@example.org' })]);
+  same(many.doc.calendars[0].events.map((e) => e.id), ['e1', 'e3', 'e2'], 'a dropped event does not hold its id: a later, valid event with that id is kept');
+  const healed = load(JSON.stringify(three.doc));
+  same([healed.repaired, healed.doc], [[], three.doc], 'a repaired event, saved and reopened, needs no further repair');
 }
 
 H('the store — one step per commit, content undone, identity kept');

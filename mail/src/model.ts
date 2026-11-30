@@ -11,6 +11,8 @@
 //
 // Pure data and pure functions: no DOM, so the rig runs it under node.
 
+import type { CalEvent, Attendee } from './ical.ts';
+
 export const FORMAT = 'bento/mail';
 export const VERSION = 1;
 
@@ -59,9 +61,9 @@ export interface Folder { id: string; name: string; role?: FolderRole; messages:
 
 export interface Label { id: string; name: string; color?: string }
 
-/** Validated only as an object with a string id for now; a later change
- *  tightens it to the calendar engine's type. */
-export interface StoredEvent { id: string; [k: string]: unknown }
+/** An event as the file holds it: the calendar engine's own type (wall time
+ *  plus an IANA zone, never an instant). Validated on load by readEvent. */
+export type StoredEvent = CalEvent;
 
 export interface Calendar { id: string; name: string; color: string; tz: string; events: StoredEvent[] }
 
@@ -328,6 +330,97 @@ function readLabels(raw: unknown, n: Notes): Label[] {
   return out;
 }
 
+/** A wall time as an event stores it: a date, or a date and a time to the minute. */
+const EVENT_START = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/;
+const EVENT_STATUS = ['confirmed', 'tentative', 'cancelled'] as const;
+const PART_STATUS = ['needs-action', 'accepted', 'declined', 'tentative'] as const;
+const OVERRIDE_TEXT = ['title', 'start', 'dur', 'location', 'notes'] as const;
+
+/**
+ * One event. It must say WHEN in the form the engine reads (wall time, zone,
+ * duration) and carry both its ids; without those there is nothing to draw
+ * and nothing to match an update against, so it is dropped and reported.
+ * `seq`, `title` and `allDay` are repaired. A known optional field of the
+ * wrong type is dropped (the view and the engine trust these types); unknown
+ * fields ride along.
+ */
+function readEvent(e: Record<string, unknown>, id: string, at: string, n: Notes): StoredEvent | null {
+  const KEYS = ['id', 'uid', 'title', 'start', 'tz', 'dur', 'allDay', 'seq', 'rrule', 'exdates', 'rdates', 'overrides',
+                'location', 'notes', 'url', 'status', 'stamp', 'organizer', 'attendees', 'alarms', 'x'];
+  const missing = (['uid', 'start', 'tz', 'dur'] as const).filter((k) => !isStr(e[k]));
+  if (missing.length) { n.repaired.push(`${at}: dropped, ${missing.join(', ')} ${missing.length > 1 ? 'were' : 'was'} not text`); return null; }
+  if (!isId(e.uid)) { n.repaired.push(`${at}: dropped, an empty uid`); return null; }
+  const start = e.start as string;
+  if (!EVENT_START.test(start)) { n.repaired.push(`${at}: dropped, start is not a date or a date and time`); return null; }
+  const fixed: string[] = [];
+  const dateOnly = start.length === 10;
+  if (!isStr(e.title)) fixed.push('title set to empty');
+  if (typeof e.allDay !== 'boolean') fixed.push(`allDay read from the start (${dateOnly})`);
+  const okSeq = typeof e.seq === 'number' && Number.isFinite(e.seq) && e.seq >= 0;
+  if (!okSeq) fixed.push('seq set to 0');
+  const ev: StoredEvent = {
+    ...unknownOf(e, KEYS, n),
+    id, uid: e.uid as string, title: isStr(e.title) ? e.title : '',
+    start, tz: e.tz as string, dur: e.dur as string,
+    allDay: typeof e.allDay === 'boolean' ? e.allDay : dateOnly,
+    seq: okSeq ? Math.floor(e.seq as number) : 0,
+  };
+  const bad: string[] = [];
+  for (const k of ['rrule', 'location', 'notes', 'url', 'stamp'] as const) {
+    if (isStr(e[k])) ev[k] = e[k] as string; else if (e[k] !== undefined) bad.push(k);
+  }
+  for (const k of ['exdates', 'rdates'] as const) {
+    if (Array.isArray(e[k])) ev[k] = (e[k] as unknown[]).filter(isStr); else if (e[k] !== undefined) bad.push(k);
+  }
+  if (e.status !== undefined) {
+    const st = EVENT_STATUS.find((s) => s === e.status);
+    if (st) ev.status = st; else bad.push('status');
+  }
+  if (isObj(e.overrides)) {
+    const out: NonNullable<CalEvent['overrides']> = {};
+    for (const k of Object.keys(e.overrides)) {
+      const o = e.overrides[k];
+      if (FORBIDDEN.has(k)) { n.forbidden++; continue; }
+      if (!isObj(o)) continue;
+      const item: Record<string, unknown> = {};
+      for (const f of OVERRIDE_TEXT) if (isStr(o[f])) item[f] = o[f];
+      const st = EVENT_STATUS.find((s) => s === o.status);
+      if (st) item.status = st;
+      out[k] = item;
+    }
+    ev.overrides = out;
+  } else if (e.overrides !== undefined) bad.push('overrides');
+  if (isObj(e.organizer) && isStr(e.organizer.addr)) {
+    ev.organizer = { addr: e.organizer.addr, name: isStr(e.organizer.name) ? e.organizer.name : '' };
+  } else if (e.organizer !== undefined) bad.push('organizer');
+  if (Array.isArray(e.attendees)) {
+    const list: Attendee[] = [];
+    for (const a of e.attendees) {
+      if (!isObj(a) || !isStr(a.addr)) continue;
+      const who: Attendee = {
+        ...unknownOf(a, ['addr', 'name', 'status', 'role', 'rsvp'], n),
+        addr: a.addr, name: isStr(a.name) ? a.name : '',
+        status: PART_STATUS.find((s) => s === a.status) ?? 'needs-action',
+      };
+      if (isStr(a.role)) who.role = a.role;
+      if (typeof a.rsvp === 'boolean') who.rsvp = a.rsvp;
+      list.push(who);
+    }
+    ev.attendees = list;
+  } else if (e.attendees !== undefined) bad.push('attendees');
+  if (Array.isArray(e.alarms)) {
+    ev.alarms = e.alarms.filter((a): a is { before: string } => isObj(a) && isStr(a.before))
+      .map((a) => ({ ...unknownOf(a, ['before'], n), before: a.before }));
+  } else if (e.alarms !== undefined) bad.push('alarms');
+  if (Array.isArray(e.x)) {
+    ev.x = e.x.filter((p): p is [string, string] => Array.isArray(p) && p.length === 2 && isStr(p[0]) && isStr(p[1]))
+      .map((p) => [p[0], p[1]]);
+  } else if (e.x !== undefined) bad.push('x');
+  if (bad.length) fixed.push(`dropped ${bad.join(', ')} of the wrong type`);
+  if (fixed.length) n.repaired.push(`${at}: ${fixed.join('; ')}`);
+  return ev;
+}
+
 function readCalendars(raw: unknown, n: Notes): Calendar[] {
   const KEYS = ['id', 'name', 'color', 'tz', 'events'];
   const seen = new Set<string>();
@@ -347,8 +440,10 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
       const at = `calendars[${i}].events[${j}]`;
       if (!isObj(e) || !isId(e.id)) { n.repaired.push(`${at}: dropped, not an object with an id`); return; }
       if (evSeen.has(e.id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(e.id)}`); return; }
+      const ev = readEvent(e, e.id, at, n);
+      if (!ev) return;
       evSeen.add(e.id);
-      events.push({ ...unknownOf(e, ['id'], n), id: e.id });
+      events.push(ev);
     });
     out.push({
       ...unknownOf(c, KEYS, n),

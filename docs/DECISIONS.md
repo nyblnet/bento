@@ -17691,6 +17691,41 @@ re-decide it:
   i18n runtime.
 - The catalogs are machine-drafted and unreviewed by native speakers.
 
+## 2026-11-30 — bento/talk: files in messages (provisional, recommended; unreleased)
+
+- **Bytes live in the document's asset pool, never in a message.** A message's
+  optional `files` holds `{ key, name, mime, size }`; `key` is the content's
+  hash, so the same file sent twice is stored once, and the pool merges per
+  key, so two people attaching at once both keep theirs. A key already taken
+  by different bytes gets a variant (`key~1`): a pool that trusts a wrong key
+  does not fail, it shows somebody else's file.
+- **Large files use the kernel's blob offload, unchanged.** Over 64 KB, or past
+  256 KB of small files in total, the session uploads an encrypted blob and
+  syncs a reference. A file is at most 7 MB, so it always fits one relay blob;
+  the pool is at most 32 MB, because every save and every synced change handles
+  the whole document. Both limits are checked by the copy that attaches and
+  bound nothing a peer writes.
+- **What a file is comes from its bytes.** Only png, jpeg, gif, webp and avif
+  by their first bytes are drawn, in an `<img>` from a `blob:` URL typed by what
+  was found. The pool stores every file as `application/octet-stream`. SVG is
+  never drawn: it is a document that can carry script and reach the network.
+- **A bento document is download-only.** A frame or a `blob:` URL of it would
+  run as the talk's own origin, with its keys, its storage and, on `file://`,
+  other local files' storage. The card's app and title are read from the bytes
+  as text. Opening it in place is a host's job, where the host decides the
+  frame and its origin; it is not added here without one.
+- **Nothing is fetched on a message's say-so.** A pool value that is not a
+  base64 `data:` URI is not a file. The only bytes a copy collects are the
+  talk's own encrypted blobs, from its own relay.
+- **Known limits.** A large file does not cross between two tabs of a talk that
+  is not live (the tab channel carries no large asset). If someone attaches a
+  file while someone else deletes the last message holding the same bytes, the
+  new message can be left naming bytes nobody holds; it says so. If the message
+  is deleted while its upload is still running, the blob reference can be
+  published after the delete, and copies then keep bytes no message names.
+- **The test harness serves the worker's real blob route.**
+  `scripts/lib/relay-route.mjs` gains `attachBlobs`: the worker's own `fetch`,
+  asking the same Room, over an in-memory bucket in place of R2.
 ## 2026-11-30 — bento/draw: a connector's path is derived, and the routing rules are part of the format
 
 **Context.** bento/draw (`draw/`, unreleased) is the diagram and whiteboard

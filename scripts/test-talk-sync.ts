@@ -15,9 +15,10 @@
 
 import { SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
+import { BLOB_INLINE_MAX } from '../talk/src/sync/crdt.ts'
 import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
-  renameChannel, GENERAL, type TalkDoc,
+  renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
 } from '../talk/src/model.ts'
 
 let failures = 0
@@ -235,6 +236,25 @@ ok(TALK_SHAPE.maps.has('reacts'), 'reactions are a per-key map')
   const e2 = local(a, (d) => { editMessage(d, id, 'ask nobody', 6, []) })
   deliver(b, e2)
   ok(!('mentions' in b.doc.channels[0].messages.at(-1)!) && view(a.doc) === view(b.doc), 'an edit that removes every mention removes the field on both')
+}
+
+// ---- files: the pool merges per key ----------------------------------------------
+{
+  const file = (key: string, n: number): NewFile => ({ key, name: key + '.bin', mime: 'application/octet-stream', size: n, dataUri: bytesToAsset(new Uint8Array(n).fill(key.length)) })
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { post(d, GENERAL, ANA, 'mine', undefined, 5, undefined, [file('sA', 100)]) })
+  const ob = local(b, (d) => { post(d, GENERAL, BEN, 'and mine', undefined, 5, undefined, [file('sBB', 200)]) })
+  deliver(a, ob); deliver(b, oa)
+  const held = (d: TalkDoc): string => ['sA', 'sBB'].map((k) => assetBytes(d, k)?.length ?? 0).join()
+  ok(held(a.doc) === '100,200' && held(b.doc) === '100,200' && texts(a.doc).length === 3 && texts(b.doc).join() === texts(a.doc).join(), `two people attaching at once keep both messages and both files (${held(a.doc)})`)
+  const mine = a.doc.channels[0].messages.find((m) => m.text === 'mine')!
+  deliver(b, local(a, (d) => { deleteMessage(d, mine.id) }))
+  ok(held(b.doc) === '0,200', 'deleting the message drops its bytes from the other copy too')
+  // a file over the inline limit leaves the bytes to the blob route
+  const big = local(a, (d) => { post(d, GENERAL, ANA, 'big', undefined, 6, undefined, [file('sBIG', BLOB_INLINE_MAX)]) })
+  deliver(b, big)
+  const got = b.doc.channels[0].messages.find((m) => m.text === 'big')
+  ok(JSON.stringify(big).length < 2000 && !!got && filesOf(got)[0].key === 'sBIG' && assetBytes(b.doc, 'sBIG') === null, 'a large file\'s bytes are not in the ops: the message arrives naming bytes this copy does not hold yet')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
