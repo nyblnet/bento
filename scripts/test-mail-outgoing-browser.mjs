@@ -12,7 +12,7 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one. There is no password save, recovery snapshot or clipboard copy
+//   and one; a message as .eml, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
 //   yet; scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
@@ -198,6 +198,60 @@ try {
     const made = await exportBy(act)
     await stopped(p, `.ics export (${act === one ? 'one calendar' : 'all'}), a token that .ics escapes and folds`, 'calendar.events[0].notes', made === 0)
   }
+  await p.close()
+
+  H('.eml and attachments, with the token hidden by base64')
+  p = await start(false)
+  const b64 = (t) => Buffer.from(t, 'latin1').toString('base64').replace(/(.{76})/g, '$1\r\n')
+  const eml = (body, file) => ['From: a@example.com', 'To: you@example.com', 'Subject: Encoded', 'Message-ID: <enc@x>', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="b"', '', '--b', 'Content-Type: text/plain', 'Content-Transfer-Encoding: base64', '', b64(body),
+    '--b', 'Content-Type: application/octet-stream', 'Content-Disposition: attachment; filename="f.bin"', 'Content-Transfer-Encoding: base64', '', b64(file), '--b--', ''].join('\r\n')
+  const openEml = async (raw) => {
+    await p.evaluate((raw) => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push({ id: 'm-enc', raw, sum: { from: 'a@example.com', fromName: '', to: [], subject: 'Encoded', date: 1, snippet: '', msgid: 'enc@x', refs: [], att: 1, cal: false }, flags: { seen: true }, labels: [], added: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+      localStorage.setItem('bento-mail-from', 'Me <you@example.com>')
+      window.bento.show('mail')
+    }, raw)
+    await p.locator('.mv-row').click()
+    await p.waitForSelector('.mv-att')
+  }
+  const made = async (go) => {
+    await p.evaluate(() => document.querySelector('.m-alert-x').click())
+    const n = p.downloads.length
+    await go(); await settle(p)
+    return { made: p.downloads.length - n, alert: await shown(p) }
+  }
+  const saveEml = () => made(async () => { await p.locator('.mv-msg-side button').last().click(); await p.locator('.mv-menu-item', { hasText: 'Export .eml' }).click() })
+  const saveFile = () => made(() => p.click('.mv-att'))
+  const saveDraftEml = (text) => made(async () => {
+    await p.locator('.mv-subject').click()
+    await p.keyboard.press('c')
+    await p.waitForSelector('.mv-compose')
+    await p.fill('.mv-compose textarea', text)
+    await p.locator('.mv-compose button', { hasText: 'Download .eml' }).click()
+  })
+  await hold(p)
+  await openEml(eml('clean body', 'clean file'))
+  ok((await saveEml()).made === 1 && (await saveFile()).made === 1, 'control: a clean message and a clean attachment are saved')
+  await openEml(eml(`body ${TOKEN}`, `file ${TOKEN}`))
+  const hidden = await p.evaluate((t) => !window.bento.doc.folders.some((f) => f.messages.some((m) => m.raw.includes(t))), TOKEN)
+  for (const [what, r, place] of [['a message as .eml', await saveEml(), 'message.decoded'], ['an attachment', await saveFile(), 'attachment.content']]) {
+    ok(hidden && r.made === 0 && r.alert.up && r.alert.text.includes(place) && !PIECES.some((x) => r.alert.text.includes(x)),
+      `${what}: the token is only there once decoded, and nothing is saved (${place})`)
+  }
+  ok((await saveDraftEml('a clean draft \u00fc')).made === 1, 'control: a clean draft downloads')
+  await p.fill('.mv-compose textarea', `a draft \u00fc ${TOKEN}`)
+  const draft = await made(() => p.locator('.mv-compose button', { hasText: 'Download .eml' }).click())
+  ok(draft.made === 0 && draft.alert.up && draft.alert.text.includes('message') && !PIECES.some((x) => draft.alert.text.includes(x)) && await p.locator('.mv-compose').count() === 1,
+    'a draft as .eml: not downloaded, and the draft stays open')
+  const onTop = await p.evaluate(() => {
+    const r = document.querySelector('.m-alert-text').getBoundingClientRect()
+    return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.m-alert')
+  })
+  ok(onTop, 'and the message is really on top of the open draft, not behind it')
   await p.close()
 
   H('ordinary mail is never stopped')

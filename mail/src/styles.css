@@ -104,7 +104,7 @@ html, body {
 
 .m-alert {
   position: fixed; inset-inline: 0; top: 60px; margin-inline: auto; width: max-content; max-width: min(92vw, 640px);
-  display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 10px; z-index: 70;
+  display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 10px; z-index: 1000; /* above every dialog: it says why nothing was saved */
   background: var(--ink); color: var(--chrome); box-shadow: 0 6px 24px rgb(0 0 0 / .25); overflow-wrap: anywhere;
 }
 .m-alert[hidden] { display: none; }
