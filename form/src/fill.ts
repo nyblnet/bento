@@ -1,0 +1,1088 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// Fill mode: the form as the people answering it meet it.
+//
+// Rules this module holds:
+//
+//   1. NOTHING IS PARSED AS MARKUP. Every label, option, help text and answer
+//      reaches the page through textContent / value / setAttribute.
+//   2. A HIDDEN QUESTION IS NOT IN THE DOM, and its answer is not validated or
+//      submitted (cleanAnswers runs before both). The answer is kept in memory
+//      so that showing the question again brings it back.
+//   3. THE CONTROL BEING TYPED IN IS NEVER REBUILT. A change adds or removes
+//      question nodes around it; it does not redraw the page.
+//   4. VALIDATION WAITS FOR Next OR Submit. Nothing is judged mid-keystroke.
+//   5. A DRAFT IS VIEWER STATE: it goes to the host's saveDraft, never into
+//      the document, and never from a preview.
+
+import { t } from './i18n.ts'
+import {
+  ITEM_TYPES, MAX_TEXT_ANSWER, OTHER_ID, otherKey, readAnswer,
+  type Answer, type Answers, type Item, type MatrixAnswer, type Page,
+} from './model.ts'
+import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
+import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+
+const DRAFT_DELAY = 400
+/** The text beside "Other" is a few words, not an essay. */
+const OTHER_MAX = 500
+/** Below this the grid of a matrix becomes one group per row. */
+const NARROW = '(max-width: 559.98px)'
+
+let mounts = 0
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+/** One rendered question. */
+interface QNode {
+  el: HTMLElement
+  focus(): void
+  setError(msg: string | null): void
+  /** the id an error-summary link points at */
+  anchor: string
+  /** let go of anything that outlives the node (a media-query listener) */
+  dispose?(): void
+}
+
+export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
+  const doc = o.doc
+  const pfx = `fmf${++mounts}`
+  const answers: Answers = {}
+  /** item id -> the message under its field */
+  const problems = new Map<string, string>()
+  /** number fields holding text the browser could not read as a number */
+  const badNumber = new Set<string>()
+  const nodes = new Map<string, QNode>()
+
+  let dead = false
+  let busy = false
+  let draftTimer: ReturnType<typeof setTimeout> | undefined
+  let vis = new Set<string>()
+  let pageId: string | null = null
+
+  // the parts of the form that change as answers change
+  let titleEl: HTMLElement | null = null
+  let summaryEl: HTMLElement | null = null
+  let progressEl: HTMLElement | null = null
+  let headingEl: HTMLElement | null = null
+  let itemsEl: HTMLElement | null = null
+  let backBtn: HTMLButtonElement | null = null
+  let nextBtn: HTMLButtonElement | null = null
+  let submitBtn: HTMLButtonElement | null = null
+
+  const host = h('div', 'fm-fill')
+  root.replaceChildren(host)
+
+  // ───────────────────────────────────────────────────────────── answers
+
+  const known = (item: Item): boolean => (ITEM_TYPES as readonly string[]).includes(item.type)
+  const isQuestion = (item: Item): boolean => known(item) && item.type !== 'note'
+
+  function restoreDraft(): void {
+    if (o.preview) return
+    let draft: Answers | null = null
+    try { draft = o.loadDraft() } catch { draft = null }
+    if (!draft || typeof draft !== 'object') return
+    // a draft came out of storage: it is read like a stranger's answers
+    for (const page of doc.pages) for (const item of page.items) {
+      if (!isQuestion(item)) continue
+      if (Object.hasOwn(draft, item.id)) {
+        const v = readAnswer(draft[item.id])
+        if (v !== undefined) answers[item.id] = v
+      }
+      const k = otherKey(item.id)
+      if (hasOther(item) && Object.hasOwn(draft, k)) {
+        const text: unknown = draft[k]
+        if (typeof text === 'string' && text.length <= MAX_TEXT_ANSWER) answers[k] = text
+      }
+    }
+  }
+
+  function scheduleDraft(): void {
+    if (o.preview) return
+    clearTimeout(draftTimer)
+    draftTimer = setTimeout(() => {
+      draftTimer = undefined
+      try { o.saveDraft({ ...answers }) } catch { /* a draft that cannot be kept is not an error to show */ }
+    }, DRAFT_DELAY)
+  }
+
+  function setAnswer(id: string, v: Answer | undefined): void {
+    const none = v === undefined || v === '' || (typeof v === 'object' && !(Array.isArray(v) ? v : Object.keys(v)).length)
+    if (none) delete answers[id]
+    else answers[id] = v
+    refresh()
+    scheduleDraft()
+  }
+
+  // ───────────────────────────────────────────────────────────── pages
+
+  /** The pages there is something to show on, in order. */
+  function shownPages(): Page[] {
+    return doc.pages.filter((p) => vis.has(p.id) && p.items.some((i) => vis.has(i.id)))
+  }
+
+  function refresh(): void {
+    vis = visibleIds(doc, answers)
+    const pages = shownPages()
+    if (!pages.some((p) => p.id === pageId)) {
+      // the page being shown stopped applying: land on the nearest one that does
+      const at = doc.pages.findIndex((p) => p.id === pageId)
+      const before = pages.filter((p) => doc.pages.indexOf(p) < at).length
+      pageId = pages.length ? pages[Math.min(before, pages.length - 1)].id : null
+      renderPage()
+    } else {
+      syncPage()
+    }
+    updateNav()
+  }
+
+  /** Forget every rendered question. */
+  function dropNodes(): void {
+    for (const n of nodes.values()) n.dispose?.()
+    nodes.clear()
+  }
+
+  function renderPage(): void {
+    dropNodes()
+    badNumber.clear()
+    itemsEl?.replaceChildren()
+    syncPage()
+  }
+
+  /** Bring the rendered questions in line with what is visible, touching only
+   *  the nodes that appear or disappear (rule 3). */
+  function syncPage(): void {
+    if (!itemsEl) return
+    const page = doc.pages.find((p) => p.id === pageId)
+    const want: QNode[] = []
+    for (const item of page?.items ?? []) {
+      let n = nodes.get(item.id)
+      if (vis.has(item.id)) {
+        if (!n) {
+          n = buildItem(item)
+          nodes.set(item.id, n)
+          n.setError(problems.get(item.id) ?? null)
+        }
+        want.push(n)
+      } else if (n) {
+        n.el.remove()
+        n.dispose?.()
+        nodes.delete(item.id)
+        badNumber.delete(item.id)
+      }
+    }
+    let next: Node | null = null
+    for (let i = want.length - 1; i >= 0; i--) {
+      const el = want[i].el
+      if (el.parentNode !== itemsEl || el.nextSibling !== next) itemsEl.insertBefore(el, next)
+      next = el
+    }
+  }
+
+  function updateNav(): void {
+    const pages = shownPages()
+    const idx = pages.findIndex((p) => p.id === pageId)
+    const last = idx < 0 || idx >= pages.length - 1
+    if (backBtn) backBtn.hidden = idx <= 0
+    if (nextBtn) nextBtn.hidden = last
+    if (submitBtn) submitBtn.hidden = !last
+    if (progressEl) {
+      const show = pages.length > 1 && doc.settings?.progress !== false
+      progressEl.hidden = !show
+      progressEl.textContent = show ? t('Page {n} of {total}', { n: idx + 1, total: pages.length }) : ''
+    }
+    if (headingEl) {
+      const page = pages[idx]
+      const title = typeof page?.title === 'string' ? page.title.trim() : ''
+      const text = title || (pages.length > 1 ? t('Page {n}', { n: idx + 1 }) : '')
+      if (headingEl.textContent !== text) headingEl.textContent = text
+      headingEl.hidden = !text
+    }
+  }
+
+  function goTo(id: string): void {
+    pageId = id
+    renderPage()
+    updateNav()
+  }
+
+  function step(by: 1 | -1): void {
+    const pages = shownPages()
+    const idx = pages.findIndex((p) => p.id === pageId)
+    const to = pages[idx + by]
+    if (!to) return
+    if (by === 1 && !check('page')) return
+    if (summaryEl) summaryEl.hidden = true
+    goTo(to.id)
+    // focus goes to the new page's heading so a screen reader starts there
+    headingEl?.focus()
+    headingEl?.scrollIntoView({ block: 'start' })
+  }
+
+  // ───────────────────────────────────────────────────────────── validation
+
+  function message(p: Problem, item: Item | undefined): string {
+    switch (p.code) {
+      case 'required':
+        if (item?.type === 'multi') return t('Choose at least one option.')
+        if (item?.type === 'matrix') return t('Answer every row.')
+        if (item?.type === 'ranking') return t('Put these in order, or tick "Keep this order".')
+        if (item?.type === 'consent') return t('Tick the box to continue.')
+        if (item?.type === 'choice' || item?.type === 'dropdown' || item?.type === 'scale' ||
+            item?.type === 'yesno' || item?.type === 'rating') return t('Choose an option.')
+        return t('This question needs an answer.')
+      case 'tooLong':
+        return typeof item?.maxLength === 'number'
+          ? t('This answer is too long. Use {n} characters or fewer.', { n: item.maxLength })
+          : t('This answer is too long.')
+      case 'notNumber': return t('Enter a number, using digits only.')
+      case 'tooSmall':
+        return typeof item?.min === 'number' ? t('Enter {n} or more.', { n: item.min }) : t('This number is too small.')
+      case 'tooLarge':
+        return typeof item?.max === 'number' ? t('Enter {n} or less.', { n: item.max }) : t('This number is too large.')
+      case 'badDate': return t('Enter a real date.')
+      case 'badOption': return t('Choose one of the listed options.')
+      case 'badTime': return t('Enter a time, like 14:30.')
+      case 'badEmail': return t('Enter an email address, like name@example.com.')
+      case 'badUrl': return t('Enter a web address that starts with http:// or https://.')
+      case 'badPhone': return t('Enter a phone number: digits, spaces and + - ( ) only, with at least 6 digits.')
+      case 'otherEmpty': return t('Say what your other answer is.')
+      default: return t('Check this answer.')
+    }
+  }
+
+  /** Validate the current page or everything visible; show what is wrong.
+   *  True when there is nothing to fix. */
+  function check(scope: 'page' | 'all'): boolean {
+    vis = visibleIds(doc, answers)
+    const found = new Map<string, Problem>()
+    for (const p of validate(doc, cleanAnswers(doc, answers))) if (!found.has(p.item)) found.set(p.item, p)
+    // A number field with unreadable text has an empty value, so the pure
+    // validator cannot see it; the browser can.
+    for (const id of badNumber) if (vis.has(id)) found.set(id, { item: id, code: 'notNumber' })
+
+    const list: { item: Item; text: string }[] = []
+    for (const page of doc.pages) {
+      if (scope === 'page' && page.id !== pageId) continue
+      for (const item of page.items) {
+        const p = found.get(item.id)
+        if (p) list.push({ item, text: message(p, item) })
+      }
+    }
+    problems.clear()
+    for (const p of list) problems.set(p.item.id, p.text)
+    for (const [id, n] of nodes) n.setError(problems.get(id) ?? null)
+    showSummary(list)
+    return !list.length
+  }
+
+  function showSummary(list: { item: Item; text: string }[]): void {
+    if (!summaryEl) return
+    summaryEl.replaceChildren()
+    summaryEl.hidden = !list.length
+    if (!list.length) return
+    summaryEl.append(h('h2', 'fm-fill-summary-h', list.length === 1
+      ? t('One answer needs attention')
+      : t('{n} answers need attention', { n: list.length })))
+    const ul = h('ul')
+    for (const p of list) {
+      const a = h('a', undefined, `${labelOf(p.item)}: ${p.text}`)
+      a.dir = 'auto'
+      a.href = `#${pfx}-${p.item.id}`
+      a.addEventListener('click', (e) => { e.preventDefault(); focusItem(p.item.id) })
+      const li = h('li')
+      li.append(a)
+      ul.append(li)
+    }
+    summaryEl.append(ul)
+    summaryEl.focus()
+    summaryEl.scrollIntoView({ block: 'start' })
+  }
+
+  function focusItem(id: string): void {
+    const page = doc.pages.find((p) => p.items.some((i) => i.id === id))
+    if (!page) return
+    if (page.id !== pageId) goTo(page.id)
+    nodes.get(id)?.focus()
+  }
+
+  function showFailure(): void {
+    if (!summaryEl) return
+    summaryEl.replaceChildren(
+      h('h2', 'fm-fill-summary-h', t('Your answers could not be sealed')),
+      h('p', undefined, t('Nothing was saved or sent. Try again.')),
+    )
+    summaryEl.hidden = false
+    summaryEl.focus()
+  }
+
+  // ───────────────────────────────────────────────────────────── questions
+
+  const labelOf = (item: Item): string => item.label.trim() || t('Untitled question')
+
+  function buildItem(item: Item): QNode {
+    const base = `${pfx}-${item.id}`
+    const wrap = h('div', 'fm-fill-q')
+    wrap.dataset.item = item.id
+
+    // A text block, or a type this build does not know: its words, no control.
+    if (!isQuestion(item)) {
+      wrap.classList.add('fm-fill-note')
+      const p = h('p', 'fm-fill-note-text', item.label)
+      p.dir = 'auto'
+      p.id = base
+      p.tabIndex = -1
+      wrap.append(p)
+      if (known(item) && item.help) {
+        const help = h('p', 'fm-fill-help', item.help)
+        help.dir = 'auto'
+        wrap.append(help)
+      }
+      return { el: wrap, anchor: base, focus: () => p.focus(), setError: () => {} }
+    }
+
+    const required = item.required === true
+    const describedBy: string[] = []
+    const heads: HTMLElement[] = []
+
+    const caption = (into: HTMLElement): void => {
+      const text = h('span', undefined, labelOf(item))
+      text.dir = 'auto'
+      into.append(text)
+      // words, not an asterisk: "required" has to survive a screen reader and a translation
+      if (required) into.append(' ', h('span', 'fm-fill-req', t('(required)')))
+    }
+    if (item.help) {
+      const help = h('p', 'fm-fill-help', item.help)
+      help.dir = 'auto'
+      help.id = `${base}-help`
+      describedBy.push(help.id)
+      heads.push(help)
+    }
+    if ((item.type === 'text' || item.type === 'paragraph') && typeof item.maxLength === 'number' && item.maxLength > 0) {
+      const hint = h('p', 'fm-fill-help', t('Up to {n} characters.', { n: item.maxLength }))
+      hint.id = `${base}-hint`
+      describedBy.push(hint.id)
+      heads.push(hint)
+    }
+    const err = h('p', 'fm-fill-err')
+    err.id = `${base}-err`
+    err.hidden = true
+    heads.push(err)
+
+    /** what carries aria-describedby, and what carries aria-invalid */
+    let described: HTMLElement = wrap
+    let invalid: HTMLElement[] = []
+    let focusEl = (): void => {}
+    const optLabels = new WeakMap<HTMLInputElement, HTMLElement>()
+    const cur = answers[item.id]
+
+    const single = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void => {
+      const label = h('label', 'fm-fill-label')
+      label.htmlFor = base
+      caption(label)
+      control.id = base
+      control.classList.add('fm-input')
+      if (required) control.setAttribute('aria-required', 'true')
+      wrap.append(label, ...heads, control)
+      described = control
+      invalid = [control]
+      focusEl = () => control.focus()
+    }
+
+    const group = (role: 'radiogroup' | 'group'): HTMLFieldSetElement => {
+      const fs = h('fieldset', 'fm-fill-group')
+      fs.id = base
+      fs.tabIndex = -1
+      // radiogroup is the role that may carry aria-required and aria-invalid
+      if (role === 'radiogroup') {
+        fs.setAttribute('role', 'radiogroup')
+        if (required) fs.setAttribute('aria-required', 'true')
+      }
+      const legend = h('legend', 'fm-fill-label')
+      caption(legend)
+      // an explicit role can cost a fieldset its legend-given name; name it outright
+      legend.id = `${base}-legend`
+      fs.setAttribute('aria-labelledby', legend.id)
+      fs.append(legend, ...heads)
+      wrap.append(fs)
+      described = fs
+      return fs
+    }
+
+    const pick = (type: 'radio' | 'checkbox', i: number, text: string, checked: boolean): HTMLInputElement => {
+      const input = h('input')
+      input.type = type
+      input.name = base
+      input.id = `${base}-${i}`
+      input.checked = checked
+      const label = h('label', 'fm-fill-opt')
+      const span = h('span', undefined, text)
+      span.dir = 'auto'
+      label.append(input, span)
+      label.htmlFor = input.id
+      optLabels.set(input, label)
+      return input
+    }
+    const labelFor = (input: HTMLInputElement): HTMLElement => optLabels.get(input) as HTMLElement
+
+    const clearButton = (inputs: HTMLInputElement[]): HTMLButtonElement => {
+      // a radio cannot be unchosen with the keyboard or the mouse; an optional
+      // question has to offer a way back to "no answer"
+      const b = h('button', 'fm-btn fm-fill-clear', t('Clear answer'))
+      b.type = 'button'
+      b.setAttribute('aria-label', t('Clear answer: {label}', { label: labelOf(item) }))
+      b.addEventListener('click', () => {
+        for (const i of inputs) i.checked = false
+        setAnswer(item.id, undefined)
+      })
+      return b
+    }
+
+    /** The "Other" row of a choice or multi: one more pick, and the text
+     *  field that says what the other thing is. The text is kept under its
+     *  own key, and cleanAnswers drops it whenever "Other" is not chosen. */
+    const otherRow = (type: 'radio' | 'checkbox', i: number, checked: boolean, choose: () => void): { input: HTMLInputElement; row: HTMLElement } => {
+      const input = pick(type, i, t('Other'), checked)
+      const k = otherKey(item.id)
+      const text = h('input', 'fm-input fm-fill-other-text')
+      text.type = 'text'
+      text.dir = 'auto'
+      text.maxLength = OTHER_MAX
+      text.autocomplete = 'off'
+      text.setAttribute('aria-label', t('Other: {label}', { label: labelOf(item) }))
+      const had = answers[k]
+      text.value = typeof had === 'string' ? had : ''
+      text.addEventListener('input', () => {
+        // typing an "other" answer is choosing it
+        if (text.value && !input.checked) { input.checked = true; choose() }
+        setAnswer(k, text.value)
+      })
+      const row = h('div', 'fm-fill-other')
+      row.append(labelFor(input), text)
+      return { input, row }
+    }
+
+    /** A one-line field of a type the browser has a keyboard for. */
+    const typed = (type: string, mode: string | null, value: unknown): HTMLInputElement => {
+      const input = h('input')
+      input.type = type
+      if (mode) input.inputMode = mode
+      // an answer to a stranger's form is not something to offer from, or save to, autofill
+      input.autocomplete = 'off'
+      input.spellcheck = false
+      input.setAttribute('autocapitalize', 'none')
+      input.value = typeof value === 'string' ? value : ''
+      const read = (): void => setAnswer(item.id, input.value)
+      input.addEventListener('input', read)
+      input.addEventListener('change', read)
+      single(input)
+      return input
+    }
+
+    let dispose: (() => void) | undefined
+
+    switch (item.type) {
+      case 'paragraph': {
+        const ta = h('textarea')
+        ta.rows = 4
+        ta.dir = 'auto'
+        ta.value = typeof cur === 'string' ? cur : ''
+        ta.addEventListener('input', () => setAnswer(item.id, ta.value))
+        single(ta)
+        break
+      }
+      case 'dropdown': {
+        const sel = h('select')
+        const none = h('option', undefined, t('Choose…'))
+        none.value = ''
+        sel.append(none)
+        const opts = item.options ?? []
+        opts.forEach((opt, i) => {
+          const e = h('option', undefined, opt.label)
+          // the option's index, not its id, is the DOM value: ids stay out of markup
+          e.value = String(i)
+          if (cur === opt.id) e.selected = true
+          sel.append(e)
+        })
+        sel.addEventListener('change', () => setAnswer(item.id, sel.value === '' ? undefined : opts[Number(sel.value)]?.id))
+        single(sel)
+        break
+      }
+      case 'number': {
+        const input = h('input')
+        input.type = 'number'
+        input.inputMode = 'decimal'
+        input.step = 'any'
+        if (typeof item.min === 'number') input.min = String(item.min)
+        if (typeof item.max === 'number') input.max = String(item.max)
+        input.value = typeof cur === 'number' ? String(cur) : ''
+        input.addEventListener('input', () => {
+          if (input.validity.badInput) badNumber.add(item.id)
+          else badNumber.delete(item.id)
+          const n = input.value === '' ? NaN : Number(input.value)
+          setAnswer(item.id, Number.isFinite(n) ? n : undefined)
+        })
+        single(input)
+        break
+      }
+      case 'date': {
+        const input = h('input')
+        input.type = 'date'
+        input.value = typeof cur === 'string' ? cur : ''
+        // `change` as well: some date pickers commit without an input event
+        const read = (): void => setAnswer(item.id, input.value)
+        input.addEventListener('input', read)
+        input.addEventListener('change', read)
+        single(input)
+        break
+      }
+      case 'choice': {
+        const fs = group('radiogroup')
+        const opts = item.options ?? []
+        const inputs = opts.map((opt, i) => {
+          const input = pick('radio', i, opt.label, cur === opt.id)
+          input.addEventListener('change', () => { if (input.checked) setAnswer(item.id, opt.id) })
+          return input
+        })
+        const list = h('div', 'fm-fill-opts')
+        list.append(...inputs.map(labelFor))
+        if (hasOther(item)) {
+          const choose = (): void => setAnswer(item.id, OTHER_ID)
+          const other = otherRow('radio', inputs.length, cur === OTHER_ID, choose)
+          other.input.addEventListener('change', () => { if (other.input.checked) choose() })
+          inputs.push(other.input)
+          list.append(other.row)
+        }
+        fs.append(list)
+        if (!required && inputs.length) fs.append(clearButton(inputs))
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
+        break
+      }
+      case 'multi': {
+        const fs = group('group')
+        const opts = item.options ?? []
+        const chosen = Array.isArray(cur) ? cur : []
+        const inputs = opts.map((opt, i) => pick('checkbox', i, opt.label, chosen.includes(opt.id)))
+        let otherInput: HTMLInputElement | null = null
+        const read = (): void => {
+          const ids = opts.filter((_, i) => inputs[i].checked).map((x) => x.id)
+          if (otherInput?.checked) ids.push(OTHER_ID)
+          setAnswer(item.id, ids)
+        }
+        for (const input of inputs) input.addEventListener('change', read)
+        const list = h('div', 'fm-fill-opts')
+        list.append(...inputs.map(labelFor))
+        if (hasOther(item)) {
+          const other = otherRow('checkbox', inputs.length, chosen.includes(OTHER_ID), read)
+          otherInput = other.input
+          otherInput.addEventListener('change', read)
+          inputs.push(otherInput)
+          list.append(other.row)
+        }
+        fs.append(list)
+        invalid = inputs
+        focusEl = () => (inputs[0] ?? fs).focus()
+        break
+      }
+      case 'scale':
+      case 'rating': {
+        const fs = group('radiogroup')
+        // the same ends the validator and the results use
+        const { min, max } = item.type === 'rating' ? { min: 1, max: ratingMax(item) } : scaleRange(item)
+        const row = h('div', 'fm-fill-scale')
+        // a rating is a row of numbered boxes: the number is the label, never a star or a colour
+        if (item.type === 'rating') row.classList.add('fm-fill-rate')
+        const inputs: HTMLInputElement[] = []
+        const steps = h('div', 'fm-fill-steps')
+        for (let v = min; v <= max; v++) {
+          const input = pick('radio', v - min, String(v), cur === v)
+          input.addEventListener('change', () => { if (input.checked) setAnswer(item.id, v) })
+          inputs.push(input)
+          const label = labelFor(input)
+          label.classList.add('fm-fill-step')
+          steps.append(label)
+        }
+        // the end labels are read out with the group, and sit beside the row
+        const ends: HTMLElement[] = []
+        for (const [text, cls] of [[item.minLabel, 'fm-fill-end-min'], [item.maxLabel, 'fm-fill-end-max']] as const) {
+          const e = h('span', `fm-fill-end ${cls}`, typeof text === 'string' ? text : '')
+          e.dir = 'auto'
+          ends.push(e)
+        }
+        if (ends[0].textContent || ends[1].textContent) {
+          const hint = h('span', 'fm-fill-sr', t('{min} means {minLabel}, {max} means {maxLabel}.', {
+            min, max, minLabel: ends[0].textContent || String(min), maxLabel: ends[1].textContent || String(max),
+          }))
+          hint.id = `${base}-ends`
+          describedBy.push(hint.id)
+          fs.append(hint)
+          for (const e of ends) e.setAttribute('aria-hidden', 'true')
+        }
+        row.append(ends[0], steps, ends[1])
+        fs.append(row)
+        if (!required) fs.append(clearButton(inputs))
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
+        break
+      }
+      case 'yesno': {
+        const fs = group('radiogroup')
+        const inputs = (['yes', 'no'] as const).map((v, i) => {
+          const input = pick('radio', i, v === 'yes' ? t('Yes') : t('No'), cur === v)
+          input.addEventListener('change', () => { if (input.checked) setAnswer(item.id, v) })
+          return input
+        })
+        const list = h('div', 'fm-fill-opts')
+        list.append(...inputs.map(labelFor))
+        fs.append(list)
+        if (!required) fs.append(clearButton(inputs))
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0]).focus()
+        break
+      }
+      case 'consent': {
+        // one box whose label is the statement itself
+        const input = h('input')
+        input.type = 'checkbox'
+        input.id = base
+        input.checked = cur === 'yes'
+        if (required) input.setAttribute('aria-required', 'true')
+        input.addEventListener('change', () => setAnswer(item.id, input.checked ? 'yes' : undefined))
+        const label = h('label', 'fm-fill-opt fm-fill-consent')
+        label.htmlFor = base
+        const words = h('span', 'fm-fill-consent-text')
+        caption(words)
+        label.append(input, words)
+        wrap.append(label, ...heads)
+        described = input
+        invalid = [input]
+        focusEl = () => input.focus()
+        break
+      }
+      case 'time': {
+        const input = typed('time', null, cur)
+        input.removeAttribute('autocapitalize')
+        break
+      }
+      case 'email': typed('email', 'email', cur); break
+      case 'url': typed('url', 'url', cur); break
+      case 'phone': typed('tel', 'tel', cur); break
+      case 'ranking': {
+        const fs = group('group')
+        const opts = item.options ?? []
+        const total = opts.length
+        const nameOfId = (id: string): string => opts.find((x) => x.id === id)?.label.trim() || t('Untitled option')
+        const ids = new Set(opts.map((x) => x.id))
+        const ranked = Array.isArray(cur) && cur.length === ids.size && new Set(cur).size === ids.size && cur.every((x) => ids.has(x))
+        // The item's own order is only where the list starts. It is not an
+        // answer until the respondent moves something or says it stands.
+        const order: string[] = ranked ? [...(cur as string[])] : opts.map((x) => x.id)
+
+        const hint = h('p', 'fm-fill-help', t('Put these in order with the Move up and Move down buttons. Number 1 comes first.'))
+        hint.id = `${base}-rank`
+        describedBy.push(hint.id)
+        const live = h('p', 'fm-fill-sr')
+        live.setAttribute('aria-live', 'polite')
+        const keep = pick('checkbox', total, t('Keep this order'), ranked)
+        keep.addEventListener('change', () => setAnswer(item.id, keep.checked ? [...order] : undefined))
+
+        const list = h('ol', 'fm-fill-rank')
+        // list-style: none costs a list its role in some screen readers
+        list.setAttribute('role', 'list')
+        const names: HTMLElement[] = []
+        const ups: HTMLButtonElement[] = []
+        const downs: HTMLButtonElement[] = []
+        const paint = (): void => {
+          order.forEach((id, i) => {
+            const label = nameOfId(id)
+            names[i].textContent = label
+            ups[i].setAttribute('aria-label', t('Move {label} up. It is number {n} of {total}.', { label, n: i + 1, total }))
+            downs[i].setAttribute('aria-label', t('Move {label} down. It is number {n} of {total}.', { label, n: i + 1, total }))
+          })
+        }
+        const move = (i: number, by: 1 | -1): void => {
+          const j = i + by
+          if (j < 0 || j >= total) return
+          const id = order[i]
+          order[i] = order[j]
+          order[j] = id
+          // The rows stay where they are and trade their words, so nothing
+          // holding focus is taken out of the page; focus then follows the
+          // option that moved.
+          paint()
+          keep.checked = true
+          setAnswer(item.id, [...order])
+          live.textContent = t('{label} is now number {n} of {total}.', { label: nameOfId(id), n: j + 1, total })
+          const same = by < 0 ? ups[j] : downs[j]
+          const turn = by < 0 ? downs[j] : ups[j]
+          ;(same.disabled ? turn : same).focus()
+        }
+        opts.forEach((_, i) => {
+          const li = h('li', 'fm-fill-rank-row')
+          const name = h('span', 'fm-fill-rank-name')
+          name.dir = 'auto'
+          const up = h('button', 'fm-btn fm-fill-rank-btn', t('Move up'))
+          const down = h('button', 'fm-btn fm-fill-rank-btn', t('Move down'))
+          up.type = 'button'
+          down.type = 'button'
+          up.disabled = i === 0
+          down.disabled = i === total - 1
+          up.addEventListener('click', () => move(i, -1))
+          down.addEventListener('click', () => move(i, 1))
+          names.push(name)
+          ups.push(up)
+          downs.push(down)
+          li.append(h('span', 'fm-fill-rank-n', `${i + 1}.`), name, up, down)
+          list.append(li)
+        })
+        paint()
+        fs.append(hint, list)
+        if (total) fs.append(labelFor(keep))
+        fs.append(live)
+        invalid = [keep]
+        focusEl = () => (downs.find((b) => !b.disabled) ?? (total ? keep : fs)).focus()
+        break
+      }
+      case 'matrix': {
+        const fs = group('group')
+        const rows = item.rows ?? []
+        const cols = item.options ?? []
+        const multiple = item.multiple === true
+        const rowName = (i: number): string => rows[i].label.trim() || t('Row {n}', { n: i + 1 })
+        const colName = (i: number): string => cols[i].label.trim() || t('Column {n}', { n: i + 1 })
+        const state = (): MatrixAnswer => {
+          const a = answers[item.id]
+          return a && typeof a === 'object' && !Array.isArray(a) ? a : {}
+        }
+        const at = (rowId: string): string | string[] | undefined => {
+          const a = state()
+          return Object.hasOwn(a, rowId) ? a[rowId] : undefined
+        }
+        let inputs: HTMLInputElement[] = []
+        const cell = (ri: number, ci: number): HTMLInputElement => {
+          const row = rows[ri], col = cols[ci]
+          const input = h('input')
+          input.type = multiple ? 'checkbox' : 'radio'
+          // one name per row: a row of radios is one group, with its own arrow keys
+          input.name = `${base}-r${ri}`
+          input.id = `${base}-r${ri}-c${ci}`
+          const had = at(row.id)
+          input.checked = Array.isArray(had) ? had.includes(col.id) : had === col.id
+          input.addEventListener('change', () => {
+            const next: MatrixAnswer = { ...state() }
+            if (!multiple) {
+              if (input.checked) next[row.id] = col.id
+            } else {
+              const was = at(row.id)
+              const set = new Set(Array.isArray(was) ? was : [])
+              if (input.checked) set.add(col.id)
+              else set.delete(col.id)
+              // kept in column order, so the answer reads the same however it was ticked
+              const list = cols.filter((c) => set.has(c.id)).map((c) => c.id)
+              if (list.length) next[row.id] = list
+              else delete next[row.id]
+            }
+            setAnswer(item.id, next)
+          })
+          inputs.push(input)
+          return input
+        }
+        const holder = h('div', 'fm-fill-matrix')
+        const draw = (narrow: boolean): void => {
+          inputs = []
+          if (narrow) {
+            // a grid does not fit a phone: the same questions, one group per row
+            holder.replaceChildren(...rows.map((_, ri) => {
+              const sub = h('fieldset', 'fm-fill-group fm-fill-matrix-row')
+              if (!multiple) sub.setAttribute('role', 'radiogroup')
+              const legend = h('legend', 'fm-fill-matrix-legend', rowName(ri))
+              legend.dir = 'auto'
+              legend.id = `${base}-r${ri}-legend`
+              sub.setAttribute('aria-labelledby', legend.id)
+              const list = h('div', 'fm-fill-opts')
+              cols.forEach((_c, ci) => {
+                const input = cell(ri, ci)
+                const label = h('label', 'fm-fill-opt')
+                const span = h('span', undefined, colName(ci))
+                span.dir = 'auto'
+                label.htmlFor = input.id
+                label.append(input, span)
+                list.append(label)
+              })
+              sub.append(legend, list)
+              return sub
+            }))
+            return
+          }
+          const table = h('table', 'fm-fill-grid')
+          const head = h('tr')
+          head.append(h('td'))
+          cols.forEach((_c, ci) => {
+            const th = h('th', undefined, colName(ci))
+            th.scope = 'col'
+            th.dir = 'auto'
+            head.append(th)
+          })
+          const thead = h('thead')
+          thead.append(head)
+          const tbody = h('tbody')
+          rows.forEach((_r, ri) => {
+            const tr = h('tr')
+            const th = h('th', undefined, rowName(ri))
+            th.scope = 'row'
+            th.dir = 'auto'
+            tr.append(th)
+            cols.forEach((_c, ci) => {
+              const input = cell(ri, ci)
+              // the control's own name carries both headers, so it reads whole out of table mode too
+              input.setAttribute('aria-label', t('{row}: {option}', { row: rowName(ri), option: colName(ci) }))
+              const label = h('label', 'fm-fill-cell')
+              label.append(input)
+              const td = h('td')
+              td.append(label)
+              tr.append(td)
+            })
+            tbody.append(tr)
+          })
+          table.append(thead, tbody)
+          const scroller = h('div', 'fm-fill-grid-scroll')
+          scroller.append(table)
+          holder.replaceChildren(scroller)
+        }
+        const mql = window.matchMedia(NARROW)
+        const onWidth = (): void => draw(mql.matches)
+        mql.addEventListener('change', onWidth)
+        dispose = () => mql.removeEventListener('change', onWidth)
+        draw(mql.matches)
+        fs.append(holder)
+        if (!required && rows.length && cols.length) {
+          const clear = clearButton([])
+          clear.addEventListener('click', () => { for (const i of inputs) i.checked = false })
+          fs.append(clear)
+        }
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
+        break
+      }
+      default: {
+        const input = h('input')
+        input.type = 'text'
+        input.dir = 'auto'
+        input.value = typeof cur === 'string' ? cur : ''
+        input.addEventListener('input', () => setAnswer(item.id, input.value))
+        single(input)
+      }
+    }
+
+    const describe = (withErr: boolean): void => {
+      const ids = withErr ? [...describedBy, err.id] : describedBy
+      if (ids.length) described.setAttribute('aria-describedby', ids.join(' '))
+      else described.removeAttribute('aria-describedby')
+    }
+    describe(false)
+
+    return {
+      el: wrap,
+      anchor: base,
+      focus: () => focusEl(),
+      ...(dispose ? { dispose } : {}),
+      setError(msg) {
+        err.hidden = !msg
+        // "Error:" in words: the red is not the only signal
+        err.textContent = msg ? t('Error: {message}', { message: msg }) : ''
+        wrap.classList.toggle('fm-fill-bad', !!msg)
+        describe(!!msg)
+        for (const e of invalid) {
+          if (msg) e.setAttribute('aria-invalid', 'true')
+          else e.removeAttribute('aria-invalid')
+        }
+      },
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── the form
+
+  function showForm(): void {
+    dropNodes()
+    badNumber.clear()
+    const form = h('form', 'fm-fill-form')
+    form.noValidate = true
+    form.dataset.fill = ''
+
+    titleEl = h('h1', 'fm-fill-title', doc.title.trim() || t('Untitled form'))
+    titleEl.dir = 'auto'
+    titleEl.tabIndex = -1
+    form.append(titleEl)
+    if (doc.description) {
+      const d = h('p', 'fm-fill-desc', doc.description)
+      d.dir = 'auto'
+      form.append(d)
+    }
+    if (!o.preview) {
+      form.append(h('p', 'fm-fill-mode', t("Your answers are sealed in this browser. Only the form's owner can open them.")))
+    }
+
+    summaryEl = h('div', 'fm-fill-summary')
+    summaryEl.setAttribute('role', 'alert')
+    summaryEl.tabIndex = -1
+    summaryEl.hidden = true
+
+    progressEl = h('p', 'fm-fill-progress')
+    headingEl = h('h2', 'fm-fill-page')
+    headingEl.dir = 'auto'
+    headingEl.tabIndex = -1
+    itemsEl = h('div', 'fm-fill-items')
+
+    backBtn = h('button', 'fm-btn', t('Back'))
+    backBtn.type = 'button'
+    backBtn.addEventListener('click', () => step(-1))
+    nextBtn = h('button', 'fm-btn fm-primary', t('Next'))
+    nextBtn.type = 'button'
+    nextBtn.addEventListener('click', () => step(1))
+    submitBtn = h('button', 'fm-btn fm-primary', t('Submit'))
+    submitBtn.type = 'submit'
+    const nav = h('div', 'fm-fill-nav')
+    nav.append(backBtn, nextBtn, submitBtn)
+
+    form.append(summaryEl, progressEl, headingEl, itemsEl, nav)
+    form.addEventListener('submit', (e) => {
+      e.preventDefault()
+      // Enter in a text field submits the form; on an earlier page that means Next
+      if (nextBtn && !nextBtn.hidden) step(1)
+      else void submit()
+    })
+    host.replaceChildren(form)
+
+    vis = visibleIds(doc, answers)
+    pageId = shownPages()[0]?.id ?? null
+    renderPage()
+    updateNav()
+  }
+
+  async function submit(): Promise<void> {
+    if (busy) return
+    if (!check('all')) return
+    const clean = cleanAnswers(doc, answers)
+    if (o.preview) { showPreviewDone(); return }
+    busy = true
+    if (submitBtn) submitBtn.disabled = true
+    try {
+      const done = await o.submit(clean)
+      if (dead) return
+      clearTimeout(draftTimer)
+      draftTimer = undefined
+      try { o.saveDraft(null) } catch { /* nothing to show */ }
+      showDone(done)
+    } catch {
+      if (!dead) showFailure()
+    } finally {
+      busy = false
+      if (submitBtn) submitBtn.disabled = false
+    }
+  }
+
+  function startOver(): void {
+    for (const k of Object.keys(answers)) delete answers[k]
+    problems.clear()
+    showForm()
+    titleEl?.focus()
+  }
+
+  // ───────────────────────────────────────────────────────────── afterwards
+
+  function showPreviewDone(): void {
+    const box = h('div', 'fm-fill-done')
+    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    head.dir = 'auto'
+    head.tabIndex = -1
+    const again = h('button', 'fm-btn', t('Start over'))
+    again.type = 'button'
+    again.addEventListener('click', startOver)
+    box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    host.replaceChildren(box)
+    head.focus()
+  }
+
+  function showDone(s: Submitted): void {
+    const box = h('div', 'fm-fill-done')
+    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    head.dir = 'auto'
+    head.tabIndex = -1
+    box.append(head)
+
+    const receipt = h('p', 'fm-fill-receipt')
+    receipt.append(t('Receipt:'), ' ', h('code', undefined, s.rid))
+    box.append(receipt)
+    if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
+
+    // This version has no server: the sealed response travels back by hand.
+    box.append(h('h2', 'fm-fill-page', t('One more step')))
+    box.append(h('p', undefined, t('Send this response back to whoever gave you the form. Only they can open it.')))
+
+    const status = h('p', 'fm-fill-status')
+    status.setAttribute('role', 'status')
+
+    const code = h('textarea', 'fm-input fm-fill-code')
+    code.readOnly = true
+    code.rows = 4
+    code.value = s.code
+    code.dataset.responseCode = ''
+    code.setAttribute('aria-label', t('Response code'))
+    code.spellcheck = false
+    const details = h('details', 'fm-fill-details')
+    details.append(h('summary', undefined, t('Show response code')), code)
+
+    const save = h('button', 'fm-btn fm-primary', t('Save response file'))
+    save.type = 'button'
+    save.addEventListener('click', () => o.saveResponseFile(s))
+    const copy = h('button', 'fm-btn', t('Copy response code'))
+    copy.type = 'button'
+    copy.addEventListener('click', () => {
+      void (async () => {
+        let ok = false
+        try { ok = await o.copyText(s.code) } catch { ok = false }
+        if (dead) return
+        if (ok) { status.textContent = t('Copied'); return }
+        // the clipboard said no: hand over the text itself, ready to copy
+        details.open = true
+        code.focus()
+        code.select()
+        status.textContent = t('Copying was blocked. The code is selected below: copy it by hand.')
+      })()
+    })
+    const again = h('button', 'fm-btn', t('Fill in again'))
+    again.type = 'button'
+    again.addEventListener('click', startOver)
+
+    const acts = h('div', 'fm-fill-nav')
+    acts.append(save, copy)
+    const more = h('div', 'fm-fill-nav')
+    more.append(again)
+    box.append(acts, status, details, more)
+    host.replaceChildren(box)
+    head.focus()
+  }
+
+  restoreDraft()
+  showForm()
+
+  return () => {
+    dead = true
+    if (draftTimer !== undefined) {
+      // an answer typed in the last moments still reaches the draft
+      clearTimeout(draftTimer)
+      try { o.saveDraft({ ...answers }) } catch { /* nothing to show */ }
+    }
+    dropNodes()
+    root.replaceChildren()
+  }
+}

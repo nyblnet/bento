@@ -52,7 +52,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CACHE = cacheRoot()
 export const SWEEPS = join(CACHE, 'sweeps')
 const WT_ROOT = process.env.BENTO_SWEEP_WORKTREES || join(CACHE, 'wt')
-const APPS = ['slides', 'spaces', 'dash', 'type']
+const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form', 'mail']
 
 const git = (args, cwd = ROOT) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 

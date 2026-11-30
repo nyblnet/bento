@@ -614,6 +614,75 @@ H('[K-ID3b review] departed actors, races and consent latches (security-review-1
   await M.useIdentity(null); await settle(60);
 }
 
+H('[verdict] while a beat is verified, readers see the previous verdict');
+{
+  // The session used to mark an actor unproven for as long as each beat took to
+  // verify; a member-key verdict rebuilding an app's panel inside that window read
+  // the identity as gone, and the identity verdict after it changed nothing, so no
+  // peers event ever corrected it (slides kept a 250 ms grace for this).
+  const { IdProofs } = await import('../kernel/src/sync/idproof.ts');
+  // sample after every macrotask until the verdict lands
+  const during = async <T,>(p: Promise<unknown>, read: () => T): Promise<T[]> => {
+    let done = false; void p.then(() => { done = true; });
+    const out: T[] = [];
+    while (!done) { await new Promise((r) => setImmediate(r)); if (!done) out.push(read()); }
+    return out;
+  };
+  const ids = new IdProofs();
+  const t0 = Date.now() - 1000;
+  await ids.accept('vw', room, { idk: WB.pub, idh: hashB, idp: proofB, ik: await ikFor(WB, 'vw', WB.pub, hashB, t0) });
+  ok(ids.peer('vw') !== null, 'verdict control: proven');
+  let mid: boolean[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const ik = await ikFor(WB, 'vw', WB.pub, hashB, t0 + i);
+    mid = mid.concat(await during(ids.accept('vw', room, { idk: WB.pub, idh: hashB, ik }), () => ids.peer('vw') !== null));
+  }
+  ok(mid.length >= 4 && mid.every(Boolean), `while the same key's next beat is verified, the identity stays proven (${mid.filter((x) => !x).length} unproven of ${mid.length} samples)`);
+  ok(ids.peer('vw') !== null, 'verdict control: still proven after those beats');
+  // a beat naming ANOTHER key: that key is never proven before its own verdict
+  const ikA = await ikFor(WA, 'vw', WA.pub, hashA, t0 + 10);
+  const sw = await during(ids.accept('vw', room, { idk: WA.pub, idh: hashA, idp: proofA, ik: ikA }),
+    () => ids.proven('vw', WA.pub) || ids.peer('vw')?.pub === WA.pub);
+  ok(sw.length >= 1 && sw.every((x) => !x), `a beat naming another key: that key reads unproven until its verdict (${sw.filter(Boolean).length} of ${sw.length} samples proven)`);
+  ok(ids.proven('vw', WA.pub) && ids.peer('vw')?.pub === WA.pub && !ids.proven('vw', WB.pub), 'control: after its verdict the new key is proven, the old one no longer');
+  // a failing beat ends the earlier verdict once it is judged
+  await ids.accept('vw', room, { idk: WA.pub, idh: hashA, ik: { t: t0 + 11, g: 'A'.repeat(86) } });
+  ok(!ids.proven('vw', WA.pub) && ids.peer('vw') === null, 'a beat whose ik does not verify: unproven once judged');
+  await ids.accept('vw', room, { idk: WA.pub, idh: hashA, ik: await ikFor(WA, 'vw', WA.pub, hashA, t0 + 12) });
+  ok(ids.proven('vw', WA.pub), 'control: the next good beat proves it again');
+  await ids.accept('vw', room, { idk: 'not-a-key', idh: hashA, ik: await ikFor(WA, 'vw', WA.pub, hashA, t0 + 13) });
+  ok(!ids.proven('vw', WA.pub) && ids.peer('vw') === null, 'a beat naming a malformed key: unproven once judged');
+
+  // a beat swapping to another key whose ik a THIRD key signed (forged): the
+  // swapped-in key never reads proven, not while verified and not once judged,
+  // and the earlier key's verdict ends with it
+  const forger = await keypair();
+  const fx = new IdProofs();
+  await fx.accept('vf', room, { idk: WB.pub, idh: hashB, idp: proofB, ik: await ikFor(WB, 'vf', WB.pub, hashB, t0) });
+  ok(fx.peer('vf')?.pub === WB.pub, 'forged swap control: the first key is proven');
+  const fs = await during(fx.accept('vf', room, { idk: WA.pub, idh: hashA, idp: proofA, ik: await ikFor(forger, 'vf', WA.pub, hashA, t0 + 1) }),
+    () => fx.proven('vf', WA.pub) || fx.peer('vf')?.pub === WA.pub);
+  ok(fs.length >= 1 && fs.every((x) => !x), `a key swapped in with a forged ik never reads proven while it is verified (${fs.filter(Boolean).length} of ${fs.length} samples proven)`);
+  ok(fx.peer('vf') === null && !fx.proven('vf', WA.pub) && !fx.proven('vf', WB.pub), 'a key swapped in with a forged ik: once judged nobody is proven (the first key ended too)');
+
+  // the symptom, through a real session: an app reading peerIdentity on every peers
+  // event while a proven peer keeps beating (each beat also carries a member-key
+  // proof, whose verdict emits peers while the identity verdict is in flight)
+  const X3 = await keypair();
+  const a = 'vw-session';
+  const beat = async (t: number) => post({ t: 'p', a, p: pres(X3.pub), kp: await signProof(X3.key, room, a, X3.pub, t),
+    idk: WB.pub, idh: hashB, idp: proofB, ik: await ikFor(WB, a, WB.pub, hashB, t) });
+  const t1 = Date.now();
+  await beat(t1); await settle(80);
+  ok(R.peerIdentity(a) !== null, 'session control: the peer is proven');
+  const reads: boolean[] = [];
+  const off = R.onPeers(() => { if (R.peers().some((p) => p.actor === a)) reads.push(R.peerIdentity(a) !== null); });
+  for (let i = 1; i <= 6; i++) { await beat(t1 + i); await settle(30); }
+  await settle(60);
+  off();
+  ok(reads.length >= 6 && reads.every(Boolean), `every peers event while a proven peer keeps beating reads its identity (${reads.filter((x) => !x).length} of ${reads.length} read none)`);
+}
+
 H('[K-ID3b signing] the agent refusing, hanging or signing with another key');
 {
   const { SyncSession: SS } = await import('../kernel/src/sync/session.ts');

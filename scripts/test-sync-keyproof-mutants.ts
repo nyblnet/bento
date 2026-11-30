@@ -87,7 +87,21 @@ const MUTANTS: Array<{ name: string; edits: Edit[]; row?: string }> = [
   { name: 'the same t with another signature is accepted', edits: [{ file: ID,
     from: '        if (t === lastT && !resent) return\n', to: '' }] },
   { name: 'a beat without ik keeps an earlier identity proof', edits: [{ file: ID,
-    from: '        if (st0) st0.proven = false // until THIS beat proves it\n', to: '' }] },
+    from: '        if (fail && st0) { st0.proven = false; st0.idk = fail.idk; st0.idh = fail.idh }', to: '        if (fail && st0) { st0.idk = fail.idk; st0.idh = fail.idh }' }] },
+  // the verdict is recorded in one step at the end (the People panel's transient)
+  { name: 'verdict: the actor reads unproven while its next beat is verified', row: 'the identity stays proven', edits: [{ file: ID,
+    from: '      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }\n',
+    to: '      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }\n      if (st0) st0.proven = false\n' }] },
+  { name: 'verdict: (same edit) seen by an app on a peers event', row: 'every peers event while a proven peer keeps beating', edits: [{ file: ID,
+    from: '      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }\n',
+    to: '      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }\n      if (st0) st0.proven = false\n' }] },
+  { name: "verdict: a beat's key is recorded before it is proven", row: 'that key reads unproven until its verdict', edits: [{ file: ID,
+    from: '        fail = { idk, idh }\n', to: '        fail = { idk, idh }\n        if (st0) { st0.idk = idk; st0.idh = idh }\n' }] },
+  // #1030 n1: a key swapped in with a forged ik
+  { name: "verdict: forged swap: the beat's key is recorded before it is proven", row: 'a key swapped in with a forged ik never reads proven', edits: [{ file: ID,
+    from: '        fail = { idk, idh }\n', to: '        fail = { idk, idh }\n        if (st0) { st0.idk = idk; st0.idh = idh }\n' }] },
+  { name: 'verdict: forged swap: a failed beat leaves the earlier key proven', row: 'once judged nobody is proven', edits: [{ file: ID,
+    from: '        if (fail && st0) { st0.proven = false; st0.idk = fail.idk; st0.idh = fail.idh }', to: '        if (fail && st0) { st0.idk = st0.idk }' }] },
   { name: 'a beat with no identity fields keeps an earlier identity proof', edits: [{ file: ID,
     from: '      if (st) { st.proven = false; st.idk = undefined; st.idh = undefined }', to: '      if (st) { st.idk = st.idk }' }] },
   { name: 'a peer that left keeps its identity (and its last ik replays)', edits: [
@@ -117,8 +131,8 @@ const MUTANTS: Array<{ name: string; edits: Edit[]; row?: string }> = [
     from: '    if (!me || f.to !== this.actor || f.h !== me.hash) return', to: '    if (!me) return' }] },
   // ---- security-review-1007
   { name: 'F1: a capped actor map evicts the oldest state, and unproven frames create state', edits: [{ file: ID,
-    from: "        const st0 = this.actors.get(actor)\n        if (st0) st0.proven = false // until THIS beat proves it",
-    to: "        if (!this.actors.has(actor)) { if (this.actors.size >= 256) this.actors.delete(this.actors.keys().next().value!); this.actors.set(actor, fresh()) }\n        const st0 = this.actors.get(actor)\n        if (st0) st0.proven = false // until THIS beat proves it" }] },
+    from: "      const st0 = this.actors.get(actor)\n      // what an unproven verdict records",
+    to: "      if (!this.actors.has(actor)) { if (this.actors.size >= 256) this.actors.delete(this.actors.keys().next().value!); this.actors.set(actor, fresh()) }\n      const st0 = this.actors.get(actor)\n      // what an unproven verdict records" }] },
   { name: 'F2: the drop is applied at once, not behind a beat still verifying', edits: [{ file: ID,
     from: "    return this.enqueue(actor, () => {\n      const st = this.actors.get(actor)\n      if (st) { st.proven = false; st.strict = true }\n    })",
     to: "    const st = this.actors.get(actor)\n    if (st) { st.proven = false; st.strict = true }\n    return Promise.resolve()" }] },
@@ -165,7 +179,7 @@ const MUTANTS: Array<{ name: string; edits: Edit[]; row?: string }> = [
     from: "        const h = f.idp === undefined ? null : await proofHash(f.idp)\n        if (ep !== this.epoch) return\n", to: "        const h = f.idp === undefined ? null : await proofHash(f.idp)\n" },
     { file: ID, from: "    const next = (this.queues.get(actor) ?? Promise.resolve()).then(() => (ep === this.epoch ? fn() : undefined))", to: "    const next = (this.queues.get(actor) ?? Promise.resolve()).then(() => fn())" }] },
   { name: 'n2: a proof on an unproven beat is kept', edits: [{ file: ID,
-    from: "        if (st0) st0.proven = false // until THIS beat proves it\n", to: "        if (st0) st0.proven = false // until THIS beat proves it\n        if (f.idp !== undefined && typeof f.idh === 'string') { const hh = await proofHash(f.idp); if (hh === f.idh) { let s2 = this.actors.get(actor); if (!s2) this.actors.set(actor, s2 = fresh()); this.keep(actor, s2, hh, f.idp) } }\n" }] },
+    from: "        fail = { idk, idh }\n", to: "        fail = { idk, idh }\n        if (f.idp !== undefined && typeof f.idh === 'string') { const hh = await proofHash(f.idp); if (hh === f.idh) { let s2 = this.actors.get(actor); if (!s2) this.actors.set(actor, s2 = fresh()); this.keep(actor, s2, hh, f.idp) } }\n" }] },
   { name: 'n2: no cap on proofs held', edits: [{ file: ID,
     from: '    while (this.held.length > ID_MAX_PROOFS) {', to: '    while (false) {' }] },
   { name: 'a member copy does not prove its device key', edits: [{ file: SS,
@@ -202,8 +216,11 @@ console.log('positive control: the unmutated copy passes the rig')
   rmSync(d, { recursive: true, force: true })
 }
 
-console.log(`\n${MUTANTS.length} mutants, each a weaker rule: every one must turn the rig red`)
-for (const m of MUTANTS) {
+// MUTANT=<part of a name> runs only the matching mutants (a fix round re-runs what it changed)
+const only = process.env.MUTANT
+const list = only ? MUTANTS.filter((m) => m.name.includes(only)) : MUTANTS
+console.log(`\n${list.length} mutants, each a weaker rule: every one must turn the rig red`)
+for (const m of list) {
   const d = tree()
   let applied = true
   for (const e of m.edits) {
