@@ -35,7 +35,7 @@ import { dirname, join, normalize, posix } from 'node:path'
 import { TARGETS } from './mutant-anchors.mjs'
 import { matchTier } from './test-tiers.mjs'
 
-export const APPS = ['slides', 'spaces', 'dash', 'type']
+export const APPS = ['slides', 'spaces', 'dash', 'type', 'draw']
 /** The app built when shared code changed and no app's own source did. */
 export const REPRESENTATIVE = 'slides'
 const CODE = /\.(?:ts|mts|cts|mjs|js|cjs|tsx)$/

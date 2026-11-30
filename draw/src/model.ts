@@ -205,6 +205,16 @@ function cleanEnd(v: unknown): End {
   return e
 }
 
+/** A position-derived id that nothing earlier in the list holds. The file may
+ *  already use the derived name (a drawing repaired once, then damaged again),
+ *  and a repair that hands out a taken id has made the duplicate it was fixing.
+ *  Still deterministic: the suffix depends only on what came before. */
+function freeId(base: string, taken: ReadonlySet<string>): string {
+  let id = base
+  while (taken.has(id)) id += 'x'
+  return id
+}
+
 /**
  * Read a drawing out of the embedded block.
  *
@@ -244,7 +254,7 @@ export function parseDoc(text: string): ParseResult {
   doc.pages.forEach((p, pi) => {
     if (!isObj(p)) { repaired.push(`page ${pi} was not an object and was dropped`); return }
     const page = p as Page
-    if (typeof page.id !== 'string' || !page.id || pageIds.has(page.id)) { page.id = `p-r${pi}`; repaired.push(`page ${pi} id`) }
+    if (typeof page.id !== 'string' || !page.id || pageIds.has(page.id)) { page.id = freeId(`p-r${pi}`, pageIds); repaired.push(`page ${pi} id`) }
     pageIds.add(page.id)
     if (typeof page.name !== 'string' || !page.name) { page.name = `Page ${pi + 1}`; repaired.push(`page ${pi} name`) }
     if (!Array.isArray(page.shapes)) { page.shapes = []; repaired.push(`page ${pi} shapes`) }
@@ -253,13 +263,17 @@ export function parseDoc(text: string): ParseResult {
     page.shapes.forEach((s, si) => {
       if (!isObj(s)) { repaired.push(`item ${pi}/${si} was not an object and was dropped`); return }
       const it = s as Item
-      if (typeof it.id !== 'string' || !it.id || ids.has(it.id)) { it.id = `s-r${pi}-${si}`; repaired.push(`item ${pi}/${si} id`) }
+      if (typeof it.id !== 'string' || !it.id || ids.has(it.id)) { it.id = freeId(`s-r${pi}-${si}`, ids); repaired.push(`item ${pi}/${si} id`) }
       ids.add(it.id)
       if (typeof it.kind !== 'string' || !it.kind) { it.kind = 'rect'; repaired.push(`item ${pi}/${si} kind`) }
       if (it.text !== undefined && typeof it.text !== 'string') { it.text = String(it.text); repaired.push(`item ${pi}/${si} text`) }
       if (isEdge(it)) {
-        it.from = cleanEnd(it.from)
-        it.to = cleanEnd(it.to)
+        for (const k of ['from', 'to'] as const) {
+          // an end that is not an object is replaced by a free point, which is
+          // a repair like any other: the person is told the line came loose
+          if (!isObj(it[k])) repaired.push(`edge ${pi}/${si} ${k}`)
+          it[k] = cleanEnd(it[k])
+        }
         if (it.pts !== undefined && !(Array.isArray(it.pts) && it.pts.length % 2 === 0 && it.pts.every(num))) {
           delete it.pts
           repaired.push(`edge ${pi}/${si} waypoints`)

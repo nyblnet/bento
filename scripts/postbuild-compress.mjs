@@ -187,7 +187,7 @@ const titleFallback = flag('title', 'bento/slides')
 // What the file IS, for the one message the loader writes before any app runs
 // (the unsupported-browser notice). It said "bento/dash spreadsheet" in every
 // app's shell — a slides deck told its reader it was a spreadsheet.
-const KIND = { 'bento-slides': 'presentation', 'bento-dash': 'spreadsheet', 'bento-spaces': 'space', 'bento-type': 'document' }
+const KIND = { 'bento-slides': 'presentation', 'bento-dash': 'spreadsheet', 'bento-spaces': 'space', 'bento-type': 'document', 'bento-draw': 'drawing' }
 if (!/^[\w/ .-]+$/.test(titleFallback)) throw new Error(`--title must be plain words, got ${JSON.stringify(titleFallback)}`)
 const fileKind = `${titleFallback} ${KIND[generator] ?? 'file'}`
 // How the inflated runtime is started. `cascade` (the default since 1.1.1):

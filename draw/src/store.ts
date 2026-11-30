@@ -168,7 +168,11 @@ export class Store {
     if (this.readOnly) return false
     const page = this.page
     const before = this.shadowOf(page)
-    const orderBefore = page.shapes.map((s) => s.id)
+    // The order as of the last commit, read from the shadow (built in page
+    // order) and not from the page: a gesture may have added, removed or
+    // re-stacked in place before calling. Read from the page, that add was
+    // recorded with no order, and redo could not put the item back.
+    const orderBefore = [...before.keys()]
     fn()
     const after = new Map<string, string>()
     for (const it of page.shapes) after.set(it.id, JSON.stringify(it))

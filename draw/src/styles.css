@@ -61,6 +61,11 @@ html, body {
 /* ————— the bar ————— */
 .d-bar {
   display: flex; align-items: center; gap: 4px; flex: 0 0 auto; min-width: 0;
+  /* WRAPS, and does not scroll. A bar that scrolls sideways is a scroll
+     container, and a scroll container clips both axes: the Shapes and More
+     menus hanging off it would be cut off. On a narrow screen the tools take a
+     second row and nothing is out of reach. */
+  flex-wrap: wrap; row-gap: 2px;
   padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
   background: var(--chrome); border-bottom: 1px solid var(--line);
   position: relative; z-index: 30;
@@ -95,7 +100,14 @@ html, body {
 .d-primary { background: var(--ink); color: var(--chrome); padding: 5px 12px; font-weight: 600; }
 .d-primary:hover { background: var(--ink-2); }
 .d-btn svg, .bkm-trigger svg { flex: 0 0 auto; }
-@media (max-width: 900px) { .d-bar .d-label, .d-bar .bkm-label { display: none; } }
+@media (max-width: 900px) { .d-bar .d-label, .d-bar .bkm-label, .d-bar .d-status { display: none; } }
+@media (max-width: 700px) {
+  .d-bar .d-sep { display: none; }
+  .d-title { flex-basis: 120px; }
+  /* on a phone the selection's properties sit above the page tabs, where a
+     thumb is, and leave the drawing visible */
+  .d-props { top: auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 52px); }
+}
 @media (pointer: coarse) { .d-btn, .bkm-trigger { min-width: 44px; min-height: 44px; } }
 
 /* ————— the stage ————— */
