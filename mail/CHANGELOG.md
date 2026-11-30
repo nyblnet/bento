@@ -10,3 +10,5 @@ bento/mail belongs there.
 ## [Unreleased]
 
 - The scaffold: the `bento/mail` document format (version 1) with its load contract, a store with undo, self-save, and an empty chrome for the views.
+- The calendar view: month, week and agenda over the file's calendars. Events keep their own clock (wall time and a zone) and the grid shows them in the zone you choose to read in, with a second zone beside it on request; a day on which the clocks change is drawn with the hours it really has. Create by clicking or dragging, move and resize by dragging, edit one event of a series or all of them, import and export `.ics`.
+- Events are validated on open: one without a readable start, zone, duration or id is dropped and reported rather than drawn wrongly.

@@ -68,3 +68,12 @@ runs:
       # a hostile server gets a typed error, nothing else.
       shell: bento-step {0}
       run: node scripts/test-mail-jmap.ts
+
+    - name: Mail calendar layout rig
+      # The calendar view's arithmetic, with every zone passed explicitly (the
+      # machine's zone must never reach the grid): month weeks for any week
+      # start, bars continued across week rows, overlap columns, the 23- and
+      # 25-hour days of a clock change, the repeat presets, and where a
+      # "this event" or "all events" edit lands.
+      shell: bento-step {0}
+      run: node scripts/test-mail-callayout.ts
