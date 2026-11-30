@@ -45,6 +45,7 @@ import {
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
+import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
@@ -510,6 +511,41 @@ console.log('bento/talk — the format\n')
   refOnly.blobs = { sR: { key: 'K'.repeat(32), mime: '', size: 5 } }
   deleteMessage(refOnly, rm.id)
   ok(!Object.keys(refOnly.blobs).length, 'deleting a message in a copy that has only the reference drops the reference')
+}
+
+// ---- bytes another tab (or a recovery snapshot) hands over -------------------------------
+// Any page of the same origin can post to the channel they come by. Mutant (by
+// hand, 2026-11-30): in tabfiles.ts adoptFile drop the assetKey comparison →
+// "other bytes under a wanted key are refused" goes red.
+{
+  const bytes = new Uint8Array(100 * 1024).fill(7)
+  const key = await assetKey(bytes)
+  const good = bytesToAsset(bytes)
+  const want = (k: string): TalkDoc => {
+    const d = emptyDoc('Want')
+    d.channels[0].messages.push({ id: 'm', by: 'u', name: 'n', at: 1, text: '', files: [{ key: k, name: 'x', mime: '', size: bytes.length }] })
+    return d
+  }
+  let d = want(key)
+  ok(await adoptFile(() => d, key, good) && d.assets![key] === good, 'bytes a message names, with the right hash, are taken')
+  ok(!(await adoptFile(() => d, key, good)), 'and only while they are missing')
+  d = want(key + '~1')
+  ok(await adoptFile(() => d, key + '~1', good), 'a key that had to make room is judged by the hash it was made from')
+  d = want(key)
+  ok(!(await adoptFile(() => d, key, bytesToAsset(new Uint8Array(100 * 1024).fill(8)))) && d.assets === undefined, 'other bytes under a wanted key are refused')
+  const other = new Uint8Array(100 * 1024).fill(9)
+  const otherKey = await assetKey(other)
+  ok(!(await adoptFile(() => d, otherKey, bytesToAsset(other))) && d.assets === undefined, 'a file no message names is refused, whatever its hash')
+  const small = new Uint8Array(100).fill(7)
+  const sd = want(await assetKey(small))
+  ok(!(await adoptFile(() => sd, sd.channels[0].messages[0].files![0].key, bytesToAsset(small))), 'a small one is refused: the session carries those, and would send this one on')
+  let bad = 0
+  for (const v of [null, 7, {}, 'https://evil.example/x', 'data:text/html,' + 'x'.repeat(90_000), 'data:image/png;base64,' + '*'.repeat(90_000)]) if (await adoptFile(() => d, key, v)) bad++
+  ok(bad === 0 && d.assets === undefined, 'so is anything that is not base64 bytes')
+  const late = want(key)
+  const racing = adoptFile(() => late, key, good)
+  late.channels[0].messages = []
+  ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
