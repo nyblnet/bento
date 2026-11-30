@@ -35,7 +35,7 @@ import { dirname, join, normalize, posix } from 'node:path'
 import { TARGETS } from './mutant-anchors.mjs'
 import { matchTier } from './test-tiers.mjs'
 
-export const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form']
+export const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form', 'mail']
 /** The app built when shared code changed and no app's own source did. */
 export const REPRESENTATIVE = 'slides'
 const CODE = /\.(?:ts|mts|cts|mjs|js|cjs|tsx)$/
@@ -83,7 +83,7 @@ export function defaultRef(root) {
  * when there is none.
  */
 export function previousTag(root, app, head = 'HEAD') {
-  const prefix = { slides: '', spaces: 'spaces-', dash: 'dash-', type: 'type-', form: 'form-' }[app] ?? `${app}-`
+  const prefix = { slides: '', spaces: 'spaces-', dash: 'dash-', type: 'type-', form: 'form-', mail: 'mail-' }[app] ?? `${app}-`
   const at = git(root, ['rev-parse', `${head}^{commit}`]).trim()
   const tags = git(root, ['tag', '--merged', at, '--list', `${prefix}v[0-9]*`]).split('\n').filter((t) => new RegExp(`^${prefix}v\\d+\\.\\d+\\.\\d+$`).test(t))
   const ver = (t) => t.slice(prefix.length + 1).split('.').map(Number)

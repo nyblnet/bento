@@ -39,13 +39,25 @@
 // A payload carrying `app` is refused, whatever else it holds: every other
 // artifact the release key signs carries `app`, and this one never does.
 //
+// THE SIGN-IN HOST has its OWN list, of the same shape with its own type,
+// `bento/id-signin/served` (scripts/lib/signin-served.mjs writes it). It is
+// deployed on its own credentials and cadence, so a bento/home release entry
+// cannot honestly describe it. Its only role is 'signin', and its releases
+// register no worker (the host sends worker-src 'none'): a list that says
+// otherwise is malformed. Neither list's type is accepted in place of the
+// other's, and a role is accepted only from the list that owns it.
+//
 // Every rule below has a name, and the browser rig has a row that only that
 // rule catches, with a mutant that turns it off (scripts/test-webext-tripwire-mutants.mjs).
 
 import { verifySigned, RELEASE_KEY } from './release.js'
 
 export const SERVED_TYPE = 'bento/home-web/served'
+export const SIGNIN_TYPE = 'bento/id-signin/served'
 export const SERVED_V = 1
+/** The roles each list may describe: a role is taken only from the list that owns it. */
+export const ROLES_OF = Object.freeze({ [SERVED_TYPE]: ['library', 'frame'], [SIGNIN_TYPE]: ['signin'] })
+const LABEL = { [SERVED_TYPE]: 'bento/home release list', [SIGNIN_TYPE]: 'bento/id sign-in host release list' }
 /** How long an older release may still be served after a newer one is signed
  *  before the person is told (a deploy, a CDN, and a worker's 24-hour update
  *  check all lag the signing). Until then an older release is recorded only. */
@@ -59,9 +71,10 @@ const isPath = (p) => typeof p === 'string' && p.startsWith('/') && !p.startsWit
 const isIso = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s))
 
 /** What is wrong with a payload's shape, or null. Strict: a list we half-understand is not a list. */
-export function servedProblem(p) {
+export function servedProblem(p, type = SERVED_TYPE) {
   if (!isObj(p)) return 'not an object'
-  if (p.type !== SERVED_TYPE) return `type is not ${SERVED_TYPE}`
+  if (p.type !== type) return `type is not ${type}`
+  const roles = ROLES_OF[type] ?? []
   if ('app' in p) return 'carries app (an app artifact, not a release list)'
   if (p.v !== SERVED_V) return `version ${p.v} is not ${SERVED_V}`
   if (!Number.isSafeInteger(p.serial) || p.serial < 1) return 'serial is not a positive integer'
@@ -71,12 +84,13 @@ export function servedProblem(p) {
     if (!isObj(r) || !isIso(r.at)) return `release ${i} has no time`
     if (r.withdrawn !== undefined && r.withdrawn !== true) return `release ${i} withdrawn is not true`
     if (!Array.isArray(r.workers) || !r.workers.every(isPath)) return `release ${i} workers are not paths`
+    if (type === SIGNIN_TYPE && r.workers.length) return `release ${i} registers a worker (the sign-in host allows none)`
     if (!isObj(r.origins) || !Object.keys(r.origins).length) return `release ${i} has no origins`
     for (const [o, site] of Object.entries(r.origins)) {
       let u
       try { u = new URL(o) } catch { return `release ${i}: ${o} is not an origin` }
       if (u.origin !== o) return `release ${i}: ${o} is not an origin`
-      if (!isObj(site) || (site.role !== 'library' && site.role !== 'frame')) return `release ${i}: ${o} has no role`
+      if (!isObj(site) || !roles.includes(site.role)) return `release ${i}: ${o} has no role this list may describe`
       if (!isObj(site.files) || !Object.keys(site.files).length) return `release ${i}: ${o} has no files`
       for (const [path, f] of Object.entries(site.files)) {
         if (!isPath(path)) return `release ${i}: ${path} is not a path`
@@ -100,10 +114,10 @@ export function servedProblem(p) {
  * signature or a payload that is not a v1 release list. `jwk` defaults to the
  * release key; the extension passes its configured key (tripwire-config.js).
  */
-export async function verifyServed(raw, jwk = RELEASE_KEY) {
-  const p = await verifySigned(raw, 'bento/home release list', jwk)
-  const why = servedProblem(p)
-  if (why) throw new Error(`the bento/home release list is malformed (${why})`)
+export async function verifyServed(raw, jwk = RELEASE_KEY, type = SERVED_TYPE) {
+  const p = await verifySigned(raw, LABEL[type] ?? type, jwk)
+  const why = servedProblem(p, type)
+  if (why) throw new Error(`the ${LABEL[type] ?? type} is malformed (${why})`)
   return p
 }
 
@@ -121,12 +135,12 @@ export async function verifyServed(raw, jwk = RELEASE_KEY) {
  *   'same'        the held list again
  *   'ok'          a newer genuine list: take it
  */
-export async function acceptServed(held, raw, jwk = RELEASE_KEY) {
+export async function acceptServed(held, raw, jwk = RELEASE_KEY, type = SERVED_TYPE) {
   let env
   try { env = JSON.parse(raw) } catch { return { status: 'unreadable' } }
   if (!isObj(env) || typeof env.payload !== 'string' || typeof env.sig !== 'string') return { status: 'unreadable' }
   let payload
-  try { payload = await verifyServed(raw, jwk) } catch (e) { return { status: 'invalid', why: String(e?.message ?? e) } }
+  try { payload = await verifyServed(raw, jwk, type) } catch (e) { return { status: 'invalid', why: String(e?.message ?? e) } }
   if (held) {
     if (payload.serial < held.serial) return { status: 'rollback', serial: payload.serial }
     if (payload.serial === held.serial) {
@@ -145,7 +159,7 @@ const isPrefix = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length <= b
 const sameScript = (seen, want) => (want.sha256 ? !seen.src && seen.sha256 === want.sha256 : seen.src === want.src)
 
 /** The rules that say "could not tell" rather than "this is not a release" (N4: they never share a warning with the others). */
-export const UNVERIFIED_RULES = new Set(['bytes-unread', 'size-unread', 'incomplete', 'cache-unread', 'workers-unread', 'worker-request-unattributed', 'page-request-unattributed'])
+export const UNVERIFIED_RULES = new Set(['bytes-unread', 'size-unread', 'incomplete', 'cache-unread', 'workers-unread', 'loaded-unread', 'worker-request-unattributed', 'page-request-unattributed'])
 /** 'unverified' when every failure is one of those, else 'tampered'. Loud warnings are once per class per origin per session. */
 export const classOf = (failures) => (failures.length && failures.every((f) => UNVERIFIED_RULES.has(f.rule)) ? 'unverified' : 'tampered')
 
@@ -200,10 +214,11 @@ export function scriptsMatch(seen, want, files) {
 export function documentFailures(obs, rel, origin) {
   const site = rel.origins?.[origin]
   if (!site || site.role !== obs.role) return [{ rule: 'page', why: `this release serves no ${obs.role} at ${origin}` }]
+  const loaded = loadedFailures(obs, site)
   let best = null
   for (const [path, e] of Object.entries(site.files)) {
     if (e.kind !== 'document') continue
-    const f = []
+    const f = [...loaded]
     if (obs.bytes && obs.bytes.sha256 !== e.sha256) f.push({ rule: 'bytes', path, want: e.sha256, got: obs.bytes.sha256 })
     if (obs.size > 0 && obs.size !== e.bytes) f.push({ rule: 'size', path, want: e.bytes, got: obs.size })
     if (!scriptsMatch(obs.scripts, e.scripts, site.files)) f.push({ rule: 'scripts', path, want: e.scripts, got: obs.scripts })
@@ -214,6 +229,25 @@ export function documentFailures(obs, rel, origin) {
     if (!best || f.length < best.length) best = f
   }
   return best ?? [{ rule: 'page', why: `this release lists no document at ${origin}` }]
+}
+
+/**
+ * The sign-in host's LOADED files: what its pages fetched from their own origin with no <script> naming
+ * it (the modules a module script imports, the stylesheet), read back from the HTTP cache by the content
+ * script (tripwire-observe.js `loaded`). Each is a file this release serves there, byte for byte, at a
+ * path with no query. A file whose bytes were not read is loaded-unread (observationFailures).
+ */
+export function loadedFailures(obs, site) {
+  if (obs.role !== 'signin' || !Array.isArray(obs.loaded)) return []
+  const out = []
+  for (const x of obs.loaded) {
+    let u
+    try { u = new URL(x.url) } catch { out.push({ rule: 'loaded', got: x.url }); continue }
+    const want = u.search === '' ? site.files[u.pathname || '/'] : undefined
+    if (x.sha256 != null && want?.sha256 !== x.sha256) out.push({ rule: 'loaded', path: u.pathname, got: x.sha256 })
+    else if (x.sha256 == null && !want) out.push({ rule: 'loaded', path: u.pathname, got: null })
+  }
+  return out
 }
 
 /** Markup that runs script without a <script> element: never in a release. */
@@ -280,11 +314,18 @@ export function observationFailures(obs) {
   // under a worker, unread bytes are waived only when the worker answered from somewhere webRequest did not see:
   // a navigation it saw (navigation preload) had a response the HTTP cache could have kept (security ruling #954 C2)
   if (obs.role === 'library' && (!obs.viaWorker || obs.cspFrom === 'navigation') && !obs.bytes && !obs.crossSite) out.push({ rule: 'bytes-unread' })
+  // the sign-in host has no worker (worker-src 'none'): its bytes come from the navigation, always cached
+  // (Cache-Control: no-cache), so they are unread only for a navigation another site started
+  if (obs.role === 'signin' && !obs.crossSite && !obs.bytes) out.push({ rule: 'bytes-unread' })
   if (!(obs.size > 0)) out.push({ rule: 'size-unread' })
   if (obs.complete === false) out.push({ rule: 'incomplete' })
   // the library's caches and worker registrations are always readable (empty, in stage 1): unread is no pass
-  if (obs.role === 'library' && !Array.isArray(obs.cache)) out.push({ rule: 'cache-unread' })
-  if (obs.role === 'library' && !Array.isArray(obs.workers)) out.push({ rule: 'workers-unread' })
+  const own = obs.role === 'library' || obs.role === 'signin'
+  if (own && !Array.isArray(obs.cache)) out.push({ rule: 'cache-unread' })
+  if (own && !Array.isArray(obs.workers)) out.push({ rule: 'workers-unread' })
+  // the sign-in host's imported modules and stylesheet: a list that was not read, or a file in it whose
+  // bytes were not, is no pass (subresources are cached the same whoever started the navigation)
+  if (obs.role === 'signin' && (!Array.isArray(obs.loaded) || obs.loaded.some((x) => x?.sha256 == null))) out.push({ rule: 'loaded-unread' })
   return out
 }
 
@@ -529,5 +570,6 @@ export function observed(obs) {
   return {
     bytes: !!obs.bytes, size: obs.size > 0, scripts: Array.isArray(obs.scripts), csp: obs.csp != null,
     workers: Array.isArray(obs.workers), cache: Array.isArray(obs.cache),
+    ...(obs.role === 'signin' ? { loaded: Array.isArray(obs.loaded) } : {}),
   }
 }
