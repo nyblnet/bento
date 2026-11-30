@@ -42,7 +42,7 @@ import { b64uEnc } from '../kernel/src/statements.ts'
 import { testWitness, verifyConsistency } from './lib/test-witness.mjs'
 import nodeCrypto from 'node:crypto'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
-import worker, { LOG_ROUTES } from '../server/directory/src/worker.js'
+import worker, { LOG_ROUTES, LOG_READS } from '../server/directory/src/worker.js'
 import { floor, floorOf } from '../server/directory/src/floor.js'
 import { signIncident } from '../server/directory/src/obindex.js'
 
@@ -363,8 +363,24 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   now += MINUTE
   const r1 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW - 1) })
   ok(r1.status === 409 && r1.j.error === 'backdated', 'backdating: after a checkpoint at T, a leaf at T - SKEW - 1 is refused')
-  const r2 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW) })
-  ok(r2.status === 200, 'backdating: a leaf at T - SKEW is accepted')
+  const r2 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', now - SKEW) })
+  ok(r2.status === 200, 'backdating: a leaf at now - SKEW is accepted')
+  // an idle log makes no checkpoint: the bar is now - SKEW as well, never only the last checkpoint (#1035 review)
+  {
+    const quiet = store(), ql = new RosterLog(quiet as never, logEnv() as never)
+    await op({ op: 'info' }, ql); await fire(ql, quiet)
+    const t0 = (await quiet.storage.get('cpAt')) as number
+    now += 6 * HOUR // idle: nothing appended, so no checkpoint since t0
+    const stale = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', t0, t0 + 10 * MINUTE) }, ql)
+    const edge = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', t0, now - SKEW) }, ql)
+    ok(stale.status === 409 && stale.j.error === 'backdated' && edge.status === 200 && (await quiet.storage.get('cpAt')) === t0,
+      'backdating: after 6 idle hours with no checkpoint, a ripening dated 10 min after the last checkpoint (5 h 50 min ago) is refused; one at now - SKEW is taken')
+    // a log clock moved back never lowers the bar below the last checkpoint
+    now -= 6 * HOUR + HOUR
+    const back = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', now - MINUTE) }, ql)
+    ok(back.status === 409 && back.j.error === 'backdated', 'backdating: with the log clock moved back an hour before its last checkpoint, a leaf before that checkpoint - SKEW is still refused')
+    now += 6 * HOUR + HOUR
+  }
   const r3 = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', cpAt - 3 * HOUR, now) })
   ok(r3.status === 200, 'backdating: judged on at() (a ripening\'s t2), not on its request time')
   const sz = await sizeNow()
@@ -415,7 +431,9 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
 // ---------- rows 15 and 16: the public routes, and nothing that reads the log ----------
 {
   const ns = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) }) }
-  const wenv = { ROSTER_LOG: ns } as Record<string, unknown>
+  let charged = 0, allow = true
+  const ledgerNs = { idFromName: (n: string) => n, get: () => ({ fetch: async () => { charged++; return Response.json({ ok: allow }) } }) }
+  const wenv = { ROSTER_LOG: ns, LEDGER: ledgerNs } as Record<string, unknown>
   const bodies: string[] = []
   const get = async (path: string, method = 'GET', e = wenv) => {
     const r = await worker.fetch(new Request(`https://id.bento.page${path}`, { method, ...(method === 'POST' ? { body: '{}' } : {}) }), e as never)
@@ -440,6 +458,31 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   const before = await sizeNow()
   const posts = await Promise.all([LOG_ROUTES.checkpoint, LOG_ROUTES.info, `${LOG_ROUTES.checkpoint}/1`, '/v1/log/append'].map((pth) => get(pth, 'POST')))
   ok(posts.every((o) => o.r.status === 404) && (await sizeNow()) === before, 'routes: POST to any /v1/log path answers 404 and appends nothing')
+  // a flood of public reads never keeps the log object busy (#1036 review): every write needs that object
+  {
+    let calls = 0
+    const counted = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => { calls++; return (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) } }) }
+    const fenv = { ROSTER_LOG: counted, LEDGER: ledgerNs } as Record<string, unknown>
+    const flood = await Promise.all(Array.from({ length: 40 }, (_, i) => get(i % 2 ? LOG_ROUTES.info : LOG_ROUTES.checkpoint, 'GET', fenv)))
+    const first = calls
+    ok(flood.every((f) => f.r.status === 200) && first === 2 && flood.filter((_, i) => !(i % 2)).every((f) => f.t === flood[0].t),
+      `routes: 40 GETs of the checkpoint and the info reach the log object ${first} times (once each per minute per isolate), all answered`)
+    now += LOG_READS.ttlMs + 1
+    await get(LOG_ROUTES.checkpoint, 'GET', fenv); await get(LOG_ROUTES.info, 'GET', fenv)
+    ok(calls === first + 2, 'routes: a minute on, the checkpoint and the info are read from the log object again')
+    const c0 = calls, l0 = charged
+    const same = []
+    for (let i = 0; i < 20; i++) same.push(await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv))
+    now += LOG_READS.ttlMs + 1 // an archived checkpoint never changes: kept past the minute
+    same.push(await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv))
+    ok(same.every((x) => x.r.status === 200 && x.t === same[0].t) && calls - c0 === 1 && charged - l0 === 1,
+      `routes: 21 GETs of one archived checkpoint, a minute apart at the end, ask the log object ${calls - c0} time(s) and charge the per-IP budget ${charged - l0} time(s)`)
+    const c1 = calls; allow = false
+    const over = await get(`${LOG_ROUTES.checkpoint}/7`, 'GET', fenv)
+    const keptOne = await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv)
+    ok(over.r.status === 429 && calls === c1 && keptOne.r.status === 200, 'routes: an archived size not kept yet, over the per-IP budget, answers 429 without asking the log object; a kept one still answers')
+    allow = true
+  }
   const pre = await worker.fetch(new Request(`https://id.bento.page${LOG_ROUTES.checkpoint}`, { method: 'OPTIONS' }), wenv as never)
   ok(pre.status === 204 && pre.headers.get('access-control-allow-methods') === 'GET, OPTIONS' && pre.headers.get('access-control-allow-origin') === '*', 'routes: a preflight is GET only, CORS *')
   const down = await get(LOG_ROUTES.checkpoint, 'GET', {})

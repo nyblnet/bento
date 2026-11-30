@@ -17450,8 +17450,10 @@ permanent, so every format a later client will check is fixed now
   append or the self-signed checkpoint, and a cosignature is kept only once
   it verifies.
 - **Time rules.** No leaf may carry a time before the minimum countersign
-  date, claim a time earlier than the last checkpoint (less a five-minute
-  skew), or lie in the future, except a queued request's ripening time.
+  date, claim a time earlier than now or than the last checkpoint (less a
+  five-minute skew), or lie in the future, except a queued request's ripening
+  time. Judged against now as well because an idle or unreachable log makes
+  no checkpoint, so the last one can be hours old.
 - **Three keys, three purposes.** The log key and the VRF key are minted
   offline (`server/directory/logkeys.mjs`), separate from the directory's
   countersign key and the release key.

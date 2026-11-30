@@ -54,7 +54,11 @@ The roster's routes and the sign-in host's are below.
 **The roster transparency log is write-only at launch** (`src/rosterlog.js`,
 `src/vrf.js`). The directory appends a leaf for roster events and publishes
 witnessed checkpoints; no route returns a leaf, an account index or a proof,
-and any other `/v1/log/` path or method answers 404. Leaf, index and
+and any other `/v1/log/` path or method answers 404. The public reads never
+keep the log object busy (every write needs it): the latest checkpoint and the
+info are read from it at most once a minute per isolate, an archived
+checkpoint is kept a day, and an archived size not kept yet costs the caller's
+per-IP `logArchive` budget (`LIMITS`) first. Leaf, index and
 checkpoint formats are fixed (docs/DECISIONS.md, 2026-11-30), so entry and
 proof routes can be added later without changing anything already logged.
 The log's keys are minted offline with `node server/directory/logkeys.mjs
