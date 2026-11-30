@@ -2669,6 +2669,64 @@ Object.assign(ROWS, {
     ]
   },
 
+  async '[L1] revoked while asleep: whoami checks in, learns it and answers null, never the identity it held; signing in again does not bring it back'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await st.setTime(st.now() + 25 * HOUR)
+    st.dir.revoked.add(me.devicePub)
+    const n0 = st.dirHits.length
+    const w1 = await whoamiCall(frame)
+    const hits = st.dirHits.slice(n0)
+    const b1 = await until(async () => { const b = await box(sb); return b.state === 'ended' && b })
+    const c = await ceremony(sb)
+    const back = await until(async () => (await box(st)).state === 'signed-in', 8000)
+    const w2 = await whoamiCall(frame)
+    const s2 = await signCall(frame, 'show', 'live')
+    const r2 = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    const chipGone = await st.page.evaluate(() => document.getElementById('id-in-use').hidden)
+    await close(st)
+    return [
+      [!!me && hits.includes('/v1/home/checkin') && b1?.why === 'revoked', `control: given, then whoami's check-in was told the key is revoked (${hits.join(' ') || 'no request'}; ${b1?.why ?? 'not ended'})`],
+      [w1 === null, `whoami answers null, not the identity the open held (${w1?.email ?? 'null'})`],
+      [c.box.state === 'signed-in' && !!back, `control: the same account signed in again, and this tab knows (${c.box.state}, ${!!back})`],
+      [w2 === null && s2.ok === false && r2 === null, `and the open stays ended: whoami ${w2?.email ?? 'null'}, sign ${s2.ok ? 'SIGNED' : s2.reason}, resolve ${r2 ? 'RESOLVED' : 'null'}`],
+      [chipGone, 'the bar shows no identity in use'],
+    ]
+  },
+
+  async '[L1] signed out in another tab after the countersign ran out: the open ends, and the same account signing in again does not bring it back'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await st.setTime(st.now() + 25 * HOUR)
+    // no check-in can renew it, so the open is being told the identity it already holds...
+    st.status = 'abort'
+    const w0 = await whoamiCall(frame)
+    st.status = null
+    // ...until the person signs out. (The document asks nothing until after the new sign-in: the port
+    // takes a null as final by itself, which would hide what the library answers.)
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    const gone = await until(() => st.page.evaluate(() => document.getElementById('id-in-use').hidden), 5000)
+    const c = await ceremony(sb)
+    const back = await until(async () => (await box(st)).state === 'signed-in', 8000)
+    const r1 = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    const s1 = await signCall(frame, 'show', 'live')
+    const w1 = await whoamiCall(frame)
+    await close(st)
+    return [
+      [!!me && !!w0 && w0.devicePub === me.devicePub, `control: lapsed and not renewed, the open still held its identity (${w0 ? 'held' : 'null'})`],
+      [!!gone, 'the sign-out ends it: the bar shows no identity in use'],
+      [c.box.state === 'signed-in' && !!back, `control: the same account signed in again, and this tab knows (${c.box.state}, ${!!back})`],
+      [w1 === null && s1.ok === false && s1.reason === 'declined' && r1 === null, `and the open stays ended: whoami ${w1?.email ?? 'null'}, sign ${s1.ok ? 'SIGNED' : s1.reason}, resolve ${r1 ? 'RESOLVED' : 'null'}`],
+    ]
+  },
+
   async '[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute'(dist) {
     const { st, frame, me } = await consented(dist)
     await st.setTime(st.now() + 25 * HOUR)
@@ -2974,6 +3032,13 @@ const MUTANTS = {
     A('idport.ts', "      if (gone) return r && r.revoked === 'deleted' ? r : null\n", '      if (gone) return r\n')]],
   'deleted-not-noticed': ["[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted", [
     A('idport.ts', "      const gone = consentedFor !== null && own?.revoked === 'deleted' && own.anchor === consentedFor\n", '      const gone = false\n')]],
+  // three guards hold the revoked row (the hook, the held account before the check-in, and after it): all three go
+  'lapse-revoked-kept': ['[L1] revoked while asleep: whoami checks in, learns it and answers null, never the identity it held; signing in again does not bring it back', [
+    A('idport.ts', "    void agent.heldAnchor().then(async (a) => {\n      if (a === consentedFor) return\n", "    void agent.heldAnchor().then(async (a) => {\n      return\n"),
+    A('idport.ts', '    if (me || (await agent.heldAnchor()) === null) return me\n', '    if (me) return me\n'),
+    A('idport.ts', '    return given && !withdrawn && (await sameAccount()) ? given : null\n', '    return given\n')]],
+  'lapse-signed-out-comes-back': ['[L1] signed out in another tab after the countersign ran out: the open ends, and the same account signing in again does not bring it back', [
+    A('idport.ts', "      if (!(mine && mine.revoked === 'deleted' && mine.anchor === consentedFor)) withdrawn = true\n", '')]],
   'lapse-no-checkin': ["[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open", [
     A('idport.ts', '    await checkInNow()\n', '')]],
   'lapse-null-final': ['[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute', [
