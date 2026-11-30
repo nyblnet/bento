@@ -17978,3 +17978,30 @@ before the browser's copy was merged.
   but a file that is read back still does.
 - **The language picker is off while a response is being sealed**, so a redraw
   cannot send it twice.
+
+## 2026-11-30 — bento/form: only a collector's WAIT for the window lock is limited
+
+Provisional (recommended). A file or IndexedDB call that never returned while
+one window held the lock left every other window's Submit and Save waiting
+behind it, and a save in progress hid the warning.
+
+- **The lock is never stolen, let go or skipped while a write might still
+  land.** An AbortSignal ends only a waiting request. `started` and `gaveUp`
+  are checked against each other, so a lock that arrives as the wait ends
+  either runs or is handed back unused. A save that never finishes keeps the
+  lock until its window closes.
+- **8 seconds, for the wait and for a window's own save.** Measured with a real
+  file handle (OPFS), IndexedDB and lock: up to 36 ms for a small collector, up
+  to 1.6 s for a 32 MB one on a CPU slowed six times. Network and cloud drives
+  were not measured. Passing the limit shows a warning and cancels nothing.
+- **Submit seals; keeping is separate.** The answers leave the page once they
+  are sealed, and the next screen never leads back to them. A retry stores the
+  envelope already held.
+- **While a window waits, its new response is only in memory.** Writing the
+  recovery copy without the lock could lose another window's response, and one
+  record per response would be a new storage format.
+- **The next person waits** for a response to be read back from the file or the
+  browser's copy, or for somebody to confirm the downloaded file. That
+  confirmation never counts as saved. The download is the existing responses
+  file, which the owner imports by response id, and it never touches the save
+  file. Where there are no locks, nothing waits: as before, one window only.

@@ -33,7 +33,7 @@ jobs:
         # Pinned outside app packages: browser automation is not shipped in documents.
         run: |
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
-          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the tested standalone document
         run: |
@@ -53,6 +53,10 @@ jobs:
         # warning while a response is in the window only; and the language
         # picker off while one is being sealed. Full tier (test-tiers.mjs).
         run: node scripts/test-form-browser.mjs --collector
+      - name: The same collector rows on WebKit
+        # Web Locks, IndexedDB and timers are the engine's own; the file is the
+        # rig's fake, because WebKit has no save picker. Full tier.
+        run: BENTO_BROWSER=webkit node scripts/test-form-browser.mjs --collector
 
   form-box:
     runs-on: ubuntu-latest

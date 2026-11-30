@@ -78,3 +78,14 @@ bento/form has not been released yet.
   closing the window asks first. A download does not count as saved. The
   language picker is off while a response is being sealed, and that now has
   tests.
+- **Fixed: a collector could wait for another window's save without saying
+  so.** If one window's save did not finish, every other window's Submit and
+  Save waited behind it with no warning, and the stuck window could still say
+  "Saved". Now Submit only seals the response and clears the answers. A window
+  waits up to 8 seconds for another window's save, then writes nothing and
+  says "Not saved yet", with "Try again" and "Save responses…". The next person
+  can start once the response is kept, or once somebody has checked the
+  downloaded file. A save that takes longer than 8 seconds is never cancelled,
+  but a warning shows while it runs, and an old "Saved" is cleared when a new
+  save starts. A save that never finishes still holds the other windows up
+  until its window is closed. In a browser without Web Locks, use one window.

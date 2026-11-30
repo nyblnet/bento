@@ -51,7 +51,19 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
   a browser without Web Locks can still write between the read and the write.
   A response lost that way is noticed only if a window that still holds it is
   open and somebody comes back to it or saves. So give each device its own
-  collector, and collect from each. This protects what was already
+  collector, and collect from each.
+  **A save that never finishes keeps the lock until its window closes.** Nothing
+  steals the lock or writes without it, because that save could still land.
+  Another window waits up to 8 seconds, writes nothing, and says "Not saved
+  yet". The response is then sealed, in that window only. "Try again" never
+  seals it twice, "Save responses…" downloads a file the owner file can import,
+  and the next person can start only once the response is kept or somebody has
+  checked that file. The warning and the question on closing stay until the
+  response is kept: if that window is closed or crashes first, only a
+  downloaded file still has it. A window whose own save passes 8 seconds says
+  so too, and cancels nothing. The 8 seconds come from saves measured on local
+  storage (up to 1.6), not on network or cloud drives. **In a browser without
+  Web Locks none of this applies: use one window only.** This protects what was already
   collected. It cannot protect against somebody who alters the collector file
   or watches a person typing.
 
