@@ -76,9 +76,10 @@
 //      press; start a pinch without cancelDrag; leave out the point between
 //      the fingers; turn frames; let Delete take the connector; give each
 //      arrow press its own step.
-//   K. in main.ts: do not run `spoken` in speak(); call applyDirection()
-//      before capturePristine() after setting a language; pass a button's tip
-//      as plain English -> K goes red.
+//   K. do not run `spoken` in main.ts speak(), or drop its canvas.relabel(),
+//      or forget the choice; call applyDirection() and set another lang
+//      before capturePristine(); pass a button's tip as plain English.
+//      Each turns K red.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
