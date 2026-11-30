@@ -56,7 +56,8 @@ export interface ViewHost {
   nameChanged(): void
   copyJson(): void
   replaceFromJson(): void
-  exportText(): void
+  /** download the open channel, or the whole talk, as Markdown */
+  exportMarkdown(scope: 'channel' | 'all'): void
   about(): void
 }
 
@@ -375,7 +376,7 @@ export class View {
     m.item(t('Save a reading copy…'), () => this.host.saveCopy('reading'), { hint: t('The conversation so far, with no way back in') })
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
     m.separator()
-    m.item(t('Export as text'), () => this.host.exportText())
+    m.item(t('Export as Markdown…'), () => this.openExport())
     m.item(t('Copy talk JSON'), () => this.host.copyJson())
     m.item(t('Replace from JSON…'), () => this.host.replaceFromJson(), { off: this.store.readOnly })
     m.separator()
@@ -1247,6 +1248,22 @@ export class View {
     this.confirm(t('Delete this message?'), plain(m.text, 160), t('Delete'), () => {
       this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
     })
+  }
+
+  private openExport(): void {
+    const body = el('div', 'tk-form')
+    body.appendChild(el('p', '', t('A Markdown file of the conversation. Dates and times are written in UTC, so it reads the same for everyone.')))
+    const cancel = el('button', 'tk-btn', t('Cancel'))
+    cancel.type = 'button'
+    const one = el('button', 'tk-btn', t('This channel'))
+    one.type = 'button'
+    const all = el('button', 'tk-btn tk-primary', t('Every channel'))
+    all.type = 'button'
+    const d = createDialog({ title: t('Export as Markdown'), content: body, actions: [cancel, one, all] })
+    cancel.onclick = () => d.close()
+    one.onclick = () => { d.close(); this.host.exportMarkdown('channel') }
+    all.onclick = () => { d.close(); this.host.exportMarkdown('all') }
+    d.open()
   }
 
   private openLive(): void {

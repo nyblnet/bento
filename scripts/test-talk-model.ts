@@ -24,7 +24,7 @@
 import {
   FORMAT, VERSION, GENERAL, parseDoc, emptyDoc, post, editMessage, deleteMessage, toggleReact,
   reactionsOf, addChannel, renameChannel, setTopic, deleteChannel, search, cleanChannelName,
-  messageCount, toPlainText, MAX_TEXT, type TalkDoc,
+  messageCount, MAX_TEXT, type TalkDoc,
   threadRoot, threadRoots, threadOf, repliesOf, people, splitMentions, mentionIds, mentionsOf,
 } from '../talk/src/model.ts'
 import { starterDoc } from '../talk/src/starter.ts'
@@ -146,8 +146,6 @@ console.log('bento/talk — the format\n')
   ok(search(d, '   ').length === 0 && search(d, 'zzz').length === 0, 'an empty query or a miss finds nothing')
   ok(search(d, 'numbers')[0].message.at === 2, 'newest first')
   ok(messageCount(d) === 3, 'messageCount counts across channels')
-  const txt = toPlainText(d)
-  ok(txt.includes('# Search') && txt.includes('## #other') && txt.includes('**Ben**') && txt.includes('numbers look fine'), 'the text export reads as a transcript')
 }
 
 // ---- field classes and copies ------------------------------------------------------------
