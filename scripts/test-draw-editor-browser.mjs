@@ -1,0 +1,570 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/draw, the editor in a real browser: the gestures, the safety of text,
+// the keyboard, pages, a large drawing, the password and the load contract.
+// The full-tier companion of test-draw-boot-browser.mjs (which is the quick
+// load); this one may take up to about 25 seconds.
+//
+//   npm run build:single --prefix draw && node scripts/test-draw-editor-browser.mjs
+//
+// (PLAYWRIGHT_MODULE and CHROME_PATH choose the Playwright build and browser.)
+//
+// Every section opens the packaged file in its own browser context, with
+// http(s) and WebSockets blocked and counted. Geometry is measured with
+// getBoundingClientRect or read from the model, never from a style.
+//
+// WHAT THIS PROVES:
+//   A. CONNECT. Pulling a shape's connect dot onto another shape makes an edge
+//      glued at both ends; it follows a moved shape; deleting the shape leaves
+//      the edge, with a free end.
+//   B. TEXT IS TEXT. Markup typed into a note stays characters; a hostile
+//      drawing (fill, kind, id, page colour) makes no element, runs no script
+//      and asks the network for nothing.
+//   C. KEYBOARD. Tab selects and announces; arrows nudge and coalesce into one
+//      undo step; Enter edits the label, Escape commits it.
+//   D. PAGES. A page is added, drawn on, undone away and redone back with what
+//      was drawn on it.
+//   E. SCALE. Of 7,000 items only what the camera sees is in the DOM; a pan
+//      changes that set; `1` fits everything. Timings are printed, never
+//      asserted.
+//   F. PASSWORD. A protected file holds no plaintext, passes the splice gate,
+//      opens only with its password, and stays encrypted when saved again.
+//   G. REFUSALS. Another app's document and unreadable JSON are refused, never
+//      replaced by a new drawing; a newer version's drawing opens read-only.
+//   H. ACCESSIBILITY SURFACE. The outline lists every shape and selects from a
+//      row; every button and swatch has a name.
+//
+// Mutations, each run and judged by exit code:
+//   A. make Canvas.endAt return the free point where it now returns
+//      `{ el: s.id, ... }` -> A goes red.
+//   B. in svg.ts, write a label line into its tspan without esc() -> B goes
+//      red (an img, a b and a script element appear).
+//   C. drop the 'nudge' key from Canvas.nudge's store.change -> C goes red.
+//   D. drop `store.openPage(id)` after "Add a page" in main.ts -> D goes red.
+//   E. make Canvas.cull() query `grow(v, 1e9)` instead of the view -> E goes
+//      red (7,000 of 7,000 mounted).
+//   F. drop `setEncryptionPassword(a.value)` from the Set password handler in
+//      main.ts -> F goes red.
+//   G. in main.ts open(), start the starter for every parse failure
+//      (`if (parsed.err)`) -> G goes red.
+//   H. remove the title and aria-label from main.ts swatches() -> H goes red.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const SHELL_URL = process.env.DRAW_SHELL || new URL('../draw/dist-single/Bento_Draw.bento.html', import.meta.url).href
+const GATE = fileURLToPath(new URL('./shell-gate.mjs', import.meta.url))
+
+function gate(file) {
+  try { execFileSync(process.execPath, [GATE, file], { stdio: 'pipe' }); return { code: 0, out: '' } } catch (e) {
+    return { code: e.status ?? -1, out: String(e.stderr || e.stdout || e.message).trim().slice(0, 300) }
+  }
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'bento-draw-'))
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+
+/** A fresh browser profile on `url`: nothing reaches the network, and what
+ *  tried to is kept. Waits for the app to say how the open went. */
+async function fresh(url = SHELL_URL) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const requests = [], errors = []
+  await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.routeWebSocket(/.*/, (ws) => { requests.push(`socket ${ws.url()}`); ws.close() })
+  ctx.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) requests.push(r.url()) })
+  const p = await ctx.newPage()
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(url)
+  await p.waitForFunction(() => window.bento?.doc || window.bento?.refused || window.bento?.locked, null, { timeout: 15000 })
+  await frames(p)
+  return { ctx, p, requests, errors }
+}
+
+const frames = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+const rectOf = (p, id) => p.evaluate((id) => {
+  const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+  if (!n) return null
+  const r = n.getBoundingClientRect()
+  return { x: r.x, y: r.y, w: r.width, h: r.height }
+}, id)
+/** A page point in viewport pixels, from the model and the camera. */
+const toClient = (p, pt) => p.evaluate((pt) => {
+  const c = window.bento.canvas
+  const r = c.root.getBoundingClientRect()
+  const s = c.toScreen(pt)
+  return { x: r.left + s.x, y: r.top + s.y }
+}, pt)
+/** The middle of a shape, and the dot outside one of its sides, in viewport pixels. */
+const midOf = (p, id) => p.evaluate((id) => {
+  const c = window.bento.canvas
+  const s = window.bento.store.page.shapes.find((x) => x.id === id)
+  const r = c.root.getBoundingClientRect()
+  const m = c.toScreen({ x: s.x + s.w / 2, y: s.y + s.h / 2 })
+  const l = c.toScreen({ x: s.x, y: s.y + s.h / 2 })
+  return { x: r.left + m.x, y: r.top + m.y, leftDot: { x: r.left + l.x - 16, y: r.top + l.y } }
+}, id)
+const items = (p) => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.store.page.shapes)))
+const item = async (p, id) => (await items(p)).find((x) => x.id === id)
+const drag = async (p, from, to, steps = 6) => {
+  await p.mouse.move(from.x, from.y)
+  await p.mouse.down()
+  for (let i = 1; i <= steps; i++) await p.mouse.move(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps)
+  await p.mouse.up()
+  await frames(p)
+}
+const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? null
+const section = (name) => console.log(`\n${name}`)
+
+try {
+  // ───────────────────────────────────────────────────────────── A. connect
+  section('A. connect')
+  {
+    const { ctx, p, errors } = await fresh()
+    const n0 = (await items(p)).length
+    const done = await midOf(p, 'done')
+    const orders = await midOf(p, 'orders')
+    await p.mouse.move(done.x, done.y)
+    await frames(p)
+    const dots = await p.evaluate(() => document.querySelectorAll('.d-overlay .d-h-connect').length)
+    ok(dots === 4, `hovering a shape with nothing selected offers its four connect dots (${dots})`)
+    await drag(p, done.leftDot, orders, 8)
+    const after = await items(p)
+    const made = after.filter((x) => x.kind === 'edge' && !/^e[1-7]$/.test(x.id))
+    const edge = made[0]
+    ok(after.length === n0 + 1 && made.length === 1, `one new edge exists (${n0} → ${after.length} items)`)
+    ok(edge?.from?.el === 'done' && edge?.from?.side === 'left', `it leaves the left side of 'done' (from ${JSON.stringify(edge?.from)})`)
+    ok(edge?.to?.el === 'orders', `it is glued to 'orders' (to ${JSON.stringify(edge?.to)})`)
+
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const r0 = edge ? await rectOf(p, edge.id) : null
+    const o0 = await item(p, 'orders')
+    const at = await midOf(p, 'orders')
+    await drag(p, at, { x: at.x - 64, y: at.y - 40 })
+    const r1 = edge ? await rectOf(p, edge.id) : null
+    const o1 = await item(p, 'orders')
+    ok(o1.x < o0.x && o1.y < o0.y, `'orders' moved by a drag (${o0.x},${o0.y} → ${o1.x},${o1.y})`)
+    ok(!!r0 && !!r1 && !isDeepStrictEqual(r0, r1), `the new edge followed it on screen (${JSON.stringify(r0)} → ${JSON.stringify(r1)})`)
+
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const at2 = await midOf(p, 'orders')
+    await p.mouse.click(at2.x, at2.y)
+    await frames(p)
+    const sel = await p.evaluate(() => [...window.bento.store.selection])
+    ok(sel.length === 1 && sel[0] === 'orders', `a click selects 'orders' (${JSON.stringify(sel)})`)
+    const beforeDel = await items(p)
+    await p.keyboard.press('Delete')
+    await frames(p)
+    const afterDel = await items(p)
+    const kept = afterDel.find((x) => x.id === edge?.id)
+    const gone = beforeDel.map((x) => x.id).filter((id) => !afterDel.some((x) => x.id === id))
+    ok(!!kept && kept.to.el === undefined && Number.isFinite(kept.to.x) && Number.isFinite(kept.to.y) && kept.from.el === 'done',
+      `deleting 'orders' keeps the edge, its end now a free point (to ${JSON.stringify(kept?.to)})`)
+    ok(isDeepStrictEqual(gone, ['orders']), `nothing else was deleted (${JSON.stringify(gone)})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────── B. notes, and text is text
+  section('B. notes, and text is text')
+  {
+    const { ctx, p, requests, errors } = await fresh()
+    const TYPED = 'Hello <img src=x onerror="window.__pwned=1"> <b>x</b>'
+    // empty paper: a page point with nothing on it, under no floating chrome
+    const empty = await p.evaluate(() => {
+      const c = window.bento.canvas
+      const v = c.viewBox()
+      const r = c.root.getBoundingClientRect()
+      for (let fy = 0.9; fy > 0.5; fy -= 0.04) for (let fx = 0.3; fx < 0.7; fx += 0.05) {
+        const pt = { x: v.x + v.w * fx, y: v.y + v.h * fy }
+        const near = [[0, 0], [-110, -110], [110, 110], [-110, 110], [110, -110]].some(([dx, dy]) => c.hit({ x: pt.x + dx, y: pt.y + dy }))
+        const s = c.toScreen(pt)
+        const top = document.elementFromPoint(r.left + s.x, r.top + s.y)
+        if (!near && top && c.root.contains(top) && !top.closest('.d-foot, .d-props')) return { x: r.left + s.x, y: r.top + s.y }
+      }
+      return null
+    })
+    ok(!!empty, `there is empty paper on screen to double-click (${JSON.stringify(empty)})`)
+    const before = await items(p)
+    await p.mouse.dblclick(empty.x, empty.y)
+    await p.waitForFunction(() => document.querySelector('textarea.d-edit'), null, { timeout: 3000 }).catch(() => {})
+    const mid = await items(p)
+    const note = mid.find((x) => !before.some((b) => b.id === x.id))
+    ok(mid.length === before.length + 1 && note?.kind === 'sticky', `a double-click on empty paper makes a sticky note (${note?.kind})`)
+    await p.keyboard.type(TYPED)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const typed = await p.evaluate((id) => {
+      const it = window.bento.store.page.shapes.find((x) => x.id === id)
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+      return {
+        text: it?.text, shown: n?.textContent ?? '', editor: !!document.querySelector('textarea.d-edit'),
+        img: document.querySelectorAll('.d-world img, .d-world image').length, b: document.querySelectorAll('.d-world b').length,
+        pwned: window.__pwned,
+      }
+    }, note?.id)
+    ok(typed.text === TYPED && !typed.editor, `the note's text is exactly what was typed (${JSON.stringify(typed.text)})`)
+    ok(typed.img === 0 && typed.b === 0, `no img and no b element was made from it (img ${typed.img}, b ${typed.b})`)
+    ok(typed.shown.includes('<img') && typed.shown.includes('<b>'), `the mounted node shows the literal characters (${JSON.stringify(typed.shown.slice(0, 60))})`)
+    ok(typed.pwned === undefined, `nothing ran (window.__pwned is ${typed.pwned})`)
+
+    const hostileId = 'a" onload="window.__pwned=3'
+    const loaded = await p.evaluate((hostileId) => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{
+        id: 'p-1', name: 'Hostile', bg: 'red;background:url(https://example.invalid/x)',
+        shapes: [
+          { id: hostileId, kind: '"><script>window.__pwned=2<' + '/script>', x: 0, y: 0, w: 200, h: 120, text: 'still drawn',
+            fill: 'url(javascript:alert(1))', stroke: '"/><script>window.__pwned=4<' + '/script>', color: 'red" onload="window.__pwned=5' },
+          { id: 'plain', kind: 'rect', x: 300, y: 0, w: 120, h: 80, text: 'beside it' },
+          { id: 'he', kind: 'edge', from: { el: hostileId }, to: { el: 'plain' }, text: '<script>window.__pwned=6<' + '/script>',
+            stroke: 'url(https://example.invalid/s)', end: '"><script>window.__pwned=7<' + '/script>' },
+        ],
+      }]
+      return window.bento.loadDoc(JSON.stringify(d))
+    }, hostileId)
+    await frames(p)
+    await frames(p)
+    const h = await p.evaluate((hostileId) => {
+      const root = document.querySelector('.d-canvas')
+      const node = [...root.querySelectorAll('.d-item')].find((x) => x.dataset.id === hostileId)
+      const handlers = [...root.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => /^on/i.test(a.name))).length
+      const urls = [...root.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => /javascript:|https?:\/\/example/i.test(a.value) && a.name !== 'data-id' && a.name !== 'aria-label')).length
+      return {
+        mounted: root.querySelectorAll('.d-item').length, node: !!node, scripts: root.querySelectorAll('script').length,
+        handlers, urls, pwned: window.__pwned, bg: getComputedStyle(root).backgroundImage.includes('example.invalid'),
+        text: node?.textContent ?? '',
+      }
+    }, hostileId)
+    ok(loaded === true && h.mounted === 3 && h.node && h.text.includes('still drawn'), `the hostile drawing loads and IS drawn (${h.mounted} nodes; hostile shape mounted: ${h.node})`)
+    ok(h.scripts === 0 && h.handlers === 0, `no script element and no event-handler attribute inside the canvas (scripts ${h.scripts}, handlers ${h.handlers})`)
+    ok(h.urls === 0 && !h.bg, `no url from the drawing reached a paint attribute or the paper (attributes ${h.urls}, paper ${h.bg})`)
+    ok(h.pwned === undefined, `nothing ran (window.__pwned is ${h.pwned})`)
+    ok(requests.length === 0, `still zero network requests (${JSON.stringify(requests.slice(0, 5))})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────────────────── C. keyboard
+  section('C. keyboard')
+  {
+    const { ctx, p, errors } = await fresh()
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('Tab')
+    await frames(p)
+    const t = await p.evaluate(() => {
+      const sel = [...window.bento.store.selection]
+      const it = window.bento.store.page.shapes.find((x) => x.id === sel[0])
+      return { sel, text: it?.text, kind: it?.kind, x: it?.x, y: it?.y, live: document.querySelector('.d-sr[aria-live]')?.textContent ?? '', depth: window.bento.store.undoDepth }
+    })
+    ok(t.sel.length === 1 && t.kind !== 'edge', `Tab selects exactly one shape (${JSON.stringify(t.sel)})`)
+    ok(t.live.trim().length > 0 && t.live.includes(t.text), `the live region names it (${JSON.stringify(t.live)})`)
+    await p.keyboard.press('ArrowRight')
+    const n1 = await p.evaluate((id) => ({ x: window.bento.store.page.shapes.find((x) => x.id === id).x, depth: window.bento.store.undoDepth }), t.sel[0])
+    ok(n1.x === t.x + 8 && n1.depth === t.depth + 1, `ArrowRight moves it by 8 in the model, one undo step (x ${t.x} → ${n1.x}; depth ${t.depth} → ${n1.depth})`)
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowRight')
+    const n4 = await p.evaluate((id) => ({ x: window.bento.store.page.shapes.find((x) => x.id === id).x, depth: window.bento.store.undoDepth }), t.sel[0])
+    ok(n4.x === t.x + 32 && n4.depth === t.depth + 1, `three more presses move it and still cost one step (x ${n4.x}; depth ${n4.depth})`)
+    await p.keyboard.press('Meta+z')
+    const back = await p.evaluate((id) => window.bento.store.page.shapes.find((x) => x.id === id).x, t.sel[0])
+    ok(back === t.x, `one undo takes all four nudges back (x ${back})`)
+    // the undo selected everything the step had moved (a frame carries what it
+    // holds); go back to the one shape before editing its label
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Tab')
+    await frames(p)
+    await p.keyboard.press('Enter')
+    const editor = await p.evaluate(() => { const ta = document.querySelector('textarea.d-edit'); return { there: !!ta, focused: document.activeElement === ta, value: ta?.value } })
+    ok(editor.there && editor.focused && editor.value === t.text, `Enter opens the text editor on the label (${JSON.stringify(editor)})`)
+    await p.keyboard.type('Typed by keyboard')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const done = await p.evaluate((id) => ({
+      text: window.bento.store.page.shapes.find((x) => x.id === id).text, editor: !!document.querySelector('textarea.d-edit'),
+      shown: [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)?.textContent ?? '',
+      focus: document.activeElement === window.bento.canvas.root,
+    }), t.sel[0])
+    ok(done.text === 'Typed by keyboard' && !done.editor, `typing and Escape commit the text (${JSON.stringify(done.text)})`)
+    ok(done.shown.replace(/\s+/g, '').includes('Typedbykeyboard') && done.focus, `the node shows it and focus is back on the canvas (${JSON.stringify(done.shown)}; focus ${done.focus})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ──────────────────────────────────────────────────────────────── D. pages
+  section('D. pages')
+  {
+    const { ctx, p, errors } = await fresh()
+    const state = () => p.evaluate(() => ({
+      pages: window.bento.doc.pages.map((x) => ({ id: x.id, n: x.shapes.length, texts: x.shapes.map((s) => s.text).filter(Boolean) })),
+      open: window.bento.store.pageId, tabs: document.querySelectorAll('.d-pages .d-tab').length,
+      mounted: document.querySelectorAll('.d-world .d-item').length,
+    }))
+    const s0 = await state()
+    await p.click('button[aria-label="Add a page"]')
+    await frames(p)
+    const s1 = await state()
+    ok(s1.pages.length === 2 && s1.tabs === 2, `"Add a page" makes a second page (${s1.pages.length} pages, ${s1.tabs} tabs)`)
+    ok(s1.open === s1.pages[1].id && s1.pages[1].n === 0 && s1.mounted === 0, `the new page is open and empty (${s1.pages[1].n} items, ${s1.mounted} nodes)`)
+    await p.evaluate(() => { window.bento.add('rect', 100, 100, 'B') })
+    await frames(p)
+    const s2 = await state()
+    ok(s2.pages[1].n === 1 && s2.mounted === 1, `a shape drawn on it is on it (${s2.pages[1].n} item, ${s2.mounted} node)`)
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('Meta+z')
+    await p.keyboard.press('Meta+z')
+    await frames(p)
+    const s3 = await state()
+    ok(s3.pages.length === 1 && s3.pages[0].id === s0.pages[0].id && s3.pages[0].n === s0.pages[0].n && s3.tabs === 1 && s3.mounted === s0.mounted,
+      `two undos lead back to the one page, drawn again (${s3.pages.length} page, ${s3.mounted} nodes)`)
+    await p.keyboard.press('Shift+Meta+z')
+    await p.keyboard.press('Shift+Meta+z')
+    await frames(p)
+    const s4 = await state()
+    ok(s4.pages.length === 2 && s4.pages[1].id === s1.pages[1].id && s4.tabs === 2, `two redos bring the page back (${s4.pages.length} pages)`)
+    ok(s4.pages[1]?.n === 1 && s4.pages[1]?.texts[0] === 'B', `and its shape with it (${JSON.stringify(s4.pages[1])})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ────────────────────────────────────────────────── E. scale and culling
+  section('E. scale and culling')
+  {
+    const { ctx, p, errors } = await fresh()
+    const loadMs = await p.evaluate(async () => {
+      const d = JSON.parse(window.bento.serialize())
+      const shapes = []
+      const COLS = 100, N = 5000
+      for (let i = 0; i < N; i++) shapes.push({ id: `s${i}`, kind: i % 3 ? 'rect' : 'ellipse', x: (i % COLS) * 200, y: Math.floor(i / COLS) * 200, w: 120, h: 80, text: `Shape ${i}` })
+      // 2,000 edges between neighbours: to the right, and every other one down
+      for (let i = 0, made = 0; made < 2000; i++) {
+        if (i % COLS === COLS - 1) continue
+        const to = made % 2 ? i + COLS : i + 1
+        shapes.push({ id: `c${made}`, kind: 'edge', from: { el: `s${i}` }, to: { el: `s${to}` } })
+        made++
+      }
+      d.pages = [{ id: 'p-1', name: 'Big', shapes }]
+      const json = JSON.stringify(d)
+      const t0 = performance.now()
+      window.bento.loadDoc(json)
+      const t1 = performance.now()
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+      return { call: t1 - t0, settled: performance.now() - t0 }
+    })
+    // loadDoc fits the page; go to zoom 1 at the top-left corner of the grid
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -40, y: -40, z: 1 }))
+    await frames(p)
+    const mountedIds = () => p.evaluate(() => [...document.querySelectorAll('.d-world .d-item')].map((n) => n.dataset.id).sort())
+    const st = await p.evaluate(() => window.bento.stats())
+    const ids0 = await mountedIds()
+    ok(st.items === 7000 && st.zoom === 1, `the drawing holds 5,000 shapes and 2,000 edges, seen at zoom 1 (${st.items} items, zoom ${st.zoom})`)
+    ok(st.mounted > 20 && st.mounted < 800, `only what the camera sees is mounted: ${st.mounted} of ${st.items}`)
+    ok(st.mounted === ids0.length, `stats().mounted is the number of nodes in the DOM (${st.mounted} and ${ids0.length})`)
+    const c = await p.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    await p.mouse.move(c.x, c.y)
+    const cam0 = await p.evaluate(() => window.bento.canvas.cam.x)
+    await p.mouse.wheel(9000, 0)
+    await p.waitForFunction((x0) => window.bento.canvas.cam.x > x0 + 8000, cam0, { timeout: 3000 }).catch(() => {})
+    await frames(p)
+    const ids1 = await mountedIds()
+    const shared = ids1.filter((id) => ids0.includes(id)).length
+    const cam1 = await p.evaluate(() => window.bento.canvas.cam.x)
+    ok(cam1 - cam0 === 9000 && shared === 0 && ids1.length > 20, `a wheel pan far to the right mounts a different set (camera +${cam1 - cam0}; ${ids1.length} nodes, ${shared} shared with before)`)
+    ok(ids1.length < 800 && ids1.length === (await p.evaluate(() => window.bento.stats().mounted)), `and it is still a small one (${ids1.length})`)
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('1')
+    await frames(p)
+    const fit = await p.evaluate(() => {
+      const cv = window.bento.canvas
+      const b = cv.contentBounds(), v = cv.viewBox()
+      return { inside: b.x >= v.x && b.y >= v.y && b.x + b.w <= v.x + v.w && b.y + b.h <= v.y + v.h, z: cv.cam.z, w: b.w, h: b.h, mounted: cv.stats().mounted }
+    })
+    ok(fit.inside && fit.z < 0.2, `"1" fits the whole ${Math.round(fit.w)} by ${Math.round(fit.h)} page in view (zoom ${fit.z.toFixed(3)}; ${fit.mounted} mounted)`)
+
+    // report only: one pan to the next frame, and one step of a 100-shape drag
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -40, y: -40, z: 1 }))
+    await frames(p)
+    const panMs = await p.evaluate(async () => {
+      const root = window.bento.canvas.root
+      const r = root.getBoundingClientRect()
+      const t0 = performance.now()
+      root.dispatchEvent(new WheelEvent('wheel', { deltaX: 1200, deltaY: 600, clientX: r.left + 400, clientY: r.top + 300, bubbles: true, cancelable: true }))
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res())))
+      return performance.now() - t0
+    })
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -40, y: -40, z: 1 }))
+    await frames(p)
+    await p.evaluate(() => window.bento.select(Array.from({ length: 100 }, (_, i) => `s${200 + i}`)))
+    await frames(p)
+    // the third row: the first sits under the floating selection toolbar
+    const grab = await midOf(p, 's202')
+    await p.mouse.move(grab.x, grab.y)
+    await p.mouse.down()
+    await p.mouse.move(grab.x + 24, grab.y + 16)
+    const stepMs = await p.evaluate(async ({ x, y }) => {
+      const root = window.bento.canvas.root
+      const t0 = performance.now()
+      root.dispatchEvent(new PointerEvent('pointermove', { clientX: x + 48, clientY: y + 32, bubbles: true, pointerId: 1, buttons: 1 }))
+      const t1 = performance.now()
+      await new Promise((res) => requestAnimationFrame(() => res()))
+      return { handler: t1 - t0, frame: performance.now() - t0 }
+    }, grab)
+    await p.mouse.up()
+    await frames(p)
+    const dragged = await p.evaluate(() => {
+      const sh = window.bento.store.page.shapes
+      return { first: sh.find((x) => x.id === 's200').x, last: sh.find((x) => x.id === 's299').x, other: sh.find((x) => x.id === 's0').x, depth: window.bento.store.undoDepth }
+    })
+    ok(dragged.first === 48 && dragged.last === 99 * 200 + 48 && dragged.other === 0 && dragged.depth === 1,
+      `a drag of 100 selected shapes moves all of them, on screen or not, as one undo step (${JSON.stringify(dragged)})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    console.log(`  time  loadDoc of 7,000 items: ${loadMs.call.toFixed(1)} ms for the call, ${loadMs.settled.toFixed(1)} ms until two frames later (report only)`)
+    console.log(`  time  one wheel pan at zoom 1, to the frame after the cull: ${panMs.toFixed(1)} ms (report only)`)
+    console.log(`  time  one pointer-move step of a 100-shape drag: ${stepMs.handler.toFixed(1)} ms in the handler, ${stepMs.frame.toFixed(1)} ms to the next frame (report only)`)
+    await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────────────────── F. password
+  section('F. password')
+  {
+    const PASSWORD = 'correct horse 42'
+    const { ctx, p, errors } = await fresh()
+    const docId = await p.evaluate(() => window.bento.doc.docId)
+    const plain = await p.evaluate(() => window.bento.file())
+    await p.click('button.bkm-trigger[aria-label="More"]')
+    await p.getByRole('menuitem', { name: 'Protect with a password…' }).click()
+    await p.fill('input[aria-label="New password"]', PASSWORD)
+    await p.fill('input[aria-label="Repeat the password"]', PASSWORD)
+    await p.getByRole('button', { name: 'Set password' }).click()
+    await p.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 3000 }).catch(() => {})
+    const html = await p.evaluate(() => window.bento.file())
+    // every label and the title, less any words the empty shell itself carries
+    // (its licence notice shares a phrase with one of the starter's notes)
+    const shellText = readFileSync(fileURLToPath(SHELL_URL), 'utf8')
+    const words = await p.evaluate(() => [window.bento.doc.title, ...window.bento.doc.pages.flatMap((pg) => pg.shapes.map((x) => x.text))].filter((x) => x && x.length > 3))
+    const LEAKS = [...words, ...words.map((w) => w.slice(0, 24))].filter((w) => !shellText.includes(w))
+    const leaked = LEAKS.filter((s) => html.includes(s))
+    ok(LEAKS.length >= 20 && LEAKS.includes('Validate cart') && LEAKS.every((s) => plain.includes(s)), `control: the unprotected file does hold the drawing's words in plain text (${LEAKS.length} phrases)`)
+    ok(leaked.length === 0 && !html.includes(docId), `the protected file holds none of the drawing's words, nor its docId (found ${JSON.stringify(leaked)})`)
+    let env = null
+    try { env = JSON.parse(blockOf(html)) } catch { /* reported by the check */ }
+    ok(env?.format === 'bento/enc', `its #bento-doc block is a bento/enc envelope (format ${JSON.stringify(env?.format)}; keys ${JSON.stringify(env && Object.keys(env))})`)
+    const file = join(dir, 'protected.bento.html')
+    writeFileSync(file, html)
+    const g = gate(file)
+    ok(g.code === 0, `the splice-contract gate passes on the protected file (exit ${g.code} ${g.out})`)
+    await ctx.close()
+
+    const b = await fresh(pathToFileURL(file).href)
+    const locked = await b.p.evaluate(() => ({ locked: window.bento.locked, doc: window.bento.doc === undefined, items: document.querySelectorAll('.d-item').length, input: !!document.querySelector('input[type="password"]') }))
+    ok(locked.locked === true && locked.doc && locked.items === 0 && locked.input, `opening it shows the gate and no drawing (${JSON.stringify(locked)})`)
+    if (!locked.input) throw new Error('the protected file did not open at its password gate')
+    await b.p.fill('input[type="password"]', 'not the password')
+    await b.p.keyboard.press('Enter')
+    await b.p.waitForFunction(() => document.querySelector('.d-err')?.textContent, null, { timeout: 10000 }).catch(() => {})
+    const wrong = await b.p.evaluate(() => ({ err: document.querySelector('.d-err')?.textContent ?? '', locked: window.bento.locked, doc: window.bento.doc === undefined, items: document.querySelectorAll('.d-item').length }))
+    ok(wrong.err.length > 0 && wrong.locked === true && wrong.doc && wrong.items === 0, `a wrong password says so and stays locked (${JSON.stringify(wrong)})`)
+    await b.p.fill('input[type="password"]', PASSWORD)
+    await b.p.keyboard.press('Enter')
+    await b.p.waitForFunction(() => window.bento?.doc, null, { timeout: 10000 }).catch(() => {})
+    await frames(b.p)
+    const opened = await b.p.evaluate(() => ({ docId: window.bento.doc?.docId, items: document.querySelectorAll('.d-world .d-item').length, text: window.bento.describe?.() ?? '' }))
+    ok(opened.docId === docId && opened.items === 21 && opened.text.includes('Validate cart'), `the right password opens the same drawing (docId match ${opened.docId === docId}; ${opened.items} nodes)`)
+    const again = await b.p.evaluate(() => window.bento.file?.())
+    let env2 = null
+    try { env2 = JSON.parse(blockOf(again)) } catch { /* reported by the check */ }
+    ok(env2?.format === 'bento/enc' && !LEAKS.some((s) => again.includes(s)), `a file saved from that session is still encrypted (format ${JSON.stringify(env2?.format)})`)
+    ok(errors.length === 0 && b.errors.length === 0 && b.requests.length === 0, `no page error, no request (${JSON.stringify([...errors, ...b.errors])}; ${JSON.stringify(b.requests)})`)
+    await b.ctx.close()
+  }
+
+  // ───────────────────────────────────────────── G. refusals (the load contract)
+  section('G. refusals')
+  {
+    const shell = readFileSync(fileURLToPath(SHELL_URL), 'utf8')
+    const EMPTY = '<script type="application/bento+json" id="bento-doc"><' + '/script>'
+    ok(shell.split(EMPTY).length === 2, 'the build ships exactly one, empty, #bento-doc block')
+    const withBlock = (name, text) => {
+      const file = join(dir, name)
+      writeFileSync(file, shell.replace(EMPTY, () => EMPTY.replace('><', '>' + text.replace(/</g, '\\u003c') + '<')))
+      return pathToFileURL(file).href
+    }
+    const starter = await (async () => { const a = await fresh(); const d = await a.p.evaluate(() => JSON.parse(window.bento.serialize())); await a.ctx.close(); return d })()
+    const cases = [
+      ['another app\'s document', withBlock('slides.bento.html', JSON.stringify({ format: 'bento/slides', version: 1, docId: 'x', title: 'A deck', slides: [{ id: 's1', elements: [] }] }))],
+      ['unreadable JSON', withBlock('broken.bento.html', '{not json')],
+    ]
+    for (const [name, url] of cases) {
+      const r = await fresh(url)
+      const s = await r.p.evaluate(() => ({
+        card: document.querySelector('.d-card h1')?.textContent ?? '', refused: window.bento.refused, doc: window.bento.doc,
+        canvas: document.querySelectorAll('.d-canvas, .d-item').length, hasDoc: 'doc' in window.bento, save: typeof window.bento.save,
+      }))
+      ok(/could not be opened/.test(s.card), `${name}: the "could not be opened" card is shown (${JSON.stringify(s.card)})`)
+      ok(s.refused === true && s.doc === undefined && !s.hasDoc && s.save === 'undefined', `${name}: window.bento says refused and offers no drawing and no save (${JSON.stringify(s)})`)
+      ok(s.canvas === 0 && r.errors.length === 0, `${name}: no canvas is mounted, no page error (${s.canvas}; ${JSON.stringify(r.errors)})`)
+      await r.ctx.close()
+    }
+    const r = await fresh(withBlock('newer.bento.html', JSON.stringify({ ...starter, version: 99 })))
+    const v = await r.p.evaluate(() => ({
+      doc: !!window.bento.doc, version: window.bento.doc?.version, ro: window.bento.store?.readOnly, items: document.querySelectorAll('.d-world .d-item').length,
+      save: [...document.querySelectorAll('.d-bar button')].filter((b) => b.textContent.trim() === 'Save' || /^Save/.test(b.title)).length,
+      buttons: document.querySelectorAll('.d-bar button').length, status: document.querySelector('.d-status')?.textContent ?? '',
+    }))
+    ok(v.doc && v.version === 99 && v.ro === true && v.items === 21, `a version-99 drawing opens, read-only, and is drawn (${JSON.stringify({ version: v.version, ro: v.ro, items: v.items })})`)
+    ok(v.save === 0 && v.buttons > 0, `the Save button is absent (${v.save} of ${v.buttons} bar buttons)`)
+    ok(/newer/.test(v.status), `the status says it was made by a newer version (${JSON.stringify(v.status)})`)
+    const m0 = await items(r.p)
+    const r0 = await rectOf(r.p, 'pay')
+    const at = await midOf(r.p, 'pay')
+    await drag(r.p, at, { x: at.x + 80, y: at.y + 40 })
+    const m1 = await items(r.p)
+    const r1 = await rectOf(r.p, 'pay')
+    ok(isDeepStrictEqual(m0, m1) && isDeepStrictEqual(r0, r1), `a drag changes neither the model nor the node (${JSON.stringify(r0)} → ${JSON.stringify(r1)})`)
+    ok(r.errors.length === 0, `no page error (${JSON.stringify(r.errors)})`)
+    await r.ctx.close()
+  }
+
+  // ─────────────────────────────────────────────── H. accessibility surface
+  section('H. accessibility surface')
+  {
+    const { ctx, p, errors } = await fresh()
+    const shapes = (await items(p)).filter((x) => x.kind !== 'edge')
+    await p.click('button[aria-label^="Outline"]')
+    await p.waitForFunction(() => document.querySelectorAll('.d-outline .d-row').length > 0, null, { timeout: 3000 }).catch(() => {})
+    const rows = await p.evaluate(() => [...document.querySelectorAll('.d-outline .d-row')].map((r) => r.textContent))
+    // OPEN: the brief for this rig said 15 rows; the starter has 14 shapes (a
+    // frame, eight flowchart shapes, four notes, one free text) and 7 edges.
+    ok(rows.length === shapes.length && rows.length === 14, `the outline lists one row per shape on the page (${rows.length} rows, ${shapes.length} shapes)`)
+    const idx = rows.findIndex((t) => t.startsWith('Charge card'))
+    ok(idx >= 0 && /connects to/.test(rows[idx]), `a row says what its shape connects to (${JSON.stringify(rows[idx])})`)
+    await p.locator('.d-outline .d-row').nth(idx).click()
+    await frames(p)
+    const sel = await p.evaluate(() => ({ sel: [...window.bento.store.selection], on: document.querySelectorAll('.d-outline .d-row.on').length, outline: document.querySelectorAll('.d-overlay .d-sel').length }))
+    ok(isDeepStrictEqual(sel.sel, ['pay']) && sel.outline === 1, `clicking a row selects that shape (${JSON.stringify(sel)})`)
+    const unnamed = () => p.evaluate(() => {
+      const all = [...document.querySelectorAll('.d-btn, .d-swatch')]
+      const bad = all.filter((b) => !((b.getAttribute('aria-label') || '').trim() || (b.getAttribute('title') || '').trim() || (b.textContent || '').trim()))
+      return { n: all.length, swatches: document.querySelectorAll('.d-swatch').length, bad: bad.map((b) => b.outerHTML.slice(0, 120)) }
+    })
+    const withShape = await unnamed()
+    ok(withShape.swatches > 5 && withShape.bad.length === 0, `with a shape selected, all ${withShape.n} buttons and swatches (${withShape.swatches} swatches) have a name (${JSON.stringify(withShape.bad)})`)
+    await p.evaluate(() => window.bento.select(['e3']))
+    await frames(p)
+    const withEdge = await unnamed()
+    ok(withEdge.swatches > 3 && withEdge.bad.length === 0, `with a connector selected, all ${withEdge.n} have a name (${JSON.stringify(withEdge.bad)})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+} finally {
+  await browser.close()
+  rmSync(dir, { recursive: true, force: true })
+}
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)

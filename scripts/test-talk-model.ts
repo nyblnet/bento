@@ -19,6 +19,14 @@
 //             and resolve the same way everywhere.
 //   MENTIONS  `mentions` is an optional list of claimed author ids; a file
 //             without it loads byte for byte.
+//   FILES     a message names its files and the pool holds their bytes: limits,
+//             names safe to show and to save under, a key that is taken by
+//             other bytes, deletion, and what each copy carries.
+//
+// Mutant for FILES (by hand, 2026-11-30, judged by exit code): in
+// talk/src/model.ts internAsset, return `key` without comparing the bytes
+// already there → "a key taken by other bytes is never believed" goes red.
+//
 //   PINS      `pins` is an optional doc-level map, message id → who and when:
 //             pin and unpin, the cap, a delete takes its pin, a pin whose
 //             message is gone is not listed, a dotted key an older shape
@@ -31,8 +39,11 @@ import {
   reactionsOf, addChannel, renameChannel, setTopic, deleteChannel, search, cleanChannelName,
   messageCount, toPlainText, MAX_TEXT, type TalkDoc,
   threadRoot, threadRoots, threadOf, repliesOf, people, splitMentions, mentionIds, mentionsOf,
+  filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
+  shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
 } from '../talk/src/model.ts'
+import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
@@ -276,6 +287,68 @@ console.log('bento/talk — the format\n')
   const withField = JSON.stringify(d)
   const round = parseDoc(withField)
   ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withField, 'and a file that has the field loads byte for byte too')
+}
+
+// ---- files ------------------------------------------------------------------------------
+{
+  const enc = (s: string): Uint8Array => new TextEncoder().encode(s)
+  const file = async (name: string, text: string): Promise<NewFile> => {
+    const bytes = enc(text)
+    return { key: await assetKey(bytes), name, mime: 'text/plain', size: bytes.length, dataUri: bytesToAsset(bytes) }
+  }
+  ok(encodedSize(MAX_FILE_BYTES) <= MAX_BLOB && MAX_POOL_BYTES >= MAX_FILE_BYTES, `the largest file (${MAX_FILE_BYTES}) fits one relay blob (${MAX_BLOB} encoded), and the pool`)
+  ok(fileRefusal(0) === 'empty' && fileRefusal(Number.NaN) === 'empty' && fileRefusal(MAX_FILE_BYTES) === null && fileRefusal(MAX_FILE_BYTES + 1) === 'too-large', 'an empty file and one over the limit are refused, each for its own reason')
+
+  const d = emptyDoc('Files')
+  const a = await file('notes.txt', 'the same bytes')
+  const m1 = post(d, GENERAL, ANA, '', undefined, 1, undefined, [a])!
+  ok(!!m1 && m1.text === '' && JSON.stringify(m1.files) === JSON.stringify([{ key: a.key, name: 'notes.txt', mime: 'text/plain', size: 14 }]), 'a message may carry only a file, and holds a pointer, never bytes')
+  ok(new TextDecoder().decode(assetBytes(d, a.key)!) === 'the same bytes' && d.assets![a.key].startsWith('data:application/octet-stream;base64,'), 'the bytes are in the pool, under one fixed type')
+  const m2 = post(d, GENERAL, BEN, 'again', undefined, 2, undefined, [{ ...a, name: 'copy.txt' }])!
+  ok(Object.keys(d.assets!).length === 1 && poolBytes(d) >= 14, 'the same bytes sent twice are stored once')
+  ok(post(d, GENERAL, ANA, '  ', undefined, 3, undefined, []) === null, 'nothing to say and nothing to carry is not a message')
+  const many = post(d, GENERAL, ANA, 'many', undefined, 4, undefined, await Promise.all(Array.from({ length: MAX_FILES + 2 }, (_, i) => file(`f${i}`, `file ${i}`))))!
+  ok(many.files!.length === MAX_FILES && Object.keys(d.assets!).length === 1 + MAX_FILES, `a message keeps at most ${MAX_FILES} files, and the pool holds no others`)
+  ok(search(d, 'notes.txt').length === 1 && toPlainText(d).includes('[attachment: notes.txt (14 B)]'), 'search finds a file by name, and the text export names it')
+
+  deleteMessage(d, m1.id)
+  ok(!!assetBytes(d, a.key), 'deleting one of two messages with the same file keeps its bytes')
+  d.blobs = { [a.key]: { key: 'K'.repeat(32), mime: 'application/octet-stream', size: 14 } }
+  deleteMessage(d, m2.id)
+  ok(assetBytes(d, a.key) === null && !Object.hasOwn(d.blobs, a.key), 'deleting the last one drops the bytes, and the blob reference that would fetch them back')
+  deleteMessage(d, many.id)
+  ok(Object.keys(d.assets!).length === 0 && dropUnusedAssets(d) === 0, 'and the pool is empty')
+
+  // a key somebody else wrote
+  const t = emptyDoc('Taken')
+  t.assets = { [a.key]: bytesToAsset(enc('other bytes')) }
+  const kept = internAsset(t, a.key, a.dataUri)
+  ok(kept === a.key + '~1' && new TextDecoder().decode(assetBytes(t, kept)!) === 'the same bytes' && internAsset(t, a.key, a.dataUri) === kept, 'a key taken by other bytes is never believed: ours get a key of their own, once')
+  ok(assetBytes(t, '__proto__') === null && assetBytes(t, 'toString') === null, 'a key that is a prototype name finds nothing')
+  t.assets = { x: 'https://evil.example/x.png', y: 'data:text/html,<b>', z: 'data:image/png;base64,***' }
+  ok(['x', 'y', 'z'].every((k) => assetBytes(t, k) === null), 'a pool entry that is an address, or not base64 bytes, is no file')
+  const weird = { id: 'w', by: 'u', name: 'n', at: 1, text: '', files: ['x', null, { key: 7 }, { key: 'k', name: 5, size: -1 }, ...Array.from({ length: 40 }, () => ({ key: 'k' }))] } as never
+  ok(filesOf(weird).length === 16 && JSON.stringify(filesOf(weird)[0]) === '{"key":"k","name":"","mime":"","size":0}' && filesOf({ ...(weird as object), files: 'no' } as never).length === 0, 'whatever the field holds, it reads as a short list of plain values')
+
+  // names
+  ok(safeFileName('../../etc/passwd') === '_.._etc_passwd' && safeFileName('C:\\x\\y.txt') === 'C__x_y.txt' && !/[\\/]/.test(safeFileName('a/b\\c')), `a name cannot leave its folder (${safeFileName('../../etc/passwd')})`)
+  ok(safeFileName('a\nb\u0000\u202egnp.exe') === 'a bgnp.exe' && shownFileName('a\nb\u202egnp.exe') === 'a bgnp.exe', 'nor hold a newline, a control character or one that reverses how it reads')
+  ok(['', '.', '..', '   ', undefined, 7].every((n) => safeFileName(n) === 'file') && safeFileName('CON.txt') === '_CON.txt' && safeFileName('.env') === 'env', 'nor be empty, hidden, or a device')
+  const long = safeFileName('x'.repeat(500) + '.bento.html')
+  ok([...long].length === MAX_FILE_NAME && long.endsWith('.bento.html'), 'a long name is clipped with its extension kept')
+  ok(shownFileName('<img src=x>.png') === '<img src=x>.png', 'markup in a name is left as the characters it is (the view shows text)')
+  ok(cleanMime('Image/PNG') === 'image/png' && cleanMime('text/html;x="') === 'application/octet-stream', 'a media type is a plain type/subtype or the unknown one')
+
+  // additive, and the copies
+  const c = emptyDoc('Copies')
+  post(c, GENERAL, ANA, 'with a file', undefined, 1, undefined, [a])
+  const json = JSON.stringify(c)
+  const back = parseDoc(json)
+  ok(back.ok && back.repaired.length === 0 && JSON.stringify(back.doc) === json, 'a talk with files loads byte for byte')
+  ok(!!assetBytes(readingCopy(c), a.key) && !!assetBytes(forClipboard(c), a.key) && !!assetBytes(duplicateAsNew(c, true), a.key), 'a copy that carries the messages carries their files')
+  c.blobs = { [a.key]: { key: 'K'.repeat(32), mime: 'x/y', size: 14 } }
+  const fresh = duplicateAsNew(c, false)
+  ok(fresh.assets === undefined && fresh.blobs === undefined && !JSON.stringify(fresh).includes(a.key), 'a fresh talk carries neither')
 }
 
 // ---- pins -----------------------------------------------------------------------------------

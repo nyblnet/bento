@@ -86,3 +86,18 @@ html, body {
 .m-primary:hover { background: var(--ink-2); }
 
 .m-main { min-width: 0; min-height: 0; overflow: auto; }
+
+/* the view switch */
+.m-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--chrome-2); margin-inline-start: 8px; }
+.m-segbtn { min-height: 28px; padding: 4px 12px; }
+.m-segbtn[aria-pressed="true"] { background: var(--field); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.m-view { height: 100%; min-height: 0; }
+.m-view[hidden] { display: none; }
+.m-main { overflow: hidden; }
+.m-empty { color: var(--muted); padding: 24px; margin: 0; }
+.m-toast {
+  position: fixed; inset-inline: 0; bottom: 20px; margin-inline: auto; width: max-content; max-width: min(90vw, 560px);
+  padding: 9px 14px; border-radius: 10px; background: var(--ink); color: var(--chrome);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .25); z-index: 60;
+}
+.m-toast[hidden] { display: none; }
