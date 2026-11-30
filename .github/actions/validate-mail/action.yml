@@ -77,3 +77,12 @@ runs:
       # "this event" or "all events" edit lands.
       shell: bento-step {0}
       run: node scripts/test-mail-callayout.ts
+
+    - name: Mail sign-in custody rig
+      # A token is never in the document: the scan finds every
+      # credential-looking key and value and leaves ordinary mail alone.
+      # Where a sign-in is kept, by where the page runs. The AES-GCM wrap: a
+      # ciphertext moved to another record or tampered with does not open, and
+      # the IV never repeats.
+      shell: bento-step {0}
+      run: node scripts/test-mail-grants.ts
