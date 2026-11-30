@@ -27,7 +27,7 @@
 //     no time never executes; no budget holds the notice back; the routes are
 //     new paths with their own challenge audience.
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { ROSTER_LIMITS } from '../server/directory/src/roster.js'
@@ -39,6 +39,10 @@ import { buildConsent, consentTranscript } from '../kernel/src/statements.ts'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos, verifyDeletion, readAfterDeletion, parseRdel, verifyRosterChain, accountNameOf, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, DELETE_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
+import { accountIndex } from '../server/directory/src/vrf.js'
+import { parseLeaf, commitOf, leafSalt } from '../server/directory/src/rosterlog.js'
 
 let fails = 0, passes = 0
 /** when set, the delFail-th storage delete from now throws (a storage error part way through a purge) */
@@ -86,6 +90,8 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         allStores.push(store)
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
+          // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
             async put(k: string, v: unknown) { store.set(k, structuredClone(v)) },
@@ -123,7 +129,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog, outgoing), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -1164,6 +1170,79 @@ for (const lapsed of [false, true]) {
   ok(threw && st.get('head') && st.get('pend') && !st.get('rdel'), 'without the directory key the record cannot be signed, and nothing is removed')
   await fire(await rosterObj(iv))
   ok((await storeOf(iv)).get('rdel') && !(await storeOf(iv)).get('head'), 'with the key back, the next alarm carries it out')
+}
+{
+  // the minimum countersign date (floor.js): a deletion record dated before it is never signed, and nothing is removed
+  now += DAY
+  const fl = 'del-floor@example.com'
+  const [F1] = await twoKeys(fl)
+  await askDelete(fl, F1)
+  now += DELETE_WAIT_MS
+  const m0 = env.MIN_COUNTERSIGN_AT
+  env.MIN_COUNTERSIGN_AT = String(now + 1)
+  let threw = false
+  try { await fire(await rosterObj(fl)) } catch { threw = true }
+  const st = await storeOf(fl)
+  ok(threw && st.get('head') && st.get('pend') && !st.get('rdel'), 'floor: a deletion record at MIN_COUNTERSIGN_AT - 1 is never signed, and nothing is removed')
+  const asked = Number(((await pendOf(fl)) as Record<string, unknown>)?.requestedAt)
+  env.MIN_COUNTERSIGN_AT = String(asked)
+  await fire(await rosterObj(fl))
+  env.MIN_COUNTERSIGN_AT = m0
+  const rec = (await storeOf(fl)).get('rdel') as { text?: string } | undefined
+  ok(!!rec && parseRdel(String(rec.text)).ok && parseRdel(String(rec.text)).value!.requestedAt === asked && !(await storeOf(fl)).get('head'), 'floor: with the request exactly at MIN_COUNTERSIGN_AT the record is signed and carried out (positive control)')
+}
+
+{
+  // the roster transparency log: the request (q) before its notice, the record (d) before it is signed, and erasure
+  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean }
+  const last = () => parseLeaf(LOG.leaves().at(-1)!)!
+  now += DAY
+  const lg = 'del-log@example.com'
+  const [G1] = await twoKeys(lg)
+  LOG.down = true
+  const m0 = mailbox.length
+  const dn = await askDelete(lg, G1)
+  ok(dn.status === 503 && !(await pendOf(lg)) && mailbox.length === m0, `log down: a deletion request is refused (503), nothing queued, nothing mailed (${dn.status})`)
+  LOG.down = false
+  const n0 = LOG.leaves().length
+  const d = await askDelete(lg, G1)
+  const p = await pendOf(lg)
+  const q = last()
+  const salt0 = (await storeOf(lg)).get('logSalt') as string
+  const opensQ = async (salt: Uint8Array) => q.commit === (await commitOf(await leafSalt(salt, `deletion.${p?.headHash}`), `deletion.${p?.headHash}`))
+  ok(d.status === 202 && LOG.leaves().length === n0 + 1 && q.T === 'q' && q.t1 === now && q.t2 === Number(p?.ripensAt) && (await opensQ(b64uDec(salt0)!)),
+    `a deletion request appends one q leaf (deletion.<the head it names>) under the account's salt (${d.status})`)
+  now += DELETE_WAIT_MS
+  // log down when it comes due: nothing signed, nothing removed, still waiting
+  LOG.down = true
+  await fire(await rosterObj(lg))
+  ok((await storeOf(lg)).get('head') && (await pendOf(lg)) && !(await storeOf(lg)).get('rdel'), 'log down when the deletion is due: no record signed, nothing removed, it still waits')
+  LOG.down = false
+  const n1 = LOG.leaves().length
+  await fire(await rosterObj(lg))
+  const rdel = (await storeOf(lg)).get('rdel') as { text: string; rlSalt: string } | undefined
+  const dl = last()
+  ok(!!rdel && LOG.leaves().length === n1 + 1 && dl.T === 'd' && dl.t2 === now && dl.commit === (await commitOf(b64uDec(rdel.rlSalt)!, rdel.text)),
+    'the deletion appends one d leaf before its record is signed, and it opens from the salt kept in the retained record')
+  // erasure: the account's logSalt is gone with it, and nothing stored anywhere opens its other leaves
+  const st = await storeOf(lg)
+  const everything = allStores.flatMap((m) => [...m.values()]).map((v) => JSON.stringify(v) ?? '')
+  ok(!st.has('logSalt') && !st.has('vrf') && everything.every((v) => !v.includes(salt0)), 'erasure: after the deletion no stored key or value anywhere holds the account\'s logSalt (nor its cached index)')
+  const candidates = allStores.flatMap((m) => [...m.values()]).flatMap((v) => JSON.stringify(v)?.match(/[A-Za-z0-9_-]{43}/g) ?? []).map((x) => b64uDec(x)).filter((b): b is Uint8Array => !!b && b.length === 32)
+  let opened = false
+  for (const c of candidates) if (await opensQ(c)) opened = true
+  ok(candidates.length > 0 && !opened, `erasure: the deletion request's q leaf opens under none of the ${candidates.length} 32-byte values still stored`)
+  // #1046 review: a new account set up later at the same address is a new generation, so it gets a NEW index:
+  // the deleted account's leaves (types, times) never link to it, nor to the address through its proof
+  const n2 = LOG.leaves().length
+  now += DAY
+  await twoKeys(lg)
+  const fresh = LOG.leaves().slice(n2).map((l) => parseLeaf(l)!)
+  const v2 = (await storeOf(lg)).get('vrf') as { idx: string; gen: string } | undefined
+  const l0 = (await storeOf(lg)).get('link:00000000') as { ros: string } | undefined
+  const expect = b64uEnc((await accountIndex(b64uDec(String(env.VRF_KEY))!, lg, await sha256b64u(String(l0?.ros)))).idx)
+  ok(fresh.length >= 2 && fresh.every((l) => l.idx === expect && l.idx !== q.idx && l.idx !== dl.idx) && v2?.idx === expect && v2?.gen === (await sha256b64u(String(l0?.ros))),
+    `re-registration: the new account at the same address has a new index (VRF over the address and its own first link), none of its ${fresh.length} leaves shares the deleted account's`)
 }
 
 // =====================================================================

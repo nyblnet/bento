@@ -51,14 +51,15 @@ function scriptImports(entries: string[]): string[] {
 }
 const RIG_IMPORTS = scriptImports(RIGS)
 // server/signin/public: the roster rig cross-checks the sign-in host's seam and FAILS without it (security's seam-row note on #952);
-// the lever rig also runs the maintainer's script (server/directory/lever.mjs) and reads home/web's covers()
-const TREE = ['kernel/src', 'kernel/fixtures', 'server/directory/src', 'server/directory/fixtures', 'server/directory/wrangler.toml', 'server/signin/public', 'server/directory/lever.mjs', 'server/directory/drill.mjs', 'home/web/src/identity.ts']
+// the lever rig also runs the maintainer's script (server/directory/lever.mjs) and reads home/web's covers();
+// the log rig runs logkeys.mjs
+const TREE = ['kernel/src', 'kernel/fixtures', 'server/directory/src', 'server/directory/fixtures', 'server/directory/wrangler.toml', 'server/signin/public', 'server/directory/lever.mjs', 'server/directory/drill.mjs', 'server/directory/logkeys.mjs', 'home/web/src/identity.ts']
 let failures = 0, checks = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
 type Edit = { from: string; to: string }
 /** `also`: further edits in the same file, for a rule held at two doors */
-type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
+type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | 'rosterlog.js' | 'floor.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
 const MUTANTS: Mutant[] = [
   // --- the first design's routes, retired ---
   { name: 'retired routes served again (fall through)', file: 'worker.js',
@@ -137,7 +138,7 @@ const MUTANTS: Mutant[] = [
     from: "    const ch = await openBrowser(env, scope, v.value.challenge, Date.now())\n    if (!ch) return json(400, { error: 'nonce' })\n    if (!(await ledger(`${ip}\\n${scope}`, 'checkin'))) return json(429, { error: 'rate-limited' })\n",
     to: "    if (!(await ledger(`${ip}\\n${scope}`, 'checkin'))) return json(429, { error: 'rate-limited' })\n    const ch = await openBrowser(env, scope, v.value.challenge, Date.now())\n    if (!ch) return json(400, { error: 'nonce' })\n" },
   { name: 'mb: the countersign always says confirmed', file: 'browsers.js', from: '  return Number.isSafeInteger(since) && since > 0 ? since : 0', to: '  return 0' },
-  { name: 'mb: the countersign always says unconfirmed', file: 'browsers.js', from: 'mb: Math.min(mb, now), loggedAt: now', to: 'mb: now, loggedAt: now' },
+  { name: 'mb: the countersign always says unconfirmed', file: 'browsers.js', from: '  const m = Math.min(mb, now)\n', to: '  const m = now\n' },
   { name: 'C1 (#957): enrolment never reads the incident list', file: 'browsers.js', from: "    const incidents = await incidentsOf(env) // before the challenge is opened", to: "    const incidents = [] // before the challenge is opened" },
   { name: 'N3 (#957): the status route not charged per IP', file: 'browsers.js',
     from: "  if (!email || !/^[A-Za-z0-9_-]{43}$/.test(c)) return json(400, { error: 'invalid' })\n  if (!(await ledger(ip, 'lookup'))) return json(429, { error: 'rate-limited' })\n",
@@ -214,7 +215,7 @@ const MUTANTS: Mutant[] = [
   { name: 'SD3 sweep: certificates never deleted', file: 'browsers.js', from: '  if (dead.length) await s.delete(dead)\n}', to: '}' },
   { name: 'SD3 status: always ok', file: 'browsers.js', from: "    const st = await standingOf(s, pub, rec, now)\n    return out(200, st === 'revoked'", to: "    const st = 'ok'\n    return out(200, st === 'revoked'" },
   { name: 'SD3 CORS: home routes answer *', file: 'browsers.js', from: '  if (path.startsWith(HOME_ROUTES.prefix)) return HOME_ORIGIN\n', to: '' },
-  { name: 'SD3 CORS: a path that is no route answers *', file: 'worker.js', from: "PUBLIC.includes(path) ? ANY : BASE", to: 'ANY' },
+  { name: 'SD3 CORS: a path that is no route answers *', file: 'worker.js', from: "PUBLIC.includes(path) || LOG_ARCHIVED.test(path) ? ANY : BASE", to: 'ANY' },
   { name: 'SD3 CORS: a preflight on no route answers 204', file: 'worker.js', from: "    if (h === BASE) return json(404, { error: 'not-found' }, BASE) // no route, no CORS\n", to: '' },
 
   // --- the sign-in host's own pages: sign-in and sign out everywhere (browsers.js) ---
@@ -295,7 +296,7 @@ const MUTANTS: Mutant[] = [
   { name: 'D1a: a 10-minute mailer timeout', file: 'mail.js', from: 'export const MAIL_TIMEOUT_MS = 30_000', to: 'export const MAIL_TIMEOUT_MS = 10 * 60_000' },
   // the alarm sweeps spent challenges
   { name: 'sweep: a spend arms no alarm', file: 'roster.js', from: '      await this.schedule(spentUntil(key)) // and the alarm', to: '      // and the alarm' },
-  { name: 'sweep: the alarm sweeps nothing', file: 'roster.js', from: '    await this.ripen(now)\n    await this.sweepSpent(now)\n', to: '    await this.ripen(now)\n' },
+  { name: 'sweep: the alarm sweeps nothing', file: 'roster.js', from: '    await this.ripen(now, true)\n    await this.sweepSpent(now)\n', to: '    await this.ripen(now, true)\n' },
   { name: 'sweep: one batch only', file: 'roster.js', from: '      if (dead.length < keys.length || keys.length < 128) return', to: '      return' },
   { name: 'Z13: a sooner spend never brings the alarm forward', file: 'roster.js',
     from: '    if (at === null || at === undefined || at > t) await s.setAlarm(t)', to: '    if (at === null || at === undefined) await s.setAlarm(t)' },
@@ -391,11 +392,11 @@ const MUTANTS: Mutant[] = [
   { name: 'rip: a member change ripens under the reset word', file: 'roster.js',
     from: "      head = await this.link(p.ros, { auth: 'm', requestedAt: p.requestedAt, now, kind: 'member',", to: "      head = await this.link(p.ros, { auth: 'r', requestedAt: p.requestedAt, now, kind: 'member'," },
   { name: 'rip: requestedAt is the ripening time', file: 'roster.js',
-    from: "    const { rip, ripSig } = await countersign(this.env, { rosHash: hash, requestedAt, ripenedAt: now, auth, cause })",
-    to: "    const { rip, ripSig } = await countersign(this.env, { rosHash: hash, requestedAt: now, ripenedAt: now, auth, cause })" },
+    from: "    const rip = ripText(this.env, { rosHash: hash, requestedAt, ripenedAt, auth, cause })",
+    to: "    const rip = ripText(this.env, { rosHash: hash, requestedAt: ripenedAt, ripenedAt, auth, cause })" },
   { name: 'rip: no countersign stored with the link', file: 'roster.js',
-    from: '    await s.put(`link:${String(head.seq).padStart(8, \'0\')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt: now, ...extra })',
-    to: '    await s.put(`link:${String(head.seq).padStart(8, \'0\')}`, { ros, kind, requestedAt, ripenedAt: now, ...extra })' },
+    from: '    await s.put(`link:${String(head.seq).padStart(8, \'0\')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt, ...extra })',
+    to: '    await s.put(`link:${String(head.seq).padStart(8, \'0\')}`, { ros, kind, requestedAt, ripenedAt, ...extra })' },
 
   // --- SD2: the void (G3, G4, G4a-c) ---
   { name: 'G3 void: wrong tokens counted and the change burned at 5', file: 'roster.js',
@@ -457,7 +458,7 @@ const MUTANTS: Mutant[] = [
     from: "      if (first - createdAt < ROSTER_LIMITS.newAccountMs) return out(403, { error: 'new-account' })\n", to: '' },
   { name: 'G5: the new-account window is a day', file: 'roster.js', from: '  newAccountMs: 14 * DAY,', to: '  newAccountMs: DAY,' },
   { name: 'G5: the account\'s age restarts at a reset', file: 'roster.js',
-    from: "createdAt: prev?.createdAt ?? now }", to: "createdAt: auth === 'r' ? now : prev?.createdAt ?? now }" },
+    from: "createdAt: prev?.createdAt ?? ripenedAt }", to: "createdAt: auth === 'r' ? ripenedAt : prev?.createdAt ?? ripenedAt }" },
   { name: 'G5 reset: under the member word', file: 'roster.js',
     from: "      head = await this.link(p.ros, { auth: 'r', requestedAt: p.requestedAt, now, kind: 'reset' })", to: "      head = await this.link(p.ros, { auth: 'm', requestedAt: p.requestedAt, now, kind: 'reset' })" },
   { name: 'G5 reset: the old members\' credentials kept', file: 'roster.js',
@@ -484,7 +485,7 @@ const MUTANTS: Mutant[] = [
 
   // --- #944's conditions. F1: the hold before a void's or a reset's mail ---
   { name: 'F1 hold: the alarm ripens a held change', file: 'roster.js',
-    from: "    if (await this.held(now)) return\n    await this.apply(p, now, 'ripen')", to: "    await this.apply(p, now, 'ripen')" },
+    from: "    if (await this.held(now)) return\n    // The roster log takes the ripening leaf", to: "    // The roster log takes the ripening leaf" },
   { name: 'F1 hold: a void during a hold goes ahead', file: 'roster.js',
     from: "      if (await this.held(now)) return out(409, { error: 'busy' })\n      const cur = await s.get('head')", to: "      const cur = await s.get('head')" },
   { name: 'F1 hold: a reset during a hold goes ahead', file: 'roster.js',
@@ -497,7 +498,7 @@ const MUTANTS: Mutant[] = [
   { name: 'F1 hold: kept after the reset\'s mail fails', file: 'roster.js',
     from: "        await this.dropHold(hold)\n        return out(503, { error: 'mail' }) // no notice", to: "        return out(503, { error: 'mail' }) // no notice" },
   { name: 'F1 hold: the alarm does not wait out a hold', file: 'roster.js',
-    from: ': Math.max(p.ripensAt, h ? h.until : 0))', to: ': p.ripensAt)' },
+    from: ': Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))', to: ': Math.max(p.ripensAt, this.logRetry ?? 0))' },
   { name: 'F1 hold: anyone may take it off', file: 'roster.js',
     from: "    if (h && h.id === id) await this.state.storage.delete('hold')", to: "    if (h) await this.state.storage.delete('hold')" },
   { name: 'F1 whose hold: a stalled Remove ignores another\'s', file: 'roster.js', from: "      if (!mine) return out(409, { error: 'busy' })\n", to: '' },
@@ -530,7 +531,7 @@ const MUTANTS: Mutant[] = [
     from: "      const parked = p && p.kind === 'reset' && p.parked && typeof p.parked.voidTok === 'string' && same(p.parked.voidTok, th) ? p.parked : null",
     to: '      const parked = null' },
   { name: 'C3: the reset not asked again after an undo', file: 'roster.js',
-    from: "          await s.put('pend', { ...reset, ros, hash: await sha256b64u(ros), requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })",
+    from: "          await s.put('pend', { ...reset, ros: again.ros, hash: again.hash, requestedAt: now, ripensAt: resetAt, firstRequestedAt: p.firstRequestedAt ?? p.requestedAt })",
     to: "          await s.put('pend', reset)" },
   { name: 'C3: a stopped reset drops the set-aside removal', file: 'roster.js',
     from: "        if (back) {\n          await s.put('pend', back)\n          await this.schedule(back.ripensAt)\n        }\n", to: '' },
@@ -579,7 +580,7 @@ const MUTANTS: Mutant[] = [
     from: "if (new URL(req.url).pathname === '/lever') return", to: "if (new URL(req.url).pathname === '/lever' || a.op === 'lever') return" },
   { name: 'SD5 L11: inc. signed over another from', file: 'obindex.js', from: 'const inc = buildInc({ id, from, to, issuedAt, kid: env.DIR_KID })', to: 'const inc = buildInc({ id, from: from + 1, to, issuedAt, kid: env.DIR_KID })' },
   { name: 'SD5 L11: a closed record issued before its end', file: 'lever.js', from: 'to: c.t1, issuedAt: now })', to: 'to: c.t1, issuedAt: c.t1 - 1 })' },
-  { name: 'SD5 L12 (957 C1): an unreadable store read as none', file: 'browsers.js', from: '  const all = await storedIncidents(env)\n', to: '  const all = await storedIncidents(env).catch(() => [])\n' },
+  { name: 'SD5 L12 (957 C1): an unreadable store read as none', file: 'browsers.js', from: '  const { records: all, vars: signed } = await incidentRecords(env)\n', to: '  const { records: all, vars: signed } = await incidentRecords(env).catch(() => ({ records: [], vars: [] }))\n' },
   { name: 'SD5 D1: the INCIDENT_ENROL refusal removed', file: 'browsers.js', from: "    if (INCIDENT_ENROL === 'refuse' && anyOpen(incidents)) return json(503, { error: 'incident' })\n", to: '' },
   { name: 'SD5 D1: refused on any record, closed ones too', file: 'browsers.js', from: 'const anyOpen = (incidents) => incidents.some((i) => i.to === null)', to: 'const anyOpen = (incidents) => incidents.some(() => true)' },
   { name: "SD5 D1: 'allow' still refuses", file: 'browsers.js', from: "if (INCIDENT_ENROL === 'refuse' && anyOpen(incidents))", to: 'if (anyOpen(incidents))' },
@@ -859,7 +860,92 @@ const MUTANTS: Mutant[] = [
   { name: 'vrf: the challenge never compared', file: 'vrf.js',
     from: '  return c2 === D.c ? gammaToHash(D.Gamma) : null', to: '  return gammaToHash(D.Gamma)' },
   { name: 'vrf: the RFC 6979 nonce takes h_string unhashed', file: 'vrf.js',
-    from: '  const h1 = await sha256(hString)', to: '  const h1 = hString.subarray(1)' },
+    from: '  const h1 = await sha256(hString)', to: '  const h1 = hString.subarray(1)' },  // --- the roster log object (rosterlog.js) ---
+  { name: 'rlog grammar: an unknown leaf type accepted', file: 'rosterlog.js', from: "export const LEAF_TYPES = 'gqrvdi'", to: "export const LEAF_TYPES = 'gqrvdix'" },
+  { name: 'rlog grammar: t1 > t2 accepted', file: 'rosterlog.js', from: '  if (t2 !== null && t1 > t2) return null\n', to: '' },
+  { name: 'rlog: append writes a g leaf', file: 'rosterlog.js', from: "  if (L.T === 'g') return json(400, { error: 'genesis' })\n", to: '' },
+  { name: 'rlog: the backdating check removed', file: 'rosterlog.js', from: "    if (L.at < Math.max(cpAt, now) - LOG_LIMITS.SKEW_MS) return json(409, { error: 'backdated' })\n", to: '' },
+  { name: 'rlog: backdating judged against the last checkpoint only (an idle log takes any time since)', file: 'rosterlog.js', from: 'if (L.at < Math.max(cpAt, now) - LOG_LIMITS.SKEW_MS)', to: 'if (L.at < cpAt - LOG_LIMITS.SKEW_MS)' },
+  { name: 'rlog: backdating judged against now only (a clock moved back lowers the bar)', file: 'rosterlog.js', from: 'if (L.at < Math.max(cpAt, now) - LOG_LIMITS.SKEW_MS)', to: 'if (L.at < now - LOG_LIMITS.SKEW_MS)' },
+  { name: 'rlog: the floor check removed from append', file: 'rosterlog.js', from: "  if (L.t1 < cfg.floor || (L.t2 !== null && L.t2 < cfg.floor)) return json(400, { error: 'floor' })\n", to: '' },
+  { name: 'rlog: the future check removed', file: 'rosterlog.js', from: "  if (L.at > now + LOG_LIMITS.SKEW_MS || L.t1 > now + LOG_LIMITS.SKEW_MS) return json(400, { error: 'future' })\n", to: '' },
+  { name: 'rlog: the genesis drift check removed', file: 'rosterlog.js', from: "    if (!ok) { console.log('roster log: the configuration no longer matches the genesis leaf'); return false }\n", to: '' },
+  { name: 'rlog: node hashes without the 0x01 prefix', file: 'rosterlog.js', from: 'export async function nodeHash(l, r) { return sha256(cat([0x01], l, r)) }', to: 'export async function nodeHash(l, r) { return sha256(cat(l, r)) }' },
+  { name: 'rlog: a witness outage holds back the self-signed checkpoint', file: 'rosterlog.js', from: "    await s.put('cp:latest', note)\n", to: '' },
+  { name: 'rlog: witness cosignatures kept unverified', file: 'rosterlog.js',
+    from: "      if (await crypto.subtle.verify({ name: 'Ed25519' }, key, raw.subarray(12), enc.encode(cosignedMessage(secs, body)))) out += line + '\\n'",
+    to: "      out += line + '\\n'" },
+  { name: 'rlog: no retry after a witness 409', file: 'rosterlog.js', from: '{ old = Number(text.trim()); continue }', to: '{ return \'\' }' },
+  { name: 'rlog: a missing witness list refused (it must be allowed)', file: 'rosterlog.js', from: "JSON.parse(env.LOG_WITNESSES ?? '[]')", to: 'JSON.parse(env.LOG_WITNESSES)' },
+  { name: 'rlog routes: a POST reaches the log route', file: 'worker.js', from: "  if (req.method !== 'GET' || (p !== LOG_ROUTES.checkpoint", to: "  if ((req.method !== 'GET' && req.method !== 'POST') || (p !== LOG_ROUTES.checkpoint" },
+  { name: 'rlog routes: any /v1/log path answers the latest checkpoint', file: 'worker.js', from: "(p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)", to: "(p !== LOG_ROUTES.info && !archived && !p.startsWith(LOG_ROUTES.prefix))" },
+  { name: 'rlog routes: the checkpoint served without CORS', file: 'worker.js', from: "headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }", to: "headers: { ...BASE, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }" },
+  { name: 'rlog routes: an info op that lists the leaves', file: 'rosterlog.js', from: "genesis: await this.state.storage.get('genesis') })", to: "genesis: await this.state.storage.get('genesis'), leaves: [...(await this.state.storage.list({ prefix: 'leaf:' })).values()] })" },
+  { name: 'rlog routes: a log failure passed through with its reason', file: 'worker.js', from: "    if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept\n", to: "    if (r.status !== 200) return json(500, await r.json())\n" },
+  { name: 'rlog routes: every public read reaches the log object (no read kept)', file: 'worker.js', from: '  if (!hit || hit.until <= now) {\n    if (!(await ledger(', to: '  if (true) {\n    if (!(await ledger(' },
+  { name: 'rlog routes: a kept read never lapses', file: 'worker.js', from: '  if (!hit || hit.until <= now) {\n    if (!(await ledger(', to: '  if (!hit) {\n    if (!(await ledger(' },
+  { name: 'rlog routes: a read that is not kept is not charged per IP', file: 'worker.js', from: "    if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })\n", to: '' },
+  { name: 'rlog routes: only an archived size is charged per IP', file: 'worker.js', from: "    if (!(await ledger(env, ip, 'logRead')))", to: "    if (archived && !(await ledger(env, ip, 'logRead')))" },
+  { name: 'rlog routes: readers share one call in flight', file: 'worker.js', from: "    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })\n",
+    to: "    env.sharedRead ??= env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) }).finally(() => { delete env.sharedRead })\n    const r = (await env.sharedRead).clone()\n" },
+  { name: 'rlog routes: an archived checkpoint kept a day (its later cosignatures missing)', file: 'worker.js', from: '    hit = { until: now + LOG_READS.ttlMs, b: await r.json() }\n', to: '    hit = { until: now + (archived ? DAY : LOG_READS.ttlMs), b: await r.json() }\n' },
+  // --- the minimum countersign date (floor.js; the rdel. signer's mutant is in test-directory-deletion-mutants.ts) ---
+  { name: 'floor: > where >= (a time exactly at the floor refused)', file: 'floor.js', from: 'if (!Number.isSafeInteger(t) || t < f)', to: 'if (!Number.isSafeInteger(t) || t <= f)' },
+  { name: 'floor: never throws', file: 'floor.js', from: "  for (const t of times) if (!Number.isSafeInteger(t) || t < f) throw new Error('a countersigned time before MIN_COUNTERSIGN_AT')\n", to: '' },
+  { name: 'floor: a missing MIN_COUNTERSIGN_AT reads as 0 (fail open)', file: 'floor.js', from: "  if (!Number.isSafeInteger(n)) throw new Error('MIN_COUNTERSIGN_AT is not configured')\n", to: '  if (!Number.isSafeInteger(n)) return 0\n' },
+  { name: 'floor: the rip. countersign skips it', file: 'roster.js', from: '  floor(env, r.requestedAt, r.ripenedAt)\n', to: '' },
+  { name: 'floor: the watt. countersign skips it', file: 'browsers.js', from: '  floor(env, now, expires, ...(m === 0 ? [] : [m]))\n', to: '' },
+  { name: 'floor: the inc. signer skips it', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '' },
+  { name: 'floor: the inc. signer skips its end', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '  floor(env, from, issuedAt)\n' },
+  // --- log before countersign; request, void and incident leaves (rosterlog.js accountLeaf, roster.js, lever.js, obindex.js) ---
+  { name: 'rlog: a ripening leaf\'s failure swallowed (countersigned without the log)', file: 'roster.js',
+    from: "      await accountLeaf(this.env, this.state, h.value.address, 'r', requestedAt, ripenedAt, rip, first)\n", to: "      await accountLeaf(this.env, this.state, h.value.address, 'r', requestedAt, ripenedAt, rip, first).catch(() => null)\n" },
+  { name: 'rlog: the leaf salt omitted', file: 'rosterlog.js', from: '  const salt = await leafSalt(b64uDec(ls), payload)\n', to: '  const salt = new Uint8Array(0)\n' },
+  { name: 'rlog: a retry makes a second ripening time', file: 'roster.js',
+    from: '    const ripenedAt = reuse ? kept.ripenedAt : now\n', to: '    const ripenedAt = now\n' },
+  { name: 'rlog: a log outage at ripening takes the op down', file: 'roster.js',
+    from: "      if (!(e instanceof LogError)) throw e\n      this.logRetry = now + 60_000", to: "      throw e\n      this.logRetry = now + 60_000" },
+  { name: 'rlog: a log outage at ripening retries in a tight loop', file: 'roster.js', from: 'h ? h.until : 0, this.logRetry ?? 0))', to: 'h ? h.until : 0))' },
+  { name: 'rlog: a member request logged after its notice', file: 'roster.js',
+    from: "      try {\n        await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      } catch (e) {",
+    to: "      if (false) try {\n        await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      } catch (e) {",
+    also: [{ from: "      await s.put('pend', { ...p, mailed: true })\n      await this.schedule(p.ripensAt)\n", to: "      await s.put('pend', { ...p, mailed: true })\n      await this.logLeaf('q', next.address, p.requestedAt, p.ripensAt, `member.${await sha256b64u(p.ros)}`)\n      await this.schedule(p.ripensAt)\n" }] },
+  { name: 'rlog: a reset request not logged', file: 'roster.js', from: "        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)\n", to: '' },
+  { name: 'rlog: Remove\'s queued removal not logged', file: 'roster.js', from: "        await this.logLeaf('q', address, now, removesAt, `removal.${await sha256b64u(xRos)}`)\n", to: '' },
+  { name: 'rlog: a cancel not logged', file: 'roster.js', from: "        await this.tryLogLeaf('v', address, now, null, `cancel.${p.hash ?? await sha256b64u(p.ros)}`)\n", to: '' },
+  { name: 'rlog: an incident record signed without its i leaf', file: 'obindex.js', from: "  await publicLeaf(env, 'i', issuedAt, inc)\n", to: '' },
+  // --- the fix round on #1035/#1036/#1046 (security's review of the roster log) ---
+  { name: 'rlog fix: countersign before append (a rip. signed the log never took)', file: 'roster.js',
+    from: "    await s.put('logged', { hash, ripenedAt })\n", to: "    await s.put('logged', { hash, ripenedAt })\n    await countersign(this.env, rip)\n" },
+  { name: 'rlog fix: a refused ripening keeps its time for the retry', file: 'roster.js', from: "      if (e instanceof LogError && !e.unreachable) await s.delete('logged')\n", to: '' },
+  { name: 'rlog fix: a kept ripening time reused whatever its age', file: 'roster.js', from: ' && now - kept.ripenedAt <= LOG_LIMITS.SKEW_MS\n', to: '\n' },
+  { name: 'rlog fix: the kept ripening time outlives a stopped change', file: 'roster.js', from: "    await s.delete('logged') // the change is over, so the ripening time kept for its retry (link) is too\n", to: '' },
+  { name: 'rlog fix: the append leaves the account gate open', file: 'rosterlog.js', from: 'await closed(state, () => appendLeaf(env, leaf))', to: 'await appendLeaf(env, leaf)' },
+  { name: 'rlog fix: the append runs ungated when the gate cannot be closed', file: 'rosterlog.js', from: "throw new LogError('no blockConcurrencyWhile')", to: 'return f()' },
+  { name: 'rlog fix: a log that never answers keeps the gate closed', file: 'rosterlog.js', from: 'await Promise.race([f(), late])', to: 'await Promise.race([f(), late.catch(() => new Promise(() => {}))])' },
+  { name: 'rlog fix: the append error thrown inside the gate (resets the object)', file: 'rosterlog.js', from: ' catch (e) { r = { e } } finally { clearTimeout(t) }', to: ' finally { clearTimeout(t) }' },
+  { name: 'rlog fix: another log key name is not drift', file: 'rosterlog.js', from: " && (await s.get('vkey')) === cfg.vkey", to: '' },
+  { name: 'rlog fix: a witness time is unbounded', file: 'rosterlog.js', from: 'if (Math.abs(Number(secs) * 1000 - Date.now()) > LOG_LIMITS.SKEW_MS) continue', to: 'if (false) continue' },
+  { name: 'rlog fix: a witness time is bounded ahead of now only', file: 'rosterlog.js', from: 'if (Math.abs(Number(secs) * 1000 - Date.now()) > LOG_LIMITS.SKEW_MS) continue', to: 'if (Number(secs) * 1000 - Date.now() > LOG_LIMITS.SKEW_MS) continue' },
+  { name: 'rlog fix: a second first answer replaces a variable record', file: 'obindex.js', from: '      if (had && had.from === a.rec.from && had.to === a.rec.to && had.kid === a.rec.kid) return out(200, { rec: had })\n', to: '' },
+  { name: 'rlog fix: an undo while the log is down answers 500', file: 'roster.js',
+    from: "          head = await this.link(uRos, { auth: 'u', cause: cur.hash, requestedAt: now, now, kind: 'undo' })\n        } catch (e) {\n          if (!(e instanceof LogError)) throw e\n          return out(503, { error: 'mail' })",
+    to: "          head = await this.link(uRos, { auth: 'u', cause: cur.hash, requestedAt: now, now, kind: 'undo' })\n        } catch (e) {\n          throw e" },
+  { name: 'rlog fix: the reset an undo queues again logged best effort', file: 'roster.js', from: "          if (again) await this.logLeaf('q', address, now, again.resetAt, `reset.${again.hash}`)", to: "          if (again) await this.tryLogLeaf('q', address, now, again.resetAt, `reset.${again.hash}`)" },
+  { name: 'rlog fix: a reset request logged after its notice', file: 'roster.js',
+    from: "      try {\n        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)\n      } catch (e) {",
+    to: "      if (false) try {\n        await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)\n      } catch (e) {",
+    also: [{ from: "        return out(503, { error: 'mail' }) // no notice, no reset: the notice is how it is stopped (D1)\n      }\n", to: "        return out(503, { error: 'mail' }) // no notice, no reset: the notice is how it is stopped (D1)\n      }\n      await this.logLeaf('q', a.address, now, resetAt, `reset.${await sha256b64u(ros)}`)\n" }] },
+  { name: 'rlog fix: a revert\'s queued removal not logged', file: 'lever.js', from: "    await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)\n", to: '' },
+  { name: 'rlog fix: a revert\'s queued removal logged after its notice', file: 'lever.js',
+    from: "  try {\n    await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)\n  } catch (e) {",
+    to: "  if (false) try {\n    await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)\n  } catch (e) {",
+    also: [{ from: "  if (!sent) {\n    await obj.dropHold(hold)\n    return out(503, { error: 'mail' })\n  }\n", to: "  if (!sent) {\n    await obj.dropHold(hold)\n    return out(503, { error: 'mail' })\n  }\n  await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)\n" }] },
+  { name: 'rlog fix: the index ignores the account generation (a new account at the address relinks)', file: 'vrf.js', from: "  return new TextEncoder().encode(ADDR_PREFIX + normalized + '\\n' + gen)", to: '  return new TextEncoder().encode(ADDR_PREFIX + normalized)' },
+  { name: 'rlog fix: a cached index kept across a new chain', file: 'rosterlog.js', from: "  if (!v || v.pub !== k.pub || (first && v.gen !== first)) {", to: '  if (!v || v.pub !== k.pub) {' },
+  { name: 'rlog fix: a variable incident record re-issued on every answer', file: 'browsers.js', from: '  if (kept && kept.from === x.from && kept.to === x.to && kept.kid === env.DIR_KID) return kept\n', to: '' },
+  { name: 'rlog fix: an edited variable window served from its old copy', file: 'browsers.js', from: 'if (kept && kept.from === x.from && kept.to === x.to && kept.kid === env.DIR_KID) return kept', to: 'if (kept) return kept' },
+  { name: 'rlog fix: a variable record issued at its own past times again', file: 'browsers.js', from: '  const rec = await signIncident(env, { ...x, issuedAt: now })\n', to: '  const rec = await signIncident(env, { ...x, issuedAt: x.to ?? x.from })\n' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -915,6 +1001,8 @@ const JUDGED_BY: Record<string, string[]> = {
   'browsers.js': ['test-directory-browsers.ts'],
   'retire.js': ['test-directory-browsers.ts'],
   'vrf.js': ['test-directory-log.ts'],
+  'rosterlog.js': ['test-directory-log.ts'],
+  'floor.js': ['test-directory-log.ts', 'test-directory-roster.ts'],
 }
 for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 

@@ -27,7 +27,7 @@ import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
 import { when } from './thread.ts';
-import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName } from './mail-ui.ts';
+import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
 
 export type MessageAction = 'reply' | 'replyAll' | 'forward' | 'export' | 'source' | 'edit' | 'star';
 
@@ -221,7 +221,10 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       chip.append(icon('clip', 14), el('span', 'mv-att-name', name), el('span', 'mv-att-size', byteSize(part.bytes.length)), icon('download', 14));
       // Saved as opaque bytes whatever the message calls them: the browser is
       // never asked to display an attachment.
-      chip.addEventListener('click', () => download(part.bytes, name, 'application/octet-stream'));
+      chip.addEventListener('click', () => {
+        const out = exportOut(env.ctx, { name, content: bytesToBinary(part.bytes) }, 'attachment');
+        if (out) download(binaryToBytes(out.content), out.name, 'application/octet-stream');
+      });
       row.append(chip);
     });
     return row;
