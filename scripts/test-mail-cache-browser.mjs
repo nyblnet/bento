@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/mail keeps a sign-in on the device and never in the file, and keeps a
+// bento/mail keeps a sign-in on the device (what is written to files is
+// test-mail-outgoing-browser.mjs), and keeps a
 // cache of mail that can be listed fast and deleted completely.
 //
 //   npm run build:single --prefix mail && node scripts/test-mail-cache-browser.mjs

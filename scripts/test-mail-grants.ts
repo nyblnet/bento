@@ -4,7 +4,8 @@
 // bento/mail sign-in custody rig.  node scripts/test-mail-grants.ts
 //
 // mail/src/grants.ts keeps the token that lets this device act for an account.
-// The rules it exists to keep: a token is never in the document, and where it
+// The rules it exists to keep: the app never puts a token in the document
+// (and checks what it writes, within the limits in outgoing.ts), and where it
 // is kept depends on where the page runs. This rig runs the parts that need no
 // browser:
 //

@@ -16,8 +16,13 @@
 //   4. if the calendar changes while the dialog is open, nothing is done;
 //   5. a cancellation lists what it removes, and removes it only on the
 //      second click;
-//   6. another sender gets no buttons;
-//   7. markup in every field is text, and nothing runs or is requested.
+//   6. another sender gets no buttons, even naming themselves organiser. A
+//      FORGED From passes the rules (they cannot tell), and still changes
+//      nothing without the list, the warning and a second click;
+//   7. opening a message acts on nothing, whatever its method;
+//   8. a repeating event: stored as one series, a changed rule is listed, a
+//      message about one date is refused, a whole cancellation asks;
+//   9. markup in every field is text, and nothing runs or is requested.
 //
 // Every request is aborted and recorded. BENTO_BROWSER=webkit runs WebKit.
 import { buildMessage, summarize } from '../mail/src/mime.ts'
@@ -33,7 +38,8 @@ const ORG = 'chidi@example.com'
 const ics = (o = {}) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//x//EN', `METHOD:${o.method ?? 'REQUEST'}`, 'BEGIN:VEVENT',
   'UID:ev-1@example.com', 'DTSTAMP:20261201T080000Z', `DTSTART;TZID=Europe/Berlin:${o.start ?? '20261203T100000'}`, 'DURATION:PT1H',
   `SEQUENCE:${o.seq ?? 0}`, `SUMMARY:${o.title ?? 'Planning'}`, `LOCATION:${o.place ?? 'Room 4'}`, ...(o.notes ? [`DESCRIPTION:${o.notes}`] : []),
-  `ORGANIZER;CN=${o.orgName ?? 'Chidi'}:mailto:${ORG}`, 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:you@example.com', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
+  ...(o.rule ? [`RRULE:${o.rule}`] : []), ...(o.oneDate ? [`RECURRENCE-ID;TZID=Europe/Berlin:${o.oneDate}`] : []),
+  `ORGANIZER;CN=${o.orgName ?? 'Chidi'}:mailto:${o.org ?? ORG}`, 'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:you@example.com', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
 const mail = (o = {}) => buildMessage({ from: { name: o.name ?? 'Chidi', addr: o.from ?? ORG }, to: [{ name: '', addr: 'you@example.com' }],
   subject: 'Invitation', text: 'Please answer.', date: Date.UTC(2026, 11, 1), messageId: 'inv@example.com', calendar: { method: o.method ?? 'REQUEST', text: ics(o) } })
 const stored = (o = {}) => ({ id: 'e-mine', uid: 'ev-1@example.com', title: 'Planning', start: '2026-12-03T10:00', tz: 'Europe/Berlin', dur: 'PT1H', allDay: false,
@@ -66,7 +72,7 @@ try {
     await p.waitForSelector('.iv-card')
   }
   const state = () => p.evaluate(() => ({
-    events: window.bento.doc.calendars.flatMap((c) => c.events.map((e) => ({ cal: c.id, title: e.title, start: e.start, notes: e.notes ?? '', place: e.location ?? '', mine: e.attendees?.find((a) => a.addr === 'you@example.com')?.status }))),
+    events: window.bento.doc.calendars.flatMap((c) => c.events.map((e) => ({ cal: c.id, title: e.title, start: e.start, notes: e.notes ?? '', place: e.location ?? '', rule: e.rrule ?? '', overrides: Object.keys(e.overrides ?? {}).length, mine: e.attendees?.find((a) => a.addr === 'you@example.com')?.status }))),
     drafts: (window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages ?? []).map((m) => m.sum.subject),
   }))
   const click = (name) => p.locator('.iv-card .iv-btn', { hasText: new RegExp(`^${name}$`) }).click()
@@ -170,6 +176,67 @@ try {
     ok(!labels.some((x) => /Accept|Maybe|Decline|Remove/.test(x)) && text.includes('not from the organiser') && text.includes('says it is from mallory@evil.example') && (await state()).events.length === 1,
       `${method} from another address: no button acts, and the real address is shown (${J(labels)})`)
   }
+
+  await open(mail({ seq: 9, from: 'mallory@evil.example', org: 'mallory@evil.example', start: '20261203T140000' }), [stored()])
+  ok(!(await p.locator('.iv-card .iv-btn').allTextContents()).some((x) => /Accept|Maybe|Decline|Remove/.test(x)) && (await state()).events[0].start === '2026-12-03T10:00',
+    'naming yourself organiser of somebody else\'s event gives no button either')
+
+  H('a forged From, which the rules cannot tell from the organiser')
+  // From is the organiser's address, so this is exactly what a forger sends.
+  for (const [method, button, word] of [['REQUEST', 'Accept', 'Change'], ['CANCEL', 'Remove from calendar', 'Remove']]) {
+    await open(mail({ method, seq: 5, start: '20261203T230000', name: 'Anyone' }), [stored()])
+    await p.waitForTimeout(300)
+    const opened = J(await state())
+    const said = (await p.locator('.iv-card').textContent()).includes('The sender is not verified.')
+    const listed = await p.locator('.iv-diff .iv-change').count()
+    await click(button)
+    const asked = await dialog()
+    ok(said && listed > 0 && asked?.text.includes('The sender is not verified.') && J(await state()) === opened && JSON.parse(opened).drafts.length === 0 && JSON.parse(opened).events[0].start === '2026-12-03T10:00',
+      `${method}: opening it and the first click change nothing and write no reply; both the card and the dialog say the sender is not verified and list the change`)
+    ok(await p.locator('.iv-confirm button', { hasText: new RegExp(`^${word}$`) }).count() === 1, `${method}: only a second click on ${word} would act`)
+    await p.keyboard.press('Escape')
+  }
+
+  H('opening a message never acts, whatever its method')
+  for (const method of ['REQUEST', 'CANCEL', 'PUBLISH', 'REPLY', 'COUNTER', 'ADD', 'REFRESH', 'DECLINECOUNTER']) {
+    await open(mail({ method, seq: 7, start: '20261203T230000' }), [stored()])
+    await p.waitForTimeout(150)
+    const now = await state()
+    ok(now.events.length === 1 && now.events[0].start === '2026-12-03T10:00' && now.events[0].mine === 'accepted' && now.drafts.length === 0, `${method}: the event and your answer are as they were, and there is no reply draft`)
+  }
+
+  H('a repeating event')
+  const WEEKLY = 'FREQ=WEEKLY;BYDAY=TH'
+  await open(mail({ rule: WEEKLY }))
+  const cardText = await p.locator('.iv-card').textContent()
+  await click('Accept')
+  await p.waitForTimeout(150)
+  const w1 = await state()
+  ok(cardText.includes('Repeats') && w1.events.length === 1 && w1.events[0].rule === WEEKLY, `the card says it repeats, and accepting stores one series (${J(w1.events)})`)
+  const weekly = stored({ rrule: WEEKLY })
+  await open(mail({ seq: 1, rule: 'FREQ=DAILY' }), [weekly])
+  await click('Accept')
+  const d6 = await dialog()
+  ok(J(d6?.lines) === J([`Repeats: ${WEEKLY} → FREQ=DAILY`]) && (await state()).events[0].rule === WEEKLY, `a changed repeat rule is listed before anything changes (${J(d6?.lines)})`)
+  await p.keyboard.press('Escape')
+  await open(mail({ seq: 1 }), [weekly])
+  await click('Accept')
+  const d7 = await dialog()
+  ok(J(d7?.lines) === J([`Repeats: ${WEEKLY} → (empty)`]), `so is an update that would end the series (${J(d7?.lines)})`)
+  await p.keyboard.press('Escape')
+  for (const method of ['REQUEST', 'CANCEL']) {
+    await open(mail({ method, seq: 4, oneDate: '20261210T100000', start: '20261210T150000' }), [weekly])
+    const labels = await p.locator('.iv-card .iv-btn').allTextContents()
+    const now = await state()
+    ok((await p.locator('.iv-card').textContent()).includes('one date of a repeating event') && !labels.some((x) => /Accept|Maybe|Decline|Remove/.test(x)) && now.events.length === 1 && now.events[0].rule === WEEKLY && now.events[0].overrides === 0,
+      `${method} for one date, from the organiser: refused with the reason, no button acts, the series is untouched (${J(labels)})`)
+  }
+  await open(mail({ method: 'CANCEL', seq: 4, rule: WEEKLY }), [weekly])
+  await click('Remove from calendar')
+  ok((await state()).events.length === 1 && (await dialog())?.lines.length === 1, 'cancelling the whole series asks first')
+  await yes('Remove')
+  await p.waitForTimeout(150)
+  ok((await state()).events.length === 0, 'and then removes it')
 
   H('markup in every field')
   const X = '<img src=https://evil.example/x onerror=window.PWNED=1>'
