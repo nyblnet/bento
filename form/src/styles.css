@@ -1,0 +1,169 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the page shell: palette, bar, tabs, status, notices, refusal.
+
+   The palette is the suite's, character for character with slides, spaces,
+   type and talk, so a person moving between the apps is in one product. The
+   kernel's theme module sets data-theme on the root; everything here follows
+   it. The three views style themselves (views.css) from these same variables. */
+
+:root, :root[data-theme="light"] {
+  --ink: #1e2a3a;
+  --ink-2: #31445c;
+  --chrome: #f5f7fa;
+  --chrome-2: #eceff4;
+  --surface: #ffffff;
+  --line: #e3e8ef;
+  --muted: #5b6472;
+  --accent: #f7a600;
+  --accent-ink: #7a5200;
+  --accent-text: #7a5200;
+  --blue: #3f6fd1;
+  --field: #ffffff;
+  --good: #1c7a45;
+  --bad: #c0392b;
+  --hover: rgb(30 42 58 / 0.06);
+}
+
+:root[data-theme="dark"] {
+  --ink: #e7eaf0;
+  --ink-2: #b3bcca;
+  --chrome: #1b1f26;
+  --chrome-2: #262b34;
+  --surface: #20252d;
+  --line: #333a45;
+  --muted: #8b95a4;
+  --accent: #f7a600;
+  --accent-ink: #3a2a00;
+  --accent-text: #f0b74e;
+  --blue: #7aa5f5;
+  --field: #12151a;
+  --good: #5fb87a;
+  --bad: #e06c5c;
+  --hover: rgb(231 234 240 / 0.07);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--chrome);
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+
+/* ————— the owner file: a bar over one scrolling panel ————— */
+.fm-root { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+.fm-bar {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 46px; padding: 6px 10px; flex: none;
+  padding-inline-start: max(10px, env(safe-area-inset-left));
+  padding-inline-end: max(10px, env(safe-area-inset-right));
+  background: var(--chrome); border-bottom: 1px solid var(--line);
+  /* above the panels, so the menu that hangs off the bar is never under them */
+  position: relative; z-index: 60;
+}
+.fm-mark { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 4px 2px; }
+.fm-word { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.fm-word span { color: var(--accent); margin: 0 1px; }
+.fm-title {
+  flex: 0 1 auto; min-width: 0; max-width: 28ch;
+  font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.fm-tabs {
+  display: flex; flex: none; gap: 2px; padding: 2px; margin-inline-start: 6px;
+  background: var(--chrome-2); border-radius: 10px;
+}
+.fm-tab {
+  min-height: 28px; padding: 3px 12px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap;
+}
+.fm-tab:hover { background: var(--hover); }
+.fm-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.fm-tab:focus-visible, .fm-bar-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+.fm-status {
+  flex: 1 1 0; min-width: 0; text-align: end;
+  color: var(--muted); font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fm-right { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+
+.fm-bar-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 30px; padding: 4px 11px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface); cursor: pointer; white-space: nowrap;
+}
+.fm-bar-btn:hover:not(:disabled) { background: var(--chrome-2); }
+.fm-bar-btn:disabled { opacity: 0.5; cursor: default; }
+.fm-bar-btn.fm-icon { padding: 4px; min-width: 30px; }
+.fm-bar-btn.fm-primary { background: var(--accent); border-color: var(--accent); color: #3a2a00; font-weight: 600; }
+.fm-bar-btn.fm-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.05); }
+/* unsaved work: a dot on Save, so the mark survives the label collapsing */
+.fm-bar-btn.fm-dirty::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* ————— notices ————— */
+.fm-notices { flex: none; }
+.fm-notice {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; font-size: 13px;
+  background: var(--chrome-2); border-bottom: 1px solid var(--line);
+}
+.fm-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* ————— panels ————— */
+.fm-panels { flex: 1; min-height: 0; display: flex; }
+.fm-panel { flex: 1; min-width: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+
+/* ————— the form copy: the page is the form ————— */
+.fm-fillpage { min-height: 100dvh; display: flex; flex-direction: column; }
+.fm-fillbar {
+  display: flex; align-items: center; flex: none;
+  min-height: 40px; padding: 4px 12px;
+  padding-inline-start: max(12px, env(safe-area-inset-left));
+  padding-inline-end: max(12px, env(safe-area-inset-right));
+  border-bottom: 1px solid var(--line);
+}
+.fm-fillmain { flex: 1; min-width: 0; }
+
+/* ————— dialogs this file opens ————— */
+.fm-dialog { display: flex; flex-direction: column; gap: 10px; min-width: min(420px, 80vw); }
+.fm-dialog p { margin: 0; color: var(--ink-2); font-size: 13px; }
+.fm-dialog-problem:empty { display: none; }
+.fm-dialog p.fm-dialog-problem { color: var(--bad); }
+.fm-json {
+  width: 100%; resize: vertical; padding: 8px 10px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--field);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+}
+.fm-json:focus { outline: none; border-color: var(--blue); }
+
+/* ————— refusal ————— */
+.fm-refusal { max-width: 44rem; margin: 12vh auto; padding: 0 2rem; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.fm-refusal h1 { font-size: 20px; }
+.fm-refusal p:last-child { color: var(--muted); }
+
+/* ————— narrow screens —————
+   The labels go and the icons stay; the tabs take a row of their own, because
+   three words do not fit beside four buttons at 320px and tabs cannot lose
+   their words. The status line gets its own row too, only while it says
+   something. */
+@media (max-width: 560px) {
+  .fm-bar { flex-wrap: wrap; row-gap: 6px; }
+  .fm-word { display: none; }
+  .fm-title { flex: 1 1 0; max-width: none; }
+  .fm-bar-btn .fm-label { display: none; }
+  .fm-right .fm-bar-btn { padding: 4px; min-width: 34px; min-height: 34px; }
+  .fm-right { margin-inline-start: 0; }
+  .fm-tabs { order: 5; flex: 1 0 100%; margin-inline-start: 0; }
+  .fm-tab { flex: 1 1 0; min-width: 0; padding: 3px 4px; min-height: 34px; overflow: hidden; text-overflow: ellipsis; }
+  .fm-status { order: 6; flex: 1 0 100%; text-align: start; white-space: normal; }
+  .fm-status:empty { display: none; }
+  .fm-refusal { margin: 8vh auto; padding: 0 1rem; }
+}

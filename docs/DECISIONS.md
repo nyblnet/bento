@@ -17498,6 +17498,41 @@ exactly this; that recheck can go once this ships).
 - Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
   app reading `peerIdentity` on every peers event) and its mutants.
 
+## 2026-11-30 — bento/form: one format, two copies, and a response that is a sealed envelope
+
+A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
+
+- **One format, two copies.** `bento/form` is one document format. The owner
+  file holds the questions, the collection key pair and every response
+  gathered; it boots into the builder. The form copy (`copy: 'form'`) is the
+  same document without the private key, the responses and, unless the quiz
+  gives instant feedback, the answer key; it boots into fill mode and has no
+  path to the builder, because the private key is not in it. `respondentCopy()`
+  in `form/src/model.ts` is the only place that copy is made.
+- **A response is not a document.** Submitting seals the answers to the form's
+  own public key in the respondent's browser: an ephemeral ECDH P-256 key,
+  HKDF-SHA-256 (info `bento/form/seal/v1`), AES-GCM-256, with the form's docId
+  and revision as additional data, padded to a size bucket. Only a holder of
+  the owner file can open it. The key is per form, never an account key, so
+  forms stay unlinkable to each other and need no identity. `v: 1` of the
+  envelope is frozen by a known-answer vector in `scripts/test-form-seal.ts`.
+- **Answers are keyed by item id and option id, never by label**, so a rename,
+  a reorder or a translation cannot corrupt what was collected. Each response
+  records the revision of the question set it answered.
+- **No network code in this slice.** A response travels as a `.bento-response`
+  file or a pasteable code, by whatever channel the sender picks, and the owner
+  file imports it. Collecting online needs a write-only drop on the relay: a
+  relay room replays everything to every socket that can reach it, so a room
+  cannot be the box. That is a kernel-zone change of its own, later.
+- **A quiz says where its key is.** With instant feedback the answer key
+  travels in the form copy (practice); without it the form copy carries no key
+  and only the owner file grades.
+- Guarded by `scripts/test-form-{model,logic,seal,results}.ts` and
+  `scripts/test-form-browser.mjs` (the built shell from `file://`: no request
+  of any kind, the form copy is fill mode only and holds no private key, a
+  response is imported once, refused as a duplicate, and rejected when sealed
+  for another form).
+
 ## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
 
 Provisional (recommended). bento/talk now carries the `bento/enc` envelope
