@@ -56,6 +56,15 @@ a password (below), light and dark themes, a phone layout, translations
   claim by the copy that sent it, exactly as the author is: it changes how a
   message is drawn and nothing else.
 
+- **Pins.** Anyone who can write can pin or unpin any message from its
+  controls. A pinned message is marked, and the channel header shows a count
+  that opens the list, newest pin first. Pins are part of the talk, so everyone
+  sees them. A channel holds 50 (checked by the copy that pins). Deleting a
+  message removes its pin, and a fresh talk starts with none.
+- **Mute.** The bell in the channel header mutes the channel for this reader:
+  it is dimmed and counts nothing, but a mention of you still shows. It is kept
+  in this browser by `docId`, never in the file, and nobody else is told.
+
 ### A password
 
 *About → Set a password…* seals the talk with the suite's `bento/enc` envelope
@@ -127,7 +136,8 @@ built from the packed table, so it cannot offer a different set.
           "text": "plain text with **light** markdown",
           "re": "m…", "edited": 1764500060000,
           "mentions": ["u…"] } ] } ],
-  "reacts": { "m… 👍 u…": 1764500000000 } }
+  "reacts": { "m… 👍 u…": 1764500000000 },
+  "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
 ```
 
 - A message's `text` is plain text. `src/md.ts` turns it into a small tree and
@@ -135,12 +145,16 @@ built from the packed table, so it cannot offer a different set.
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
+- `pins` is optional and merges the same way, one key per message. `by` is a
+  claim and grants nothing. A pin whose message is gone is not listed, and the
+  next pin or delete drops it. A `pins.<id>` key written at the top level by a
+  build from before the map is folded back into it on load (`foldDottedMapKeys`).
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.
 - `mentions` is optional: the author ids a message names. A file without it
   loads unchanged.
-- What a reader has read, their open channel, their open thread, their draft
+- What a reader has read, which channels they muted, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
