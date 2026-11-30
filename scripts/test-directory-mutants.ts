@@ -137,7 +137,7 @@ const MUTANTS: Mutant[] = [
     from: "    const ch = await openBrowser(env, scope, v.value.challenge, Date.now())\n    if (!ch) return json(400, { error: 'nonce' })\n    if (!(await ledger(`${ip}\\n${scope}`, 'checkin'))) return json(429, { error: 'rate-limited' })\n",
     to: "    if (!(await ledger(`${ip}\\n${scope}`, 'checkin'))) return json(429, { error: 'rate-limited' })\n    const ch = await openBrowser(env, scope, v.value.challenge, Date.now())\n    if (!ch) return json(400, { error: 'nonce' })\n" },
   { name: 'mb: the countersign always says confirmed', file: 'browsers.js', from: '  return Number.isSafeInteger(since) && since > 0 ? since : 0', to: '  return 0' },
-  { name: 'mb: the countersign always says unconfirmed', file: 'browsers.js', from: 'mb: Math.min(mb, now), loggedAt: now', to: 'mb: now, loggedAt: now' },
+  { name: 'mb: the countersign always says unconfirmed', file: 'browsers.js', from: '  const m = Math.min(mb, now)\n', to: '  const m = now\n' },
   { name: 'C1 (#957): enrolment never reads the incident list', file: 'browsers.js', from: "    const incidents = await incidentsOf(env) // before the challenge is opened", to: "    const incidents = [] // before the challenge is opened" },
   { name: 'N3 (#957): the status route not charged per IP', file: 'browsers.js',
     from: "  if (!email || !/^[A-Za-z0-9_-]{43}$/.test(c)) return json(400, { error: 'invalid' })\n  if (!(await ledger(ip, 'lookup'))) return json(429, { error: 'rate-limited' })\n",
