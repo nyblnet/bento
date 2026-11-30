@@ -31,7 +31,7 @@ import { docContentKey } from '../../kernel/src/docfields.ts'
 import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
-import { t } from './i18n.ts'
+import { t, locale, setLocale, localeChoices, applyDirection, i18nApi } from './i18n.ts'
 import {
   FORMAT, parseDoc, isOwnerFile, sealingId, respondentCopy, collectorCopy, appendSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
   readResponse, acceptResponse, responseList,
@@ -71,6 +71,9 @@ capturePristine()
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
+// The chrome's language and direction, AFTER it too: they follow the reader
+// (docs/PLATFORM.md §8) and never enter a file.
+applyDirection()
 
 type BentoWindow = { bento?: unknown }
 const publish = (api: unknown): void => { (window as unknown as BentoWindow).bento = api }
@@ -154,6 +157,14 @@ function barButton(label: string, glyph: SVGElement | null, tip = label, cls = '
   if (glyph) b.append(glyph)
   b.append(h('span', 'fm-label', label))
   return b
+}
+
+/** Give a bar button its words again, in the language now chosen. */
+function relabel(b: HTMLButtonElement, label: string): void {
+  b.title = label
+  b.setAttribute('aria-label', label)
+  const span = b.querySelector('.fm-label')
+  if (span) span.textContent = label
 }
 
 /** A line under the bar that stays until dismissed. */
@@ -242,20 +253,74 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
   }
 }
 
+/** Fill a language picker. Each language is named in itself. */
+function paintLanguages(lang: HTMLSelectElement): void {
+  lang.title = t('Language')
+  lang.setAttribute('aria-label', t('Language'))
+  lang.replaceChildren()
+  for (const c of localeChoices()) {
+    const o = h('option', '', c.label)
+    o.value = c.code
+    o.lang = c.code
+    o.selected = c.code === locale()
+    lang.append(o)
+  }
+}
+
+/** Run a submit with the language picker off: a redraw while a response is
+ *  being sealed would put the answers back, to be sent in a second time. */
+async function holdingLanguage<T>(lang: HTMLSelectElement, run: () => Promise<T>): Promise<T> {
+  lang.disabled = true
+  try { return await run() } finally { lang.disabled = false }
+}
+
 /** The form copy: the whole page is the form. No bar, no builder, no results. */
 function bootFill(doc: FormDoc, frozen?: 'version'): void {
   document.getElementById('bento-splash')?.remove()
   const app = document.getElementById('app')!
   const page = h('div', 'fm-fillpage')
   const head = h('header', 'fm-fillbar')
-  head.append(brand())
+  // The people answering are the ones most likely to need another language,
+  // and they have no menu: the choice sits in the header, as a plain select.
+  const lang = h('select', 'fm-lang')
+  head.append(brand(), lang)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
   page.append(head, notices, main)
   app.replaceChildren(page)
   document.title = doc.title || 'bento/form'
-  if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
-  mountFill(main, fillOpts(doc, false))
+
+  const base = fillOpts(doc, false)
+  /** the response sealed in this window, kept so that a change of language on
+   *  the page that hands it back does not lose it */
+  let sealed: Submitted | null = null
+  const opts: FillOpts = {
+    ...base,
+    submit: (answers) => holdingLanguage(lang, async () => (sealed = await base.submit(answers))),
+  }
+  let unmount: Unmount | null = null
+
+  /** Everything this page says in the reader's language. Runs at boot and
+   *  again whenever the language changes. */
+  const paint = (): void => {
+    paintLanguages(lang)
+    notices.replaceChildren()
+    if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
+    // Fill mode keeps its answers across the remount by its own draft seam:
+    // unmounting writes the draft, mounting reads it. A response already
+    // sealed is handed back as it was; sealing it twice would make two.
+    const done = sealed && main.querySelector('.fm-fill-done') ? sealed : null
+    unmount?.()
+    unmount = mountFill(main, done ? { ...opts, resume: done } : opts)
+  }
+  lang.onchange = () => {
+    if (lang.value === locale()) return
+    setLocale(lang.value)
+    applyDirection()
+    paint()
+    lang.focus()
+  }
+  paint()
   publish({ format: FORMAT, version: APP_VERSION, get doc() { return doc }, mode: 'fill' })
 }
 
@@ -279,11 +344,12 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   const statusLine = h('span', 'fm-status')
   statusLine.setAttribute('role', 'status')
   statusLine.setAttribute('aria-live', 'polite')
-  const handBtn = barButton(t('Save responses…'), ICON.out(), t('Save the sealed responses as a file for the form\'s owner'))
+  const handBtn = barButton('', ICON.out())
   handBtn.dataset.handover = ''
-  const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
+  const saveBtn = barButton('', ICON.save(), '', 'fm-primary')
+  const lang = h('select', 'fm-lang')
   const right = h('div', 'fm-right')
-  right.append(handBtn, saveBtn)
+  right.append(lang, handBtn, saveBtn)
   head.append(brand(), tally, statusLine, right)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
@@ -297,6 +363,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let keptRevision = -1
   let warned = false
   const status = (text: string): void => { statusLine.textContent = text }
+  /** what the page has to say, as words that can be said again in another language */
+  const said: (() => string)[] = []
+  const say = (words: () => string): void => { said.push(words); notice(notices, words()) }
   const paint = (): void => {
     const n = doc.sealed?.length ?? 0
     tally.textContent = t('{n} sealed response(s) on this device', { n })
@@ -351,15 +420,20 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   }
 
   const base = fillOpts(doc, false)
-  mountFill(main, {
+  // NOTHING A PERSON TYPED IS EVER STORED UNSEALED. A change of language draws
+  // the form again, and what was typed crosses that redraw in `held`: taken
+  // only while `redrawing`, emptied by the mount that follows. A copy kept any
+  // longer could give one person's answers to the next.
+  let redrawing = false
+  let held: Answers | null = null
+  const opts: FillOpts = {
     ...base,
-    // Nothing a person typed is ever written anywhere unsealed.
-    loadDraft: () => null,
-    saveDraft: () => { /* a collector keeps no drafts */ },
-    submit: async (answers) => {
+    loadDraft: () => { const a = held; held = null; return a },
+    saveDraft: (answers) => { if (redrawing) held = answers },
+    submit: (answers) => holdingLanguage(lang, async () => {
       if (frozen) throw new Error('This collector is open read-only.')
       if (sealedFull(doc)) {
-        notice(notices, t('This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.'))
+        say(() => t('This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.'))
         throw new Error('This collector is full.')
       }
       const s = await base.submit(answers)
@@ -370,13 +444,37 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
       const inBrowser = await keep()
       if (!inFile && !inBrowser && !warned) {
         warned = true
-        notice(notices, t('This browser cannot keep responses by itself. Press Save before closing this window.'))
+        say(() => t('This browser cannot keep responses by itself. Press Save before closing this window.'))
       }
       paint()
       return { ...s, code: '' }
-    },
+    }),
     collector: { onNext: () => status('') },
-  })
+  }
+  let unmount: Unmount | null = null
+  /** Everything this page says in the reader's language, as in bootFill. */
+  const draw = (): void => {
+    paintLanguages(lang)
+    relabel(saveBtn, t('Save'))
+    relabel(handBtn, t('Save responses…'))
+    handBtn.title = t('Save the sealed responses as a file for the form\'s owner')
+    handBtn.setAttribute('aria-label', handBtn.title)
+    notices.replaceChildren()
+    for (const words of said) notice(notices, words())
+    status('')
+    paint()
+    redrawing = true
+    try { unmount?.() } finally { redrawing = false }
+    unmount = mountFill(main, opts)
+    held = null
+  }
+  lang.onchange = () => {
+    if (lang.value === locale()) return
+    setLocale(lang.value)
+    applyDirection()
+    draw()
+    lang.focus()
+  }
 
   saveBtn.onclick = () => { void save(false) }
   handBtn.onclick = () => {
@@ -391,9 +489,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     if (dirty && keptRevision !== revision) e.preventDefault()
   })
 
-  if (frozen) notice(notices, NEWER())
-  if (repaired.length) notice(notices, t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
-  paint()
+  if (frozen) said.push(NEWER)
+  if (repaired.length) said.push(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+  draw()
   // what the browser kept comes back BEFORE old snapshots are pruned
   void keep().finally(() => { void pruneOld() })
   publish({
@@ -536,6 +634,17 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       if (!on) panel[k].replaceChildren()
     }
     mount(tab)
+  }
+
+  /** The bar's fixed words. Set here rather than where the bar is built, so a
+   *  change of language can set them again. */
+  const paintLabels = (): void => {
+    tablist.setAttribute('aria-label', t('Views'))
+    relabel(undoBtn, t('Undo'))
+    relabel(redoBtn, t('Redo'))
+    relabel(saveBtn, t('Save'))
+    menu.trigger.title = t('More')
+    menu.trigger.setAttribute('aria-label', t('More'))
   }
 
   const paintChrome = (): void => {
@@ -862,6 +971,26 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       auto: t('Theme: match the system'), light: t('Theme: light'), dark: t('Theme: dark'),
     }
     for (const c of THEME_CHOICES) menu.item(labels[c], () => { setTheme(c) }, { selected: c === themeChoice() })
+    menu.separator()
+    // Each language is named in itself, so the row is readable to the person
+    // who needs it; the heading says what the rows are.
+    menu.menu.append(h('div', 'fm-menu-heading', t('Language')))
+    for (const c of localeChoices()) {
+      const row = menu.item(c.label, () => chooseLanguage(c.code), { selected: c.code === locale() })
+      row.lang = c.code
+      row.dataset.lang = c.code
+    }
+  }
+
+  /** The chrome is built in the reader's language, so it is drawn again: the
+   *  bar's words, and the view that is showing. The document is not touched. */
+  function chooseLanguage(code: string): void {
+    if (code === locale()) return
+    setLocale(code)
+    applyDirection()
+    paintLabels()
+    paintChrome()
+    if (active) mount(active)
   }
 
   // ─────────────────────────────────────────────────────────── keys
@@ -965,6 +1094,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
 
   // ─────────────────────────────────────────────────────────── go
 
+  paintLabels()
   if (frozen) notice(notices, NEWER())
   if (repaired.length) notice(notices, t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
   paintChrome()
@@ -1005,6 +1135,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     },
     importResponses: (texts: string[]) => importTexts(texts),
     toCSV: () => toCSV(store.doc),
+    // the language engine, so `bento.i18n.setLocale('x-pseudo')` can audit
+    i18n: i18nApi,
     // the counted responses as a bento/dash document (dashdoc.ts)
     toDashDoc: () => toDashDoc(store.doc),
   })

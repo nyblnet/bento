@@ -405,6 +405,14 @@ jobs:
         # and the next outside edit is caught again; a disk version that gained
         # a password loads only through that password and later saves keep it.
         run: node scripts/test-slides-disk-change-browser.mjs
+      - name: A live deck in an embedded view joins only through a declared relay, in Chromium
+        # The saved live deck in a sandboxed frame: with the host's relay
+        # declared it joins its room on the real relay Room and the owner sees
+        # it; with nothing declared, a null relay or another relay, it opens no
+        # socket and (none, null) never starts a relay transport. Its --mutants
+        # (slides never opts in; tryJoin ignores or skips the declaration) are
+        # the full tier's.
+        run: node scripts/test-slides-host-relay.mjs
 
   slides-editor-browser:
     # The editor revamp's browser rigs (#897), in a job of their own. They

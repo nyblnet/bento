@@ -26,6 +26,12 @@
 // Mutant for FILES (by hand, 2026-11-30, judged by exit code): in
 // talk/src/model.ts internAsset, return `key` without comparing the bytes
 // already there → "a key taken by other bytes is never believed" goes red.
+//
+//   PINS      `pins` is an optional doc-level map, message id → who and when:
+//             pin and unpin, the cap, a delete takes its pin, a pin whose
+//             message is gone is not listed, a dotted key an older shape
+//             wrote is folded back, and a file without the field loads byte
+//             for byte.
 
 
 import {
@@ -35,8 +41,11 @@ import {
   threadRoot, threadRoots, threadOf, repliesOf, people, splitMentions, mentionIds, mentionsOf,
   filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
+  togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
+import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
+import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
@@ -170,7 +179,7 @@ console.log('bento/talk — the format\n')
   extra.mystery = 'from a newer build'
 
   for (const k of Object.keys(emptyDoc())) ok(k in TALK_FIELDS, `"${k}" has a field class`)
-  ok(DOC_MAPS.join() === 'reacts' && TALK_FIELDS.reacts === 'content', 'reactions are content, merged per key')
+  ok(DOC_MAPS.join() === 'reacts,pins' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content', 'reactions and pins are content, merged per key')
 
   ok(isOwner(d) && copyCanWrite(d.collab) && !isReaderCopy(d), 'the copy that made the talk is its owner and can write')
 
@@ -340,6 +349,201 @@ console.log('bento/talk — the format\n')
   c.blobs = { [a.key]: { key: 'K'.repeat(32), mime: 'x/y', size: 14 } }
   const fresh = duplicateAsNew(c, false)
   ok(fresh.assets === undefined && fresh.blobs === undefined && !JSON.stringify(fresh).includes(a.key), 'a fresh talk carries neither')
+}
+
+// ---- pins -----------------------------------------------------------------------------------
+{
+  const d = emptyDoc('Pins')
+  const side = addChannel(d, 'side')!
+  const a = post(d, GENERAL, ANA, 'first', undefined, 1)!
+  const b = post(d, GENERAL, BEN, 'second', undefined, 2)!
+  const c = post(d, side.id, ANA, 'elsewhere', undefined, 3)!
+  ok(d.pins === undefined && pinsOf(d, GENERAL).length === 0 && !isPinned(d, a.id), 'a talk nobody pinned in has no pins field')
+  ok(togglePin(d, a.id, ANA.by, 100) === 'pinned' && JSON.stringify(d.pins) === JSON.stringify({ [a.id]: { by: ANA.by, at: 100 } }) && isPinned(d, a.id),
+    'a pin is one entry of a doc-level map: message id → who pinned it and when')
+  ok(togglePin(d, b.id, BEN.by, 200) === 'pinned' && togglePin(d, c.id, BEN.by, 300) === 'pinned'
+    && pinsOf(d, GENERAL).map((p) => p.message.id).join() === [b.id, a.id].join() && pinsOf(d, side.id).map((p) => p.message.id).join() === c.id,
+    'a channel lists its own pins, the newest pin first')
+  ok(pinsOf(d, GENERAL)[0].by === BEN.by && pinsOf(d, GENERAL)[0].at === 200 && pinsOf(d, 'c-nope').length === 0, 'each with who pinned it and when; an unknown channel has none')
+  ok(togglePin(d, a.id, BEN.by, 400) === 'unpinned' && !isPinned(d, a.id) && pinsOf(d, GENERAL).length === 1, 'anyone who can write can unpin what someone else pinned')
+  ok(togglePin(d, 'm-nope', ANA.by, 1) === 'none' && Object.keys(d.pins!).length === 2, 'a message that is not there cannot be pinned')
+  d.pins![a.id] = { by: ANA.by, at: 200 }
+  ok(pinsOf(d, GENERAL).map((p) => p.message.id).join() === [a.id, b.id].sort().join(), 'pins made at the same instant list in one order everywhere (by message id)')
+  delete d.pins![a.id]
+
+  // deleting a message takes its pin
+  ok(deleteMessage(d, b.id) && !Object.hasOwn(d.pins!, b.id) && Object.keys(d.pins!).join() === c.id, 'deleting a message removes its pin, and no other')
+
+  // a pin whose message is gone (a pin that raced the delete, a hand-made file)
+  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
+  ok(pinsOf(d, GENERAL).length === 0 && pinsOf(d, side.id).length === 1 && !pinsOf(d, side.id).some((p) => p.message.id === 'm-gone'), 'a pin whose message is gone is not listed')
+  const extra = post(d, GENERAL, ANA, 'to delete', undefined, 9)!
+  ok(togglePin(d, a.id, ANA.by, 500) === 'pinned' && deleteMessage(d, extra.id) && Object.hasOwn(d.pins!, 'm-gone') && Object.keys(d.pins!).sort().join() === [a.id, c.id, 'm-gone'].sort().join(),
+    'another pin or delete leaves it alone: its message may only be late')
+  ok(dropDanglingPins(d, () => false) === 0 && Object.hasOwn(d.pins!, 'm-gone'), 'nor is it dropped while its message is not known to be deleted')
+  ok(dropDanglingPins(d, (id) => id === 'm-gone') === 1 && dropDanglingPins(d, () => true) === 0 && Object.keys(d.pins!).length === 2, 'once it is, it is dropped, counted, and done once; a pin whose message is here never is')
+  ok(deleteChannel(d, side.id) && !Object.hasOwn(d.pins!, c.id) && Object.keys(d.pins!).join() === a.id, 'deleting a channel removes the pins of its messages')
+
+  // the cap, per channel
+  const full = emptyDoc('Cap')
+  const other = addChannel(full, 'other')!
+  const ids: string[] = []
+  for (let i = 0; i <= MAX_PINS; i++) ids.push(post(full, GENERAL, ANA, `m${i}`, undefined, i)!.id)
+  const o = post(full, other.id, ANA, 'in the other channel', undefined, 1)!
+  ok(ids.slice(0, MAX_PINS).every((id, i) => togglePin(full, id, ANA.by, i) === 'pinned') && pinsOf(full, GENERAL).length === MAX_PINS, `a channel takes ${MAX_PINS} pins`)
+  const beforeFull = JSON.stringify(full)
+  ok(togglePin(full, ids[MAX_PINS], ANA.by, 99) === 'full' && JSON.stringify(full) === beforeFull, 'one more is refused, and the talk is unchanged')
+  ok(togglePin(full, o.id, ANA.by, 99) === 'pinned', 'the cap is per channel: another channel still pins')
+  ok(togglePin(full, ids[0], ANA.by, 99) === 'unpinned' && togglePin(full, ids[MAX_PINS], ANA.by, 99) === 'pinned', 'a full channel can still unpin, and then pin again')
+
+  // whatever a peer wrote in the map
+  const odd = emptyDoc('Odd')
+  const m = post(odd, GENERAL, ANA, 'x', undefined, 1)!
+  const m2 = post(odd, GENERAL, ANA, 'y', undefined, 2)!
+  odd.pins = { [m.id]: 'yes' as never, [m2.id]: { by: 7, at: 'soon' } as never }
+  ok(!isPinned(odd, m.id) && pinsOf(odd, GENERAL).length === 1 && pinsOf(odd, GENERAL)[0].by === '' && pinsOf(odd, GENERAL)[0].at === 0,
+    'an entry that is not an object is not a pin; one with the wrong fields is read as what it safely holds')
+  const notMap = parseDoc(JSON.stringify({ ...emptyDoc('NotMap'), pins: ['m1'] }))
+  ok(notMap.ok && notMap.doc.pins === undefined && notMap.repaired.includes('pins'), 'a pins field that is not a map is dropped on load, and reported')
+  const proto = emptyDoc('Proto')
+  proto.channels[0].messages.push({ id: '__proto__', by: 'u', name: 'n', at: 1, text: 'odd id' })
+  ok(togglePin(proto, '__proto__', ANA.by, 1) === 'none' && Object.getPrototypeOf(proto.pins ?? {}) === Object.prototype, 'a message id that is a prototype name is not pinned')
+
+  // a fresh talk starts with no pins: they name the old talk's messages and people
+  const src = emptyDoc('Source')
+  const pm = post(src, GENERAL, ANA, 'pinned', undefined, 1)!
+  togglePin(src, pm.id, ANA.by, 2)
+  const freshPins = duplicateAsNew(src, false)
+  ok(freshPins.pins === undefined && !JSON.stringify(freshPins).includes(pm.id) && !JSON.stringify(freshPins).includes(ANA.by) && isPinned(duplicateAsNew(src, true), pm.id),
+    'a fresh talk carries no pin, so no message or author id of the old one; a copy that keeps the messages keeps their pins')
+
+  // the mixed-version fold: what a copy on a shape without the map wrote
+  const dotted = '{"format":"bento/talk","version":1,"docId":"d-dot","title":"Dotted","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u-ana","name":"Ana","at":5,"text":"one"},{"id":"m2","by":"u-ana","name":"Ana","at":6,"text":"two"}]}],"pins":{"m1":{"by":"u-ana","at":10}},"pins.m2":{"by":"u-ben","at":20},"pins.m1":{"by":"u-old","at":1},"other.key":7}'
+  const folded = parseDoc(dotted)
+  ok(folded.ok && !('pins.m2' in folded.doc) && !('pins.m1' in folded.doc) && JSON.stringify(folded.doc.pins!.m2) === '{"by":"u-ben","at":20}',
+    'a pin an older shape wrote as a literal "pins.<id>" key is folded back into the map on load')
+  ok(folded.ok && folded.doc.pins!.m1.by === 'u-ana' && folded.doc['other.key'] === 7, 'never over an entry the map already holds, and no other dotted key is touched')
+  ok(folded.ok && folded.repaired.length === 1 && pinsOf(folded.doc, GENERAL).map((p) => p.message.id).join() === 'm2,m1', 'the fold is reported once, and the folded pin is listed')
+  const again = parseDoc(JSON.stringify(folded.ok && folded.doc))
+  ok(again.ok && again.repaired.length === 0 && JSON.stringify(again.doc) === JSON.stringify(folded.ok && folded.doc), 'what it wrote back loads with nothing left to repair')
+  const noMap: Record<string, unknown> = { 'pins.m1': { by: 'u', at: 1 }, 'reacts.m1 👍 u': 5 }
+  ok(foldDottedMapKeys(noMap) === 2 && JSON.stringify(noMap) === '{"pins":{"m1":{"by":"u","at":1}},"reacts":{"m1 👍 u":5}}', 'the fold makes the map when there is none, for every doc-level map')
+  const alien: Record<string, unknown> = { pins: 'a newer shape', 'pins.m1': { by: 'u', at: 1 }, 'pins.': 1, '.pins': 2, 'pins.__proto__': { by: 'x', at: 1 } }
+  const alienBefore = JSON.stringify(alien)
+  ok(foldDottedMapKeys(alien) === 0 && JSON.stringify(alien) === alienBefore, 'a field that is not a map here is left alone with its dotted keys, and so is a key with no entry name')
+
+  // additive: a file from before the field, and one with it, both load byte for byte
+  const old = '{"format":"bento/talk","version":1,"docId":"d-old","title":"Old","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u-ana","name":"Ana","at":5,"text":"hi"}]}],"reacts":{"m1 👍 u-ben":7}}'
+  const loaded = parseDoc(old)
+  ok(loaded.ok && loaded.repaired.length === 0 && JSON.stringify(loaded.doc) === old && !('pins' in loaded.doc), 'a file written before `pins` existed loads byte for byte, with no pins field added')
+  const withPins = JSON.stringify(full)
+  const round = parseDoc(withPins)
+  ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withPins, 'and a file that has pins loads byte for byte too')
+}
+
+// ---- files and their messages, when one arrives without the other -----------------------
+{
+  const mine = (m: { by: string }): boolean => m.by === ANA.by
+  const uri = (s: string): string => bytesToAsset(new TextEncoder().encode(s))
+  const put = (d: TalkDoc, who: typeof ANA, key: string, at: number) => post(d, GENERAL, who, '', undefined, at, undefined, [{ key, name: key, mime: '', size: 5, dataUri: uri(key) }])!
+  const quiet = (p: { restore: unknown[]; drop: unknown[]; forget: unknown[] }): boolean => !p.restore.length && !p.drop.length && !p.forget.length
+
+  const d = emptyDoc('Keep')
+  const k = new FileKeeper(d, mine)
+  const m1 = put(d, BEN, 'sX', 1)
+  const m2 = put(d, ANA, 'sX', 2)
+  ok(quiet(k.look(d, true)) && k.wouldLose(d).length === 0, 'a file that is named and held needs nothing')
+  d.channels[0].messages = d.channels[0].messages.filter((m) => m.id !== m1.id)
+  delete d.assets!.sX // what Ben's delete did, not knowing of the second message
+  let p = k.look(d, false)
+  ok(p.restore.length === 1 && p.restore[0][0] === 'sX' && p.restore[0][1] === uri('sX') && k.wouldLose(d).join() === 'sX', 'the sender of a message whose bytes were dropped puts them back; until then a save would lose them')
+  applyPlan(d, p)
+  ok(quiet(k.look(d, true)) && k.wouldLose(d).length === 0, 'and then it is settled')
+  const other = emptyDoc('Other')
+  put(other, BEN, 'sY', 1)
+  const ok2 = new FileKeeper(other, mine)
+  delete other.assets!.sY
+  ok(quiet(ok2.look(other, false)) && ok2.wouldLose(other).join() === 'sY', 'a copy that did not send it restores nothing, and would still lose it by saving')
+
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  k.look(d, true)
+  d.blobs = {}
+  ok(k.look(d, false).offer && !k.look(d, false).offer, 'if only its reference is dropped, the sender offers the bytes again, once')
+
+  // a late reference: only the copy that published it drops it for everyone
+  deleteMessage(d, m2.id)
+  k.look(d, true)
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  p = k.look(d, true)
+  ok(p.drop.join() === 'sX', 'a reference this copy publishes after the delete is dropped')
+  applyPlan(d, p)
+  ok(!Object.keys(d.blobs!).length && quiet(k.look(d, true)), 'once')
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  ok(quiet(k.look(d, false)), "somebody else's reference is left alone: their message with the same bytes may be on its way")
+  d.blobs = {}
+  d.assets = { sX: uri('sX'), sNEVER: uri('sNEVER') }
+  p = k.look(d, false)
+  ok(p.forget.join() === 'sX' && !p.drop.length, 'bytes that arrive after the delete with no reference are let go; a file no message has named yet is kept')
+
+  // what the file lacked when it was opened is not something a save can lose
+  const partial = emptyDoc('Partial')
+  put(partial, BEN, 'sOLD', 1)
+  delete partial.assets!.sOLD
+  const pk = new FileKeeper(partial, mine)
+  ok(missingKeys(partial).join() === 'sOLD' && pk.wouldLose(partial).length === 0, 'a talk opened without some bytes can still be saved')
+  put(partial, BEN, 'sNEW', 2)
+  delete partial.assets!.sNEW
+  pk.look(partial, false)
+  ok(pk.wouldLose(partial).join() === 'sNEW', 'but not over bytes that went missing since')
+  partial.assets!.sOLD = uri('sOLD')
+  pk.look(partial, false)
+  delete partial.assets!.sOLD
+  ok(pk.wouldLose(partial).sort().join() === 'sNEW,sOLD', 'nor over ones that arrived and were lost again')
+  const swapped = emptyDoc('Swapped')
+  put(swapped, ANA, 'sZ', 1)
+  ok(quiet(pk.look(swapped, true)) && pk.wouldLose(swapped).length === 0, 'a replaced talk starts afresh')
+
+  const refOnly = emptyDoc('RefOnly')
+  const rm = put(refOnly, BEN, 'sR', 1)
+  delete refOnly.assets!.sR
+  refOnly.blobs = { sR: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  deleteMessage(refOnly, rm.id)
+  ok(!Object.keys(refOnly.blobs).length, 'deleting a message in a copy that has only the reference drops the reference')
+}
+
+// ---- bytes another tab (or a recovery snapshot) hands over -------------------------------
+// Any page of the same origin can post to the channel they come by. Mutant (by
+// hand, 2026-11-30): in tabfiles.ts adoptFile drop the assetKey comparison →
+// "other bytes under a wanted key are refused" goes red.
+{
+  const bytes = new Uint8Array(100 * 1024).fill(7)
+  const key = await assetKey(bytes)
+  const good = bytesToAsset(bytes)
+  const want = (k: string): TalkDoc => {
+    const d = emptyDoc('Want')
+    d.channels[0].messages.push({ id: 'm', by: 'u', name: 'n', at: 1, text: '', files: [{ key: k, name: 'x', mime: '', size: bytes.length }] })
+    return d
+  }
+  let d = want(key)
+  ok(await adoptFile(() => d, key, good) && d.assets![key] === good, 'bytes a message names, with the right hash, are taken')
+  ok(!(await adoptFile(() => d, key, good)), 'and only while they are missing')
+  d = want(key + '~1')
+  ok(await adoptFile(() => d, key + '~1', good), 'a key that had to make room is judged by the hash it was made from')
+  d = want(key)
+  ok(!(await adoptFile(() => d, key, bytesToAsset(new Uint8Array(100 * 1024).fill(8)))) && d.assets === undefined, 'other bytes under a wanted key are refused')
+  const other = new Uint8Array(100 * 1024).fill(9)
+  const otherKey = await assetKey(other)
+  ok(!(await adoptFile(() => d, otherKey, bytesToAsset(other))) && d.assets === undefined, 'a file no message names is refused, whatever its hash')
+  const small = new Uint8Array(100).fill(7)
+  const sd = want(await assetKey(small))
+  ok(!(await adoptFile(() => sd, sd.channels[0].messages[0].files![0].key, bytesToAsset(small))), 'a small one is refused: the session carries those, and would send this one on')
+  let bad = 0
+  for (const v of [null, 7, {}, 'https://evil.example/x', 'data:text/html,' + 'x'.repeat(90_000), 'data:image/png;base64,' + '*'.repeat(90_000)]) if (await adoptFile(() => d, key, v)) bad++
+  ok(bad === 0 && d.assets === undefined, 'so is anything that is not base64 bytes')
+  const late = want(key)
+  const racing = adoptFile(() => late, key, good)
+  late.channels[0].messages = []
+  ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

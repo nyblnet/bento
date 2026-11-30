@@ -24,10 +24,16 @@
 //    last-writer-wins value, and two people reacting to the same message at the
 //    same moment would lose one of the two. As map keys both survive.
 //
+// 4. Pins follow rule 3 for the same reason: a doc-level MAP keyed by message
+//    id, so two people pinning different messages at the same moment both keep
+//    theirs. A pin is the talk's (everyone sees it). What a reader MUTED is
+//    rule 2's: theirs, and never here.
+//
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
 
 import type { CollabCreds, BlobRef } from '../../kernel/src/sync/crdt.ts'
+import { DOC_MAPS } from './docclass.ts'
 
 export const FORMAT = 'bento/talk'
 export const VERSION = 1
@@ -74,6 +80,10 @@ export interface Channel {
   [extra: string]: unknown
 }
 
+/** A pinned message: who pinned it (a CLAIM, as `Message.by` is) and when
+ *  (their clock). */
+export interface Pin { by: string; at: number }
+
 export interface TalkDoc {
   format: typeof FORMAT
   version: number
@@ -85,6 +95,8 @@ export interface TalkDoc {
   channels: Channel[]
   /** `"<messageId> <emoji> <by>"` → when (sender's clock). See rule 3. */
   reacts?: Record<string, number>
+  /** message id → its pin. See rule 4. */
+  pins?: Record<string, Pin>
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds
@@ -164,6 +176,7 @@ export function parseDoc(text: string): ParseResult {
     return { ok: false, err: 'shape', detail: 'This talk has no channel list, so there is nothing to show.' }
   }
   const repaired: string[] = []
+  if (foldDottedMapKeys(raw)) repaired.push('map entries written beside their map')
   const doc = raw as unknown as TalkDoc
   if (typeof doc.version !== 'number') { doc.version = VERSION; repaired.push('version') }
   if (typeof doc.title !== 'string') { doc.title = 'Untitled talk'; repaired.push('title') }
@@ -201,10 +214,47 @@ export function parseDoc(text: string): ParseResult {
   })
   doc.channels = kept
   if (doc.reacts !== undefined && !isObj(doc.reacts)) { delete doc.reacts; repaired.push('reactions') }
+  if (doc.pins !== undefined && !isObj(doc.pins)) { delete doc.pins; repaired.push('pins') }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting.
   if (doc.version > VERSION) return { ok: true, doc, repaired, frozen: 'version' }
   return { ok: true, doc, repaired }
+}
+
+/**
+ * Fold a dotted top-level key back into the map it belongs to, in place.
+ * Returns how many were folded.
+ *
+ * THE MIXED-VERSION HAZARD this closes (bento/spaces documents the same one
+ * for its own maps). A map added to `DOC_MAPS` after copies exist changes what
+ * the sync engine does with that field: a copy on a build whose shape does not
+ * list `pins` receives `set k="pins.<id>"`, cannot place it, and writes a
+ * literal top-level key named `"pins.<id>"`. Additivity then keeps that key
+ * through every save. Here it is put back where it belongs when the file is
+ * next opened by a build that knows the map.
+ *
+ * Never overwrites an entry the map already holds: the folded value is the one
+ * an older build could not place, and the placed one is at least as new. A
+ * field that is not a map in this file (a newer build's shape) is left alone,
+ * and so is the dotted key beside it.
+ */
+export function foldDottedMapKeys(raw: Record<string, unknown>): number {
+  let folded = 0
+  for (const k of Object.keys(raw)) {
+    const at = k.indexOf('.')
+    if (at <= 0) continue
+    const field = k.slice(0, at)
+    const entry = k.slice(at + 1)
+    // (`__proto__` as an entry would set the map's prototype, not a key)
+    if (!entry || entry === '__proto__' || !(DOC_MAPS as readonly string[]).includes(field)) continue
+    if (raw[field] !== undefined && !isObj(raw[field])) continue
+    const map = isObj(raw[field]) ? raw[field] : {}
+    if (!Object.hasOwn(map, entry)) map[entry] = raw[k]
+    raw[field] = map
+    delete raw[k]
+    folded++
+  }
+  return folded
 }
 
 // ───────────────────────────────────────────────────────────────── actions
@@ -270,6 +320,7 @@ export function deleteMessage(doc: TalkDoc, id: string): boolean {
   hit.channel.messages = hit.channel.messages.filter((m) => m.id !== id)
   // its reactions go with it, or the map only ever grows
   if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(id + ' ')) delete doc.reacts[k]
+  if (doc.pins && Object.hasOwn(doc.pins, id)) delete doc.pins[id]
   // and so do its files' bytes, unless another message carries the same ones
   dropUnusedAssets(doc, filesOf(hit.message).map((f) => f.key))
   return true
@@ -343,8 +394,81 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
     if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(m.id + ' ')) delete doc.reacts[k]
   }
   doc.channels = doc.channels.filter((c) => c.id !== id)
+  if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
   return true
+}
+
+// ───────────────────────────────────────────────────────────────── pins
+//
+// `pins` is whatever a peer wrote, so reading it assumes nothing: an entry
+// that is not an object, or whose message is gone, is simply not a pin.
+
+/** Most messages one channel keeps pinned. Checked by the copy that pins, so
+ *  two people pinning the last free place at the same moment can leave one
+ *  more: the cap bounds a list, it is not a promise. */
+export const MAX_PINS = 50
+
+export interface Pinned { message: Message; by: string; at: number }
+
+const readPin = (v: unknown): Pin | undefined =>
+  isObj(v) ? { by: typeof v.by === 'string' ? v.by : '', at: typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0 } : undefined
+
+export const isPinned = (doc: TalkDoc, messageId: string): boolean =>
+  !!doc.pins && Object.hasOwn(doc.pins, messageId) && !!readPin(doc.pins[messageId])
+
+/** A channel's pinned messages, the newest pin first. A pin whose message is
+ *  not in the channel is not listed. Equal times fall back to the message id,
+ *  so every copy lists them in one order. */
+export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
+  const ch = channelOf(doc, channelId)
+  const pins = doc.pins
+  if (!ch || !pins || !isObj(pins)) return []
+  const out: Pinned[] = []
+  for (const message of ch.messages) {
+    if (!Object.hasOwn(pins, message.id)) continue
+    const pin = readPin(pins[message.id])
+    if (pin) out.push({ message, ...pin })
+  }
+  return out.sort((a, b) => b.at - a.at || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
+}
+
+/** Pins of messages that were DELETED are removed. They are already not listed
+ *  (pinsOf); this keeps the map from only ever growing. A pin that raced its
+ *  message's delete is left by the merge, and goes here with the next local
+ *  change (store.tidy).
+ *
+ *  `gone` decides, and a message that is merely not here is not gone: its pin
+ *  can arrive first, and dropping it would unpin it for everyone
+ *  (sync/crdt.ts messageGone). */
+export function dropDanglingPins(doc: TalkDoc, gone: (messageId: string) => boolean): number {
+  const pins = doc.pins
+  if (!pins || !isObj(pins)) return 0
+  const keys = Object.keys(pins)
+  if (!keys.length) return 0
+  const ids = new Set<string>()
+  for (const c of doc.channels) for (const m of c.messages) ids.add(m.id)
+  let n = 0
+  for (const k of keys) if (!ids.has(k) && gone(k)) { delete pins[k]; n++ }
+  return n
+}
+
+/**
+ * Pin a message, or unpin it if it is pinned. `by` is recorded and is a claim:
+ * anyone who can write can unpin what anyone pinned.
+ *
+ * 'full': the channel already holds MAX_PINS, and nothing changed.
+ * 'none': no such message.
+ */
+export function togglePin(doc: TalkDoc, messageId: string, by: string, now = Date.now()): 'pinned' | 'unpinned' | 'full' | 'none' {
+  const hit = findMessage(doc, messageId)
+  if (!hit || messageId === '__proto__') return 'none'
+  if (doc.pins !== undefined && !isObj(doc.pins)) delete doc.pins
+  const map = (doc.pins ??= {})
+  if (Object.hasOwn(map, messageId)) { delete map[messageId]; return 'unpinned' }
+  if (pinsOf(doc, hit.channel.id).length >= MAX_PINS) return 'full'
+  map[messageId] = { by, at: now }
+  return 'pinned'
 }
 
 // ───────────────────────────────────────────────────────────────── files
@@ -377,9 +501,12 @@ export const MAX_FILES = 4
  * bounds growth and is not a promise about what a peer wrote.
  *
  * The files are in the document, and every save, recovery snapshot and change
- * handles the whole document: this bounds what each of those costs.
+ * handles the whole document. Measured on a fast laptop (2026-11-30): the
+ * session's pass after one posted message blocks the page for about 85 ms at
+ * 16 MB and 175 ms at 32 MB, and a phone is slower. A talk already over this
+ * still opens and saves; it only takes no more files.
  */
-export const MAX_POOL_BYTES = 32 * 1024 * 1024
+export const MAX_POOL_BYTES = 16 * 1024 * 1024
 /** Longest file name kept. */
 export const MAX_FILE_NAME = 120
 
@@ -475,14 +602,17 @@ export function poolBytes(doc: TalkDoc): number {
  * change, so it reaches the other copies like the delete that caused it.
  */
 export function dropUnusedAssets(doc: TalkDoc, keys?: string[]): number {
-  if (!isObj(doc.assets)) return 0
+  const assets = isObj(doc.assets) ? doc.assets : {}
+  // a copy can hold the reference and not the bytes yet: both must go, or the
+  // reference fetches a deleted file back
+  const blobs = isObj(doc.blobs) ? doc.blobs : {}
   const used = new Set<string>()
   for (const c of doc.channels) for (const m of c.messages) for (const f of filesOf(m)) used.add(f.key)
   let n = 0
-  for (const k of new Set(keys ?? Object.keys(doc.assets))) {
-    if (used.has(k) || !Object.hasOwn(doc.assets, k)) continue
-    delete doc.assets[k]
-    if (isObj(doc.blobs) && Object.hasOwn(doc.blobs, k)) delete doc.blobs[k]
+  for (const k of new Set(keys ?? [...Object.keys(assets), ...Object.keys(blobs)])) {
+    if (used.has(k) || (!Object.hasOwn(assets, k) && !Object.hasOwn(blobs, k))) continue
+    delete assets[k]
+    delete blobs[k]
     n++
   }
   return n

@@ -9,7 +9,7 @@
 //
 //   · dates and times are UTC, and dates are ISO (`2026-11-30`). A file whose
 //     clock times depended on who clicked would disagree with its own copies;
-//   · the words the export adds — the weekday, "(edited)", "(a deleted
+//   · the words the export adds — the weekday, "(edited)", "(pinned)", "(a deleted
 //     message)", "Someone" — are ENGLISH whatever language the interface is
 //     in, and deliberately do not go through t(). They are structure, like
 //     the `#` of a heading: a talk exported by two of its members must not be
@@ -52,7 +52,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -221,7 +221,7 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
         day = key
         out.push(`### ${has ? dayHeading(m.at) : 'No date'}`, '')
       }
-      out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}`, '')
+      out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
       const quote = quoteOf(ch, m)
       if (quote) out.push(quote, '')
       const text = body(m.text)

@@ -17726,6 +17726,7 @@ re-decide it:
 - **The test harness serves the worker's real blob route.**
   `scripts/lib/relay-route.mjs` gains `attachBlobs`: the worker's own `fetch`,
   asking the same Room, over an in-memory bucket in place of R2.
+
 ## 2026-11-30 — bento/draw: a connector's path is derived, and the routing rules are part of the format
 
 **Context.** bento/draw (`draw/`, unreleased) is the diagram and whiteboard
@@ -17793,6 +17794,131 @@ a list of exact-shape response envelopes.
   bump. A build that does not know a version drops it from `sealed` on load,
   and a save would then lose it.
 
+## 2026-11-30 — bento/talk: pins are the talk's, mute is the reader's (provisional, recommended; unreleased)
+
+- **`pins` is a doc-level map merged per key**, message id → `{ by, at }`, for
+  the reason `reacts` is: as one value, two people pinning different messages
+  at once would lose one. Any writer can pin or unpin; `by` is a claim. The
+  sync rig holds both halves, with the shape that loses a pin as its mutant.
+- **A pin that races its message's delete leaves an entry** nobody lists, and
+  the next pin, unpin or delete removes it on every copy. The cap (50 a
+  channel) is checked by the copy that pins, so a race can exceed it by one.
+- **Adding a map changes what older copies do with it.** A copy whose shape
+  lacks `pins` writes a literal top-level `pins.<id>`. `parseDoc` folds such
+  keys back for every name in `DOC_MAPS`, never over an entry already in the
+  map. Read `foldDottedMapKeys` before adding another map.
+- **A fresh talk drops pins** with the messages: they carry the old talk's
+  message and author ids. A new doc-level field about messages must be dropped
+  in `duplicateAsNew` too.
+- **Mute is viewer state**, in the browser by `docId`. It hides the unread
+  count and never a mention of the reader.
+
+## 2026-11-30 — bento/draw: how an imported drawing is read
+
+The draw.io reader (`draw/src/io/`) sets the rules for draw's later importers.
+
+- **No DOM.** A small linear XML reader returns plain objects. It knows the
+  five named entities and numeric ones, and refuses an internal DTD subset.
+  HTML labels are flattened by a scanner and never meet an HTML parser.
+- **Items are built from empty.** Only known kinds, checked colours, bounded
+  numbers and plain text reach one, and every id is minted here. Nothing is
+  fetched: pictures and links are left out.
+- **One size budget covers everything a file inflates to**, charged as it
+  inflates. The decompressor is fed 4 KB at a time, because a browser may
+  inflate a whole chunk before handing any of it back. A file past any limit
+  is refused whole, never cut short.
+- **What is lost is reported, never silent**, and an import adds pages in one
+  undo step. It never replaces what is open.
+
+Guarded by `scripts/test-draw-drawio.ts` and the import section of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30 — bento/home in a browser: a deleted account still says so, and a lapsed countersign does not end an open's identity
+
+Two lifecycle breaks the bento/id end-to-end run found in the library's
+identity port (`home/web/src/idport.ts`).
+
+- **A deleted account (PROVISIONAL, the lead's default pending the
+  maintainer).** When this browser stops holding the account an open was
+  given, the open's identity ends (2026-11-29 entry above). That also
+  silenced `resolve`, so a person whose account was deleted never saw their
+  other browsers read "account deleted": the own-account answer (A7) could
+  never be given. Now, when the account the consent named is the one this
+  browser holds as DELETED, `whoami` answers null and `sign` is declined as
+  before, but `resolve` stays, for one answer only: a proof of that same
+  account, marked `deleted`. Every other proof answers null. Any other end
+  (a sign-out, another account, "Stop using it") still ends all three.
+  Residual: if the document asks `whoami` again after the deletion, the
+  kernel's port takes that null as final and stops `resolve` too; the slides
+  session asks `whoami` again only when a signature is refused for
+  re-authentication, which a deleted account's open never gets (it is
+  declined).
+- **A countersign that ran out is not the end of the open's identity.** After
+  a browser sleeps past a day, the document's session can ask `whoami` again
+  before the hourly check-in comes round; the agent had no countersign, the
+  port answered null, and both the port and the document take a null as
+  final, so the ✓ never came back in that open, even after "Confirm it's
+  you". Now a sign-in held here without a countersign checks in first, on
+  the hourly path (kill switch first; at most one asked-for check-in a
+  minute), and `whoami` answers the renewed identity. If it still has none
+  (offline, or the release channel unanswered), an open already given this
+  account is told the identity it already holds, so the document keeps it
+  and asks again later. Nothing new is handed out by that: the proof was
+  given to this open before, and a peer checks its countersign itself.
+- **"Stop" ends it; "unreachable" does not.** Repeating the identity is only
+  for a kill switch that did not answer. Once it has answered that this build
+  must not run (withdrawn, or an answer that cannot be trusted, here or in
+  another tab), the open gets nothing more: `whoami` and `resolve` answer null
+  and `sign` is declined, including an answer already being worked out when
+  the stop came, and no check-in is made. A stop keeps the held sign-in, so
+  "the account is still held" is never enough. Two locks: the page closes the
+  open and its port as it stops, and the port checks for the stop itself.
+- Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
+  mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
+## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
+
+Replaces two "known limits" of *files in messages* and the pin cleanup rule of
+*pins are the talk's*. Changes are ordered per author only, so a pin, a file
+reference or a file can arrive before the message it belongs to. Cleaning up
+on absence deleted valid pins for everyone (reproduced: three copies, one
+late message).
+
+- **A pin is dropped only when its message is known to be deleted.** The sync
+  engine's tombstones say so (`messageGone`), for the message or its channel.
+  The cleanup runs inside local changes, so the map still does not grow.
+- **Only the copy that published a late reference drops it for everyone.**
+  Another person's message with the same bytes may still be on its way. Bytes
+  that arrive with no reference after their message's delete are let go
+  locally, before the differ sees them.
+- **The sender restores.** The copy that sent a message keeps its file's bytes
+  in memory while the message exists. It puts them back if a delete elsewhere
+  took them. If only a large file's reference went, it has the session publish
+  a new one; an old reference belongs to its room and is never put back.
+- **A save over a file never drops bytes that went missing since the talk was
+  opened.** This is judged on the document being written. The quiet save
+  follows the same rule and keeps the recovery copy instead, which first
+  collects what the last one held. Bytes missing at opening do not block, or a
+  talk that lost a file once could never be saved.
+- **Tabs exchange large files over their own channel**
+  (`bento-talk-files-<docId>`), because the session leaves these to the relay.
+  A tab offers only files its messages name. A tab takes only a file it lacks,
+  of a size the session does not carry, whose bytes hash to its key.
+
+- **The pool limit is 16 MB, not 32.** Measured on one fast laptop, median of
+  5 posts in a 300-message talk (Chromium / WebKit): the longest block after a
+  post was 45 / 41 ms at 8 MB, 85 / 72 at 16 and 175 / 143 at 32. At 32 MB,
+  opening took 306 / 354 ms, serializing 50 / 62 ms, and handing all the files
+  to a second tab (its opening included) 313 / 362 ms. The block comes with
+  every message, so it sets the limit. Phones, the file write itself and a
+  live sync over a network were not measured.
+
+**Limits.** Restoring needs the sender's copy to be open, now or later. A
+reference published by someone other than the sender, who then closes the tab
+before cleaning up, stays. The relay still holds a deleted file's encrypted
+blob until the room expires, and a browser may keep its encrypted cached copy:
+there is no route to delete either. An upload already running is not stopped.
+
 ## 2026-11-30 — bento/talk: the Markdown export (provisional, recommended; unreleased)
 
 - **An export is a document, not a view.** Times are UTC, dates are ISO, and
@@ -17811,7 +17937,8 @@ a list of exact-shape response envelopes.
   (`#### Ben · 09:30`), and the rig checks the exact list of authors. A quote,
   file or reaction line can still be imitated inside a message, under its real
   author. Names remain claims.
-- **Files are named, never included or linked.**
+- **Files are named, never included or linked. A pin is marked `(pinned)` on
+  the author line.**
 - **The target is CommonMark with GitHub's extensions.** Syntax only some
   readers add, such as `$$` maths, is not covered.
 - **The rig parses the export back** with its own stricter scanner, on fixed

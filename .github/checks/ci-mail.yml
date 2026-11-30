@@ -1,0 +1,71 @@
+# NOT A GITHUB WORKFLOW. GitHub runs only .github/workflows/ci.yml, the quick
+# check. This file is a list of check steps: scripts/check.mjs reads it (with
+# the validate-<zone> actions) and runs its steps locally, the fast tier per
+# change and the full check before a release (scripts/sweep.mjs, which
+# release.mjs requires). A new rig still goes in its zone's validate action or
+# here, and needs a tier (scripts/lib/test-tiers.mjs).
+#
+# CI, mail: this zone's own jobs — validate, never release (see ci.yml's header).
+#
+# These jobs are NOT the required check. Only `validate` (ci.yml) gates a
+# merge. Keep each job's id unchanged — the id IS the check name.
+#
+# Each job checks out and builds what it needs for itself. Add this zone's
+# new jobs here, at the end; never in ci.yml.
+
+name: CI (mail)
+
+defaults:
+  run:
+    # Every step fails if a rig in it reports a skip CI does not allow
+    # (scripts/lib/ci-skips.mjs). No job here sets a working-directory, which
+    # this relative path relies on.
+    shell: bash scripts/ci/bento-step {0}
+
+jobs:
+  mail-sanitize-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Install mail (the rig bundles the sanitizer with its esbuild)
+        run: npm ci --prefix mail
+      - name: The HTML sanitizer alone, with no frame and no policy to help it
+        # Active content, stylesheet tricks and remote images in pages with no
+        # sandbox and no CSP: nothing runs and nothing loads unless remote
+        # images are on, and then only the ordinary image. The same attacks
+        # unsanitized are the controls. Also link schemes and link warnings.
+        run: node scripts/test-mail-sanitize-browser.mjs
+
+  mail-calendar-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The calendar with a mouse and a keyboard, and an .ics from a stranger
+        # The built shell: create, edit, move and resize (in another zone), one
+        # date of a series, and a round trip through .ics. Markup in an .ics is
+        # shown as text and requests nothing. Phone width and both themes.
+        run: node scripts/test-mail-calendar-browser.mjs

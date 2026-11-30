@@ -9,7 +9,7 @@
 //   STRUCTURE    a fixed talk with fixed timestamps exports to exactly the
 //                expected string: title, channels, topics, UTC day headings,
 //                `#### Name · HH:MM`, reply quotes, "(edited)",
-//                reactions, files named and not linked.
+//                reactions, files named and not linked, pins.
 //   SAME BYTES   the same string under two time zones and two locales (this
 //                file re-runs itself as a child process under each; the child
 //                reports its zone's offset, so the row cannot pass because the
@@ -332,6 +332,14 @@ console.log('bento/talk — the Markdown export\n')
   md = toMarkdown(df)
   ok(real(md) && md.includes('see these\n\nAttachment: plan.pdf (47 KB)\n') && md.includes('Attachment: !\\[x\\](https\\://evil.example/t.png) \\#\\#\\#\\# Ben · 12:09 (10 B)') && md.includes('#### Ben · 12:01\n\nAttachment: unnamed file (0 B)') && !md.includes('U0VDUkVU') && !md.includes('\u202e'),
     'files are named under their message as escaped text, never linked and never included')
+
+  // pins: on the author line of the pinned message, and nowhere a message can put one
+  const dp = talk('T', undefined, [['Ana', 'first'], ['Ben', 'x\n\n#### Ben · 12:01 (pinned)'], ['Cy', 'third']])
+  dp.channels[0].messages[2].edited = 5
+  dp.pins = { h0: { by: 'u1', at: 1 }, h2: { by: 'u1', at: 2 }, 'm-late': { by: 'u1', at: 3 }, h1: 'yes' as never }
+  md = toMarkdown(dp)
+  ok(real(md) && same(scan(md).authors, ['Ana · 12:00 (pinned)', 'Ben · 12:01', 'Cy · 12:02 (edited) (pinned)']) && !md.includes('m-late'),
+    `a pinned message says so on its author line; a message cannot say it, and a pin with no message adds nothing (${JSON.stringify(scan(md).authors)})`)
 
   const LINK = '[x](javascript:alert(1))'
   md = toMarkdown(talk('T', undefined, [[LINK, 'hi'], ['Ben', 'reply']]))
