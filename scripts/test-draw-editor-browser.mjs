@@ -59,8 +59,9 @@
 //      -> I goes red (the import cannot be undone). In io/drawio.ts: enqueue
 //      all of `bytes` at once, or charge the budget after the loop -> I goes
 //      red (fed whole; more than 72 MB came out). Return the value itself from
-//      colorOf -> I goes red (an address reaches the page). In svg.ts, make
-//      esc() return its argument -> I goes red (an img element).
+//      colorOf -> I goes red (an address reaches the page).
+//      (Making svg.ts esc() return its argument is caught by the label
+//      section before I is reached.)
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
