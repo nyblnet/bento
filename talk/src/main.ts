@@ -117,15 +117,30 @@ function passwordGate(env: EncEnvelope): void {
   const input = document.createElement('input')
   input.type = 'password'
   input.autocomplete = 'current-password'
-  input.setAttribute('aria-label', t('Password'))
-  const go = button(t('Unlock'), 'tk-btn tk-primary')
+  const go = button('', 'tk-btn tk-primary')
   go.type = 'submit'
   const err = text('p', '', 'tk-gate-err')
   err.setAttribute('role', 'alert')
-  card.append(text('h1', t('This talk is locked')), text('p', t('Enter the password to open it.')), input, go, err)
+  const head = text('h1', '')
+  const ask = text('p', '')
+  /** what `err` is saying, kept as a function so it can be said again */
+  let wrong: (() => string) | null = null
+  // The gate's words are set HERE, not where its nodes are made, so they can
+  // be said again: the reader's language can change while the gate is up.
+  const say = (): void => {
+    input.setAttribute('aria-label', t('Password'))
+    go.textContent = t('Unlock')
+    head.textContent = t('This talk is locked')
+    ask.textContent = t('Enter the password to open it.')
+    err.textContent = wrong ? wrong() : ''
+  }
+  say()
+  card.append(head, ask, input, go, err)
   wrap.append(card)
   document.body.append(wrap)
   input.focus()
+  // the locked shape, plus the one thing a reader may change before unlocking
+  publish({ format: FORMAT, locked: true, i18n: { ...i18nApi, setLocale: (code: string) => { setLocale(code); say() } } })
 
   let busy = false
   card.addEventListener('submit', (e) => {
@@ -137,10 +152,10 @@ function passwordGate(env: EncEnvelope): void {
     void decryptEnvelope(env, pass).then((json) => {
       busy = false
       go.disabled = false
-      if (json === null) { err.textContent = t('Wrong password — try again'); input.select(); return }
+      if (json === null) { wrong = () => t('Wrong password — try again'); say(); input.select(); return }
       const res = parseDoc(json)
       // never the starter, whatever the envelope held: not even for 'empty'
-      if (!res.ok) { err.textContent = t('Unlocked, but the talk inside could not be read.'); return }
+      if (!res.ok) { wrong = () => t('Unlocked, but the talk inside could not be read.'); say(); return }
       // held by the kernel from here on, so every later write stays encrypted
       setEncryptionPassword(pass)
       wrap.remove()

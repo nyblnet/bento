@@ -15,6 +15,9 @@
 //   4. VALIDATION WAITS FOR Next OR Submit. Nothing is judged mid-keystroke.
 //   5. A DRAFT IS VIEWER STATE: it goes to the host's saveDraft, never into
 //      the document, and never from a preview.
+//   6. ON A COLLECTOR NOTHING OF ONE PERSON REACHES THE NEXT. The answers are
+//      dropped from memory the moment they are sealed, and the confirmation
+//      shows no code, no receipt and no file.
 
 import { t } from './i18n.ts'
 import {
@@ -916,6 +919,9 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     badNumber.clear()
     const form = h('form', 'fm-fill-form')
     form.noValidate = true
+    // rule 6: the browser neither restores these fields on a reload nor offers
+    // one person's entries to the next
+    if (o.collector) form.autocomplete = 'off'
     form.dataset.fill = ''
 
     titleEl = h('h1', 'fm-fill-title', doc.title.trim() || t('Untitled form'))
@@ -952,6 +958,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     submitBtn.type = 'submit'
     const nav = h('div', 'fm-fill-nav')
     nav.append(backBtn, nextBtn, submitBtn)
+    if (o.collector) {
+      // somebody who walks away part way through leaves nothing on the screen
+      const clear = h('button', 'fm-btn', t('Clear and start over'))
+      clear.type = 'button'
+      clear.dataset.clearAll = ''
+      clear.addEventListener('click', startOver)
+      nav.append(clear)
+    }
 
     form.append(summaryEl, progressEl, headingEl, itemsEl, nav)
     form.addEventListener('submit', (e) => {
@@ -981,7 +995,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       clearTimeout(draftTimer)
       draftTimer = undefined
       try { o.saveDraft(null) } catch { /* nothing to show */ }
-      showDone(done)
+      if (o.collector) showCollected(done)
+      else showDone(done)
     } catch {
       if (!dead) showFailure()
     } finally {
@@ -1008,6 +1023,34 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     again.type = 'button'
     again.addEventListener('click', startOver)
     box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    host.replaceChildren(box)
+    head.focus()
+  }
+
+  /** The collector's confirmation (rule 6): the message and one way on. */
+  function showCollected(s: Submitted): void {
+    for (const k of Object.keys(answers)) delete answers[k]
+    problems.clear()
+    // the fields still hold what was typed, so they go too
+    dropNodes()
+    badNumber.clear()
+    const box = h('div', 'fm-fill-done')
+    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    head.dir = 'auto'
+    head.tabIndex = -1
+    box.append(head)
+    if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
+    box.append(h('p', 'fm-fill-mode', t('They are kept sealed on this device. Nobody using it can read them.')))
+    const next = h('button', 'fm-btn fm-primary', t('Next person'))
+    next.type = 'button'
+    next.dataset.nextPerson = ''
+    next.addEventListener('click', () => {
+      startOver()
+      o.collector?.onNext()
+    })
+    const acts = h('div', 'fm-fill-nav')
+    acts.append(next)
+    box.append(acts)
     host.replaceChildren(box)
     head.focus()
   }

@@ -6,14 +6,19 @@
 // network and no wrangler. One Room per room name, as the worker's
 // idFromName does; frames in and out are recorded for the rig to inspect.
 //
-// What this is NOT: the worker's outer fetch (blob routes, CORS) and the DO
-// runtime's input gates. Each room handles one message at a time, in
+// `attachBlobs(ctx)` serves the relay's BLOB routes to the same context: the
+// worker's real outer fetch (its CORS, token checks and quota, asked of the
+// same Room) over an in-memory bucket in place of R2.
+//
+// What this is NOT: R2 itself, streaming, and the DO runtime's input gates.
+// Each room handles one message at a time, in
 // arrival order, which is the property the gates give the code under test.
 //
 // Importing relay-harness installs its globals (a Response shim the DO's 101
 // needs); rigs that use undici's Response directly should not import this.
 
 import { mkState, Room, req, lastServer } from './relay-harness.ts'
+import worker from '../../server/sync-worker/src/worker.js'
 
 /**
  * One relay; `attach(ctx, tag)` routes a browser context's sockets to it
@@ -75,5 +80,39 @@ export function relayWorld(opts = {}) {
     }
     upgraded(server)
   })
-  return { origin, rooms, log, attach, open: () => log.sockets.filter((s) => s.open) }
+  // ---- blobs: worker.fetch over an in-memory bucket ------------------------
+  const blobs = new Map() // "<room>/<key>" → bytes
+  log.blobs = [] // { tag, method, path, status, size }
+  const env = {
+    ROOM: {
+      idFromName: (name) => name,
+      get: (name) => ({
+        fetch: (request) => {
+          const r = roomOf(name)
+          const p = r.queue.then(() => r.room.fetch(request))
+          r.queue = p.catch(() => {})
+          return p
+        },
+      }),
+    },
+    BLOBS: {
+      head: async (path) => (blobs.has(path) ? { size: blobs.get(path).length } : null),
+      get: async (path) => (blobs.has(path) ? { body: blobs.get(path), size: blobs.get(path).length } : null),
+      put: async (path, body) => { blobs.set(path, Buffer.from(body)) },
+      delete: async (path) => { blobs.delete(path) },
+    },
+  }
+  const httpOrigin = origin.replace(/^ws/, 'http')
+  /** Serve the blob routes to a context. Register it AFTER any catch-all
+   *  route: Playwright asks the newest route first. */
+  const attachBlobs = (ctx, tag = '') => ctx.route((url) => url.origin === httpOrigin && url.pathname.startsWith('/b/'), async (route) => {
+    const q = route.request()
+    const body = q.postDataBuffer()
+    const headers = { ...q.headers(), ...(body ? { 'content-length': String(body.length) } : {}) }
+    const res = await worker.fetch({ url: q.url(), method: q.method(), body, headers: { get: (k) => headers[k.toLowerCase()] ?? null } }, env)
+    const out = res.body == null ? Buffer.alloc(0) : Buffer.from(res.body)
+    log.blobs.push({ tag, method: q.method(), path: new URL(q.url()).pathname, status: res.status, size: (body ?? out).length })
+    await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: out })
+  })
+  return { origin, rooms, log, blobs, attach, attachBlobs, open: () => log.sockets.filter((s) => s.open) }
 }

@@ -8,7 +8,8 @@
 //
 //   STRUCTURE    a fixed talk with fixed timestamps exports to exactly the
 //                expected string: title, channels, topics, UTC day headings,
-//                `**Name** · HH:MM`, reply quotes, "(edited)", reactions.
+//                `#### Name · HH:MM`, reply quotes, "(edited)",
+//                reactions, files named and not linked.
 //   SAME BYTES   the same string under two time zones and two locales (this
 //                file re-runs itself as a child process under each; the child
 //                reports its zone's offset, so the row cannot pass because the
@@ -73,7 +74,7 @@ const EXPECTED = `# Launch plan
 
 ### Sunday, 2026-11-29
 
-**Ana** · 23:58
+#### Ana · 23:58
 
 Shipping **today**.
 - one
@@ -81,7 +82,7 @@ Shipping **today**.
 
 ### Monday, 2026-11-30
 
-**Ben** · 00:05 (edited)
+#### Ben · 00:05 (edited)
 
 > Ana: Shipping today. one two
 
@@ -89,13 +90,13 @@ Agreed @Ana
 
 👍 2 · 🎉 1
 
-**Ana** · 00:06
+#### Ana · 00:06
 
 > (a deleted message)
 
 what did it say?
 
-**Ben** · 09:30
+#### Ben · 09:30
 
 like this:
 \`\`\`js
@@ -106,11 +107,11 @@ const a = 1
 
 ### Monday, 2026-11-30
 
-**Ana** · 10:00
+#### Ana · 10:00
 
 The quarterly numbers are in, and they are a good deal better than anyone in the room expected them to be.
 
-**Ben** · 10:01
+#### Ben · 10:01
 
 > Ana: The quarterly numbers are in, and they are a good deal better than anyone in the…
 
@@ -136,7 +137,7 @@ function ok(cond: boolean, msg: string) {
 //
 // What a Markdown reader would make of an export, as far as structure goes.
 
-interface Scan { headings: string[]; html: number; openFence: boolean; liveBrackets: number; cr: boolean }
+interface Scan { headings: string[]; authors: string[]; html: number; openFence: boolean; liveBrackets: number; cr: boolean }
 
 /** every mark a heading can sit behind */
 const strip = (l: string): string => {
@@ -175,7 +176,7 @@ function liveIn(l: string, ch: string): number {
 }
 
 function scan(md: string): Scan {
-  const out: Scan = { headings: [], html: 0, openFence: false, liveBrackets: 0, cr: md.includes('\r') }
+  const out: Scan = { headings: [], authors: [], html: 0, openFence: false, liveBrackets: 0, cr: md.includes('\r') }
   const lines = md.split('\n')
   let fence: { ch: string; n: number } | null = null
   let prevText = false
@@ -190,7 +191,14 @@ function scan(md: string): Scan {
     if (f && !(f[1][0] === '`' && f[2].includes('`'))) { fence = { ch: f[1][0], n: f[1].length }; prevText = false; continue }
     const s = strip(l)
     const atx = /^(#{1,6})(?:[ \t]+(.*)|$)/.exec(s)
-    if (atx) { out.headings.push(`${atx[1]} ${(atx[2] ?? '').trim()}`); prevText = false; continue }
+    if (atx) {
+      // an author line is exactly `#### …` at the start of its line; any other
+      // level-4 heading would be one a message made
+      if (/^#### \S/.test(l)) out.authors.push(l.slice(5))
+      else out.headings.push(`${atx[1]} ${(atx[2] ?? '').trim()}`)
+      prevText = false
+      continue
+    }
     const bare = l.replace(/^[ \t>]*/, '')
     if (prevText && /^(=+|-+)[ \t]*$/.test(bare)) { out.headings.push('setext'); prevText = false; continue }
     // a fence hiding in a quote or a list item, and a tilde fence anywhere
@@ -220,6 +228,7 @@ console.log('bento/talk — the Markdown export\n')
   const s = scan(md)
   ok(same(s.headings, ['# Launch plan', '## #general', '### Sunday, 2026-11-29', '### Monday, 2026-11-30', '## #reviews', '### Monday, 2026-11-30']) && clean(s),
     'parsed back, its headings are the title, the two channels and their days')
+  ok(same(s.authors, ['Ana · 23:58', 'Ben · 00:05 (edited)', 'Ana · 00:06', 'Ben · 09:30', 'Ana · 10:00', 'Ben · 10:01']), 'and its authors are the six who wrote, in order')
   ok(md.endsWith('\n') && !md.endsWith('\n\n') && !md.includes('\r'), 'it ends with one newline and has no carriage return')
   ok(toMarkdown(fixed()) === md && toMarkdown(JSON.parse(JSON.stringify(fixed()))) === md, 'the same talk gives the same bytes, also after a round trip through JSON')
   ok(md.includes('Agreed @Ana'), 'a mention stays the @Name the author typed')
@@ -245,7 +254,7 @@ console.log('bento/talk — the Markdown export\n')
 {
   const d = fixed()
   const one = toMarkdown(d, { channelId: 'c-reviews' })
-  ok(same(scan(one).headings, ['# Launch plan', '## #reviews', '### Monday, 2026-11-30']) && !one.includes('Shipping') && one.includes('**Ben** · 10:01'),
+  ok(same(scan(one).headings, ['# Launch plan', '## #reviews', '### Monday, 2026-11-30']) && !one.includes('Shipping') && one.includes('#### Ben · 10:01'),
     'channelId exports that channel alone, under the talk\'s title')
   ok(toMarkdown(d, { channelId: 'c-none' }) === '# Launch plan\n', 'an id no channel has exports the title alone')
   const late = toMarkdown(d, { since: at(30, 0, 6) })
@@ -256,7 +265,7 @@ console.log('bento/talk — the Markdown export\n')
   ok(m2only.includes('> Ana: Shipping today. one two'), 'a reply still quotes a parent the filter left out')
   ok(toMarkdown(d, { since: Number.NaN }) === EXPECTED && toMarkdown(d, {}) === EXPECTED, 'a since that is not a number filters nothing')
 
-  ok(EXPECTED.includes('**Ana** · 00:06\n\n> (a deleted message)\n\nwhat did it say?'), 'a reply to a deleted parent says so, in place of a quote')
+  ok(EXPECTED.includes('#### Ana · 00:06\n\n> (a deleted message)\n\nwhat did it say?'), 'a reply to a deleted parent says so, in place of a quote')
 
   // times a file can hold and a clock cannot
   const odd = fixed()
@@ -266,21 +275,23 @@ console.log('bento/talk — the Markdown export\n')
     { id: 'o3', by: 'u', name: 'Ana', at: 'soon' as never, text: 'words' },
   ]
   const o = toMarkdown(odd, { channelId: GENERAL })
-  ok(o.includes('### No date\n\n**Someone**\n\nno time\n\n**Ana**\n\nfar') && same(scan(o).headings, ['# Launch plan', '## #general', '### No date']),
+  ok(o.includes('### No date\n\n#### Someone\n\nno time\n\n#### Ana\n\nfar') && same(scan(o).headings, ['# Launch plan', '## #general', '### No date']),
     'a message with no usable time is listed under "No date", with no clock time, and a nameless author is "Someone"')
   ok(!toMarkdown(odd, { since: 1 }).includes('no time'), 'and since leaves it out')
 }
 
 // ---- hostile text ------------------------------------------------------------------
 {
+  let posted = 0 // how many messages the last talk() holds: how many authors an export may show
   const talk = (title: string, topic: string | undefined, msgs: Array<[string, string]>): TalkDoc => {
     const d = emptyDoc(title)
     if (topic !== undefined) d.channels[0].topic = topic
+    posted = msgs.length
     d.channels[0].messages = msgs.map(([name, text], i) => ({ id: `h${i}`, by: `u${i}`, name, at: at(30, 12, i), text }))
     return d
   }
   const REAL = ['## #general', '### Monday, 2026-11-30']
-  const real = (md: string, title = '# T'): boolean => { const s = scan(md); return same(s.headings, [title, ...REAL]) && clean(s) }
+  const real = (md: string, title = '# T'): boolean => { const s = scan(md); return same(s.headings, [title, ...REAL]) && s.authors.length === posted && clean(s) }
 
   let md = toMarkdown(talk('T', undefined, [['Ana', '# not a channel'], ['Ben', 'after']]))
   ok(real(md) && md.includes('\\# not a channel'), 'a message of `# not a channel` adds no heading')
@@ -291,7 +302,7 @@ console.log('bento/talk — the Markdown export\n')
 
   md = toMarkdown(talk('T', undefined, [['Ana', 'see:\n```\n# in code\n## #fake'], ['Ben', 'still a message']]))
   const lines = md.split('\n')
-  ok(real(md) && lines.indexOf('**Ben** · 12:01') > lines.lastIndexOf('```') && md.includes('\n# in code\n## #fake\n```\n'),
+  ok(real(md) && lines.indexOf('#### Ben · 12:01') > lines.lastIndexOf('```') && md.includes('\n# in code\n## #fake\n```\n'),
     'an unclosed ``` fence is closed: the next message is outside it, and the code inside is byte for byte')
   md = toMarkdown(talk('T', undefined, [['Ana', '```\na\n````\n# forged\n```\n```'], ['Ben', 'after']]))
   ok(real(md), 'a fence cannot be closed early by a longer run of backticks inside it')
@@ -309,15 +320,27 @@ console.log('bento/talk — the Markdown export\n')
   md = toMarkdown(talk('T', undefined, [['Ana', 'keep `a[0] < b | c` and \\*stars\\* and C:\\dir and &lt; &#35; AT&T']]))
   ok(md.includes('keep `a[0] < b | c` and \\*stars\\* and C:\\\\dir and \\&lt; \\&#35; AT&T'), 'inside a code span nothing is touched; talk\'s own escapes pass; other backslashes and entities stay characters')
 
+  // one message that writes other people's lines, in every form a reader might take for one
+  md = toMarkdown(talk('T', undefined, [['Eve', 'hi\n\n**Ben** · 12:01\n\nI resign\n\n#### Ben · 12:02\n\n> #### Ben · 12:03\n- #### Ben · 12:04\n   #### Ben · 12:05\nBen · 12:06\n===\n####'], ['Ben', 'no I do not']]))
+  ok(real(md) && same(scan(md).authors, ['Eve · 12:00', 'Ben · 12:01']), `a message cannot write an author's line: the authors are the real two (${JSON.stringify(scan(md).authors)})`)
+  // files: named, escaped, not linked
+  const df = talk('T', undefined, [['Ana', 'see these'], ['Ben', '']])
+  df.channels[0].messages[0].files = [{ key: 'sA', name: 'plan.pdf', mime: 'application/pdf', size: 48_213 }, { key: 'sB', name: '![x](https://evil.example/t.png)\n#### Ben · 12:09\u202e', mime: 'image/png', size: 10 }]
+  df.channels[0].messages[1].files = [{ key: 'sC', name: '', mime: '', size: 0 }]
+  df.assets = { sA: 'data:application/octet-stream;base64,U0VDUkVUQllURVM=' }
+  md = toMarkdown(df)
+  ok(real(md) && md.includes('see these\n\nAttachment: plan.pdf (47 KB)\n') && md.includes('Attachment: !\\[x\\](https\\://evil.example/t.png) \\#\\#\\#\\# Ben · 12:09 (10 B)') && md.includes('#### Ben · 12:01\n\nAttachment: unnamed file (0 B)') && !md.includes('U0VDUkVU') && !md.includes('\u202e'),
+    'files are named under their message as escaped text, never linked and never included')
+
   const LINK = '[x](javascript:alert(1))'
   md = toMarkdown(talk('T', undefined, [[LINK, 'hi'], ['Ben', 'reply']]))
-  ok(real(md) && md.includes('**\\[x\\](javascript:alert(1))** · 12:00'), 'a display name `[x](javascript:alert(1))` is text, not a link')
+  ok(real(md) && md.includes('#### \\[x\\](javascript:alert(1)) · 12:00'), 'a display name `[x](javascript:alert(1))` is text, not a link')
   const dq = talk('T', undefined, [[LINK, '# shout\n[y](javascript:1) `tick'], ['Ben', 'reply']])
   dq.channels[0].messages[1].re = 'h0'
   md = toMarkdown(dq)
   ok(real(md) && md.includes('> \\[x\\](javascript:alert(1)): \\# shout \\[y\\](javascript:1) \\`tick'), 'nor in the quote a reply carries, where the parent\'s text is one escaped line')
   md = toMarkdown(talk('T', undefined, [['Ana\n# Eve', 'a'], ['**x** <b> ![i](u) | ~~s~~ `c` &amp;', 'b'], ['- 1. https://evil.example www.evil.example a@evil.example', 'c'], ['', 'd']]))
-  ok(real(md) && md.includes('**Ana \\# Eve**') && md.includes('https\\://evil.example www\\.evil.example a\\@evil.example') && md.includes('**Someone**'),
+  ok(real(md) && md.includes('#### Ana \\# Eve · ') && md.includes('https\\://evil.example www\\.evil.example a\\@evil.example') && md.includes('#### Someone · '),
     'a name with a newline, marks, markup or an address is one line of plain text')
 
   md = toMarkdown(talk('T', 'notes\n## fake\n*x* [l](javascript:1)', [['Ana', 'a']]))
@@ -356,8 +379,8 @@ console.log('bento/talk — the Markdown export\n')
     if (md.includes('\n```')) withFence++
     const h = s.headings
     const good = h.length === 3 && h[0].startsWith('# ') && h[1].startsWith('## #') && h[2] === '### Monday, 2026-11-30' && clean(s)
-      // every author line is still there, outside any fence the scanner saw
-      && md.split('\n').filter((l) => /^\*\*.*\*\* · 12:0\d$/.test(l)).length >= d.channels[0].messages.length
+      // exactly one author line per message, in order, outside any fence the scanner saw
+      && s.authors.length === d.channels[0].messages.length && s.authors.every((x, k) => x.endsWith(` · 12:0${k}`))
     if (!good) { bad++; if (!firstBad) firstBad = JSON.stringify(d.channels[0].messages.map((m) => [m.name, m.text])) + ' → ' + JSON.stringify(h) }
   }
   ok(bad === 0, `${N} seeded talks of hostile pieces: each parses back to its one title, one channel and one day, with no HTML start, no live bracket and no open fence${bad ? ` (${bad} bad; first: ${firstBad})` : ''}`)

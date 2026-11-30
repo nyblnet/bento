@@ -16,8 +16,15 @@
 //     two different files.
 //
 // AND EVERYTHING IN IT WAS TYPED BY SOMEBODY ELSE. The export has a structure
-// of its own (a title, a heading per channel, a heading per day, a line per
-// author), and none of it may be forged by what a peer wrote:
+// of its own: a heading for the title, each channel, each day and EACH MESSAGE'S
+// AUTHOR. None of it may be forged by what a peer wrote.
+//
+// The author line is a heading (`#### Ana · 23:58`) because of that. As bold
+// text it could be forged: a message may hold bold text, so one saying
+// `**Ben** · 09:30` and a paragraph would read as Ben's. No message can make a
+// heading. (A NAME is still whatever its copy claimed, as everywhere in talk.)
+// The small lines under an author (a reply's quote, files, reactions) are
+// plain text: they are under the right author, and a message can imitate them.
 //
 //   · ONE-LINERS — the title, channel names, topics, display names and the
 //     quoted excerpt of a parent — are plain text: newlines are collapsed and
@@ -45,7 +52,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { reactionsOf, type Channel, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -214,11 +221,13 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
         day = key
         out.push(`### ${has ? dayHeading(m.at) : 'No date'}`, '')
       }
-      out.push(`**${nameOf(m)}**${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}`, '')
+      out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}`, '')
       const quote = quoteOf(ch, m)
       if (quote) out.push(quote, '')
       const text = body(m.text)
       if (text.length) out.push(...text, '')
+      // a file is named, never included, and never a link
+      for (const f of filesOf(m)) out.push(`Attachment: ${line(shownFileName(f.name)) || 'unnamed file'} (${humanBytes(f.size)})`, '')
       const reacts = reactionsOf(doc, m.id)
       if (reacts.length) out.push(reacts.map((r) => `${r.emoji} ${r.by.length}`).join(' · '), '')
     }

@@ -13,15 +13,22 @@
 //      appear ANYWHERE in the copy people are handed. Checked on the
 //      serialized bytes, and on documents where those fields are absent too:
 //      a strip that only works when the field is present is half a strip.
-//   3. A RESPONSE IS A STRANGER'S DATA. readResponse keeps an exact, bounded
+//   3. A COLLECTOR HOLDS CIPHERTEXT AND NOTHING OF THE OWNER'S. It is the form
+//      copy under its own docId; its envelope list keeps exact-shape envelopes
+//      for its form only; and a file handed back is read as text.
+//   4. A RESPONSE IS A STRANGER'S DATA. readResponse keeps an exact, bounded
 //      shape and drops the rest.
 
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
+  MAX_SEALED, MAX_SEALED_BYTES, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
   parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
+import type { Envelope } from '../form/src/contract.ts'
+import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
+import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
  *  second batch of question types landed. Adding types is additive: a form
@@ -365,6 +372,95 @@ H('readResponse: a matrix answer and the "Other" text, from a stranger')
   ok(!!alone && J(alone.answers) === J({ 'c~other': 'text with no choice' }), 'readResponse keeps the text as data even without the choice (cleanAnswers is what ties them)')
   const off = readResponse({ ...d, pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Pick', other: 'yes', options: [] }] }] } as unknown as FormDoc, { ...base, answers: { 'c~other': 'x' } })
   ok(!!off && J(off.answers) === J({}), 'only `other: true` opens the key; a truthy string does not')
+}
+
+H('collectorCopy: the form copy, marked, under its own docId')
+{
+  for (const [name, d] of [['with every owner field', owner()], ['with the owner fields absent', owner({ responses: undefined, quiz: undefined })]] as const) {
+    const c = collectorCopy(d)!
+    const f = respondentCopy(d)!
+    const s = J(c)
+    ok(!s.includes(PRIV) && !s.includes('SECRET-ANSWER') && s.includes(PUB), `${name}: no private key and no answer anywhere in it; the public key is`)
+    ok(c.copy === 'collector' && !isOwnerFile(c) && J(c.sealed) === '[]', `${name}: marked, not an owner file, nothing collected`)
+    ok(c.docId !== d.docId && !!c.docId && c.collects === d.docId && sealingId(c) === d.docId, `${name}: its own docId, and answers are sealed for the owner's`)
+    ok(J({ ...c, copy: 0, docId: 0, collects: 0, sealed: 0 }) === J({ ...f, copy: 0, docId: 0, collects: 0, sealed: 0 }), `${name}: otherwise exactly the form copy`)
+    ok(await formRev(c) === await formRev(d), `${name}: the same revision as the owner file`)
+  }
+  ok(collectorCopy(owner())!.docId !== collectorCopy(owner())!.docId, 'two collectors never share a docId')
+  ok(collectorCopy(owner({ collect: undefined })) === null, 'no key, no collector')
+  const back = respondentCopy(collectorCopy(owner())!)!
+  ok(!('collects' in back) && !('sealed' in back), 'a form copy made from one carries neither of its fields')
+  const dup = duplicateAsNew(collectorCopy(owner())!)
+  ok(!('collects' in dup) && !('sealed' in dup) && !('copy' in dup), 'nor does a duplicate')
+}
+
+H('the envelope list: ciphertext for this form only, append-only, bounded')
+const key = await mintCollectKey()
+const real = owner({ collect: { v: 1, pub: key.pub, priv: key.priv } })
+const rev = await formRev(real)
+const sealFor = (rid: string, form = real.docId): Promise<Envelope> =>
+  seal({ rid, at: 1, rev, answers: { q1: `TYPED-${rid}` } }, { docId: form, pub: key.pub })
+const e1 = await sealFor('ra'), e2 = await sealFor('rb'), e3 = await sealFor('rc'), foreign = await sealFor('rd', 'doc-other')
+{
+  const c = collectorCopy(real)!
+  ok(appendSealed(c, [e1]) === 1 && appendSealed(c, [e2, e1]) === 1 && J(c.sealed) === J([e1, e2]), 'envelopes append in order, each ciphertext once')
+  ok(appendSealed(c, [foreign]) === 0 && appendSealed(c, [await sealFor('re', c.docId)]) === 0 && c.sealed!.length === 2, 'one sealed for another form, or for the collector\'s own docId, is not kept')
+  ok(appendSealed(c, [{ ...e3, answers: { q1: 'PLAIN' } } as unknown as Envelope]) === 0 && !J(c).includes('PLAIN'), 'an envelope with an eighth field is not kept: no plaintext rides along')
+  ok(appendSealed(c, [{ ...e3, zz: 'PLAIN' } as unknown as Envelope]) === 0 && !J(c).includes('PLAIN'), 'nor when that field sorts after all seven')
+  ok(!J(c).includes('TYPED-') && !J(c).includes(key.priv), 'nothing typed, and no private key, is anywhere in the collector')
+  const opened = await open(c.sealed![0], { docId: real.docId, priv: key.priv }) as { answers: Record<string, string> } | null
+  ok(opened?.answers.q1 === 'TYPED-ra', 'and the owner\'s key opens what it holds (the control)')
+
+  const p = parseDoc(J({ ...c, sealed: [e1, 'junk', null, { ...e2, extra: 1 }, foreign, e1, e2] }))
+  ok(p.ok && J(p.doc.sealed) === J([e1, e2]) && p.repaired.includes('sealed: 5 dropped'), 'on load only exact envelopes for this form stay, and the rest is counted')
+  const absent = parseDoc(J({ ...c, sealed: undefined }))
+  ok(absent.ok && J(absent.doc.sealed) === '[]', 'a collector with no list at all loads with an empty one')
+  const planted = parseDoc(J({ ...c, collect: { ...c.collect, priv: PRIV }, responses: owner().responses }))
+  ok(planted.ok && !J(planted.doc).includes(PRIV) && !J(planted.doc).includes('SECRET-ANSWER'), 'a private key or responses planted in a collector are dropped on load')
+  for (const collects of [undefined, '', 7, 'x'.repeat(257)]) {
+    ok(!parseDoc(J({ ...c, collects })).ok, `a collector whose form is ${J(collects)?.slice(0, 12)} is refused, not guessed`)
+  }
+  ok(!parseDoc(J({ ...c, collect: undefined })).ok, 'a collector with no public key is refused')
+  for (const copy of [undefined, 'form']) {
+    const o = parseDoc(J({ ...real, copy, sealed: [e1], collects: 'x' }))
+    ok(o.ok && !('sealed' in o.doc) && !('collects' in o.doc), `copy ${J(copy)}: neither field stays on a copy that is not a collector`)
+  }
+
+  const many = Array.from({ length: MAX_SEALED + 1 }, (_, i) => ({ ...e1, ct: String(i).padStart(6, 'A') + e1.ct.slice(6) }))
+  const capped = readSealed(many, real.docId)
+  ok(capped.kept.length === MAX_SEALED && capped.dropped === 1, `at most ${MAX_SEALED} are kept`)
+  const full = collectorCopy(real)!
+  full.sealed = many.slice(0, MAX_SEALED - 1)
+  ok(!sealedFull(full) && appendSealed(full, [many[MAX_SEALED - 1]]) === 1 && sealedFull(full) && appendSealed(full, [e2]) === 0, 'full is known before a response is lost to it')
+  const fat = { ...e1, ct: 'B'.repeat(600_000) }
+  const bytes = readSealed(Array.from({ length: 80 }, (_, i) => ({ ...fat, ct: String(i).padStart(4, 'B') + fat.ct.slice(4) })), real.docId)
+  ok(bytes.kept.length > 10 && bytes.kept.length < 80 && bytes.bytes <= MAX_SEALED_BYTES, 'and never more than the byte cap')
+}
+
+H('a collector file handed back is read as text')
+{
+  const c = collectorCopy(real)!
+  appendSealed(c, [e1, e2])
+  const block = (body: string): string => `<script type="application/bento+json" id="bento-doc">${body}</script>`
+  const esc = (d: unknown): string => J(d).replace(/</g, '\\u003c')
+  const page = (body: string): string => `<!doctype html><html><body>${body}</body></html>`
+  const good = page(block(esc(c)))
+  ok(looksLikeHtml(good) && J(envelopesFromFileText(good, real.docId)) === J([e1, e2]), 'its envelopes come out, in order')
+  ok(J(readEnvelopes(encodeFileMany([e1, e2]))) === J([e1, e2]) && !looksLikeHtml(encodeFileMany([e1, e2])), 'and the response file it can save instead holds the same ones')
+  const refused: [string, string][] = [
+    ['two document blocks', page(block(esc(c)) + block(esc(c)))],
+    ['a block inside a comment', page(`<!-- ${block(esc(c))} -->`)],
+    ['an unterminated block', page('<script type="application/bento+json" id="bento-doc">' + esc(c))],
+    ['a body that is not JSON', page(block('{nope'))],
+    ['a form copy', page(block(esc(respondentCopy(real))))],
+    ['a form copy with a planted list', page(block(esc({ ...respondentCopy(real), collects: real.docId, sealed: [e1] })))],
+    ['another form\'s collector', page(block(esc({ ...c, collects: 'doc-other' })))],
+    ['a password-protected file', page(block(esc({ format: 'bento/enc', v: 1 })))],
+    ['a page with no document', page('hello')],
+    ['a file past the size cap', good + ' '.repeat(MAX_COLLECTOR_FILE_CHARS)],
+  ]
+  for (const [name, t] of refused) ok(!readCollectorFile(t, real.docId).ok, `${name}: refused`)
+  ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
