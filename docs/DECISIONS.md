@@ -17547,3 +17547,77 @@ who keeps proving never reads it in between.
   is put back), and a peer whose later beats stop proving reads "not verified"
   within 300 ms while every peer beats every 100 ms (red when the row keeps its
   cached answer).
+
+## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
+
+The bento/home extension's tripwire now watches `https://signin.id.bento.page`
+too, the page that holds the person's passkey ceremony.
+
+- **A separate signed list, not an entry in bento/home's.** The sign-in host
+  deploys on its own credentials and cadence, so a bento/home release cannot
+  honestly describe it. Its list is `bento/id-signin/served` (same envelope,
+  release key, serial, KEEP, withdrawn and grace rules) at
+  `https://bento.page/releases/id-signin/served.json`. Neither type is
+  accepted in place of the other, the extension picks the list by the page's
+  origin, and each list may describe only its own roles (`signin` for this
+  one, `library`/`frame` for bento/home's).
+- **The list is written from the worker's own map.** `server/signin/src/worker.js`
+  FILES is the whole site and HEADERS the one header set, so the writer
+  (`scripts/lib/signin-served.mjs`) imports both instead of reading a
+  `_headers` file. No worker, ever: the host sends `worker-src 'none'`, a
+  sign-in release that lists one is malformed, and any worker registered on
+  the origin is a mismatch.
+- **Its loaded files are checked, not only its `<script>` elements.** Nearly
+  all of the host's code is in modules its pages import, which no `<script>`
+  names. On the sign-in host only, the observer records what the page fetched
+  from its own origin (resource timing, through an observer started before any
+  page script) and reads each back from the HTTP cache; every one must be a
+  file the release serves, byte for byte, with no query. A file whose bytes
+  could not be read is `loaded-unread` (unverified, never a pass).
+  bento/home's pages read nothing more than before.
+- **Release order:** sign and publish the list (`scripts/sign-signin-served.mjs`,
+  `--held` the published one, or `--first`) BEFORE the host is deployed, as
+  for bento/home.
+
+Not covered: a file fetched after the page's report (a later dynamic import),
+and the worker, page-request and navigation rules, which are about
+bento/home's own worker (the sign-in host has none).
+
+Guards: `scripts/test-webext-tripwire.ts` (the writer against the honest
+worker's answers, the type and role separation, the judge's sign-in rules,
+the signer) and `scripts/test-webext-tripwire-browser.mjs` rows
+`signin-honest`, `signin-module-byte` and `signin-home-list`, with mutants in
+`scripts/test-webext-tripwire-mutants.mjs`.
+## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
+
+Provisional (recommended). bento/talk now carries the `bento/enc` envelope
+(PLATFORM §4) the way spaces does: a gate on open that publishes
+`window.bento = { format: 'bento/talk', locked: true }`, the password held by
+the kernel (`setEncryptionPassword`) so every write stays encrypted, and
+set / change / remove in the About dialog.
+
+- **The gate has two exits: the document the password opens, or the closed
+  tab.** A wrong password asks again, and so does an envelope no password opens
+  (damaged, or sealed some other way). Neither ever becomes the starter talk,
+  and neither does an envelope whose plaintext is not a readable talk.
+- **`window.bento.serialize()` throws on a sealed talk.** It is the plain path
+  (`serializeFile`), and spaces' `serialize()` returns plaintext shell bytes
+  even when a password is set. talk does not copy that: a script that asks for
+  "the file" and gets the conversation unencrypted, inside bytes that look like
+  a save, has been handed a leak quietly. `serializeAuto()` (spaces' name for
+  it) is the encryption-aware path and is what ⌘S writes; `sealed` says which
+  case a script is in. An unprotected talk's `serialize()` is unchanged.
+- **Copies inherit the password.** Every *Save a … copy* goes through
+  `serializeAuto`, including the invite, view-only, reading and fresh copies.
+  The recipient needs the password as well as the file.
+- **No plaintext in the browser while sealed.** The recovery snapshot is not
+  written; this docId's snapshot is deleted when a password is set and whenever
+  a sealed talk boots; recovery is never offered. The app guards each site
+  itself (`isBodySealed`) rather than leaning on the store's backstop.
+- **Setting or removing a password does not save by itself.** It marks the talk
+  unsaved and says so, as spaces does; the file on disk changes on the next
+  save.
+- **The tab title is neutral while sealed**, matching the saved file's own
+  title and file name.
+- Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
+  §7, with the mutant named in its header.

@@ -293,6 +293,14 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-refusal { max-width: 44rem; margin: 12vh auto; padding: 0 2rem; font-size: 15px; line-height: 1.6; }
 .tk-refusal h1 { font-size: 20px; }
 .tk-refusal p:last-child { color: var(--muted); }
+/* the password gate: all there is on screen until the talk is unlocked */
+.tk-gate { position: fixed; inset: 0; overflow: auto; display: grid; place-items: center; padding: 16px; background: var(--chrome); color: var(--ink); }
+.tk-gate-card {
+  width: min(380px, 100%); min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); font-size: 15px; line-height: 1.5;
+}
+.tk-gate-card h1 { margin: 0; font-size: 20px; }
+.tk-gate-err { color: var(--bad); font-size: 13px; min-height: 1.4em; }
 
 /* ————— narrow screens: the channel list becomes a drawer ————— */
 @media (max-width: 700px) {
