@@ -114,11 +114,11 @@ console.log('RESULT ' + (extract(REFS[0]) ? 'extracted' : 'null'))
   /** `check.mjs --affected … --dry-run` in a clone, from the clone's own copy. */
   const plan = (c, ...args) => {
     const r = node([join(c, 'scripts/check.mjs'), '--affected', ...args, '--dry-run'], { BENTO_CHECK_CACHE: join(dir, 'cache') })
-    const base = /^ {2}base ([0-9a-f]{40}) \((.*)\)$/m.exec(r.stdout)
-    return { code: r.status, base: base?.[1] ?? null, files: Number(/: (\d+) files? changed/.exec(r.stdout)?.[1] ?? -1), shallowNote: /clone is SHALLOW/.test(r.stdout), out: r.stdout, err: r.stderr.trim().split('\n')[0] }
+    const base = /^ {2}base ([0-9a-f]{40}) \((.*)\): (\d+) changed files?$/m.exec(r.stdout)
+    return { code: r.status, base: base?.[1] ?? null, files: Number(base?.[3] ?? -1), shallowNote: /clone is SHALLOW/.test(r.stdout), out: r.stdout, err: r.stderr.trim().replace(/\n\s*/g, ' | ') }
   }
   const stopped = (p, re) => p.code === 2 && /^check: STOPPED/.test(p.err) && re.test(p.err) && !/runs/.test(p.out)
-  const saw = (p) => `exit ${p.code}, base ${p.base && short(p.base)}, ${p.files} files; stderr "${p.err.slice(0, 190)}"`
+  const saw = (p) => `exit ${p.code}, base ${p.base && short(p.base)}, ${p.files} files; stderr "${p.err.slice(0, 420)}"`
   /** Runs `f` on the clone and compares its state before and after. */
   const untouched = (c, f, want) => {
     const before = state(c), got = f(c), after = state(c)
@@ -171,14 +171,23 @@ console.log('RESULT ' + (extract(REFS[0]) ? 'extracted' : 'null'))
       return { ok: stopped(p, /no common ancestor/) && !/SHALLOW/.test(p.err), got: saw(p) }
     },
     'base: a clone cut by a depth-1 fetch stops, and says how to fix it': () => {
-      const p = plan(cut())
-      return { ok: stopped(p, /no common ancestor.*SHALLOW.*git fetch --unshallow/), got: saw(p) }
+      const c = cut()
+      const before = state(c)
+      const p = plan(c)
+      return { ok: stopped(p, /no common ancestor.*SHALLOW.*\| git fetch --unshallow origin main \|.*EVERY.*worktree.*not run for you/) && state(c) === before, got: saw(p) }
+    },
+    'base: a shallow clone computes no base, though one is in sight': () => {
+      const c = person()
+      git(c, 'fetch', '-q', '--no-tags', '--depth=3', 'origin', 'main')
+      const seen = git(c, 'merge-base', 'HEAD', 'origin/main')
+      const p = plan(c)
+      return { ok: seen === main[4] && stopped(p, /cannot be trusted.*SHALLOW/), got: `${saw(p)}; git's own merge-base ${short(seen)}` }
     },
     'base: no origin/main stops, though local main exists': () => {
       const c = person()
       git(c, 'update-ref', '-d', 'refs/remotes/origin/main')
       const p = plan(c)
-      return { ok: stopped(p, /no commit origin\/main.*git fetch origin main/), got: saw(p) }
+      return { ok: stopped(p, /no commit origin\/main: run git fetch origin main/), got: saw(p) }
     },
     'base: a given commit that is not there stops': () => {
       const p = plan(person(), 'no-such-ref')
@@ -231,6 +240,10 @@ const MUTANTS = [
   { name: 'a given commit is never checked for a common ancestor', in: 'plan', from: '!(ref && shallow)', to: '!ref', row: 'base: a given commit with no common ancestor stops' },
   { name: 'a shallow clone alone refuses a given commit', in: 'plan', from: '!common && !(ref && shallow)', to: '!common', row: 'base: a given, present commit is used in a cut clone, which is named' },
   { name: 'the shallow clone is not named when it stops', in: 'plan', from: 'const fix = shallow ?', to: 'const fix = false ?', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
+  { name: 'the repair command is missing', in: 'plan', from: "  '    git fetch --unshallow origin main',\n", to: '', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
+  { name: 'the repair has no warning for other worktrees', in: 'plan', from: 'changes this clone for EVERY', to: 'changes it', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
+  { name: 'a base computed in a shallow clone is used', in: 'plan', from: 'if (!ref && shallow) throw', to: 'if (false) throw', row: 'base: a shallow clone computes no base, though one is in sight' },
+  { name: 'the changed files are not counted beside the base', in: 'check', from: ': ${plan.changed.length} changed file${', to: '${', row: 'base: the merge-base with origin/main, though local main is older' },
   { name: 'the shallow clone is not named when it runs', in: 'check', from: 'if (base?.shallow && !ON_CI)', to: 'if (false)', row: 'base: a given, present commit is used in a cut clone, which is named' },
   { name: 'the base is not printed', in: 'check', from: 'if (base) console.log(', to: 'if (false) console.log(', row: 'base: the merge-base with origin/main, though local main is older' },
   { name: 'the base is always HEAD\'s', in: 'check', from: 'opts.ref, opts.head || \'HEAD\')', to: 'opts.ref)', row: 'base: --head plans from that commit\'s own merge-base, not HEAD\'s' },

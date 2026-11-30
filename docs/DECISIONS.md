@@ -18150,11 +18150,16 @@ so, and planned from 1,547 changed files instead of 6.
 - **The base is never swapped for another.** With none given it is the
   merge-base with origin/main; with no origin/main, no such commit or no
   common ancestor, the check stops before running anything (exit 2). It never
-  tries local `main`. The full base sha and where it came from are printed.
-- **Shallow clones.** A stop says the clone is shallow and how to repair it
-  (`git fetch --unshallow origin`). A given base that is present is still used
-  when only the shallow history hides its common ancestor; locally, the run
-  says that the clone is shallow.
+  tries local `main`. The full base sha, where it came from and the number of
+  changed files are printed.
+- **Shallow clones.** No base is computed in one, even when git finds a
+  merge-base: in cut history it can be the wrong one. The stop gives the
+  repair (`git fetch --unshallow origin main`) and warns that it downloads
+  history and changes the clone for every worktree; the check never runs it. A
+  given base that is present is still used, and a local run prints the same
+  warning.
+- **A worktree is safe only once it has this change.** The check runs each
+  checkout's own steps, so an older branch or commit still has the old fetch.
 - `--affected --head REV` takes its default base from REV, not from HEAD.
 - Guarded by the clone rows in `scripts/test-check.mjs`
   (`scripts/lib/check-clones.mjs`: real clones over file:// only) and their

@@ -80,7 +80,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, baseFor, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
+import { APPS, REPAIR, baseFor, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
 import { acquireMemory, defaultBudgetMb, makeMemory, measured, recordsWeight, sampler, weightOf } from './lib/job-memory.mjs'
 import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
@@ -145,7 +145,7 @@ try {
   if (opts.affected) { base = baseFor(ROOT, opts.ref, opts.head || 'HEAD'); ref = base.sha }
 } catch (e) {
   // never another base instead: a plan from the wrong one looks like any other
-  console.error(`check: STOPPED, nothing was run: ${e.message}`)
+  console.error(`check: STOPPED, nothing was run: ${e.message}`.replace(/\n/g, '\n  '))
   process.exit(2)
 }
 const plan = planFor(ROOT, ref, opts.head || null)
@@ -231,8 +231,8 @@ const header = opts.release
   ? `check --affected: ${plan.changed.length} file${plan.changed.length === 1 ? '' : 's'} changed since ${ref.slice(0, 10)}${opts.head ? ` (to ${opts.head})` : ' (with the working tree)'}; planned in ${since()}`
   : `check (${RUN_TIER} tier): ${chosen.length} steps; planned in ${since()}`
 console.log(header)
-if (base) console.log(`  base ${base.sha} (${base.how})`)
-if (base?.shallow && !ON_CI) console.log('  this clone is SHALLOW: history is cut off, so a merge-base can be wrong. Fix it with: git fetch --unshallow origin')
+if (base) console.log(`  base ${base.sha} (${base.how}): ${plan.changed.length} changed file${plan.changed.length === 1 ? '' : 's'}`)
+if (base?.shallow && !ON_CI) console.log(REPAIR.replace(/^/gm, '  '))
 if (opts.affected) {
   console.log(`  runs ${chosen.length} step${chosen.length === 1 ? '' : 's'}${builds.size ? `, builds ${[...builds].join(', ')}` : ''}; ${opts.release ? `NOT RUN ${left.length} (another platform's toolchain)` : `leaves ${left.length} to the release check`}`)
   const ignored = unread(plan)
