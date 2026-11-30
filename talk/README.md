@@ -41,7 +41,7 @@ replies, threads, @mentions, files, reactions, edit and delete of your own messa
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
+`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`, `markdown()`).
 
 - **Threads.** A reply stays in the channel, quoting its parent. A message
   that has replies also shows "N replies · last reply …", which opens the
@@ -94,6 +94,23 @@ a password (below), light and dark themes, a phone layout, translations
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
 
+### Markdown export
+
+*⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
+file. `window.bento.markdown({ channelId?, since? })` returns the same string.
+
+- **The file does not depend on who exported it.** Dates and times are UTC, and
+  the words the export adds ("(edited)", "(pinned)", "(a deleted message)", the weekday)
+  are English in every interface language.
+- **What people wrote cannot forge its structure.** The title, each channel,
+  each day and each message's author are headings, and no message can make a
+  heading, so it cannot write a line as someone else. (A name is still a claim.)
+  Message text keeps talk's own markdown. Headings, HTML, links, tables and unpaired backticks, which
+  talk shows as plain characters, are escaped, and a code fence left open is
+  closed. Names, topics and titles are one line of escaped text.
+- A message's files are named with their size, never included or linked.
+- An export is **not encrypted**, also when the talk has a password.
+
 ### A password
 
 *About → Set a password…* seals the talk with the suite's `bento/enc` envelope
@@ -112,7 +129,7 @@ forgotten password leaves a file nobody can open.
   After unlocking, `serialize()` — the unencrypted path — throws, and
   `serializeAuto()` returns the bytes a save writes (a promise; it works on an
   unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
-  *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+  *Copy talk JSON*, `markdown()` and *Export as Markdown…* are the open conversation, as asked for.
 - **Files too.** Attachments are inside the encrypted block, names included.
 - **What it does not cover.** The password protects the file at rest. A live
   session is encrypted by the talk's own sharing key, as before, and anyone
@@ -215,6 +232,7 @@ node ../scripts/build-talk-i18n.mjs --check # catalogs complete, packed table cu
 node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
+node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```
