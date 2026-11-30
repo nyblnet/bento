@@ -43,12 +43,13 @@ import { PAYLOAD_TYPE_RE, unpack } from './lib/payload.mjs'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const requireBuilt = process.argv.includes('--require-built')
 
-const APPS = ['slides', 'spaces', 'dash', 'type', 'kernel']
+const APPS = ['slides', 'spaces', 'dash', 'type', 'draw', 'kernel']
 const SHELLS = {
   slides: 'slides/dist-single/Bento_Slides.bento.html',
   spaces: 'spaces/dist-single/Bento_Spaces.bento.html',
   dash: 'dash/dist-single/Bento_Dash.bento.html',
   type: 'type/dist-single/Bento_Type.bento.html',
+  draw: 'draw/dist-single/Bento_Draw.bento.html',
 }
 
 // The only frame allowed to be unsandboxed, by file and by the function that

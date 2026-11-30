@@ -1,0 +1,240 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/draw — chrome and canvas.
+
+   The token set is the suite's, from slides/src/styles.css by way of
+   type/src/styles.css. Do not fork it: a person with two Bento apps open
+   should not be able to tell they were built separately.
+
+   THEMED (chrome) flips with the theme. The PAPER does not: a drawing's
+   colours are data the author chose, and a document must look the same to
+   everyone who opens it. Dark theme dims the app, never the drawing. */
+
+:root, :root[data-theme="light"] {
+  --ink: #1e2a3a;
+  --ink-2: #31445c;
+  --chrome: #f5f7fa;
+  --chrome-2: #eceff4;
+  --line: #e3e8ef;
+  --muted: #5b6472;
+  --accent: #f7a600;
+  --accent-ink: #7a5200;
+  --blue: #5b8def;
+  --field: #ffffff;
+  --bad: #c0392b;
+  --radius: 10px;
+  --pop-shadow: 0 8px 28px rgb(20 30 45 / 0.16), 0 1px 4px rgb(20 30 45 / 0.10);
+}
+
+:root[data-theme="dark"] {
+  --ink: #e7eaf0;
+  --ink-2: #b3bcca;
+  --chrome: #1b1f26;
+  --chrome-2: #262b34;
+  --line: #333a45;
+  --muted: #8b95a4;
+  --accent: #f7a600;
+  --accent-ink: #3a2a00;
+  --blue: #7aa5f5;
+  --field: #12151a;
+  --bad: #e06c5c;
+  --pop-shadow: 0 10px 34px rgb(0 0 0 / 0.55), 0 1px 6px rgb(0 0 0 / 0.4);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--chrome);
+  overscroll-behavior: none;
+}
+#app { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+
+/* visible to assistive technology only */
+.d-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ————— the bar ————— */
+.d-bar {
+  display: flex; align-items: center; gap: 4px; flex: 0 0 auto; min-width: 0;
+  /* WRAPS, and does not scroll. A bar that scrolls sideways is a scroll
+     container, and a scroll container clips both axes: the Shapes and More
+     menus hanging off it would be cut off. On a narrow screen the tools take a
+     second row and nothing is out of reach. */
+  flex-wrap: wrap; row-gap: 2px;
+  padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  background: var(--chrome); border-bottom: 1px solid var(--line);
+  position: relative; z-index: 30;
+}
+.d-mark { display: inline-flex; align-items: center; color: var(--accent); padding: 0 4px; flex: 0 0 auto; }
+.d-title {
+  flex: 0 1 220px; min-width: 80px;
+  font: inherit; font-size: 14px; color: var(--ink);
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  padding: 5px 8px; text-overflow: ellipsis;
+}
+.d-title:hover { background: var(--chrome-2); }
+.d-title:focus { background: var(--field); border-color: var(--blue); outline: none; }
+.d-sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: 0 0 auto; }
+.d-grow { flex: 1 1 0; min-width: 4px; }
+.d-status { font-size: 12px; color: var(--muted); white-space: nowrap; padding: 0 6px; }
+
+.d-btn, .bkm-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto;
+  font: inherit; font-size: 13px; color: var(--ink-2);
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  padding: 5px 8px; min-width: 32px; min-height: 32px;
+  cursor: pointer; white-space: nowrap;
+}
+.d-btn:hover, .bkm-trigger:hover { background: var(--chrome-2); }
+.d-btn:active { background: var(--line); }
+.d-btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
+.d-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.d-btn:focus-visible, .bkm-trigger:focus-visible, .d-swatch:focus-visible, .d-tab:focus-visible, .d-row:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 1px;
+}
+.d-primary { background: var(--ink); color: var(--chrome); padding: 5px 12px; font-weight: 600; }
+.d-primary:hover { background: var(--ink-2); }
+.d-btn svg, .bkm-trigger svg { flex: 0 0 auto; }
+@media (max-width: 900px) { .d-bar .d-label, .d-bar .bkm-label, .d-bar .d-status { display: none; } }
+@media (max-width: 700px) {
+  .d-bar .d-sep { display: none; }
+  .d-title { flex-basis: 120px; }
+  /* on a phone the selection's properties sit above the page tabs, where a
+     thumb is, and leave the drawing visible */
+  .d-props { top: auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 52px); }
+}
+@media (pointer: coarse) { .d-btn, .bkm-trigger { min-width: 44px; min-height: 44px; } }
+
+/* ————— the stage ————— */
+.d-main { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
+.d-stage { flex: 1 1 auto; min-width: 0; position: relative; }
+
+.d-canvas {
+  position: absolute; inset: 0; overflow: hidden; outline: none;
+  background-color: #F7F8FA;
+  background-image: radial-gradient(circle, rgb(30 42 58 / 0.16) 1px, transparent 1.4px);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  direction: ltr;
+}
+.d-canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--blue); }
+.d-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.d-item { position: absolute; overflow: visible; pointer-events: none; }
+/* too small to read: the words cost more to paint than they are worth */
+.d-far .d-item text { display: none; }
+.d-editing text, .d-editing rect { visibility: hidden; }
+
+.d-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.d-sel { fill: none; stroke: #2f6fed; stroke-width: 1.5; }
+.d-sel-edge { fill: none; stroke: #2f6fed; stroke-width: 4; stroke-opacity: 0.35; stroke-linejoin: round; stroke-linecap: round; }
+.d-target { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 2; }
+.d-h { fill: #fff; stroke: #2f6fed; stroke-width: 1.5; }
+.d-h-connect { fill: #2f6fed; stroke: #fff; }
+.d-h-end { fill: #fff; stroke: #2f6fed; stroke-width: 2; }
+.d-marquee { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 4 3; }
+.d-ghost { fill: none; stroke: #2f6fed; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
+
+.d-edit {
+  position: absolute; z-index: 5; margin: 0; padding: 0; border: 0; outline: 1.5px dashed #2f6fed; outline-offset: 3px;
+  background: transparent; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: #1E2A3A;
+}
+
+/* ————— what floats over the stage ————— */
+.d-props {
+  position: absolute; z-index: 10; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;
+  max-width: calc(100% - 20px);
+  padding: 5px 8px; border-radius: 12px;
+  background: var(--chrome); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
+}
+.d-props[hidden] { display: none; }
+.d-group { display: inline-flex; align-items: center; gap: 2px; }
+.d-swatch {
+  width: 22px; height: 22px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 1px solid rgb(30 42 58 / 0.25); background-clip: padding-box;
+}
+.d-swatch.none {
+  background: linear-gradient(to top right, transparent 46%, var(--bad) 46%, var(--bad) 54%, transparent 54%), var(--field);
+}
+.d-swatch.ring { border-width: 5px; background: transparent !important; }
+.d-swatch.on { box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--blue); }
+.d-select {
+  font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; min-height: 30px;
+}
+.d-caption { font-size: 11px; color: var(--muted); padding: 0 2px 0 6px; }
+
+.d-foot {
+  position: absolute; z-index: 10; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+  display: flex; align-items: flex-end; gap: 10px; pointer-events: none;
+}
+.d-pages, .d-zoom {
+  pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pop-shadow);
+}
+.d-pages { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.d-tab {
+  font: inherit; color: var(--muted); background: transparent; border: 0; border-radius: 7px;
+  padding: 5px 10px; min-height: 28px; cursor: pointer; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+}
+.d-tab:hover { background: var(--chrome-2); }
+.d-tab.on { color: var(--ink); background: var(--chrome-2); font-weight: 600; }
+.d-tab-edit { font: inherit; width: 120px; padding: 4px 6px; border: 1px solid var(--blue); border-radius: 7px; background: var(--field); color: var(--ink); }
+.d-zoom .d-btn { min-width: 28px; min-height: 28px; padding: 3px 6px; }
+.d-pct { min-width: 52px; font-variant-numeric: tabular-nums; }
+
+.d-note {
+  position: absolute; z-index: 12; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 20px);
+  padding: 8px 12px; border-radius: 10px;
+  background: var(--chrome); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
+}
+.d-toast {
+  position: absolute; z-index: 14; bottom: 64px; left: 50%; transform: translateX(-50%);
+  padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--chrome);
+  box-shadow: var(--pop-shadow); max-width: calc(100% - 20px);
+}
+
+/* ————— the outline: the whole page as a list ————— */
+.d-outline {
+  flex: 0 0 260px; max-width: 70vw; overflow: auto; padding: 8px;
+  background: var(--chrome); border-inline-end: 1px solid var(--line);
+}
+.d-outline[hidden] { display: none; }
+.d-outline h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 4px 6px 8px; text-transform: none; }
+.d-row {
+  display: block; width: 100%; text-align: start; font: inherit; color: var(--ink);
+  background: transparent; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer;
+}
+.d-row:hover { background: var(--chrome-2); }
+.d-row.on { background: var(--chrome-2); box-shadow: inset 2px 0 0 var(--accent); }
+.d-row small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+.d-empty { color: var(--muted); padding: 6px 8px; }
+@media (max-width: 700px) { .d-outline { position: absolute; z-index: 20; top: 0; bottom: 0; inset-inline-start: 0; box-shadow: var(--pop-shadow); } }
+
+/* ————— dialogs and cards ————— */
+.d-form { display: flex; flex-direction: column; gap: 10px; min-width: min(420px, 80vw); }
+.d-form textarea, .d-form input[type="password"], .d-form input[type="text"] {
+  font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px;
+}
+.d-form textarea { min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.d-hint { color: var(--muted); margin: 0; line-height: 1.5; }
+.d-err { color: var(--bad); margin: 0; min-height: 1.2em; }
+.d-card {
+  max-width: 30rem; margin: 14vh auto; padding: 0 1.5rem; line-height: 1.6;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.d-card h1 { font-size: 20px; margin: 0; }
+
+@media print { .d-bar, .d-foot, .d-props, .d-outline, .d-overlay, .d-note { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+@media (forced-colors: active) {
+  .d-sel, .d-h, .d-marquee, .d-ghost { stroke: Highlight; }
+  .d-btn.on { outline: 2px solid Highlight; }
+}
