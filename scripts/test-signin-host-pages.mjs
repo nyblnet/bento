@@ -30,6 +30,7 @@ import { siteHandler } from '../server/signin/local.mjs'
 import { offboxGuard } from './lib/offbox-guard.mjs'
 import { signinDirectory } from './lib/id-signin-directory-stub.mjs'
 import { parseRos } from '../kernel/src/roster.ts'
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const CHROME = process.argv.includes('--chrome'), WEBKIT = process.argv.includes('--webkit')
@@ -124,7 +125,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { storage: {
+        const state = { blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -149,7 +150,7 @@ const storageName = async (address) => hex(await crypto.subtle.digest('SHA-256',
 /** A fresh directory: { handler, mails, stub, store(address) }. */
 function world() {
   const mails = []
-  const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(dirMod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(dirMod.Roster, env)
   env.LEDGER = namespace(dirMod.Ledger, env)
   env.OBINDEX = namespace(dirMod.ObIndex, env)
