@@ -434,9 +434,7 @@ function vrfKeyOf(env) {
  */
 async function generationOf(s, first) {
   if (first) return first
-  const links = await s.list({ prefix: 'link:', limit: 1 })
-  const key = [...links.keys()].sort()[0]
-  const ros = key ? links.get(key)?.ros : null
+  const ros = (await s.get('link:00000000'))?.ros
   if (typeof ros !== 'string') throw new LogError('no chain link names the account\'s generation')
   return b64uEnc(await sha256(enc.encode(ros)))
 }

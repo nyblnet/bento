@@ -181,6 +181,7 @@ async function plant(w, kind) {
   const { addressKey } = await import('../server/directory/src/address.js')
   w.env.ROSTER.get(await addressKey(email))
   const store = w.env.ROSTER.objs.get(await addressKey(email)).store
+  store.set('link:00000000', { ros, kind: 'setup', requestedAt: now, ripenedAt: now }) // the roster log names the account by its first link
   store.set('head', { ros, hash, seq: 0, members, ripenedAt: now, createdAt: now })
   for (const m of members) store.set(`pk:${m.pub}`, { credId: b64u(new TextEncoder().encode(m.pub.slice(0, 8))), signCount: 0, addedAt: now, how: 'setup' })
   const undo = b64u(crypto.getRandomValues(new Uint8Array(32)))
