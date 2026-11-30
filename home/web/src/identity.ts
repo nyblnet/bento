@@ -30,6 +30,15 @@
 //   - An incident record that covers this key's ceremony, or the directory
 //     saying the key is revoked or retired, ends the sign-in here: the keys are
 //     deleted, and only a new ceremony signs this browser in again.
+//   - The directory saying the ACCOUNT was deleted (D-A4: 410, or 403 from a
+//     check-in, with error 'deleted' and the directory's signed rdel. record)
+//     ends it the same way, and the page shows the account as deleted. The
+//     record must verify (kernel verifyDeletion) under the pinned keys against
+//     the head this browser pinned; a 404, another 403, a bare 410 (a retired
+//     route's 'gone') or a 'deleted' without a record that verifies is never
+//     read as deleted. Nothing is retried, retired or enrolled after it: the
+//     page makes no further request for that sign-in, and only the person's
+//     own Sign in starts again.
 //   - A key this page stops keeping is RETIRED at the directory (the kernel's
 //     `wret.` without a successor, signed by W itself, on a /v1/home route,
 //     never through the sign-in host): at a sign-out, when a held key turns
@@ -39,8 +48,19 @@
 //     first, and a network failure changes nothing here.
 //   - Replies count only from the window this page opened, at the sign-in
 //     host's origin; the request goes only to that literal origin.
+//
+// For documents (an identity-port build only: idport.ts), the agent also
+// answers who is signed in (publicIdentity: the address, the account anchor,
+// W, and the proof a peer checks offline) and signs a routine statement with W
+// (signRoutine), within the routine session's limits (security ruling ID3, A11):
+// refused with 'reauth' an hour after the last signature, a day after the
+// ceremony, or when this browser's clock reads earlier than it already has, or
+// than the directory's last countersign (5 minutes' skew).
+// "Confirm it's you" is the re-authentication: a new ceremony, a new W, a new
+// session. The person's consent is the library's (consent.ts), never this file's.
 
-import { verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, type RosterLink } from '../../../kernel/src/roster.ts'
+import { verifyRosterChain, verifyDeletion, accountAnchor, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, type RosterLink } from '../../../kernel/src/roster.ts'
+import { G_VOUCHER, type PublicIdentity, type SignResult } from '../../../kernel/src/identity.ts'
 import { verifyDevice, parseDeviceCert, parseWatt, buildWren, buildWret, CEREMONY_CAP_MS, type DeviceProof } from '../../../kernel/src/devices.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import type { Assertion } from '../../../kernel/src/webauthn.ts'
@@ -57,6 +77,15 @@ export const DIRECTORY: string = ID_ORIGINS.DIRECTORY_ORIGIN
 const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
 
 const HOUR = 3_600_000
+/**
+ * The routine session (§2e (B), security ruling ID3 A11): a signature is refused
+ * ('reauth') at IDLE ms after the last one (or the ceremony) and at OVERALL ms
+ * after the ceremony, until "Confirm it's you". One pair, the AAL2 defaults
+ * every host uses (home/desktop agent.rs, home/android RoutineGate.kt).
+ */
+export const SIGN_LIMITS = Object.freeze({ idleMs: HOUR, overallMs: 24 * HOUR })
+/** How far this browser's clock may read behind the directory's before signing stops. */
+export const CLOCK_SKEW_MS = 5 * 60_000
 /** "Confirm it's you" is asked this long before the 7-day cap, so a sign-in never lapses mid-week. */
 export const CONFIRM_BEFORE_MS = 24 * HOUR
 /** How often an open page checks in. */
@@ -69,7 +98,8 @@ export const ROUTES = Object.freeze({
   challenge: '/v1/home/challenge',
   /**
    * POST { wren, sig, pin? } → 200 { watt, wattSig, signer, assertion, roster, incidents },
-   * or 403 { error: 'revoked' | 'retired' | 'cap' | 'unknown', incidents }.
+   * or 403 { error: 'revoked' | 'retired' | 'cap' | 'unknown', incidents },
+   * or 403 { error: 'deleted', deleted: { text, sig } } (the account was deleted; the challenge above answers 410 with the same body).
    */
   checkin: '/v1/home/checkin',
   /** POST { address } → 200 { nonce }: a single-use challenge for a wret. */
@@ -101,13 +131,25 @@ export interface Held {
   /** the roster links last verified, and the pin they start from (absent: from setup) */
   roster: RosterLink[]
   pin?: string
+  /** the roster chain FROM SEQ 0 (verified), for the proof a peer checks: absent on a record an older page wrote, until a check-in fetches it */
+  chain0?: RosterLink[]
 }
 
-/** Why a sign-in ended (what the page then shows). */
-export type Ended = 'expired' | 'revoked' | 'incident' | 'invalid'
+/** The routine session's clock, kept with the sign-in (one per W): the last signature and the latest time this browser has read. */
+export interface SignClock { v: 1; Wpub: string; last: number; mark: number }
 
-/** Remembered after a sign-in ends, so "Confirm it's you" knows whose sign-in it was. */
-export interface Last { v: 1; address: string; why: Ended }
+/** Why a sign-in ended (what the page then shows). 'deleted': the account itself was deleted. */
+export type Ended = 'expired' | 'revoked' | 'incident' | 'invalid' | 'deleted'
+
+/** A record the directory signed, as it sent it. */
+export interface SignedRecord { text: string; sig: string }
+
+/**
+ * Remembered after a sign-in ends, so "Confirm it's you" knows whose sign-in it
+ * was. A deletion keeps the directory's rdel. record it was judged on (verified
+ * under the pinned keys before it was written).
+ */
+export interface Last { v: 1; address: string; why: Ended; deleted?: SignedRecord }
 
 /**
  * Every tab of the library shares this store. A write that follows a check-in
@@ -120,6 +162,9 @@ export interface Store {
   get(): Promise<{ held: Held | null; last: Last | null }>
   put(held: Held, expect?: string): Promise<boolean>
   end(last: Last | null, expect?: string): Promise<boolean>
+  /** the routine session's clock (absent: memory only) */
+  getClock?(): Promise<SignClock | null>
+  putClock?(c: SignClock): Promise<void>
 }
 
 export type Status =
@@ -202,6 +247,15 @@ async function post(net: Net, route: string, body: unknown): Promise<{ status: n
 /** What a check-in brought back, before verification. */
 interface Answer { watt: string; wattSig: string; signer: string; assertion: Assertion; roster: RosterLink[]; incidents: unknown[] }
 
+/**
+ * Does this answer SAY the account was deleted (D-A4)? 410 or 403, with error
+ * 'deleted'. Saying is not proving: deletionOf then verifies the record. A
+ * 404, any other 403, and a retired route's 410 { error: 'gone' } do not say it.
+ */
+function saysDeleted(r: { status: number; body: unknown }): boolean {
+  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'
+}
+
 function answerOf(b: unknown): Answer | null {
   if (!isObj(b) || !str(b.watt) || !str(b.wattSig) || !str(b.signer) || !isObj(b.assertion) || !Array.isArray(b.roster)) return null
   return { watt: b.watt, wattSig: b.wattSig, signer: b.signer, assertion: b.assertion as unknown as Assertion,
@@ -214,6 +268,9 @@ export class Agent {
   private held: Held | null = null
   private last: Last | null = null
   private busy = false
+  /** the directory's incident records from the last check-in, as signed ({text, sig}) */
+  private incidentRecs: { text: string; sig: string }[] = []
+  private clock: SignClock | null = null
 
   constructor(private store: Store, private net: Net, private now: () => number = () => Date.now()) {}
 
@@ -248,19 +305,36 @@ export class Agent {
    * API, no WebAuthn.
    */
   async signOut(): Promise<void> {
+    for (const k of (await this.leave(null)) ?? []) void this.retire(k)
+  }
+
+  /**
+   * The one way a sign-in here ends (a person's Sign out, and every end the
+   * directory or a check causes): memory first, then the store, then the keys
+   * it held are answered ONCE EACH, by Wpub, for the caller to retire or not.
+   * The copy in memory and the copy read back from IndexedDB are different
+   * objects for one key (a structured clone): counted by object, one sign-out
+   * sent two wret. for one key. With `expect`, the store is written only over
+   * the record with that Wpub, and null answers that it was not (another tab's
+   * sign-out or new sign-in stands; nothing was written).
+   */
+  private async leave(last: Last | null, expect?: string): Promise<Held[] | null> {
     const h = this.held
     this.held = null
-    this.last = null
+    this.last = last
     const stored = await this.store.get().then((s) => s.held, () => null)
-    await this.store.end(null)
-    for (const k of new Set([h, stored])) if (k) void this.retire(k)
+    if (!(await this.store.end(last, expect))) { this.last = null; return null }
+    const keys = new Map<string, Held>()
+    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k.Wpub, k)
+    return [...keys.values()]
   }
 
   /**
    * Retire a key this page stops keeping: the kernel's wret. WITHOUT a
    * successor, signed by that key, over a retirement challenge. The directory
    * refuses the key's renewals from then on. Never throws, and no caller
-   * waits for it.
+   * waits for it. Any answer to the challenge but 200 ends it there, a deleted
+   * account's 410 included: nothing is sent again.
    */
   private async retire(h: Pick<Held, 'address' | 'W' | 'Wpub'>): Promise<void> {
     try {
@@ -273,11 +347,25 @@ export class Agent {
 
   /** End the sign-in whose key is `expect`. False when the stored record is no longer that one: nothing written. */
   private async end(address: string, why: Ended, expect: string): Promise<boolean> {
-    this.held = null
-    this.last = { v: 1, address, why }
-    if (await this.store.end(this.last, expect)) return true
-    this.last = null
-    return false
+    return (await this.leave({ v: 1, address, why }, expect)) !== null
+  }
+
+  /**
+   * The account behind `h` was deleted, if this answer proves it: a deletion
+   * record the kernel accepts (verifyDeletion) under the pinned keys, for h's
+   * address, chained to the head h pinned. Null for anything else.
+   */
+  private async deletionOf(r: { status: number; body: unknown }, h: Held): Promise<SignedRecord | null> {
+    if (!saysDeleted(r) || !isObj(r.body)) return null
+    const d = r.body.deleted
+    if (!isObj(d) || !str(d.text) || !str(d.sig) || !h.roster.length) return null
+    const v = await verifyDeletion(d.text, d.sig, { directoryKeys: DIR_KEYS, address: h.address, pinnedLink: h.roster[0], now: this.now() })
+    return v.ok ? { text: d.text, sig: d.sig } : null
+  }
+
+  /** End `h`'s sign-in as deleted: the sign-out's exit, and NOTHING after it (no retirement, no retry, no ceremony). */
+  private async deleted(h: Held, rec: SignedRecord): Promise<boolean> {
+    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null
   }
 
   /** The kernel's verdict on a certificate, its countersign and the roster it names. */
@@ -295,11 +383,13 @@ export class Agent {
   /** A check-in signed by W itself: a fresh countersign, the roster from `pin`, and the incident records. */
   private async checkinWith(address: string, W: CryptoKey, Wpub: string, pin: string | undefined) {
     const ch = await post(this.net, ROUTES.challenge, { address })
+    if (ch && saysDeleted(ch)) return { gone: ch }
     if (!ch || ch.status !== 200 || !isObj(ch.body) || !str(ch.body.nonce)) return { net: true as const }
     const wren = buildWren({ devicePub: Wpub, address, challenge: ch.body.nonce })
     const sig = await signStatement(W, wren)
     const r = await post(this.net, ROUTES.checkin, pin === undefined ? { wren, sig } : { wren, sig, pin })
     if (!r) return { net: true as const }
+    if (saysDeleted(r)) return { gone: r }
     const incidents = isObj(r.body) && Array.isArray(r.body.incidents) ? r.body.incidents : []
     if (r.status === 200) return { answer: answerOf(r.body), incidents }
     const error = isObj(r.body) && str(r.body.error) ? r.body.error : ''
@@ -324,9 +414,17 @@ export class Agent {
   private async checkInOnce(): Promise<Status> {
     const h = this.held
     if (!h || this.busy) return this.status()
-    const r = await this.checkinWith(h.address, h.W.privateKey, h.Wpub, h.pin)
+    // no chain from seq 0 yet (a record an older page wrote): this check-in asks for the whole chain (own account only)
+    const pin = h.chain0 ? h.pin : undefined
+    const r = await this.checkinWith(h.address, h.W.privateKey, h.Wpub, pin)
     if (this.held !== h) return this.status()                  // a ceremony or sign-out replaced it meanwhile
     if ('net' in r) return this.status()
+    if ('gone' in r) {
+      // the account was deleted: only on a record that verifies; anything less changes nothing (the countersign runs out)
+      const rec = await this.deletionOf(r.gone, h)
+      if (!rec || this.held !== h) return this.status()
+      return (await this.deleted(h, rec)) ? this.status() : this.load()
+    }
     if (r.incidents.some((i) => covers(i, h.ceremonyAt))) return (await this.end(h.address, 'incident', h.Wpub)) ? this.status() : this.load()
     if ('refused' in r) {
       if (r.refused === 'revoked' || r.refused === 'retired' || r.refused === 'unknown') return (await this.end(h.address, 'revoked', h.Wpub)) ? this.status() : this.load()
@@ -335,12 +433,16 @@ export class Agent {
     }
     const a = r.answer
     if (!a) return this.status()
-    const v = await this.verify(h.cert, a, a.roster, h.pin)
+    this.incidentRecs = signedIncidents(r.incidents)
+    const v = await this.verify(h.cert, a, a.roster, pin)
     // a sign-out or a new ceremony while the verify ran: what it replaced is never written back
     if (this.held !== h) return this.status()
     if (!v.ok) return (await this.end(h.address, 'invalid', h.Wpub)) ? this.status() : this.load()
+    const chain0 = await chainFromSeq0(h, a.roster, pin, this.now())
+    const roster = pin === undefined && h.pin !== undefined ? a.roster.slice(await indexOfHead(a.roster, h.pin)) : a.roster
     const next: Held = { ...h, watt: a.watt, wattSig: a.wattSig, signer: a.signer, assertion: a.assertion,
-      expires: v.value.watt.expires, roster: a.roster }
+      expires: v.value.watt.expires, roster, ...(chain0 ? { chain0 } : {}) }
+    if (!chain0) delete next.chain0
     // in memory first: a sign-out during the write then deletes after it (IndexedDB runs them in order)
     this.held = next
     // only over the record this check-in renewed: another tab's sign-out or new sign-in stands
@@ -380,12 +482,20 @@ export class Agent {
       // the signed countersign, the passkey's assertion and the roster from setup: verified, never believed
       const r = await this.checkinWith(cert.address, k.W.privateKey, k.Wpub, undefined)
       if ('net' in r) return no('network')
+      if ('gone' in r) {
+        // deleted while the ceremony ran: the new keys are dropped, and the sign-in this browser held for that account ends with it
+        const h = this.held
+        const rec = h && h.address === cert.address ? await this.deletionOf(r.gone, h) : null
+        if (rec && h && this.held === h && (await this.deleted(h, rec))) return no('deleted')
+        return no('directory-deleted')
+      }
       if ('refused' in r) return no(`directory-${r.refused}`)
       if (!r.answer) return no('directory-answer')
       const a = r.answer
       const v = await this.verify(reply.wdev, a, a.roster, undefined)
       if (!v.ok) return no(v.reason)
       if (r.incidents.some((i) => covers(i, cert.ceremonyAt))) return no('incident')
+      this.incidentRecs = signedIncidents(r.incidents)
 
       const held: Held = {
         v: 1, address: cert.address, label, W: k.W, kx: k.kx, Wpub: k.Wpub, kxPub: k.kxPub,
@@ -394,17 +504,135 @@ export class Agent {
         // from now on the roster is read from the head the certificate names
         roster: a.roster.slice(await indexOfHead(a.roster, cert.rosHash)),
         pin: cert.rosHash,
+        // the chain from setup, verified above, for the proof a peer checks
+        chain0: a.roster,
       }
       const prev = await this.store.get().then((s) => s.held, () => null)
       await this.store.put(held)          // replaces the old record: the old keys are gone with it
       this.held = held
       this.last = null
+      // a new ceremony is a new routine session: the re-authentication starts it, at this browser's time
+      await this.saveClock({ v: 1, Wpub: held.Wpub, last: Math.max(this.now(), held.ceremonyAt), mark: this.now() })
       // and the old key is retired, so a copy of it dies within a day (never before this point: a failed ceremony retires nothing)
       if (prev && prev.Wpub !== held.Wpub) void this.retire(prev)
       return { ok: true }
     } finally {
       this.busy = false
     }
+  }
+
+  // --- for documents (idport.ts) ----------------------------------------------------------
+
+  /**
+   * Who is signed in here, as a document is told after the person's consent:
+   * the address (as name and email: no display name is signed anywhere, A5),
+   * the voucher, the account ANCHOR from the chain from seq 0, W, and the proof
+   * (the certificate, its passkey assertion, the current countersign and the
+   * chain). Null when no sign-in is in force or no chain from seq 0 is held yet.
+   */
+  async publicIdentity(): Promise<PublicIdentity | null> {
+    const h = this.held
+    if (!h || !h.chain0 || this.now() >= h.expires) return null
+    const anchor = await this.anchorOf(h)
+    if (!anchor) return null
+    return {
+      name: h.address, email: h.address, vouchedBy: G_VOUCHER, accountPub: anchor, devicePub: h.Wpub,
+      proof: { device: { cert: h.cert, signer: h.signer, assertion: h.assertion, watt: h.watt, wattSig: h.wattSig }, chain: h.chain0 },
+    }
+  }
+
+  /** This browser's own account, for the resolver: its anchor, and that its standing is good (a sign-in that ended holds nothing). */
+  async ownAccount(): Promise<{ anchor: string; revoked: false } | null> {
+    const h = this.held
+    if (!h || this.now() >= h.expires) return null
+    const anchor = await this.anchorOf(h)
+    return anchor ? { anchor, revoked: false } : null
+  }
+
+  /** Whose sign-in this browser holds (its account anchor), in force or not: what consent was given for. */
+  async heldAnchor(): Promise<string | null> {
+    const h = this.held
+    return h ? this.anchorOf(h) : null
+  }
+
+  /** The directory's incident records from the last check-in, for the resolver (which verifies each under the pinned keys). */
+  incidents(): readonly { text: string; sig: string }[] { return this.incidentRecs }
+
+  private anchors = new WeakMap<RosterLink[], string | null>()
+  private async anchorOf(h: Held): Promise<string | null> {
+    const c = h.chain0
+    if (!c) return null
+    if (this.anchors.has(c)) return this.anchors.get(c)!
+    const v = await verifyRosterChain(c, { directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now: this.now() })
+    const a = v.ok ? accountAnchor(v.value) : null
+    this.anchors.set(c, a)
+    return a
+  }
+
+  /**
+   * The session clock for `h`, read from the store EVERY time and merged with
+   * this tab's: every tab of the library signs with the same W, so the latest
+   * signature and the highest time read are the highest any tab recorded (a tab
+   * holding an older copy must never write a lower mark over another's). A
+   * sign-in without a clock of its own starts from its ceremony.
+   */
+  private async loadClock(h: Held): Promise<SignClock> {
+    const stored = await this.store.getClock?.().catch(() => null) ?? null
+    const ok = (x: SignClock | null): x is SignClock => !!x && x.v === 1 && Number.isFinite(x.last) && Number.isFinite(x.mark)
+    const lastOf = (x: SignClock | null) => (ok(x) && x.Wpub === h.Wpub ? x.last : h.ceremonyAt)
+    this.clock = {
+      v: 1, Wpub: h.Wpub,
+      last: Math.max(lastOf(stored), lastOf(this.clock)),
+      mark: Math.max(ok(stored) ? stored.mark : 0, ok(this.clock) ? this.clock.mark : 0),
+    }
+    return this.clock
+  }
+  private async saveClock(c: SignClock) {
+    this.clock = c
+    try { await this.store.putClock?.(c) } catch { /* memory still holds it */ }
+  }
+
+  /**
+   * Is the routine session over (A11)? True past either limit, or when this
+   * browser's clock reads earlier than the latest time it has read (never
+   * below the last signature) or than the directory's last countersign (5
+   * minutes' skew, and never before the ceremony): moving the clock back never
+   * extends a session, even with the stored clock gone.
+   */
+  async signLapsed(): Promise<boolean> {
+    const h = this.held
+    if (!h) return false
+    const c = await this.loadClock(h)
+    const now = this.now()
+    const w = parseWatt(h.watt)
+    // (the countersign is logged at or after the ceremony, so its floor also holds the ceremony's; an unreadable one is lapsed)
+    if (now < c.mark || !w.ok || now < w.value.loggedAt - CLOCK_SKEW_MS) return true
+    return now - c.last >= SIGN_LIMITS.idleMs || now - h.ceremonyAt >= SIGN_LIMITS.overallMs
+  }
+
+  /**
+   * Sign a routine statement with W. The purpose and payload were checked by
+   * the port (kernel identityport.ts payloadMatchesPurpose, phase-2 purposes
+   * refused) before this is asked. Raw r‖s, low-S (signStatement).
+   */
+  async signRoutine(payload: string): Promise<SignResult> {
+    const h = this.held
+    if (!h) return { ok: false, reason: 'no-identity' }
+    const c = await this.loadClock(h)
+    // the highest time read: a clock moved back reads below it from now on, even after a reload
+    const seen = Math.max(c.mark, this.now())
+    if (await this.signLapsed()) {
+      if (seen > c.mark) await this.saveClock({ ...c, mark: seen })
+      return { ok: false, reason: 'reauth' }
+    }
+    // a countersign that ran out: the next check-in renews it, without the person
+    if (this.now() >= h.expires) return { ok: false, reason: 'unavailable' }
+    let sig: string
+    try { sig = await signStatement(h.W.privateKey, payload) } catch { return { ok: false, reason: 'unavailable' } }
+    if (this.held !== h) return { ok: false, reason: 'unavailable' }
+    const now = this.now()
+    await this.saveClock({ v: 1, Wpub: h.Wpub, last: now, mark: Math.max(seen, now) })
+    return { ok: true, sig, pub: h.Wpub }
   }
 
   /**
@@ -442,6 +670,32 @@ export class Agent {
     addEventListener('message', onMessage)
     return (req: unknown) => { request = req; send(); return result }
   }
+}
+
+/** The directory's incident records as signed texts ({id, from, to, inc, sig} → {text, sig}). */
+function signedIncidents(list: unknown[]): { text: string; sig: string }[] {
+  const out: { text: string; sig: string }[] = []
+  for (const i of list) if (isObj(i) && str(i.inc) && str(i.sig)) out.push({ text: i.inc, sig: i.sig })
+  return out
+}
+
+/**
+ * The chain from seq 0 after a check-in: the whole chain when the check-in asked
+ * for it (no pin), else the held chain up to the pin followed by the links from
+ * the pin, verified from seq 0 again. Null when it does not verify: the next
+ * check-in asks for the whole chain.
+ */
+async function chainFromSeq0(h: Held, roster: RosterLink[], pin: string | undefined, now: number): Promise<RosterLink[] | null> {
+  let c: RosterLink[]
+  if (pin === undefined) c = roster
+  else {
+    if (!h.chain0 || !roster.length) return null
+    const at = await indexOfHead(h.chain0, pin)
+    if (at === 0 && (await sha256b64u(h.chain0[0].ros)) !== pin) return null
+    c = [...h.chain0.slice(0, at), ...roster]
+  }
+  const v = await verifyRosterChain(c, { directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now })
+  return v.ok && accountAnchor(v.value) ? c : null
 }
 
 /** Where the head a certificate names sits in a chain (it was verified to be there). */
@@ -551,5 +805,15 @@ export const indexedStore: Store = {
     const wrote = await swap(expect, (s) => { s.delete('held'); if (last) s.put(last, 'last'); else s.delete('last') })
     if (wrote) changed()
     return wrote
+  },
+  async getClock() {
+    try {
+      const db = await open()
+      try { return ((await tx(db, 'readonly', (s) => s.get('clock'))) as SignClock | undefined) ?? null } finally { db.close() }
+    } catch { return null }
+  },
+  async putClock(c) {
+    const db = await open()
+    try { await tx(db, 'readwrite', (s) => { s.put(c, 'clock') }) } finally { db.close() }
   },
 }

@@ -149,9 +149,66 @@ object Gate1 {
      * inside another tag's name (`<meta<style><script>…`, found by home-ios's
      * WebKit oracle).
      */
+    /** The ids the loader reads its code from (kernel/src/gate1.ts CODE_IDS). */
+    val CODE_IDS = listOf("bento-rt", "bento-rt-css")
+    /** Ids exactly one element may carry: the code ids and the document block (kernel/src/gate1.ts UNIQUE_IDS). */
+    val UNIQUE_IDS = CODE_IDS + "bento-doc"
+
+    /**
+     * An attribute value with its NUMERIC character references decoded, as a
+     * browser decodes them (kernel/src/gate1.ts decodeNumericRefs): "&#" and
+     * decimal digits, or "&#x"/"&#X" and hex digits, the ";" optional; zero, a
+     * surrogate or past U+10FFFF is U+FFFD. Named references stay as written: none
+     * decodes to a code id's characters. Exact for every ASCII result.
+     */
+    /** A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the tokenizer's doing, and the URL parser does not trim it), then numeric references decoded, C0 controls and spaces trimmed. */
+    private fun urlValue(v: String): String = decodeNumericRefs(v.replace('\u0000', '\uFFFD')).trim { it <= ' ' }
+    /** A data: URL, the scheme compared ASCII case-insensitively. */
+    private fun isDataUrl(v: String): Boolean = asciiLower(urlValue(v)).startsWith("data:")
+    /** "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry. */
+    private fun localRef(v: String): Boolean = urlValue(v).startsWith("#") || isDataUrl(v)
+
+    fun decodeNumericRefs(v: String): String {
+        val out = StringBuilder(v.length)
+        var i = 0
+        while (i < v.length) {
+            if (v[i] == '&' && i + 1 < v.length && v[i + 1] == '#') {
+                var j = i + 2
+                val hex = j < v.length && (v[j] == 'x' || v[j] == 'X')
+                if (hex) j++
+                val start = j
+                var n = 0L
+                var over = false
+                while (j < v.length) {
+                    val c = v[j]
+                    val d = when {
+                        c in '0'..'9' -> c - '0'
+                        hex && c in 'a'..'f' -> c - 'a' + 10
+                        hex && c in 'A'..'F' -> c - 'A' + 10
+                        else -> -1
+                    }
+                    if (d < 0) break
+                    if (!over) { n = n * (if (hex) 16 else 10) + d; if (n > 0x10FFFF) over = true }
+                    j++
+                }
+                if (j > start) {
+                    if (j < v.length && v[j] == ';') j++
+                    val cp = if (over || n == 0L || n in 0xD800L..0xDFFFL) 0xFFFD else n.toInt()
+                    out.appendCodePoint(cp)
+                    i = j; continue
+                }
+            }
+            out.append(v[i]); i++
+        }
+        return out.toString()
+    }
+
     private fun walk(html: String): Walk {
         val blocks = ArrayList<Block>()
         val problems = ArrayList<String>()
+        // getElementById matches an element of any kind by its id, numeric character
+        // references decoded: exactly one element may carry each UNIQUE_IDS id.
+        val codeIds = LinkedHashMap<String, Int>()
         val lower = asciiLower(html)
         var i = 0
         while (true) {
@@ -194,7 +251,21 @@ object Gate1 {
             // raw text to a browser, so "<!--" in them starts no comment: Bento writes none
             if (name in setOf("xmp", "noembed", "noframes", "noscript", "plaintext")) problems += "a <$name>"
             if (name == "meta" && META_BAD.containsMatchIn(tag.attrs["http-equiv"] ?: "")) problems += "a <meta> refresh or CSP"
+            // a browser decodes character references first: "&#114;efresh" IS a refresh.
+            // Bento writes no "&" in an http-equiv, so any is refused.
+            if (name == "meta" && (tag.attrs["http-equiv"] ?: "").contains('&')) problems += "a <meta> http-equiv carrying a character reference"
+            tag.attrs["id"]?.let { raw ->
+                val id = decodeNumericRefs(raw)
+                if (id in UNIQUE_IDS) codeIds[id] = (codeIds[id] ?: 0) + 1
+            }
             if (tag.attrs.keys.any { it.startsWith("on") }) problems += "an on*= attribute on <$name>"
+            // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
+            if (name == "form") problems += "a <form>"
+            if (tag.attrs.containsKey("ping")) problems += "a ping= attribute on <$name>"
+            if ((name == "use" || name == "image" || name == "feimage") && listOf("href", "xlink:href").any { n -> tag.attrs[n]?.let { !localRef(it) } ?: false })
+                problems += "a <$name> whose href is not \"#…\" or data:"
+            if (name == "link" && !(asciiLower(tag.attrs["rel"] ?: "").trim { it == '\t' || it == '\n' || it == '\u000C' || it == '\r' || it == ' ' } == "icon" && isDataUrl(tag.attrs["href"] ?: "")))
+                problems += "a <link> other than a data: icon"
             if (name == "script" && (tag.duplicate || tag.slash))
                 problems += "a <script> start tag with a ${if (tag.duplicate) "duplicate attribute" else "\"/\" between attributes"} (Bento writes neither)"
             if (name in RAW_TEXT) {
@@ -213,6 +284,7 @@ object Gate1 {
             }
             i = tag.end
         }
+        for ((id, n) in codeIds) if (n > 1) problems += "$n elements carry the id $id (exactly one may)"
         return Walk(blocks, problems)
     }
 
@@ -234,6 +306,8 @@ object Gate1 {
         val w = walk(html)
         val problems = ArrayList(w.problems)
         for (b in w.blocks) if (isDataScript(b) && b.text.contains('<')) problems += "the ${b.type} block contains \"<\""
+        // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+        if (html.contains('\u0000')) problems += "a raw NUL character (Bento writes none)"
         return problems
     }
 

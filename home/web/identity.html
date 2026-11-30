@@ -1,6 +1,20 @@
 <style>
   .id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 14px }
   .id p { margin: 0; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere }
+  /* bento/id's consent dialog (consent.ts): an OPAQUE layer over the whole page, the document's frame included */
+  .idc-layer { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg) }
+  .idc-card { max-width: 460px; width: 100%; padding: 20px 22px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: 0 8px 32px rgba(0, 0, 0, .18) }
+  .idc-card:focus { outline: none }
+  .idc-card h2 { font-size: 18px; margin: 0 0 10px }
+  .idc-card p { margin: 0 0 10px; overflow-wrap: anywhere }
+  .idc-file { font-weight: 600; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg) }
+  .idc-caveat { color: var(--muted); font-size: 13px }
+  /* the indicator (idport.ts): its own strip under the bar, the address always whole (it wraps) */
+  .id-in-use { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 14px }
+  .id-in-use[hidden], body:not(.viewing) .id-in-use { display: none }
+  .id-in-use > span { font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 12em }
+  .id-in-use button { padding: 2px 12px; font-size: 13px; flex: 0 0 auto }
+  .idc-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px }
 </style>
 <section class="id" id="id-box" hidden>
   <p id="id-text"></p>

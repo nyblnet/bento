@@ -63,6 +63,14 @@
 //     → 403 { error: 'unknown' } not a browser key enrolled for that address;
 //     → 200 { ok: true, retiredAt }: every later check-in by that key is
 //       403 retired (a key already retired: the first time).
+//   A DELETED account (D-A4, server/directory/src/deletion.js deletedAnswer):
+//   both challenges answer 410 { error: 'deleted', deleted: { text, sig } },
+//   a check-in whose challenge was issued before the deletion answers 403
+//   with the same body (its nonce spent first), and a retirement 403 unknown
+//   (the certificates are gone). `deleted` is the kernel's rdel. text
+//   (kernel/src/roster.ts buildRdel / verifyDeletion) under a directory key.
+//   Never 404 or 'unknown' for the challenges: those are an address that never
+//   had an account. Here: deleteAccount(address) / restoreAccount(address).
 //   `incidents` is every published incident record, [{ id, from, to }]
 //   (directory clock, ms; `to` null while open). bento/home honours them.
 //   The real directory (SD5) adds `inc` and `sig` to each: the kernel's inc.
@@ -77,7 +85,7 @@
 
 import { parseDeviceCert, buildWatt, verifyWren, verifyWret, CEREMONY_CAP_MS, WATT_MAX_MS } from '../../kernel/src/devices.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../../kernel/src/statements.ts'
-import { parseRos } from '../../kernel/src/roster.ts'
+import { parseRos, buildRdel, accountNameOf, DELETE_WAIT_MS } from '../../kernel/src/roster.ts'
 import { verifyAssertion, statementChallenge } from '../../kernel/src/webauthn.ts'
 
 export const HOME = 'https://home.bento.page'
@@ -98,9 +106,11 @@ export function directoryStub({ accounts, credentials, key, now }) {
   const incidents = []
   const log = []
   const hostile = {}               // { watt48h, rogue: { kid, key, links } }
+  const deleted = new Map()        // address → { text, sig }: the account's rdel. record; its chain no longer answers
 
   const fresh = () => b64uEnc(crypto.getRandomValues(new Uint8Array(24)))
   const head = async (address) => {
+    if (deleted.has(address)) return null
     const links = accounts.get(address)
     if (!links) return null
     const last = links[links.length - 1]
@@ -132,6 +142,7 @@ export function directoryStub({ accounts, credentials, key, now }) {
     if (!b || typeof b !== 'object') return out(400, { error: 'bad-request' })
 
     if (path === '/v1/web/challenge' || path === '/v1/home/challenge' || path === '/v1/home/retire/challenge') {
+      if (deleted.has(b.address)) return out(410, { error: 'deleted', deleted: deleted.get(b.address) })
       const h = await head(b.address)
       if (!h) return out(404, { error: 'not-found' })
       const nonce = fresh(), at = now()
@@ -167,6 +178,10 @@ export function directoryStub({ accounts, credentials, key, now }) {
       const v = await verifyWren(b.wren, b.sig)
       if (!v.ok) return out(400, { error: 'wren' })
       if (!spend(v.value.challenge, 'home', v.value.address)) return out(400, { error: 'nonce' })
+      if (deleted.has(v.value.address)) {
+        log.push({ k: 'checkin', W: v.value.devicePub, pin: b.pin ?? null, at: now(), known: false, deleted: true })
+        return out(403, { error: 'deleted', deleted: deleted.get(v.value.address) })
+      }
       const rec = certs.get(v.value.devicePub)
       log.push({ k: 'checkin', W: v.value.devicePub, pin: b.pin ?? null, at: now(), known: !!rec })
       if (!rec || rec.address !== v.value.address) return out(403, { error: 'unknown', incidents })
@@ -188,12 +203,31 @@ export function directoryStub({ accounts, credentials, key, now }) {
       if (v.value.newPub !== null) return out(400, { error: 'successor' })
       if (!spend(v.value.dirNonce, 'retire', v.value.address)) return out(400, { error: 'nonce' })
       const rec = certs.get(v.value.oldPub)
-      if (!rec || rec.address !== v.value.address) return out(403, { error: 'unknown' })
+      if (!rec || rec.address !== v.value.address || deleted.has(v.value.address)) return out(403, { error: 'unknown' })
       if (!retired.has(v.value.oldPub)) retired.set(v.value.oldPub, now())
       return out(200, { ok: true, retiredAt: retired.get(v.value.oldPub) })
     }
     return out(404, { error: 'not-found' })
   }
 
-  return { handle, certs, revoked, retired, incidents, log, hostile, nonces, mailbox }
+  /**
+   * Delete an account, as the directory carries out a member's deletion: the
+   * rdel. record names its last head, asked for DELETE_WAIT_MS before now,
+   * signed by `signer` (default: the stub's own key). Answers the record.
+   */
+  async function deleteAccount(address, { signer = key, requestedAt, deletedAt } = {}) {
+    const links = accounts.get(address)
+    const last = links[links.length - 1]
+    const h = await parseRos(last.ros)
+    const t = deletedAt ?? now()
+    const text = buildRdel({ accountName: b64uEnc(await accountNameOf(address)), lastHeadHash: await sha256b64u(last.ros), lastSeq: h.value.seq,
+      requestedAt: requestedAt ?? t - DELETE_WAIT_MS, deletedAt: t, by: 'm', kid: signer.kid })
+    const rec = { text, sig: await signStatement(signer.key, text) }
+    deleted.set(address, rec)
+    log.push({ k: 'deleted', address, at: t })
+    return rec
+  }
+  const restoreAccount = (address) => { deleted.delete(address) }
+
+  return { handle, certs, revoked, retired, incidents, log, hostile, nonces, mailbox, deleted, deleteAccount, restoreAccount }
 }

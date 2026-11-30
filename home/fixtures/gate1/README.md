@@ -101,12 +101,22 @@ Two parsing rules the reference got wrong once, so state them exactly:
   turns `İ` into two UTF-16 units. Searching a folded copy while slicing the
   original then drifts: a genuine Turkish document reads as unknown, and a run
   of `İ` before a `<style>` hides a later script.
+- **Character references, where a value is judged.** A browser decodes them in
+  attribute values before it compares. A `<meta>` whose `http-equiv` carries
+  any `&` is refused (`&#114;efresh` IS a refresh; Bento writes no `&` there).
+  An `id` is compared with its NUMERIC references decoded: `&#` and decimal
+  digits, or `&#x`/`&#X` and hex digits, the `;` optional; zero, a surrogate or
+  past U+10FFFF is U+FFFD. Named references stay as written: of the spec's
+  2,231, only `&fjlig;` decodes to ASCII letters ("fj"), and no unique id holds
+  "fj", so none can make one.
 
 ## The served path: the rules
 
 A file is a release's only if ONE history entry matches EVERY block:
 1. **Exactly one block per id:** `bento-rt`, `bento-rt-css`, each hash equal to
-   its pin.
+   its pin. And exactly one ELEMENT of any kind in the whole file carries each
+   of those ids, or `bento-doc`, compared decoded as above (`getElementById`
+   matches any element by its decoded id).
 2. **The grammar.** A `<script>` is inert ONLY if its `type` is exactly one of
    `application/bento+json`, `application/bento+lang`, `bento/deflate-b64`,
    `bento/deflate-b86` or `bento/lzma-b91`. The match is case-sensitive, and the script must have no
@@ -122,6 +132,15 @@ A file is a release's only if ONE history entry matches EVERY block:
      `]]>` inside `<svg>`, at the first `>` elsewhere);
    - a `<meta http-equiv>` refresh or CSP;
    - any `on*=` attribute;
+   - a `<form>`, and any `ping=` attribute;
+   - an svg `<use>`, `<image>` or `<feImage>` whose `href` or `xlink:href` is not
+     `#…` or a `data:` URL (read as a browser reads a URL attribute: a raw NUL is
+     U+FFFD, which is never trimmed; numeric references decoded; C0 controls and
+     spaces trimmed; the scheme case-insensitive);
+   - a `<link>`, unless its `rel` is `icon` (ASCII whitespace trimmed,
+     case-insensitive) and its `href` is a `data:` URL (the favicon slides writes);
+     (These four are shapes Bento never writes. Gate 1 is not a beacon ban: `<img>`,
+     media, CSS `url()` and the like pass and fetch, under the host's CSP.)
    - a comment holding `<script`;
    - a `<style>`, `<title>` or `<textarea>` holding `<` before an ASCII
      letter, `!`, `/` or `?`, wherever it sits. Inside `<svg>` or `<math>`
@@ -131,6 +150,11 @@ A file is a release's only if ONE history entry matches EVERY block:
      everywhere and is allowed;
    - a data block containing `<`. Bento's never do: the JSON is escaped and the
      b64/b86 alphabets exclude it.
+   - a raw U+0000 ANYWHERE in the file, blocks included. Bento writes none (its
+     JSON escapes control characters as `\u0000`, six ordinary characters), and
+     every tag a UTF-16 misreading of a file could hide carries one. A host that
+     reads bytes must still require exact UTF-8 first: this rule is defence in
+     depth beside that, not instead of it.
 4. **No match, a partial match, or two matching entries:** UNKNOWN.
 
 The verdict comes with the CSP to serve the file under (`hostPolicy`):

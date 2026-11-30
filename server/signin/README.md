@@ -61,7 +61,7 @@ press, never from a message. These pages answer no message and post none.
 |---|---|
 | `/setup#v=1&e=<address>&t=<token>` | a mailed setup link (G13): make a passkey for the address, then sign in with it once |
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
-| `/account` | sign in on this host; ask for a setup or reset link; sign out every browser; stop a waiting reset |
+| `/account` | sign in on this host; ask for a setup or reset link; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
 The rules (`public/account-client.js`; each has a rig row and a mutant):
 
@@ -97,13 +97,22 @@ The rules (`public/account-client.js`; each has a rig row and a mutant):
    account's age, the signer and the proof; the page only names the refusal.
 7. **No recovery code on the web** (X7): no page makes, shows or asks for one.
    The setup page says what a browser-only account loses (X3).
+7. **Delete this account** is a member's assertion over the kernel's `adel.`
+   (`adelText`, which the directory rig checks writes exactly what the
+   kernel's `buildAdel` writes) for the account this host is signed in to,
+   after a confirmation screen that names it and says it waits 72 hours.
+   Every refusal the directory can give before the passkey prompt comes before
+   it (no account, deleted, a change already waiting, the route not live), so
+   no ceremony runs for a request that cannot be taken. An opener's message
+   never starts one (rule 5 above). Deleting without a passkey is not built.
 
 ## Directory routes for the pages
 
 `public/account-client.js` is the pages' seam. The routes the directory has
 are used as they are: `/v1/roster/setup/start`, `/v1/roster/reset/start`,
 `/v1/roster/challenge`, `/v1/roster/setup`, `/v1/roster/reset`, the roster
-read `GET /v1/roster?e=` and `/v1/roster/reset/void`, and the four below,
+read `GET /v1/roster?e=` and `/v1/roster/reset/void`, for a deletion
+`/v1/roster/delete/challenge` and `/v1/roster/delete`, and the four below,
 whose contract, check by check, is
 `scripts/lib/id-signin-directory-stub.mjs`, which the rigs run against:
 

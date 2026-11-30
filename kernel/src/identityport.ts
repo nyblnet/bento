@@ -292,7 +292,8 @@ export function serveIdentity(port: PortLike, o: ServeIdentityOptions): Identity
     if (stats.dropped >= L.maxDrops) session.close()
   }
   const gate = (why: keyof IdentityStats['gated']) => { stats.gated[why] = (stats.gated[why] ?? 0) + 1; o.onEvent?.({ kind: 'gated', reason: why }) }
-  const served = (m: Record<string, unknown>) => { stats.served++; o.onEvent?.({ kind: 'served' }); send(m) }
+  // An answer that finishes after close is never posted, so it is not counted or reported as served
+  const served = (m: Record<string, unknown>) => { if (closed) return; stats.served++; o.onEvent?.({ kind: 'served' }); send(m) }
   const bad = () => { stats.malformed++; o.onEvent?.({ kind: 'malformed' }) }
 
   const handle = async (r: IdentityRequest): Promise<void> => {

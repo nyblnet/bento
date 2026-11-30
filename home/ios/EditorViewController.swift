@@ -406,18 +406,9 @@ final class EditorViewController: UIViewController, WKScriptMessageHandler, WKUR
     /// a name read from the file. A fresh shell, which is what New writes, has an
     /// empty document block and names no app at all (measured on the 1.2.10 shell).
     static func gate(_ html: Data) -> Gate1.Served {
-        let held = ReleaseHistory.held()
-        guard !held.isEmpty else { return .unknown("no release history on this device yet") }
-        let text = Gate1.u(String(decoding: html, as: UTF8.self))
-        let (v, _) = Gate1.verifyServedHeld(text, held)
-        // A runtime no held release carries offers "check for updates". It never
-        // claims the file IS newer: files carry no version, and a tampered file
-        // looks exactly the same. (The words the person sees are the
-        // maintainer's to set; this is the reason it carries.)
-        if case .unknown = v, !held.contains(where: { Gate1.runtimeKnown(text, history: $0) }) {
-            return .unknown("matches no release this app holds: check for updates, it may be from a newer version")
-        }
-        return v
+        // Bytes that are not exact UTF-8 are unknown before the gate reads them
+        // (ServedBytes): the browser must decode the very text gate 1 judged.
+        ServedBytes.judge(html, held: ReleaseHistory.held())
     }
 
     #if DEBUG

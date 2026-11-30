@@ -225,6 +225,9 @@ fn raw_text_end(lower: &str, name: &str, from: usize) -> Option<usize> {
 /// browser reads as "meta<style") can never be taken for a style element.
 fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
     let (mut blocks, mut problems) = (vec![], vec![]);
+    // getElementById matches an element of any kind by its id, numeric character
+    // references decoded: exactly one element may carry each UNIQUE_IDS id.
+    let mut code_ids: Vec<(String, usize)> = vec![];
     let lower = ascii_lower(html);
     let b = html.as_bytes();
     let mut i = 0;
@@ -268,7 +271,25 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
         // raw text to a browser, so "<!--" in them starts no comment: Bento writes none
         if ["xmp", "noembed", "noframes", "noscript", "plaintext"].contains(&name.as_str()) { problems.push(format!("a <{name}>")) }
         if name == "meta" && tag.get("http-equiv").is_some_and(meta_kind) { problems.push("a <meta> refresh or CSP".into()) }
+        // a browser decodes character references first: "&#114;efresh" IS a refresh.
+        // Bento writes no "&" in an http-equiv, so any is refused.
+        if name == "meta" && tag.get("http-equiv").is_some_and(|v| v.contains('&')) { problems.push("a <meta> http-equiv carrying a character reference".into()) }
+        if let Some(raw_id) = tag.get("id") {
+            let id = decode_numeric_refs(raw_id);
+            if UNIQUE_IDS.contains(&id.as_str()) {
+                match code_ids.iter_mut().find(|(k, _)| *k == id) { Some(e) => e.1 += 1, None => code_ids.push((id, 1)) }
+            }
+        }
         if tag.attrs.iter().any(|(n, _)| n.starts_with("on")) { problems.push(format!("an on*= attribute on <{name}>")) }
+        // markup that reaches the network or sends what a person types (kernel/src/gate1.ts)
+        if name == "form" { problems.push("a <form>".into()) }
+        if tag.get("ping").is_some() { problems.push(format!("a ping= attribute on <{name}>")) }
+        if (name == "use" || name == "image" || name == "feimage") && ["href", "xlink:href"].iter().any(|n| tag.get(n).is_some_and(|v| !local_ref(v))) {
+            problems.push(format!("a <{name}> whose href is not \"#…\" or data:"))
+        }
+        if name == "link" && !(ascii_lower(tag.get("rel").unwrap_or("")).trim_matches(|c| matches!(c, '\t' | '\n' | '\x0C' | '\r' | ' ')) == "icon" && is_data_url(tag.get("href").unwrap_or(""))) {
+            problems.push("a <link> other than a data: icon".into())
+        }
         if name == "script" && (tag.duplicate || tag.slash) {
             problems.push(format!("a <script> start tag with a {} (Bento writes neither)", if tag.duplicate { "duplicate attribute" } else { "\"/\" between attributes" }));
         }
@@ -301,7 +322,52 @@ fn walk(html: &str) -> (Vec<Block<'_>>, Vec<String>) {
         }
         i = tag.end;
     }
+    for (id, n) in &code_ids { if *n > 1 { problems.push(format!("{n} elements carry the id {id} (exactly one may)")) } }
     (blocks, problems)
+}
+
+/// An attribute value with its NUMERIC character references decoded, as a browser
+/// decodes them (kernel/src/gate1.ts decodeNumericRefs): "&#" and decimal digits, or
+/// "&#x"/"&#X" and hex digits, the ";" optional; zero, a surrogate or past U+10FFFF
+/// is U+FFFD. Named references stay as written: none decodes to a code id's
+/// characters. Exact for every ASCII result.
+/// A URL attribute's value as a browser reads it: a raw NUL is already U+FFFD (the
+/// tokenizer's doing, and the URL parser does not trim it), then numeric references
+/// decoded, C0 controls and spaces trimmed.
+fn url_value(v: &str) -> String { decode_numeric_refs(&v.replace('\0', "\u{FFFD}")).trim_matches(|c: char| c <= '\u{20}').to_string() }
+/// A data: URL, the scheme compared ASCII case-insensitively.
+fn is_data_url(v: &str) -> bool { url_value(v).get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) }
+/// "#…" (this document) or a data: URL: the only hrefs a <use>/<image> may carry.
+fn local_ref(v: &str) -> bool { url_value(v).starts_with('#') || is_data_url(v) }
+
+pub fn decode_numeric_refs(v: &str) -> String {
+    let b = v.as_bytes();
+    let mut out = String::with_capacity(v.len());
+    let (mut i, mut copied) = (0, 0);
+    while i < b.len() {
+        if b[i] == b'&' && b.get(i + 1) == Some(&b'#') {
+            let mut j = i + 2;
+            let hex = matches!(b.get(j), Some(b'x' | b'X'));
+            if hex { j += 1 }
+            let start = j;
+            let (mut n, mut over) = (0u64, false);
+            while let Some(d) = b.get(j).and_then(|c| (*c as char).to_digit(if hex { 16 } else { 10 })) {
+                if !over { n = n * if hex { 16 } else { 10 } + d as u64; if n > 0x10FFFF { over = true } }
+                j += 1;
+            }
+            if j > start {
+                if b.get(j) == Some(&b';') { j += 1 }
+                out.push_str(&v[copied..i]);
+                out.push(if over || n == 0 { '\u{FFFD}' } else { char::from_u32(n as u32).unwrap_or('\u{FFFD}') });
+                i = j;
+                copied = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&v[copied..]);
+    out
 }
 
 /// Every <script> and <style> element in the file, with its raw text, in document order.
@@ -310,6 +376,11 @@ pub fn scan_blocks(html: &str) -> Vec<Block<'_>> {
 }
 
 // --- the grammar (security, 2026-10-21) ------------------------------------------
+
+/// The ids the loader reads its code from (kernel/src/gate1.ts CODE_IDS).
+pub const CODE_IDS: [&str; 2] = ["bento-rt", "bento-rt-css"];
+/// Ids exactly one element may carry: the code ids and the document block (kernel/src/gate1.ts UNIQUE_IDS).
+pub const UNIQUE_IDS: [&str; 3] = ["bento-rt", "bento-rt-css", "bento-doc"];
 
 pub const DATA_TYPES: [&str; 5] = ["application/bento+json", "application/bento+lang", "bento/deflate-b64", "bento/deflate-b86", "bento/lzma-b91"];
 
@@ -336,6 +407,8 @@ pub fn markup_problems(html: &str) -> Vec<String> {
     for bl in blocks.iter().filter(|b| is_data_script(b) && b.text.contains('<')) {
         problems.push(format!("the {} block contains \"<\"", bl.type_.as_deref().unwrap_or("")));
     }
+    // defence in depth: Bento writes no U+0000 anywhere (kernel/src/gate1.ts)
+    if html.contains('\0') { problems.push("a raw NUL character (Bento writes none)".into()) }
     problems
 }
 

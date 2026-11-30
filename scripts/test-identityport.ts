@@ -497,6 +497,23 @@ section('[K3 limits]', 'flow: in-flight and rate caps, close at maxDrops, teardo
   const hc = open()
   hc.s.close()
   ok((await raw(hc.port, [M(1, 'whoami')])).length === 0 && hc.calls.length === 0, 'close(): nothing answered, the agent never asked')
+  // an answer still in flight at close(): never posted, so never counted or reported as served
+  {
+    let let1: () => void = () => {}
+    const g1 = new Promise<void>((r) => { let1 = r })
+    const events: string[] = []
+    const ch = new MessageChannel()
+    const agent = { whoami: async () => { await g1; return identity }, sign: async () => ({ ok: false, reason: 'declined' }), resolve: async () => null }
+    const sv = P.serveIdentity(ch.port1, { entry: 'entry-1', docId: 'doc-1', agent, onEvent: (e: { kind: string }) => events.push(e.kind) })
+    const got: unknown[] = []
+    ch.port2.addEventListener('message', (e) => got.push(e.data)); ch.port2.start()
+    ch.port2.postMessage(M(1, 'whoami')); await sleep(20)
+    sv.close()
+    let1(); await sleep(30)
+    ok(got.length === 0 && sv.stats.served === 0 && !events.includes('served') && events.includes('closed'),
+      `close() with an answer in flight: nothing posted, served stays 0, no 'served' event (posted ${got.length}, served ${sv.stats.served}, events ${events.join(',')})`)
+    ch.port2.close()
+  }
   // the protocol source never reads an origin or posts to a window (a wire rule, tagged as one)
   current = '[K1 wire]'
   const src = readFileSync(join(KS, 'identityport.ts'), 'utf8').replace(/^\s*\/\/.*$/gm, '')

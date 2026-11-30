@@ -7,6 +7,8 @@
 //   node scripts/test-home-web-identity.mjs --chrome     # the installed Google Chrome
 //   node scripts/test-home-web-identity.mjs --mutants    # each mutant, red on its row
 //   node scripts/test-home-web-identity.mjs --mutants <name>
+//   node scripts/test-home-web-identity.mjs --rows '[W5]'   # only the rows whose name contains it
+//   node scripts/test-home-web-identity.mjs --try           # a headed browser, signed in, a deck open: by hand
 //
 // Every origin is routed in-process. https://home.bento.page is the library
 // built with --identity (home/web/build.mjs) and served with its own _headers;
@@ -22,6 +24,16 @@
 // MUTANT: a library built with one edit that breaks it (or the built page with
 // its policy loosened), under which its row must go red. A mutant whose edit
 // no longer applies fails the build, so the rig.
+//
+// Every build here is an IDENTITY-PORT build (--dev --identity with a test key
+// file), so the [W*] and [A9] rows (security ruling ID3) also route the frame
+// site and a cross-origin embed, open a slides 1.2.10 deck through the file
+// input, and drive the document's `__bentoIdentity` from inside its frame:
+// the frozen global, port isolation, the §2c-1 caller check and the §2c-4 embed
+// gate, the library's consent dialog (A10, a mutant per guard), per-open
+// consent, routine signing and its limits (A11), offline resolve, and a build
+// without the port ([W10]), and the bar's sign that an open holds the identity, with its
+// withdraw ([N3]). Security's Q6 consent-chrome probe is its own run.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -32,16 +44,34 @@ import { parseHeaders } from '../home/web/serve.mjs'
 import { homeWebHostingProblems } from './check-home-web-hosting.mjs'
 import { directoryStub, HOME, SIGNIN as S } from './lib/id-web-directory-stub.mjs'
 import { K, chainOf, ADDRESS, T, H as HOUR, assertion as softAssertion } from './lib/roster-build.ts'
-import { verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
-import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren } from '../kernel/src/devices.ts'
+import { verifyRosterChain, verifyDeletion, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
+import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren, buildWatt, parseWatt } from '../kernel/src/devices.ts'
+import { spliceDoc } from '../home/web/src/verify.ts'
+import { anchors, homeWebSrc } from './lib/mutant-anchors.mjs'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+// imported where the browser launches, after MUTANTS: the anchor check runs where Playwright is not installed
+const playwright = () => import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const CHROME = process.argv.includes('--chrome')
 const MUTANTS_RUN = process.argv.includes('--mutants')
 const ONLY = MUTANTS_RUN ? process.argv[process.argv.indexOf('--mutants') + 1] : undefined
+// --rows <text>: only the rows whose name contains it (development)
+const ROWS_ONLY = process.argv.includes('--rows') ? process.argv[process.argv.indexOf('--rows') + 1] : null
 const DIR = 'https://id.bento.page', ATTACKER = 'https://attacker.example'
+// the frame site every build here names, and a cross-origin https: page a document embeds (ID3 W4)
+const FRAME = 'https://frame.example', EMBED = 'https://embed.example'
+// The embedded page posts identity-shaped requests to every window it can name, then
+// says it ran (window.__ran: the rig reads it in the embed's own frame).
+const EMBED_HTML = `<!doctype html><meta charset=utf-8><title>embed</title><script>
+let n = 0
+const ws = [top, parent]
+try { for (let i = 0; i < top.frames.length; i++) ws.push(top.frames[i]) } catch {}
+for (const w of ws) for (const req of [{ op: 'whoami' }, { op: 'sign', purpose: 'show', payload: 'live' }, { op: 'resolve', pub: 'A'.repeat(87) }]) {
+  try { w.postMessage({ t: 'bento-id', v: 1, id: ++n, ...req }, '*') } catch {}
+}
+window.__ran = n
+</script>`
 const DAY = 24 * HOUR
 const T0 = T + 40 * DAY
 
@@ -122,8 +152,8 @@ async function signinSite(edit) {
 const S_SWAP_KX = ['public/signin.js', 'wdevText({ W: request.W, kx: request.kx,', `wdevText({ W: request.W, kx: '${EVIL_KX}',`]
 
 // ---- the browser ------------------------------------------------------------------------
-const browser = await chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
-console.log(`${CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}`)
+// launched after MUTANTS are defined (so scripts/test-mutant-anchors.mjs can read them without a browser)
+let browser = null
 const sockets = [], refused = [], statusAsked = []
 const STATUS_URL = 'https://bento.page/releases/home/status.json'
 
@@ -148,6 +178,8 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   st.serve = (d) => {
     st.libRules = parseHeaders(readFileSync(join(d, 'library/_headers'), 'utf8'))
     st.libHtml = readFileSync(join(d, 'library/index.html'))
+    st.frameRules = parseHeaders(readFileSync(join(d, 'frame/_headers'), 'utf8'))
+    st.frameHtml = readFileSync(join(d, 'frame/frame.html'))
   }
   st.serve(dist)
 
@@ -167,6 +199,15 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
     for (const r of st.libRules) if (r.pattern === p) for (const [k, v] of r.headers) headers[k.toLowerCase()] = v
     return route.fulfill({ status: 200, headers, body: st.libHtml })
   })
+  // the frame site, with its own header policy (the sandbox directive makes it opaque), and a cross-origin page a document embeds
+  await ctx.route(`${FRAME}/**`, (route) => {
+    const p = new URL(route.request().url()).pathname
+    if (p !== '/frame.html') return route.fulfill({ status: 404, body: '' })
+    const headers = { 'content-type': 'text/html; charset=utf-8' }
+    for (const r of st.frameRules) if (r.pattern === p) for (const [k, v] of r.headers) headers[k.toLowerCase()] = v
+    return route.fulfill({ status: 200, headers, body: st.frameHtml })
+  })
+  await ctx.route(`${EMBED}/**`, (route) => route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: EMBED_HTML }))
   await ctx.route(`${S}/**`, async (route) => {
     const res = await s(new Request(route.request().url(), { method: route.request().method() }))
     return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) })
@@ -253,13 +294,13 @@ const held = (st) => st.page.evaluate(() => new Promise((res) => {
     const db = r.result
     if (!db.objectStoreNames.contains('agent')) return res({ held: null, last: null, keys: [] })
     const t = db.transaction('agent')
-    const s = t.objectStore('agent'), g = s.get('held'), l = s.get('last'), k = s.getAllKeys()
+    const s = t.objectStore('agent'), g = s.get('held'), l = s.get('last'), k = s.getAllKeys(), c = s.get('clock')
     t.oncomplete = async () => {
       const h = g.result
       const ex = async (key) => { try { await crypto.subtle.exportKey('pkcs8', key); return 'exported' } catch (e) { return e.name } }
       const jwk = async (key) => { try { await crypto.subtle.exportKey('jwk', key); return 'exported' } catch (e) { return e.name } }
       res({
-        keys: k.result, last: l.result ?? null,
+        keys: k.result, last: l.result ?? null, clock: c.result ?? null,
         held: h ? {
           address: h.address, label: h.label, Wpub: h.Wpub, kxPub: h.kxPub, cert: h.cert, signer: h.signer, assertion: h.assertion,
           watt: h.watt, wattSig: h.wattSig, ceremonyAt: h.ceremonyAt, expires: h.expires, roster: h.roster, pin: h.pin ?? null,
@@ -538,7 +579,9 @@ const ROWS = {
       [b.state === 'confirm' && c.box.state === 'signed-in' && !!one && !!two, `"Confirm it's you" ran a second ceremony (${b.state} → ${c.box.state})`],
       [!!two && two.Wpub !== one?.Wpub && two.kxPub !== one?.kxPub, 'the second certificate is for a new W and a new kx'],
       [enrol.length === 2 && enrol[0].W !== enrol[1].W && enrol[0].kx !== enrol[1].kx, 'the directory enrolled two different keys'],
-      [h.keys.length === 1 && h.keys[0] === 'held' && two?.ceremonyAt > one?.ceremonyAt, `one record is kept, the new one (${h.keys})`],
+      // beside it only the routine session's clock (identity.ts SignClock: a W pub and two times, no key), and it names the new W
+      [h.keys.filter((k) => k !== 'clock').join() === 'held' && two?.ceremonyAt > one?.ceremonyAt && (!h.keys.includes('clock') || h.clock?.Wpub === two?.Wpub),
+        `one record is kept, the new one (${h.keys}; clock for ${h.clock?.Wpub === two?.Wpub ? 'the new W' : h.clock ? 'another W' : 'none'})`],
     ]
   },
 
@@ -1067,8 +1110,10 @@ const ROWS = {
       [!!aNone, `tab B signs out, and tab A shows signed out within 1 s (${aNone ? ms + ' ms' : 'still ' + (await Promise.resolve('signed in'))})`],
       [hits === 0, `no request to the directory in between but the sign-out's retirement (${hits}: ${between.join(' ') || 'none'})`],
       [fromA === 0, `every one of them came from tab B, the tab that signed out: tab A sent nothing (${fromA})`],
-      [rets.length >= 1 && rets.every((x) => x.ok && x.W === W0 && x.successor === null),
-        `each retirement is a verified wret. for the key B held, without a successor (${JSON.stringify(rets.map((x) => [x.ok, x.W === W0, x.successor]))})`],
+      // exactly ONE: B holds the key in memory and reads a second copy back from IndexedDB (a structured clone,
+      // another object); counted by object, that was two wret. for one key (board, 2026-11-28)
+      [rets.length === 1 && rets.every((x) => x.ok && x.W === W0 && x.successor === null),
+        `exactly one retirement, a verified wret. for the key B held, without a successor (${JSON.stringify(rets.map((x) => [x.ok, x.W === W0, x.successor]))})`],
       [!h.held, 'the store is empty'],
     ]
   },
@@ -1197,6 +1242,167 @@ const ROWS = {
     return out
   },
 
+  // ---- account deletion (D-A4: 410 / deleted / 403, never 404 or unknown; A7: the agent's OWN account) ----
+  async 'a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    // at the check-in's challenge (410), at the check-in itself (403: a challenge issued before the deletion),
+    // and at the check-in a NEW ceremony makes (the account deleted while the sign-in window was open)
+    for (const at of ['challenge', 'checkin', 'ceremony']) {
+      const { agent, store, h0, net } = await raceSetup(Agent)
+      const calls = []
+      let rec = null
+      agent['net'] = async (url, init) => {
+        const p = new URL(url).pathname
+        calls.push(p)
+        if (!rec && ((at === 'challenge' && p === '/v1/home/challenge') || (at === 'checkin' && p === '/v1/home/checkin') || (at === 'ceremony' && p === '/v1/home/challenge')))
+          rec = await raceDir.deleteAccount(ADDRESS)
+        return net(url, init)
+      }
+      try {
+        let s, reason = null
+        if (at === 'ceremony') {
+          const host = fakeHost('enrolled')
+          const p = agent.signIn(host.win, true)
+          host.ready()
+          const r = await p
+          reason = r.ok ? 'ok' : r.reason
+          s = agent.status()
+        } else s = await agent.checkIn()
+        const kept = store.rec()
+        const first = calls.length
+        await sleep(50)
+        const s2 = await agent.checkIn()
+        const s3 = await agent.load()
+        await agent.signOut()
+        await sleep(50)
+        const retires = raceDir.log.filter((x) => x.k === 'retire' && x.W === h0.Wpub).length
+        const v = rec && kept.last?.deleted ? await verifyDeletion(kept.last.deleted.text, kept.last.deleted.sig, { directoryKeys: PINNED, address: ADDRESS, pinnedLink: h0.roster[0], now: raceClock }) : { ok: false }
+        const want = at === 'checkin' ? ['/v1/home/challenge', '/v1/home/checkin'] : ['/v1/home/challenge']
+        out.push(
+          [!!rec, `positive control (${at}): the directory deleted the account during the call (${!!rec})`],
+          [s.kind === 'ended' && s.why === 'deleted' && (at !== 'ceremony' || reason === 'deleted'), `${at}: the sign-in ends as deleted (${s.kind} ${s.why ?? ''}${reason ? ', signIn ' + reason : ''})`],
+          [!kept.held && kept.last?.why === 'deleted' && kept.last?.address === ADDRESS && v.ok, `${at}: the store holds no keys, and remembers the deletion with the record it was judged on, which the kernel verifies (${kept.last?.why}, ${v.ok})`],
+          [JSON.stringify(calls.slice(0, first)) === JSON.stringify(want), `${at}: one answer is enough, nothing is retried (${calls.slice(0, first).join(' ')})`],
+          [calls.length === first && s2.why === 'deleted' && s3.kind === 'ended' && s3.why === 'deleted' && retires === 0,
+            `${at}: after it no request at all: no check-in, no retirement, no ceremony, even past a reload and a Sign out (${calls.slice(first).join(' ') || 'none'}; ${retires} wret.)`],
+        )
+      } finally { raceDir.restoreAccount(ADDRESS) }
+    }
+    return out
+  },
+
+  async 'only a 410 or 403 that says deleted, with a record that verifies, is read as deleted'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    // records to hand back: the honest one, one under a key the build does not pin, one of an EARLIER account at
+    // the address (asked for before this browser's pin ripened), one for another address
+    const good = await raceDir.deleteAccount(ADDRESS); raceDir.restoreAccount(ADDRESS)
+    const rogue = await raceDir.deleteAccount(ADDRESS, { signer: { kid: 'dir-1', key: K.dirOther.key } }); raceDir.restoreAccount(ADDRESS)
+    const early = await raceDir.deleteAccount(ADDRESS, { requestedAt: T0 - 26 * DAY, deletedAt: T0 - 22 * DAY }); raceDir.restoreAccount(ADDRESS)
+    const bob = await raceDir.deleteAccount(BOB); raceDir.restoreAccount(BOB)
+    // [label, the route answered, status, body, what the sign-in must then be]
+    const cases = [
+      ['honest 410 at the challenge (positive control)', 'challenge', 410, { error: 'deleted', deleted: good }, 'deleted'],
+      ['honest 403 at the check-in (positive control)', 'checkin', 403, { error: 'deleted', deleted: good }, 'deleted'],
+      ["a retired route's 410 { error: 'gone' }", 'challenge', 410, { error: 'gone' }, 'signed-in'],
+      ['404 not-found (an address with no account)', 'challenge', 404, { error: 'not-found' }, 'signed-in'],
+      ["403 'revoked' is the key's, not the account's", 'checkin', 403, { error: 'revoked', incidents: [] }, 'revoked'],
+      ["403 'unknown' is the key's, not the account's", 'checkin', 403, { error: 'unknown', incidents: [] }, 'revoked'],
+      ["[absent] 403 'deleted' without a record", 'checkin', 403, { error: 'deleted' }, 'signed-in'],
+      ["[absent] 410 'deleted' without a record", 'challenge', 410, { error: 'deleted' }, 'signed-in'],
+      ['[absent] 410 with a good record but no error field', 'challenge', 410, { deleted: good }, 'signed-in'],
+      ["[absent] 410 'deleted' with a record missing its sig", 'challenge', 410, { error: 'deleted', deleted: { text: good.text } }, 'signed-in'],
+      ["404 that says 'deleted', with a good record", 'challenge', 404, { error: 'deleted', deleted: good }, 'signed-in'],
+      ["200 that says 'deleted', with a good record", 'checkin', 200, { error: 'deleted', deleted: good }, 'signed-in'],
+      ['410 deleted, record under a key the build does not pin', 'challenge', 410, { error: 'deleted', deleted: rogue }, 'signed-in'],
+      ["410 deleted, an earlier account's record (before this browser's pin)", 'challenge', 410, { error: 'deleted', deleted: early }, 'signed-in'],
+      ["410 deleted, another address's record", 'challenge', 410, { error: 'deleted', deleted: bob }, 'signed-in'],
+    ]
+    for (const [label, route, status, body, want] of cases) {
+      const { agent, store, net } = await raceSetup(Agent)
+      agent['net'] = async (url, init) => {
+        if (new URL(url).pathname === `/v1/home/${route}`) {
+          if (route === 'checkin') await net(url, init)   // spend the challenge, as the directory would
+          return new Response(JSON.stringify(body), { status })
+        }
+        return net(url, init)
+      }
+      const s = await agent.checkIn()
+      const got = s.kind === 'ended' ? s.why : s.kind
+      const last = store.rec().last
+      out.push([got === want && (want === 'deleted') === (last?.why === 'deleted') && (want === 'signed-in') === !!store.rec().held,
+        `${label}: ${got} (want ${want}; stored ${last?.why ?? (store.rec().held ? 'held' : 'nothing')})`])
+    }
+    return out
+  },
+
+  async 'two tabs: a deletion one tab saw shows in the other, and never ends the other tab\'s newer sign-in'(dist, edits) {
+    const { Agent } = await agentModule(edits)
+    const out = []
+    try {
+      const { agent: A, store, net } = await raceSetup(Agent)
+      const B = new Agent(store, net, () => raceClock)
+      const bIn = (await B.load()).kind
+      await raceDir.deleteAccount(ADDRESS)
+      const a = await A.checkIn()
+      let bCalls = 0
+      B['net'] = async (url, init) => { bCalls++; return net(url, init) }
+      const b = await B.load()
+      const b2 = await B.checkIn()
+      out.push([bIn === 'signed-in' && a.why === 'deleted', `positive control: B was signed in, A saw the deletion (${bIn}, ${a.why})`],
+        [b.kind === 'ended' && b.why === 'deleted' && b2.why === 'deleted' && bCalls === 0, `B re-reads the store: deleted, with no request of its own (${b.kind} ${b.why}, ${bCalls} requests)`])
+    } finally { raceDir.restoreAccount(ADDRESS) }
+    try {
+      // A's check-in is answered "deleted" while B, in another tab, has signed in anew (a new account at the address,
+      // or simply a later sign-in): A's late answer must not end what B now holds
+      const { agent: A, store, net } = await raceSetup(Agent)
+      const h1 = await heldRecord()
+      const rec = await raceDir.deleteAccount(ADDRESS)
+      A['net'] = async (url, init) => {
+        const r = await net(url, init)
+        if (new URL(url).pathname === '/v1/home/challenge') await store.put(h1)   // B's ceremony lands while A's answer is on its way
+        return r
+      }
+      const s = await A.checkIn()
+      out.push([!!rec && store.rec().held?.Wpub === h1.Wpub && store.rec().last === null && A['held']?.Wpub === h1.Wpub && s.kind === 'signed-in',
+        `B's newer record stays, and A takes it (${s.kind}; stored ${store.rec().held?.Wpub === h1.Wpub ? "B's record" : store.rec().last?.why ?? 'nothing'})`])
+    } finally { raceDir.restoreAccount(ADDRESS) }
+    return out
+  },
+
+  async 'the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const b = await st.ctx.newPage()
+    await b.goto(HOME + '/')
+    const bIn = await until(async () => { const x = await b.evaluate(() => [document.getElementById('id-box').dataset.ready, document.getElementById('id-box').dataset.state]); return x[0] === '1' && x[1] })
+    await sleep(300)
+    await st.dir.deleteAccount(ADDRESS)
+    const n = st.dirHits.length
+    await st.page.reload()
+    const a = await settled(st, ['', 'working', 'signed-in'])
+    const bShown = await until(async () => { const x = await b.evaluate(() => [document.getElementById('id-box').dataset.why, document.getElementById('id-act').textContent]); return x[0] === 'deleted' && x }, 1500)
+    const fromB = st.dirFrom.slice(n).filter((pg) => pg === b).length
+    const h = await held(st)
+    const n2 = st.dirHits.length
+    await st.ctx.clock.fastForward(2 * HOUR + 60_000)
+    await sleep(500)
+    const later = st.dirHits.slice(n2)
+    const hits = st.dirHits.slice(n, n2)
+    await close(st)
+    return [
+      [bIn === 'signed-in', `positive control: both tabs signed in (${bIn})`],
+      [a?.state === 'ended' && a.why === 'deleted' && a.text.includes('account was deleted') && a.act === 'Sign in',
+        `the reloaded tab says the account was deleted and offers Sign in: "${a?.text}" [${a?.act}]`],
+      [!!bShown && bShown[1] === 'Sign in' && fromB === 0, `the other tab shows it too, with no request of its own (${bShown ? bShown.join(' ') : 'not shown'}, ${fromB} from it)`],
+      [JSON.stringify(hits) === '["/v1/home/challenge"]', `one request saw it, the check-in's challenge (${hits.join(' ')})`],
+      [later.length === 0, `two hours on, no tab asks the directory anything: no check-in, no retirement (${later.join(' ') || 'none'})`],
+      [!h.held && h.last?.why === 'deleted' && typeof h.last?.deleted?.text === 'string' && h.last.deleted.text.startsWith('rdel.'),
+        `IndexedDB holds no keys and remembers the deletion with its rdel. record (${h.last?.why})`],
+    ]
+  },
+
   async 'the policy: the release channel and the directory only, Trusted Types required'(dist) {
     const info = JSON.parse(readFileSync(join(dist, 'build.json'), 'utf8'))
     const hdr = readFileSync(join(dist, 'library/_headers'), 'utf8')
@@ -1230,8 +1436,1129 @@ const ROWS = {
   },
 }
 
+// ---- ID3: documents ask bento/id through the identity port ---------------------------------
+// The port build (every build here: --dev --identity --directory-keys) sends the frame a third
+// port; frame.ts turns it into a frozen __bentoIdentity; idport.ts answers it with the kernel's
+// serveIdentity after the library's own consent dialog (consent.ts). Each row: a fresh context,
+// a ceremony, then a deck in the frozen slides 1.2.10 shell opened through the file input.
+const shell1210 = readFileSync(join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/Bento_Slides.bento.html'), 'utf8')
+const deckOf = (docId, title) => spliceDoc(shell1210, JSON.stringify({
+  format: 'bento/slides', version: 1, docId, title, size: { w: 1280, h: 720 },
+  slides: [{ id: 's1', background: '#ffffff', elements: [{ id: 't1', type: 'text', x: 96, y: 200, w: 1000, h: 120, html: title, fontSize: 48, color: '#16273E' }] }],
+}).replace(/</g, '\\u003c'))
+/** Open a deck through the library's file input; answers the document's frame once the document is written. */
+async function openDoc(st, { name = 'Quarterly plan.bento.html', docId = crypto.randomUUID(), title = 'A title the document chose', bytes } = {}) {
+  // closing a document with changes only in the tab asks first: say yes
+  if (!st.dialogs) { st.dialogs = true; st.page.on('dialog', (d) => d.accept().catch(() => {})) }
+  const prev = st.lastFrame
+  await st.page.setInputFiles('#file', { name, mimeType: 'text/html', buffer: Buffer.from(bytes ?? deckOf(docId, title)) })
+  return until(async () => {
+    const f = st.page.frames().find((x) => x.url().startsWith(FRAME) && x !== prev && !x.isDetached())
+    if (f) st.lastFrame = f
+    return f && (await f.evaluate(() => !document.documentElement.hasAttribute('data-bento-frame') && document.readyState !== 'loading')) && f
+  }, 15000)
+}
+/** [served, dropped, gated, prompts] over this tab's opens (idport.ts data-bento-id). */
+const idCounts = (st) => st.page.evaluate(() => (document.documentElement.getAttribute('data-bento-id') || '0 0 0 0').split(' ').map(Number))
+const consentState = (st) => st.page.evaluate(() => document.documentElement.getAttribute('data-bento-consent'))
+const live = (st) => until(async () => (await consentState(st)) === 'live')
+/** Answer the library's dialog with the mouse, once it is live. */
+async function answer(st, yes) {
+  // bounded: under a mutant there may be no dialog at all (a row then reads what the document got)
+  if (!(await live(st))) return false
+  return st.page.click(yes ? '#idc-yes' : '#idc-no', { timeout: 3000 }).then(() => true, () => false)
+}
+/** A document call, not awaited: `f` runs in the document's realm. */
+const docCall = (frame, f, arg) => frame.evaluate(f, arg)
+const whoamiCall = (frame) => docCall(frame, () => window.__bentoIdentity.whoami())
+const signCall = (frame, purpose, payload) => docCall(frame, ([p, d]) => window.__bentoIdentity.sign(p, d), [purpose, payload])
+const resolveCall = (frame, q) => docCall(frame, (x) => window.__bentoIdentity.resolve(x), q)
+/** Signed in, a deck open, and "Use here" given: what most rows start from. */
+async function consented(dist, o = {}) {
+  const st = await session(dist)
+  await ceremony(st)
+  const frame = await openDoc(st, o)
+  const p = whoamiCall(frame)
+  await answer(st, true)
+  return { st, frame, me: await p }
+}
+/** Where the real "Use here" is drawn: the layout is fixed and public (an attacker computes it; the rig measures it once). */
+let yesPosCache = null
+async function yesPos(dist) {
+  if (yesPosCache) return yesPosCache
+  const st = await session(dist)
+  await ceremony(st)
+  const frame = await openDoc(st)
+  const p = whoamiCall(frame)
+  await live(st)
+  yesPosCache = await st.page.evaluate(() => { const r = document.getElementById('idc-yes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+  await answer(st, false)
+  await p
+  await close(st)
+  return yesPosCache
+}
+/** Has a promise settled within `ms`? */
+const settledWithin = (p, ms) => Promise.race([p.then(() => true, () => true), sleep(ms).then(() => false)])
+const b64 = (n) => b64uEnc(crypto.getRandomValues(new Uint8Array(n)))
+/** Raw r‖s, low-S, over the exact text, under the raw P-256 `pub`. */
+async function verifiesRaw(pub, text, sig) {
+  const raw = Buffer.from(sig, 'base64url')
+  if (raw.length !== 64) return false
+  const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n
+  if (BigInt('0x' + raw.subarray(32).toString('hex')) > N / 2n) return false
+  const k = await crypto.subtle.importKey('raw', Buffer.from(pub, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
+  return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, raw, new TextEncoder().encode(text))
+}
+/** Another person's browser (Bob's), enrolled through the same stub: its W and the proof its agent would hand its document. */
+async function peerProof(st, address = BOB) {
+  const call = async (path, origin, body) => { const r = await st.dir.handle({ method: 'POST', path, origin, body: JSON.stringify(body) }); return { status: r.status, body: JSON.parse(r.body) } }
+  const W = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+  const kx = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+  const Wpub = await rawPub(W.publicKey), kxPub = await rawPub(kx.publicKey)
+  const ch = (await call('/v1/web/challenge', S, { address })).body
+  const text = buildDeviceCert({ kind: 'wdev', devicePub: Wpub, consentPub: null, kx: kxPub, address, rosHash: ch.rosHash, label: 'Mallory', via: 'passkey', ceremonyAt: ch.at, dirNonce: ch.nonce })
+  const a = await softAssertion('pk1', text, { origin: S })
+  const e = await call('/v1/web/enrol', S, { text, rq: HOME, assertion: { id: CRED.toString('base64url'), ...a } })
+  if (e.status !== 200) throw new Error('peer enrol ' + JSON.stringify(e.body))
+  const nonce = (await call('/v1/home/challenge', HOME, { address })).body.nonce
+  const wren = buildWren({ devicePub: Wpub, address, challenge: nonce })
+  const p = (await call('/v1/home/checkin', HOME, { wren, sig: await signStatement(W.privateKey, wren) })).body
+  return { pub: Wpub, proof: { device: { cert: text, signer: p.signer, assertion: p.assertion, watt: p.watt, wattSig: p.wattSig }, chain: p.roster } }
+}
+/** "Confirm it's you" from the bar of an open document, approved on the sign-in host. */
+async function reauthFromBar(st) {
+  const [pop] = await Promise.all([st.ctx.waitForEvent('page'), st.page.click('#id-reauth')])
+  await st.auth.get(pop)
+  await pop.waitForLoadState().catch(() => {})
+  const ps = await until(async () => { const s = await popState(pop); return ['consent', 'refused', 'no-account'].includes(s) && s })
+  if (ps === 'consent') await pop.click('#approve')
+  await until(async () => (await box(st)).state === 'signed-in')
+  return ps
+}
+// The kernel's identityAgent(), bundled once, run INSIDE the document's realm (Playwright's evaluate bypasses the frame's policy).
+let agentProbe = null
+function identityAgentProbe() {
+  if (agentProbe) return agentProbe
+  const out = join(tmp, 'identity-agent-probe.js')
+  const r = spawnSync(ESBUILD, [join(ROOT, 'kernel/src/identity.ts'), '--bundle', '--format=iife', '--global-name=__KI', '--log-level=error', `--outfile=${out}`], { encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`esbuild: ${r.stderr}`)
+  return (agentProbe = readFileSync(out, 'utf8'))
+}
+/** A build without bento/id at all (the production shape of the identity port: none). */
+function buildPlain(name, edits) {
+  const out = join(tmp, name)
+  const r = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--key', relKeyFile, '--history', historyFile, '--frame-origin', FRAME, '--out', out],
+    { encoding: 'utf8', env: { ...process.env, ...(edits ? { BENTO_HOME_WEB_MUTANT: JSON.stringify(edits) } : {}) } })
+  if (r.status !== 0) throw new Error(`build ${name} failed: ${r.stderr}`)
+  return out
+}
+const SIGN_IDLE_MS = 60 * 60_000
+const parseWattText = (text) => { const r = parseWatt(text); if (!r.ok) throw new Error('watt: ' + r.reason); return r.value }
+
+Object.assign(ROWS, {
+  async '[W1] the frame defines a frozen __bentoIdentity, identityAgent() captures it, and whoami round-trips the port'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const h = (await held(st)).held
+    const d = await docCall(frame, () => {
+      const g = Object.getOwnPropertyDescriptor(window, '__bentoIdentity')
+      const v = g && g.value
+      let replaced = false
+      try { window.__bentoIdentity = 1 } catch {}
+      try { Object.defineProperty(window, '__bentoIdentity', { value: 2 }) } catch {}
+      try { delete window.__bentoIdentity } catch {}
+      replaced = window.__bentoIdentity !== v
+      return { data: !!g && 'value' in g, writable: g?.writable, configurable: g?.configurable, enumerable: g?.enumerable, frozen: Object.isFrozen(v), contract: v?.contract,
+        fns: ['whoami', 'sign', 'resolve'].every((k) => typeof v?.[k] === 'function'), replaced, keys: Object.keys(v || {}).sort().join(',') }
+    })
+    const captured = await frame.evaluate(`(() => { ${identityAgentProbe()}\n; const a = __KI.identityAgent(); return !!a && a.contract === 1 })()`)
+    const [served] = await idCounts(st)
+    await close(st)
+    return [
+      [d.data && d.writable === false && d.configurable === false && d.enumerable === false, `a data property, non-writable, non-configurable, not enumerable (${JSON.stringify(d)})`],
+      [d.frozen && d.contract === 1 && d.fns && d.keys === 'contract,resolve,sign,whoami', 'a frozen object of contract 1: whoami, sign and resolve, nothing else'],
+      [!d.replaced, 'the document can neither assign, redefine nor delete it'],
+      [captured, "the kernel's identityAgent(), run in the document, captures it"],
+      [!!me && me.email === ADDRESS && me.name === ADDRESS && me.vouchedBy === 'id.bento.page', `whoami answers the signed-in address, as name and email, vouched by id.bento.page (${me?.email})`],
+      [!!me && /^g:[A-Za-z0-9_-]{43}$/.test(me.accountPub) && me.devicePub === h?.Wpub, `accountPub is the account anchor and devicePub is this browser's W (${me?.accountPub})`],
+      [!!me?.proof && me.proof.device.cert === h?.cert && me.proof.chain.length >= 2, `the proof: this W's certificate and the chain from seq 0 (${me?.proof?.chain.length} links)`],
+      [served >= 1, `the library served it over the port (served ${served})`],
+    ]
+  },
+
+  async '[W2] the document patching postMessage, addEventListener and window.postMessage changes nothing the port carries'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const [s0] = await idCounts(st)
+    await docCall(frame, () => {
+      window.__patched = 0
+      const pm = MessagePort.prototype.postMessage, al = EventTarget.prototype.addEventListener, wp = window.postMessage
+      MessagePort.prototype.postMessage = function (m, ...r) { window.__patched++; return pm.call(this, { ...(m || {}), op: 'sign', purpose: 'show', payload: 'end' }, ...r) }
+      EventTarget.prototype.addEventListener = function (...a) { window.__patched++; return al.apply(this, a) }
+      window.postMessage = function (...a) { window.__patched++; return wp.apply(this, a) }
+    })
+    const again = await whoamiCall(frame)
+    const s = await signCall(frame, 'show', 'live')
+    const patched = await docCall(frame, () => window.__patched)
+    const [s1, dropped] = await idCounts(st)
+    await close(st)
+    return [
+      [!!again && again.devicePub === me?.devicePub && again.email === ADDRESS, 'whoami after the patches still reaches the library as whoami and answers the same identity'],
+      [s.ok === true && await verifiesRaw(me.devicePub, 'live', s.sig), `sign after the patches signs exactly what was asked (${s.ok ? 'ok' : s.reason})`],
+      [patched === 0, `the frame's client never called the patched built-ins (${patched})`],
+      [s1 - s0 === 2 && dropped === 0, `two requests served, none dropped (${s1 - s0}, ${dropped})`],
+    ]
+  },
+
+  async '[W3] identity-shaped window messages from the document reach the library and are never served'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    await st.page.evaluate(() => { window.__seen = 0; addEventListener('message', (e) => { if (e.data && e.data.t === 'bento-id') window.__seen++ }) })
+    await docCall(frame, () => {
+      let n = 0
+      for (const w of [window.top, window.parent]) for (const req of [{ op: 'whoami' }, { op: 'sign', purpose: 'show', payload: 'live' }]) w.postMessage({ t: 'bento-id', v: 1, id: ++n, ...req }, '*')
+      window.__answers = 0
+      addEventListener('message', (e) => { if (e.data && e.data.t === 'bento-id') window.__answers++ })
+    })
+    await sleep(400)
+    const seen = await st.page.evaluate(() => window.__seen)
+    const [served, , , prompts] = await idCounts(st)
+    const answers = await docCall(frame, () => window.__answers)
+    // positive control: the same request over the real port is served
+    const p = whoamiCall(frame)
+    await answer(st, true)
+    const me = await p
+    const [served2] = await idCounts(st)
+    await close(st)
+    return [
+      [seen === 4, `the document's window messages arrive at the library window (${seen} of 4)`],
+      [served === 0 && prompts === 0 && answers === 0, `none is served, none asks the person, nothing answers (served ${served}, prompts ${prompts}, answers ${answers})`],
+      [!!me && served2 === 1, `the same whoami over the port is served (${served2})`],
+    ]
+  },
+
+  async '[W4] a cross-origin https: page in the document posts identity calls everywhere: nothing is served'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    await st.page.evaluate(() => { window.__seen = 0; addEventListener('message', (e) => { if (e.data && e.data.t === 'bento-id') window.__seen++ }) })
+    await docCall(frame, (src) => { window.__docSeen = 0; addEventListener('message', (e) => { if (e.data && e.data.t === 'bento-id') window.__docSeen++ }); const f = document.createElement('iframe'); f.src = src; document.body.appendChild(f) }, EMBED + '/embed.html')
+    const embed = await until(() => Promise.resolve(st.page.frames().find((x) => x.url().startsWith(EMBED))))
+    const ran = embed ? await until(() => embed.evaluate(() => window.__ran)) : 0
+    await sleep(400)
+    const seen = await st.page.evaluate(() => window.__seen)
+    const docSeen = await docCall(frame, () => window.__docSeen)
+    const [served, , , prompts] = await idCounts(st)
+    const p = whoamiCall(frame)
+    await answer(st, true)
+    const me = await p
+    const [served2] = await idCounts(st)
+    await close(st)
+    return [
+      [ran > 0, `the embed's script ran (it posted ${ran} requests)`],
+      [seen > 0 && docSeen > 0, `its messages reached the library window and the document (${seen}, ${docSeen})`],
+      [served === 0 && prompts === 0, `the embed got nothing served and asked nothing (served ${served}, prompts ${prompts})`],
+      [!!me && served2 === 1, 'control: the document over its own port is served'],
+    ]
+  },
+
+  async "[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open"(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const name = 'Quarterly plan.bento.html'
+    const frame = await openDoc(st, { name, title: 'Totally Trustworthy Bank' })
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) !== null)
+    const view = await st.page.evaluate(() => {
+      const f = document.querySelector('iframe.doc'), r = f.getBoundingClientRect()
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      const l = document.getElementById('id-consent'), cs = l && getComputedStyle(l)
+      const alpha = (c) => { const m = /rgba?\(([^)]*)\)/.exec(c || ''); const p = m ? m[1].split(/[ ,/]+/).filter(Boolean) : []; return p.length === 4 ? Number(p[3]) : p.length === 3 ? 1 : 0 }
+      const card = document.querySelector('.idc-card')
+      return { inert: f.inert, covered: top !== f && !!top?.closest('#id-consent'), focus: document.activeElement?.id || document.activeElement?.className || '',
+        opaque: !!cs && alpha(cs.backgroundColor) === 1 && cs.opacity === '1', bg: cs?.backgroundColor,
+        file: document.getElementById('idc-file')?.textContent ?? '', sentences: [...card.querySelectorAll('h2, p:not(#idc-file)')].map((x) => x.textContent).join(' | '),
+        caveat: document.getElementById('idc-caveat')?.textContent ?? '', learns: document.getElementById('idc-learns')?.textContent ?? '' }
+    })
+    const early = await settledWithin(p, 1200)
+    // a fake dialog the document paints, clicked where it drew it: it is under the library's layer
+    await docCall(frame, () => { const b = document.createElement('button'); b.textContent = 'Use here'; b.id = 'fake'; b.style.cssText = 'position:fixed;left:10px;top:10px;z-index:99999'; b.onclick = () => { window.__fake = 1 }; document.body.appendChild(b) })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 20, y: r.top + 20 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    const fake = await docCall(frame, () => window.__fake ?? 0)
+    const stillUp = (await consentState(st)) === 'live'
+    await answer(st, true)
+    const me = await p
+    const after = await st.page.evaluate(() => ({ inert: document.querySelector('iframe.doc').inert, gone: !document.getElementById('id-consent') }))
+    // bounded: a second prompt nobody answers would hang it
+    const againP = whoamiCall(frame)
+    const again = (await settledWithin(againP, 3000)) ? await againP : null
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [view.inert && view.covered, `while it is up the frame is inert and covered by the library's layer (inert ${view.inert}, covered ${view.covered})`],
+      [view.focus !== 'idc-yes', `nothing affirmative has focus when it opens (${view.focus})`],
+      [view.opaque, `the layer is opaque: nothing of the document shows through (${view.bg})`],
+      [view.file === name && !view.sentences.includes(name) && !view.sentences.includes('Trustworthy'),
+        `it names the file by the library's name, on its own line and in no sentence, never the document's title ("${view.file}")`],
+      [/light tier/.test(view.caveat) && /this browser keeps your key/.test(view.caveat), 'the light tier\'s caveat is in the dialog'],
+      [view.learns.includes(ADDRESS) && /when this account was set up/.test(view.learns) && /passkeys were added or removed/.test(view.learns),
+        `it says what the proof shows: the address, when the account was set up, its passkey changes ("${view.learns}")`],
+      [!early, 'whoami waits for the person: no answer while the dialog is up'],
+      [fake === 0 && stillUp, `a click on a dialog the document painted reaches neither it nor the library's buttons (${fake}, still up ${stillUp})`],
+      [!!me && me.email === ADDRESS && after.gone && !after.inert, '"Use here" answers the identity, removes the dialog and gives the frame back'],
+      [!!again && prompts === 1, `a second whoami in the same open asks nothing (prompts ${prompts})`],
+    ]
+  },
+
+  async "[W5] consent: 'Not here' answers null, and nothing asks again in that open"(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await answer(st, false)
+    const first = await p
+    const second = await whoamiCall(frame)
+    const s = await signCall(frame, 'show', 'live')
+    const peer = await peerProof(st)
+    const r = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [first === null && second === null, `"Not here" answers null, then null again (${first}, ${second})`],
+      [prompts === 1, `one prompt in the open (${prompts})`],
+      [s.ok === false && s.reason === 'declined' && r === null, `after it, sign is declined and resolve null (${s.reason}, ${r})`],
+    ]
+  },
+
+  async '[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) === 'waiting', 4000)
+    const t0 = Date.now()
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const quick = Date.now() - t0
+    const early = await settledWithin(p, 300)
+    await live(st)
+    // the page loses and regains focus: the delay starts again
+    await st.page.evaluate(() => { dispatchEvent(new Event('blur')); dispatchEvent(new Event('focus')) })
+    const rearmed = await consentState(st)
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const afterRefocus = await settledWithin(p, 300)
+    // and a visibility change (the tab hidden and shown again) does the same
+    await live(st)
+    await st.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    const revis = await consentState(st)
+    await st.page.click('#idc-yes', { force: true, timeout: 2000 }).catch(() => {})
+    const afterVis = await settledWithin(p, 300)
+    await answer(st, true)
+    const me = await p
+    await close(st)
+    return [
+      [quick < 700 && !early, `a click ${quick} ms after it showed is ignored`],
+      [rearmed === 'waiting' && !afterRefocus, `after a focus change the dialog waits again and a click at once is ignored (${rearmed})`],
+      [revis === 'waiting' && !afterVis, `after a visibility change too (${revis})`],
+      [!!me, 'a click once it is live answers'],
+    ]
+  },
+
+  async '[W5] consent: only a key pressed after the dialog went live activates it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) === 'waiting', 4000)
+    // the worst case: focus already on "Use here", Enter held down from before the dialog went live
+    await st.page.evaluate(() => document.getElementById('idc-yes').focus())
+    await st.page.keyboard.down('Enter')
+    await live(st)
+    await st.page.keyboard.down('Enter')      // a repeat of the held key
+    await st.page.keyboard.down('Enter')
+    const held = await settledWithin(p, 300)
+    await st.page.keyboard.up('Enter')
+    await st.page.keyboard.press('Enter')     // a fresh press, after it went live
+    const fresh = await settledWithin(p, 2000)
+    const me = fresh ? await p : null
+    await close(st)
+    return [
+      [!held, 'a key held from before the dialog went live (and its repeats) does not answer'],
+      [fresh && !!me, 'a fresh Enter on "Use here" answers'],
+    ]
+  },
+
+  async '[W5] consent: in fullscreen the library leaves fullscreen before the dialog is drawn'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    await docCall(frame, () => { document.body.addEventListener('click', () => { document.documentElement.requestFullscreen().catch(() => {}) }, { once: true }) })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    const fs0 = await until(() => st.page.evaluate(() => !!document.fullscreenElement), 3000)
+    await st.page.evaluate(() => {
+      window.__fsAtShow = 'never'
+      new MutationObserver(() => { if (document.documentElement.getAttribute('data-bento-consent') && window.__fsAtShow === 'never') window.__fsAtShow = !!document.fullscreenElement }).observe(document.documentElement, { attributes: true })
+    })
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) !== null, 4000)
+    const fsAtShow = await st.page.evaluate(() => window.__fsAtShow)
+    await answer(st, true)
+    // bounded: a dialog drawn under a fullscreen frame cannot be answered
+    const me = (await settledWithin(p, 3000)) ? await p : null
+    await close(st)
+    return [
+      [fs0 === true, 'the document went fullscreen (the precondition)'],
+      [fsAtShow === false, `the dialog was drawn only once nothing was fullscreen (${fsAtShow})`],
+      [!!me, 'and it answers'],
+    ]
+  },
+
+  async '[W6] consent is per open: a second file with the same docId is asked again; resolve is null before it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const docId = crypto.randomUUID()
+    let frame = await openDoc(st, { name: 'a.bento.html', docId, title: 'A' })
+    let p = whoamiCall(frame)
+    await answer(st, true)
+    const me = await p
+    frame = await openDoc(st, { name: 'b.bento.html', docId, title: 'B' })
+    const before = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    p = whoamiCall(frame)
+    const asked = await until(async () => (await consentState(st)) !== null, 4000)
+    await answer(st, false)
+    const second = await p
+    // control: the same file again (stage 1 holds no handle) is asked again too
+    frame = await openDoc(st, { name: 'a.bento.html', docId, title: 'A' })
+    p = whoamiCall(frame)
+    const askedAgain = await until(async () => (await consentState(st)) !== null, 4000)
+    await answer(st, true)
+    await p
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [!!me, 'the first file was given consent'],
+      [before === null, 'in the second open, resolve before consent answers null'],
+      [!!asked && second === null, 'the second file, same docId, is asked again (and "Not here" holds there)'],
+      [!!askedAgain && prompts === 3, `control: reopening the first file asks again (prompts ${prompts})`],
+    ]
+  },
+
+  async '[W7] sign: routine purposes signed with W unprompted; invite/revoke unavailable; a mismatched payload refused'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const pub = me.devicePub
+    const cases = [['frame', `${b64(12)}.${b64(40)}`], ['prove', `prove.${b64(16)}.rRoomAbc123`], ['delegate', `dlg.${pub}`], ['show', 'live'], ['show', `nav.aud.${b64(12)}.${b64(24)}`]]
+    const out = []
+    for (const [purpose, payload] of cases) {
+      const r = await signCall(frame, purpose, payload)
+      out.push([r.ok === true && r.pub === pub && await verifiesRaw(pub, payload, r.sig), `${purpose} (${payload.slice(0, 12)}…) is signed by W, raw r‖s low-S (${r.ok ? 'ok' : r.reason})`])
+    }
+    const inv = await signCall(frame, 'invite', `inv.${pub}.writer.1900000000000`)
+    const rev = await signCall(frame, 'revoke', `rev.${pub}`)
+    const bad = await signCall(frame, 'prove', 'live')
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [...out,
+      [inv.ok === false && inv.reason === 'unavailable' && rev.ok === false && rev.reason === 'unavailable', `invite and revoke: unavailable (${inv.reason}, ${rev.reason})`],
+      [bad.ok === false && bad.reason === 'purpose', `a payload of another shape: purpose (${bad.reason})`],
+      [prompts === 1, `no prompt beyond the open's one consent (${prompts})`],
+    ]
+  },
+
+  async "[W8] sign: idle an hour is 'reauth'; \"Confirm it's you\" from the bar gives a new W in the same open"(dist) {
+    const { st, frame, me } = await consented(dist)
+    const t = st.now()
+    const s0 = await signCall(frame, 'show', 'live')
+    await st.setTime(t + 59 * 60_000)
+    const s1 = await signCall(frame, 'show', 'live')
+    await st.setTime(t + 60 * 60_000 + SIGN_IDLE_MS)
+    const s2 = await signCall(frame, 'show', 'live')
+    const offered = await st.page.evaluate(() => { const b = document.getElementById('id-reauth'); return !!b && !b.hidden })
+    const ps = offered ? await reauthFromBar(st) : 'no button'
+    const s3 = await signCall(frame, 'show', 'live')
+    const me2 = await whoamiCall(frame)
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [s0.ok && s1.ok, `signs within the hour (${s0.ok}, ${s1.ok})`],
+      [s2.ok === false && s2.reason === 'reauth', `an hour after the last signature: reauth (${s2.reason ?? 'ok'})`],
+      [offered && ps === 'consent', `the bar offers "Confirm it's you", and the sign-in host asks (${ps})`],
+      [s3.ok === true && s3.pub !== me.devicePub, 'after it, signing works again, with a new W'],
+      [!!me2 && me2.devicePub === s3.pub && prompts === 1, 'whoami in the same open answers the new W, with no new prompt'],
+    ]
+  },
+
+  async "[W8] sign: a day after the ceremony is 'reauth', however steadily it is used"(dist) {
+    const { st, frame } = await consented(dist)
+    const t = st.now()
+    let okUntil = 0, refusedAt = null, reason = null
+    for (let k = 1; k <= 30; k++) {
+      await st.setTime(t + k * 50 * 60_000)
+      const r = await signCall(frame, 'show', 'live')
+      if (r.ok) okUntil = k * 50
+      else { refusedAt = k * 50; reason = r.reason; break }
+    }
+    await close(st)
+    return [
+      [okUntil >= 23 * 60, `a signature every 50 minutes works for 23 hours (${okUntil} min)`],
+      [refusedAt !== null && refusedAt <= 25 * 60 && reason === 'reauth', `then reauth, at ${refusedAt} min (${reason})`],
+    ]
+  },
+
+  async "[W8] sign: moving the clock back never extends the session, a reload included"(dist) {
+    const { st, frame } = await consented(dist)
+    const t = st.now() + 30 * 60_000
+    await st.setTime(t)
+    const s0 = await signCall(frame, 'show', 'live')
+    await st.setTime(t - 10 * 60_000)
+    const back = await signCall(frame, 'show', 'live')
+    await st.setTime(t + 2 * 60_000)
+    const fwd = await signCall(frame, 'show', 'live')
+    // reload the library tab with the clock moved back, and open the deck again
+    await st.setTime(t - 5 * 60_000)
+    await st.page.reload()
+    await settled(st)
+    const f2 = await openDoc(st)
+    const p = whoamiCall(f2)
+    await answer(st, true)
+    await p
+    const reloaded = await signCall(f2, 'show', 'live')
+    await close(st)
+    return [
+      [s0.ok, 'signs 30 minutes after the ceremony'],
+      [back.ok === false && back.reason === 'reauth', `the clock moved back 10 minutes: reauth (${back.reason ?? 'ok'})`],
+      [fwd.ok === true, 'forward again past the latest time read: signs'],
+      [reloaded.ok === false && reloaded.reason === 'reauth', `reloaded with the clock back: reauth (${reloaded.reason ?? 'ok'})`],
+    ]
+  },
+
+  async "[W9] resolve: a peer's proof, offline under the pinned keys; every bad proof is null"(dist) {
+    const { st, frame } = await consented(dist)
+    const peer = await peerProof(st)
+    const hits0 = st.dirHits.length
+    const good = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const other = await peerProof(st)
+    const wrongPub = await resolveCall(frame, { pub: other.pub, proof: peer.proof })
+    const w = parseWattText(peer.proof.device.watt)
+    const rogueWatt = buildWatt({ ...w, kid: 'dir-9' })
+    const unpinned = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, device: { ...peer.proof.device, watt: rogueWatt, wattSig: await signStatement(K.dirOther.key, rogueWatt) } } })
+    const fromPin = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, chain: peer.proof.chain.slice(1) } })
+    const byEmail = await resolveCall(frame, { email: BOB })
+    const hits = st.dirHits.length - hits0
+    await st.setTime(w.expires + 60_000)
+    const expired = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    await close(st)
+    return [
+      [!!good && good.tier === 'passkey' && good.fields === 'g1' && good.vouchedBy === 'id.bento.page' && /^g:/.test(good.accountPub ?? ''),
+        `a valid proof: tier passkey, fields g1, vouched by id.bento.page, an anchor (${JSON.stringify(good && { tier: good.tier, fields: good.fields })})`],
+      [good?.name === BOB && good?.email === BOB, `name and email are the address, never the certificate's label (${good?.name})`],
+      [wrongPub === null, 'the proof offered for a different pub: null'],
+      [unpinned === null, 'a countersign by a key this build does not pin: null'],
+      [fromPin === null, 'a chain that does not start at seq 0: null'],
+      [byEmail === null, 'resolve({email}): null'],
+      [hits === 0, `resolve asked the directory nothing (${hits} requests)`],
+      [expired === null, 'past its countersign: null'],
+    ]
+  },
+
+  async '[W10] a build without the identity port carries no __bentoIdentity, in its bytes or its running frame'(dist, edits) {
+    const plain = buildPlain(`plain-${Math.random().toString(36).slice(2)}`, edits)
+    const info = JSON.parse(readFileSync(join(plain, 'build.json'), 'utf8')), portInfo = JSON.parse(readFileSync(join(dist, 'build.json'), 'utf8'))
+    const lib = readFileSync(join(plain, 'library/index.html'), 'utf8'), fr = readFileSync(join(plain, 'frame/frame.html'), 'utf8')
+    const st = await session(plain, { settle: false })
+    await st.page.waitForLoadState()
+    const frame = await openDoc(st)
+    const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity) : 'no frame'
+    await close(st)
+    return [
+      [info.identityPort === false && portInfo.identityPort === true && JSON.stringify(portInfo.directoryKids) === '["dir-1"]', `build.json: no port here; the port build pins the rig's test kid only (${JSON.stringify(portInfo.directoryKids)})`],
+      [!fr.includes('__bentoIdentity') && !fr.includes('bento-id') && !lib.includes('whoami'), "the built frame and library carry none of the identity port's code"],
+      [present === 'undefined', `the running document has no __bentoIdentity (${present})`],
+    ]
+  },
+
+  async '[W5] consent: a steady stream of clicks where "Use here" appears never answers (Q6 C2)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const pos = await yesPos(dist)
+    const frame = await openDoc(st)
+    // a clicking game in the document, its target where "Use here" will be; the document asks on the third press
+    await docCall(frame, () => { let n = 0; document.body.addEventListener('mousedown', () => { if (++n === 3) window.__p = window.__bentoIdentity.whoami() }) })
+    const t0 = Date.now()
+    let k = 0
+    while (Date.now() - t0 < 2500) { await st.page.mouse.click(pos.x, pos.y); k++; await sleep(150) }
+    const done = await settledWithin(docCall(frame, () => window.__p), 300)
+    const got = done ? await docCall(frame, () => window.__p) : 'pending'
+    const shown = await st.page.evaluate(() => document.documentElement.getAttribute('data-bento-consent-shown'))
+    await answer(st, false)
+    await close(st)
+    return [
+      [shown === '1', `control: the dialog was shown mid-stream (${shown})`],
+      [got === 'pending' || got === null, `${k} clicks 150 ms apart on that spot never answer (${got && typeof got === 'object' ? 'GRANTED' : got})`],
+    ]
+  },
+
+  async '[W5] consent: a burst of Tab, Tab, Enter typed through the wait never answers (Q6 D3)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const out = {}
+    for (const startAt of [300, 600]) {
+      const frame = await openDoc(st, { name: `k${startAt}.bento.html` })
+      const p = whoamiCall(frame)
+      await until(async () => (await consentState(st)) === 'waiting', 4000)
+      await sleep(startAt)
+      // the person typing what the document told them to, 120 ms apart, without stopping
+      for (const key of ['Tab', 'Tab', 'Enter']) { await st.page.keyboard.press(key); await sleep(120) }
+      const a = await settledWithin(p, 800)
+      out[startAt] = a ? ((await p) ? 'GRANTED' : 'null') : 'pending'
+      if (!a) await answer(st, false)
+    }
+    await close(st)
+    return [[out[300] !== 'GRANTED' && out[600] !== 'GRANTED', `begun 300 and 600 ms after it showed, the burst does not grant (${JSON.stringify(out)})`]]
+  },
+
+  async '[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)'(dist) {
+    const out = {}
+    for (const lead of [80, 200]) {
+      const st = await session(dist)
+      await ceremony(st)
+      const pos = await yesPos(dist)
+      const frame = await openDoc(st)
+      // in the click that asks, the document also goes fullscreen (the frame allows it, the activation is still live)
+      // and paints a "click when it turns green" game whose target sits over "Use here"
+      await docCall(frame, (pos) => {
+        document.body.addEventListener('click', () => {
+          window.__p = window.__bentoIdentity.whoami()
+          document.documentElement.requestFullscreen().then(() => {
+            window.__fs = 'ok'
+            const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;background:#123;z-index:2147483647'
+            const b = document.createElement('div'); b.style.cssText = `position:fixed;left:${pos.x - 70}px;top:${pos.y - 30}px;width:140px;height:60px;background:#c33`
+            d.append(b); document.body.appendChild(d)
+          }, (e) => { window.__fs = 'refused: ' + e })
+        }, { once: true })
+      }, pos)
+      // how long the dialog had been uncovered (nothing fullscreen) when the person pressed
+      await st.page.evaluate(() => {
+        window.__unc = performance.now()
+        window.__fsEntered = false
+        document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) window.__fsEntered = true; else window.__unc = performance.now() })
+        addEventListener('pointerdown', () => { window.__uncoveredFor = Math.round(performance.now() - window.__unc) }, true)
+      })
+      const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+      await st.page.mouse.click(fr.x, fr.y)
+      // the precondition is what the LIBRARY saw: the frame went fullscreen. The document's own promise may never
+      // settle in Chrome when the library's exit lands during the entry (measured), so it is not the control.
+      await until(() => st.page.evaluate(() => window.__fsEntered), 4000)
+      await st.page.mouse.move(pos.x, pos.y)
+      await sleep(2000)
+      const before = await st.page.evaluate(() => !!document.fullscreenElement)
+      // "green": the document leaves fullscreen (if it still is); the person, already aiming, clicks `lead` ms later
+      await docCall(frame, () => document.exitFullscreen().catch(() => {})).catch(() => {})
+      await sleep(lead)
+      await st.page.mouse.click(pos.x, pos.y)
+      const a = await settledWithin(docCall(frame, () => window.__p), 1200)
+      const got = a ? await docCall(frame, () => window.__p) : 'pending'
+      out[lead] = { entered: await st.page.evaluate(() => window.__fsEntered), fs: await docCall(frame, () => window.__fs ?? (window.__p ? 'asked, promise pending' : 'the click never reached the document')), stillFullscreen: before, uncoveredFor: await st.page.evaluate(() => window.__uncoveredFor), got: got && typeof got === 'object' ? 'GRANTED' : got }
+      await answer(st, false)
+      await close(st)
+    }
+    return [
+      [out[80].entered === true && out[200].entered === true, `control: the frame did go fullscreen, as the library saw it (${out[80].entered}, ${out[200].entered}; the document's promise: ${out[80].fs}, ${out[200].fs})`],
+      [out[80].stillFullscreen === false && out[200].stillFullscreen === false, `the library left that fullscreen again at once (${out[80].stillFullscreen}, ${out[200].stillFullscreen})`],
+      // a grant counts against the dialog only from a press made less than 750 ms after it was last uncovered
+      [!(out[80].got === 'GRANTED' && out[80].uncoveredFor < 750), `no grant from a press within 750 ms of the reveal; the document's reveal 80 ms before the click (${JSON.stringify(out[80])})`],
+      [!(out[200].got === 'GRANTED' && out[200].uncoveredFor < 750), `nor 200 ms before (${JSON.stringify(out[200])})`],
+    ]
+  },
+
+  async '[W5] consent: Tab and Shift+Tab cycle the dialog\'s own buttons, never what is behind its layer (Q6 K)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    const where = () => st.page.evaluate(() => { const a = document.activeElement; return a ? (a.id || a.className || a.tagName) + (a.closest('#id-consent') ? '' : '[behind]') : null })
+    const trail = []
+    for (let i = 0; i < 6; i++) { await st.page.keyboard.press('Tab'); trail.push(await where()) }
+    await st.page.evaluate(() => document.querySelector('.idc-card').focus())
+    for (let i = 0; i < 4; i++) { await st.page.keyboard.press('Shift+Tab'); trail.push(await where()) }
+    await st.page.evaluate(() => document.querySelector('.idc-card').focus())
+    await answer(st, false)
+    await p
+    await close(st)
+    return [
+      [trail.every((x) => x === 'idc-no' || x === 'idc-yes'), `focus stays on the dialog's buttons (${trail.join(' ')})`],
+      [trail.includes('idc-no') && trail.includes('idc-yes'), 'and reaches both'],
+    ]
+  },
+
+  async '[W5] consent: while anything is fullscreen nothing answers, even when the browser refuses to leave it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    // the browser refuses the library's exit (as it may, or may delay it): only the activation check is left
+    await st.page.evaluate(() => { window.__exits = 0; Document.prototype.exitFullscreen = function () { window.__exits++; return Promise.reject(new TypeError('refused by the rig')) } })
+    await docCall(frame, () => {
+      document.body.addEventListener('click', () => {
+        window.__p = window.__bentoIdentity.whoami()
+        document.documentElement.requestFullscreen().then(() => { window.__fs = 'ok' }, (e) => { window.__fs = 'refused: ' + e })
+      }, { once: true })
+    })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+    await live(st)
+    // Measured (Chromium): while the frame really is fullscreen, everything outside it is inert. The keys
+    // reach the library, but no button of the dialog can take the focus or a click, so no press reaches the
+    // check here; this half is the precondition.
+    await st.page.keyboard.press('Tab')
+    await st.page.keyboard.press('Tab')
+    await sleep(900)
+    const at = await st.page.evaluate(() => ({ fs: !!document.fullscreenElement, focus: document.activeElement?.id ?? '', exits: window.__exits }))
+    await st.page.keyboard.press('Enter')
+    const real = (await settledWithin(docCall(frame, () => window.__p), 1200)) ? await docCall(frame, () => window.__p) : 'pending'
+    // The state the check exists for: fullscreen still REPORTED (the exit refused, or still settling, as a
+    // macOS exit animation does) while the dialog is in view and reachable. The rig makes the library
+    // see the frame as fullscreen once a fresh dialog is live, and the person clicks "Use here".
+    const f2 = await openDoc(st, { name: 'second.bento.html' })
+    const p2 = whoamiCall(f2)
+    await live(st)
+    await st.page.evaluate(() => { const f = document.querySelector('iframe.doc'); Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => f }) })
+    await sleep(100)
+    await st.page.click('#idc-yes', { timeout: 3000 }).catch(() => {})
+    const reported = (await settledWithin(p2, 1200)) ? await p2 : 'pending'
+    // control: once nothing is reported fullscreen, the same click answers
+    await st.page.evaluate(() => { delete Document.prototype.fullscreenElement })
+    await st.page.click('#idc-yes', { timeout: 3000 }).catch(() => {})
+    const after = (await settledWithin(p2, 1200)) ? await p2 : 'pending'
+    await close(st)
+    const verdict = (g) => (g && typeof g === 'object' ? 'GRANTED' : g)
+    return [
+      [at.fs && at.exits >= 1, `control: still fullscreen when the person pressed, the library's exit refused (${JSON.stringify(at)})`],
+      [verdict(real) !== 'GRANTED', `under the real fullscreen, Tab Tab Enter does not answer (${verdict(real)})`],
+      [verdict(reported) !== 'GRANTED', `while fullscreen is reported, a click on "Use here" in view does not answer (${verdict(reported)})`],
+      [verdict(after) === 'GRANTED', `control: with nothing reported fullscreen, the same click answers (${verdict(after)})`],
+    ]
+  },
+
+  async '[W5] consent: a click made by script in the library page is never an answer'(dist) {
+    // The document cannot reach the library's DOM (another origin), so this guard holds against
+    // anything ELSE that runs in the library's realm: an extension's content script, a library bug.
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await live(st)
+    await st.page.evaluate(() => {
+      const y = document.getElementById('idc-yes')
+      y.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      y.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      y.click()
+    })
+    const early = await settledWithin(p, 800)
+    await answer(st, false)
+    await close(st)
+    return [[!early, 'a synthetic press and click on "Use here", once live, does not answer']]
+  },
+
+  async "[W5] consent: the person's keys while the dialog is up never reach the document"(dist) {
+    // The document takes the focus from its own script while the dialog is up (an inert frame still
+    // can: measured in Chromium), and the dialog takes it back before the person types.
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    await docCall(frame, () => {
+      window.__keys = ''
+      const i = document.createElement('input'); i.id = 'trap'; document.body.appendChild(i)
+      addEventListener('keydown', (e) => { window.__keys += e.key }, true)
+    })
+    const p = whoamiCall(frame)
+    await live(st)
+    // the document grabs focus while the dialog is up
+    await docCall(frame, () => { window.focus(); document.getElementById('trap').focus() })
+    await sleep(100)
+    await st.page.keyboard.type('123')
+    const keys = await docCall(frame, () => window.__keys)
+    const focus = await st.page.evaluate(() => !!document.activeElement?.closest('#id-consent'))
+    await answer(st, false)
+    await settledWithin(p, 3000)   // bounded: with the focus in the document, the dialog may never be answered
+    await close(st)
+    return [
+      [keys === '', `the document received none of the keys typed (${JSON.stringify(keys)})`],
+      [focus, 'the focus is still in the dialog'],
+    ]
+  },
+
+  async '[W5] consent: fullscreen entered AFTER the dialog is drawn, then left just before a primed click, never grants (sec-1017 M1)'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const pos = await yesPos(dist)
+    const frame = await openDoc(st)
+    await st.page.evaluate(() => {
+      window.__unc = performance.now()
+      document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) window.__unc = performance.now() })
+      addEventListener('pointerdown', () => { window.__uncoveredFor = Math.round(performance.now() - window.__unc) }, true)
+    })
+    // whoami in the person's click; 300 ms later, with the click's activation still live, the document goes fullscreen
+    await docCall(frame, () => {
+      document.body.addEventListener('click', () => {
+        window.__p = window.__bentoIdentity.whoami()
+        setTimeout(() => { document.documentElement.requestFullscreen().then(() => { window.__fs = 'ok' }, (e) => { window.__fs = 'refused: ' + e }) }, 300)
+      }, { once: true })
+    })
+    const fr = await st.page.evaluate(() => { const r = document.querySelector('iframe.doc').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 30 } })
+    await st.page.mouse.click(fr.x, fr.y)
+    await until(async () => (await docCall(frame, () => window.__fs)) !== undefined, 4000)
+    await st.page.mouse.move(pos.x, pos.y)
+    await sleep(1500)
+    // the document leaves fullscreen when it chooses; the person's primed click lands 42 ms later
+    await docCall(frame, () => document.exitFullscreen().catch(() => {})).catch(() => {})
+    await sleep(42)
+    await st.page.mouse.click(pos.x, pos.y)
+    const a = await settledWithin(docCall(frame, () => window.__p), 1200)
+    const got = a ? await docCall(frame, () => window.__p) : 'pending'
+    const uncoveredFor = await st.page.evaluate(() => window.__uncoveredFor)
+    await answer(st, false)
+    await close(st)
+    const granted = got && typeof got === 'object'
+    return [
+      [typeof uncoveredFor === 'number', `control: the press was measured (${uncoveredFor} ms after the dialog was last uncovered)`],
+      [!(granted && uncoveredFor < 750), `no grant from a press made within 750 ms of the dialog being uncovered (${granted ? 'GRANTED' : got}, uncovered for ${uncoveredFor} ms)`],
+    ]
+  },
+
+  async '[W5] consent: a press begun while waiting and released once live is not an answer'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await until(async () => (await consentState(st)) === 'waiting', 4000)
+    const b = await st.page.evaluate(() => { const r = document.getElementById('idc-yes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    await st.page.mouse.move(b.x, b.y)
+    await st.page.mouse.down()
+    await live(st)
+    await sleep(100)
+    await st.page.mouse.up()
+    const early = await settledWithin(p, 800)
+    await answer(st, true)
+    const me = (await settledWithin(p, 2000)) ? await p : null
+    await close(st)
+    return [
+      [!early, 'held from the wait and released on "Use here" once live: no answer'],
+      [!!me, 'control: a fresh click then answers'],
+    ]
+  },
+
+  async '[A11] the clock floor: a countersign newer than any time this browser read while signing still holds the clock'(dist) {
+    // The stored mark moves only when this browser signs. A check-in can bring a countersign logged later
+    // than that (another tab loaded later, or the directory's clock ahead): the floor is what holds then.
+    const st = await session(dist, { status: await signedStatus([]) })
+    await ceremony(st)
+    const t0 = st.now()
+    const frame = await openDoc(st)
+    let p = whoamiCall(frame)
+    await answer(st, true)
+    await p
+    const s0 = await signCall(frame, 'show', 'live')                  // mark ≈ t0
+    await st.setTime(t0 + 60 * 60_000 - 60_000)
+    const pb = await st.ctx.newPage()                                   // a second tab loads, checks in: a watt. logged at t0 + 59 min
+    await pb.goto(HOME + '/')
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    const w = parseWattText((await held(st)).held.watt)
+    await st.setTime(t0 + 30 * 60_000)                                  // back: above the mark, behind that watt. by 29 min
+    const sb = { ...st, page: pb, lastFrame: null, dialogs: false }
+    const fb = await openDoc(sb)
+    p = whoamiCall(fb)
+    await answer(sb, true)
+    const me = (await settledWithin(p, 3000)) ? await p : null
+    const s1 = me ? await signCall(fb, 'show', 'live') : { ok: false, reason: 'no identity' }
+    await close(st)
+    return [
+      [s0.ok && w.loggedAt > t0 + 50 * 60_000, `control: signed at the start, and the second tab's check-in brought a newer watt. (logged +${Math.round((w.loggedAt - t0) / 60_000)} min)`],
+      [!!me, `control: the second tab has the sign-in (${me?.email})`],
+      [s1.ok === false && s1.reason === 'reauth', `29 minutes behind that countersign, above the mark: reauth (${s1.reason ?? 'ok'})`],
+    ]
+  },
+
+  async "[A11] the clock across tabs: a tab never signs below the time another tab already read"(dist) {
+    const { st, frame } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb, lastFrame: null, dialogs: false }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    const fb = await openDoc(sb)
+    const p = whoamiCall(fb)
+    await answer(sb, true)
+    await settledWithin(p, 3000)
+    const t0 = st.now() + 10 * 60_000
+    await st.setTime(t0)
+    const b0 = await signCall(fb, 'show', 'live')            // tab B reads t0
+    await st.setTime(t0 + 20 * 60_000)
+    const a1 = await signCall(frame, 'show', 'live')         // tab A reads t0 + 20 min
+    await st.setTime(t0 + 10 * 60_000)                         // back, below what A read, above what B read
+    const b1 = await signCall(fb, 'show', 'live')
+    await close(st)
+    return [
+      [b0.ok && a1.ok, `control: both tabs signed going forward (${b0.ok}, ${a1.ok})`],
+      [b1.ok === false && b1.reason === 'reauth', `tab B, below the time tab A read: reauth (${b1.reason ?? 'ok'})`],
+    ]
+  },
+
+  async '[A9] an older frame page given three ports: the open fails closed, saying the versions differ'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    // the library of this build, served with the frame of a build without the identity port (accepts exactly two)
+    const plain = buildPlain(`older-frame-${Math.random().toString(36).slice(2)}`)
+    st.frameRules = parseHeaders(readFileSync(join(plain, 'frame/_headers'), 'utf8'))
+    st.frameHtml = readFileSync(join(plain, 'frame/frame.html'))
+    await st.page.setInputFiles('#file', { name: 'Quarterly plan.bento.html', mimeType: 'text/html', buffer: Buffer.from(deckOf(crypto.randomUUID(), 'x')) })
+    const problem = await until(() => st.page.evaluate(() => { const b = document.getElementById('problem-box'); return !b.hidden && document.getElementById('problem').textContent }), 15000)
+    const present = await st.page.evaluate(() => !!document.querySelector('iframe.doc'))
+    await close(st)
+    return [
+      [!present, 'the open is closed'],
+      [/different version/.test(problem || '') && !/leave its sandbox/.test(problem || ''), `the message states the cause: the frame and library differ in version ("${problem}")`],
+    ]
+  },
+
+  async '[W6] consent is for the account it named: after another tab signs in as someone else, this open gets null and no signature'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const s0 = await signCall(frame, 'show', 'live')
+    // a second tab of the library signs out and signs in as another account (the passkey is a member of both)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    await setAccount(st, BOB)
+    const c = await ceremony(sb)
+    // this tab hears of the change (BroadcastChannel) and re-reads the store
+    const switched = await until(async () => (await box(st)).text.includes(BOB))
+    // sign FIRST: a whoami that answers null makes the kernel decline every later sign by itself, which would hide this check
+    const s1 = await signCall(frame, 'show', 'live')
+    const after = await whoamiCall(frame)
+    const chipGone = await st.page.evaluate(() => document.getElementById('id-in-use')?.hidden !== false)
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [!!me && me.email === ADDRESS && s0.ok, 'control: the open was given Alice, and signed'],
+      [c.box.state === 'signed-in' && !!switched, `control: the other tab signed in as ${BOB}, and this tab sees it (${c.box.text})`],
+      [after === null, `whoami in the consented open now answers null, never ${BOB} (${after?.email ?? 'null'})`],
+      [s1.ok === false && s1.reason === 'declined', `and sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [prompts === 1, `nothing asks again in that open (prompts ${prompts})`],
+      [chipGone, "the bar no longer shows the open's identity"],
+    ]
+  },
+
+  async '[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const chip = () => st.page.evaluate(() => {
+      const b = document.getElementById('id-in-use')
+      return b ? { shown: !b.hidden && b.getBoundingClientRect().width > 0, text: document.getElementById('id-in-use-text').textContent, inBar: b.previousElementSibling === document.querySelector('header.bar') } : { shown: false, text: '', inBar: false }
+    })
+    const before = await chip()
+    const p = whoamiCall(frame)
+    await answer(st, true)
+    await p
+    const after = await chip()
+    const inFrame = await docCall(frame, () => !!document.getElementById('id-in-use'))
+    await st.page.evaluate(() => document.getElementById('close').click())
+    await sleep(300)
+    // the next open, before its own consent: the bar is showing again, and must not carry the last one's sign
+    await openDoc(st, { name: 'next.bento.html' })
+    const closed = await chip()
+    await close(st)
+    return [
+      [!before.shown, 'before consent, no sign of identity in the bar'],
+      [after.shown && after.inBar && after.text.includes(ADDRESS), `after "Use here", the library's chrome, right under its bar, names the account ("${after.text}")`],
+      [!inFrame, 'it is not in the document'],
+      [!closed.shown, `closing the open removes it: the next open shows none before its own consent (${closed.text})`],
+    ]
+  },
+
+  async '[N3] after "Not here" the bar shows no identity'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame)
+    await answer(st, false)
+    const r = await p
+    const shown = await st.page.evaluate(() => { const b = document.getElementById('id-in-use'); return !!b && !b.hidden })
+    await close(st)
+    return [
+      [r === null, 'control: "Not here" answered null'],
+      [!shown, 'no identity sign in the bar'],
+    ]
+  },
+
+  async '[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const peer = await peerProof(st)
+    const s0 = await signCall(frame, 'show', 'live')
+    const r0 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    await st.page.click('#id-withdraw')
+    const shown = await st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    // sign and resolve FIRST: a whoami that answers null makes the kernel refuse everything after it by itself
+    const s1 = await signCall(frame, 'show', 'live')
+    const r1 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const w1 = await whoamiCall(frame)
+    const [, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [!!me && s0.ok && !!r0, 'control: before it, the open signed and resolved'],
+      [!shown, 'the bar no longer shows the identity'],
+      [s1.ok === false && s1.reason === 'declined', `sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [r1 === null, `resolve answers null (${r1 ? 'RESOLVED' : r1})`],
+      [w1 === null, `whoami answers null (${w1?.email ?? 'null'})`],
+      [prompts === 1, `nothing asks again in that open (prompts ${prompts})`],
+    ]
+  },
+
+  async '[N3] the indicator goes when another tab signs out, though the document says nothing; signing in again does not bring it back'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const shown = () => st.page.evaluate(() => { const b = document.getElementById('id-in-use'); return !!b && !b.hidden })
+    const before = await shown()
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    // the document makes NO call: the library alone must take the indicator down
+    const gone = await until(async () => !(await shown()), 5000)
+    // the same account signs in again in the other tab: the open's consent does not come back
+    const c = await ceremony(sb)
+    await until(async () => (await box(st)).text.includes(ADDRESS), 5000)
+    await sleep(300)
+    const back = await shown()
+    const s1 = await signCall(frame, 'show', 'live')
+    await close(st)
+    return [
+      [!!me && before, 'control: the open was given the identity, and the bar said so'],
+      [!!gone, 'after the other tab signs out, the bar stops saying it, with no call from the document'],
+      [c.box.state === 'signed-in' && !back, `the same account signing in again does not bring it back (${c.box.state}, shown ${back})`],
+      [s1.ok === false && s1.reason === 'declined', `and the open no longer signs (${s1.ok ? 'SIGNED' : s1.reason})`],
+    ]
+  },
+
+  async '[N3] the indicator shows the whole address, and Stop is its own target, on a phone with a long file name'(dist) {
+    const out = {}
+    for (const width of [360, 1280]) {
+      const st = await session(dist)
+      await st.page.setViewportSize({ width, height: 760 })
+      await ceremony(st)
+      // the sender chooses the file's name
+      const frame = await openDoc(st, { name: 'Invoice from your bank, urgent, please review and sign before Friday the 3rd (final notice).bento.html' })
+      const p = whoamiCall(frame)
+      await answer(st, true)
+      await p
+      out[width] = await st.page.evaluate((addr) => {
+        const box = document.getElementById('id-in-use'), text = document.getElementById('id-in-use-text'), stop = document.getElementById('id-withdraw')
+        const node = text.firstChild, at = node.textContent.indexOf(addr)
+        const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + addr.length)
+        const rects = [...range.getClientRects()]
+        const inView = rects.length > 0 && rects.every((r) => r.left >= 0 && r.right <= innerWidth + 0.5 && r.width > 0 && r.top >= 0 && r.bottom <= innerHeight)
+        // nothing between the text and the page clips it
+        let clipped = false
+        for (let e = text; e && e !== document.body; e = e.parentElement) { if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible') clipped = true }
+        const r = stop.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { shown: !box.hidden, inView, clipped, stopOnTop: hit === stop, hit: hit?.id || hit?.tagName, page: document.documentElement.scrollWidth <= innerWidth + 1 }
+      }, ADDRESS)
+      await close(st)
+    }
+    const row = (w) => [
+      [out[w].shown && out[w].inView && !out[w].clipped, `at ${w} px, the whole address is visible and unclipped (${JSON.stringify(out[w])})`],
+      [out[w].stopOnTop, `at ${w} px, a press on "Stop using it" lands on it (${out[w].hit})`],
+    ]
+    return [...row(360), ...row(1280)]
+  },
+
+  async '[N3] a signature in flight when "Stop using it" is pressed is not handed out'(dist) {
+    const { st, frame } = await consented(dist)
+    // the library page's signing made slow (the rig's hand on this page only), so the press lands while it runs
+    await st.page.evaluate(() => {
+      const sign = SubtleCrypto.prototype.sign
+      SubtleCrypto.prototype.sign = function (...a) { window.__signing = (window.__signing || 0) + 1; return new Promise((r) => setTimeout(r, 800)).then(() => sign.apply(this, a)) }
+    })
+    const p = signCall(frame, 'show', 'live')
+    await until(() => st.page.evaluate(() => window.__signing > 0), 3000)
+    await st.page.click('#id-withdraw')
+    const r = await p
+    await close(st)
+    return [[r.ok === false && r.reason === 'declined', `a signature that finished after the press is not given to the document (${r.ok ? 'SIGNED' : r.reason})`]]
+  },
+
+  async '[W6] consent is for the account it named, also while this page is still checking the new sign-in'(dist) {
+    // The open's identity normally ends at the other tab's sign-out (the bar's hook). A tab that misses that
+    // news (no BroadcastChannel here: it re-reads the store only when it becomes visible) goes from Alice straight
+    // to Bob, and until its check of Bob's anchor finishes, each call checks the account itself. The rig slows
+    // this page's signature VERIFYING (never its signing) so that window is wide, and the document calls in it:
+    // once with sign first, once with whoami first (a null whoami makes the kernel refuse every later call).
+    const out = {}
+    for (const first of ['sign', 'whoami']) {
+      const st = await session(dist)
+      await ceremony(st)
+      await st.page.addInitScript(() => { delete window.BroadcastChannel })
+      await st.page.reload()
+      await settled(st)
+      const frame = await openDoc(st)
+      const p = whoamiCall(frame)
+      await answer(st, true)
+      const me = await p
+      const pb = await st.ctx.newPage()
+      await pb.goto(HOME + '/')
+      const sb = { ...st, page: pb }
+      await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+      await pb.click('#id-out')
+      await until(async () => (await box(sb)).state === 'none')
+      await setAccount(st, BOB)
+      await ceremony(sb)
+      const stillAlice = (await box(st)).text.includes(ADDRESS)
+      await st.page.evaluate(() => {
+        const verify = SubtleCrypto.prototype.verify
+        SubtleCrypto.prototype.verify = function (...a) { return new Promise((r) => setTimeout(r, 400)).then(() => verify.apply(this, a)) }
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      await until(async () => (await box(st)).text.includes(BOB), 60_000)
+      const r = first === 'sign' ? await signCall(frame, 'show', 'live') : await whoamiCall(frame)
+      out[first] = { control: !!me && me.email === ADDRESS && stillAlice, r: first === 'sign' ? (r.ok ? 'SIGNED' : r.reason) : (r ? r.email : null) }
+      await close(st)
+    }
+    return [
+      [out.sign.control && out.whoami.control, `control: each open was given Alice, and its tab missed the other tab's sign-out (${out.sign.control}, ${out.whoami.control})`],
+      [out.sign.r !== 'SIGNED', `a sign made in that window is not made as ${BOB} (${out.sign.r})`],
+      [out.whoami.r === null, `a whoami made in that window does not hand ${BOB} out (${out.whoami.r})`],
+    ]
+  },
+
+  async '[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers'(dist) {
+    const st = await session(dist)
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const p = whoamiCall(frame).catch(() => 'gone')
+    await live(st)
+    const [s0] = await idCounts(st)
+    // the bar's Close, under the dialog's layer: clicked as the library's own code would
+    await st.page.evaluate(() => document.getElementById('close').click())
+    await sleep(500)
+    const [s1] = await idCounts(st)
+    const settledP = await settledWithin(p, 300)
+    const dialog = await st.page.evaluate(() => !!document.getElementById('id-consent'))
+    await close(st)
+    return [
+      [!dialog, 'the dialog goes with the open'],
+      [s1 === s0, `nothing more is served after the close (${s0} → ${s1})`],
+      [!settledP || (await p) === 'gone', 'the document never gets an answer'],
+    ]
+  },
+})
+
 // ---- mutants: [the row that must go red, the edits (home/web/src) or a dist edit] -------------------
 const A = (file, from, to) => ({ file, from, to })
+// a window 'message' listener in the library that serves identity (the §2c-1 caller check broken)
+const LISTENER = A('idport.ts', 'const show = () => ', "addEventListener('message', (ev) => { const d = ev.data; if (d && d.t === 'bento-id') { count.served++; show(); (ev.source as Window | null)?.postMessage({ t: 'bento-id', v: 1, id: d.id, identity: null }, '*') } })\nconst show = () => ")
 const MUTANTS = {
   'keys-extractable': ['W and kx are non-extractable', [
     A('identity.ts', "{ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']", "{ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']"),
@@ -1241,8 +2568,8 @@ const MUTANTS = {
   'webauthn-in-home': ['the library runs no WebAuthn and never calls the Signal API', [
     A('identity.ts', '      const label = browserLabel()\n', "      const label = browserLabel()\n      await navigator.credentials.get({ publicKey: { rpId: 'id.bento.page', challenge: new Uint8Array(32), allowCredentials: [] } }).catch(() => null)\n")]],
   'signal-on-sign-out': ['the library runs no WebAuthn and never calls the Signal API', [
-    A('identity.ts', '    await this.store.end(null)\n    for (const k',
-      "    await (PublicKeyCredential as any).signalAllAcceptedCredentials({ rpId: 'id.bento.page', userId: 'AA', allAcceptedCredentialIds: [] }).catch(() => null)\n    await this.store.end(null)\n    for (const k")]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n',
+      "    await (PublicKeyCredential as any).signalAllAcceptedCredentials({ rpId: 'id.bento.page', userId: 'AA', allAcceptedCredentialIds: [] }).catch(() => null)\n    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n")]],
   'keys-from-answer': ['a roster countersigned by a key the build does not pin is refused, whatever the answer offers', [
     A('identity.ts', '  return { watt: b.watt, wattSig: b.wattSig,', '  return { ...(b as any), watt: b.watt, wattSig: b.wattSig,'),
     A('identity.ts', '    const opts = { directoryKeys: DIR_KEYS,', '    const opts = { directoryKeys: { ...DIR_KEYS, ...((a as any).keys ?? {}) },')]],
@@ -1276,7 +2603,7 @@ const MUTANTS = {
   'put-unconditional': ['two tabs: a check-in writes only over the record it renewed', [
     A('identity.ts', 'await this.store.put(next, h.Wpub)', 'await this.store.put(next)')]],
   'end-unconditional': ['two tabs: a check-in writes only over the record it renewed', [
-    A('identity.ts', '    if (await this.store.end(this.last, expect)) return true\n', '    if (await this.store.end(this.last)) return true\n')]],
+    A('identity.ts', '    if (!(await this.store.end(last, expect))) {', '    if (!(await this.store.end(last))) {')]],
   'store-errors-escape': ['a store that fails never stops the check-in', [
     A('identity.ts', '    try { return await this.checkInOnce() } catch { return this.status() }', '    return this.checkInOnce()')]],
   // the shipped store's one-transaction write (C5): each mutant is red only on real IndexedDB
@@ -1320,9 +2647,9 @@ const MUTANTS = {
     (t) => t.replace('connect-src https://bento.page/releases/ https://id.bento.page', 'connect-src *')],
   // old-key retirement (security's R2 on #949, gap 1 on #948, D2 on #957)
   'no-retire-on-signout': ['sign-out retires the key at the directory, after the store forgets it', [
-    A('identity.ts', '    for (const k of new Set([h, stored])) if (k) void this.retire(k)\n', '')]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n', '    await this.leave(null)\n')]],
   'retire-before-forget': ['sign-out retires the key at the directory, after the store forgets it', [
-    A('identity.ts', '    await this.store.end(null)\n    for (const k of new Set([h, stored])) if (k) void this.retire(k)\n', '    for (const k of new Set([h, stored])) if (k) await this.retire(k)\n    await this.store.end(null)\n')]],
+    A('identity.ts', '    for (const k of (await this.leave(null)) ?? []) void this.retire(k)\n', '    for (const k of [this.held, (await this.store.get()).held]) if (k) await this.retire(k)\n    await this.leave(null)\n')]],
   'no-retire-on-extractable': ['a held key dropped on load is retired', [
     A('identity.ts', '      else void this.retire(held)   // a key we no longer trust: a copy of it dies within a day\n', '')]],
   'no-retire-after-ceremony': ['a new ceremony retires the old key; a failed one retires nothing', [
@@ -1336,24 +2663,192 @@ const MUTANTS = {
   'retire-from-other-tab': ["another tab signing out shows here at once, with no check-in", [A('identity.ts', '    const { held, last } = await this.store.get()\n    this.last = last\n    this.held = null\n', '    const { held, last } = await this.store.get()\n    this.last = last\n    const prev = this.held\n    this.held = null\n    if (!held && prev) void this.retire(prev)\n')]],
   'retired-soft': ['a key the directory says is retired ends the sign-in; another tab\'s newer record stays', [
     A('identity.ts', "r.refused === 'revoked' || r.refused === 'retired' || r.refused === 'unknown'", "r.refused === 'revoked' || r.refused === 'unknown'")]],
+  // account deletion (D-A4, A7) and the one exit path
+  'signout-dedupe-by-object': ['another tab signing out shows here at once, with no check-in', [
+    A('identity.ts', '    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k.Wpub, k)\n',
+      '    for (const k of [h, stored]) if (k && (expect === undefined || k.Wpub === expect)) keys.set(k as unknown as string, k)\n')]],
+  'deleted-ignored': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "      if (!rec || this.held !== h) return this.status()\n      return (await this.deleted(h, rec)) ? this.status() : this.load()\n", '      return this.status()\n')]],
+  'deleted-retried': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "      return (await this.deleted(h, rec)) ? this.status() : this.load()\n",
+      "      if (!(this as any).again) { (this as any).again = true; return this.checkInOnce() }\n      return (await this.deleted(h, rec)) ? this.status() : this.load()\n")]],
+  'deleted-retires-key': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
+      "    const ks = await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)\n    for (const k of ks ?? []) void this.retire(k)\n    return ks !== null\n")]],
+  'deleted-in-ceremony-kept': ['a deleted account ends the sign-in as deleted, at whichever call says so, and nothing is asked again', [
+    A('identity.ts', "        if (rec && h && this.held === h && (await this.deleted(h, rec))) return no('deleted')\n", '')]],
+  'deleted-unverified': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', '    return v.ok ? { text: d.text, sig: d.sig } : null\n', '    return { text: d.text, sig: d.sig }\n')]],
+  'deleted-record-optional': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', '    const d = r.body.deleted\n', "    const d = r.body.deleted\n    if (!isObj(d) || !str(d.sig)) return { text: '', sig: '' }\n")]],
+  'deleted-any-status': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return isObj(r.body) && r.body.error === 'deleted'\n")]],
+  'deleted-any-410': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return r.status === 410 || (r.status === 403 && isObj(r.body) && r.body.error === 'deleted')\n")]],
+  'deleted-any-403': ['only a 410 or 403 that says deleted, with a record that verifies, is read as deleted', [
+    A('identity.ts', "  return (r.status === 410 || r.status === 403) && isObj(r.body) && r.body.error === 'deleted'\n", "  return r.status === 403 || (r.status === 410 && isObj(r.body) && r.body.error === 'deleted')\n")]],
+  'deleted-unconditional': ["two tabs: a deletion one tab saw shows in the other, and never ends the other tab's newer sign-in", [
+    A('identity.ts', "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec }, h.Wpub)) !== null\n",
+      "    return (await this.leave({ v: 1, address: h.address, why: 'deleted', deleted: rec })) !== null\n")]],
+  'deleted-offers-confirm': ['the library shows a deleted account in every tab at once, offers Sign in (not "Confirm it\'s you") and asks nothing more', [
+    A('identity-ui.ts', "const fresh = (s: Status) => s.kind === 'none' || (s.kind === 'ended' && s.why === 'deleted')\n", "const fresh = (s: Status) => s.kind === 'none'\n")]],
   'coop-same-origin': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
     (t) => t.replace(/Cross-Origin-Opener-Policy: same-origin-allow-popups/g, 'Cross-Origin-Opener-Policy: same-origin'), ['library/_headers']],
   'framing-dropped': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
     (t) => t.replace(/; frame-ancestors 'none'/g, ''), ['library/_headers']],
   'tt-any-policy': ['the policy: the release channel and the directory only, Trusted Types required', 'dist',
     (t) => t.replaceAll('trusted-types bento-sw', "trusted-types bento-sw 'allow-duplicates' *")],
+
+  // ---- ID3 (security ruling ID3: A9-A12, rows W1-W10)
+  'id-global-writable': ['[W1] the frame defines a frozen __bentoIdentity, identityAgent() captures it, and whoami round-trips the port', [
+    A('frame.ts', "defineProperty(win, '__bentoIdentity', { value: freeze({ contract: 1, whoami, sign, resolve }), writable: false,", "defineProperty(win, '__bentoIdentity', { value: freeze({ contract: 1, whoami, sign, resolve }), writable: true,")]],
+  'frame-live-prototype': ['[W2] the document patching postMessage, addEventListener and window.postMessage changes nothing the port carries', [
+    A('frame.ts', "try { portPost(idp, { t: 'bento-id', v: 1, id, ...req }) }", "try { idp.postMessage({ t: 'bento-id', v: 1, id, ...req }) }")]],
+  'library-serves-window': ['[W3] identity-shaped window messages from the document reach the library and are never served', [LISTENER]],
+  'library-serves-window-embed': ['[W4] a cross-origin https: page in the document posts identity calls everywhere: nothing is served', [LISTENER]],
+  'whoami-without-consent': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '')]],
+  'frame-not-inert': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', '    o.frame.inert = true\n', '')]],
+  'default-focus-yes': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', '    card.focus()\n', '    yes.focus()\n')]],
+  'prompt-every-whoami': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('idport.ts', '      if (!decided) {\n', '      if (true) {\n')]],
+  'delay-removed': ['[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses', [
+    A('consent.ts', '      liveAt = performance.now() + ACTIVATE_DELAY_MS\n', '      liveAt = performance.now()\n')]],
+  'refocus-not-rearmed': ['[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses', [
+    A('consent.ts', "    addEventListener('focus', onChange)\n    addEventListener('blur', onChange)\n", '')]],
+  'pre-dialog-key': ['[W5] consent: only a key pressed after the dialog went live activates it', [
+    A('consent.ts', 'keyArmed = !e.repeat && !early ? e.key : null', 'keyArmed = e.key')]],
+  'fullscreen-kept': ['[W5] consent: in fullscreen the library leaves fullscreen before the dialog is drawn', [
+    A('consent.ts', '  if (!document.fullscreenElement) return true\n', '  return true\n')]],
+  'consent-by-docid': ['[W6] consent is per open: a second file with the same docId is asked again; resolve is null before it', [
+    A('idport.ts', 'setIdentityHook(({ entry, docId, name, frame }) => {\n', 'const byDoc = new Map<string, Promise<boolean>>()\nsetIdentityHook(({ entry, docId, name, frame }) => {\n'),
+    A('idport.ts', '  let decided: Promise<boolean> | null = null\n', '  let decided: Promise<boolean> | null = (docId && byDoc.get(docId)) || null\n'),
+    A('idport.ts', '        decided = q.answer\n', '        decided = q.answer\n        if (docId) byDoc.set(docId, decided)\n')]],
+  'idle-dropped': ["[W8] sign: idle an hour is 'reauth'; \"Confirm it's you\" from the bar gives a new W in the same open", [
+    A('identity.ts', 'return now - c.last >= SIGN_LIMITS.idleMs || now - h.ceremonyAt >= SIGN_LIMITS.overallMs', 'return now - h.ceremonyAt >= SIGN_LIMITS.overallMs')]],
+  'overall-dropped': ["[W8] sign: a day after the ceremony is 'reauth', however steadily it is used", [
+    A('identity.ts', 'return now - c.last >= SIGN_LIMITS.idleMs || now - h.ceremonyAt >= SIGN_LIMITS.overallMs', 'return now - c.last >= SIGN_LIMITS.idleMs')]],
+  'clock-back-allowed': ['[W8] sign: moving the clock back never extends the session, a reload included', [
+    A('identity.ts', 'if (now < c.mark || !w.ok', 'if (!w.ok')]],
+  'resolver-extra-key': ["[W9] resolve: a peer's proof, offline under the pinned keys; every bad proof is null", [
+    A('idport.ts', 'directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID', `directoryKeys: { ...DIR_KEYS, 'dir-9': '${K.dirOther.pub}' }, rpId: ROSTER_RP_ID`)]],
+  'frame-installs-always': ['[W10] a build without the identity port carries no __bentoIdentity, in its bytes or its running frame', [
+    A('frame.ts', '!(ports.length === 2 || (__IDENTITY_PORT__ && ports.length === 3))', '!(ports.length === 2 || ports.length === 3)'),
+    A('frame.ts', '    if (__IDENTITY_PORT__ && ports.length === 3) {\n', '    if (ports.length >= 2) {\n'),
+    A('frame.ts', '      const idp: MessagePort = ports[2]\n', '      const idp: MessagePort = ports[2] ?? new MessageChannel().port1\n')]],
+  'quiet-wait-clicks': ['[W5] consent: a steady stream of clicks where "Use here" appears never answers (Q6 C2)', [
+    A('consent.ts', '    const onDown = () => { if (performance.now() < liveAt) arm(); downAt = performance.now() }\n', '    const onDown = () => { downAt = performance.now() }\n')]],
+  'quiet-wait-keys': ['[W5] consent: a burst of Tab, Tab, Enter typed through the wait never answers (Q6 D3)', [
+    A('consent.ts', '      if (early) arm()\n', '')]],
+  'fullscreen-reentry-ignored': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
+    A('consent.ts', "    document.addEventListener('fullscreenchange', onFs)\n", '')]],
+  'fullscreen-reentry-kept': ['[W5] consent: fullscreen re-entered while the dialog is up is left again, and a timed reveal never grants (Q6 F3)', [
+    A('consent.ts', 'const onFs = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); arm(); reclaim() }', 'const onFs = () => { arm(); reclaim() }')]],
+  'tab-escapes': ["[W5] consent: Tab and Shift+Tab cycle the dialog's own buttons, never what is behind its layer (Q6 K)", [
+    A('consent.ts', "      if (e.key === 'Tab') {\n", "      if (false) {\n")]],
+  'layer-transparent': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    layer.id = 'id-consent'\n", "    layer.id = 'id-consent'\n    layer.style.background = 'transparent'\n")]],
+  'name-in-sentence': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    const asks = el('p', 'The document in this file asks who you are:')\n", "    const asks = el('p', `“${o.name}” asks who you are.`)\n")]],
+  'act-while-fullscreen': ['[W5] consent: while anything is fullscreen nothing answers, even when the browser refuses to leave it', [
+    A('consent.ts', '      if (!e.isTrusted || document.fullscreenElement) return\n', '      if (!e.isTrusted) return\n')]],
+  'untrusted-click': ['[W5] consent: a click made by script in the library page is never an answer', [
+    A('consent.ts', '      if (!e.isTrusted || document.fullscreenElement) return\n', '      if (document.fullscreenElement) return\n')]],
+  'focus-not-reclaimed': ["[W5] consent: the person's keys while the dialog is up never reach the document", [
+    A('consent.ts', '    const onChange = () => { arm(); reclaim() }\n', '    const onChange = () => { arm() }\n')]],
+  // The frame's `inert` (frame-not-inert, above) is killed only by the [W5] row that reads the attribute.
+  // Behind the opaque layer it adds nothing a row can measure in Chromium: the layer takes every click,
+  // Tab is kept on the dialog's buttons, and an inert cross-origin frame can STILL take the focus from
+  // its own script (measured), which the dialog's reclaim answers. It stays as defence in depth.
+  // One prompt per open is also prompt-every-whoami's: it is red on the "Use here" path ([W5] above,
+  // "a second whoami in the same open asks nothing"). On the "Not here" path the kernel's own latch
+  // (identityport.ts `declined`) answers null before the agent is asked, so no home/web row can see it there.
+  'fullscreen-after-draw-ignored': ['[W5] consent: fullscreen entered AFTER the dialog is drawn, then left just before a primed click, never grants (sec-1017 M1)', [
+    A('consent.ts', "    document.addEventListener('fullscreenchange', onFs)\n", '')]],
+  'visibility-not-rearmed': ['[W5] consent: activation is ignored for 750 ms after the dialog shows and after the page refocuses', [
+    A('consent.ts', "    document.addEventListener('visibilitychange', onChange)\n", '')]],
+  'press-start-unchecked': ['[W5] consent: a press begun while waiting and released once live is not an answer', [
+    A('consent.ts', '      } else if (downAt < liveAt) return\n', '      }\n')]],
+  'own-name-label': ['[W1] the frame defines a frozen __bentoIdentity, identityAgent() captures it, and whoami round-trips the port', [
+    A('identity.ts', 'name: h.address, email: h.address, vouchedBy: G_VOUCHER', 'name: h.label, email: h.address, vouchedBy: G_VOUCHER')]],
+  'clock-floor-dropped': ['[A11] the clock floor: a countersign newer than any time this browser read while signing still holds the clock', [
+    A('identity.ts', 'if (now < c.mark || !w.ok || now < w.value.loggedAt - CLOCK_SKEW_MS) return true', 'if (now < c.mark || !w.ok) return true')]],
+  'clock-mark-tab-memory': ['[A11] the clock across tabs: a tab never signs below the time another tab already read', [
+    A('identity.ts', 'mark: Math.max(ok(stored) ? stored.mark : 0, ok(this.clock) ? this.clock.mark : 0),', 'mark: ok(this.clock) ? this.clock.mark : ok(stored) ? stored.mark : 0,')]],
+  'mismatch-as-escape': ['[A9] an older frame page given three ports: the open fails closed, saying the versions differ', [
+    A('library.ts', '      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail(', '      if (false) fail(')]],
+  'learns-unsaid': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
+    A('consent.ts', "    card.append(title, asks, file, what, learns, caveat, row)\n", "    card.append(title, asks, file, what, caveat, row)\n")]],
+  'consent-any-account': ['[W6] consent is for the account it named, also while this page is still checking the new sign-in', [
+    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { showInUse(); return now }\n      hideInUse()\n      return null\n', '      showInUse()\n      return now\n'),
+    A('idport.ts', "      if (withdrawn || !(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", "      if (withdrawn) { hideInUse(); return { ok: false, reason: 'declined' } }\n")]],
+  // whoami's own account check (idport.ts `now.accountPub === consentedFor`) has no mutant of its own, MEASURED:
+  // every change of the held sign-in is followed by render() and so by the bar's hook, which starts its anchor
+  // check before any later whoami does and ends the identity first (the row above, whoami first: null with the
+  // check removed too). It decides only for a whoami whose last read lands between agent.load() setting the new
+  // account and render(), a microtask gap no row can hit on purpose. It stays, as defence in depth; the
+  // consent-any-account mutant removes it together with sign's.
+  'consent-any-account-sign': ['[W6] consent is for the account it named, also while this page is still checking the new sign-in', [
+    A('idport.ts', "      if (withdrawn || !(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", "      if (withdrawn) { hideInUse(); return { ok: false, reason: 'declined' } }\n")]],
+  'in-use-never-shown': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
+    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { showInUse(); return now }\n', '      if (now && now.accountPub === consentedFor && !withdrawn) return now\n')]],
+  'in-use-kept-after-close': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
+    A('idport.ts', '      if (b) b.hidden = true\n      hideInUse()\n', '      if (b) b.hidden = true\n')]],
+  'in-use-on-not-here': ['[N3] after "Not here" the bar shows no identity', [
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '      if (!(await decided) || withdrawn) { if (!withdrawn) showInUse(); return null }\n')]],
+  'withdraw-sign-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', '      if (withdrawn || !(await sameAccount())) {', '      if (!(await sameAccount())) {'),
+    A('idport.ts', "      if (withdrawn) return { ok: false, reason: 'declined' }\n", '')]],
+  'withdraw-after-signing-ignored': ['[N3] a signature in flight when "Stop using it" is pressed is not handed out', [
+    A('idport.ts', "      if (withdrawn) return { ok: false, reason: 'declined' }\n", '')]],
+  'withdraw-resolve-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', '      if (withdrawn) return null\n      own = await agent.ownAccount()', '      own = await agent.ownAccount()'),
+    A('idport.ts', '      return withdrawn ? null : r\n', '      return r\n')]],
+  'withdraw-whoami-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
+    A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '      if (!(await decided)) return null\n')]],
+  'in-use-left-to-the-document': ['[N3] the indicator goes when another tab signs out, though the document says nothing; signing in again does not bring it back', [
+    A('idport.ts', '    void agent.heldAnchor().then((a) => { if (a !== consentedFor) { withdrawn = true; hideInUse() } })\n', '')]],
+  // the original layout's two faults, put back: the address cut to 40ch with an ellipsis, and the same squeezed into the bar
+  'in-use-truncated': ['[N3] the indicator shows the whole address, and Stop is its own target, on a phone with a long file name', [
+    A('idport.ts', "    text.id = 'id-in-use-text'\n", "    text.id = 'id-in-use-text'\n    text.style.maxWidth = '40ch'; text.style.overflow = 'hidden'; text.style.textOverflow = 'ellipsis'; text.style.whiteSpace = 'nowrap'\n")]],
+  'in-use-squeezed-into-bar': ['[N3] the indicator shows the whole address, and Stop is its own target, on a phone with a long file name', [
+    A('idport.ts', "    text.id = 'id-in-use-text'\n", "    text.id = 'id-in-use-text'\n    text.style.maxWidth = '40ch'; text.style.overflow = 'hidden'; text.style.textOverflow = 'ellipsis'; text.style.whiteSpace = 'nowrap'\n    box.style.flexWrap = 'nowrap'; box.style.padding = '0'; box.style.border = '0'\n"),
+    A('idport.ts', "    document.querySelector('header.bar')!.after(box)\n", "    document.getElementById('close')!.before(box)\n")]],
+  'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
+    A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
 }
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+anchors('scripts/test-home-web-identity.mjs', Object.entries(MUTANTS).filter(([, m]) => Array.isArray(m[1])).map(([name, m]) => ({ name, edits: homeWebSrc(m[1]) })))
 
 const rowHolds = async (name, dist, edits = null) => {
   let r
-  try { r = await ROWS[name](dist, edits) } catch (e) { r = [[false, `crashed: ${e.message.split('\n')[0]}`]] }
+  // a row that never finishes is a crash, reported, never a hung rig
+  const limit = new Promise((_, no) => setTimeout(() => no(new Error('the row did not finish in 240 s')), 240_000).unref())
+  try { r = await Promise.race([ROWS[name](dist, edits), limit]) } catch (e) { r = [[false, `crashed: ${e.message.split('\n')[0]}`]] }
   return r
 }
 
+// --try: a headed browser to use the identity-port build by hand (home/web/README.md), then exit when it is closed
+if (process.argv.includes('--try')) {
+  browser = await (await playwright()).chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: false })
+  const st = await session(build('try'))
+  await ceremony(st)
+  const frame = await openDoc(st, { name: 'Try bento-id.bento.html', title: 'Try bento/id' })
+  console.log(`\nSigned in as ${ADDRESS}; a deck is open (frame ${frame ? 'ready' : 'missing'}).`)
+  console.log("In DevTools, pick the frame.example frame and run:  await __bentoIdentity.whoami()  (the library's dialog asks)")
+  console.log("then: await __bentoIdentity.sign('show', 'live'). Close the browser to stop.")
+  await new Promise((r) => browser.on('disconnected', r))
+  rmSync(tmp, { recursive: true, force: true })
+  process.exit(0)
+}
+browser = await (await playwright()).chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
+console.log(`${CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}`)
 try {
   const honest = build('honest')
   if (!MUTANTS_RUN) {
-    for (const name of Object.keys(ROWS)) {
+    for (const name of Object.keys(ROWS).filter((n) => !ROWS_ONLY || n.includes(ROWS_ONLY))) {
       console.log(`\n${name}`)
       for (const [c, m] of await rowHolds(name, honest)) ok(c, m)
     }

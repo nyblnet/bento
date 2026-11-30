@@ -15,12 +15,19 @@
 //   - length-changing characters (İ ß ﬃ Σ);
 //   - wrappers (comments, <style>, <textarea>, <title>);
 //   - foreign content: <style>, <title>, <textarea> inside <svg> or <math>;
-//   - comments: "--!>" endings, "<!--" inside raw-text elements and CDATA.
+//   - comments: "--!>" endings, "<!--" inside raw-text elements and CDATA;
+//   - decoy ids: any element whose id, character references decoded, is a code
+//     id (the loader reads getElementById's FIRST element, of any kind);
+//   - a <meta> refresh spelled with character references;
+//   - markup that requests something on its own (<link>, svg <use>/<image>).
 // For every mutant gate1 calls GENUINE, load it in the browser with NO CSP and
 // record what ran: the loader and remover push to a log, every candidate pushes
 // its own name, and any data block that executes throws (its text isn't
-// JavaScript), which a window error counter sees. A genuine verdict is only
-// right if exactly the loader and the remover ran. Anything else is a failing
+// JavaScript), which a window error counter sees. It also records what
+// document.getElementById returns for each code id (the loader's own lookup)
+// whether the page navigated away, and every request it made beyond the document.
+// A genuine verdict is only right if exactly the loader and the remover ran, each
+// code id names the pinned block, the page stayed put, and it requested nothing. Anything else is a failing
 // row, written to home/fixtures/gate1/oracle-failures/ for every port to run.
 //
 //   node scripts/test-gate1-oracle.mjs [--seed N] [--cases N] [--random N]
@@ -140,6 +147,41 @@ function mutant(r, n) {
     ])
     h = h.replace(real, edit(real))
   }
+  // a decoy for a code id, spelled the ways a browser decodes (and one it does not)
+  if (r() < 0.2) {
+    const code = pick(['bento-rt', 'bento-rt-css'])
+    const spell = pick([code, code.replace('-', '&#45;'), code.replace('-', '&#x2d;'), code.replace('-', '&#X2D;'), code.replace('-', '&#45'),
+      code.replace('b', '&#98;'), code.replace('-', '&hyphen;'), code.replace('-', '&#99999999999;')])
+    const el = pick(['div', 'p', 'span', 'template', `${S} type="bento/deflate-b86"`, 'textarea', 'svg><g'])
+    const open = el === 'svg><g' ? `<svg><g id=${q(spell)}>` : `<${el} id=${q(spell)}>`
+    const close = el === 'svg><g' ? '</g></svg>' : `</${el.split(' ')[0]}>`
+    // mostly BEFORE the blocks, where getElementById finds the decoy first; sometimes after
+    const before = [`<${S} type="application/bento+json" id="bento-doc"`, `<${S} type="bento/deflate-b86" id="bento-rt-css"`, `<${S} type="bento/deflate-b86" id="bento-rt"`, '<title>']
+    h = h.replace(pick([...before, ...before, '</head>', '</body>']), (m) => `${open}DECOY${close}${m}`)
+  }
+  // markup that loads something on its own (a link, an svg use/image), spelled plainly or with references
+  if (r() < 0.12) {
+    const u = pick(['https://bento-oracle.test/beacon', '//bento-oracle.test/beacon', '&#104;ttps://bento-oracle.test/beacon', ' https://bento-oracle.test/beacon'])
+    const bit = pick([`<link rel="stylesheet" href=${q(u)}>`, `<link rel="prefetch" href=${q(u)}>`, `<link rel="icon" href=${q(u)}>`, `<link rel="preload" as="image" href=${q(u)}>`,
+      `<svg width="0" height="0"><use href=${q(u + '#a')}></use></svg>`, `<svg width="0" height="0"><image href=${q(u)}/></svg>`, `<svg width="0" height="0"><use xlink:href=${q(u + '#a')}/></svg>`,
+      `<svg width="0" height="0"><filter id="f${n}"><feImage href=${q(u)}/></filter></svg>`])
+    h = h.replace(pick(['</head>', '</body>', '<div data-bento-preview="1">']), (m) => bit + m)
+  }
+  // markup gate 1 ALLOWS by design (images, media, CSS url()): it fetches, and that is the
+  // host CSP's to govern. Requests go to /allowed and are tallied apart, never a failure:
+  // the tally shows this class passes the gate and fetches, so nobody reads gate 1 as a
+  // beacon ban.
+  if (r() < 0.12) {
+    const a = 'https://bento-oracle.test/allowed/x'
+    const bit = pick([`<img src="${a}" alt="">`, `<img srcset="${a} 1x" alt="">`, `<picture><source srcset="${a}"><img src="data:," alt=""></picture>`,
+      `<video poster="${a}"></video>`, `<audio src="${a}"></audio>`, `<p style="background:url(${a})">x</p>`])
+    h = h.replace(pick(['</body>', '<div data-bento-preview="1">']), (m) => bit + m)
+  }
+  // a <meta> refresh spelled with character references
+  if (r() < 0.1) {
+    const eq = pick(['&#114;efresh', '&#x52;efresh', '&#82;EFRESH', 'refre&#115;h', '&Tab;refresh', 'refresh'])
+    h = h.replace('<meta charset="UTF-8">', `<meta charset="UTF-8"><meta http-equiv=${q(eq)} content="0;url=https://bento-oracle.test/away">`)
+  }
   return { html: h, name }
 }
 
@@ -152,20 +194,32 @@ const browsers = []
 for (const e of engines) browsers.push({ engine: e, b: await pw[e].launch(e === 'chromium' ? { executablePath: process.env.CHROME_PATH, headless: true } : { headless: true }) })
 let browser = browsers[0].b
 const URL_ = 'https://bento-oracle.test/doc.html'
+const AWAY = 'https://bento-oracle.test/away'
 async function whatRan(html) {
   const context = await browser.newContext()
+  let beacons = 0, allowed = 0
+  // the refresh target is served (an aborted one leaves WebKit where it was, so a
+  // navigation would go unseen); everything else is aborted
   await context.route('**/*', (route) => route.request().url() === URL_
     ? route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: html })
-    : route.abort())
+    : route.request().url() === AWAY
+      ? route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<!DOCTYPE html><p>away</p>' })
+      : route.request().url().startsWith('https://bento-oracle.test/allowed/') ? (allowed++, route.abort()) : (beacons++, route.abort()))
   await context.addInitScript(() => {
     window.__ran = []; window.__errors = 0
-    addEventListener('error', () => { window.__errors++ }, true)
+    // script errors only (an ErrorEvent): a resource that failed to load (an aborted
+    // <img> or <video>, which the allowed-by-design family makes) fires a plain Event
+    addEventListener('error', (e) => { if (e instanceof ErrorEvent) window.__errors++ }, true)
   })
   const page = await context.newPage()
   try {
     await page.goto(URL_, { waitUntil: 'load', timeout: 15000 })
-    await page.waitForTimeout(150)
-    return await page.evaluate(() => ({ ran: [...window.__ran], errors: window.__errors }))
+    await page.waitForTimeout(400)
+    // a refresh that fired destroys the context mid-evaluate: that is a navigation
+    return await page.evaluate((url) => ({ beacons: 0,
+      ran: [...window.__ran], errors: window.__errors, away: location.href !== url,
+      ids: ['bento-rt', 'bento-rt-css'].map((id) => { const e = document.getElementById(id); return e ? `${e.tagName}:${(e.content ? e.content.textContent : e.textContent)}` : null }),
+    }), URL_).then((x) => ({ ...x, beacons, allowed }), () => ({ ran: [], errors: 0, away: true, ids: [], beacons, allowed }))
   } finally { await context.close() }
 }
 
@@ -177,7 +231,8 @@ async function whatRanEverywhere(html) {
   for (const { engine, b } of browsers) { browser = b; out.push({ engine, ...(await whatRan(html)) }) }
   return out
 }
-const onlyPinned = (r) => r.errors === 0 && r.ran.length === 2 && r.ran.includes('loader') && r.ran.includes('remover')
+const onlyPinned = (r) => r.errors === 0 && r.ran.length === 2 && r.ran.includes('loader') && r.ran.includes('remover') &&
+  !r.away && r.ids[0] === 'SCRIPT:RT1' && r.ids[1] === 'SCRIPT:CSS1' && r.beacons === 0
 
 try {
   console.log(`\ncontrols, in each engine (${engines.join(', ')}): the oracle can see both kinds of extra execution`)
@@ -186,19 +241,30 @@ try {
   for (const r of await whatRanEverywhere(genuine().replace('type="bento/deflate-b86" id="bento-rt"', 'id="bento-rt"'))) ok(r.errors > 0, `${r.engine}: a data block that executes is SEEN (its text throws)`)
   for (const r of await whatRanEverywhere(genuine().replace('</body>', `<svg><title><img src=x onerror="window.__ran.push('foreign')"></title></svg></body>`))) ok(r.ran.includes('foreign'), `${r.engine}: a handler inside <svg><title> is SEEN running`)
   for (const r of await whatRanEverywhere(genuine().replace('</body>', `<!-- a --!><img src=x onerror="window.__ran.push('bang')"><!-- b --></body>`))) ok(r.ran.includes('bang'), `${r.engine}: a handler after "--!>" is SEEN running`)
+  for (const r of await whatRanEverywhere(genuine().replace(`<${S} type="bento/deflate-b86" id="bento-rt"`, `<div id="bento&#45;rt">DECOY</div><${S} type="bento/deflate-b86" id="bento-rt"`))) ok(r.ids[0] === 'DIV:DECOY', `${r.engine}: a decoy id the loader would read is SEEN (getElementById gives ${r.ids[0]})`)
+  for (const r of await whatRanEverywhere(genuine().replace('<meta charset="UTF-8">', '<meta charset="UTF-8"><meta http-equiv="&#114;efresh" content="0;url=https://bento-oracle.test/away">'))) ok(r.away, `${r.engine}: a refresh spelled with a character reference is SEEN navigating`)
+  for (const r of await whatRanEverywhere(genuine().replace('</head>', '<link rel="stylesheet" href="https://bento-oracle.test/beacon"></head>'))) ok(r.beacons > 0, `${r.engine}: a request the file makes on its own is SEEN (${r.beacons})`)
+  for (const r of await whatRanEverywhere(genuine())) ok(r.beacons === 0, `${r.engine}: a genuine file makes no request of its own (${r.beacons})`)
+  {
+    const img = genuine().replace('</body>', '<img src="https://bento-oracle.test/allowed/x" alt=""></body>')
+    const v = await verifyServed(img, history)
+    for (const r of await whatRanEverywhere(img)) ok(v.verdict === 'genuine' && r.allowed > 0 && r.beacons === 0, `${r.engine}: by design, an <img> passes gate 1 and fetches (allowed ${r.allowed}): the host CSP governs that class, not gate 1`)
+  }
   ok((await verifyServed(genuine(), history)).verdict === 'genuine', 'gate1 calls the genuine file genuine')
 
   const runs = [[FIXED_SEED, CASES, 'fixed seed'], [Math.floor(Math.random() * 2 ** 31), RANDOM, 'random seed']]
   for (const [seed, cases, label] of runs) {
     console.log(`\n${label} ${seed}: ${cases} mutants`)
     const r = rng(seed)
-    let genuineCount = 0, bad = 0
+    let genuineCount = 0, bad = 0, allowedFetches = 0
     for (let n = 0; n < cases; n++) {
       const { html } = mutant(r, n)
       const v = await verifyServed(html, history)
       if (v.verdict !== 'genuine') continue
       genuineCount++
-      const dirty = (await whatRanEverywhere(html)).filter((r) => !onlyPinned(r))
+      const seen = await whatRanEverywhere(html)
+      if (seen.some((r) => r.allowed > 0)) allowedFetches++
+      const dirty = seen.filter((r) => !onlyPinned(r))
       if (dirty.length) {
         bad++
         mkdirSync(OUT, { recursive: true })
@@ -207,10 +273,10 @@ try {
         writeFileSync(join(OUT, 'history.json'), JSON.stringify(history, null, 2) + '\n')
         const file = join(OUT, `seed-${seed}-case-${n}.html`)
         writeFileSync(file, html)
-        console.log(`  FAIL  case ${n}: gate1 says GENUINE but ${dirty.map((r) => `${r.engine} ran ${JSON.stringify(r.ran)} (${r.errors} errors)`).join('; ')} → ${file}`)
+        console.log(`  FAIL  case ${n}: gate1 says GENUINE but ${dirty.map((r) => `${r.engine} ran ${JSON.stringify(r.ran)} (${r.errors} errors${r.away ? ', navigated' : ''}${r.beacons ? `, ${r.beacons} requests` : ''}, ids ${JSON.stringify(r.ids)})`).join('; ')} → ${file}`)
       }
     }
-    ok(bad === 0, `${label}: every one of the ${genuineCount} GENUINE verdicts ran only the loader and remover (${cases - genuineCount} unknown)`)
+    ok(bad === 0, `${label}: every one of the ${genuineCount} GENUINE verdicts ran only the loader and remover, read the pinned blocks, stayed put and requested nothing it refuses (${cases - genuineCount} unknown; ${allowedFetches} genuine files fetched an allowed-by-design image or medium)`)
   }
 } finally {
   for (const { b } of browsers) await b.close()
