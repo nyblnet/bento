@@ -406,6 +406,7 @@ const e1 = await sealFor('ra'), e2 = await sealFor('rb'), e3 = await sealFor('rc
   ok(appendSealed(c, [e1]) === 1 && appendSealed(c, [e2, e1]) === 1 && J(c.sealed) === J([e1, e2]), 'envelopes append in order, each ciphertext once')
   ok(appendSealed(c, [foreign]) === 0 && appendSealed(c, [await sealFor('re', c.docId)]) === 0 && c.sealed!.length === 2, 'one sealed for another form, or for the collector\'s own docId, is not kept')
   ok(appendSealed(c, [{ ...e3, answers: { q1: 'PLAIN' } } as unknown as Envelope]) === 0 && !J(c).includes('PLAIN'), 'an envelope with an eighth field is not kept: no plaintext rides along')
+  ok(appendSealed(c, [{ ...e3, zz: 'PLAIN' } as unknown as Envelope]) === 0 && !J(c).includes('PLAIN'), 'nor when that field sorts after all seven')
   ok(!J(c).includes('TYPED-') && !J(c).includes(key.priv), 'nothing typed, and no private key, is anywhere in the collector')
   const opened = await open(c.sealed![0], { docId: real.docId, priv: key.priv }) as { answers: Record<string, string> } | null
   ok(opened?.answers.q1 === 'TYPED-ra', 'and the owner\'s key opens what it holds (the control)')
