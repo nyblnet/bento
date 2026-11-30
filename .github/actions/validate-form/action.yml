@@ -66,6 +66,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-form-results.ts
 
+    - name: Form to dash hand-off rig
+      # The responses as a bento/dash document, read by dash's own parseDoc
+      # and validator: no repairs, typed columns, test responses left out, and
+      # a cell a respondent typed (=1+1) arrives as text, never as a formula.
+      shell: bento-step {0}
+      run: node scripts/test-form-dashdoc.ts
+
     - name: Form i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() string
       # in form/src is in every one of them, every {placeholder} and … survives

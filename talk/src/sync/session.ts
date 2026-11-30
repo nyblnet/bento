@@ -13,6 +13,7 @@ import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { SyncState } from './crdt.ts'
 import { GENERAL } from '../model.ts'
 import type { Store } from '../store.ts'
+import { authorId } from '../viewer.ts'
 
 function talkHost(store: Store): SyncHost {
   return {
@@ -40,8 +41,13 @@ function talkHost(store: Store): SyncHost {
 
     // The CHANNEL, never the message or the caret: presence is worth sending
     // when somebody moves between channels, not at typing speed.
+    //
+    // `sel` is "what this person has selected", and a talk has nothing to
+    // select; it carries the one thing a mention needs to name someone who is
+    // here and has not written yet: the author id this copy writes under. A
+    // claim, as `Message.by` is.
     presence() {
-      return { at: store.channelId, sel: [] }
+      return { at: store.channelId, sel: [authorId()] }
     },
 
     // 'remote' is the repaint for somebody else's change. NOT 'doc': that is

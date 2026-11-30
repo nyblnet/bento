@@ -13,9 +13,16 @@ still settling.
 
 This first slice has no network code at all: no update check and no live
 session. A form never phones home, and a response travels by whatever channel
-its sender picks (a file, or a pasted code). Password protection (`bento/enc`)
-is not wired yet: a password-protected form is refused rather than opened
-wrong.
+its sender picks (a file, or a pasted code).
+
+An **owner file can carry a password** (`bento/enc`, docs/PLATFORM.md §4):
+"Set password…" in the menu, and from the next save the file is an encrypted
+envelope that opens at a password gate. The password is held in memory only, a
+lost one cannot be recovered by anyone, and while one is set the browser keeps
+no recovery snapshot of the form. The **form copy is never encrypted** and
+never carries the password: the people answering have to be able to open it.
+"Duplicate as new form…" is another owner file and is written under the same
+password. The first response to arrive suggests setting one, once.
 
 ## The model in a few lines
 
@@ -39,6 +46,21 @@ Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
 this when…") are plain data, never code.
 
+The responses leave as CSV or as a typed hand-off to bento/dash
+(`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
+per counted response and a typed column per question. form/ does not import
+dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
+holds it to dash's own reader and validator.
+
+The client half of **collecting online** exists and is not wired in:
+`src/box.ts` posts a sealed response to a write-only box on the relay and lets
+the owner file read it back, and `src/outbox.ts` keeps sealed responses that
+are waiting to be sent. Nothing in the app imports either, so the paragraph
+above about having no network code still holds for every build. The relay has
+no such route yet; the wire it is to be built to is written out at the top of
+`src/box.ts`, and the client is proven against a mock of it
+(`scripts/lib/mock-mailbox.mjs`, by `scripts/test-form-box.ts`).
+
 ## Run it
 
 ```sh
@@ -53,9 +75,9 @@ npm run build:single   # a local build; not a release
 `form/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone.
 `src/contract.ts` names the seams between the modules. The rigs are
-`scripts/test-form-*`: five run in node (model, logic, seal, results, i18n) and
-one drives the built shell in a browser through the whole loop, from the owner
-file to a form copy, a sealed response and back.
+`scripts/test-form-*`: seven run in node (model, logic, seal, results, dashdoc,
+box, i18n) and two drive the built shell in a browser: the whole loop, from the
+owner file to a form copy, a sealed response and back, and the password gate.
 
 ### Languages
 

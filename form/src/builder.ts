@@ -18,10 +18,11 @@
 
 import { t } from './i18n.ts'
 import {
-  ITEM_TYPES, OPTION_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, allItems, newItem, uid,
-  type Cond, type CondOp, type Item, type ItemType, type Page, type ShowIf,
+  HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER,
+  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
+  type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
-import { lint } from './logic.ts'
+import { hasOther, lint, ratingMax } from './logic.ts'
 import type { BuilderOpts, Lint, Unmount } from './contract.ts'
 
 const SCALE_MIN = 0
@@ -40,6 +41,10 @@ type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTML
 const isKnown = (item: Item): boolean => (ITEM_TYPES as readonly string[]).includes(item.type)
 const isQuestion = (item: Item): boolean => isKnown(item) && item.type !== 'note'
 
+/** The types a quiz can grade. An order, a grid, an address or a consent box
+ *  has no right answer to key in, so the quiz editor is not offered there. */
+const GRADED: readonly ItemType[] = ['text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date', 'yesno', 'rating']
+
 const parseNum = (s: string): number | undefined => {
   if (s.trim() === '') return undefined
   const n = Number(s)
@@ -54,6 +59,9 @@ function opsFor(item: Item | undefined): CondOp[] {
     case 'number': case 'scale': return ['is', 'isNot', 'lt', 'gt', 'answered', 'empty']
     // `has` and the comparisons mean nothing for free text or a date in logic.ts
     case 'text': case 'paragraph': case 'date': return ['is', 'isNot', 'answered', 'empty']
+    case 'yesno': return ['is', 'isNot', 'answered', 'empty']
+    case 'rating': return ['is', 'lt', 'gt', 'answered', 'empty']
+    // a ranking, a grid, a time, an address or a consent box: answered or not
     default: return ['answered', 'empty']
   }
 }
@@ -65,20 +73,30 @@ function retype(item: Item, type: ItemType): void {
   if (was === type) return
   item.type = type
   const optionsBefore = OPTION_TYPES.includes(was)
-  if (OPTION_TYPES.includes(type)) {
+  // a list of options stays a list of options: a choice turned into a ranking keeps what was typed
+  if (HAS_OPTIONS.includes(type)) {
     if (!Array.isArray(item.options) || !item.options.length) item.options = newItem(type).options
-    // a key of option ids stays right between option types; anything else was text
-    if (!optionsBefore) delete item.correct
   } else {
     delete item.options
-    if (optionsBefore) delete item.correct
   }
-  // a number's range and a scale's ends share two fields and mean different things
+  // a key of option ids stays right between option types; anything else was text
+  if (OPTION_TYPES.includes(type) ? !optionsBefore : optionsBefore) delete item.correct
+  if (type === 'matrix') {
+    if (!Array.isArray(item.rows) || !item.rows.length) item.rows = newItem(type).rows
+  } else {
+    delete item.rows
+    delete item.multiple
+  }
+  if (!OTHER_TYPES.includes(type)) delete item.other
+  // a number's range, a scale's ends and a rating's top share two fields and mean different things
   delete item.min
   delete item.max
-  if (type === 'scale') { item.min = 1; item.max = 5 } else { delete item.minLabel; delete item.maxLabel }
+  if (type === 'scale') { item.min = 1; item.max = 5 }
+  if (type === 'rating') item.max = RATING_DEFAULT_MAX
+  if (type !== 'scale' && type !== 'rating') { delete item.minLabel; delete item.maxLabel }
   if (type !== 'text' && type !== 'paragraph') delete item.maxLength
-  if (type === 'note') { delete item.required; delete item.points; delete item.correct }
+  if (type === 'note') delete item.required
+  if (!GRADED.includes(type)) { delete item.points; delete item.correct }
 }
 
 /** A copy under fresh ids (rule 3): it is a new question, and its answers
@@ -93,8 +111,12 @@ function duplicate(item: Item): Item {
       map.set(o.id, id)
       o.id = id
     }
-    if (Array.isArray(copy.correct)) copy.correct = copy.correct.map((c) => map.get(c)).filter((c): c is string => !!c)
+    // only an option type's key names option ids; any other key is text and stays
+    if (Array.isArray(copy.correct) && OPTION_TYPES.includes(copy.type)) {
+      copy.correct = copy.correct.map((c) => map.get(c)).filter((c): c is string => !!c)
+    }
   }
+  if (Array.isArray(copy.rows)) for (const r of copy.rows) r.id = uid('r')
   return copy
 }
 
@@ -153,6 +175,15 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'scale': return t('Scale')
       case 'number': return t('Number')
       case 'date': return t('Date')
+      case 'yesno': return t('Yes / No')
+      case 'rating': return t('Rating')
+      case 'ranking': return t('Ranking')
+      case 'matrix': return t('Grid')
+      case 'time': return t('Time')
+      case 'email': return t('Email')
+      case 'url': return t('Web address')
+      case 'phone': return t('Phone')
+      case 'consent': return t('Consent')
       case 'note': return t('Text block')
       default: return t('Unknown type')
     }
@@ -274,7 +305,9 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const name = item ? nameOf(item) : pageAt >= 0 ? t('Page {n}', { n: pageAt + 1 }) : t('A question')
     switch (l.code) {
       case 'noLabel': return item ? t('{kind} has no label', { kind: kindOf(item) }) : t('{name} has no label', { name })
-      case 'fewOptions': return t('{name} needs at least two options', { name })
+      case 'fewOptions':
+        return item?.type === 'matrix' ? t('{name} needs at least two columns', { name }) : t('{name} needs at least two options', { name })
+      case 'noRows': return t('{name} needs at least one row', { name })
       case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
       case 'condLater': return t('{name} depends on a question that comes after it', { name })
       default: return t('{name} needs attention', { name })
@@ -366,7 +399,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       if (cond.op !== 'answered' && cond.op !== 'empty') {
         const valueName = t('Value')
         if (target && OPTION_TYPES.includes(target.type)) {
-          const opts = target.options ?? []
+          // "Other" can be tested like any option; its id is the reserved one
+          const opts: Option[] = [...(target.options ?? []), ...(hasOther(target) ? [{ id: OTHER_ID, label: t('Other') }] : [])]
           const cur = opts.findIndex((x) => x.id === cond.v)
           const vSel = select(`${k}:v`, [t('Choose…'), ...opts.map((x) => x.label)], cur + 1, (i) => edit(() => {
             if (i > 0 && opts[i - 1]) cond.v = opts[i - 1].id
@@ -375,7 +409,15 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
           vSel.setAttribute('aria-label', valueName)
           soft.push(() => opts.forEach((x, i) => { if (vSel.options[i + 1]) setText(vSel.options[i + 1], x.label) }))
           row.append(vSel)
-        } else if (target && (target.type === 'number' || target.type === 'scale')) {
+        } else if (target?.type === 'yesno') {
+          const values = ['yes', 'no']
+          const vSel = select(`${k}:v`, [t('Choose…'), t('Yes'), t('No')], values.indexOf(String(cond.v)) + 1, (i) => edit(() => {
+            if (i > 0) cond.v = values[i - 1]
+            else delete cond.v
+          }))
+          vSel.setAttribute('aria-label', valueName)
+          row.append(vSel)
+        } else if (target && (target.type === 'number' || target.type === 'scale' || target.type === 'rating')) {
           const v = numInput(`${k}:v`, typeof cond.v === 'number' ? cond.v : parseNum(String(cond.v ?? '')), (n) => edit(() => {
             if (n === undefined) delete cond.v
             else cond.v = n
@@ -411,15 +453,51 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
   // ───────────────────────────────────────────────────────────── a question
 
-  function optionsEditor(item: Item, quiz: boolean): HTMLElement {
+  type ListKind = 'option' | 'row' | 'column'
+
+  /** The sentences of one list editor. Whole sentences per kind: a word
+   *  spliced into a shared sentence does not survive translation. */
+  function listWords(kind: ListKind): {
+    group: string; one(n: number): string; up(label: string): string; down(label: string): string
+    remove(label: string): string; add: string; addTo(name: string): string
+  } {
+    if (kind === 'row') {
+      return {
+        group: t('Rows'), one: (n) => t('Row {n}', { n }),
+        up: (label) => t('Move row up: {label}', { label }), down: (label) => t('Move row down: {label}', { label }),
+        remove: (label) => t('Remove row: {label}', { label }), add: t('Add row'), addTo: (name) => t('Add row: {name}', { name }),
+      }
+    }
+    if (kind === 'column') {
+      return {
+        group: t('Columns'), one: (n) => t('Column {n}', { n }),
+        up: (label) => t('Move column up: {label}', { label }), down: (label) => t('Move column down: {label}', { label }),
+        remove: (label) => t('Remove column: {label}', { label }), add: t('Add column'), addTo: (name) => t('Add column: {name}', { name }),
+      }
+    }
+    return {
+      group: t('Options'), one: (n) => t('Option {n}', { n }),
+      up: (label) => t('Move option up: {label}', { label }), down: (label) => t('Move option down: {label}', { label }),
+      remove: (label) => t('Remove option: {label}', { label }), add: t('Add option'), addTo: (name) => t('Add option: {name}', { name }),
+    }
+  }
+
+  /** The editor of `item.options` (options, or a grid's columns) or of
+   *  `item.rows`. Ids are minted once and never follow a label (rule 3). */
+  function listEditor(item: Item, key: 'options' | 'rows', kind: ListKind, quiz: boolean): HTMLElement {
+    const w = listWords(kind)
+    const tag = key === 'rows' ? 'row' : 'opt'
     const box = h('div', 'fm-build-opts')
     box.setAttribute('role', 'group')
-    box.setAttribute('aria-label', t('Options'))
-    const opts = item.options ?? []
-    const optName = (i: number): string => opts[i].label.trim() || t('Option {n}', { n: i + 1 })
+    box.setAttribute('aria-label', w.group)
+    // a grid shows two lists, so each says which it is
+    if (kind !== 'option') box.append(h('span', 'fm-build-cap', w.group))
+    const opts: Option[] = (Array.isArray(item[key]) ? item[key] : []) as Option[]
+    const optName = (i: number): string => opts[i].label.trim() || w.one(i + 1)
+    const addKey = `${item.id}|add${tag}`
 
     opts.forEach((opt, i) => {
-      const k = `${item.id}|opt:${opt.id}`
+      const k = `${item.id}|${tag}:${opt.id}`
       const row = h('div', 'fm-build-opt')
       if (quiz) {
         const correct = checkbox(`${k}:correct`, t('Correct'), !!item.correct?.includes(opt.id), (on) => edit(() => {
@@ -436,7 +514,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         row.append(correct)
       }
       const label = textInput(`${k}:label`, opt.label, (v) => edit(() => { opt.label = v }))
-      label.setAttribute('aria-label', t('Option {n}', { n: i + 1 }))
+      label.setAttribute('aria-label', w.one(i + 1))
       row.append(label)
 
       const move = (by: 1 | -1): void => change(() => {
@@ -445,31 +523,71 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         opts[i] = opts[j]
         opts[j] = opt
       }, `${k}:${by < 0 ? 'up' : 'down'}`)
-      const up = button(`${k}:up`, t('Up'), () => move(-1), () => t('Move option up: {label}', { label: optName(i) }), 'fm-quiet')
-      const down = button(`${k}:down`, t('Down'), () => move(1), () => t('Move option down: {label}', { label: optName(i) }), 'fm-quiet')
+      const up = button(`${k}:up`, t('Up'), () => move(-1), () => w.up(optName(i)), 'fm-quiet')
+      const down = button(`${k}:down`, t('Down'), () => move(1), () => w.down(optName(i)), 'fm-quiet')
       if (i === 0) up.disabled = true
       if (i === opts.length - 1) down.disabled = true
       const del = button(`${k}:del`, t('Remove'), () => {
         const after = opts[i + 1] ?? opts[i - 1]
         change(() => {
           opts.splice(i, 1)
-          if (Array.isArray(item.correct)) {
+          if (key === 'options' && Array.isArray(item.correct)) {
             item.correct = item.correct.filter((c) => c !== opt.id)
             if (!item.correct.length) delete item.correct
           }
-        }, after ? `${item.id}|opt:${after.id}:label` : `${item.id}|addopt`)
-      }, () => t('Remove option: {label}', { label: optName(i) }), 'fm-quiet')
+        }, after ? `${item.id}|${tag}:${after.id}:label` : addKey)
+      }, () => w.remove(optName(i)), 'fm-quiet')
       row.append(up, down, del)
       box.append(row)
     })
 
-    const add = button(`${item.id}|addopt`, t('Add option'), () => {
-      const opt = { id: uid('o'), label: t('Option {n}', { n: opts.length + 1 }) }
-      change(() => { (item.options ??= []).push(opt) }, `${item.id}|opt:${opt.id}:label`)
-    }, () => t('Add option: {name}', { name: nameOf(item) }), 'fm-quiet')
+    const add = button(addKey, w.add, () => {
+      const opt = { id: uid(key === 'rows' ? 'r' : 'o'), label: w.one(opts.length + 1) }
+      change(() => {
+        if (Array.isArray(item[key])) (item[key] as Option[]).push(opt)
+        else item[key] = [opt]
+      }, `${item.id}|${tag}:${opt.id}:label`)
+    }, () => w.addTo(nameOf(item)), 'fm-quiet')
     if (opts.length >= MAX_OPTIONS) add.disabled = true
     box.append(add)
     return box
+  }
+
+  /** A rating's top (1..max) and the words under its two ends. */
+  function ratingEditor(item: Item): HTMLElement {
+    const box = h('div', 'fm-build-row')
+    const hint = h('p', 'fm-build-hint', t('A rating runs from 1 to a whole number between {min} and {max}.', { min: RATING_MIN_MAX, max: RATING_MAX_MAX }))
+    hint.id = `fmb-${item.id}-rating`
+    const top = reg(h('input', 'fm-input fm-build-num-in'), `${item.id}|max`)
+    top.type = 'number'
+    top.inputMode = 'numeric'
+    top.min = String(RATING_MIN_MAX)
+    top.max = String(RATING_MAX_MAX)
+    top.step = '1'
+    top.value = String(ratingMax(item))
+    top.setAttribute('aria-describedby', hint.id)
+    // only a usable top is stored; the field keeps what was typed and says so
+    top.addEventListener('input', () => {
+      const n = parseNum(top.value)
+      const ok = n !== undefined && Number.isInteger(n) && n >= RATING_MIN_MAX && n <= RATING_MAX_MAX
+      if (ok) top.removeAttribute('aria-invalid')
+      else top.setAttribute('aria-invalid', 'true')
+      if (ok) edit(() => { item.max = n as number })
+    })
+    box.append(
+      field(t('Highest rating'), top, 'fm-build-narrow'),
+      field(t('Label for the low end'), textInput(`${item.id}|minLabel`, item.minLabel ?? '', (v) => edit(() => {
+        if (v) item.minLabel = v
+        else delete item.minLabel
+      }))),
+      field(t('Label for the high end'), textInput(`${item.id}|maxLabel`, item.maxLabel ?? '', (v) => edit(() => {
+        if (v) item.maxLabel = v
+        else delete item.maxLabel
+      }))),
+    )
+    const wrap = h('div')
+    wrap.append(box, hint)
+    return wrap
   }
 
   function scaleEditor(item: Item): HTMLElement {
@@ -525,7 +643,14 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     }))
     points.min = '0'
     box.append(field(t('Points'), points, 'fm-build-narrow'))
-    if (!OPTION_TYPES.includes(item.type)) {
+    if (item.type === 'yesno') {
+      const values = ['yes', 'no']
+      const cur = Array.isArray(item.correct) ? values.indexOf(item.correct[0]) : -1
+      box.append(field(t('Correct answer'), select(`${item.id}|correct`, [t('None'), t('Yes'), t('No')], cur + 1, (i) => edit(() => {
+        if (i > 0) item.correct = [values[i - 1]]
+        else delete item.correct
+      })), 'fm-build-narrow'))
+    } else if (!OPTION_TYPES.includes(item.type)) {
       const accepted = textInput(`${item.id}|correct`, Array.isArray(item.correct) ? item.correct.join(', ') : '', (v) => edit(() => {
         const list = v.split(',').map((s) => s.trim()).filter(Boolean)
         if (list.length) item.correct = list
@@ -586,7 +711,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     el.append(head)
 
     const label = textArea(`${id}|label`, item.label, (v) => edit(() => { item.label = v }))
-    el.append(field(item.type === 'note' ? t('Text') : t('Question'), label))
+    el.append(field(item.type === 'note' ? t('Text') : item.type === 'consent' ? t('Statement to agree to') : t('Question'), label))
 
     const row = h('div', 'fm-build-row')
     const types: string[] = [...ITEM_TYPES]
@@ -611,8 +736,27 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       }))))
     }
 
-    if (OPTION_TYPES.includes(item.type)) el.append(optionsEditor(item, quiz))
+    if (OPTION_TYPES.includes(item.type)) el.append(listEditor(item, 'options', 'option', quiz))
+    if (OTHER_TYPES.includes(item.type)) {
+      // a redraw, not a soft edit: a later question's condition may list this one's options
+      el.append(checkbox(`${id}|other`, t('Add "Other" with a text field'), item.other === true, (on) => change(() => {
+        if (on) item.other = true
+        else delete item.other
+      }, `${id}|other`)))
+    }
+    if (item.type === 'ranking') el.append(listEditor(item, 'options', 'option', false))
+    if (item.type === 'matrix') {
+      el.append(
+        listEditor(item, 'rows', 'row', false),
+        listEditor(item, 'options', 'column', false),
+        checkbox(`${id}|multiple`, t('Allow several answers in each row'), item.multiple === true, (on) => edit(() => {
+          if (on) item.multiple = true
+          else delete item.multiple
+        })),
+      )
+    }
     if (item.type === 'scale') el.append(scaleEditor(item))
+    if (item.type === 'rating') el.append(ratingEditor(item))
     if (item.type === 'number') {
       const range = h('div', 'fm-build-row')
       range.append(
@@ -638,7 +782,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       el.append(field(t('Longest answer, in characters (optional)'), max, 'fm-build-narrow'))
     }
 
-    if (quiz && isQuestion(item)) el.append(quizEditor(item))
+    if (quiz && isQuestion(item) && GRADED.includes(item.type)) el.append(quizEditor(item))
 
     const cond = condEditor(id, item, false, order, upTo)
     if (cond) el.append(cond)
@@ -783,8 +927,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   function fallback(key: string): string {
     const bar = key.indexOf('|')
     const scope = key.slice(0, bar)
-    const opt = /^opt:([^:]+):/.exec(key.slice(bar + 1))
-    return opt ? `${scope}|opt:${opt[1]}:label` : `${scope}|label`
+    const opt = /^(opt|row):([^:]+):/.exec(key.slice(bar + 1))
+    return opt ? `${scope}|${opt[1]}:${opt[2]}:label` : `${scope}|label`
   }
 
   function render(): void {

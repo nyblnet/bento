@@ -110,6 +110,7 @@ import { deliver, MAIL_TIMEOUT_MS } from './mail.js'
 import { DELETION_OPS, DELETION_VOID_KINDS, deletionOp, deletionRecord, executeDeletion } from './deletion.js'
 import { resetLink, setupLink, voidLink } from './links.js'
 import { addressKey } from './address.js'
+import { devClock } from './devclock.js'
 import { indexOb, obDayKey } from './obindex.js'
 import { leverOp, leverRevert } from './lever.js'
 import { chainOpts, checkCosign, ckConsent, linkOut, ripeAt, sinceOf, X5_WAIT_MS } from './consent.js'
@@ -356,7 +357,7 @@ async function mailResetLink(env, to, token, now, until) {
 // --- the object ------------------------------------------------------------------
 
 export class Roster {
-  constructor(state, env) { this.state = state; this.env = mailEnv(env, state.storage) } // mail.js reads this address's stop record through it
+  constructor(state, env) { devClock(env); this.state = state; this.env = mailEnv(env, state.storage) } // mail.js reads this address's stop record through it
 
   /**
    * One alarm, three users: a waiting change's ripening, sweeping spent

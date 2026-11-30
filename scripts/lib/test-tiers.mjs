@@ -68,6 +68,7 @@ export const ENTRIES = [
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
+  { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },
@@ -92,6 +93,7 @@ export const ENTRIES = [
   { rig: 'test-home-web-kill-drill.mjs', tier: 'full', why: '26 s (Chromium; WebKit 25 s, mutants in three engines 12 min): the D5(c) kill-switch drill, infecting a browser on purpose' },
   { rig: 'test-directory-browsers.ts', tier: 'fast', why: 'browser certificates in the directory (4.4 s alone here, 9.6 s inside a local quick check beside nine others; no browser), with the A8 renewal refusals a peer\'s 24-hour revocation bound rests on (section 5b); their mutants (A8 ...) are in test-directory-mutants.ts, full by the mutant rule' },
   { rig: 'test-id-origins.mjs', tier: 'fast', why: 'a static read of every copy of bento/id\'s origins (0.1 s, no browser); its --mutants half (33 tree copies, 7 s) is full by the mutant rule' },
+  { rig: 'test-id-local-e2e.mjs', tier: 'full', why: '253 s here: builds slides and bento/home, runs the directory under wrangler dev (restarted for each clock jump) and three browsers through setup, sign-in, a live deck and a deletion' },
   { rig: 'test-home-web-live.mjs', tier: 'full', why: '13 s here (Chromium; WebKit 15 s, mutants 121 s): bento/home\'s --live build, real and routed sockets in a browser' },
   { rig: 'test-home-web-writeback.mjs', tier: 'full', why: '76 s here (Chromium; WebKit, Firefox and three mutant shards in home-web-writeback-engines): bento/home stage 2 saving through a real handle in a browser' },
   { rig: 'test-home-web-apex-crawl.mjs', tier: 'fast', why: 'a static crawl of site-src for anything that moves a person into home.bento.page without a click (under 1 s, no browser); its --mutants step is full by the mutant rule' },

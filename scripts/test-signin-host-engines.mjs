@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
+import { offboxGuard } from './lib/offbox-guard.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const ROOT = fileURLToPath(new URL('../server/signin/', import.meta.url))
@@ -112,9 +113,10 @@ const keys = async () => ({
 })
 const enrol = (k, label = 'Chrome on MacBook') => ({ t: 'enrol', W: k.W, kx: k.kx, label })
 
+const guard = await offboxGuard()
 try {
   for (const [name, type, opts] of engines) {
-    const browser = await type.launch({ headless: true, ...opts })
+    const browser = await guard.launch(type, { headless: true, ...opts })
     console.log(`\n=== ${name} ${browser.version()}`)
     const webkit = type === pw.webkit
     let handler = null
@@ -240,9 +242,10 @@ try {
     ok(sockets.length === 0, `no WebSocket opened (${sockets.length})`)
     const s2 = stray.filter((x) => !x.endsWith('/favicon.ico'))
     ok(s2.length === 0, `nothing fetched outside the routed origins (${JSON.stringify(s2.slice(0, 3))})`)
-    await browser.close()
+    await guard.check(browser, ok)
   }
 } finally {
+  guard.close()
   rmSync(tmp, { recursive: true, force: true })
 }
 

@@ -214,5 +214,28 @@ ok(TALK_SHAPE.maps.has('reacts'), 'reactions are a per-key map')
   ok(b.doc.title === 'Renamed', 'while the title, which is content, does travel')
 }
 
+// ---- mentions: an edit that changes the text and who it names --------------------
+{
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { post(d, GENERAL, ANA, 'ask @Ben', undefined, 3, [BEN.by]) })
+  deliver(b, oa)
+  const id = a.doc.channels[0].messages.at(-1)!.id
+  const got = b.doc.channels[0].messages.at(-1)!
+  ok(JSON.stringify(got.mentions) === JSON.stringify([BEN.by]) && view(a.doc) === view(b.doc), 'a message arrives with the people it mentions')
+  const e1 = local(a, (d) => { editMessage(d, id, 'ask @Ben and @Cy', 4, [BEN.by, 'u-cy']) })
+  deliver(b, e1)
+  ok(JSON.stringify(b.doc.channels[0].messages.at(-1)!.mentions) === JSON.stringify([BEN.by, 'u-cy']) && b.doc.channels[0].messages.at(-1)!.text === 'ask @Ben and @Cy',
+    'an edit that changes the text and the mentions arrives with both')
+  ok(view(a.doc) === view(b.doc), 'and the two replicas converge')
+  // two people edit the same message at once: one list wins everywhere
+  const ea = local(a, (d) => { editMessage(d, id, 'ask @Cy', 5, ['u-cy']) })
+  const eb = local(b, (d) => { editMessage(d, id, 'ask @Ben and @Cy please', 5, [BEN.by, 'u-cy']) })
+  deliver(a, eb); deliver(b, ea)
+  ok(view(a.doc) === view(b.doc), 'concurrent edits to the text and the mentions converge')
+  const e2 = local(a, (d) => { editMessage(d, id, 'ask nobody', 6, []) })
+  deliver(b, e2)
+  ok(!('mentions' in b.doc.channels[0].messages.at(-1)!) && view(a.doc) === view(b.doc), 'an edit that removes every mention removes the field on both')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

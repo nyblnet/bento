@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — chrome.
+
+   The themed token set is the suite's, value for value with the other apps'
+   stylesheets: a person with two Bento apps open should not be able to tell
+   they were built separately. The kernel theme (kernel/src/theme.ts) puts
+   `data-theme` on the root element; nothing here reads the OS setting itself. */
+
+:root { --radius: 10px; }
+
+:root, :root[data-theme="light"] {
+  --ink: #1e2a3a;
+  --ink-2: #31445c;
+  --chrome: #f5f7fa;
+  --chrome-2: #eceff4;
+  --line: #e3e8ef;
+  --muted: #5b6472;
+  --accent: #f7a600;
+  --accent-ink: #7a5200;
+  --accent-text: #7a5200;
+  --blue: #5b8def;
+  --field: #ffffff;
+  --good: #1c7a45;
+  --bad: #c0392b;
+  --warnc: #a06a12;
+}
+
+:root[data-theme="dark"] {
+  --ink: #e7eaf0;
+  --ink-2: #b3bcca;
+  --chrome: #1b1f26;
+  --chrome-2: #262b34;
+  --line: #333a45;
+  --muted: #8b95a4;
+  --accent: #f7a600;
+  --accent-ink: #3a2a00;
+  --accent-text: #f0b74e;
+  --blue: #7aa5f5;
+  --field: #12151a;
+  --good: #5fb87a;
+  --bad: #e06c5c;
+  --warnc: #e0a33c;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--chrome);
+  overscroll-behavior: none;
+}
+#app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
+
+.m-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  background: var(--chrome); border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.m-mark {
+  font-weight: 700; font-size: 14px; letter-spacing: -0.01em;
+  white-space: nowrap; padding: 4px 6px; user-select: none;
+}
+.m-mark span { color: #FF9E8A; }
+.m-title {
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ink-2);
+}
+.m-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 4px; }
+
+.m-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font: inherit; color: var(--ink-2);
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  padding: 6px 9px; min-width: 32px; min-height: 32px;
+  cursor: pointer; white-space: nowrap;
+}
+.m-btn:hover { background: var(--chrome-2); }
+.m-btn:active { background: var(--line); }
+.m-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.m-primary { background: var(--ink); color: var(--chrome); padding: 6px 12px; }
+.m-primary:hover { background: var(--ink-2); }
+
+.m-main { min-width: 0; min-height: 0; overflow: auto; }

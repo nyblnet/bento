@@ -17,7 +17,11 @@
 //      owner file imports: one response, the answers in the CSV;
 //   5. the same code again is a duplicate, and a response sealed for another
 //      form (same key, another docId) is rejected.
-//   6. the interface follows the READER's language and the file never learns
+//   6. a form holding one of each later question type (yes / no, rating,
+//      ranking, grid, time, email, web address, phone, consent, and "Other")
+//      is answered through its real controls, the ranking by keyboard alone,
+//      and the row comes out of the owner's CSV as typed.
+//   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
 //      header, no English left in fill mode under the audit locale, and a
@@ -140,6 +144,17 @@ try {
   ok(lines.length === 2 && lines[1].includes(NAME) && lines[1].includes(CHOICE),
     `the CSV is a header and one row carrying the answers (${lines.length} lines; row ${JSON.stringify(lines[1] ?? '')})`)
 
+  // the typed hand-off to bento/dash, from the same owner page
+  const dash = await owner.evaluate(() => {
+    const d = window.bento.toDashDoc()
+    const s = d.sheets[0]
+    return { format: d.format, sheets: d.sheets.length, runs: s.rids, json: JSON.stringify(d) }
+  })
+  ok(dash.format === 'bento/dash' && dash.sheets === 1 && JSON.stringify(dash.runs) === '[[1,1]]' && dash.json.includes(NAME),
+    `toDashDoc() is a bento/dash document with one row carrying the answer (${dash.format}, rows ${JSON.stringify(dash.runs)})`)
+  ok(outside().length === 0 && sockets.length === 0,
+    `building it made no request: ${outside().length} non-file, ${sockets.length} socket(s)`)
+
   // ---- 5. again, and for another form
   const again = await owner.evaluate((c) => window.bento.importResponses([c]), filled.code)
   ok(again.added === 0 && again.duplicate === 1, `the same code again is a duplicate (${JSON.stringify(again)})`)
@@ -156,7 +171,133 @@ try {
   ok(foreign.rejected === 1 && foreign.added === 0 && after === 1,
     `a response sealed for another form is rejected (${JSON.stringify(foreign)}; ${after} held)`)
 
-  // ---- 6. the reader's language, and a file that never learns it
+  // ---- 6. one of each later question type, through the real controls
+  {
+    const tea = [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }, { id: 'c', label: 'Water' }]
+    const loaded = await owner.evaluate((options) => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-00000000a11a', title: 'Every type',
+      collect: { ...window.bento.doc.collect },
+      pages: [{ id: 'p1', items: [
+        { id: 't-yn', type: 'yesno', label: 'Coming', required: true },
+        { id: 't-rt', type: 'rating', label: 'Stars' },
+        { id: 't-rk', type: 'ranking', label: 'Order', options },
+        { id: 't-g', type: 'matrix', label: 'Grid', required: true, rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+        { id: 't-tm', type: 'time', label: 'At' },
+        { id: 't-em', type: 'email', label: 'Email' },
+        { id: 't-ur', type: 'url', label: 'Site' },
+        { id: 't-ph', type: 'phone', label: 'Phone' },
+        { id: 't-ok', type: 'consent', label: 'I agree', required: true },
+        { id: 't-c', type: 'choice', label: 'Pick', other: true, options: [{ id: 'o1', label: 'One' }] },
+        { id: 't-x', type: 'hologram', label: 'A type from the future', required: true },
+      ] }],
+    }), tea)
+    ok(loaded === true, 'loadDoc takes a document holding one of each new type')
+    ok(await owner.locator('[data-builder] [data-item]').count() === 11
+      && await owner.locator('[data-builder] button', { hasText: /^(Yes \/ No|Rating|Ranking|Grid|Time|Email|Web address|Phone|Consent)$/ }).count() === 9,
+    'the builder draws a card for each and offers the nine new types by plain names')
+    const typesFile = join(tmp, 'every-type.bento.html')
+    writeFileSync(typesFile, await owner.evaluate(() => window.bento.serializeCopy()))
+
+    const page = await context.newPage()
+    watch(page, 'every type')
+    await page.goto(pathToFileURL(typesFile).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    const q = (id) => page.locator(`[data-item="${id}"]`)
+
+    // the grid is a real table when there is room, and one group per row on a phone
+    const grid = () => q('t-g').evaluate((el) => ({
+      tables: el.querySelectorAll('table').length,
+      colHeads: el.querySelectorAll('thead th[scope="col"]').length,
+      rowHeads: el.querySelectorAll('tbody th[scope="row"]').length,
+      groups: el.querySelectorAll('fieldset fieldset').length,
+      radios: el.querySelectorAll('input[type="radio"]').length,
+    }))
+    const wide = await grid()
+    ok(wide.tables === 1 && wide.colHeads === 2 && wide.rowHeads === 2 && wide.groups === 0 && wide.radios === 4,
+      `the grid is a table with column and row headers (${JSON.stringify(wide)})`)
+    await page.getByRole('radio', { name: 'Food: Good' }).check()
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.waitForFunction(() => document.querySelectorAll('[data-item="t-g"] fieldset fieldset').length === 2)
+    const narrow = await grid()
+    ok(narrow.tables === 0 && narrow.groups === 2 && narrow.radios === 4
+      && await q('t-g').locator('fieldset fieldset').first().locator('input:checked').count() === 1,
+    `under 560px it is one group per row, the answer carried over (${JSON.stringify(narrow)})`)
+    ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'and the page does not scroll sideways at 360px')
+    await q('t-g').locator('fieldset fieldset').nth(1).locator('label', { hasText: 'Bad' }).click()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.waitForFunction(() => document.querySelectorAll('[data-item="t-g"] table').length === 1)
+    ok(await page.getByRole('radio', { name: 'Venue: Bad' }).isChecked() && await page.getByRole('radio', { name: 'Food: Good' }).isChecked(),
+      'back at full width both rows still hold their answers, named "row: option"')
+
+    await q('t-yn').locator('label', { hasText: 'Yes' }).click()
+    await q('t-rt').locator('label', { hasText: /^4$/ }).click()
+
+    // ranking, by keyboard alone: Tea down twice. Focus has to follow Tea.
+    const down = q('t-rk').locator('li').first().locator('button', { hasText: 'Move down' })
+    ok((await down.getAttribute('aria-label')) === 'Move Tea down. It is number 1 of 3.'
+      && await q('t-rk').locator('input[type="checkbox"]').isChecked() === false,
+    'a ranking button names its option and position; the starting order is not yet an answer')
+    await down.focus()
+    await page.keyboard.press('Enter')
+    const mid = await page.evaluate(() => ({
+      focus: document.activeElement?.getAttribute('aria-label'),
+      live: document.querySelector('[data-item="t-rk"] [aria-live]')?.textContent,
+    }))
+    ok(mid.focus === 'Move Tea down. It is number 2 of 3.' && mid.live === 'Tea is now number 2 of 3.',
+      `Enter moves it, focus follows it and the new position is announced (${JSON.stringify(mid)})`)
+    await page.keyboard.press('Enter')
+    const end = await page.evaluate(() => ({
+      order: [...document.querySelectorAll('[data-item="t-rk"] li .fm-fill-rank-name')].map((e) => e.textContent).join(),
+      focus: document.activeElement?.getAttribute('aria-label'),
+      kept: document.querySelector('[data-item="t-rk"] input[type="checkbox"]')?.checked,
+    }))
+    ok(end.order === 'Coffee,Water,Tea' && end.focus === 'Move Tea up. It is number 3 of 3.' && end.kept === true,
+      `at the end focus turns to Move up rather than falling off, and the order now counts (${JSON.stringify(end)})`)
+
+    await q('t-tm').locator('input[type="time"]').fill('14:30')
+    await q('t-em').locator('input[type="email"]').fill('not an address')
+    await q('t-ur').locator('input[type="url"]').fill('https://example.org/a')
+    await q('t-ph').locator('input[type="tel"]').fill('555 0100')
+    // typing beside "Other" chooses it
+    await q('t-c').locator('input[type="text"]').fill('Something else')
+    ok(await q('t-c').locator('input[type="radio"]').last().isChecked(), 'typing an "Other" answer chooses Other')
+    ok(await q('t-x').locator('input, select, textarea, button').count() === 0 && (await q('t-x').textContent()) === 'A type from the future',
+      'a type this build does not know is its label and no control')
+
+    // the format check and the unticked consent stop the first Submit, in words
+    await page.locator('[data-fill] button[type="submit"]').click()
+    const stopped = await page.evaluate(() => ({
+      links: [...document.querySelectorAll('.fm-fill-summary a')].map((a) => a.textContent),
+      described: document.querySelector('[data-item="t-em"] input')?.getAttribute('aria-describedby') ?? '',
+      invalid: document.querySelector('[data-item="t-em"] input')?.getAttribute('aria-invalid'),
+      sealed: document.querySelectorAll('[data-response-code]').length,
+    }))
+    ok(stopped.links.length === 2 && /^Email: Enter an email address/.test(stopped.links[0]) && /^I agree: Tick the box/.test(stopped.links[1])
+      && stopped.invalid === 'true' && /-err$/.test(stopped.described) && stopped.sealed === 0,
+    `a malformed email and an unticked required consent are reported as text and nothing is sealed (${JSON.stringify(stopped)})`)
+    await q('t-em').locator('input[type="email"]').fill('ada@example.org')
+    await q('t-ok').locator('input[type="checkbox"]').check()
+    await page.locator('[data-fill] button[type="submit"]').click()
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    await page.close()
+
+    const got = await owner.evaluate((c) => window.bento.importResponses([c]), code)
+    const csv = (await owner.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    // (replacing the questions keeps the responses already held, so the picnic's row is still there)
+    const mine = csv.filter((l) => l.includes('ada@example.org'))
+    ok(got.added === 1 && mine.length === 1, `the owner file imports it (${JSON.stringify(got)}; ${csv.length} CSV lines)`)
+    ok(csv[0] === 'response,submitted,revision,Coming,Stars,Order: Tea,Order: Coffee,Order: Water,Grid: Food,Grid: Venue,At,Email,Site,Phone,I agree,Pick,Pick: Other,A type from the future',
+      `the CSV has a column per option of the ranking, per row of the grid, and one for "Other" (${csv[0]})`)
+    const cells = (mine[0] ?? '').split(',').slice(3).join(',')
+    ok(cells === 'TRUE,4,3,1,2,Good,Bad,14:30,ada@example.org,https://example.org/a,555 0100,TRUE,Other,Something else,',
+      `and the row holds every answer as it was given (${cells})`)
+    await owner.locator('[data-tab="results"]').click()
+    const summary = await owner.locator('[data-results]').innerText()
+    ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
+      'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
+  }
+  // ---- 8. the reader's language, and a file that never learns it
   const openIn = async (ctx, url, name) => {
     const page = await ctx.newPage()
     watch(page, name)

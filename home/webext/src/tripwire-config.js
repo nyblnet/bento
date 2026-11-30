@@ -24,3 +24,14 @@ export const FRAME_ORIGINS = []
 
 /** Published with each home/web release, on the release channel (not on home.bento.page). */
 export const LIST_URL = 'https://bento.page/releases/home-web/served.json'
+
+/**
+ * The bento/id sign-in host. It deploys on its own credentials and cadence, so
+ * it has its own signed list (type bento/id-signin/served, same key), never an
+ * entry in bento/home's. Watched as a top-level page only (frame-ancestors
+ * 'none'), with no worker (worker-src 'none').
+ */
+export const SIGNIN_ORIGIN = 'https://signin.id.bento.page'
+
+/** Published with each sign-in host release, on the release channel (not on the host it describes). */
+export const SIGNIN_LIST_URL = 'https://bento.page/releases/id-signin/served.json'
