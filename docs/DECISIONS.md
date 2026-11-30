@@ -17731,3 +17731,30 @@ agent could contradict, so they are written down here.
   first-page preview for file managers. The model is shaped for the shared
   sync engine (flat properties, one child array per page); the shape is not
   frozen until the first shared file exists.
+
+## 2026-11-30 — bento/draw: live collaboration is wired, and its sync shape
+
+This replaces the "not wired in this slice" line of draw's first entry. draw
+uses the kernel's engine, session and relay transport through two facades
+(`draw/src/sync/`), with no kernel change.
+
+- **The shape is `shape('pages', 'shapes', 'text')`, frozen from the first
+  shared file.** Doc-level keys sync by the class map in
+  `draw/src/docclass.ts`. A connector's `from`, `to` and `pts` are one register
+  each: half of one person's end and half of another's is a line neither drew.
+- **A drawing that has never been live is saved with `collab.on: false`.** The
+  kernel mints credentials as on, so without this a saved, never-shared file
+  would dial the relay when reopened. "Start live session" arms it, and "Stop
+  sharing" saves it dormant again.
+- **Undo restores only the items its step touched**, and a remote change is
+  taken into the store's shadow before the next local step, so undoing a move
+  never reverts a colleague's edit to another shape. On the same item it is
+  last writer wins.
+- **If a merge leaves no page, the repair uses the fixed first-page id**, so
+  two replicas repairing at once make the same page.
+- **Everything a peer sends for presence is untrusted.** A name is written only
+  as escaped text, a colour must pass the colour check, and the outlines drawn
+  per peer are capped. There are no live cursors: presence carries no pointer.
+
+Guarded by `scripts/test-draw-sync.ts` and `scripts/test-draw-live-browser.mjs`
+(the second runs against the relay's own code, with every socket routed).
