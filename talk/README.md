@@ -39,7 +39,7 @@ talking.
 Channels (create, rename, topic, delete), messages with a little markdown,
 replies, threads, @mentions, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
-light and dark themes, a phone layout, and the scripting surface every bento app
+a password (below), light and dark themes, a phone layout, and the scripting surface every bento app
 has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
 `edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
 
@@ -56,12 +56,31 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
   claim by the copy that sent it, exactly as the author is: it changes how a
   message is drawn and nothing else.
 
+### A password
+
+*About → Set a password…* seals the talk with the suite's `bento/enc` envelope
+(`docs/PLATFORM.md` §4): from the next save on, the file's document block is
+ciphertext, and the file opens at a password gate. There is no recovery: a
+forgotten password leaves a file nobody can open.
+
+- **Everything written while it is set is encrypted**: ⌘S, every *Save a …
+  copy* (under the same password), and the download of a newer version.
+- **The browser keeps no readable copy.** The recovery snapshot is not written
+  while a password is set, the one an earlier session left for this talk is
+  deleted when the password is set and when a sealed file is opened, and none
+  is offered.
+- **The tab and the file name go neutral** (`bento/talk`) while it is set.
+- **Scripting.** At the gate `window.bento` is `{ format, locked: true }`.
+  After unlocking, `serialize()` — the unencrypted path — throws, and
+  `serializeAuto()` returns the bytes a save writes (a promise; it works on an
+  unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
+  *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+- **What it does not cover.** The password protects the file at rest. A live
+  session is encrypted by the talk's own sharing key, as before, and anyone
+  holding an unlocked copy can save it without the password.
+
 ## What is not, yet
 
-- **Passwords.** A password-protected talk (`bento/enc`) is refused with a
-  message rather than opened: this build has no password gate, and opening an
-  encrypted file as a new talk would put an empty conversation one save away
-  from overwriting it.
 - **Translations.** Every string goes through the shared i18n runtime, with no
   catalogs yet; the interface is English.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
