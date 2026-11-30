@@ -224,6 +224,7 @@ try {
     // a change of language redraws the form: the answers cross it in memory only
     const LANG = 'Half Typed-Answer'
     await typeName(col, LANG)
+    await col.waitForTimeout(500) // a pause: no draft timer (400 ms) is left pending to hand the answer over
     await col.locator('.fm-lang').selectOption('de')
     const inDe = { name: await col.locator('[data-item="q-name"] input').inputValue(), save: await col.locator('.fm-right .fm-primary').innerText(), stored: (await stored(col)).includes(LANG) }
     await col.locator('[data-clear-all]').click()
