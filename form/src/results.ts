@@ -28,7 +28,8 @@ export function counted(doc: FormDoc): Response[] {
   return responseList(doc).filter((r) => r.test !== true)
 }
 
-const answerOf = (item: Item, r: Response): Answer | undefined => {
+/** A response's answer to one question, cleaned (rule 2), or undefined. */
+export const answerOf = (item: Item, r: Response): Answer | undefined => {
   const a = r.answers
   return a && typeof a === 'object' && Object.hasOwn(a, item.id) ? cleanAnswer(item, a[item.id]) : undefined
 }
@@ -96,7 +97,7 @@ const quote = (s: string): string => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '
 const text = (s: string): string => quote(defuse(s))
 
 /** `at` is the respondent's clock: any finite number, so it may not be a date. */
-function isoUTC(at: number): string {
+export function isoUTC(at: number): string {
   const d = new Date(at)
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
@@ -106,12 +107,34 @@ interface Column {
   cell(r: Response): string
 }
 
+/** What a question's column is headed: its label, or its id when it has none. */
+export const headOf = (item: Item): string =>
+  typeof item.label === 'string' && item.label.trim() ? item.label : item.id
+
+/** The head of one option's column of a multiple-choice question. */
+export const optionHead = (item: Item, o: { label: string }): string => `${headOf(item)}: ${o.label}`
+
+/** The columns every export opens with, before the questions'. */
+export const LEAD_HEADS = { response: 'response', submitted: 'submitted', revision: 'revision' } as const
+
+/** Headers made unique, in order: a repeat gains " (2)", " (3)"… An importer
+ *  keys columns by name. Shared by the CSV and the bento/dash hand-off. */
+export function uniqueHeads(heads: string[]): string[] {
+  const used = new Set<string>()
+  return heads.map((want) => {
+    let head = want
+    for (let n = 2; used.has(head); n++) head = `${want} (${n})`
+    used.add(head)
+    return head
+  })
+}
+
 function columnsOf(item: Item): Column[] {
-  const label = typeof item.label === 'string' && item.label.trim() ? item.label : item.id
+  const label = headOf(item)
   switch (item.type) {
     case 'multi':
       return (item.options ?? []).map((o): Column => ({
-        head: `${label}: ${o.label}`,
+        head: optionHead(item, o),
         cell: (r) => {
           const a = answerOf(item, r)
           return Array.isArray(a) ? (a.includes(o.id) ? 'TRUE' : 'FALSE') : ''
@@ -142,18 +165,12 @@ function columnsOf(item: Item): Column[] {
  */
 export function toCSV(doc: FormDoc): string {
   const cols: Column[] = [
-    { head: 'response', cell: (r) => text(String(r.rid)) },
-    { head: 'submitted', cell: (r) => isoUTC(r.at) },
-    { head: 'revision', cell: (r) => text(String(r.rev)) },
+    { head: LEAD_HEADS.response, cell: (r) => text(String(r.rid)) },
+    { head: LEAD_HEADS.submitted, cell: (r) => isoUTC(r.at) },
+    { head: LEAD_HEADS.revision, cell: (r) => text(String(r.rev)) },
     ...questions(doc).flatMap(columnsOf),
   ]
-  const used = new Set<string>()
-  const heads = cols.map((c) => {
-    let head = c.head
-    for (let n = 2; used.has(head); n++) head = `${c.head} (${n})`
-    used.add(head)
-    return text(head)
-  })
+  const heads = uniqueHeads(cols.map((c) => c.head)).map(text)
   const lines = [heads.join(',')]
   for (const r of counted(doc)) lines.push(cols.map((c) => c.cell(r)).join(','))
   return lines.join('\r\n') + '\r\n'

@@ -124,6 +124,17 @@ try {
   ok(lines.length === 2 && lines[1].includes(NAME) && lines[1].includes(CHOICE),
     `the CSV is a header and one row carrying the answers (${lines.length} lines; row ${JSON.stringify(lines[1] ?? '')})`)
 
+  // the typed hand-off to bento/dash, from the same owner page
+  const dash = await owner.evaluate(() => {
+    const d = window.bento.toDashDoc()
+    const s = d.sheets[0]
+    return { format: d.format, sheets: d.sheets.length, runs: s.rids, json: JSON.stringify(d) }
+  })
+  ok(dash.format === 'bento/dash' && dash.sheets === 1 && JSON.stringify(dash.runs) === '[[1,1]]' && dash.json.includes(NAME),
+    `toDashDoc() is a bento/dash document with one row carrying the answer (${dash.format}, rows ${JSON.stringify(dash.runs)})`)
+  ok(outside().length === 0 && sockets.length === 0,
+    `building it made no request: ${outside().length} non-file, ${sockets.length} socket(s)`)
+
   // ---- 5. again, and for another form
   const again = await owner.evaluate((c) => window.bento.importResponses([c]), filled.code)
   ok(again.added === 0 && again.duplicate === 1, `the same code again is a duplicate (${JSON.stringify(again)})`)

@@ -43,7 +43,8 @@ import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
 import { score as scoreAnswers } from './logic.ts'
 import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, readEnvelopes } from './seal.ts'
-import { toCSV } from './results.ts'
+import { counted, toCSV } from './results.ts'
+import { toDashDoc } from './dashdoc.ts'
 import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
@@ -612,6 +613,13 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     ta.focus()
   }
 
+  /** The responses as bento/dash document JSON, or null (and a reason on the
+   *  status line) when there are none to hand over. */
+  function dashJson(): string | null {
+    if (!counted(store.doc).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
+    return JSON.stringify(toDashDoc(store.doc))
+  }
+
   // ─────────────────────────────────────────────────────────── the menu
 
   function fillMenu(): void {
@@ -631,6 +639,24 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       )
     })
     menu.item(t('Replace from JSON…'), () => replaceFromJson(), { off: locked })
+    menu.separator()
+    // The typed hand-off to bento/dash (dashdoc.ts). Refused, not just greyed,
+    // when there is nothing to hand over: the handler is also reachable late.
+    const none = counted(store.doc).length === 0
+    const dashHint = none ? t('There are no responses yet') : t('A workbook of the answers, with typed columns')
+    menu.item(t('Copy responses for bento/dash'), () => {
+      const json = dashJson()
+      if (json === null) return
+      if (!navigator.clipboard) { status(t('The browser did not allow copying.')); return }
+      navigator.clipboard.writeText(json).then(
+        () => status(t('Copied. In bento/dash, use Replace from JSON.'), 9000),
+        () => status(t('The browser did not allow copying.')),
+      )
+    }, { hint: dashHint, off: none })
+    menu.item(t('Save responses as a bento/dash data file…'), () => {
+      const json = dashJson()
+      if (json !== null) downloadFile(json, `${fileBase(store.doc.title)} responses.bento-dash.json`)
+    }, { hint: dashHint, off: none })
     menu.separator()
     const labels: Record<ThemeChoice, string> = {
       auto: t('Theme: match the system'), light: t('Theme: light'), dark: t('Theme: dark'),
@@ -764,6 +790,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     },
     importResponses: (texts: string[]) => importTexts(texts),
     toCSV: () => toCSV(store.doc),
+    // the counted responses as a bento/dash document (dashdoc.ts)
+    toDashDoc: () => toDashDoc(store.doc),
   })
 }
 

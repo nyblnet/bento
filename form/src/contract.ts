@@ -8,6 +8,7 @@
 //   logic.ts        visibility, validation, scoring          (pure)
 //   seal.ts         the sealed response envelope             (WebCrypto)
 //   results.ts      summaries and CSV                        (pure)
+//   dashdoc.ts      the responses as a bento/dash document   (pure)
 //   fill.ts         fill mode: the form people answer        (DOM)
 //   builder.ts      the owner's editor                       (DOM)
 //   resultsview.ts  the owner's results                      (DOM)
@@ -87,6 +88,12 @@ export const CODE_PREFIX = 'bento-form-response:1:'
 //   toCSV(doc): string              RFC 4180, CRLF, a header row; one row per
 //                                   response; shaped for bento/dash's importer
 //   counted(doc): Response[]        the responses a summary counts
+//
+// dashdoc.ts
+//
+//   toDashDoc(doc): object          the counted responses as a complete
+//                                   bento/dash document: one dataset, typed
+//                                   columns, the CSV's rows and headers
 
 export interface OptionCount { id: string; label: string; n: number }
 export interface ItemSummary {
