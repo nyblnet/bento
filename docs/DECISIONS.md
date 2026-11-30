@@ -17421,6 +17421,60 @@ agent only about a bento/id identity that actor proved in this session
   (peers carrying real identity possession proofs: unproven, fork, reader,
   label, membership, whoami once, the recheck, each with a mutant).
 
+## 2026-11-30 — bento/talk: a messenger whose file is the conversation (first slice, unreleased)
+
+`talk/` is a new app zone. Nothing is released; these are the choices its first
+slice bakes in, written down so the next change does not contradict them.
+
+- **One file is one talk.** A talk is a set of channels with one membership,
+  and the same format serves a workspace, a community and two people. Format
+  `bento/talk`, version 1, shell `Bento_Talk.bento.html`, appId `bento-talk`,
+  release path `releases/talk/`. Not registered in `scripts/apps.mjs`: there is
+  no release.
+- **The file is the record; the relay is delivery.** Messages are written to
+  the document first. The relay's log is transport and catch-up (it expires
+  with the room), never the archive. A recovery snapshot holds what arrived
+  since the last save where the browser cannot rewrite the file itself.
+- **The sync shape is `shape('channels', 'messages', 'text')`**, bound once in
+  `talk/src/sync/crdt.ts` and frozen from the first shared file. A message is a
+  child node, so two people posting at once both land in one order on every
+  replica, by position key and never by clock; `at` is the sender's clock and
+  is only shown. The kernel engine, session and transport are used unchanged.
+- **Reactions are a doc-level map, one key per (message, emoji, person)**
+  (`reacts`, in `DOC_MAPS`), not a field of the message. As a message field
+  they are one last-writer-wins value and two concurrent reactions lose one;
+  `scripts/test-talk-sync.ts` carries that as a mutant.
+- **A message is plain text and is never parsed as markup.** `md.ts` turns text
+  into a data tree; the view builds nodes with `textContent`. Links are offered
+  for http, https and mailto only. Nothing is fetched to render a message: no
+  link previews, no remote images or avatars.
+- **Viewer state never enters the file**: read marks, the open channel, drafts
+  and the display name are browser storage keyed by `docId`.
+- **A talk goes live only when its holder starts a live session.** The kernel
+  mints credentials at creation with `on: true`, and a saved file carrying them
+  joins the relay on its next open. For a messenger that would mean a talk
+  nobody shared dialling out when its saved file is reopened, so a talk that
+  has never been live is written with `on: false`; *Start live session* arms
+  it, and from then on every copy joins on open. *Stop sharing* disarms this
+  copy. This is narrower than slides, where saving is itself the opt-in.
+- **No undo stack.** Edit and delete are the explicit undo each message has; a
+  ⌘Z that unsent a message others had read would be worse than none.
+- **`by` is a claim.** The relay checks that a frame came from a member key;
+  the engine applies any writer's op, so a writer can edit or delete any
+  message through the document. The UI offers edit and delete on one's own
+  messages only, which is a courtesy and is documented as one. A talk is for
+  people who would hand each other an editable file until the engine can be
+  given a verified author.
+- **Not in this slice, and said so in `talk/README.md`:** the `bento/enc`
+  password gate (an encrypted talk is refused, never opened as a new one),
+  i18n catalogs (every string already goes through `t()`), private channels,
+  calls, attachments, delivery while closed.
+- **Checks.** The talk rigs are in `.github/actions/validate-talk` (model,
+  message text, the messenger on the sync engine) and `.github/checks/ci-talk.yml`
+  (the headless load, fast tier; the full browser rig, which also runs two
+  browser contexts through `server/sync-worker`'s `Room` over routed sockets).
+  `talk` joins the app lists the check plans from; GitHub's workflow file is
+  unchanged.
 ## 2026-11-30 · An identity verdict in presence is recorded in one step
 
 The session used to mark a peer's bento/id identity unproven the moment each
