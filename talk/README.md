@@ -37,11 +37,24 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 light and dark themes, a phone layout, and the scripting surface every bento app
 has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`).
+`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
+
+- **Threads.** A reply stays in the channel, quoting its parent. A message
+  that has replies also shows "N replies · last reply …", which opens the
+  thread beside the channel (over it on a phone): the root, every reply whose
+  chain of parents leads to it, and a composer that answers the root. Esc
+  closes it. A thread is computed from `re`; nothing new is stored for it, and
+  which thread is open belongs to the reader.
+- **Mentions.** `@` in a composer offers the people who have written in the
+  talk and the people here now. The text keeps a plain `@Name`; the message
+  stores the author ids that were picked. A message that mentions you is
+  marked, and its channel's unread badge is drawn stronger. A mention is a
+  claim by the copy that sent it, exactly as the author is: it changes how a
+  message is drawn and nothing else.
 
 ## What is not, yet
 
@@ -71,7 +84,8 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
-          "re": "m…", "edited": 1764500060000 } ] } ],
+          "re": "m…", "edited": 1764500060000,
+          "mentions": ["u…"] } ] } ],
   "reacts": { "m… 👍 u…": 1764500000000 } }
 ```
 
@@ -80,8 +94,14 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
-- What a reader has read, their open channel, their draft and their name are in
-  the browser's storage, never in the document.
+- `re` is the id of the message a reply answers, in the same channel. A thread
+  is the root and everything whose `re` chain reaches it; the walk stops at a
+  parent that is gone and at a cycle, so any file resolves.
+- `mentions` is optional: the author ids a message names. A file without it
+  loads unchanged.
+- What a reader has read, their open channel, their open thread, their draft
+  and their name are in the browser's storage or in memory, never in the
+  document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
   parent nodes, `messages` child nodes, `text` the merged text. Those three
   names are frozen from the first shared file.
