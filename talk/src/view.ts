@@ -19,6 +19,7 @@ import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import '../../kernel/src/ui/menu.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
+import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
@@ -305,7 +306,8 @@ export class View {
     title.readOnly = this.store.readOnly
     title.title = t('Name of this talk')
     title.setAttribute('aria-label', t('Name of this talk'))
-    document.title = `${doc.title} — bento/talk`
+    // neutral while sealed, like the saved file's own <title> and its filename
+    document.title = isBodySealed() ? 'bento/talk' : `${doc.title} — bento/talk`
 
     const save = this.$('tkSave')
     save.textContent = this.store.dirty ? t('Save') + ' •' : t('Save')
