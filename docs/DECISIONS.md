@@ -17875,3 +17875,51 @@ identity port (`home/web/src/idport.ts`).
   open and its port as it stops, and the port checks for the stop itself.
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
+## 2026-11-30 — Release history: `unsafe` marks (the security floor)
+
+A release found to have a known security problem is MARKED in the signed
+release history, so a host can refuse to run it and offer the release that
+fixes it.
+
+- **The mark lives in the history, not a separate file.** One new optional
+  top-level list `unsafe` in the `history.json` payload, each item exactly
+  `{version, fixed, at, ref}`. `v` stays 1 (additive). A second signed file
+  would need its own type tag, its own anti-rollback state and its own fetch,
+  and could disagree with the history it refers to; inside the history the
+  mark is atomic with the release that fixes it and rides every existing path.
+- **The floor is a set, not a number.** A release is below the floor iff it is
+  marked. `fixed` must be a strictly newer release in the same history, so the
+  newest release can never be marked and "open it in the newest" is always
+  well-defined.
+- **A fix can be marked later.** If the release that fixed an earlier one turns
+  out to have a problem too, it is marked with its own newer fix; the older
+  mark keeps naming it, unchanged. Because every `fixed` is strictly newer, a
+  chain of marks can't loop and always ends at an unmarked release. Requiring
+  an unmarked `fixed` would combine with permanent marks so that a bad fix
+  could never be marked at all.
+- **Strict grammar.** The payload's top-level keys are exactly `app`, `v`,
+  `releases` and the optional `unsafe`; anything else is refused, so a typo
+  can never silently drop a mark. Marks are unique, newest-first, at most 256;
+  `ref` is an advisory id (letters, digits, `.`, `_`, `-`, at most 40), the
+  only mark text a host shows.
+- **A mark is permanent.** `acceptHistory` refuses an incoming history that
+  lacks or changes a held mark, even at the same newest release: a mark may be
+  added without a new release, so "the newest version did not go back" alone
+  would let a replay of the pre-mark history lift it.
+- **The genuine verdict carries the mark.** `verifyServed` and
+  `verifyServedHeld` answer `genuine` with a required `unsafe` field (the mark,
+  or null). Genuine still means "this is our release"; the floor is the host's
+  second question. The type makes a TypeScript host see the field; it does not
+  make any host act on it. At this entry NO host refuses a marked release.
+  bento/home in a browser is the first to enforce marks. The browser extension
+  (plain JavaScript: its `prepare()` reads only `genuine` and would run a marked
+  release) and the native hosts do not: each must refuse marked releases
+  before it launches.
+- **Shipped behaviour is unchanged.** No shipped app imports gate 1, published
+  histories carry no marks and verify exactly as before, and neither the update
+  manifest nor the shipped self-updater changes. Native hosts parse histories
+  leniently today and must port these rules before they offer identity.
+- Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
+  `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
+  corpus) and five mutants in `scripts/test-gate1-mutants.ts`.
