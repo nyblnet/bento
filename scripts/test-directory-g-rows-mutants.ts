@@ -118,6 +118,16 @@ const MUTANTS: Mutant[] = [
     { file: VOIDPAGE, from: "  'x-frame-options': 'DENY',\n", to: '' }),
   m('R10 a used link is forgotten (a replay reads as unknown)', ['R10'],
     { file: ROSTER, from: "        await this.ended(p.voidTok, 'used', now)\n        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until = kind === 'member'", to: "        // G4b; for a deletion whatever the asker's kind (D-A1)\n        const until = kind === 'member'" }),
+  // P-wdev, P-ck, P-del: a reset starts a new period; a deletion leaves nothing for a new account at the address
+  m('P-wdev a key re-added by a reset keeps the certificates it made before (no member-since check)', ['P-wdev'],
+    { file: BROWSERS, from: " || pk.addedAt > rec.ceremonyAt) return 'revoked'", to: ") return 'revoked'" }),
+  m('P-wdev a reset keeps the old passkeys\' records and a check-in reads the record, not the head', ['P-wdev'],
+    { file: ROSTER, from: '      // every member before the reset is gone, and with them their cooldowns\n      for (const m of was.members) {', to: '      // every member before the reset is gone, and with them their cooldowns\n      for (const m of []) {' },
+    { file: BROWSERS, from: "  if (!m || m.kind !== 'pk' || m.quarantined) return 'revoked'", to: "  if (m && (m.kind !== 'pk' || m.quarantined)) return 'revoked'" }),
+  m('P-ck a reset\'s head carries the consent keys over', ['P-ck'],
+    { file: ROSTER, from: "const fresh = [{ kind: 'pk', pub: reg.value.pub, quarantined: false }]", to: "const fresh = [...cur.members.filter((x) => x.kind === 'ck'), { kind: 'pk', pub: reg.value.pub, quarantined: false }]" }),
+  m('P-del a deletion keeps the browser keys and the ended void links', ['P-del'],
+    { file: DELETION, from: '.filter((k) => !keep.has(k))', to: ".filter((k) => !keep.has(k) && !k.startsWith('wd:') && k !== 'ended')" }),
 ]
 
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)

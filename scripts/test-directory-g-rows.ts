@@ -51,6 +51,15 @@
 //            origins refused (the hosting check owns what is SERVED)
 //   R10      the void page's headers, a scanner's GET changes nothing, wrong and
 //            malformed tokens change nothing, the real one works once
+//   P-wdev   a reset starts a new period: a browser key certified before it
+//            stops renewing once it takes effect, even when the reset's new
+//            passkey is the same key (it is a member only since the reset)
+//   P-ck     a consent key on the roster before a reset speaks for the
+//            account no longer once it takes effect: the reset's head holds
+//            the new passkey alone
+//   P-del    nothing of a deleted account survives into a new one at the same
+//            address: its browser keys and its ended void links are gone, and
+//            neither touches the new account
 //
 // The browser halves of R6 and R10 (a real SecurityError, an injected handler
 // the CSP blocks, a framed page) are test-directory-void-page.mjs's and
@@ -62,9 +71,10 @@ import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { HOME_ORIGIN, SIGNIN_ORIGIN } from '../server/directory/src/passkey.js'
 import { fingerprint } from '../server/directory/src/roster.js'
+import { CONSENT_RP, linkOut } from '../server/directory/src/consent.js'
 import { LEVER_ROUTE, buildLever } from '../server/directory/src/lever.js'
 import { HOME_ROUTES, WEB_ROUTES, STATUS_ROUTE } from '../server/directory/src/seam.js'
-import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
+import { b64uDec, b64uEnc, buildConsent, consentTranscript, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildAdel, buildRos, buildVrs, parseRos, DELETE_WAIT_MS, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { buildDeviceCert, buildWatt, buildWren, buildWret, parseWatt, verifyDevice, CEREMONY_CAP_MS, WATT_MAX_MS } from '../kernel/src/devices.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -833,8 +843,137 @@ for (const N of [6, 48]) {
   row('R10', v.status === 200 && v.j.done === 'cancelled' && again.status === 409 && again.j.error === 'used', `the real token works once; a replay answers used (${err(v)}, ${err(again)})`)
 }
 
+// =====================================================================
+// P-wdev, P-ck, P-del: a reset starts a new period, and a deletion ends the
+// account (machines key on the account anchor and its period, never the
+// address). These hold on the directory today; the rows keep them.
+// =====================================================================
+/** A copy of passkey `a` under a new credential id: the same key, registered again. */
+function sameKey(a: Authn) {
+  const c = new Authn()
+  c.kp = a.kp; c.pub = a.pub
+  crypto.getRandomValues(c.credId)
+  return c
+}
+/** A mailbox reset to passkey `to`, left to take effect (nobody stops it). */
+async function resetTo(email: string, to: Authn) {
+  const rs = await reset(email, to, (await resetLink(email)) ?? '')
+  now += ROSTER_WAIT_MS + MIN
+  const c = await current(email)
+  return { rs, members: c.head?.members ?? [] }
+}
+for (const same of [false, true]) {
+  const e = addr(same ? 'pw-same' : 'pw'), P = await account(e)
+  now += 20 * DAY // past the first 14 days: an ordinary account, reset from its mailbox
+  const B = await Browser.make()
+  const en = await enrol(e, B, P)
+  now += HOUR
+  const before = await checkin(e, B, en.text)
+  const V = same ? sameKey(P) : await Authn.make()
+  const { rs, members: ms } = await resetTo(e, V)
+  const label = same ? 'the reset\'s passkey is the same key' : 'a new passkey'
+  row('P-wdev', en.status === 200 && before.status === 200 && rs.status === 202 && ms.length === 1 && ms[0].pub === V.pub,
+    `${label}: the browser renewed before the reset, and the reset took effect with that passkey alone (${err(en)}, ${err(before)}, ${err(rs)})`)
+  const after = await checkin(e, B, en.text)
+  const st = await statusOf(e, en.text)
+  row('P-wdev', after.status === 403 && after.j.error === 'revoked' && st === 'revoked',
+    `${label}: once the reset takes effect the browser key certified before it is revoked (${err(after)}, status ${st})`)
+  // positive control: the period's own browsers work
+  const B2 = await Browser.make()
+  const en2 = await enrol(e, B2, V)
+  now += HOUR
+  const ci2 = await checkin(e, B2, en2.text)
+  row('P-wdev', en2.status === 200 && ci2.status === 200 && (await peerAccepts(ci2)).ok,
+    `${label}: a browser the reset's passkey certifies after it renews and a peer accepts it (${err(en2)}, ${err(ci2)})`)
+}
+
+// a consent key (an app's key), on the roster before a reset
+class CK {
+  pub = ''; kp!: CryptoKeyPair
+  static async make() {
+    const k = new CK()
+    k.kp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
+    k.pub = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', k.kp.publicKey)))
+    return k
+  }
+  /** this key's cns. over `text`: purpose roster, audience dir, challenge `nonce`, alive two minutes */
+  async cns(text: string, nonce: string) {
+    const cns = buildConsent({ rp: CONSENT_RP, purpose: 'roster' as never, docId: null, transcript: (await consentTranscript('dir', nonce, text))!, exp: now + 2 * MIN })
+    return { cns, sig: await signStatement(this.kp.privateKey, cns) }
+  }
+}
+/** A roster request adding a passkey, asked by a passkey (assertion) or a consent key (cns.), or adding a consent key (its own proof). */
+async function askAdd(email: string, by: Authn | CK, add: Authn | CK) {
+  const c = await current(email)
+  if (!c.head) return { status: -1, j: { error: 'no-head' } as Record<string, unknown> }
+  const ch = await challenge(email)
+  const ros = buildRos({ address: email, seq: c.head.seq + 1, prev: await sha256b64u(c.text), members: [...c.head.members, { kind: add instanceof CK ? 'ck' : 'pk', pub: add.pub, quarantined: false }], dirNonce: ch, created: now })
+  const body: Record<string, unknown> = { email, ros }
+  if (by instanceof CK) Object.assign(body, { signer: by.pub, ...(await by.cns(ros, ch)) })
+  else Object.assign(body, { credId: by.cid, assertion: await by.assert(ros) })
+  if (add instanceof CK) body.newKey = await add.cns(ros, ch)
+  else body.reg = await add.register(b64uDec(ch)!)
+  return api('POST', '/v1/roster/request', body)
+}
+{
+  const e = addr('pck'), P = await account(e), C = await CK.make()
+  const q = await askAdd(e, P, C)
+  now += ROSTER_WAIT_MS + MIN
+  const withCk = (await members(e)).some((m) => m.pub === C.pub && m.kind === 'ck')
+  now += 20 * DAY
+  // positive control: before the reset the consent key speaks for the account
+  const ctl = await askAdd(e, C, await Authn.make())
+  // a ripe consent key's add takes effect at once (200); a waiting one is cancelled
+  if (ctl.status === 202) await press(e, voidLink(e)!.token, 'cancel')
+  now += ROSTER_WAIT_MS + MIN // past any cooldown the cancel set
+  row('P-ck', q.status === 202 && withCk && (ctl.status === 200 || ctl.status === 202), `the consent key joined and asks for a change before the reset (${err(q)}, ${err(ctl)})`)
+  const V = await Authn.make()
+  const { rs, members: ms } = await resetTo(e, V)
+  const asked = await askAdd(e, C, await Authn.make())
+  const served = [...(await storeOf(e)).entries()].filter(([k]) => k.startsWith('link:')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => linkOut(v) as RosterLink)
+  const peer = await verifyRosterChain(served, { directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: [...ROSTER_WEB_ORIGINS], now, consentRp: CONSENT_RP })
+  row('P-ck', rs.status === 202 && ms.length === 1 && ms[0].pub === V.pub && asked.status === 400 && asked.j.error === 'signer',
+    `once the reset takes effect its head is the new passkey alone and the consent key's cns. is refused (${err(rs)}, ${ms.map((m) => m.kind)}, ${err(asked)})`)
+  row('P-ck', peer.ok && !peer.value.members.some((m) => m.pub === C.pub), `a peer reading the stored chain sees no consent key after the reset (${peer.ok ? 'ok' : peer.reason})`)
+}
+
+{
+  // delete, then set up again at the same address
+  const e = addr('pdel'), P = await account(e)
+  const A = await Authn.make()
+  await request(e, P, { add: A, rq: H })
+  const oldVoid = voidLink(e)!.token // this change's link: ended "late" when the add takes effect
+  now += ROSTER_WAIT_MS + MIN
+  await current(e)
+  const B = await Browser.make()
+  const en = await enrol(e, B, P)
+  const lateBefore = await press(e, oldVoid, 'cancel')
+  row('P-del', en.status === 200 && lateBefore.status === 409 && lateBefore.j.error === 'late', `before the deletion the old account holds a browser key and an ended void link (${err(en)}, ${err(lateBefore)})`)
+  const d = await askDelete(e, P)
+  now += DELETE_WAIT_MS + MIN
+  const gone = await current(e)
+  now += HOUR
+  const N = await Authn.make()
+  const su = await setup(e, N)
+  const ask = await request(e, P, { add: await Authn.make() })
+  row('P-del', ask.status === 400 && ask.j.error === 'signer', `the old account's passkey cannot ask for a change on the new account (${err(ask)})`)
+  const X = await Authn.make()
+  const q = await request(e, N, { add: X, rq: H }) // the new account's own waiting change
+  const pendBefore = JSON.stringify((await storeOf(e)).get('pend') ?? null)
+  const st = await storeOf(e)
+  const leftovers = [...st.keys()].filter((k) => k === `wd:${B.pub}` || k === `pk:${P.pub}` || k === `pk:${A.pub}` || k === `cid:${P.cid}`)
+  row('P-del', d.status === 202 && gone.j.error === 'deleted' && su.status === 200 && q.status === 202 && leftovers.length === 0,
+    `deleted, set up again with a new passkey, and nothing of the old account's keys is stored (${err(d)}, ${String(gone.j.error)}, ${err(su)}, ${err(q)}, left: ${leftovers.join(' ') || 'none'})`)
+  const ci = await checkin(e, B, en.text)
+  const old = await press(e, oldVoid, 'cancel')
+  const pendAfter = JSON.stringify((await storeOf(e)).get('pend') ?? null)
+  row('P-del', ci.status === 403 && ci.j.error === 'deleted', `the old browser key's check-in is refused as deleted, never renewed on the new account (${err(ci)})`)
+  row('P-del', old.status === 400 && old.j.error === 'invalid' && pendBefore !== 'null' && pendAfter === pendBefore,
+    `the old account's void link is unknown to the new one and leaves its waiting change alone (${err(old)})`)
+}
+
 // ---------------------------------------------------------------------
-const order = ['R1', 'R1-burn', 'R8b', 'R8c', 'REV', 'R-cs', 'R1-adel', 'R1-burn-adel', 'R-cs-adel', 'R-dev2', 'R11', 'R11-mbx', 'R2', 'R3', 'R4', 'R5', 'R6', 'R10']
+const order = ['R1', 'R1-burn', 'R8b', 'R8c', 'REV', 'R-cs', 'R1-adel', 'R1-burn-adel', 'R-cs-adel', 'R-dev2', 'R11', 'R11-mbx', 'R2', 'R3', 'R4', 'R5', 'R6', 'R10', 'P-wdev', 'P-ck', 'P-del']
 for (const t of order) console.log(`${(tally[t]?.[1] ? 'RED  ' : 'green')} ${t.padEnd(8)} ${tally[t]?.[0] ?? 0} pass, ${tally[t]?.[1] ?? 0} fail`)
 const missing = order.filter((t) => !tally[t])
 if (missing.length) { fails++; console.log(`FAIL rows that never ran: ${missing}`) }
