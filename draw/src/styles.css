@@ -135,6 +135,9 @@ html, body {
 .d-h { fill: #fff; stroke: #2f6fed; stroke-width: 1.5; }
 .d-h-connect { fill: #2f6fed; stroke: #fff; }
 .d-h-end { fill: #fff; stroke: #2f6fed; stroke-width: 2; }
+.d-h-add { fill: #fff; stroke: #2f6fed; stroke-width: 1.25; opacity: 0.85; }
+.d-h-way.on { fill: #2f6fed; }
+.d-h-arm { stroke: #2f6fed; stroke-width: 1; }
 .d-marquee { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 4 3; }
 .d-ghost { fill: none; stroke: #2f6fed; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
 
@@ -167,6 +170,7 @@ html, body {
   font: inherit; color: var(--ink); background: var(--field);
   border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; min-height: 30px;
 }
+.d-lang { display: flex; align-items: center; gap: 8px; }
 .d-caption { font-size: 11px; color: var(--muted); padding: 0 2px 0 6px; }
 
 .d-foot {
@@ -235,7 +239,7 @@ html, body {
 @media print { .d-bar, .d-foot, .d-props, .d-outline, .d-overlay, .d-note { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (forced-colors: active) {
-  .d-sel, .d-h, .d-marquee, .d-ghost { stroke: Highlight; }
+  .d-sel, .d-h, .d-h-arm, .d-marquee, .d-ghost { stroke: Highlight; }
   .d-btn.on { outline: 2px solid Highlight; }
 }
 

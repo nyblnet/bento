@@ -35,7 +35,7 @@ import {
   type Box, type Edge, type End, type Item, type Page, type Pt, type Routed, type Shape, type Side,
 } from './model.ts'
 import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
-import { distToRoute, routeEdge } from './router.ts'
+import { distToRoute, pointAlong, routeEdge } from './router.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
@@ -64,6 +64,9 @@ type Handle =
   | { k: 'resize'; dir: Dir; x: number; y: number }
   | { k: 'connect'; side: Side; x: number; y: number }
   | { k: 'end'; which: 'from' | 'to'; x: number; y: number }
+  | { k: 'rotate'; x: number; y: number }
+  /** waypoint `i` of the selected connector; `add` puts a new one there */
+  | { k: 'way'; i: number; add: boolean; x: number; y: number }
 
 type Drag =
   | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
@@ -71,9 +74,41 @@ type Drag =
   | { k: 'move'; start: Pt; ids: Set<string>; lead: Shape | null; orig: Map<string, string>; moved: boolean; picked: string | null; toggle: boolean }
   | { k: 'resize'; id: string; dir: Dir; orig: Shape; start: Pt }
   | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null }
+  | { k: 'rotate'; id: string; orig: string; rot: number; a0: number }
+  | { k: 'way'; id: string; i: number; add: boolean; orig: string; start: Pt; moved: boolean }
+  | { k: 'place'; kind: string; p: Pt; snap: boolean }
+  /** two fingers on the canvas: the camera only, never the drawing */
+  | { k: 'pinch'; ids: [number, number]; gap: number; at: Pt; z: number }
 
 const snapV = (v: number, on: boolean): number => (on ? Math.round(v / GRID) * GRID : Math.round(v * 100) / 100)
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
+/** `p` turned by `deg` about `c`. */
+const turn = (p: Pt, c: Pt, deg: number): Pt => {
+  const r = (deg * Math.PI) / 180
+  const x = p.x - c.x, y = p.y - c.y
+  return { x: c.x + x * Math.cos(r) - y * Math.sin(r), y: c.y + x * Math.sin(r) + y * Math.cos(r) }
+}
+const centerOf = (b: Box): Pt => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+/** A whole number of degrees in 0…359. */
+const wholeTurn = (deg: number): number => ((Math.round(deg) % 360) + 360) % 360
+
+/** How far along `flat` (in px) the closest point to `p` is, at `from` or later. */
+function alongRoute(flat: Pt[], p: Pt, from: number): number {
+  let run = 0, best = from, bestD = Infinity
+  for (let i = 1; i < flat.length; i++) {
+    const a = flat[i - 1], b = flat[i]
+    const dx = b.x - a.x, dy = b.y - a.y
+    const len = Math.hypot(dx, dy)
+    if (len > 0 && run + len >= from) {
+      const k = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len), Math.max(0, (from - run) / len), 1)
+      const d = Math.hypot(a.x + dx * k - p.x, a.y + dy * k - p.y)
+      if (d < bestD - 1e-6) { bestD = d; best = run + len * k }
+    }
+    run += len
+  }
+  return best
+}
+
 const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + by * 2, h: b.h + by * 2 })
 
 /** The canvas text measurer: real glyph widths, cached at one size and scaled
@@ -115,6 +150,10 @@ export class Canvas {
   private ghost: { edge: Edge; routed: Routed } | null = null
   private hover: string | null = null
   private target: string | null = null
+  /** the waypoint the keyboard acts on; only meaningful through `activeWay()` */
+  private way: { id: string; i: number } | null = null
+  /** fingers on the canvas now, by pointer id */
+  private touches = new Map<number, Pt>()
   private editing: { id: string; ta: HTMLTextAreaElement } | null = null
   private spaceDown = false
   private cullQueued = false
@@ -128,7 +167,6 @@ export class Canvas {
     root.className = 'd-canvas'
     root.tabIndex = 0
     root.setAttribute('role', 'application')
-    root.setAttribute('aria-label', t('Drawing canvas'))
     // A document must look the same to every reader: the surface that draws it
     // is pinned left-to-right whatever the chrome's direction (PLATFORM §8).
     root.dir = 'ltr'
@@ -146,7 +184,7 @@ export class Canvas {
     root.addEventListener('pointerdown', (e) => this.onDown(e))
     root.addEventListener('pointermove', (e) => this.onMove(e))
     root.addEventListener('pointerup', (e) => this.onUp(e))
-    root.addEventListener('pointercancel', () => this.cancelDrag())
+    root.addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.cancelDrag() })
     root.addEventListener('dblclick', (e) => this.onDouble(e))
     root.addEventListener('wheel', (e) => this.onWheel(e), { passive: false })
     root.addEventListener('keydown', (e) => this.onKey(e))
@@ -157,6 +195,7 @@ export class Canvas {
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
     this.rebuild()
+    this.relabel()
   }
 
   // ─────────────────────────────────────────────────────────── coordinates
@@ -254,6 +293,7 @@ export class Canvas {
     this.drag = null
     this.ghost = null
     this.hover = null
+    this.way = null
     const page = this.page
     this.pageShown = page.id
     this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
@@ -263,6 +303,15 @@ export class Canvas {
     for (const it of page.shapes) if (isEdge(it)) this.grid.set(it.id, this.boundsOf(it))
     this.cull()
     this.paintOverlay()
+  }
+
+  /** Say everything again in the reader's new language: what the canvas and
+   *  each mounted item are called. */
+  relabel(): void {
+    this.root.setAttribute('aria-label', t('Drawing canvas'))
+    const byId = this.byId()
+    for (const [id, node] of this.nodes) { const it = byId.get(id); if (it) this.draw(it, node) }
+    this.announceSelection()
   }
 
   private onDoc(): void {
@@ -280,6 +329,7 @@ export class Canvas {
   private onView(): void {
     if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
     if (this.editing && !this.store.selection.has(this.editing.id)) this.closeEditor(true)
+    if (this.way && !this.store.selection.has(this.way.id)) this.way = null
     this.paintOverlay()
     this.announceSelection()
   }
@@ -441,12 +491,15 @@ export class Canvas {
     return best
   }
 
-  private handleAt(sx: number, sy: number): Handle | null {
-    for (let i = this.handles.length - 1; i >= 0; i--) {
-      const h = this.handles[i]
-      if (Math.hypot(h.x - sx, h.y - sy) <= (h.k === 'connect' ? 9 : 8)) return h
+  /** The nearest handle within reach. A finger reaches further than a mouse. */
+  private handleAt(sx: number, sy: number, touch = false): Handle | null {
+    let best: Handle | null = null
+    let bestD = Infinity
+    for (const h of this.handles) {
+      const d = Math.hypot(h.x - sx, h.y - sy)
+      if (d <= (touch ? 16 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
     }
-    return null
+    return best
   }
 
   // ───────────────────────────────────────────────────────────── overlay
@@ -484,26 +537,37 @@ export class Canvas {
     if (one && editable && !this.drag) {
       if (isEdge(one)) {
         const r = this.routeOf(one)
-        for (const which of ['from', 'to'] as const) {
+        if (!one.locked) out += this.wayHandles(one, r)
+        if (!one.locked) for (const which of ['from', 'to'] as const) {
           const p = this.toScreen(which === 'from' ? r.a : r.b)
           this.handles.push({ k: 'end', which, x: p.x, y: p.y })
           out += `<circle class="d-h d-h-end" cx="${p.x}" cy="${p.y}" r="5.5"/>`
         }
       } else if (!one.locked) {
-        if (!one.rot) {
-          const a = this.toScreen({ x: one.x, y: one.y })
-          const w = one.w * z, h = one.h * z
-          const dirs: Array<[Dir, number, number]> = [
-            ['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5],
-          ]
-          for (const [dir, u, v] of dirs) {
-            // on a small shape only the corners are offered: eight handles on
-            // twenty pixels cannot be told apart, or grabbed
-            if ((u === 0.5 && w < 40) || (v === 0.5 && h < 40)) continue
-            const x = a.x + w * u, y = a.y + h * v
-            this.handles.push({ k: 'resize', dir, x, y })
-            out += `<rect class="d-h" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" rx="2"/>`
-          }
+        const a = this.toScreen({ x: one.x, y: one.y })
+        const w = one.w * z, h = one.h * z
+        const c = { x: a.x + w / 2, y: a.y + h / 2 }
+        const rot = one.rot ?? 0
+        const dirs: Array<[Dir, number, number]> = [
+          ['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5],
+        ]
+        for (const [dir, u, v] of dirs) {
+          // on a small shape only the corners are offered: eight handles on
+          // twenty pixels cannot be told apart, or grabbed
+          if ((u === 0.5 && w < 40) || (v === 0.5 && h < 40)) continue
+          const { x, y } = turn({ x: a.x + w * u, y: a.y + h * v }, c, rot)
+          this.handles.push({ k: 'resize', dir, x, y })
+          out += `<rect class="d-h" x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" rx="2"${rot ? ` transform="rotate(${rot} ${x} ${y})"` : ''}/>`
+        }
+        // a frame's members are found by its upright box, so it is not turned
+        if (one.kind !== 'frame') {
+          // past the connect dot; on the other side when it would be off screen
+          const arm = h / 2 + 34
+          let grip = turn({ x: c.x, y: c.y - arm }, c, rot)
+          let edge = turn({ x: c.x, y: c.y - h / 2 }, c, rot)
+          if (grip.y < 10) { grip = turn({ x: c.x, y: c.y + arm }, c, rot); edge = turn({ x: c.x, y: c.y + h / 2 }, c, rot) }
+          this.handles.push({ k: 'rotate', x: grip.x, y: grip.y })
+          out += `<line class="d-h-arm" x1="${edge.x}" y1="${edge.y}" x2="${grip.x}" y2="${grip.y}"/><circle class="d-h d-h-rotate" cx="${grip.x}" cy="${grip.y}" r="5.5"/>`
         }
         if (one.kind !== 'text') out += this.connectHandles(one)
       }
@@ -539,6 +603,36 @@ export class Canvas {
       if (s.w * z < 24 && s.h * z < 24) continue
       this.handles.push({ k: 'connect', side, x, y })
       out += `<circle class="d-h d-h-connect" cx="${x}" cy="${y}" r="5"/>`
+    }
+    return out
+  }
+
+  /** A handle on each waypoint, and between each two (or an end and one) a
+   *  smaller one that adds a waypoint there when dragged. */
+  private wayHandles(e: Edge, r: Routed): string {
+    const z = this.cam.z
+    const pts = e.pts ?? []
+    const total = alongRoute(r.flat, r.b, 0)
+    let out = ''
+    if (!(total > 0)) return out
+    const stops = [0]
+    for (let i = 0; i + 1 < pts.length; i += 2) stops.push(alongRoute(r.flat, { x: pts[i], y: pts[i + 1] }, stops[stops.length - 1]))
+    stops.push(total)
+    const active = this.activeWay()?.i
+    for (let i = 0; i < stops.length - 1; i++) {
+      const len = stops[i + 1] - stops[i]
+      if (len * z < 36) continue
+      // not on top of the connector's own words
+      const mid = (stops[i] + len / 2) / total
+      const at = e.text && Math.abs(mid - (e.labelAt ?? 0.5)) < 0.1 ? stops[i] + len / 4 : stops[i] + len / 2
+      const p = this.toScreen(pointAlong(r.flat, at / total))
+      this.handles.push({ k: 'way', i, add: true, x: p.x, y: p.y })
+      out += `<circle class="d-h d-h-add" cx="${p.x}" cy="${p.y}" r="3.5"/>`
+    }
+    for (let i = 0; i * 2 + 1 < pts.length; i++) {
+      const p = this.toScreen({ x: pts[i * 2], y: pts[i * 2 + 1] })
+      this.handles.push({ k: 'way', i, add: false, x: p.x, y: p.y })
+      out += `<rect class="d-h d-h-way${i === active ? ' on' : ''}" x="${p.x - 4.5}" y="${p.y - 4.5}" width="9" height="9"/>`
     }
     return out
   }
@@ -600,6 +694,16 @@ export class Canvas {
     const p = this.toPage(e.clientX, e.clientY)
     try { this.root.setPointerCapture(e.pointerId) } catch { /* a synthetic event has no pointer to capture */ }
 
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, { x: sx, y: sy })
+      if (this.touches.size > 1) {
+        // A second finger means the first was not drawing: put back whatever
+        // it had started. A third changes nothing.
+        if (this.drag?.k !== 'pinch') { this.cancelDrag(); this.startPinch() }
+        return
+      }
+    }
+
     if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan') {
       this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }
       this.setCursor()
@@ -609,17 +713,8 @@ export class Canvas {
     const ro = this.store.readOnly
 
     if (this.tool.t === 'place' && !ro) {
-      const kind = this.tool.kind
-      const s = newShape(uid('s'), kind, snapV(p.x, this.snap && !e.altKey), snapV(p.y, this.snap && !e.altKey))
-      if (this.snap && !e.altKey) { s.x = snapV(s.x, true); s.y = snapV(s.y, true) }
-      this.store.change(() => {
-        this.page.shapes.push(s)
-        // a frame goes behind what it will hold
-        if (kind === 'frame') restack(this.page, new Set([s.id]), 'back')
-      })
-      this.store.select([s.id])
-      this.setTool({ t: 'select' })
-      if (kind === 'text' || kind === 'sticky') this.editText(s.id)
+      // placed on release, so a second finger (a pinch) can still call it off
+      this.drag = { k: 'place', kind: this.tool.kind, p, snap: this.snap && !e.altKey }
       return
     }
 
@@ -629,7 +724,7 @@ export class Canvas {
       return
     }
 
-    const h = ro ? null : this.handleAt(sx, sy)
+    const h = ro ? null : this.handleAt(sx, sy, e.pointerType === 'touch')
     const one = this.single()
     if (h && one) {
       if (h.k === 'resize' && isShape(one)) {
@@ -638,6 +733,15 @@ export class Canvas {
       }
       if (h.k === 'end' && isEdge(one)) {
         this.drag = { k: 'connect', edge: one, fresh: false, which: h.which, orig: JSON.stringify(one) }
+        return
+      }
+      if (h.k === 'rotate' && isShape(one)) {
+        const c = centerOf(one)
+        this.drag = { k: 'rotate', id: one.id, orig: JSON.stringify(one), rot: one.rot ?? 0, a0: Math.atan2(p.y - c.y, p.x - c.x) }
+        return
+      }
+      if (h.k === 'way' && isEdge(one)) {
+        this.drag = { k: 'way', id: one.id, i: h.i, add: h.add, orig: JSON.stringify(one), start: p, moved: false }
         return
       }
     }
@@ -665,6 +769,30 @@ export class Canvas {
       k: 'move', start: p, ids, orig, moved: false, picked: sel.has(it.id) ? it.id : null, toggle,
       lead: isShape(it) ? { ...it } : null,
     }
+  }
+
+  private startPinch(): void {
+    const ids = [...this.touches.keys()].slice(0, 2) as [number, number]
+    const a = this.touches.get(ids[0])!, b = this.touches.get(ids[1])!
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    this.drag = {
+      k: 'pinch', ids, gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: this.cam.z,
+      at: { x: this.cam.x + mid.x / this.cam.z, y: this.cam.y + mid.y / this.cam.z },
+    }
+  }
+
+  /** Put one new shape at a page point, and select it. */
+  private place(kind: string, p: Pt, snap: boolean): void {
+    const s = newShape(uid('s'), kind, snapV(p.x, snap), snapV(p.y, snap))
+    if (snap) { s.x = snapV(s.x, true); s.y = snapV(s.y, true) }
+    this.store.change(() => {
+      this.page.shapes.push(s)
+      // a frame goes behind what it will hold
+      if (kind === 'frame') restack(this.page, new Set([s.id]), 'back')
+    })
+    this.store.select([s.id])
+    this.setTool({ t: 'select' })
+    if (kind === 'text' || kind === 'sticky') this.editText(s.id)
   }
 
   /** A selection, plus everything inside any frame in it: a frame carries what
@@ -708,7 +836,20 @@ export class Canvas {
   private onMove(e: PointerEvent): void {
     const d = this.drag
     const p = this.toPage(e.clientX, e.clientY)
+    if (this.touches.has(e.pointerId)) {
+      const r = this.root.getBoundingClientRect()
+      this.touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top })
+    }
+    if (d?.k === 'pinch') {
+      // the page point that was between the fingers stays between them
+      const a = this.touches.get(d.ids[0]), b = this.touches.get(d.ids[1])
+      if (!a || !b) return
+      const z = clamp((d.z * Math.hypot(a.x - b.x, a.y - b.y)) / d.gap, Z_MIN, Z_MAX)
+      this.setCamera({ x: d.at.x - (a.x + b.x) / 2 / z, y: d.at.y - (a.y + b.y) / 2 / z, z })
+      return
+    }
     if (!d) {
+      if (e.pointerType === 'touch') return
       // hovering a shape offers its connect dots
       if (this.tool.t !== 'select' || this.store.readOnly) return
       const r = this.root.getBoundingClientRect()
@@ -744,13 +885,47 @@ export class Canvas {
       if (!s) return
       const o = d.orig
       let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h
-      const px = snapV(p.x, snap), py = snapV(p.y, snap)
+      // a turned shape is sized along its own sides, where the grid means
+      // nothing, and keeps the opposite side where it is on the page
+      const rot = o.rot ?? 0
+      const mid = centerOf(o)
+      const q = rot ? turn(p, mid, -rot) : p
+      const px = snapV(q.x, snap && !rot), py = snapV(q.y, snap && !rot)
       if (d.dir.includes('w')) x0 = Math.min(px, x1 - GRID)
       if (d.dir.includes('e')) x1 = Math.max(px, x0 + GRID)
       if (d.dir.includes('n')) y0 = Math.min(py, y1 - GRID)
       if (d.dir.includes('s')) y1 = Math.max(py, y0 + GRID)
-      s.x = x0; s.y = y0; s.w = x1 - x0; s.h = y1 - y0
+      s.w = x1 - x0; s.h = y1 - y0
+      if (rot) {
+        const c = turn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, mid, rot)
+        x0 = snapV(c.x - s.w / 2, false); y0 = snapV(c.y - s.h / 2, false)
+      }
+      s.x = x0; s.y = y0
       this.refresh(new Set([s.id]))
+      this.paintOverlay()
+      return
+    }
+    if (d.k === 'rotate') {
+      const s = shapeOf(this.page, d.id)
+      if (!s) return
+      const c = centerOf(s)
+      const deg = d.rot + ((Math.atan2(p.y - c.y, p.x - c.x) - d.a0) * 180) / Math.PI
+      this.setRot(s, e.shiftKey ? Math.round(deg / 15) * 15 : deg)
+      this.refresh(new Set([s.id]))
+      this.paintOverlay()
+      return
+    }
+    if (d.k === 'way') {
+      const it = itemOf(this.page, d.id)
+      if (!it || !isEdge(it)) return
+      if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * this.cam.z < 3) return
+      const pts = [...(it.pts ?? [])]
+      if (!d.moved && d.add) pts.splice(d.i * 2, 0, 0, 0)
+      d.moved = true
+      pts[d.i * 2] = snapV(p.x, snap)
+      pts[d.i * 2 + 1] = snapV(p.y, snap)
+      it.pts = pts
+      this.refresh(new Set([it.id]))
       this.paintOverlay()
       return
     }
@@ -769,6 +944,13 @@ export class Canvas {
     }
   }
 
+  /** Upright is the default, so it is not written. */
+  private setRot(s: Shape, deg: number): void {
+    const rot = wholeTurn(deg)
+    if (rot) s.rot = rot
+    else delete s.rot
+  }
+
   private restore(orig: Map<string, string>): void {
     const page = this.page
     this.lookup = null
@@ -777,6 +959,9 @@ export class Canvas {
 
   private onUp(e: PointerEvent): void {
     const d = this.drag
+    this.touches.delete(e.pointerId)
+    // a pinch ends with its first finger; the other one starts nothing
+    if (d && d.k !== 'pinch' && e.pointerType === 'touch' && this.touches.size) return
     this.drag = null
     this.target = null
     try { this.root.releasePointerCapture(e.pointerId) } catch { /* not captured */ }
@@ -806,7 +991,14 @@ export class Canvas {
       this.paintOverlay()
       return
     }
-    if (d.k === 'resize') { this.store.change(() => {}); this.paintOverlay(); return }
+    if (d.k === 'place') { this.place(d.kind, d.p, d.snap); return }
+    if (d.k === 'resize' || d.k === 'rotate') { this.store.change(() => {}); this.paintOverlay(); return }
+    if (d.k === 'way') {
+      if (d.moved) this.store.change(() => {})
+      if (d.moved || !d.add) this.setWay({ id: d.id, i: d.i })
+      this.paintOverlay()
+      return
+    }
     if (d.k === 'connect') {
       this.ghost = null
       if (!d.fresh) { this.store.change(() => {}); this.paintOverlay(); return }
@@ -832,6 +1024,7 @@ export class Canvas {
     this.target = null
     if (d?.k === 'move') { this.restore(d.orig); this.refresh(new Set(d.orig.keys())) }
     if (d?.k === 'resize') { const s = shapeOf(this.page, d.id); if (s) { Object.assign(s, d.orig); this.refresh(new Set([s.id])) } }
+    if (d?.k === 'rotate' || d?.k === 'way') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
     if (d?.k === 'connect' && !d.fresh && d.orig) { this.restore(new Map([[d.edge.id, d.orig]])); this.refresh(new Set([d.edge.id])) }
     this.setCursor()
     this.paintOverlay()
@@ -840,6 +1033,9 @@ export class Canvas {
   private onDouble(e: MouseEvent): void {
     if (this.store.readOnly || this.tool.t !== 'select' || e.target === this.editing?.ta) return
     const p = this.toPage(e.clientX, e.clientY)
+    const r = this.root.getBoundingClientRect()
+    const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
+    if (h?.k === 'way' && !h.add) { this.setWay({ id: this.single()!.id, i: h.i }); this.removeWay(); return }
     const it = this.hit(p)
     if (it) { this.store.select([it.id]); this.editText(it.id); return }
     // a double click on empty paper is the fastest way to a note
@@ -962,6 +1158,93 @@ export class Canvas {
   nudge(dx: number, dy: number): void {
     const ids = this.withMembers(this.store.selection)
     if (ids.size) this.store.change(() => moveItems(this.page, ids, dx, dy), 'nudge')
+  }
+
+  /** Turn each selected shape about its own middle. */
+  rotate(by: number): void {
+    const ids = this.store.selection
+    this.store.change(() => {
+      for (const s of this.page.shapes) {
+        if (isShape(s) && ids.has(s.id) && !s.locked && s.kind !== 'frame') this.setRot(s, (s.rot ?? 0) + by)
+      }
+    }, 'rotate')
+  }
+
+  /** Select the next (or previous) connector: first one on the selected shape,
+   *  then through the page. Tab walks only shapes. */
+  walkConnectors(back: boolean): void {
+    const edges = this.page.shapes.filter(isEdge)
+    if (!edges.length) return
+    const one = this.single()
+    let at = one ? edges.findIndex((e) => e.id === one.id) : -1
+    if (at >= 0) at = (at + (back ? -1 : 1) + edges.length) % edges.length
+    else at = Math.max(0, one ? edges.findIndex((e) => e.from.el === one.id || e.to.el === one.id) : 0)
+    this.store.select([edges[at].id])
+    this.reveal(edges[at].id)
+  }
+
+  /** The waypoint the keyboard acts on, if it still exists. */
+  private activeWay(): { edge: Edge; i: number } | null {
+    const one = this.single()
+    if (!this.way || !one || !isEdge(one) || one.id !== this.way.id || one.locked) return null
+    return this.way.i * 2 + 1 < (one.pts?.length ?? 0) ? { edge: one, i: this.way.i } : null
+  }
+
+  private setWay(to: { id: string; i: number } | null): void {
+    this.way = to
+    const on = this.activeWay()
+    if (on) this.live.textContent = t('Waypoint {n} of {total}', { n: String(on.i + 1), total: String((on.edge.pts?.length ?? 0) / 2) })
+    else this.announceSelection()
+    this.paintOverlay()
+  }
+
+  /** The selected connector's next waypoint; after the last, none. */
+  walkWaypoints(): void {
+    const one = this.single()
+    if (!one || !isEdge(one) || !one.pts?.length) return
+    const i = (this.activeWay()?.i ?? -1) + 1
+    this.setWay(i * 2 < one.pts.length ? { id: one.id, i } : null)
+  }
+
+  /** A new waypoint halfway along the selected connector's longest run. */
+  addWaypoint(): void {
+    const one = this.single()
+    if (!one || !isEdge(one) || one.locked || this.store.readOnly) return
+    const { flat, b } = this.routeOf(one)
+    const total = alongRoute(flat, b, 0)
+    if (!(total > 0)) return
+    const pts = one.pts ?? []
+    const stops = [0]
+    for (let i = 0; i + 1 < pts.length; i += 2) stops.push(alongRoute(flat, { x: pts[i], y: pts[i + 1] }, stops[stops.length - 1]))
+    stops.push(total)
+    let i = 0
+    for (let k = 1; k < stops.length - 1; k++) if (stops[k + 1] - stops[k] > stops[i + 1] - stops[i]) i = k
+    const p = pointAlong(flat, (stops[i] + stops[i + 1]) / 2 / total)
+    this.store.change(() => { one.pts = [...pts.slice(0, i * 2), snapV(p.x, false), snapV(p.y, false), ...pts.slice(i * 2)] })
+    this.setWay({ id: one.id, i })
+  }
+
+  private removeWay(): void {
+    const on = this.activeWay()
+    if (!on) return
+    this.store.change(() => {
+      const pts = [...on.edge.pts!]
+      pts.splice(on.i * 2, 2)
+      if (pts.length) on.edge.pts = pts
+      else delete on.edge.pts
+    })
+    this.setWay(null)
+  }
+
+  private nudgeWay(dx: number, dy: number): void {
+    const on = this.activeWay()
+    if (!on) return
+    this.store.change(() => {
+      const pts = [...on.edge.pts!]
+      pts[on.i * 2] += dx
+      pts[on.i * 2 + 1] += dy
+      on.edge.pts = pts
+    }, `waypoint ${on.edge.id} ${on.i}`)
   }
 
   /** Set (or with `undefined`, clear) properties on every selected item that
@@ -1089,6 +1372,7 @@ export class Canvas {
     if (key === 'Escape') {
       if (this.drag) this.cancelDrag()
       else if (this.tool.t !== 'select') this.setTool({ t: 'select' })
+      else if (this.activeWay()) this.setWay(null)
       else this.store.select([])
       done(); return
     }
@@ -1098,6 +1382,11 @@ export class Canvas {
     if (mod && key === '-') { this.zoomAt(this.cam.z / 1.25); done(); return }
     if (mod && key === '0') { this.zoomAt(1); done(); return }
     if (mod || e.altKey) return
+    if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
+    if (key === ',' || key === '.') { this.rotate(key === ',' ? -15 : 15); done(); return }
+    if (key === '<' || key === '>') { this.rotate(key === '<' ? -1 : 1); done(); return }
+    if (key.toLowerCase() === 'e') { this.walkConnectors(e.shiftKey); done(); return }
+    if (key.toLowerCase() === 'w') { if (e.shiftKey) this.addWaypoint(); else this.walkWaypoints(); done(); return }
     if (key === 'Delete' || key === 'Backspace') { this.deleteSelection(); done(); return }
     if (key === 'Enter' || key === 'F2') {
       const one = this.single()
@@ -1120,7 +1409,8 @@ export class Canvas {
       const step = e.shiftKey ? 1 : GRID
       const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
       const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
-      if (this.store.selection.size) this.nudge(dx, dy)
+      if (this.activeWay()) this.nudgeWay(dx, dy)
+      else if (this.store.selection.size) this.nudge(dx, dy)
       else this.setCamera({ x: this.cam.x + dx * 6, y: this.cam.y + dy * 6, z: this.cam.z })
       done(); return
     }

@@ -55,6 +55,14 @@
 //  13. an open thread pane and the password gate, both on screen, are said
 //      again when the language changes.
 //
+//  16. a file a message names is never lost and one it no longer names is not
+//      kept: a large file reaches a second tab with no relay; a tab that lacks
+//      a file's bytes will not save over the file (nor quietly), says why and
+//      still writes a copy; its recovery snapshot keeps the other tab's bytes;
+//      a file survives its other message being deleted at the same moment; a
+//      delete during the upload or the download leaves nothing. Also drag and
+//      drop, the refusals, and the thread's composer.
+//
 //  14. pins and mute: a message is pinned from its own controls, marked,
 //      counted in the header and listed newest first; picking one from the
 //      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
@@ -86,6 +94,15 @@
 // file" goes red. For 13: in talk/src/view.ts relabel(), drop
 // `this.paneRows.clear()` → the thread pane row goes red.
 
+// Mutations for 16, each applied alone and judged by its own rows (2026-11-30;
+// every row of 16 but the composers' also fails on the build before the fix):
+// tabfiles.ts answer() posts nothing → the second tab's two rows (with
+// IndexedDB there they passed, through recovery); keep.ts wouldLose() finds
+// nothing → the three save rows; main.ts keepRecovery() without gatherFiles()
+// → the recovery row; keep.ts without `restore` → the small file's race,
+// without `offer` → the large one's, without `drop` → the two delete rows,
+// without `forget` → the download one.
+//
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
@@ -96,7 +113,9 @@ import { fileURLToPath } from 'node:url'
 
 import { relayWorld } from './lib/relay-route.mjs'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+// TALK_ENGINE=webkit (or firefox) runs the same rows in that engine, by hand
+const ENGINE = process.env.TALK_ENGINE || 'chromium'
+const { [ENGINE]: engine } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -129,7 +148,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const ORIGIN = `http://127.0.0.1:${server.address().port}`
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await engine.launch({ executablePath: ENGINE === 'chromium' ? process.env.CHROME_PATH : undefined, headless: true })
 const outside = []   // every request that left the page's own origin
 let sockets = 0      // every socket anything tried to open
 const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
@@ -1187,6 +1206,267 @@ try {
     const bens = await openIn(bc, '/muted.html')
     ok(await bens.$eval(ch(room), (n) => !n.classList.contains('muted')), 'and Ben, opening the same file, has muted nothing')
     await ac.close(); await bc.close()
+  }
+
+  // ---- 16. a file a message names is never lost, and one it no longer names is not kept ---------------
+  {
+    const bytesOf = (n, seed) => { const b = Buffer.alloc(n); for (let i = 0; i + 4 <= n; i += 4) b.writeUInt32LE((i * 2654435761 + seed) >>> 0, i); return b }
+    const person16 = async (init) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.routeWebSocket(/.*/, (ws) => { ws.close() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+      if (init) await c.addInitScript(init)
+      return c
+    }
+    const queue16 = async (pg, file, sel = '#tkFile', box = '#tkPending') => {
+      await pg.setInputFiles(sel, [file])
+      await pg.waitForSelector(`${box} .tk-pend`, { timeout: 8000 })
+    }
+    const attach16 = async (pg, file) => { await queue16(pg, file); await pg.press('#tkInput', 'Enter') }
+    const lastFile = (pg) => pg.evaluate(() => { const m = window.bento.doc.channels[0].messages.filter((x) => x.files?.length).at(-1); return m ? { id: m.id, key: m.files[0].key, held: !!window.bento.doc.assets?.[m.files[0].key] } : null })
+    const holds = (pg, key, ms = 5000) => pg.waitForFunction((k) => !!window.bento.doc.assets?.[k], key, { timeout: ms }).then(() => true, () => false)
+    const arrives = (pg, key) => pg.waitForFunction((k) => window.bento.doc.channels[0].messages.some((m) => m.files?.some((x) => x.key === k)), key, { timeout: 8000 })
+    const b64 = (b) => b.toString('base64')
+    /** a saved, never-live copy of a fresh talk: every tab of it is one talk */
+    const twin = async (c, path) => { const p = await openIn(c, '/fresh.html'); pages.set(path, await p.evaluate(() => window.bento.serialize())); await p.close() }
+
+    // (a) two tabs of a talk that is not live. No IndexedDB here: the recovery
+    // snapshot both tabs write could hand the file over too, and hide a
+    // transfer that does not work (it did: the mutant survived)
+    {
+      const c = await person16(() => { Object.defineProperty(window, 'indexedDB', { value: undefined }) })
+      await twin(c, '/twin-a.html')
+      const one = await openIn(c, '/twin-a.html'), two = await openIn(c, '/twin-a.html')
+      const file = bytesOf(200 * 1024, 1)
+      await attach16(one, { name: 'plan.bin', mimeType: 'application/octet-stream', buffer: file })
+      const { key } = await lastFile(one)
+      await arrives(two, key)
+      const got = await holds(two, key)
+      const same = got && await two.evaluate((k) => window.bento.doc.assets[k].split(',')[1], key) === b64(file)
+      ok(got && same, `a 200 KB file reaches a second tab of a talk that is not live, byte for byte (${got})`)
+      const saved = await Promise.race([downloadOf(two, () => two.click('#tkSave')).catch(() => ''), two.waitForTimeout(6000).then(() => '')])
+      ok(saved.includes(b64(file).slice(0, 400)), 'and a save from that tab holds the file')
+      await c.close()
+    }
+
+    // (b) the tab that has the bytes is gone, and nothing on this machine kept them
+    const NO_TABS = () => {
+      // no tab-to-tab file transfer here: what a tab has when the other one
+      // closed before it could answer
+      const Real = window.BroadcastChannel
+      window.BroadcastChannel = class extends Real {
+        constructor(name) { super(name); if (String(name).startsWith('bento-talk-files')) this.postMessage = () => {} }
+      }
+    }
+    {
+      const c = await person16(NO_TABS)
+      await twin(c, '/twin-b.html')
+      const one = await openIn(c, '/twin-b.html'), two = await openIn(c, '/twin-b.html')
+      // the second tab holds the file on disk: a picker that keeps what is written
+      await two.evaluate(() => {
+        const disk = { text: '', at: 1, writes: 0 }
+        window.__disk = disk
+        const handle = {
+          kind: 'file', name: 'talk.bento.html',
+          getFile: async () => new File([disk.text], 'talk.bento.html', { lastModified: disk.at }),
+          createWritable: async () => { let buf = ''; return { write: async (d) => { buf += typeof d === 'string' ? d : await new Response(d).text() }, close: async () => { disk.text = buf; disk.at++; disk.writes++ }, abort: async () => {} } },
+          queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => true,
+        }
+        window.showSaveFilePicker = async () => handle
+      })
+      await two.click('#tkSave')
+      const first = await two.waitForFunction(() => window.__disk.writes === 1, null, { timeout: 8000 }).then(() => true, () => false)
+      const file = bytesOf(150 * 1024, 2)
+      await attach16(one, { name: 'ledger.bin', mimeType: 'application/octet-stream', buffer: file })
+      const { key } = await lastFile(one)
+      await arrives(two, key)
+      await one.close() // before its own recovery snapshot, 2.5 s after the change
+      await two.waitForTimeout(5500) // the quiet save fires 2.5 s after the change
+      const quiet = await two.evaluate(() => ({ writes: window.__disk.writes, dirty: document.querySelector('#tkSave').textContent.includes('•') }))
+      ok(first && !(await holds(two, key, 10)) && quiet.writes === 1 && quiet.dirty,
+        `a tab that lacks a file's bytes never quietly saves over the file, and stays unsaved (${JSON.stringify({ first, ...quiet })})`)
+      await two.click('#tkSave')
+      const asked = await two.waitForSelector('.bkd-card', { timeout: 6000 }).then(() => true, () => false)
+      const card = asked ? await two.$eval('.bkd-card', (n) => n.textContent) : ''
+      ok(asked && /not in this one/.test(card) && await two.evaluate(() => window.__disk.writes) === 1, `nor when asked to: it refuses and says why (${JSON.stringify(card.slice(0, 160))})`)
+      if (asked) {
+        await two.evaluate(() => { delete window.showSaveFilePicker })
+        const copy = await Promise.race([downloadOf(two, () => two.locator('.bkd-actions button', { hasText: 'Save a copy…' }).click()).catch(() => ''), two.waitForTimeout(6000).then(() => '')])
+        const said = await two.$eval('#tkStatus', (n) => n.textContent)
+        ok(copy.includes('ledger.bin') && /1 file/.test(said), `a copy can still be written, and says what it lacks (${JSON.stringify(said)})`)
+      } else ok(false, 'a copy can still be written, and says what it lacks (there was no dialog)')
+      await c.close()
+    }
+
+    // (c) the bytes are in the recovery snapshot the closed tab left
+    {
+      const c = await person16(NO_TABS)
+      await twin(c, '/twin-c.html')
+      const one = await openIn(c, '/twin-c.html'), two = await openIn(c, '/twin-c.html')
+      const docId = await one.evaluate(() => window.bento.doc.docId)
+      const file = bytesOf(120 * 1024, 3)
+      await attach16(one, { name: 'notes.bin', mimeType: 'application/octet-stream', buffer: file })
+      const recovery = (pg) => pg.evaluate(async (id) => {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-talk-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        try { return (await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').get(id); r.onsuccess = () => res(r.result) }))?.json ?? '' } finally { db.close() }
+      }, docId)
+      await arrives(two, (await lastFile(one)).key)
+      await one.waitForTimeout(3300)
+      await one.close()
+      await two.evaluate(() => { window.bento.post('written in the second tab') })
+      await two.waitForTimeout(3800)
+      const kept = await recovery(two)
+      ok(kept.includes('written in the second tab') && kept.includes(b64(file).slice(0, 400)),
+        `another tab's recovery snapshot does not drop the file either (text ${kept.includes('written in the second tab')}, bytes ${kept.includes(b64(file).slice(0, 400))})`)
+      await c.close()
+    }
+
+    // (f) what the composers take and refuse
+    {
+      const { MAX_POOL_BYTES, MAX_FILES, bytesToAsset } = await import('../talk/src/model.ts')
+      const c = await person16()
+      const p = await openIn(c, '/fresh.html')
+      const here = p.url()
+      const dropOn = (sel) => p.evaluate((s) => {
+        const dt = new DataTransfer()
+        dt.items.add(new File(['dropped'], 'dropped.txt', { type: 'text/plain' }))
+        const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
+        const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
+        const n = document.querySelector(s)
+        n.dispatchEvent(over)
+        const lit = document.querySelector('#tkComposer').classList.contains('tk-drop')
+        n.dispatchEvent(ev)
+        return { over: over.defaultPrevented, drop: ev.defaultPrevented, lit, lit2: document.querySelector('#tkComposer').classList.contains('tk-drop') }
+      }, sel)
+      const on = await dropOn('#tkInput')
+      const chip = await p.waitForSelector('#tkPending .tk-pend', { timeout: 4000 }).then(() => true, () => false)
+      ok(on.over && on.drop && on.lit && !on.lit2 && chip && await p.$eval('#tkPending .tk-pend-name', (n) => n.textContent) === 'dropped.txt', `a file dropped on the composer waits there (${JSON.stringify(on)})`)
+      const off = await dropOn('#tkList')
+      await p.waitForTimeout(200)
+      ok(off.over && off.drop && await p.$$eval('#tkPending .tk-pend', (n) => n.length) === 1 && p.url() === here, 'one dropped beside it is not attached, and the tab does not go to it')
+      await p.setInputFiles('#tkFile', Array.from({ length: MAX_FILES }, (_, i) => ({ name: `f${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from('file ' + i) })))
+      await p.waitForFunction(() => /at most/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 5000 }).catch(() => {})
+      ok(await p.$$eval('#tkPending .tk-pend', (n) => n.length) === MAX_FILES && (await p.$eval('#tkStatus', (n) => n.textContent)) === `A message carries at most ${MAX_FILES} files.`, `the ${MAX_FILES + 1}th file is refused and the first ${MAX_FILES} stay`)
+      await p.press('#tkInput', 'Enter')
+
+      // the thread's composer attaches to the thread
+      const root = await p.evaluate(() => { const r = window.bento.post('root'); window.bento.post('reply', undefined, r); return r })
+      await p.click(`#tkList .tk-msg[data-id="${root}"] .tk-thread-link`)
+      await p.waitForSelector('#tkThread .tk-msg')
+      await queue16(p, { name: 'in-thread.txt', mimeType: 'text/plain', buffer: Buffer.from('thread file') }, '#tkThreadFile', '#tkThreadPending')
+      const apart = await p.$eval('#tkPending', (n) => n.hidden)
+      await p.press('#tkThreadInput', 'Enter')
+      const inThread = await p.evaluate((r) => { const m = window.bento.doc.channels[0].messages.at(-1); return { re: m.re === r, name: m.files?.[0]?.name, text: m.text } }, root)
+      ok(apart && inThread.re && inThread.name === 'in-thread.txt' && inThread.text === '' && await p.waitForSelector('#tkThread .tk-file', { timeout: 4000 }).then(() => true, () => false),
+        `a file attached in a thread answers its root and shows there (${JSON.stringify(inThread)})`)
+
+      // the pool is nearly full: what does not fit is refused, what fits is not
+      const near = bytesToAsset(new Uint8Array(1)).replace(/,.*/, ',') + 'A'.repeat(Math.floor((MAX_POOL_BYTES - 2048) / 3) * 4)
+      await p.evaluate((uri) => {
+        const d = JSON.parse(JSON.stringify(window.bento.doc))
+        d.assets.sFULL = uri
+        d.channels[0].messages.push({ id: 'm-full', by: 'u-x', name: 'Ben', at: Date.now(), text: '', files: [{ key: 'sFULL', name: 'big.bin', mime: '', size: 1 }] })
+        window.bento.loadDoc(d)
+      }, near)
+      await p.evaluate(() => { document.querySelector('#tkStatus').textContent = '' })
+      await p.setInputFiles('#tkFile', [{ name: 'too-much.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(4096, 1) }])
+      await p.waitForFunction(() => /No room/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 8000 }).catch(() => {})
+      const full = await p.$eval('#tkStatus', (n) => n.textContent)
+      const none = await p.$eval('#tkPending', (n) => n.hidden)
+      await p.setInputFiles('#tkFile', [{ name: 'fits.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(100, 2) }])
+      const fits = await p.waitForSelector('#tkPending .tk-pend', { timeout: 8000 }).then(() => true, () => false)
+      ok(full === `No room for “too-much.bin”: the files of one talk can add up to ${MAX_POOL_BYTES / 1024 / 1024} MB.` && none && fits, `a file past the talk's limit is refused, and one that still fits is not (${JSON.stringify(full)})`)
+      await c.close()
+    }
+
+    // ---- live races, through the real relay ----
+    const live16 = async () => {
+      const w = relayWorld()
+      const mk = async (tag, name) => {
+        const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+        await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+        await c.addInitScript((n) => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', n) }, name)
+        await w.attach(c, tag)
+        await w.attachBlobs(c, tag)
+        return c
+      }
+      const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
+      await a.click('#tkLive')
+      await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+      pages.set('/invite16.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+      const bc = await mk('ben', 'Ben Example'), b = await openIn(bc, '/invite16.html')
+      await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+      return { w, a, b, close: async () => { await ac.close(); await bc.close() } }
+    }
+    const pool = (pg) => pg.evaluate(() => ({ assets: Object.keys(window.bento.doc.assets ?? {}).length, blobs: Object.keys(window.bento.doc.blobs ?? {}).length }))
+    const emptyPool = (p) => p.assets === 0 && p.blobs === 0
+
+    // (d) attaching the same bytes while someone else deletes their last message
+    {
+      const { a, b, close } = await live16()
+      for (const [label, size] of [['small', 5 * 1024], ['large', 130 * 1024]]) {
+        const file = { name: `${label}.bin`, mimeType: 'application/octet-stream', buffer: bytesOf(size, size) }
+        await attach16(a, file)
+        const first = await lastFile(a)
+        await holds(b, first.key, 10000)
+        await queue16(a, file)
+        // both act before either hears of the other: changes go out 90 ms later
+        const [, before] = await Promise.all([
+          a.evaluate(() => document.querySelector('#tkComposer').requestSubmit()),
+          b.evaluate((id) => { const n = window.bento.doc.channels[0].messages.filter((m) => m.files?.length).length; window.bento.remove(id); return n }, first.id),
+        ])
+        const settled = (pg) => pg.waitForFunction(({ id, key }) => {
+          const ms = window.bento.doc.channels[0].messages
+          return !ms.some((m) => m.id === id) && ms.some((m) => m.files?.some((x) => x.key === key))
+        }, first, { timeout: 10000 }).then(() => true, () => false)
+        const both = await settled(a) && await settled(b)
+        await a.waitForTimeout(1500)
+        const held = [await holds(a, first.key, 5000), await holds(b, first.key, 5000)]
+        ok(both && before === 1 && held[0] && held[1], `a ${label} file survives its other message being deleted at the same moment, on both copies (${JSON.stringify({ both, before, held })})`)
+        await a.evaluate(() => { for (const m of window.bento.doc.channels[0].messages.filter((x) => x.files?.length)) window.bento.remove(m.id) })
+        await b.waitForFunction(() => !window.bento.doc.channels[0].messages.some((m) => m.files?.length), null, { timeout: 8000 }).catch(() => {})
+        await a.waitForTimeout(800)
+        const after = [await pool(a), await pool(b)]
+        ok(after.every(emptyPool), `and deleting the last one still drops it from both (${JSON.stringify(after)})`)
+      }
+      await close()
+    }
+
+    // (e) deleting a message while its file is going up, or coming down
+    {
+      const { w, a, b, close } = await live16()
+      const gateOn = (method, tag) => {
+        let hit, open
+        const reached = new Promise((r) => { hit = r }), opened = new Promise((r) => { open = r })
+        w.beforeBlob = async (q) => { if (q.method === method && q.tag === tag) { hit(); await opened } }
+        return { reached: Promise.race([reached.then(() => true), new Promise((r) => setTimeout(() => r(false), 8000))]), release: () => { w.beforeBlob = null; open() } }
+      }
+      const up = gateOn('PUT', 'ana')
+      await attach16(a, { name: 'secret.bin', mimeType: 'application/octet-stream', buffer: bytesOf(300 * 1024, 5) })
+      const putSeen = await up.reached
+      const f1 = await lastFile(a)
+      await a.evaluate((id) => window.bento.remove(id), f1.id)
+      await a.waitForTimeout(400)
+      up.release()
+      await a.waitForTimeout(2500)
+      const afterUp = [await pool(a), await pool(b)]
+      const file = docOf(await a.evaluate(() => window.bento.serialize()))
+      ok(putSeen && w.log.blobs.some((x) => x.method === 'PUT' && x.status === 200) && afterUp.every(emptyPool) && !Object.keys(file.blobs ?? {}).length,
+        `a message deleted while its file uploads leaves nothing in either copy or a save (${JSON.stringify({ putSeen, afterUp })})`)
+
+      const down = gateOn('GET', 'ben')
+      await attach16(a, { name: 'secret2.bin', mimeType: 'application/octet-stream', buffer: bytesOf(310 * 1024, 6) })
+      const getSeen = await down.reached
+      const f2 = await lastFile(a)
+      await a.evaluate((id) => window.bento.remove(id), f2.id)
+      await b.waitForFunction((id) => !window.bento.doc.channels[0].messages.some((m) => m.id === id), f2.id, { timeout: 8000 }).catch(() => {})
+      down.release()
+      await b.waitForTimeout(1500)
+      const afterDown = [await pool(a), await pool(b)]
+      ok(getSeen && afterDown.every(emptyPool), `nor does one deleted while the other person is fetching it (${JSON.stringify({ getSeen, afterDown })})`)
+      await close()
+    }
   }
 } finally {
   await browser.close()

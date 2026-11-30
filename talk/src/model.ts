@@ -321,7 +321,6 @@ export function deleteMessage(doc: TalkDoc, id: string): boolean {
   // its reactions go with it, or the map only ever grows
   if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(id + ' ')) delete doc.reacts[k]
   if (doc.pins && Object.hasOwn(doc.pins, id)) delete doc.pins[id]
-  dropDanglingPins(doc)
   // and so do its files' bytes, unless another message carries the same ones
   dropUnusedAssets(doc, filesOf(hit.message).map((f) => f.key))
   return true
@@ -395,7 +394,7 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
     if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(m.id + ' ')) delete doc.reacts[k]
   }
   doc.channels = doc.channels.filter((c) => c.id !== id)
-  dropDanglingPins(doc)
+  if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
   return true
 }
@@ -434,11 +433,15 @@ export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
   return out.sort((a, b) => b.at - a.at || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
 }
 
-/** Pins whose message no longer exists are removed. They are already not
- *  listed (pinsOf); this keeps the map from only ever growing, and runs when
- *  someone pins, unpins or deletes. A pin that raced its message's delete is
- *  left by the merge and goes here. */
-export function dropDanglingPins(doc: TalkDoc): number {
+/** Pins of messages that were DELETED are removed. They are already not listed
+ *  (pinsOf); this keeps the map from only ever growing. A pin that raced its
+ *  message's delete is left by the merge, and goes here with the next local
+ *  change (store.tidy).
+ *
+ *  `gone` decides, and a message that is merely not here is not gone: its pin
+ *  can arrive first, and dropping it would unpin it for everyone
+ *  (sync/crdt.ts messageGone). */
+export function dropDanglingPins(doc: TalkDoc, gone: (messageId: string) => boolean): number {
   const pins = doc.pins
   if (!pins || !isObj(pins)) return 0
   const keys = Object.keys(pins)
@@ -446,7 +449,7 @@ export function dropDanglingPins(doc: TalkDoc): number {
   const ids = new Set<string>()
   for (const c of doc.channels) for (const m of c.messages) ids.add(m.id)
   let n = 0
-  for (const k of keys) if (!ids.has(k)) { delete pins[k]; n++ }
+  for (const k of keys) if (!ids.has(k) && gone(k)) { delete pins[k]; n++ }
   return n
 }
 
@@ -461,7 +464,6 @@ export function togglePin(doc: TalkDoc, messageId: string, by: string, now = Dat
   const hit = findMessage(doc, messageId)
   if (!hit || messageId === '__proto__') return 'none'
   if (doc.pins !== undefined && !isObj(doc.pins)) delete doc.pins
-  dropDanglingPins(doc)
   const map = (doc.pins ??= {})
   if (Object.hasOwn(map, messageId)) { delete map[messageId]; return 'unpinned' }
   if (pinsOf(doc, hit.channel.id).length >= MAX_PINS) return 'full'
@@ -499,9 +501,12 @@ export const MAX_FILES = 4
  * bounds growth and is not a promise about what a peer wrote.
  *
  * The files are in the document, and every save, recovery snapshot and change
- * handles the whole document: this bounds what each of those costs.
+ * handles the whole document. Measured on a fast laptop (2026-11-30): the
+ * session's pass after one posted message blocks the page for about 85 ms at
+ * 16 MB and 175 ms at 32 MB, and a phone is slower. A talk already over this
+ * still opens and saves; it only takes no more files.
  */
-export const MAX_POOL_BYTES = 32 * 1024 * 1024
+export const MAX_POOL_BYTES = 16 * 1024 * 1024
 /** Longest file name kept. */
 export const MAX_FILE_NAME = 120
 
@@ -597,14 +602,17 @@ export function poolBytes(doc: TalkDoc): number {
  * change, so it reaches the other copies like the delete that caused it.
  */
 export function dropUnusedAssets(doc: TalkDoc, keys?: string[]): number {
-  if (!isObj(doc.assets)) return 0
+  const assets = isObj(doc.assets) ? doc.assets : {}
+  // a copy can hold the reference and not the bytes yet: both must go, or the
+  // reference fetches a deleted file back
+  const blobs = isObj(doc.blobs) ? doc.blobs : {}
   const used = new Set<string>()
   for (const c of doc.channels) for (const m of c.messages) for (const f of filesOf(m)) used.add(f.key)
   let n = 0
-  for (const k of new Set(keys ?? Object.keys(doc.assets))) {
-    if (used.has(k) || !Object.hasOwn(doc.assets, k)) continue
-    delete doc.assets[k]
-    if (isObj(doc.blobs) && Object.hasOwn(doc.blobs, k)) delete doc.blobs[k]
+  for (const k of new Set(keys ?? [...Object.keys(assets), ...Object.keys(blobs)])) {
+    if (used.has(k) || (!Object.hasOwn(assets, k) && !Object.hasOwn(blobs, k))) continue
+    delete assets[k]
+    delete blobs[k]
     n++
   }
   return n
