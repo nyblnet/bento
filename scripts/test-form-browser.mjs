@@ -4,6 +4,7 @@
 // copy, somebody answers it, and the sealed response comes back.
 //
 //   npm run build:single --prefix form && node scripts/test-form-browser.mjs
+//   … --collector    the same, and all of 9 and 10 (full tier: they are slow)
 //
 // WHAT THIS PROVES, in the built single file, opened from file://:
 //   1. it boots into the builder with no page error and NO request of any
@@ -27,7 +28,8 @@
 //      form copy's draft as the control); the next person starts blank; a
 //      reload brings the sealed responses back; its recovery snapshot is not
 //      the owner's; and the owner file imports both ways it can be handed back.
-//   9. one collector in several windows over one file: the three ways the
+//   9. (the first row in every run, the rest with --collector)
+//      one collector in several windows over one file: the three ways the
 //      first collector lost a response; no response is lost in either order,
 //      at once, or when the file changes between the read and the write; a
 //      file that is not this collector, cannot be read, or leaves no room is
@@ -36,7 +38,7 @@
 //      The file is a fake behind showSaveFilePicker, held by this rig. It does
 //      NOT prove how a real disk, permission prompt, synced folder or host
 //      behaves, nor anything about a second device.
-//  10. the language picker is off while a response is being sealed.
+//  10. (with --collector) the language picker is off while a response is being sealed.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -52,6 +54,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
+const COLLECTOR = process.argv.includes('--collector')
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const SHELL = process.env.FORM_SHELL || new URL('../form/dist-single/Bento_Form.bento.html', import.meta.url).href
@@ -322,9 +325,9 @@ try {
     /** A context whose save picker hands out one file, held here. Like a real
      *  one: a write lands whole at close() with a new time, and getFile() is
      *  the file as it was when asked. */
-    const desk = async ({ store = true, picker = true, slow = false } = {}) => {
+    const desk = async ({ store = true, picker = true, slow = false, hollow = false } = {}) => {
       const c = await newContext('en')
-      const disk = { text: '', at: 1, picks: 0, reads: 0, fail: '', onRead: null }
+      const disk = { text: '', at: 1, picks: 0, reads: 0, writes: 0, fail: '', onRead: null, hold: null }
       await c.exposeFunction('__pick', () => { disk.picks++ })
       await c.exposeFunction('__disk', () => {
         disk.reads++
@@ -333,7 +336,11 @@ try {
         disk.onRead?.()
         return now
       })
-      await c.exposeFunction('__write', (text) => {
+      await c.exposeFunction('__write', async (text) => {
+        disk.writes++
+        const hold = disk.hold
+        disk.hold = null // only the first write waits
+        await hold
         if (disk.fail === 'write') return false
         if (disk.fail !== 'swallow') disk.text = text
         disk.at++
@@ -358,6 +365,8 @@ try {
           }
         } else delete window.showSaveFilePicker
         if (!o.store) Object.defineProperty(window, 'indexedDB', { value: undefined })
+        // a store whose put() succeeds, with a key, and keeps nothing
+        if (o.hollow) IDBObjectStore.prototype.put = function () { return this.count() }
         if (o.slow) {
           // sealing waits until the rig lets it go, and is counted
           const real = crypto.subtle.encrypt.bind(crypto.subtle)
@@ -365,7 +374,7 @@ try {
           const gate = new Promise((go) => { window.__go = go })
           crypto.subtle.encrypt = async (...a) => { window.__seals++; await gate; return real(...a) }
         }
-      }, { store, picker, slow })
+      }, { store, picker, slow, hollow })
       return { c, disk }
     }
     const win = async (c, name, at = url) => {
@@ -417,6 +426,7 @@ try {
     const s1 = [await save(a), await save(b)]
     ok(s1.join() === 'Saved,Saved' && inFile(off.disk, [a1, b1]),
       `path 1: window B picks the file window A saved, and both responses are in it (${s1.join()}; A's ${inFile(off.disk, [a1])}, B's ${inFile(off.disk, [b1])})`)
+    if (COLLECTOR) {
     const a2 = await submit(a)
     const s2 = await save(a)
     ok(s2 === 'Saved' && inFile(off.disk, [a1, b1, a2]), `path 2: window A can still save after that, and loses nothing ("${s2}")`)
@@ -439,6 +449,21 @@ try {
     const both = await Promise.all([save(a), save(b)])
     ok([...order, ...both].every((x) => x === 'Saved') && inFile(off.disk, [a1, b1, a2, b2, a3, b3]) && off.disk.picks === 2,
       `saving in the other order and at the same moment loses none of the six, with no new picker (${[...order, ...both].join()}; ${off.disk.picks} picks)`)
+    {
+      // A's write is held open while B saves: without the lock B reads the
+      // file as it was, writes, reads its own write back, and then A's lands on it
+      let go
+      off.disk.hold = new Promise((r) => { go = r })
+      const before = off.disk.writes
+      const fromA = submit(a)
+      while (off.disk.writes === before) await new Promise((r) => setTimeout(r, 20))
+      const fromB = submit(b)
+      await new Promise((r) => setTimeout(r, 700))
+      const waited = off.disk.writes === before + 1
+      go()
+      const pair = await Promise.all([fromA, fromB])
+      ok(waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (waited ${waited}, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
+    }
     ok(!await warns(a) && !await warns(b) && !await asksToClose(a), 'with everything in the file nothing warns and closing does not ask')
 
     const env = docOf(off.disk.text).sealed[0]
@@ -542,6 +567,32 @@ try {
       await x.c.close()
     }
 
+    {
+      // saved to its own file, which is then swapped for something else
+      const x = await desk({ store: false })
+      const p = await win(x.c, 'swapped between saves')
+      const one = await submit(p)
+      const before = await save(p)
+      const stranger = '<!doctype html><p>not a collector'
+      x.disk.text = stranger
+      x.disk.at++
+      const two = await submit(p) // tries to save by itself
+      const left = x.disk.text === stranger && await warns(p) && await asksToClose(p)
+      const picks = x.disk.picks
+      x.disk.text = ''
+      const again = await save(p)
+      ok(before === 'Saved' && left && picks === 1 && again === 'Saved' && x.disk.picks === 2 && inFile(x.disk, [one, two]),
+        `its file swapped for another between two saves is left byte for byte; the window warns for both responses and the next Save asks for a file (${[before, left, again].join()}, ${x.disk.picks} picks)`)
+      await x.c.close()
+    }
+    {
+      const x = await desk({ picker: false, hollow: true })
+      const p = await win(x.c, 'hollow store')
+      await submit(p)
+      ok(await warns(p) && await asksToClose(p), "a browser store that reports success and kept nothing does not count as kept")
+      await x.c.close()
+    }
+
     // ---- two windows with only the browser's store
     {
       const on = await desk()
@@ -580,6 +631,7 @@ try {
       ok(locked && seals === 1, `${what}: the language picker is off while a response is sealed, so it is sent once (sealed ${seals}, picker off ${locked}), and back on after`)
       await x.c.close()
     }
+    } else await off.c.close()
   }
 
   // ---- 6. one of each later question type, through the real controls

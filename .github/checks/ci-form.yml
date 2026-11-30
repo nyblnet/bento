@@ -46,6 +46,13 @@ jobs:
         # controls is imported once, refused as a duplicate, and rejected when
         # it was sealed for another form.
         run: node scripts/test-form-browser.mjs
+      - name: A collector open in several windows never overwrites a response it has not read
+        # The same rig with its slow collector rows: several windows over one
+        # file behind a fake save picker, in either order, at once, and with the
+        # file changed, swapped, unreadable, full or falsely written; the
+        # warning while a response is in the window only; and the language
+        # picker off while one is being sealed. Full tier (test-tiers.mjs).
+        run: node scripts/test-form-browser.mjs --collector
 
   form-box:
     runs-on: ubuntu-latest
