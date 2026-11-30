@@ -881,7 +881,10 @@ const MUTANTS: Mutant[] = [
   { name: 'rlog routes: any /v1/log path answers the latest checkpoint', file: 'worker.js', from: "(p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)", to: "(p !== LOG_ROUTES.info && !archived && !p.startsWith(LOG_ROUTES.prefix))" },
   { name: 'rlog routes: the checkpoint served without CORS', file: 'worker.js', from: "headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }", to: "headers: { ...BASE, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }" },
   { name: 'rlog routes: an info op that lists the leaves', file: 'rosterlog.js', from: "genesis: await this.state.storage.get('genesis') })", to: "genesis: await this.state.storage.get('genesis'), leaves: [...(await this.state.storage.list({ prefix: 'leaf:' })).values()] })" },
-  { name: 'rlog routes: a log failure passed through with its reason', file: 'worker.js', from: "  if (r.status !== 200) return json(500, { error: 'log' })\n", to: "  if (r.status !== 200) return json(500, await r.json())\n" },
+  { name: 'rlog routes: a log failure passed through with its reason', file: 'worker.js', from: '.then((r) => (r.status === 200 ? r.json() : null))', to: '.then((r) => r.json())' },
+  { name: 'rlog routes: every public read reaches the log object (no read kept)', file: 'worker.js', from: '  const fresh = (h) => !!h && h.until > now\n', to: '  const fresh = () => false\n' },
+  { name: 'rlog routes: an archived size not kept is not charged per IP', file: 'worker.js', from: "    if (archived && !(await ledger(env, ip, 'logArchive'))) return json(429, { error: 'rate-limited' })\n", to: '' },
+  { name: 'rlog routes: an archived checkpoint kept only a minute', file: 'worker.js', from: '  if (archived && typeof b.note === \'string\') hit.until = Math.max(hit.until, now + LOG_READS.archivedTtlMs)\n', to: '' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
