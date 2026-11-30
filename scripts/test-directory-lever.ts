@@ -80,6 +80,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stripTypeScriptTypes } from 'node:module'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 // home/web's covers() as shipped: its source is lifted out of home/web/src/identity.ts (the module as a whole
 // needs a TypeScript build) and run unchanged, so a record shape it cannot read turns these rows red
 const covers = await (async () => {
@@ -173,7 +175,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -937,8 +939,10 @@ row('L9', run3.done && run3.totals.mails === 0 && run3.totals.certificates === 0
   }
   // S17: the directory never signs a record whose end follows its issue
   {
-    const late = await signIncident(env, { id: 'x-late', from: 1000, to: 3000, issuedAt: 2999 }).then(() => 'signed', (e: Error) => e.message)
-    const fine = await signIncident(env, { id: 'x-fine', from: 1000, to: 3000, issuedAt: 3000 }).then((r) => r.inc, () => 'threw')
+    // times after the rig's minimum countersign date (scripts/lib/directory-log-env.mjs)
+    const b = now
+    const late = await signIncident(env, { id: 'x-late', from: b, to: b + 2000, issuedAt: b + 1999 }).then(() => 'signed', (e: Error) => e.message)
+    const fine = await signIncident(env, { id: 'x-fine', from: b, to: b + 2000, issuedAt: b + 2000 }).then((r) => r.inc, () => 'threw')
     row('L16', late !== 'signed' && /^inc\.x-fine\./.test(fine), `signIncident refuses to > issuedAt (${late}), and signs to = issuedAt (positive control)`)
   }
   // S4: the 30-day life (last: it moves the clock)

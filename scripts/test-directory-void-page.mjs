@@ -35,6 +35,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildAdel, buildRos } from '../kernel/src/roster.ts'
 import { sha256b64u } from '../kernel/src/statements.ts'
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const CHROME = process.argv.includes('--chrome')
@@ -140,7 +141,7 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey))
 async function world(mod) {
   const mails = []
-  const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(mod.Roster, env)
   env.LEDGER = namespace(mod.Ledger, env)
   env.OBINDEX = namespace(mod.ObIndex, env)

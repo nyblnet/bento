@@ -49,6 +49,7 @@ import { b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statemen
 import { accountNameOf, buildRdel, parseAdel, parseRos, verifyAdel, DELETE_WAIT_MS } from '../../../kernel/src/roster.ts'
 import { PASSKEY } from './passkey.js'
 import { unindexOb } from './obindex.js'
+import { floor } from './floor.js'
 
 export const DELETION_OPS = Object.freeze(['deleteRequest'])
 
@@ -75,6 +76,7 @@ async function signRecord(env, rec) {
   if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
     dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
+  floor(env, rec.requestedAt, rec.deletedAt)
   const text = buildRdel({ ...rec, kid: env.DIR_KID })
   return { text, sig: await signStatement(dirSigner.key, text) }
 }

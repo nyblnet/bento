@@ -39,6 +39,8 @@ import { buildConsent, consentTranscript } from '../kernel/src/statements.ts'
 import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildAdel, buildRos, parseRos, verifyDeletion, readAfterDeletion, parseRdel, verifyRosterChain, accountNameOf, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, DELETE_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 let fails = 0, passes = 0
 /** when set, the delFail-th storage delete from now throws (a storage error part way through a purge) */
@@ -123,7 +125,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)

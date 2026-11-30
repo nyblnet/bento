@@ -113,6 +113,7 @@ import { addressKey } from './address.js'
 import { indexOb, obDayKey } from './obindex.js'
 import { leverOp, leverRevert } from './lever.js'
 import { chainOpts, checkCosign, ckConsent, linkOut, ripeAt, sinceOf, X5_WAIT_MS } from './consent.js'
+import { floor } from './floor.js'
 
 const MIN = 60_000, DAY = 86_400_000
 
@@ -217,6 +218,7 @@ async function countersign(env, r) {
     const key = await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
     signer = { jwk: env.DIR_KEY_JWK, key }
   }
+  floor(env, r.requestedAt, r.ripenedAt)
   const rip = buildRip({ ...r, kid: env.DIR_KID })
   return { rip, ripSig: await signStatement(signer.key, rip) }
 }

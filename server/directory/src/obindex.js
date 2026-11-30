@@ -27,6 +27,7 @@
 import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
 import { MAIL_TIMEOUT_MS } from './mail.js'
+import { floor } from './floor.js'
 
 /** The instance that holds the incident records and the lever's nonces. */
 export const INCIDENTS_NAME = 'incidents'
@@ -114,6 +115,7 @@ async function dirKey(env) {
  */
 export async function signIncident(env, { id, from, to, issuedAt }) {
   if (to !== null && to > issuedAt) throw new Error('an incident record may not end after it is issued')
+  floor(env, from, issuedAt, ...(to === null ? [] : [to]))
   const inc = buildInc({ id, from, to, issuedAt, kid: env.DIR_KID })
   return { id, from, to, issuedAt, kid: env.DIR_KID, inc, sig: await signStatement(await dirKey(env), inc) }
 }

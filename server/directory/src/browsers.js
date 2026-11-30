@@ -121,6 +121,7 @@ import { HOME_ROUTES, WEB_ROUTES } from './seam.js'
 import { indexOb, obDayKey, signIncident, storedIncidents } from './obindex.js'
 import { retiredAt, retireOp, retireRoute } from './retire.js'
 import { deletionRecord } from './deletion.js'
+import { floor } from './floor.js'
 
 /**
  * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
@@ -394,7 +395,9 @@ async function countersign(env, { certHash, ob, mb, ceremonyAt, now }) {
     signer = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
   const expires = Math.min(now + WATT_MAX_MS, ceremonyAt + CEREMONY_CAP_MS)
-  const text = buildWatt({ certHash, ob, mb: Math.min(mb, now), loggedAt: now, expires, kid: env.DIR_KID })
+  const m = Math.min(mb, now)
+  floor(env, now, expires, ...(m === 0 ? [] : [m]))
+  const text = buildWatt({ certHash, ob, mb: m, loggedAt: now, expires, kid: env.DIR_KID })
   return { text, sig: await signStatement(signer.key, text) }
 }
 
