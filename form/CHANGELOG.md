@@ -23,3 +23,10 @@ bento/form has not been released yet.
   seals the answers so only the owner file can open them, as a
   `.bento-response` file or a pasteable code; the owner file imports them,
   summarises them and exports CSV. No network code: a form never phones home.
+- **Password protection for the owner file.** "Set password…" in the menu
+  encrypts the file that holds people's answers (`bento/enc`): it then opens
+  at a password gate, every save stays encrypted, and the browser keeps no
+  plaintext recovery snapshot of it. "Change password…" and "Remove
+  password…" follow. The form copy for respondents is never encrypted and
+  never carries the password. The first response to arrive suggests setting
+  one, once. A lost password cannot be recovered by anyone.
