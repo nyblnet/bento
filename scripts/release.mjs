@@ -5,6 +5,7 @@
 // the complete static site for bento.page into ./site/.
 //
 //   node scripts/release.mjs [--app slides|spaces|dash] [--no-build] [--key path] [--out dir]
+//                            [--mark-unsafe <version> --ref <advisory id>]...
 //                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity]]
 //
 // ONE RELEASE BUILDS ONE APP, and `site/` is mirrored authoritatively — so the
@@ -51,6 +52,19 @@ const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+}
+
+// The security floor: earlier releases THIS release fixes, signed into the
+// history as unsafe marks (scripts/sign-history.mjs). Checked here, before
+// anything is built, and again by the signer against the hosts' grammar.
+const markArgs = args.flatMap((a, i) => (a === '--mark-unsafe' || a === '--ref' ? [a, args[i + 1]] : []))
+if (markArgs.some((v, i) => i % 2 === 1 && (!v || v.startsWith('--')))) {
+  console.error('✗ --mark-unsafe and --ref each take a value')
+  process.exit(1)
+}
+if (markArgs.includes('--mark-unsafe') !== markArgs.includes('--ref')) {
+  console.error('✗ --mark-unsafe needs --ref <advisory id> (and --ref needs --mark-unsafe)')
+  process.exit(1)
 }
 
 const appKey = opt('app', 'slides')
@@ -416,6 +430,7 @@ execFileSync('node', signArgs, { stdio: 'inherit' })
     console.log('⚠ no published history and no live repository to backfill from: the history starts at this release')
   }
   if (key) historyArgs.push('--key', key)
+  historyArgs.push(...markArgs)
   execFileSync('node', historyArgs, { stdio: 'inherit' })
 }
 

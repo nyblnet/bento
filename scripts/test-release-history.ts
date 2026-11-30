@@ -12,7 +12,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,6 +53,48 @@ ok(nextHistory('bento-test', h2, r2.entry).releases.length === 2, 're-signing th
 ok(throws(() => nextHistory('bento-test', h2, release('1.0.5').entry), /not newer/), 'a release older than the newest held is refused')
 ok(throws(() => nextHistory('bento-test', h2, { ...r2.entry, sha256: 'b'.repeat(64) }), /different bytes/), 'a changed entry for a held version is refused')
 ok(throws(() => nextHistory('bento-other', h2, release('2.0.0').entry), /is for bento-test/), "a history held for another app is refused")
+
+console.log('\nthe security floor: nextHistory signs unsafe marks (G5)')
+// the rows run against a nextHistory passed in, so the in-rig mutant below can run them again
+const AT = '2026-12-04T10:00:00.000Z'
+async function floorRows(next: typeof nextHistory, say: (c: boolean, m: string) => void) {
+  const a = next('bento-test', null, r1.entry), b = next('bento-test', a, r2.entry)
+  say(!('unsafe' in b) && JSON.stringify(b) === JSON.stringify(h2), 'G5 no marks: the history is byte-for-byte what it was before marks existed (no unsafe key)')
+  const c = next('bento-test', b, r3.entry, [{ version: '1.0.0', ref: 'BSA-2026-01', at: AT }])
+  say(JSON.stringify(c.unsafe) === JSON.stringify([{ version: '1.0.0', fixed: '1.2.0', at: AT, ref: 'BSA-2026-01' }]), 'G5 a mark is signed as {version, fixed: this release, at, ref}')
+  say(historyProblems(c).length === 0, 'G5 and the hosts\' grammar accepts it')
+  const r4 = release('1.3.0', { rt: 'RT4', loader: 'load4()' })
+  const d = next('bento-test', c, r4.entry)
+  say(JSON.stringify(d.unsafe) === JSON.stringify(c.unsafe), 'G5 the next release carries the held marks verbatim')
+  say(acceptHistory(c, d, 'bento-test').ok, 'G5 and a host holding the marked history accepts it')
+  const e = next('bento-test', c, r4.entry, [{ version: '1.1.0', ref: 'BSA-2026-02', at: AT }])
+  say(e.unsafe?.map((m) => m.version).join() === '1.1.0,1.0.0', 'G5 a new mark is added beside the held ones, newest first')
+  say(JSON.stringify(next('bento-test', c, r3.entry, [{ version: '1.0.0', ref: 'BSA-2026-01', at: '2027-01-01T00:00:00.000Z' }])) === JSON.stringify(c), 'G5 re-signing the same release with the same mark is a no-op (the held time is kept)')
+  say(throws(() => next('bento-test', c, r3.entry, [{ version: '1.0.0', ref: 'BSA-2026-09', at: AT }]), /never changed/), 'G5 changing a held mark is refused')
+  say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.2.0', ref: 'A', at: AT }]), /hosts refuse/), 'G5 the release being signed can\'t mark itself (the newest is never marked)')
+  say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.5', ref: 'A', at: AT }]), /not in the history/), 'G5 a mark on a release not in the history is refused')
+  say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.0', ref: 'not an id', at: AT }]), /malformed ref/), 'G5 a malformed ref is refused')
+  say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.0', ref: 'A', at: 'yesterday' }]), /malformed time/), 'G5 a malformed time is refused')
+  say(throws(() => next('bento-test', c, r4.entry, [{ version: '1.2.0', ref: 'A', at: AT }]), /itself marked/), 'G5 the release a held mark names as its fix can\'t be marked')
+}
+await floorRows(nextHistory, ok)
+
+console.log('\n  in-rig mutant: a nextHistory that drops the held marks must turn the G5 rows red')
+{
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'lib/release-history.mjs'), 'utf8')
+  const FROM = '  const unsafe = [...(held?.unsafe ?? [])]'
+  const n = src.split(FROM).length - 1
+  ok(n === 1, `the mutant's anchor occurs exactly once (${n})`)
+  const mutDir = mkdtempSync(join(tmpdir(), 'bento-history-mutant-'))
+  try {
+    const abs = new URL('../../kernel/src/gate1.ts', new URL('lib/', import.meta.url)).href
+    writeFileSync(join(mutDir, 'release-history.mjs'), src.replace(FROM, '  const unsafe = []').replace("'../../kernel/src/gate1.ts'", JSON.stringify(abs)))
+    const mut = (await import(join(mutDir, 'release-history.mjs'))).nextHistory as typeof nextHistory
+    let red = 0
+    await floorRows(mut, (c) => { if (!c) red++ })
+    ok(red > 0, `the mutant is killed by ${red} G5 row(s)`)
+  } finally { rmSync(mutDir, { recursive: true, force: true }) }
+}
 
 console.log('\na host accepts a history only forward (acceptHistory)')
 const h3 = nextHistory('bento-test', h2, r3.entry)
@@ -126,10 +168,10 @@ console.log('\nsign-history.mjs, end to end with a TEST key')
   const script = join(dirname(fileURLToPath(import.meta.url)), 'sign-history.mjs')
   const shell = join(dir, 'shell.html'); writeFileSync(shell, html({ remover: null }))
   const pins = join(dir, 'pins.json'); writeFileSync(pins, JSON.stringify(r1.entry.pins))
-  const sign = (version: string, held: string | null, out: string) => {
+  const sign = (version: string, held: string | null, out: string, extra: string[] = []) => {
     try {
       execFileSync('node', [script, '--app', 'bento-test', '--version', version, '--shell', shell, '--pins', pins,
-        ...(held ? ['--held', held] : []), '--key', join(dir, 'key.json'), '--public', join(dir, 'public.json'), '--out', out], { stdio: 'pipe' })
+        ...(held ? ['--held', held] : []), '--key', join(dir, 'key.json'), '--public', join(dir, 'public.json'), '--out', out, ...extra], { stdio: 'pipe' })
       return true
     } catch { return false }
   }
@@ -143,6 +185,20 @@ console.log('\nsign-history.mjs, end to end with a TEST key')
   tampered.payload = tampered.payload.replace('1.0.0', '0.9.0')
   writeFileSync(join(dir, 'tampered.json'), JSON.stringify(tampered))
   ok(!sign('1.2.0', join(dir, 'tampered.json'), join(dir, 'bad2.json')), 'a held history with a broken signature is refused, never re-signed')
+  // the security floor, end to end (G5): the CLI signs a mark, and refuses one without an advisory id
+  ok(!sign('1.2.0', join(dir, 'h2.json'), join(dir, 'bad3.json'), ['--mark-unsafe', '1.0.0']), 'G5 --mark-unsafe without --ref is refused')
+  ok(!sign('1.2.0', join(dir, 'h2.json'), join(dir, 'bad4.json'), ['--mark-unsafe', '1.2.0', '--ref', 'BSA-2026-01']), 'G5 the CLI refuses to mark the release it signs')
+  ok(sign('1.2.0', join(dir, 'h2.json'), join(dir, 'h3.json'), ['--mark-unsafe', '1.0.0', '--ref', 'BSA-2026-01']), 'G5 --mark-unsafe 1.0.0 --ref BSA-2026-01 signs')
+  const marked = verifyEnvelope(readFileSync(join(dir, 'h3.json'), 'utf8'), pub)
+  const m = marked.unsafe?.[0]
+  ok(marked.unsafe?.length === 1 && m.version === '1.0.0' && m.fixed === '1.2.0' && m.ref === 'BSA-2026-01' && historyProblems(marked).length === 0,
+    'G5 and the signed history verifies with the mark on 1.0.0, fixed by 1.2.0')
+  ok(sign('1.3.0', join(dir, 'h3.json'), join(dir, 'h4.json')) && JSON.stringify(verifyEnvelope(readFileSync(join(dir, 'h4.json'), 'utf8'), pub).unsafe) === JSON.stringify(marked.unsafe),
+    'G5 the next release, signed with no flags, keeps the mark')
+  // release.mjs passes the flags through, and refuses a mark with no advisory id before it builds anything
+  const rel = (extra: string[]) => { try { execFileSync('node', [join(dirname(script), 'release.mjs'), ...extra], { stdio: 'pipe' }); return '' } catch (e) { return String((e as { stderr?: Buffer }).stderr ?? '') } }
+  ok(/--mark-unsafe needs --ref/.test(rel(['--mark-unsafe', '1.0.0'])), 'G5 release.mjs refuses --mark-unsafe without --ref, before building')
+  ok(/each take a value/.test(rel(['--mark-unsafe', '--ref', 'A'])), 'G5 release.mjs refuses a flag with no value')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

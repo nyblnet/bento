@@ -167,6 +167,14 @@ matters. Neither needs the signing key.
    The history only grows: `sign-history.mjs` verifies the published one, adds
    this release, and refuses an older version or a changed entry.
 
+   **Marking an earlier release unsafe** (the security floor): when this
+   release fixes a known security problem in earlier ones, pass
+   `--mark-unsafe <version> --ref <advisory id>` (repeatable; one `--ref` for
+   all, or one per mark). The history then marks each as fixed by this release,
+   and hosts never run a marked release's code: its files open read-only in the
+   newest release until the person updates them. The newest release can never
+   be marked, and a mark is permanent: no later history can drop or change it.
+
    The FIRST history is backfilled from every earlier signed release, found in
    the history of the `../bento-site` clone (`scripts/backfill-history.mjs`).
    Each shell is checked against its own signed manifest before it's pinned.
