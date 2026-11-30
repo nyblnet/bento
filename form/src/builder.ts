@@ -1,0 +1,830 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// The builder: the owner's editor for the questions, the logic and the quiz.
+//
+// Rules this module holds:
+//
+//   1. EVERY EDIT GOES THROUGH store.commit, so there is one undo stack.
+//   2. TYPING NEVER LOSES THE CARET. A text edit commits on `input` and the
+//      resulting 'doc' event runs only the "soft" updaters (names, numbers,
+//      lint), which touch nothing the person is typing in. A structural
+//      change (add, remove, move, retype, undo) redraws the column and puts
+//      focus back on the same control, found by its key.
+//   3. IDS NEVER CHANGE WHEN A LABEL DOES. Answers are keyed by item and
+//      option id; only Duplicate mints new ones.
+//   4. NOTHING IS PARSED AS MARKUP: textContent, value and setAttribute only.
+//   5. CONDITIONS ARE DATA and may only name an EARLIER question.
+
+import { t } from './i18n.ts'
+import {
+  ITEM_TYPES, OPTION_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, allItems, newItem, uid,
+  type Cond, type CondOp, type Item, type ItemType, type Page, type ShowIf,
+} from './model.ts'
+import { lint } from './logic.ts'
+import type { BuilderOpts, Lint, Unmount } from './contract.ts'
+
+const SCALE_MIN = 0
+const SCALE_MAX = 10
+const NAME_MAX = 60
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement
+
+const isKnown = (item: Item): boolean => (ITEM_TYPES as readonly string[]).includes(item.type)
+const isQuestion = (item: Item): boolean => isKnown(item) && item.type !== 'note'
+
+const parseNum = (s: string): number | undefined => {
+  if (s.trim() === '') return undefined
+  const n = Number(s)
+  return Number.isFinite(n) ? n : undefined
+}
+
+/** The operators that make sense for a question of this type. */
+function opsFor(item: Item | undefined): CondOp[] {
+  switch (item?.type) {
+    case 'choice': case 'dropdown': return ['is', 'isNot', 'answered', 'empty']
+    case 'multi': return ['has', 'answered', 'empty']
+    case 'number': case 'scale': return ['is', 'isNot', 'lt', 'gt', 'answered', 'empty']
+    // `has` and the comparisons mean nothing for free text or a date in logic.ts
+    case 'text': case 'paragraph': case 'date': return ['is', 'isNot', 'answered', 'empty']
+    default: return ['answered', 'empty']
+  }
+}
+
+/** Change a question's type, keeping what still applies (label, help,
+ *  required) and dropping the fields the new type has no use for. */
+function retype(item: Item, type: ItemType): void {
+  const was = item.type
+  if (was === type) return
+  item.type = type
+  const optionsBefore = OPTION_TYPES.includes(was)
+  if (OPTION_TYPES.includes(type)) {
+    if (!Array.isArray(item.options) || !item.options.length) item.options = newItem(type).options
+    // a key of option ids stays right between option types; anything else was text
+    if (!optionsBefore) delete item.correct
+  } else {
+    delete item.options
+    if (optionsBefore) delete item.correct
+  }
+  // a number's range and a scale's ends share two fields and mean different things
+  delete item.min
+  delete item.max
+  if (type === 'scale') { item.min = 1; item.max = 5 } else { delete item.minLabel; delete item.maxLabel }
+  if (type !== 'text' && type !== 'paragraph') delete item.maxLength
+  if (type === 'note') { delete item.required; delete item.points; delete item.correct }
+}
+
+/** A copy under fresh ids (rule 3): it is a new question, and its answers
+ *  must never be read as the original's. */
+function duplicate(item: Item): Item {
+  const copy = JSON.parse(JSON.stringify(item)) as Item
+  copy.id = uid('q')
+  if (Array.isArray(copy.options)) {
+    const map = new Map<string, string>()
+    for (const o of copy.options) {
+      const id = uid('o')
+      map.set(o.id, id)
+      o.id = id
+    }
+    if (Array.isArray(copy.correct)) copy.correct = copy.correct.map((c) => map.get(c)).filter((c): c is string => !!c)
+  }
+  return copy
+}
+
+export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
+  const store = o.store
+  /** true while one of this view's own text edits is being committed */
+  let own = false
+  /** the control a structural change wants focused after the redraw */
+  let wantFocus: string | null = null
+  let keys = new Map<string, Control>()
+  let soft: Array<() => void> = []
+  let growers: HTMLTextAreaElement[] = []
+  let num = new Map<string, number>()
+  let dis = store.readOnly
+
+  // ───────────────────────────────────────────────────────────── commits
+
+  /** A change to the shape of the form: redraws. */
+  const change = (fn: () => void, focus?: string): void => {
+    if (focus) wantFocus = focus
+    store.commit(fn)
+    // the redraw has used it; a commit that was refused must not leave it behind
+    wantFocus = null
+  }
+  /** A change the DOM already shows (typed text, a ticked box): no redraw. */
+  const edit = (fn: () => void): void => {
+    own = true
+    try { store.commit(fn) } finally { own = false }
+  }
+
+  // ───────────────────────────────────────────────────────────── naming
+
+  function renumber(): void {
+    num = new Map()
+    let n = 0
+    for (const item of allItems(store.doc)) if (isQuestion(item)) num.set(item.id, ++n)
+  }
+
+  const kindOf = (item: Item): string =>
+    !isKnown(item) ? t('Unknown item') : item.type === 'note' ? t('Text block') : t('Question {n}', { n: num.get(item.id) ?? 0 })
+
+  /** What a question is called in a button's name and in a warning. */
+  function nameOf(item: Item): string {
+    const label = item.label.trim().replace(/\s+/g, ' ')
+    if (!label) return kindOf(item)
+    return label.length > NAME_MAX ? `${label.slice(0, NAME_MAX)}…` : label
+  }
+
+  const typeName = (type: string): string => {
+    switch (type) {
+      case 'text': return t('Short answer')
+      case 'paragraph': return t('Paragraph')
+      case 'choice': return t('Multiple choice')
+      case 'multi': return t('Checkboxes')
+      case 'dropdown': return t('Dropdown')
+      case 'scale': return t('Scale')
+      case 'number': return t('Number')
+      case 'date': return t('Date')
+      case 'note': return t('Text block')
+      default: return t('Unknown type')
+    }
+  }
+
+  const opName = (op: string): string => {
+    switch (op) {
+      case 'is': return t('is')
+      case 'isNot': return t('is not')
+      case 'has': return t('includes')
+      case 'lt': return t('is less than')
+      case 'gt': return t('is more than')
+      case 'answered': return t('is answered')
+      case 'empty': return t('is not answered')
+      default: return op
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── controls
+
+  function reg<T extends Control>(el: T, key: string): T {
+    el.dataset.k = key
+    keys.set(key, el)
+    if (dis) el.disabled = true
+    return el
+  }
+
+  const setAttr = (el: HTMLElement, name: string, value: string): void => {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value)
+  }
+  const setText = (el: HTMLElement, value: string): void => {
+    if (el.textContent !== value) el.textContent = value
+  }
+
+  /** A button. `aria` is re-read on every soft update, so a name that quotes
+   *  a question's label follows that label as it is typed. */
+  function button(key: string, text: string, onClick: () => void, aria?: () => string, cls = ''): HTMLButtonElement {
+    const b = reg(h('button', `fm-btn ${cls}`.trim(), text), key)
+    b.type = 'button'
+    b.addEventListener('click', onClick)
+    if (aria) soft.push(() => setAttr(b, 'aria-label', aria()))
+    return b
+  }
+
+  function field(label: string, control: HTMLElement, cls = ''): HTMLLabelElement {
+    const l = h('label', `fm-build-field ${cls}`.trim())
+    l.append(h('span', 'fm-build-cap', label), control)
+    return l
+  }
+
+  function textInput(key: string, value: string, onInput: (v: string) => void, max = MAX_LABEL): HTMLInputElement {
+    const i = reg(h('input', 'fm-input'), key)
+    i.type = 'text'
+    i.dir = 'auto'
+    i.maxLength = max
+    i.value = value
+    i.addEventListener('input', () => onInput(i.value))
+    return i
+  }
+
+  const grow = (ta: HTMLTextAreaElement): void => {
+    ta.style.height = 'auto'
+    // zero while the tab is hidden: leave the stylesheet's height alone then
+    if (ta.scrollHeight) ta.style.height = `${ta.scrollHeight + 2}px`
+  }
+
+  function textArea(key: string, value: string, onInput: (v: string) => void): HTMLTextAreaElement {
+    const ta = reg(h('textarea', 'fm-input fm-build-grow'), key)
+    ta.rows = 1
+    ta.dir = 'auto'
+    ta.maxLength = MAX_LABEL
+    ta.value = value
+    ta.addEventListener('input', () => { grow(ta); onInput(ta.value) })
+    growers.push(ta)
+    return ta
+  }
+
+  function numInput(key: string, value: number | undefined, onInput: (v: number | undefined) => void): HTMLInputElement {
+    const i = reg(h('input', 'fm-input fm-build-num-in'), key)
+    i.type = 'number'
+    i.inputMode = 'decimal'
+    i.step = 'any'
+    i.value = typeof value === 'number' ? String(value) : ''
+    i.addEventListener('input', () => onInput(parseNum(i.value)))
+    return i
+  }
+
+  function checkbox(key: string, label: string, checked: boolean, onChange: (v: boolean) => void): HTMLLabelElement {
+    const i = reg(h('input'), key)
+    i.type = 'checkbox'
+    i.checked = checked
+    i.addEventListener('change', () => onChange(i.checked))
+    const l = h('label', 'fm-build-check')
+    l.append(i, h('span', undefined, label))
+    return l
+  }
+
+  /** A select whose values are positions in `opts`: document ids and labels
+   *  never become attribute values that something could match on. */
+  function select(key: string, opts: string[], current: number, onChange: (index: number) => void): HTMLSelectElement {
+    const s = reg(h('select', 'fm-input'), key)
+    opts.forEach((text, i) => {
+      const e = h('option', undefined, text)
+      e.value = String(i)
+      s.append(e)
+    })
+    s.selectedIndex = current
+    s.addEventListener('change', () => onChange(s.selectedIndex))
+    return s
+  }
+
+  // ───────────────────────────────────────────────────────────── lint
+
+  function lintText(l: Lint): string {
+    const doc = store.doc
+    if (l.code === 'noQuestions') return t('This form has no questions yet')
+    const item = l.item ? allItems(doc).find((i) => i.id === l.item) : undefined
+    const pageAt = l.item ? doc.pages.findIndex((p) => p.id === l.item) : -1
+    const name = item ? nameOf(item) : pageAt >= 0 ? t('Page {n}', { n: pageAt + 1 }) : t('A question')
+    switch (l.code) {
+      case 'noLabel': return item ? t('{kind} has no label', { kind: kindOf(item) }) : t('{name} has no label', { name })
+      case 'fewOptions': return t('{name} needs at least two options', { name })
+      case 'condMissing': return t('{name} depends on a question that no longer exists', { name })
+      case 'condLater': return t('{name} depends on a question that comes after it', { name })
+      default: return t('{name} needs attention', { name })
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── conditions
+
+  /**
+   * The "show only if" editor of an item or a page. `order` is every question
+   * in form order and `upTo` how many of them come before this holder: only
+   * those are offered (rule 5).
+   */
+  function condEditor(scope: string, holder: Item | Page, isPage: boolean, order: Item[], upTo: number): HTMLElement | null {
+    const all = Array.isArray(holder.showIf?.all) ? holder.showIf.all : []
+    const any = Array.isArray(holder.showIf?.any) ? holder.showIf.any : []
+    // A document from another tool may use both lists. This editor edits one;
+    // the other is kept as it is and said to exist.
+    const mixed = all.length > 0 && any.length > 0
+    const mode: 'all' | 'any' = !all.length && any.length ? 'any' : 'all'
+    const rows = mode === 'any' ? any : all
+    if (!rows.length && !upTo) return null
+
+    const put = (next: Cond[], m: 'all' | 'any'): void => {
+      const s: ShowIf = {}
+      if (next.length) s[m] = next
+      if (mixed && m === 'all') s.any = any
+      if (s.all || s.any) holder.showIf = s
+      else delete holder.showIf
+    }
+
+    const box = h('div', 'fm-build-cond')
+    const addKey = `${scope}|cond:add`
+    const add = (): void => {
+      const q = order[upTo - 1]
+      if (!q) return
+      change(() => put([...rows, { q: q.id, op: opsFor(q)[0] }], mode), `${scope}|cond:${rows.length}:q`)
+    }
+
+    if (!rows.length) {
+      box.append(button(addKey, isPage ? t('Show this page only if…') : t('Show this question only if…'), add,
+        isPage ? undefined : () => t('Show only if…: {name}', { name: nameOf(holder as Item) }), 'fm-quiet'))
+      return box
+    }
+
+    const head = h('div', 'fm-build-cond-head')
+    head.append(h('span', 'fm-build-cap', isPage ? t('Show this page only if') : t('Show this question only if')))
+    const modeSel = select(`${scope}|cond:mode`, [t('all of these are true'), t('any of these is true')], mode === 'any' ? 1 : 0,
+      (i) => change(() => put(rows, i === 1 ? 'any' : 'all')))
+    modeSel.setAttribute('aria-label', t('How the conditions combine'))
+    if (mixed) modeSel.disabled = true
+    head.append(modeSel)
+    box.append(head)
+
+    rows.forEach((cond, ri) => {
+      const k = `${scope}|cond:${ri}`
+      const row = h('div', 'fm-build-cond-row')
+      row.setAttribute('role', 'group')
+      row.setAttribute('aria-label', t('Condition {n}', { n: ri + 1 }))
+
+      const at = order.findIndex((q) => q.id === cond.q)
+      const offered = at >= 0 && at < upTo
+      const target = at >= 0 ? order[at] : undefined
+      const qText = (q: Item): string => `${num.get(q.id) ?? ''}. ${nameOf(q)}`
+      const qNames = order.slice(0, upTo).map(qText)
+      // a condition on a missing or later question is shown for what it is, not silently repointed
+      if (!offered) qNames.push(at >= 0 ? t('(a later question)') : t('(a missing question)'))
+      const qSel = select(`${k}:q`, qNames, offered ? at : upTo, (i) => {
+        const q = order[i]
+        if (!q || i >= upTo) return
+        change(() => {
+          cond.q = q.id
+          if (!opsFor(q).includes(cond.op)) cond.op = opsFor(q)[0]
+          delete cond.v
+        })
+      })
+      qSel.setAttribute('aria-label', t('Question'))
+      soft.push(() => { for (let i = 0; i < upTo; i++) if (qSel.options[i]) setText(qSel.options[i], qText(order[i])) })
+
+      const ops = opsFor(offered ? target : undefined)
+      if (!ops.includes(cond.op)) ops.unshift(cond.op)
+      const opSel = select(`${k}:op`, ops.map(opName), ops.indexOf(cond.op), (i) => change(() => {
+        cond.op = ops[i]
+        if (cond.op === 'answered' || cond.op === 'empty') delete cond.v
+      }))
+      opSel.setAttribute('aria-label', t('Comparison'))
+      row.append(qSel, opSel)
+
+      if (cond.op !== 'answered' && cond.op !== 'empty') {
+        const valueName = t('Value')
+        if (target && OPTION_TYPES.includes(target.type)) {
+          const opts = target.options ?? []
+          const cur = opts.findIndex((x) => x.id === cond.v)
+          const vSel = select(`${k}:v`, [t('Choose…'), ...opts.map((x) => x.label)], cur + 1, (i) => edit(() => {
+            if (i > 0 && opts[i - 1]) cond.v = opts[i - 1].id
+            else delete cond.v
+          }))
+          vSel.setAttribute('aria-label', valueName)
+          soft.push(() => opts.forEach((x, i) => { if (vSel.options[i + 1]) setText(vSel.options[i + 1], x.label) }))
+          row.append(vSel)
+        } else if (target && (target.type === 'number' || target.type === 'scale')) {
+          const v = numInput(`${k}:v`, typeof cond.v === 'number' ? cond.v : parseNum(String(cond.v ?? '')), (n) => edit(() => {
+            if (n === undefined) delete cond.v
+            else cond.v = n
+          }))
+          v.setAttribute('aria-label', valueName)
+          row.append(v)
+        } else {
+          const v = textInput(`${k}:v`, cond.v === undefined ? '' : String(cond.v), (s) => edit(() => {
+            if (s === '') delete cond.v
+            else cond.v = s
+          }))
+          if (target?.type === 'date') { v.type = 'date'; v.removeAttribute('dir') }
+          v.setAttribute('aria-label', valueName)
+          row.append(v)
+        }
+      }
+
+      row.append(button(`${k}:del`, t('Remove'), () => {
+        const next = rows.filter((_, i) => i !== ri)
+        change(() => put(next, mode), next.length ? `${scope}|cond:${Math.min(ri, next.length - 1)}:q` : addKey)
+      }, () => t('Remove condition {n}', { n: ri + 1 }), 'fm-quiet'))
+      box.append(row)
+    })
+
+    if (mixed) {
+      box.append(h('p', 'fm-build-hint', t('and at least one of {n} further conditions that were set outside this editor', { n: any.length })))
+    }
+    const more = button(addKey, t('Add condition'), add, undefined, 'fm-quiet')
+    if (!upTo) more.disabled = true
+    box.append(more)
+    return box
+  }
+
+  // ───────────────────────────────────────────────────────────── a question
+
+  function optionsEditor(item: Item, quiz: boolean): HTMLElement {
+    const box = h('div', 'fm-build-opts')
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', t('Options'))
+    const opts = item.options ?? []
+    const optName = (i: number): string => opts[i].label.trim() || t('Option {n}', { n: i + 1 })
+
+    opts.forEach((opt, i) => {
+      const k = `${item.id}|opt:${opt.id}`
+      const row = h('div', 'fm-build-opt')
+      if (quiz) {
+        const correct = checkbox(`${k}:correct`, t('Correct'), !!item.correct?.includes(opt.id), (on) => edit(() => {
+          const set = new Set(Array.isArray(item.correct) ? item.correct : [])
+          if (on) set.add(opt.id)
+          else set.delete(opt.id)
+          // kept in option order, so the key reads the same however it was ticked
+          const next = opts.filter((x) => set.has(x.id)).map((x) => x.id)
+          if (next.length) item.correct = next
+          else delete item.correct
+        }))
+        const input = correct.querySelector('input') as HTMLInputElement
+        soft.push(() => setAttr(input, 'aria-label', t('Correct answer: {label}', { label: optName(i) })))
+        row.append(correct)
+      }
+      const label = textInput(`${k}:label`, opt.label, (v) => edit(() => { opt.label = v }))
+      label.setAttribute('aria-label', t('Option {n}', { n: i + 1 }))
+      row.append(label)
+
+      const move = (by: 1 | -1): void => change(() => {
+        const j = i + by
+        if (j < 0 || j >= opts.length) return
+        opts[i] = opts[j]
+        opts[j] = opt
+      }, `${k}:${by < 0 ? 'up' : 'down'}`)
+      const up = button(`${k}:up`, t('Up'), () => move(-1), () => t('Move option up: {label}', { label: optName(i) }), 'fm-quiet')
+      const down = button(`${k}:down`, t('Down'), () => move(1), () => t('Move option down: {label}', { label: optName(i) }), 'fm-quiet')
+      if (i === 0) up.disabled = true
+      if (i === opts.length - 1) down.disabled = true
+      const del = button(`${k}:del`, t('Remove'), () => {
+        const after = opts[i + 1] ?? opts[i - 1]
+        change(() => {
+          opts.splice(i, 1)
+          if (Array.isArray(item.correct)) {
+            item.correct = item.correct.filter((c) => c !== opt.id)
+            if (!item.correct.length) delete item.correct
+          }
+        }, after ? `${item.id}|opt:${after.id}:label` : `${item.id}|addopt`)
+      }, () => t('Remove option: {label}', { label: optName(i) }), 'fm-quiet')
+      row.append(up, down, del)
+      box.append(row)
+    })
+
+    const add = button(`${item.id}|addopt`, t('Add option'), () => {
+      const opt = { id: uid('o'), label: t('Option {n}', { n: opts.length + 1 }) }
+      change(() => { (item.options ??= []).push(opt) }, `${item.id}|opt:${opt.id}:label`)
+    }, () => t('Add option: {name}', { name: nameOf(item) }), 'fm-quiet')
+    if (opts.length >= MAX_OPTIONS) add.disabled = true
+    box.append(add)
+    return box
+  }
+
+  function scaleEditor(item: Item): HTMLElement {
+    const box = h('div', 'fm-build-row')
+    const hint = h('p', 'fm-build-hint', t('Whole numbers from {min} to {max}, the second larger than the first.', { min: SCALE_MIN, max: SCALE_MAX }))
+    hint.id = `fmb-${item.id}-scale`
+    const from = reg(h('input', 'fm-input fm-build-num-in'), `${item.id}|min`)
+    const to = reg(h('input', 'fm-input fm-build-num-in'), `${item.id}|max`)
+    ;[from, to].forEach((i, n) => {
+      i.type = 'number'
+      i.inputMode = 'numeric'
+      i.min = String(SCALE_MIN)
+      i.max = String(SCALE_MAX)
+      i.step = '1'
+      i.value = String((n ? item.max : item.min) ?? (n ? 5 : 1))
+      i.setAttribute('aria-describedby', hint.id)
+      // Only a valid pair is stored: a half-typed range must never reach the
+      // form people fill in. The field keeps what was typed and says so.
+      i.addEventListener('input', () => {
+        const a = parseNum(from.value)
+        const b = parseNum(to.value)
+        const ok = a !== undefined && b !== undefined && Number.isInteger(a) && Number.isInteger(b) &&
+          a >= SCALE_MIN && b <= SCALE_MAX && b > a
+        for (const e of [from, to]) {
+          if (ok) e.removeAttribute('aria-invalid')
+          else e.setAttribute('aria-invalid', 'true')
+        }
+        if (ok) edit(() => { item.min = a as number; item.max = b as number })
+      })
+    })
+    box.append(
+      field(t('From'), from, 'fm-build-narrow'),
+      field(t('To'), to, 'fm-build-narrow'),
+      field(t('Label for the low end'), textInput(`${item.id}|minLabel`, item.minLabel ?? '', (v) => edit(() => {
+        if (v) item.minLabel = v
+        else delete item.minLabel
+      }))),
+      field(t('Label for the high end'), textInput(`${item.id}|maxLabel`, item.maxLabel ?? '', (v) => edit(() => {
+        if (v) item.maxLabel = v
+        else delete item.maxLabel
+      }))),
+    )
+    const wrap = h('div')
+    wrap.append(box, hint)
+    return wrap
+  }
+
+  function quizEditor(item: Item): HTMLElement {
+    const box = h('div', 'fm-build-row fm-build-quiz')
+    const points = numInput(`${item.id}|points`, item.points, (n) => edit(() => {
+      if (n === undefined || n < 0) delete item.points
+      else item.points = n
+    }))
+    points.min = '0'
+    box.append(field(t('Points'), points, 'fm-build-narrow'))
+    if (!OPTION_TYPES.includes(item.type)) {
+      const accepted = textInput(`${item.id}|correct`, Array.isArray(item.correct) ? item.correct.join(', ') : '', (v) => edit(() => {
+        const list = v.split(',').map((s) => s.trim()).filter(Boolean)
+        if (list.length) item.correct = list
+        else delete item.correct
+      }))
+      box.append(field(t('Accepted answers (comma separated)'), accepted))
+    }
+    return box
+  }
+
+  function card(page: Page, idx: number, order: Item[], upTo: number, lastOfAll: boolean, firstOfAll: boolean, full: boolean): HTMLElement {
+    const item = page.items[idx]
+    const id = item.id
+    const el = h('article', 'fm-build-card')
+    el.dataset.item = id
+    const quiz = !!store.doc.quiz?.on
+
+    // header: what it is, whether it needs attention, and the card's actions
+    const head = h('div', 'fm-build-card-head')
+    const kind = h('span', 'fm-build-kind')
+    soft.push(() => setText(kind, kindOf(item)))
+    const mark = h('span', 'fm-build-mark')
+    mark.hidden = true
+    mark.dataset.mark = id
+    const acts = h('div', 'fm-build-acts')
+    const pages = store.doc.pages
+
+    const move = (by: 1 | -1): void => change(() => {
+      const to = idx + by
+      if (to >= 0 && to < page.items.length) {
+        page.items[idx] = page.items[to]
+        page.items[to] = item
+        return
+      }
+      // past the end of its page: onto the neighbouring page
+      const next = pages[pages.indexOf(page) + by]
+      if (!next) return
+      page.items.splice(idx, 1)
+      if (by < 0) next.items.push(item)
+      else next.items.unshift(item)
+    }, `${id}|${by < 0 ? 'up' : 'down'}`)
+
+    const up = button(`${id}|up`, t('Move up'), () => move(-1), () => t('Move up: {name}', { name: nameOf(item) }), 'fm-quiet')
+    const down = button(`${id}|down`, t('Move down'), () => move(1), () => t('Move down: {name}', { name: nameOf(item) }), 'fm-quiet')
+    if (firstOfAll) up.disabled = true
+    if (lastOfAll) down.disabled = true
+    const dup = button(`${id}|dup`, t('Duplicate'), () => {
+      const copy = duplicate(item)
+      change(() => { page.items.splice(idx + 1, 0, copy) }, `${copy.id}|label`)
+    }, () => t('Duplicate: {name}', { name: nameOf(item) }), 'fm-quiet')
+    if (full) dup.disabled = true
+    const del = button(`${id}|del`, t('Delete'), () => {
+      const near = page.items[idx + 1] ?? page.items[idx - 1]
+      change(() => { page.items.splice(idx, 1) }, near ? `${near.id}|label` : `${page.id}|add:text`)
+    }, () => t('Delete: {name}', { name: nameOf(item) }), 'fm-quiet fm-danger')
+    acts.append(up, down, dup, del)
+    head.append(kind, mark, acts)
+    el.append(head)
+
+    const label = textArea(`${id}|label`, item.label, (v) => edit(() => { item.label = v }))
+    el.append(field(item.type === 'note' ? t('Text') : t('Question'), label))
+
+    const row = h('div', 'fm-build-row')
+    const types: string[] = [...ITEM_TYPES]
+    // a type from a newer build is kept as it is until the owner picks another
+    if (!isKnown(item)) types.unshift(item.type)
+    row.append(field(t('Type'), select(`${id}|type`, types.map(typeName), types.indexOf(item.type), (i) => {
+      const type = types[i] as ItemType
+      if ((ITEM_TYPES as readonly string[]).includes(type)) change(() => retype(item, type), `${id}|type`)
+    }), 'fm-build-narrow'))
+    if (isQuestion(item)) {
+      row.append(checkbox(`${id}|required`, t('Required'), item.required === true, (on) => edit(() => {
+        if (on) item.required = true
+        else delete item.required
+      })))
+    }
+    el.append(row)
+
+    if (isKnown(item)) {
+      el.append(field(t('Help text (optional)'), textInput(`${id}|help`, item.help ?? '', (v) => edit(() => {
+        if (v) item.help = v
+        else delete item.help
+      }))))
+    }
+
+    if (OPTION_TYPES.includes(item.type)) el.append(optionsEditor(item, quiz))
+    if (item.type === 'scale') el.append(scaleEditor(item))
+    if (item.type === 'number') {
+      const range = h('div', 'fm-build-row')
+      range.append(
+        field(t('Smallest allowed'), numInput(`${id}|min`, item.min, (n) => edit(() => {
+          if (n === undefined) delete item.min
+          else item.min = n
+        })), 'fm-build-narrow'),
+        field(t('Largest allowed'), numInput(`${id}|max`, item.max, (n) => edit(() => {
+          if (n === undefined) delete item.max
+          else item.max = n
+        })), 'fm-build-narrow'),
+      )
+      el.append(range)
+    }
+    if (item.type === 'text' || item.type === 'paragraph') {
+      const max = numInput(`${id}|maxLength`, item.maxLength, (n) => edit(() => {
+        if (n === undefined || !Number.isInteger(n) || n < 1 || n > MAX_TEXT_ANSWER) delete item.maxLength
+        else item.maxLength = n
+      }))
+      max.min = '1'
+      max.step = '1'
+      max.inputMode = 'numeric'
+      el.append(field(t('Longest answer, in characters (optional)'), max, 'fm-build-narrow'))
+    }
+
+    if (quiz && isQuestion(item)) el.append(quizEditor(item))
+
+    const cond = condEditor(id, item, false, order, upTo)
+    if (cond) el.append(cond)
+    return el
+  }
+
+  // ───────────────────────────────────────────────────────────── the column
+
+  function build(): HTMLElement {
+    const doc = store.doc
+    const col = h('div', 'fm-build')
+    col.dataset.builder = ''
+
+    // what needs fixing, kept current by a soft updater
+    const lintBox = h('section', 'fm-build-lint')
+    lintBox.hidden = true
+    soft.push(() => {
+      let found: Lint[] = []
+      try { found = lint(store.doc) } catch { found = [] }
+      lintBox.hidden = !found.length
+      const ul = h('ul')
+      const marked = new Set<string>()
+      for (const l of found) {
+        const li = h('li')
+        const target = l.item ? keys.get(`${l.item}|label`) : undefined
+        if (target) {
+          const b = h('button', 'fm-build-lint-link', lintText(l))
+          b.type = 'button'
+          b.addEventListener('click', () => { target.focus(); target.scrollIntoView({ block: 'center' }) })
+          li.append(b)
+        } else {
+          li.textContent = lintText(l)
+        }
+        ul.append(li)
+        if (l.item) marked.add(l.item)
+      }
+      lintBox.replaceChildren(h('h2', 'fm-build-h', t('To fix')), ul)
+      for (const m of col.querySelectorAll<HTMLElement>('[data-mark]')) {
+        const on = marked.has(m.dataset.mark ?? '')
+        m.hidden = !on
+        setText(m, on ? t('Needs attention') : '')
+      }
+    })
+    col.append(lintBox)
+
+    const top = h('section', 'fm-build-top')
+    top.append(
+      field(t('Form title'), textInput('form|title', doc.title, (v) => edit(() => { store.doc.title = v }), 300)),
+      field(t('Description (optional)'), textArea('form|desc', doc.description ?? '', (v) => edit(() => {
+        if (v) store.doc.description = v
+        else delete store.doc.description
+      }))),
+    )
+    col.append(top)
+
+    const settings = h('section', 'fm-build-settings')
+    settings.append(h('h2', 'fm-build-h', t('Settings')))
+    settings.append(checkbox('form|quiz', t('This is a quiz'), !!doc.quiz?.on, (on) => change(() => {
+      store.doc.quiz = { ...store.doc.quiz, on }
+    }, 'form|quiz')))
+    if (doc.quiz?.on) {
+      settings.append(checkbox('form|feedback',
+        t('Show respondents their score at once (the answer key travels inside the form)'),
+        !!doc.quiz.feedback, (on) => edit(() => { store.doc.quiz = { ...store.doc.quiz, on: true, feedback: on } })))
+    }
+    settings.append(
+      field(t('Confirmation message'), textInput('form|confirm', doc.settings?.confirm ?? '', (v) => edit(() => {
+        const s = (store.doc.settings ??= {})
+        if (v) s.confirm = v
+        else delete s.confirm
+      }))),
+      checkbox('form|progress', t('Show progress'), doc.settings?.progress !== false, (on) => edit(() => {
+        const s = (store.doc.settings ??= {})
+        if (on) delete s.progress
+        else s.progress = false
+      })),
+    )
+    col.append(settings)
+
+    const order = allItems(doc).filter(isQuestion)
+    const total = allItems(doc).length
+    const full = total >= MAX_ITEMS
+    let seenQuestions = 0
+    let seenItems = 0
+
+    doc.pages.forEach((page, pi) => {
+      const sec = h('section', 'fm-build-page')
+      sec.dataset.page = page.id
+      const head = h('div', 'fm-build-page-head')
+      head.append(h('h2', 'fm-build-h', t('Page {n}', { n: pi + 1 })))
+      if (doc.pages.length > 1) {
+        const del = button(`${page.id}|del`, t('Delete page'), () => {
+          if (page.items.length && !confirm(t('Delete this page and the {n} items on it?', { n: page.items.length }))) return
+          const near = doc.pages[pi + 1] ?? doc.pages[pi - 1]
+          change(() => { store.doc.pages.splice(pi, 1) }, near ? `${near.id}|label` : 'form|addpage')
+        }, () => t('Delete page {n}', { n: pi + 1 }), 'fm-quiet fm-danger')
+        head.append(del)
+      }
+      sec.append(head)
+      sec.append(field(t('Page title (optional)'), textInput(`${page.id}|label`, typeof page.title === 'string' ? page.title : '', (v) => edit(() => {
+        if (v) page.title = v
+        else delete page.title
+      }))))
+      const pageCond = condEditor(page.id, page, true, order, seenQuestions)
+      if (pageCond) sec.append(pageCond)
+
+      page.items.forEach((item, idx) => {
+        sec.append(card(page, idx, order, seenQuestions, seenItems === total - 1, seenItems === 0, full))
+        seenItems++
+        if (isQuestion(item)) seenQuestions++
+      })
+
+      const adder = h('div', 'fm-build-add')
+      adder.setAttribute('role', 'group')
+      const addName = t('Add question')
+      adder.setAttribute('aria-label', doc.pages.length > 1 ? t('Add question to page {n}', { n: pi + 1 }) : addName)
+      adder.append(h('span', 'fm-build-cap', addName))
+      for (const type of ITEM_TYPES) {
+        const b = button(`${page.id}|add:${type}`, typeName(type), () => {
+          const item = newItem(type)
+          change(() => { page.items.push(item) }, `${item.id}|label`)
+        })
+        if (full) b.disabled = true
+        adder.append(b)
+      }
+      sec.append(adder)
+      col.append(sec)
+    })
+
+    const addPage = button('form|addpage', t('Add page'), () => {
+      const page: Page = { id: uid('p'), items: [] }
+      change(() => { store.doc.pages.push(page) }, `${page.id}|label`)
+    })
+    if (doc.pages.length >= MAX_PAGES) addPage.disabled = true
+    const foot = h('div', 'fm-build-foot')
+    foot.append(addPage)
+    col.append(foot)
+    return col
+  }
+
+  /** Where focus goes when the control it was on is gone or disabled. */
+  function fallback(key: string): string {
+    const bar = key.indexOf('|')
+    const scope = key.slice(0, bar)
+    const opt = /^opt:([^:]+):/.exec(key.slice(bar + 1))
+    return opt ? `${scope}|opt:${opt[1]}:label` : `${scope}|label`
+  }
+
+  function render(): void {
+    const active = document.activeElement
+    let key = wantFocus
+    wantFocus = null
+    let caret: [number, number] | null = null
+    if (!key && active instanceof HTMLElement && root.contains(active)) {
+      key = active.dataset.k ?? null
+      if (active instanceof HTMLTextAreaElement || (active instanceof HTMLInputElement && active.type === 'text')) {
+        caret = [active.selectionStart ?? active.value.length, active.selectionEnd ?? active.value.length]
+      }
+    }
+    dis = store.readOnly
+    keys = new Map()
+    soft = []
+    growers = []
+    renumber()
+    root.replaceChildren(build())
+    for (const ta of growers) grow(ta)
+    for (const fn of soft) fn()
+    if (!key) return
+    let el = keys.get(key)
+    if (!el || el.disabled) el = keys.get(fallback(key))
+    if (!el || el.disabled) return
+    el.focus()
+    if (caret && (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text'))) {
+      try { el.setSelectionRange(caret[0], caret[1]) } catch { /* not a field with a caret */ }
+    }
+  }
+
+  const off = store.on('doc', () => {
+    if (!own) { render(); return }
+    renumber()
+    for (const fn of soft) fn()
+  })
+  render()
+
+  return () => {
+    off()
+    root.replaceChildren()
+  }
+}
