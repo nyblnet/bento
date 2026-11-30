@@ -113,7 +113,7 @@ export function starterMail(now: number): { inbox: StoredMessage[]; sent: Stored
     '<h1 style="font-size:24px;margin:0 0 12px">Five loaves worth the oven this week</h1>',
     '<p style="font-size:15px;line-height:1.6">A seeded rye, a potato sourdough, a milk loaf, a focaccia, and a plain white tin loaf that is better than it sounds.</p>',
     '<p style="font-size:15px;line-height:1.6">Pictures in this message come from the sender&#39;s server, so they are not loaded until you ask. The one-pixel image that reports when you opened it is removed either way.</p>',
-    '<p style="font-size:15px;line-height:1.6">Manage your account at <a href="https://login.example.org/account">www.example.com/account</a>. Click it: the link says one site and opens another, and you are shown where it really goes first.</p>',
+    '<p style="font-size:15px;line-height:1.6">Manage your account at <a href="https://login.example.org/account">www.example.com/account</a>. Links are listed under the message: this one says one site and opens another, and you are shown where it really goes first.</p>',
     '</td></tr></table>',
     '</td></tr></table>',
     '<img src="https://track.example.org/open.gif?u=you" width="1" height="1" alt="">',
