@@ -44,6 +44,15 @@
 // of that origin (match_origin_as_fallback), which the honest library never
 // makes: that alone is reported.
 //
+// On the bento/id SIGN-IN HOST it also reports what the page loaded from its
+// own origin with no <script> naming it (the modules its module scripts
+// import, its stylesheet), each read back from the HTTP cache: there, nearly
+// all the code is in those files. A PerformanceObserver started here, before
+// any page script, collects them (a page clearing its resource timings does
+// not reach an observer's own buffer), and the extension's reply to the first
+// early report says whether this page is one to read them for, so bento/home's
+// pages read back nothing more. Files fetched after the report are not seen.
+//
 // The frame page is an opaque origin (its CSP sandbox), so it has no cache,
 // no worker and no same-origin fetch: there the parse, the size and the
 // headers are what is observed.
@@ -76,6 +85,13 @@
   // choosing with no initiator of its own, so the extension holds such a navigation to its URL rules (M8)
   const redirectsIn = () => { try { const n = performance.getEntriesByType('navigation')[0]?.redirectCount; return Number.isSafeInteger(n) && n > 0 ? n : 0 } catch { return 0 } }
   const flag = (f) => { if (flags.size < MAX_FLAGS) flags.add(cut(f)); else flags.add('over-cap:flags') }
+  // what the page fetched (resource timing), by URL; read back only where the extension asks (`wantLoaded`)
+  const MAX_LOADED = 64
+  const loaded = new Set()
+  const noteLoaded = (list) => { for (const e of list ?? []) if (loaded.size <= MAX_LOADED) loaded.add(String(e.name).split('#')[0]) }
+  let po = null
+  try { po = new PerformanceObserver((l) => noteLoaded(l.getEntries())); po.observe({ type: 'resource', buffered: true }) } catch { po = null }
+  let wantLoaded = null
 
   // SHA-256, synchronous: the early report must leave inside the observer
   // callback, before the script it describes runs, so it cannot await
@@ -189,7 +205,12 @@
     if (key === lastEarly) return
     lastEarly = key
     elementsSent = elements.length
-    try { chrome.runtime.sendMessage({ op: 'tripwire.early', payload }).catch(() => {}) } catch { /* the extension is reloading */ }
+    try {
+      const r = chrome.runtime.sendMessage({ op: 'tripwire.early', payload })
+      // the first reply says whether this page's loaded files are read back (the sign-in host's)
+      if (!wantLoaded) wantLoaded = r.then((x) => x?.loaded === true, () => false)
+      else r.catch(() => {})
+    } catch { /* the extension is reloading */ }
   }
   function onRecords(records) {
     const before = flags.size
@@ -282,6 +303,24 @@
           }
         }
       } catch (e) { out.cache = null; errors.push(`cache: ${e?.message ?? e}`) }
+      let want = false
+      try { want = await bounded(wantLoaded ?? Promise.resolve(false), 5000) } catch { want = false }
+      if (want) {
+        try {
+          if (po) noteLoaded(po.takeRecords())
+          noteLoaded(performance.getEntriesByType('resource'))
+          out.loaded = []
+          for (const url of loaded) {
+            let u
+            try { u = new URL(url) } catch { continue }
+            if (u.origin !== location.origin) continue
+            if (out.loaded.length >= MAX_LOADED) { out.flags.push('over-cap:loaded'); break }
+            let h = null
+            try { const r = await cached(u.href); if (r.ok) h = await sha(await bounded(r.arrayBuffer())) } catch { /* unread: loaded-unread */ }
+            out.loaded.push({ url: cut(u.href), sha256: h })
+          }
+        } catch (e) { out.loaded = null; errors.push(`loaded: ${e?.message ?? e}`) }
+      }
     }
     out.errors = errors.map(cut).slice(0, 10)
     try { await chrome.runtime.sendMessage({ op: 'tripwire.observe', payload: out }) } catch { /* the extension is reloading */ }

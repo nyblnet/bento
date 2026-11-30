@@ -1,0 +1,819 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// Boot. Read the embedded form, decide which of the two copies this file is,
+// and wire it to the file: save, recovery, the copies, the sealed responses.
+//
+// bento/form is a form that is a FILE (docs/PLATFORM.md §1). An OWNER FILE
+// boots into the bar and its three tabs (Build, Preview, Results). A FORM COPY
+// (`copy: 'form'`) boots straight into fill mode and has no way to the other
+// two: the private key and the responses are simply not in it.
+//
+// NOTHING HERE TOUCHES THE NETWORK. A response travels as a file or a pasted
+// code, by whatever channel its sender chooses; this build has no update
+// check and no live session, so a form never phones home.
+
+import './styles.css'
+import './views.css'
+import '../../kernel/src/ui/menu.css'
+import '../../kernel/src/ui/dialog.css'
+import { configureApp } from '../../kernel/src/app.ts'
+import {
+  capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
+  writeUpdatedFileAs, hasFileHandle, isBodySealed, downloadFile,
+} from '../../kernel/src/save.ts'
+import { SaveQueue } from '../../kernel/src/savequeue.ts'
+import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
+import { docContentKey } from '../../kernel/src/docfields.ts'
+import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
+import { createMenu } from '../../kernel/src/ui/menu.ts'
+import { createDialog } from '../../kernel/src/ui/dialog.ts'
+import { t } from './i18n.ts'
+import {
+  FORMAT, parseDoc, isOwnerFile, respondentCopy, duplicateAsNew, formRev, keyTravels, uid,
+  readResponse, acceptResponse, responseList,
+  type Answers, type FormDoc, type Response,
+} from './model.ts'
+import {
+  RESPONSE_FILE_EXT,
+  type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
+} from './contract.ts'
+import { Store } from './store.ts'
+import { starterDoc } from './starter.ts'
+import { score as scoreAnswers } from './logic.ts'
+import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, readEnvelopes } from './seal.ts'
+import { counted, toCSV } from './results.ts'
+import { toDashDoc } from './dashdoc.ts'
+import { mountFill } from './fill.ts'
+import { mountBuilder } from './builder.ts'
+import { mountResults } from './resultsview.ts'
+
+// Baked from package.json by the build (vite `define`). Read here rather than
+// from the kernel's update module, which this slice deliberately leaves out.
+declare const __APP_VERSION__: string
+const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0'
+
+// Tell the kernel who this app is, before any kernel module is used.
+configureApp({
+  appId: 'bento-form',
+  appName: 'bento/form',
+  manifestUrl: 'https://bento.page/releases/form/manifest.json',
+})
+
+// The pristine capture comes BEFORE any DOM change: saves re-serialise the
+// captured clone, so nothing the app draws afterwards reaches a saved file.
+capturePristine()
+// The theme AFTER it, for exactly that reason: a reader's preference must not
+// travel inside a file they save.
+startTheme()
+
+type BentoWindow = { bento?: unknown }
+const publish = (api: unknown): void => { (window as unknown as BentoWindow).bento = api }
+
+// ───────────────────────────────────────────────────────────── small DOM
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
+  const n = document.createElement(tag)
+  if (cls) n.className = cls
+  if (text) n.textContent = text
+  return n
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/** A 20×20 line icon, built node by node: nothing in this file is parsed as markup. */
+function icon(paths: string[], dots: number[] = []): SVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 20 20')
+  svg.setAttribute('width', '16')
+  svg.setAttribute('height', '16')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const d of paths) {
+    const p = document.createElementNS(SVG_NS, 'path')
+    p.setAttribute('d', d)
+    p.setAttribute('fill', 'none')
+    p.setAttribute('stroke', 'currentColor')
+    p.setAttribute('stroke-width', '1.7')
+    p.setAttribute('stroke-linecap', 'round')
+    p.setAttribute('stroke-linejoin', 'round')
+    svg.append(p)
+  }
+  for (const cx of dots) {
+    const c = document.createElementNS(SVG_NS, 'circle')
+    c.setAttribute('cx', String(cx))
+    c.setAttribute('cy', '10')
+    c.setAttribute('r', '1.6')
+    c.setAttribute('fill', 'currentColor')
+    svg.append(c)
+  }
+  return svg
+}
+
+const ICON = {
+  undo: (): SVGElement => icon(['M8 5L3 10l5 5', 'M3 10h9a5 5 0 015 5']),
+  redo: (): SVGElement => icon(['M12 5l5 5-5 5', 'M17 10H8a5 5 0 00-5 5']),
+  save: (): SVGElement => icon(['M4 4h9l3 3v9H4z', 'M7 4v4h5V4', 'M7 16v-5h6v5']),
+  more: (): SVGElement => icon([], [4, 10, 16]),
+}
+
+/** The suite's mark and this app's wordmark. */
+function brand(): HTMLElement {
+  const wrap = h('span', 'fm-mark')
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', '0 0 32 32')
+  svg.setAttribute('width', '20')
+  svg.setAttribute('height', '20')
+  svg.setAttribute('aria-hidden', 'true')
+  const rect = (x: number, y: number, w: number, ht: number, rx: number, fill: string): void => {
+    const r = document.createElementNS(SVG_NS, 'rect')
+    for (const [k, v] of Object.entries({ x, y, width: w, height: ht, rx, fill })) r.setAttribute(k, String(v))
+    svg.append(r)
+  }
+  rect(0, 0, 32, 32, 7, '#16273E')
+  rect(5, 5, 7, 22, 2.5, '#5E7699')
+  rect(14, 5, 13, 10, 2.5, '#FF9E8A')
+  rect(14, 17, 13, 10, 2.5, '#F0EBE0')
+  const word = h('b', 'fm-word')
+  word.append('bento', h('span', '', '/'), 'form')
+  wrap.append(svg, word)
+  return wrap
+}
+
+/** A bar button: an icon and a label the narrow layout can drop (styles.css). */
+function barButton(label: string, glyph: SVGElement | null, tip = label, cls = ''): HTMLButtonElement {
+  const b = h('button', `fm-bar-btn${cls ? ' ' + cls : ''}`)
+  b.type = 'button'
+  b.title = tip
+  b.setAttribute('aria-label', tip)
+  if (glyph) b.append(glyph)
+  b.append(h('span', 'fm-label', label))
+  return b
+}
+
+/** A line under the bar that stays until dismissed. */
+function notice(into: HTMLElement, text: string, action?: { label: string; run: () => void }): void {
+  const n = h('div', 'fm-notice')
+  n.append(h('span', '', text))
+  if (action) {
+    const a = h('button', 'fm-bar-btn', action.label)
+    a.type = 'button'
+    a.onclick = () => { action.run(); n.remove() }
+    n.append(a)
+  }
+  const x = h('button', 'fm-bar-btn fm-icon', '×')
+  x.type = 'button'
+  x.title = t('Dismiss')
+  x.setAttribute('aria-label', t('Dismiss'))
+  x.onclick = () => n.remove()
+  n.append(x)
+  into.append(n)
+}
+
+/** A name a file system accepts, from a title somebody typed. */
+const fileBase = (title: string): string =>
+  title.replace(/[\u0000-\u001f\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Form'
+
+const NEWER = (): string => t('This file was written by a newer version of bento/form. It is open read-only so nothing is lost.')
+
+// ───────────────────────────────────────────────────────────── refusal
+
+/** Say why the file was not opened, and stop. Built from text nodes: `detail`
+ *  can quote the file. */
+function refuse(detail: string): void {
+  const card = h('div', 'fm-refusal')
+  card.append(
+    h('h1', '', t('This file could not be opened')),
+    h('p', '', detail),
+    h('p', '', t('Nothing has been changed. Close this tab rather than saving over it.')),
+  )
+  document.body.replaceChildren(card)
+  document.title = 'bento/form'
+  // the loader's contract: a deliberate refusal is a started app
+  publish({ format: FORMAT, refused: true })
+}
+
+// ───────────────────────────────────────────────────────────── fill wiring
+
+/**
+ * What fill mode asks of the boot code, for the form copy and for the owner's
+ * Preview alike. `doc` is the document being answered: the revision and the
+ * seal are bound to exactly what the respondent was shown.
+ */
+function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
+  const draftKey = `bento-form-draft-${doc.docId}`
+  return {
+    doc,
+    preview,
+    submit: async (answers: Answers): Promise<Submitted> => {
+      const pub = doc.collect?.pub
+      if (!pub) throw new Error('This form has no collection key.')
+      const rev = await formRev(doc)
+      const rid = uid('r')
+      const payload: SealedPayload = { rid, at: Date.now(), rev, answers }
+      const envelope = await seal(payload, { docId: doc.docId, pub })
+      // Only a practice quiz grades itself: otherwise the key is not in this copy.
+      const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
+      return { envelope, code: encodeCode(envelope), rid, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
+    },
+    saveResponseFile: (s: Submitted): void => {
+      downloadFile(encodeFile(s.envelope), `${fileBase(doc.title)} response${RESPONSE_FILE_EXT}`)
+    },
+    copyText: async (text: string): Promise<boolean> => {
+      try {
+        if (!navigator.clipboard) return false
+        await navigator.clipboard.writeText(text)
+        return true
+      } catch { return false }
+    },
+    // A draft is viewer state (this browser's storage), never the file's. The
+    // owner's preview keeps none: trying a form out must leave nothing behind.
+    loadDraft: (): Answers | null => (preview ? null : lsJson<Answers | null>(draftKey, null)),
+    saveDraft: (answers: Answers | null): void => {
+      if (preview) return
+      if (answers) lsSetJson(draftKey, answers)
+      else lsDel(draftKey)
+    },
+  }
+}
+
+/** The form copy: the whole page is the form. No bar, no builder, no results. */
+function bootFill(doc: FormDoc, frozen?: 'version'): void {
+  document.getElementById('bento-splash')?.remove()
+  const app = document.getElementById('app')!
+  const page = h('div', 'fm-fillpage')
+  const head = h('header', 'fm-fillbar')
+  head.append(brand())
+  const notices = h('div', 'fm-notices')
+  const main = h('main', 'fm-fillmain')
+  page.append(head, notices, main)
+  app.replaceChildren(page)
+  document.title = doc.title || 'bento/form'
+  if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
+  mountFill(main, fillOpts(doc, false))
+  publish({ format: FORMAT, version: APP_VERSION, get doc() { return doc }, mode: 'fill' })
+}
+
+// ───────────────────────────────────────────────────────────── the owner file
+
+type Tab = 'build' | 'preview' | 'results'
+const TABS: readonly Tab[] = ['build', 'preview', 'results']
+
+function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefined, fromStarter: boolean): void {
+  document.getElementById('bento-splash')?.remove()
+  const store = new Store(doc)
+  if (frozen) store.readOnly = true
+
+  const saves = new SaveQueue<FormDoc>({ getDocument: () => store.doc, getRevision: () => store.revision })
+
+  // ─────────────────────────────────────────────────────────── chrome
+
+  const root = h('div', 'fm-root')
+  const bar = h('header', 'fm-bar')
+  const title = h('span', 'fm-title')
+  const tablist = h('div', 'fm-tabs')
+  tablist.setAttribute('role', 'tablist')
+  tablist.setAttribute('aria-label', t('Views'))
+  const statusLine = h('span', 'fm-status')
+  statusLine.setAttribute('role', 'status')
+  statusLine.setAttribute('aria-live', 'polite')
+  const right = h('div', 'fm-right')
+  const undoBtn = barButton(t('Undo'), ICON.undo())
+  const redoBtn = barButton(t('Redo'), ICON.redo())
+  const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
+  const menu = createMenu('', t('More'), { alignEnd: true, fill: () => fillMenu() })
+  menu.trigger.classList.add('fm-bar-btn', 'fm-icon')
+  menu.trigger.append(ICON.more())
+  right.append(undoBtn, redoBtn, saveBtn, menu.root)
+  bar.append(brand(), title, tablist, statusLine, right)
+  const notices = h('div', 'fm-notices')
+  const panels = h('div', 'fm-panels')
+  root.append(bar, notices, panels)
+  document.getElementById('app')!.replaceChildren(root)
+
+  let statusTimer = 0
+  const status = (text: string, ms = 5000): void => {
+    statusLine.textContent = text
+    window.clearTimeout(statusTimer)
+    if (text) statusTimer = window.setTimeout(() => { statusLine.textContent = '' }, ms)
+  }
+
+  // ─────────────────────────────────────────────────────────── tabs
+
+  const tabLabel = (tab: Tab): string => {
+    if (tab === 'build') return t('Build')
+    if (tab === 'preview') return t('Preview')
+    const n = responseList(store.doc).length
+    return n ? t('Results ({n})', { n }) : t('Results')
+  }
+  const tabBtn = {} as Record<Tab, HTMLButtonElement>
+  const panel = {} as Record<Tab, HTMLElement>
+  for (const tab of TABS) {
+    const b = h('button', 'fm-tab')
+    b.type = 'button'
+    b.id = `fm-tab-${tab}`
+    b.dataset.tab = tab
+    b.setAttribute('role', 'tab')
+    b.setAttribute('aria-controls', `fm-panel-${tab}`)
+    b.onclick = () => show(tab)
+    tabBtn[tab] = b
+    tablist.append(b)
+    const p = h('section', 'fm-panel')
+    p.id = `fm-panel-${tab}`
+    p.setAttribute('role', 'tabpanel')
+    p.setAttribute('aria-labelledby', b.id)
+    p.hidden = true
+    panel[tab] = p
+    panels.append(p)
+  }
+  // The tablist pattern: one tab stop, arrows move AND activate.
+  tablist.addEventListener('keydown', (e) => {
+    const at = TABS.indexOf((e.target as HTMLElement).dataset?.tab as Tab)
+    if (at < 0) return
+    const rtl = getComputedStyle(tablist).direction === 'rtl'
+    let to = -1
+    if (e.key === 'ArrowRight') to = at + (rtl ? -1 : 1)
+    else if (e.key === 'ArrowLeft') to = at + (rtl ? 1 : -1)
+    else if (e.key === 'Home') to = 0
+    else if (e.key === 'End') to = TABS.length - 1
+    if (to === -1) return
+    e.preventDefault()
+    const tab = TABS[(to + TABS.length) % TABS.length]
+    show(tab)
+    tabBtn[tab].focus()
+  })
+
+  let active: Tab | null = null
+  let unmount: Unmount | null = null
+
+  const resultsOpts = {
+    store,
+    importTexts: (texts: string[]) => importTexts(texts),
+    exportCSV: (): void => {
+      // The BOM is what makes spreadsheet apps read the file as UTF-8.
+      downloadFile('﻿' + toCSV(store.doc), `${fileBase(store.doc.title)} responses.csv`)
+    },
+    scoreOf: (r: Response): { got: number; max: number } | null => {
+      const s = scoreAnswers(store.doc, r.answers)
+      return s ? { got: s.got, max: s.max } : null
+    },
+  }
+
+  /** What a respondent would hold right now. Preview shows THAT document, not
+   *  the owner file: an answer key that does not travel is not in it either. */
+  const previewDoc = (): FormDoc =>
+    respondentCopy(store.doc) ?? (JSON.parse(JSON.stringify(store.doc)) as FormDoc)
+
+  const mount = (tab: Tab): void => {
+    unmount?.()
+    unmount = null
+    const into = panel[tab]
+    into.replaceChildren()
+    if (tab === 'build') unmount = mountBuilder(into, { store })
+    else if (tab === 'preview') unmount = mountFill(into, fillOpts(previewDoc(), true))
+    else unmount = mountResults(into, resultsOpts)
+  }
+
+  function show(tab: Tab): void {
+    if (active === tab) return
+    active = tab
+    for (const k of TABS) {
+      const on = k === tab
+      tabBtn[k].setAttribute('aria-selected', String(on))
+      tabBtn[k].tabIndex = on ? 0 : -1
+      tabBtn[k].classList.toggle('on', on)
+      panel[k].hidden = !on
+      if (!on) panel[k].replaceChildren()
+    }
+    mount(tab)
+  }
+
+  const paintChrome = (): void => {
+    title.textContent = store.doc.title || t('Untitled form')
+    document.title = `${store.dirty ? '• ' : ''}${store.doc.title || t('Untitled form')} · bento/form`
+    for (const tab of TABS) tabBtn[tab].textContent = tabLabel(tab)
+    undoBtn.disabled = store.readOnly || !store.canUndo()
+    redoBtn.disabled = store.readOnly || !store.canRedo()
+    saveBtn.disabled = !!frozen
+    saveBtn.classList.toggle('fm-dirty', store.dirty)
+  }
+  store.on('doc', () => {
+    paintChrome()
+    // the preview is a copy taken when the tab opened; a change under it
+    // (undo from the bar, a replaced document) makes that copy stale
+    if (active === 'preview') mount('preview')
+  })
+  store.on('dirty', paintChrome)
+
+  // ─────────────────────────────────────────────────────────── the key
+  //
+  // An owner file holds the key pair its responses are sealed to. A file with
+  // none (a fresh starter) gets one minted here. Minting is not an edit, so it
+  // must not mark an untouched form unsaved; but the key IS something only a
+  // save keeps, so the moment a copy sealed to it leaves this window the file
+  // is marked unsaved (see saveForRespondents).
+
+  /** true while this window holds a key that no saved file holds yet */
+  let keyUnsaved = false
+  let minting: Promise<boolean> | null = null
+  const ensureKey = (): Promise<boolean> => {
+    if (store.doc.collect?.pub && store.doc.collect.priv) return Promise.resolve(true)
+    if (store.readOnly) return Promise.resolve(false)
+    minting ??= mintCollectKey().then(
+      (key) => {
+        const wasDirty = store.dirty
+        store.commit(() => { store.doc.collect = { v: 1, pub: key.pub, priv: key.priv } }, { undoable: false })
+        if (!wasDirty) store.setDirty(false)
+        keyUnsaved = true
+        minting = null
+        return true
+      },
+      () => {
+        minting = null
+        notice(notices, t('This browser could not make the key that seals answers, so this form cannot collect yet.'))
+        return false
+      },
+    )
+    return minting
+  }
+
+  // ─────────────────────────────────────────────────────────── saving
+
+  /** false until this document is known to be in a file: a starter's recovery
+   *  snapshot is keyed by a docId no later window will ever ask for. */
+  let onDisk = !fromStarter
+
+  const doSave = async (quiet = false): Promise<void> => {
+    if (frozen) { status(t('This file is open read-only; it is not saved over.')); return }
+    let outcome
+    try {
+      outcome = await saves.run(
+        () => { if (!quiet) status(t('Saving…')) },
+        (snapshot) => saveFile(snapshot),
+      )
+    } catch (err) {
+      status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+      return
+    }
+    if (!outcome || outcome.value === 'cancelled') { if (!quiet) status(''); return }
+    onDisk = true
+    if (outcome.doc.collect?.priv) keyUnsaved = false
+    // Clear the unsaved mark only if the bytes written are still the form: a
+    // response imported while the write was in flight is not in the file.
+    if (outcome.isCurrent()) store.setDirty(false)
+    void clearRecovery(store.doc.docId)
+    if (!quiet) status(outcome.value === 'downloaded' ? t('Downloaded an updated copy') : t('Saved'))
+  }
+
+  /** Write an export. The picked handle is NEVER kept (writeUpdatedFileAs's
+   *  default): if it were, the next ⌘S would write the owner file, private
+   *  key and responses included, over the copy that was just sent out. */
+  const writeCopy = async (copy: FormDoc, suffix: string, done: string): Promise<boolean> => {
+    try {
+      const html = await serializeAuto(copy)
+      const ok = await writeUpdatedFileAs(html, copy, { suffix })
+      if (ok) status(done, 9000)
+      return ok
+    } catch (err) {
+      status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+      return false
+    }
+  }
+
+  const saveForRespondents = async (): Promise<void> => {
+    if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return }
+    const copy = respondentCopy(store.doc)
+    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    const ok = await writeCopy(copy, 'form', t('Form copy saved. Send that file to the people who should answer.'))
+    if (ok && keyUnsaved) {
+      // Answers to that copy can only be opened with the key in THIS window.
+      store.setDirty(true)
+      status(t('Form copy saved. Now save this file too: it holds the key that opens the answers.'), 12000)
+    }
+  }
+
+  const duplicate = async (): Promise<void> => {
+    const copy = duplicateAsNew(store.doc)
+    try {
+      const key = await mintCollectKey()
+      copy.collect = { v: 1, pub: key.pub, priv: key.priv }
+    } catch {
+      status(t('This browser could not make a key for the new form.'))
+      return
+    }
+    await writeCopy(copy, 'copy', t('New form saved. Open that file to use it; you are still in the original.'))
+  }
+
+  // ─────────────────────────────────────────────────────────── responses
+
+  const importTexts = async (texts: string[]): Promise<ImportReport> => {
+    const report: ImportReport = { added: 0, updated: 0, duplicate: 0, rejected: 0 }
+    const priv = store.doc.collect?.priv
+    const docId = store.doc.docId
+    const read: Response[] = []
+    for (const text of texts) {
+      for (const env of readEnvelopes(text)) {
+        // What comes out of an envelope is data from a stranger: opened with
+        // this form's key only, then judged as a response, or counted rejected.
+        const payload = priv && !store.readOnly ? await openEnvelope(env, { docId, priv }) : null
+        const r = payload === null ? null : readResponse(store.doc, payload)
+        if (r) read.push(r)
+        else report.rejected++
+      }
+    }
+    if (!read.length) return report
+    const apply = (): void => { for (const r of read) report[acceptResponse(store.doc, r)]++ }
+    // One commit per import, and none at all when nothing changed: importing
+    // the same file twice must not mark the form unsaved.
+    const probe = JSON.parse(JSON.stringify({ responses: store.doc.responses ?? {} })) as FormDoc
+    let changes = 0
+    for (const r of read) if (acceptResponse(probe, r) !== 'duplicate') changes++
+    if (changes) store.commit(apply, { undoable: false })
+    else report.duplicate += read.length
+    return report
+  }
+
+  const reportText = (r: ImportReport): string => {
+    const parts: string[] = []
+    if (r.added) parts.push(t('{n} added', { n: r.added }))
+    if (r.updated) parts.push(t('{n} updated', { n: r.updated }))
+    if (r.duplicate) parts.push(t('{n} already here', { n: r.duplicate }))
+    if (r.rejected) parts.push(t('{n} not for this form or unreadable', { n: r.rejected }))
+    return parts.length ? parts.join(' · ') : t('No responses found in that.')
+  }
+
+  // A response file dropped anywhere on the owner window. The results view's
+  // own drop target, if it has one, gets the event first and prevents this.
+  const hasFiles = (e: DragEvent): boolean => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault() })
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return
+    const handled = e.defaultPrevented
+    // never let the browser navigate away from an unsaved form to a dropped file
+    e.preventDefault()
+    if (handled) return
+    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.size <= 8 * 1024 * 1024)
+    if (!files.length) return
+    void Promise.all(files.map((f) => f.text().catch(() => ''))).then(async (texts) => {
+      show('results')
+      status(reportText(await importTexts(texts)), 9000)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────── JSON
+
+  /** The document as a tool should be handed it: no private key, no answers. */
+  const forClipboard = (): FormDoc => {
+    const out = JSON.parse(JSON.stringify(store.doc)) as FormDoc
+    delete out.responses
+    delete out.collab
+    if (out.collect) out.collect = { v: 1, pub: out.collect.pub }
+    return out
+  }
+
+  /**
+   * A document from OUTSIDE the file (pasted JSON, a recovery snapshot) on its
+   * way into the open form. It must be a readable owner-side form. It never
+   * brings its own identity, key or responses: store.replaceDoc keeps the open
+   * file's, so pasted JSON cannot repoint this form at another key.
+   */
+  const gate = (json: string): FormDoc | null => {
+    const res = parseDoc(json)
+    if (!res.ok || res.frozen || !isOwnerFile(res.doc)) return null
+    return res.doc
+  }
+
+  const replaceFromJson = (): void => {
+    const body = h('div', 'fm-dialog')
+    const ta = h('textarea', 'fm-json')
+    ta.rows = 12
+    ta.spellcheck = false
+    ta.placeholder = '{ "format": "bento/form", … }'
+    ta.setAttribute('aria-label', t('Form JSON'))
+    const problem = h('p', 'fm-dialog-problem')
+    problem.setAttribute('role', 'alert')
+    body.append(
+      h('p', '', t('The questions are replaced. The responses already collected and this form\'s key stay as they are.')),
+      ta, problem,
+    )
+    const cancel = h('button', 'fm-bar-btn', t('Cancel'))
+    cancel.type = 'button'
+    const ok = h('button', 'fm-bar-btn fm-primary', t('Replace'))
+    ok.type = 'button'
+    const d = createDialog({ title: t('Replace this form from JSON'), content: body, actions: [cancel, ok] })
+    cancel.onclick = () => d.close()
+    ok.onclick = () => {
+      const next = gate(ta.value)
+      if (!next) { problem.textContent = t('That is not a bento/form document.'); return }
+      d.close()
+      store.replaceDoc(next)
+      status(t('Form replaced. Undo brings the old one back.'))
+    }
+    d.open()
+    ta.focus()
+  }
+
+  /** The responses as bento/dash document JSON, or null (and a reason on the
+   *  status line) when there are none to hand over. */
+  function dashJson(): string | null {
+    if (!counted(store.doc).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
+    return JSON.stringify(toDashDoc(store.doc))
+  }
+
+  // ─────────────────────────────────────────────────────────── the menu
+
+  function fillMenu(): void {
+    menu.menu.replaceChildren()
+    const locked = store.readOnly
+    menu.item(t('Save form for respondents…'), () => { void saveForRespondents() }, {
+      hint: t('The copy people fill in: no key, no answers'), off: locked && !store.doc.collect?.pub,
+    })
+    menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.separator()
+    menu.item(t('Copy document JSON'), () => {
+      const json = JSON.stringify(forClipboard(), null, 2)
+      if (!navigator.clipboard) { status(t('The browser did not allow copying.')); return }
+      navigator.clipboard.writeText(json).then(
+        () => status(t('Form JSON copied (without the key or the answers)')),
+        () => status(t('The browser did not allow copying.')),
+      )
+    })
+    menu.item(t('Replace from JSON…'), () => replaceFromJson(), { off: locked })
+    menu.separator()
+    // The typed hand-off to bento/dash (dashdoc.ts). Refused, not just greyed,
+    // when there is nothing to hand over: the handler is also reachable late.
+    const none = counted(store.doc).length === 0
+    const dashHint = none ? t('There are no responses yet') : t('A workbook of the answers, with typed columns')
+    menu.item(t('Copy responses for bento/dash'), () => {
+      const json = dashJson()
+      if (json === null) return
+      if (!navigator.clipboard) { status(t('The browser did not allow copying.')); return }
+      navigator.clipboard.writeText(json).then(
+        () => status(t('Copied. In bento/dash, use Replace from JSON.'), 9000),
+        () => status(t('The browser did not allow copying.')),
+      )
+    }, { hint: dashHint, off: none })
+    menu.item(t('Save responses as a bento/dash data file…'), () => {
+      const json = dashJson()
+      if (json !== null) downloadFile(json, `${fileBase(store.doc.title)} responses.bento-dash.json`)
+    }, { hint: dashHint, off: none })
+    menu.separator()
+    const labels: Record<ThemeChoice, string> = {
+      auto: t('Theme: match the system'), light: t('Theme: light'), dark: t('Theme: dark'),
+    }
+    for (const c of THEME_CHOICES) menu.item(labels[c], () => { setTheme(c) }, { selected: c === themeChoice() })
+  }
+
+  // ─────────────────────────────────────────────────────────── keys
+
+  undoBtn.onclick = () => store.undo()
+  redoBtn.onclick = () => store.redo()
+  saveBtn.onclick = () => { void doSave() }
+
+  const inTextField = (el: EventTarget | null): boolean => {
+    const n = el as HTMLElement | null
+    return !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable)
+  }
+  window.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+    const key = e.key.toLowerCase()
+    if (key === 's') {
+      e.preventDefault()
+      void doSave()
+    } else if (key === 'z' || key === 'y') {
+      // inside a text field ⌘Z is the field's own undo
+      if (inTextField(e.target)) return
+      e.preventDefault()
+      if (key === 'y' || e.shiftKey) store.redo()
+      else store.undo()
+    }
+  })
+
+  // ─────────────────────────────────────────────────────────── recovery
+  //
+  // An imported response is in memory and, until the next save, nowhere else.
+  // The recovery snapshot (IndexedDB, keyed by docId) keeps it across a closed
+  // tab; where the browser can rewrite the file itself, the file is quietly
+  // kept current instead.
+
+  let autosaveTimer = 0
+  /** the revision the recovery snapshot holds, when one was really stored */
+  let keptRevision = -1
+  const autosave = (): void => {
+    window.clearTimeout(autosaveTimer)
+    autosaveTimer = window.setTimeout(() => {
+      if (store.readOnly || !store.dirty) return
+      if (hasFileHandle()) { void doSave(true); return }
+      // never a sealed form's plaintext into IndexedDB (PLATFORM §4)
+      if (isBodySealed()) return
+      const revision = store.revision
+      void putRecovery(store.doc).then((stored) => { if (stored) keptRevision = revision })
+    }, 2500)
+  }
+  store.on('doc', autosave)
+  store.on('dirty', autosave)
+  // Ask before leaving when something would really be lost: unsaved, and not
+  // in a recovery snapshot a later window could find.
+  window.addEventListener('beforeunload', (e) => {
+    if (store.dirty && !store.readOnly && (!onDisk || keptRevision !== store.revision)) e.preventDefault()
+  })
+  void pruneOld()
+  if (!store.readOnly && !fromStarter) void checkRecovery()
+
+  async function checkRecovery(): Promise<void> {
+    const snap = await getRecovery(store.doc.docId)
+    if (!snap) return
+    const recovered = gate(snap.json)
+    if (!recovered) return
+    if (docContentKey(recovered, {}) === docContentKey(store.doc, {})) return
+    const extra = responseList(recovered).filter((r) => !Object.hasOwn(store.doc.responses ?? {}, r.rid)).length
+    notice(
+      notices,
+      extra > 0
+        ? t('This browser kept {n} response(s) that are not in this file.', { n: extra })
+        : t('This browser kept a different version of this form than the file holds.'),
+      { label: t('Restore'), run: () => restore(recovered) },
+    )
+  }
+
+  /** Bring a recovery snapshot back. The questions go through replaceDoc
+   *  (undoable; the store keeps the live key and responses), then the
+   *  snapshot's responses are merged in one by one, judged like any import. */
+  function restore(recovered: FormDoc): void {
+    const theirs = Object.values(recovered.responses ?? {})
+    const theirKey = recovered.collect
+    store.replaceDoc(recovered)
+    store.commit(() => {
+      // A key minted in this window and never saved cannot be the one any
+      // copy was sealed to; the snapshot's key may be.
+      if (keyUnsaved && theirKey?.pub && theirKey.priv) {
+        store.doc.collect = theirKey
+        keyUnsaved = false
+      }
+      for (const raw of theirs) {
+        const r = readResponse(store.doc, raw)
+        if (!r) continue
+        if (raw.test === true) r.test = true
+        acceptResponse(store.doc, r)
+      }
+    }, { undoable: false })
+    status(t('Restored. Save to keep it in the file.'))
+  }
+
+  // ─────────────────────────────────────────────────────────── go
+
+  if (frozen) notice(notices, NEWER())
+  if (repaired.length) notice(notices, t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+  paintChrome()
+  show('build')
+  void ensureKey()
+
+  // The scripting surface (PLATFORM §7). `doc` is the live document, key
+  // and responses included; the clipboard copy is the one that leaves them out.
+  publish({
+    format: FORMAT,
+    version: APP_VERSION,
+    get doc() { return store.doc },
+    // the bytes a save would write
+    serialize: () => serializeFile(store.doc),
+    loadDoc: (json: string | object): boolean => {
+      const next = gate(typeof json === 'string' ? json : JSON.stringify(json))
+      if (!next || store.readOnly) return false
+      store.replaceDoc(next)
+      return true
+    },
+    respondentCopy: () => respondentCopy(store.doc),
+    // the form copy as a whole file, for tests and scripts
+    serializeCopy: (): string | null => {
+      const copy = respondentCopy(store.doc)
+      return copy ? serializeFile(copy) : null
+    },
+    importResponses: (texts: string[]) => importTexts(texts),
+    toCSV: () => toCSV(store.doc),
+    // the counted responses as a bento/dash document (dashdoc.ts)
+    toDashDoc: () => toDashDoc(store.doc),
+  })
+}
+
+// ───────────────────────────────────────────────────────────── boot
+//
+// Last in the file on purpose: the constants above are module-level `const`s,
+// and a boot that ran before them would read them uninitialised.
+
+const embedded = readEmbeddedDoc() ?? ''
+
+if (parseEnvelope(embedded)) {
+  // A password-protected form. This build has no password gate yet, so it
+  // refuses rather than guess: opening it as a new form would put an empty
+  // one a single save away from overwriting the encrypted one.
+  refuse(t('This form is password-protected, and this version of bento/form cannot unlock it yet.'))
+} else {
+  const res = parseDoc(embedded)
+  if (res.ok) {
+    if (isOwnerFile(res.doc)) bootOwner(res.doc, res.repaired, res.frozen, false)
+    else bootFill(res.doc, res.frozen)
+  }
+  // THE ONLY path to the starter: a shell with nothing in it.
+  else if (res.err === 'empty') bootOwner(starterDoc(), [], undefined, true)
+  else refuse(res.detail)
+}

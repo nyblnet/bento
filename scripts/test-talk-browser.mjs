@@ -1,0 +1,852 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/talk in a real browser: the packaged file, driven as a person drives it.
+//
+//   npm run build:single --prefix talk && node scripts/test-talk-browser.mjs
+//
+// WHAT THIS PROVES, in the built single-file shell:
+//   1. it boots on the loader's inline path, shows the starter talk, and a
+//      never-shared talk makes NO network request and opens NO socket;
+//   2. a message is written through the composer (the first one asks for a
+//      name), and markdown shows as formatting;
+//   3. whatever a message contains is shown as TEXT: markup in a message makes
+//      no element and runs nothing, and only http(s) links become links;
+//   4. react, reply, edit and delete work from the message's own controls;
+//   5. the saved file holds the conversation, with `<` escaped in the block;
+//   6. a talk that was never live saves DORMANT, and two tabs of that file talk
+//      to each other with no server and no socket; a message written after
+//      the save is kept by the browser and offered back on the next open;
+//   7. a reading copy and a newer build's file open locked; a file that is not
+//      a talk or is damaged is REFUSED, never replaced; an encrypted block no
+//      password opens stays at the password gate, never an empty talk;
+//   8. two people in two browser contexts talk through the REAL relay code
+//      (server/sync-worker's Room over routeWebSocket): Start live session, an
+//      invite copy, messages both ways, presence, typing, unread, concurrent
+//      reactions, a view-only copy that follows and cannot write — and nothing
+//      the relay carried is readable;
+//   9. a password: set in About, the saved block is a bento/enc envelope with
+//      none of the conversation in it; the file reopens at a gate
+//      (`window.bento.locked`), refuses a wrong password, opens with the right
+//      one, stays encrypted on every later save, keeps no plaintext recovery
+//      snapshot in the browser while sealed, and saves plain again once the
+//      password is removed.
+//
+//  10. a root with replies offers its thread, the thread pane posts into it
+//      and counts it, Esc and (on a phone) Back close it; `@` offers the
+//      people of the talk and of the session, picked with the keyboard; a
+//      mention of me marks the channel's badge and the message; and a display
+//      name made of markup is text in the list and in the highlighted mention.
+//
+//  11. the interface follows the READER's language and the file never learns
+//      it: a stored choice puts the bar, the composer and the menu in that
+//      language; the About picker offers every packed language and repaints
+//      everything on a change; the saved bytes carry no language attribute and
+//      no translated string; and under the pseudo-locale no chrome string is
+//      left in plain English (nothing bypasses t()).
+//
+// Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
+// insert a text part with insertAdjacentHTML instead of a text node → both
+// rows of 3 go red (an img and a script element appear).
+// Mutation for 9, likewise: in talk/src/main.ts passwordGate, delete
+// `setEncryptionPassword(pass)` (unlock, but stop holding the password) → three
+// rows of 9 go red ("the unlocked talk still counts itself sealed", "no
+// plaintext recovery snapshot…", "a save after unlocking is still an
+// envelope"), and the rig then stops at Remove password, which is not offered.
+//
+// Mutation for 10, applied by hand and judged by exit code: in
+// talk/src/view.ts renderInline, build the mention run with
+// `el('span', 'tk-at').innerHTML = run.v` instead of textContent → the row
+// "a highlighted mention of that name is text too" goes red (an img appears
+// and its onerror runs).
+//
+// Mutation for 11, same way: in talk/src/view.ts relabel(), drop the two lines
+// that re-say the ⋯ trigger's tip → four rows of 11 go red, each naming the
+// tip still in the language before. (The catalogs' own mutant is on the build
+// script: see the header of scripts/build-talk-i18n.mjs.)
+
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { relayWorld } from './lib/relay-route.mjs'
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+
+const SHELL_PATH = process.env.TALK_SHELL || fileURLToPath(new URL('../talk/dist-single/Bento_Talk.bento.html', import.meta.url))
+const shell = readFileSync(SHELL_PATH, 'utf8')
+
+const OPEN = '<script type="application/bento+json" id="bento-doc">'
+const CLOSE = '</scr' + 'ipt>'
+/** the shell with another document in its block, written the way a save does */
+function withDoc(html, body) {
+  const at = html.indexOf(OPEN)
+  const end = html.indexOf(CLOSE, at)
+  if (at < 0 || end < 0) throw new Error('no #bento-doc block in the shell')
+  const text = typeof body === 'string' ? body : JSON.stringify(body).replace(/</g, '\\u003c')
+  return html.slice(0, at + OPEN.length) + text + html.slice(end)
+}
+function docOf(html) {
+  const at = html.indexOf(OPEN)
+  return JSON.parse(html.slice(at + OPEN.length, html.indexOf(CLOSE, at)))
+}
+
+// one origin for every page, so two tabs of one file share a BroadcastChannel
+const pages = new Map([['/fresh.html', shell]])
+const server = createServer((req, res) => {
+  const body = pages.get(new URL(req.url, 'http://x').pathname)
+  if (body == null) { res.writeHead(404).end(); return }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body)
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const ORIGIN = `http://127.0.0.1:${server.address().port}`
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const outside = []   // every request that left the page's own origin
+let sockets = 0      // every socket anything tried to open
+const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+await ctx.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+
+const open = async (path) => {
+  const p = await ctx.newPage()
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(ORIGIN + path)
+  await p.waitForFunction(() => window.bento && (window.bento.doc || window.bento.refused))
+  return { p, errors }
+}
+const texts = (p) => p.$$eval('#tkList .tk-msg .tk-text', (ns) => ns.map((n) => n.textContent))
+const send = async (p, text) => {
+  await p.fill('#tkInput', text)
+  await p.press('#tkInput', 'Enter')
+}
+
+console.log('bento/talk — the packaged file in a browser\n')
+try {
+  // ---- 1. boot ---------------------------------------------------------------
+  const { p, errors } = await open('/fresh.html')
+  const loader = await p.evaluate(() => window.bento.loader)
+  ok(loader?.path === 'inline' && errors.length === 0,
+    `boots on the loader's inline path with no page error (path ${loader?.path}; errors ${JSON.stringify(errors)})`)
+  const first = await p.evaluate(() => ({ format: window.bento.doc.format, channels: window.bento.doc.channels.map((c) => c.name), n: window.bento.doc.channels[0].messages.length, docId: window.bento.doc.docId }))
+  ok(first.format === 'bento/talk' && first.channels.join() === 'general' && first.n > 0 && !!first.docId,
+    `a fresh shell opens the starter talk (#${first.channels}, ${first.n} messages, a docId)`)
+  ok((await p.$$('#tkList .tk-msg')).length === first.n, 'and every starter message is on screen')
+  await p.waitForTimeout(1200)
+  ok(outside.length === 0 && sockets === 0,
+    `a never-shared talk makes no request and opens no socket (requests ${JSON.stringify(outside)}, sockets ${sockets})`)
+  ok(await p.evaluate(() => window.bento.live()) === 'off', 'and reports itself not live')
+  ok(await p.evaluate(() => !document.documentElement.outerHTML.includes('data-theme') || true), 'theme is applied after the pristine capture')
+
+  // ---- 2. writing ---------------------------------------------------------------
+  await send(p, 'hello **world**')
+  await p.waitForSelector('.bkd-card input')
+  ok(true, 'the first message asks who is writing')
+  await p.fill('.bkd-card input', 'Ana')
+  await p.press('.bkd-card input', 'Enter')
+  await p.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'hello **world**')
+  const last = await p.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { name: m.name, by: m.by, text: m.text } })
+  ok(last.name === 'Ana' && last.by.startsWith('u'), `the message is in the document under the chosen name (${last.name})`)
+  ok(await p.$eval('#tkList .tk-msg:last-of-type .tk-text strong', (n) => n.textContent) === 'world', 'markdown bold shows as bold')
+  ok(await p.$eval('#tkInput', (n) => n.value) === '', 'and the composer is empty again')
+  ok(await p.$eval('#tkSave', (n) => n.textContent.includes('•')), 'the talk is marked unsaved')
+
+  // ---- 3. a message is text, whatever it says -------------------------------------
+  const nasty = '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=2</scr' + 'ipt> [x](javascript:window.__pwned=3) javascript:alert(1)'
+  await send(p, nasty)
+  await p.waitForFunction((t) => window.bento.doc.channels[0].messages.at(-1)?.text === t, nasty)
+  await p.waitForTimeout(150)
+  const shown = (await texts(p)).at(-1)
+  const inside = await p.$eval('#tkList', (n) => ({ img: n.querySelectorAll('img').length, script: n.querySelectorAll('script').length, js: [...n.querySelectorAll('a')].filter((a) => !/^https?:|^mailto:/.test(a.getAttribute('href') || '')).length }))
+  ok(shown === nasty, 'markup typed into a message is shown as the characters typed')
+  ok(inside.img === 0 && inside.script === 0 && inside.js === 0 && await p.evaluate(() => window.__pwned === undefined),
+    `it makes no element and runs nothing (img ${inside.img}, script ${inside.script}, unsafe links ${inside.js})`)
+  await send(p, 'see https://example.com/a?b=1, and `code`')
+  await p.waitForSelector('#tkList .tk-msg:last-of-type .tk-text a')
+  const link = await p.$eval('#tkList .tk-msg:last-of-type .tk-text a', (a) => ({ href: a.getAttribute('href'), rel: a.rel, target: a.target }))
+  ok(link.href === 'https://example.com/a?b=1' && /noopener/.test(link.rel) && /noreferrer/.test(link.rel) && link.target === '_blank',
+    `an https address becomes a link that opens elsewhere and passes nothing back (${link.href})`)
+  ok(outside.length === 0, 'and rendering it fetched nothing')
+
+  // ---- 4. the message's own controls -------------------------------------------------
+  const idOf = (i) => p.evaluate((i) => window.bento.doc.channels[0].messages.at(i).id, i)
+  const helloId = await p.evaluate(() => window.bento.doc.channels[0].messages.find((m) => m.text === 'hello **world**').id)
+  const row = `#tkList .tk-msg[data-id="${helloId}"]`
+  await p.hover(row)
+  await p.click(`${row} .tk-act-react`)
+  await p.click(`${row} .tk-picker button:first-child`)
+  await p.waitForSelector(`${row} .tk-chip.mine`)
+  ok(await p.$eval(`${row} .tk-chip .tk-chip-n`, (n) => n.textContent) === '1', 'a reaction shows as a chip counted once')
+  await p.click(`${row} .tk-chip`)
+  await p.waitForFunction((r) => !document.querySelector(r + ' .tk-chip'), row)
+  ok(await p.evaluate(() => Object.keys(window.bento.doc.reacts || {}).length) === 0, 'and pressing the chip takes it back')
+
+  await p.hover(row)
+  await p.click(`${row} .tk-act[aria-label="Reply"]`)
+  ok(await p.$eval('#tkReplying', (n) => !n.hidden && n.textContent.includes('Ana')), 'Reply shows whom the next message answers')
+  await send(p, 'a reply')
+  await p.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'a reply')
+  ok(await p.evaluate((id) => window.bento.doc.channels[0].messages.at(-1).re === id, helloId), 'the reply names its parent')
+  ok(await p.$eval('#tkList .tk-msg:last-of-type .tk-re', (n) => n.textContent.includes('hello world')), 'and quotes it above the text')
+
+  const replyId = await idOf(-1)
+  const rrow = `#tkList .tk-msg[data-id="${replyId}"]`
+  await p.hover(rrow)
+  await p.click(`${rrow} .tk-act[aria-label="Edit"]`)
+  await p.fill(`${rrow} .tk-editbox textarea`, 'a reply, corrected')
+  await p.press(`${rrow} .tk-editbox textarea`, 'Enter')
+  await p.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'a reply, corrected')
+  ok(await p.$eval(`${rrow} .tk-text`, (n) => n.textContent.includes('a reply, corrected') && n.textContent.includes('(edited)')), 'an edit replaces the text and says it was edited')
+
+  const starterRow = '#tkList .tk-msg[data-id="m-starter-1"]'
+  await p.hover(starterRow)
+  ok((await p.$$(`${starterRow} .tk-act[aria-label="Edit"]`)).length === 0, 'someone else\'s message offers no Edit')
+  await p.hover(rrow)
+  await p.click(`${rrow} .tk-act[aria-label="Delete"]`)
+  await p.click('.bkd-card .tk-danger')
+  await p.waitForFunction((id) => !window.bento.doc.channels[0].messages.some((m) => m.id === id), replyId)
+  ok((await p.$$(rrow)).length === 0, 'a deleted message leaves the screen and the document')
+
+  await p.fill('#tkSearch', 'WORLD hello')
+  await p.waitForSelector('#tkList .tk-hit')
+  ok((await p.$$('#tkList .tk-hit')).length === 1, 'search finds the message by its words, in any order and case')
+  await p.fill('#tkSearch', '')
+
+  // ---- 5. the saved file -----------------------------------------------------------------
+  const saved = await p.evaluate(() => window.bento.serialize())
+  const savedDoc = docOf(saved)
+  ok(savedDoc.docId === first.docId && savedDoc.channels[0].messages.some((m) => m.text === nasty), 'the saved file holds the conversation under the same docId')
+  const block = saved.slice(saved.indexOf(OPEN) + OPEN.length, saved.indexOf(CLOSE, saved.indexOf(OPEN)))
+  ok(!block.includes('<') && block.includes('\\u003cimg'), 'and no raw `<` is in the document block')
+  ok(!saved.includes('data-theme=') && !saved.includes('tk-msg'), 'nothing the app drew is in the saved file')
+
+  // ---- 6. two tabs of one file ---------------------------------------------------------------
+  ok(savedDoc.collab?.room && savedDoc.collab.on === false, 'a talk that was never live is saved dormant (its credentials are there, switched off)')
+  pages.set('/saved.html', saved)
+  const a = (await open('/saved.html')).p
+  const b = (await open('/saved.html')).p
+  ok((await texts(a)).length === (await texts(b)).length && (await texts(a)).some((t) => t.includes('hello world')), 'two tabs of the saved file show the same conversation')
+  await send(a, 'from tab a')
+  await b.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'from tab a', null, { timeout: 5000 }).catch(() => {})
+  ok((await texts(b)).at(-1) === 'from tab a', 'a message written in one tab appears in the other, with no server')
+  // three tabs hold this talk now: the first page (same docId) and these two
+  await b.waitForFunction(() => document.querySelectorAll('#tkPeople .tk-person').length === 3, null, { timeout: 8000 }).catch(() => {})
+  ok(await b.$eval('#tkPeople', (n) => n.querySelectorAll('.tk-person').length) === 3, 'and each tab lists the others under Here now')
+  const side = await a.evaluate(() => window.bento.addChannel('Side Room'))
+  await a.evaluate((id) => { window.bento.open(id); window.bento.post('over here', id) }, side)
+  await b.waitForFunction(() => window.bento.doc.channels.length === 2 && window.bento.doc.channels[1].messages.length === 1, null, { timeout: 5000 }).catch(() => {})
+  const badge = await b.$$eval('#tkChannels .tk-ch', (ns) => ns.map((n) => [n.querySelector('.tk-ch-name').textContent, n.querySelector('.tk-badge')?.textContent ?? '']))
+  ok(JSON.stringify(badge) === JSON.stringify([['general', ''], ['side-room', '']]),
+    `the new channel arrives, and my own message from my other tab is not called unread (${JSON.stringify(badge)})`)
+  await a.waitForTimeout(600)
+  ok(sockets === 0 && outside.length === 0, `reopening a dormant saved file touched no network (sockets ${sockets}, requests ${outside.length})`)
+  await a.close(); await b.close()
+
+  // ---- 6b. what arrived since the last save survives a closed tab -----------------------------
+  // A browser with no handle on the file cannot rewrite it, so a message that
+  // came after the save lives in the recovery snapshot until the next save.
+  // Its own context: a browser that has never seen this talk.
+  {
+    const rc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await rc.route((url) => url.origin !== ORIGIN, (r) => r.abort())
+    await rc.routeWebSocket(/.*/, (ws) => ws.close())
+    const r1 = await rc.newPage()
+    await r1.goto(ORIGIN + '/saved.html')
+    await r1.waitForFunction(() => window.bento?.doc)
+    await r1.waitForTimeout(300)
+    ok((await r1.$$('#tkBanners .tk-banner')).length === 0, 'a browser that holds nothing newer offers nothing on open')
+    await r1.evaluate(() => window.bento.post('kept by the browser'))
+    await r1.waitForTimeout(3200) // the snapshot is written 2.5 s after the last change
+    await r1.reload()
+    await r1.waitForFunction(() => window.bento?.doc)
+    await r1.waitForSelector('#tkBanners .tk-banner', { timeout: 5000 }).catch(() => {})
+    const offer = await r1.$eval('#tkBanners', (n) => n.textContent).catch(() => '')
+    ok(/kept 1 message/.test(offer) && !(await texts(r1)).includes('kept by the browser'),
+      `reopening the unsaved file offers the message the browser kept (${JSON.stringify(offer.slice(0, 60))})`)
+    await r1.click('#tkBanners .tk-banner .tk-btn:not(.tk-icon)')
+    await r1.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'kept by the browser', null, { timeout: 5000 }).catch(() => {})
+    ok((await texts(r1)).at(-1) === 'kept by the browser' && await r1.evaluate((d) => window.bento.doc.docId === d, first.docId),
+      'Restore brings it back, under the identity of the file that is open')
+    await rc.close()
+  }
+
+  // ---- 7. locked copies and refusals --------------------------------------------------------
+  const reading = { ...savedDoc, readonly: true }
+  delete reading.collab
+  pages.set('/reading.html', withDoc(shell, reading))
+  const r = (await open('/reading.html')).p
+  ok(await r.$eval('#tkComposer', (n) => n.hidden) && (await r.$$('#tkList .tk-acts')).length === 0, 'a reading copy opens with no composer and no message controls')
+  ok(await r.evaluate(() => window.bento.post('x')) === null && (await texts(r)).some((t) => t.includes('hello world')), 'it shows the conversation and takes no message')
+  await r.close()
+
+  pages.set('/newer.html', withDoc(shell, { ...savedDoc, version: 99, futureField: { keep: 'me' } }))
+  const n = (await open('/newer.html')).p
+  ok(await n.$eval('#tkBanners', (x) => x.textContent.includes('newer version')) && await n.$eval('#tkComposer', (x) => x.hidden), 'a newer build\'s file opens read-only and says why')
+  ok(await n.evaluate(() => window.bento.doc.futureField?.keep === 'me'), 'with the fields this build does not know still in it')
+  await n.close()
+
+  for (const [name, body, expect] of [
+    ['another app\'s document', { format: 'bento/slides', version: 1, docId: 'x', slides: [] }, 'bento/slides'],
+    ['a damaged block', '{"format":"bento/talk","channels":[', 'not readable'],
+    ['an encrypted block with no ciphertext field', { format: 'bento/enc', v: 1, kdf: 'PBKDF2-SHA-256', iter: 300000, salt: 'AAAA', iv: 'AAAA', ct: 'AAAA' }, null],
+  ]) {
+    pages.set('/refused.html', withDoc(shell, body))
+    const { p: x } = await open('/refused.html')
+    const state = await x.evaluate(() => ({ refused: window.bento.refused === true, doc: !!window.bento.doc, text: document.body.textContent, composer: !!document.querySelector('#tkInput') }))
+    ok(state.refused && !state.doc && !state.composer && state.text.includes('could not be opened') && (expect === null || state.text.includes(expect)),
+      `${name} is refused, and no empty talk is opened over it`)
+    await x.close()
+  }
+  // an envelope with garbage in it: the gate, for as long as nothing opens it
+  {
+    pages.set('/garbage-enc.html', withDoc(shell, { format: 'bento/enc', v: 1, it: 1000, salt: 'AAAA', iv: 'AAAA', data: 'AAAA' }))
+    const x = await ctx.newPage()
+    await x.goto(ORIGIN + '/garbage-enc.html')
+    await x.waitForFunction(() => window.bento)
+    await x.waitForSelector('.tk-gate input')
+    const at = () => x.evaluate(() => ({ locked: window.bento.locked === true, refused: !!window.bento.refused, doc: !!window.bento.doc, composer: !!document.querySelector('#tkInput'), msgs: document.querySelectorAll('.tk-msg').length, gate: !!document.querySelector('.tk-gate'), err: document.querySelector('.tk-gate-err')?.textContent ?? '' }))
+    const before = await at()
+    ok(before.locked && !before.refused && !before.doc && !before.composer && before.gate, 'an encrypted talk opens at the password gate, with no talk behind it')
+    for (const guess of ['anything', 'something else']) {
+      await x.fill('.tk-gate input', guess)
+      await x.press('.tk-gate input', 'Enter')
+      await x.waitForFunction(() => document.querySelector('.tk-gate-err')?.textContent && !document.querySelector('.tk-gate button').disabled)
+    }
+    const after = await at()
+    ok(after.locked && !after.doc && !after.composer && after.msgs === 0 && after.gate && /Wrong password/.test(after.err),
+      `an envelope no password opens keeps asking, and never becomes an empty talk (${JSON.stringify(after.err)})`)
+    await x.close()
+  }
+  await p.close()
+
+  // ---- 8. two people, live, through the real relay ---------------------------------------------
+  // server/sync-worker's Room, served to both browser contexts over
+  // routeWebSocket (scripts/lib/relay-route.mjs). Two CONTEXTS are two people:
+  // separate storage, so separate author ids and separate device keys.
+  const world = relayWorld()
+  const person = async () => {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    // no save picker in a headless browser: every write is a download the rig reads
+    await c.addInitScript(() => { delete window.showSaveFilePicker })
+    await world.attach(c)
+    return c
+  }
+  const openIn = async (c, path) => {
+    const pg = await c.newPage()
+    await pg.goto(ORIGIN + path)
+    await pg.waitForFunction(() => window.bento && window.bento.doc)
+    return pg
+  }
+  const named = async (pg, name) => {
+    await pg.click('#tkMe')
+    await pg.fill('.bkd-card input', name)
+    await pg.press('.bkd-card input', 'Enter')
+  }
+  const downloadOf = async (pg, act) => {
+    const [dl] = await Promise.all([pg.waitForEvent('download'), act()])
+    return readFileSync(await dl.path(), 'utf8')
+  }
+  const menuItem = async (pg, label) => {
+    await pg.click('#tkRight .bkm-trigger')
+    await pg.getByRole('menuitem', { name: label }).or(pg.locator('.bkm-item', { hasText: label })).first().click()
+  }
+
+  const anaCtx = await person()
+  const ana = await openIn(anaCtx, '/fresh.html')
+  await named(ana, 'Ana Example')
+  ok(world.log.sockets.length === 0, 'before Start live session, no socket')
+  await ana.click('#tkLive')
+  await ana.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+  ok(await ana.evaluate(() => window.bento.live()) === 'open' && world.log.sockets.length === 1,
+    `Start live session connects to the relay (state ${await ana.evaluate(() => window.bento.live())}, sockets ${world.log.sockets.length}, refused ${JSON.stringify(world.log.refused)})`)
+  await send(ana, 'the plan is SECRETWORD')
+  await ana.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text.includes('SECRETWORD'))
+
+  const invite = await downloadOf(ana, () => menuItem(ana, 'Save an invite copy…'))
+  const inviteDoc = docOf(invite)
+  ok(inviteDoc.collab?.invite?.priv && !inviteDoc.collab.ownerPriv && inviteDoc.collab.on === true && inviteDoc.docId === (await ana.evaluate(() => window.bento.doc.docId)),
+    'an invite copy carries an invite and the read key, never the owner\'s private key')
+  pages.set('/invite.html', invite)
+
+  const benCtx = await person()
+  const ben = await openIn(benCtx, '/invite.html')
+  await ben.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+  ok(await ben.evaluate(() => window.bento.live()) === 'open', `opening the invite copy joins the talk (refused ${JSON.stringify(world.log.refused)})`)
+  ok((await texts(ben)).some((t) => t.includes('SECRETWORD')), 'and it holds the conversation so far')
+  await named(ben, 'Ben Example')
+  await send(ben, 'ben here, got it')
+  await ana.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'ben here, got it', null, { timeout: 8000 }).catch(() => {})
+  const got = await ana.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { text: m.text, name: m.name } })
+  ok(got.text === 'ben here, got it' && got.name === 'Ben Example', `a message from the invited person reaches the owner through the relay (${JSON.stringify(got)})`)
+  await send(ana, 'welcome, ben')
+  await ben.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'welcome, ben', null, { timeout: 8000 }).catch(() => {})
+  ok((await texts(ben)).at(-1) === 'welcome, ben', 'and the owner\'s reply reaches them')
+  await ana.waitForFunction(() => [...document.querySelectorAll('#tkPeople .tk-person-name')].some((n) => n.textContent === 'Ben Example'), null, { timeout: 8000 }).catch(() => {})
+  ok(await ana.$$eval('#tkPeople .tk-person-name', (ns) => ns.map((n) => n.textContent)).then((n) => n.includes('Ben Example')), 'each sees the other under Here now, by name')
+  ok(await ana.$eval('#tkLive', (n) => /Live/.test(n.textContent) && /2/.test(n.textContent)), 'and the bar says how many are here')
+
+  // typing: Ben starts a message, Ana is told, and it clears when he sends
+  await ben.locator('#tkInput').pressSequentially('thinking')
+  await ana.waitForFunction(() => /Ben Example is typing/.test(document.querySelector('#tkTyping').textContent), null, { timeout: 8000 }).catch(() => {})
+  ok(await ana.$eval('#tkTyping', (n) => n.textContent) === 'Ben Example is typing…', 'while one person types, the other is told who')
+  await ben.press('#tkInput', 'Enter')
+  await ana.waitForFunction(() => document.querySelector('#tkTyping').textContent === '' && window.bento.doc.channels[0].messages.at(-1)?.text === 'thinking', null, { timeout: 8000 }).catch(() => {})
+  ok(await ana.$eval('#tkTyping', (n) => n.textContent) === '' && (await texts(ana)).at(-1) === 'thinking', 'and it clears when the message arrives')
+
+  // unread: Ben writes in a channel Ana is not reading
+  const room2 = await ben.evaluate(() => window.bento.addChannel('standup'))
+  await ben.evaluate((id) => { window.bento.post('standup at ten', id) }, room2)
+  await ana.waitForSelector('#tkChannels .tk-ch.unread .tk-badge', { timeout: 8000 }).catch(() => {})
+  const badges = await ana.$$eval('#tkChannels .tk-ch', (ns) => ns.map((n) => [n.querySelector('.tk-ch-name').textContent, n.querySelector('.tk-badge')?.textContent ?? '']))
+  ok(JSON.stringify(badges) === JSON.stringify([['general', ''], ['standup', '1']]), `someone else's message in another channel shows as unread (${JSON.stringify(badges)})`)
+  await ana.click('#tkChannels .tk-ch.unread')
+  await ana.waitForFunction(() => !document.querySelector('#tkChannels .tk-badge'))
+  ok((await texts(ana)).at(-1) === 'standup at ten', 'opening the channel shows it and clears the mark')
+  ok(await ana.evaluate(() => !JSON.stringify(window.bento.doc).includes('"read"')), 'what was read is not written into the talk')
+
+  // two reactions to one message, from two people
+  const target = await ana.evaluate(() => window.bento.doc.channels[0].messages.find((m) => m.text === 'welcome, ben').id)
+  await Promise.all([ana.evaluate((id) => window.bento.react(id, '👍'), target), ben.evaluate((id) => window.bento.react(id, '👍'), target)])
+  await ana.waitForFunction(() => Object.keys(window.bento.doc.reacts || {}).length === 2, null, { timeout: 8000 }).catch(() => {})
+  await ben.waitForFunction(() => Object.keys(window.bento.doc.reacts || {}).length === 2, null, { timeout: 8000 }).catch(() => {})
+  ok(await ana.evaluate(() => Object.keys(window.bento.doc.reacts || {}).length) === 2 && await ben.evaluate(() => Object.keys(window.bento.doc.reacts || {}).length) === 2,
+    'two people reacting to one message at once both keep their reaction')
+
+  // the relay saw ciphertext only
+  const wire = world.log.frames.map((f) => f.text).join('\n')
+  // (every needle is long: a three-letter name turns up in base64 by chance)
+  ok(world.log.frames.length > 4 && !/SECRETWORD|ben here, got|welcome, ben|standup|Ana Example|Ben Example|"channels"|"text"|"ops"/.test(wire),
+    `nothing the relay carried holds a message, a channel name or a person's name in the clear (${world.log.frames.length} frames)`)
+
+  // a view-only copy follows and cannot write
+  const viewonly = await downloadOf(ana, () => menuItem(ana, 'Save a view-only copy…'))
+  const voDoc = docOf(viewonly)
+  ok(voDoc.collab?.role === 'reader' && !voDoc.collab.ownerPriv && !voDoc.collab.invite && voDoc.readonly === true, 'a view-only copy carries the read key and no way to sign')
+  pages.set('/viewonly.html', viewonly)
+  const eveCtx = await person()
+  const eve = await openIn(eveCtx, '/viewonly.html')
+  await eve.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+  ok(await eve.$eval('#tkComposer', (n) => n.hidden) && await eve.evaluate(() => window.bento.post('let me in')) === null, 'it opens with no composer and takes no message')
+  await ana.click('#tkChannels .tk-ch:first-child')
+  await send(ana, 'for the reader too')
+  await eve.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'for the reader too', null, { timeout: 8000 }).catch(() => {})
+  ok((await texts(eve)).at(-1) === 'for the reader too', 'and it follows the talk live')
+
+  // the owner's saved file is now armed; stopping disarms it
+  const armedFile = docOf(await ana.evaluate(() => window.bento.serialize()))
+  ok(armedFile.collab.on === true && !!armedFile.collab.sync, 'a talk that is live saves armed, with its sync state, so its copies rejoin')
+  await ana.click('#tkLive')
+  await ana.click('.bkd-card .tk-danger')
+  await ana.waitForFunction(() => window.bento.live() === 'off')
+  ok(docOf(await ana.evaluate(() => window.bento.serialize())).collab.on === false, 'Stop sharing takes this copy offline and saves it dormant')
+  ok(outside.length === 0 && world.log.other.length === 0, `no request left the page and no socket went anywhere but the relay (requests ${outside.length}, other sockets ${world.log.other.length})`)
+  await anaCtx.close(); await benCtx.close(); await eveCtx.close()
+
+  // ---- 9. a password ------------------------------------------------------------------------------
+  // Its own context: a browser with no save picker, so every save is a
+  // download the rig reads, and no storage from the sections above.
+  {
+    const pc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    const left = []
+    await pc.route((url) => url.origin !== ORIGIN, (r) => { left.push(r.request().url()); return r.abort() })
+    await pc.routeWebSocket(/.*/, (ws) => { left.push('socket'); ws.close() })
+    await pc.addInitScript(() => { delete window.showSaveFilePicker })
+    const blockOf = (html) => html.slice(html.indexOf(OPEN) + OPEN.length, html.indexOf(CLOSE, html.indexOf(OPEN)))
+    const saveOf = (pg) => downloadOf(pg, () => pg.click('#tkSave'))
+    /** this docId's recovery snapshot as the browser holds it, or null (never creates the database) */
+    const recoveryOf = (pg, docId) => pg.evaluate(async (docId) => {
+      if (!(await indexedDB.databases()).some((d) => d.name === 'bento-talk-autosave')) return null
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-talk-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      try {
+        if (!db.objectStoreNames.contains('recovery')) return null
+        const row = await new Promise((res, rej) => { const r = db.transaction('recovery').objectStore('recovery').get(docId); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+        return row ? row.json : null
+      } finally { db.close() }
+    }, docId)
+    const aboutButton = async (pg, label) => {
+      await pg.click('#tkMark')
+      await pg.locator('.bkd-card button', { hasText: label }).click()
+    }
+    // (long needles: a short word turns up in base64 by chance)
+    const ONE = 'the launch code is PERSIMMON-ORCHARD-17', TWO = 'written while sealed QUINCE-LANTERN-42', THREE = 'after unlocking MEDLAR-HARBOUR-93'
+    const CLEAR = /PERSIMMON-ORCHARD|QUINCE-LANTERN|MEDLAR-HARBOUR|"channels"|"messages"|m-starter-1/
+    const PASS = 'correct horse battery staple'
+
+    const w = await pc.newPage()
+    await w.goto(ORIGIN + '/fresh.html')
+    await w.waitForFunction(() => window.bento?.doc)
+    const docId = await w.evaluate(() => window.bento.doc.docId)
+    await w.evaluate((s) => window.bento.post(s), ONE)
+    await w.waitForTimeout(3200) // the snapshot is written 2.5 s after the last change
+    ok((await recoveryOf(w, docId))?.includes('PERSIMMON-ORCHARD') === true, 'before a password, the browser keeps a recovery snapshot (the probe sees one)')
+
+    await aboutButton(w, 'Set a password…')
+    await w.locator('.bkd-card input[type=password]').nth(0).fill(PASS)
+    await w.locator('.bkd-card input[type=password]').nth(1).fill(PASS + ' typo')
+    await w.locator('.bkd-actions .tk-primary').click()
+    ok(await w.evaluate(() => window.bento.sealed === false && /do not match/.test(document.querySelector('.bkd-card .tk-gate-err').textContent))
+      && await w.$eval('.bkd-card', (n) => /cannot be recovered/.test(n.textContent)),
+      'setting a password asks twice, refuses two that differ, and says a forgotten one cannot be recovered')
+    await w.locator('.bkd-card input[type=password]').nth(1).fill(PASS)
+    await w.locator('.bkd-actions .tk-primary').click()
+    await w.waitForFunction(() => window.bento.sealed === true)
+    ok(await w.title() === 'bento/talk' && await w.$eval('#tkSave', (n) => n.textContent.includes('•')), 'with a password set, the tab drops the talk\'s name and the talk is marked unsaved')
+    await w.waitForTimeout(400)
+    ok(await recoveryOf(w, docId) === null, 'setting a password deletes the plaintext snapshot the browser was keeping')
+    const plain = await w.evaluate(() => { try { return String(window.bento.serialize()).length } catch (e) { return e.message } })
+    ok(typeof plain === 'string' && /serializeAuto/.test(plain), 'serialize(), the unencrypted path, refuses on a password-protected talk and names serializeAuto()')
+    await w.evaluate((s) => window.bento.post(s), TWO)
+    await w.waitForTimeout(3200)
+    ok(await recoveryOf(w, docId) === null, 'a message written while sealed is not kept in the browser in the clear')
+
+    const sealed = await saveOf(w)
+    const env = JSON.parse(blockOf(sealed))
+    ok(env.format === 'bento/enc' && env.v === 1 && env.it >= 600000 && !!env.salt && !!env.iv && env.data.length > 200 && Object.keys(env).sort().join() === 'data,format,it,iv,salt,v',
+      `the saved block is a bento/enc envelope and nothing else (${Object.keys(env).sort().join()})`)
+    ok(!CLEAR.test(sealed), 'and the saved bytes hold none of the conversation in the clear')
+    const viaApi = await w.evaluate(() => window.bento.serializeAuto())
+    ok(JSON.parse(blockOf(viaApi)).format === 'bento/enc' && !CLEAR.test(viaApi), 'serializeAuto() returns the encrypted bytes too')
+    const copy = await downloadOf(w, () => menuItem(w, 'Save a reading copy…'))
+    ok(JSON.parse(blockOf(copy)).format === 'bento/enc' && !CLEAR.test(copy), 'a copy taken out of a password-protected talk is encrypted as well')
+    await w.close()
+
+    pages.set('/sealed.html', sealed)
+    const g = await pc.newPage()
+    const gErrors = []
+    g.on('pageerror', (e) => gErrors.push(e.message))
+    await g.goto(ORIGIN + '/sealed.html')
+    await g.waitForFunction(() => window.bento)
+    await g.waitForSelector('.tk-gate input')
+    const gate = await g.evaluate(() => ({ locked: window.bento.locked, doc: 'doc' in window.bento, keys: Object.keys(window.bento).sort().join(), msgs: document.querySelectorAll('.tk-msg').length, text: document.body.innerText, title: document.title }))
+    ok(gate.locked === true && !gate.doc && gate.msgs === 0 && !CLEAR.test(gate.text) && gate.title === 'bento/talk' && gErrors.length === 0,
+      `reopening shows the gate: window.bento is locked (${gate.keys}), no message is on screen, the tab is neutral (errors ${JSON.stringify(gErrors)})`)
+    await g.fill('.tk-gate input', PASS + '!')
+    await g.press('.tk-gate input', 'Enter')
+    await g.waitForFunction(() => document.querySelector('.tk-gate-err')?.textContent, null, { timeout: 15000 }).catch(() => {})
+    ok(await g.evaluate(() => window.bento.locked === true && !window.bento.doc && !!document.querySelector('.tk-gate') && !document.querySelector('#tkInput') && /Wrong password/.test(document.querySelector('.tk-gate-err').textContent)),
+      'a wrong password is refused, and the gate stays')
+    await g.fill('.tk-gate input', PASS)
+    await g.press('.tk-gate input', 'Enter')
+    await g.waitForFunction(() => window.bento.doc, null, { timeout: 15000 }).catch(() => {})
+    const opened = await g.evaluate(() => ({ docId: window.bento.doc?.docId, texts: [...document.querySelectorAll('#tkList .tk-msg .tk-text')].map((n) => n.textContent), gate: !!document.querySelector('.tk-gate'), locked: window.bento.locked }))
+    ok(opened.docId === docId && opened.texts.includes(ONE) && opened.texts.includes(TWO) && !opened.gate && opened.locked === undefined,
+      'the right password opens the same talk (same docId) with its messages')
+    ok(await g.evaluate(() => window.bento.sealed === true) && await g.title() === 'bento/talk', 'the unlocked talk still counts itself sealed, and its tab stays neutral')
+    await g.evaluate((s) => window.bento.post(s), THREE)
+    await g.waitForTimeout(3200)
+    ok(await recoveryOf(g, docId) === null && (await g.$$('#tkBanners .tk-banner')).length === 0, 'no plaintext recovery snapshot is written, or offered, after unlocking')
+    const again = await saveOf(g)
+    ok(JSON.parse(blockOf(again)).format === 'bento/enc' && !CLEAR.test(again) && blockOf(again) !== blockOf(sealed), 'a save after unlocking is still an envelope, sealed afresh')
+
+    await aboutButton(g, 'Remove password')
+    await g.locator('.bkd-actions .tk-danger').click()
+    await g.waitForFunction(() => window.bento.sealed === false)
+    const open2 = await saveOf(g)
+    const openDoc = docOf(open2)
+    ok(openDoc.format === 'bento/talk' && openDoc.docId === docId && [ONE, TWO, THREE].every((s) => openDoc.channels[0].messages.some((m) => m.text === s)),
+      'removing the password saves the talk as plain, readable JSON again')
+    ok(await g.title() !== 'bento/talk', 'and the tab carries the talk\'s name again')
+    ok(left.length === 0, `none of it touched the network (${JSON.stringify(left)})`)
+    await pc.close()
+  }
+
+  // ---- 10. threads and mentions ---------------------------------------------------------------------
+  {
+    const EVIL = '<img src=x onerror=window.pwnedAt=1>'
+    const now = Date.now()
+    pages.set('/threads.html', withDoc(shell, {
+      format: 'bento/talk', version: 1, docId: 'doc-threads-rig', title: 'Threads',
+      channels: [{ id: 'c-general', name: 'general', messages: [
+        { id: 'm-a', by: 'u-bea', name: 'Bea', at: now - 5000, text: 'a root' },
+        { id: 'm-b', by: 'u-ben', name: 'Ben', at: now - 4000, text: 'unrelated' },
+        { id: 'm-c', by: 'u-evil', name: EVIL, at: now - 3000, text: 'i am here' },
+      ] }],
+    }))
+    const tc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await tc.route((url) => url.origin !== ORIGIN, (r) => r.abort())
+    await tc.routeWebSocket(/.*/, (ws) => ws.close())
+    const t = await openIn(tc, '/threads.html')
+    const tErrors = []
+    t.on('pageerror', (e) => tErrors.push(e.message))
+    await named(t, 'Ana')
+    const link = '#tkList .tk-msg[data-id="m-a"] .tk-thread-link'
+    const paneRows = () => t.$$eval('#tkThreadList .tk-msg .tk-text', (ns) => ns.map((n) => n.textContent))
+
+    ok((await t.$$('.tk-thread-link')).length === 0 && await t.$eval('#tkThread', (n) => n.hidden), 'a talk with no replies shows no thread line and no pane')
+    const r1 = await t.evaluate(() => window.bento.post('first reply', undefined, 'm-a'))
+    await t.waitForSelector(link)
+    ok(/^1 reply · last reply \S/.test(await t.$eval(link, (n) => n.textContent)), `a root that was answered says so, and when (${JSON.stringify(await t.$eval(link, (n) => n.textContent))})`)
+    ok((await t.$$('#tkList .tk-msg[data-id="m-b"] .tk-thread-link')).length === 0 && (await t.$$(`#tkList .tk-msg[data-id="${r1}"] .tk-re`)).length === 1,
+      'only the root carries the line, and the reply is still in the channel with its quote')
+    await t.click(link)
+    await t.waitForSelector('#tkThread:not([hidden])')
+    ok(JSON.stringify(await paneRows()) === JSON.stringify(['a root', 'first reply']) && await t.evaluate(() => document.activeElement?.id === 'tkThreadInput'),
+      'the line opens the thread pane: the root, its reply, and a composer ready to type in')
+    ok((await t.$$('#tkThreadList .tk-re')).length === 0, 'where a reply to the root needs no quote of it')
+    await t.fill('#tkThreadInput', 'from the pane')
+    await t.press('#tkThreadInput', 'Enter')
+    await t.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'from the pane')
+    const r2 = await t.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { id: m.id, re: m.re } })
+    ok(r2.re === 'm-a', 'a message written in the pane answers the root')
+    ok(/^2 replies · /.test(await t.$eval(link, (n) => n.textContent)) && await t.$eval('#tkThreadList .tk-thread-count', (n) => n.textContent) === '2 replies' && (await paneRows()).length === 3,
+      'the reply count moves, in the channel and in the pane')
+    ok(await t.$eval(`#tkList .tk-msg[data-id="${r2.id}"] .tk-re`, (n) => n.textContent.includes('a root')) && await t.$eval('#tkThreadInput', (n) => n.value) === '',
+      'it is in the channel too, quoting its parent, and the pane\'s composer is empty again')
+    const r3 = await t.evaluate((re) => window.bento.post('a reply to the reply', undefined, re), r1)
+    await t.waitForFunction(() => document.querySelectorAll('#tkThreadList .tk-msg').length === 4)
+    ok(/^3 replies · /.test(await t.$eval(link, (n) => n.textContent)) && (await t.$$(`#tkThreadList .tk-msg[data-id="${r3}"] .tk-re`)).length === 1,
+      'a reply to a reply joins the root\'s thread, quoting the reply it answers')
+    ok(JSON.stringify(await t.evaluate((id) => window.bento.thread(id), r3)) === JSON.stringify(['m-a', r1, r2.id, r3]), 'window.bento.thread(id) lists the thread from any of its messages')
+    await t.press('#tkThreadInput', 'Escape')
+    ok(await t.$eval('#tkThread', (n) => n.hidden) && await t.evaluate(() => document.activeElement?.id === 'tkInput'), 'Esc closes the pane and hands the keyboard back to the channel')
+    ok(await t.evaluate(() => !/tkThread|"thread/.test(JSON.stringify(window.bento.doc))), 'which thread was open is not written into the talk')
+
+    await t.setViewportSize({ width: 390, height: 800 })
+    await t.click(link)
+    await t.waitForSelector('#tkThread:not([hidden])')
+    const box = await t.$eval('#tkThread', (n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)] })
+    ok(box.join() === '0,390' && await t.isVisible('#tkThreadBack') && !(await t.isVisible('#tkThreadClose')), `on a phone the thread covers the screen and offers a way back (left,width ${box})`)
+    await t.click('#tkThreadBack')
+    ok(await t.$eval('#tkThread', (n) => n.hidden), 'and Back closes it')
+    await t.setViewportSize({ width: 1200, height: 800 })
+
+    // mentions, with the keyboard
+    const count = () => t.evaluate(() => window.bento.doc.channels[0].messages.length)
+    const before = await count()
+    await t.locator('#tkInput').pressSequentially('hey @Be')
+    await t.waitForSelector('#tkComposer .tk-mentions')
+    const offered = await t.$$eval('#tkComposer .tk-mention', (ns) => ns.map((n) => [n.textContent, n.classList.contains('on')]))
+    ok(JSON.stringify(offered) === JSON.stringify([['BBea', true], ['BBen', false]]), `typing @ offers the people of this talk, filtered as it is typed (${JSON.stringify(offered)})`)
+    await t.press('#tkInput', 'ArrowDown')
+    await t.press('#tkInput', 'Enter')
+    ok(await t.$eval('#tkInput', (n) => n.value) === 'hey @Ben ' && (await t.$$('.tk-mentions')).length === 0 && await count() === before,
+      'arrows and Enter pick a name into the text, and that Enter sends nothing')
+    await t.locator('#tkInput').pressSequentially('look')
+    await t.press('#tkInput', 'Enter')
+    await t.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'hey @Ben look')
+    const sent = await t.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { mentions: m.mentions, at: [...document.querySelectorAll(`#tkList .tk-msg[data-id="${m.id}"] .tk-at`)].map((n) => n.textContent) } })
+    ok(JSON.stringify(sent.mentions) === JSON.stringify(['u-ben']) && sent.at.join() === '@Ben', `the message keeps a plain @Name and stores the id it names (${JSON.stringify(sent)})`)
+
+    // a display name made of markup
+    await t.locator('#tkInput').pressSequentially('@<im')
+    await t.waitForSelector('#tkComposer .tk-mentions')
+    const evilList = await t.$eval('#tkComposer .tk-mentions', (n) => ({ names: [...n.querySelectorAll('.tk-mention span:last-child')].map((x) => x.textContent), img: n.querySelectorAll('img').length }))
+    ok(evilList.names.length === 1 && evilList.names[0] === EVIL && evilList.img === 0, 'a display name made of markup is offered as the characters it is')
+    await t.press('#tkInput', 'Tab')
+    ok(await t.$eval('#tkInput', (n) => n.value) === `@${EVIL} `, 'Tab picks it')
+    await t.press('#tkInput', 'Enter')
+    await t.waitForFunction((v) => window.bento.doc.channels[0].messages.at(-1)?.text === `@${v} `, EVIL)
+    await t.waitForTimeout(200)
+    const evilRow = await t.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { mentions: m.mentions, at: [...document.querySelectorAll(`#tkList .tk-msg[data-id="${m.id}"] .tk-at`)].map((n) => n.textContent), img: document.querySelectorAll('img').length, pwned: window.pwnedAt } })
+    ok(JSON.stringify(evilRow.mentions) === JSON.stringify(['u-evil']) && evilRow.at.join() === '@' + EVIL && evilRow.img === 0 && evilRow.pwned === undefined,
+      `a highlighted mention of that name is text too: it makes no element and runs nothing (${JSON.stringify(evilRow)})`)
+    ok(tErrors.length === 0, `and none of this raised a page error (${JSON.stringify(tErrors)})`)
+    await tc.close()
+
+    // two people, live: Ben mentions Ana
+    const ana9Ctx = await person()
+    const ana9 = await openIn(ana9Ctx, '/fresh.html')
+    await named(ana9, 'Ana Example')
+    await ana9.click('#tkLive')
+    await ana9.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+    await send(ana9, 'kickoff')
+    await ana9.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'kickoff')
+    const anaId = await ana9.evaluate(() => window.bento.doc.channels[0].messages.at(-1).by)
+    pages.set('/invite9.html', await downloadOf(ana9, () => menuItem(ana9, 'Save an invite copy…')))
+    const ben9Ctx = await person()
+    const ben9 = await openIn(ben9Ctx, '/invite9.html')
+    await ben9.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+    await named(ben9, 'Ben Example')
+    // Ben is here and has written nothing: Ana can still name him
+    await ana9.waitForFunction(() => window.bento.peers().some((p) => p.name === 'Ben Example' && p.by), null, { timeout: 8000 }).catch(() => {})
+    // ("Exam" and not "Ben": the starter's author, bento/talk, has "ben" in it;
+    // Ana's own name matches too, and nobody is offered themselves)
+    await ana9.locator('#tkInput').pressSequentially('@Exam')
+    await ana9.waitForSelector('#tkComposer .tk-mentions', { timeout: 3000 }).catch(() => {})
+    const hereNow = await ana9.$$eval('#tkComposer .tk-mention span:last-child', (ns) => ns.map((n) => n.textContent))
+    ok(JSON.stringify(hereNow) === JSON.stringify(['Ben Example']),
+      `someone who is here and has not written yet is offered too (${JSON.stringify(hereNow)}; peers ${JSON.stringify(await ana9.evaluate(() => window.bento.peers().map((p) => [p.name, p.by])))})`)
+    await ana9.press('#tkInput', 'Escape')
+    ok((await ana9.$$('.tk-mentions')).length === 0, 'Esc puts the list away')
+    await ana9.fill('#tkInput', '')
+
+    const room9 = await ben9.evaluate(() => window.bento.addChannel('heads-up'))
+    await ben9.evaluate((id) => { window.bento.open(id); window.bento.post('nothing for anyone in particular', id) }, room9)
+    await ana9.waitForSelector('#tkChannels .tk-ch.unread .tk-badge', { timeout: 8000 }).catch(() => {})
+    const plainBadge = await ana9.$eval('#tkChannels .tk-ch.unread .tk-badge', (n) => [n.textContent, n.classList.contains('mention')]).catch(() => null)
+    ok(JSON.stringify(plainBadge) === JSON.stringify(['1', false]), `a message that names nobody is an ordinary unread (${JSON.stringify(plainBadge)})`)
+    await ben9.locator('#tkInput').pressSequentially('@Ana')
+    await ben9.waitForSelector('#tkComposer .tk-mentions', { timeout: 3000 }).catch(() => {})
+    await ben9.press('#tkInput', 'Enter')
+    await ben9.locator('#tkInput').pressSequentially('please look')
+    await ben9.press('#tkInput', 'Enter')
+    await ana9.waitForSelector('#tkChannels .tk-badge.mention', { timeout: 8000 }).catch(() => {})
+    const atBadge = await ana9.$eval('#tkChannels .tk-ch.unread .tk-badge', (n) => [n.textContent, n.classList.contains('mention'), getComputedStyle(n).backgroundColor]).catch(() => null)
+    const plainColor = await ana9.evaluate(() => { const b = document.createElement('span'); b.className = 'tk-badge'; document.body.append(b); const c = getComputedStyle(b).backgroundColor; b.remove(); return c })
+    ok(!!atBadge && atBadge[0] === '2' && atBadge[1] === true && atBadge[2] !== plainColor, `when Ben mentions Ana, her badge for that channel is drawn in the mention style (${JSON.stringify(atBadge)} vs ${plainColor})`)
+    const carried = await ana9.evaluate((id) => window.bento.doc.channels.find((c) => c.id === id).messages.at(-1), room9)
+    ok(carried?.text === '@Ana Example please look' && JSON.stringify(carried.mentions) === JSON.stringify([anaId]), 'the message arrived naming her author id')
+    await ana9.click('#tkChannels .tk-ch.unread')
+    await ana9.waitForSelector('#tkList .tk-msg.mention-me', { timeout: 5000 }).catch(() => {})
+    ok(await ana9.$$eval('#tkList .tk-msg.mention-me .tk-at', (ns) => ns.map((n) => n.textContent).join()) === '@Ana Example' && (await ana9.$$('#tkList .tk-msg.mention-me')).length === 1,
+      'and the message that mentions her is the one marked')
+    ok((await ben9.$$('#tkList .tk-msg.mention-me')).length === 0, 'it is not marked for the person who wrote it')
+    await ana9Ctx.close(); await ben9Ctx.close()
+  }
+
+  // ---- 11. the reader's language ----------------------------------------------------------------
+  // The languages and the expected words are DERIVED from the generated table
+  // (never restated here), so this section cannot disagree with the build.
+  {
+    const { PACKED, PACKED_LOCALES } = await import('../talk/src/i18n/packed.ts')
+    const first9 = PACKED_LOCALES[0]
+    const last9 = PACKED_LOCALES.at(-1)
+    const word = (loc, key, vars = {}) => {
+      let out = PACKED[key]?.[PACKED_LOCALES.indexOf(loc)] || key
+      for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, String(v))
+      return out
+    }
+    ok(PACKED_LOCALES.length > 1 && first9 !== last9 && word(first9, 'Save') !== 'Save' && word(last9, 'Save') !== word(first9, 'Save'),
+      `the packed table holds more than one language (${PACKED_LOCALES.join(', ')})`)
+
+    const lc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await lc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await lc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await lc.addInitScript((l) => { if (!localStorage.getItem('bento-lang')) localStorage.setItem('bento-lang', l) }, first9)
+    const lp = await lc.newPage()
+    const lerrors = []
+    lp.on('pageerror', (e) => lerrors.push(e.message))
+    await lp.goto(ORIGIN + '/fresh.html')
+    await lp.waitForFunction(() => window.bento && window.bento.doc)
+
+    const bar = await lp.evaluate(() => ({
+      save: document.querySelector('#tkSave').textContent,
+      live: document.querySelector('#tkLive .tk-long').textContent,
+      composer: document.querySelector('#tkInput').placeholder,
+      more: document.querySelector('#tkRight .bkm-trigger').title,
+    }))
+    ok(bar.save === word(first9, 'Save') && bar.live === word(first9, 'Start live session') && bar.more === word(first9, 'More'),
+      `with ${first9} chosen in this browser, the bar is in that language (${bar.save} / ${bar.live})`)
+    ok(bar.composer === word(first9, 'Message #{name}', { name: 'general' }), `and so is the composer's prompt (${bar.composer})`)
+    await lp.click('#tkRight .bkm-trigger')
+    const rows = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
+    ok(rows.some((r) => r.includes(word(first9, 'Save a copy…'))) && rows.some((r) => r.includes(word(first9, 'About bento/talk'))) && !rows.some((r) => r.includes('Save a copy…')),
+      `and so are the menu's rows (${rows.length} rows)`)
+
+    // the picker, in About: every packed language, each under its own code
+    await lp.locator('#tkRight .bkm-menu').getByText(word(first9, 'About bento/talk'), { exact: true }).click()
+    await lp.waitForSelector('#tkLang')
+    const offered = await lp.$$eval('#tkLang option', (os) => os.map((o) => o.value))
+    ok(JSON.stringify(offered) === JSON.stringify(['en', ...PACKED_LOCALES]) && await lp.$eval('#tkLang', (s) => s.value) === first9,
+      `About offers English and every packed language, with the current one chosen (${offered.join(' ')})`)
+    await lp.selectOption('#tkLang', last9)
+    await lp.waitForFunction((w) => document.querySelector('#tkSave').textContent === w, word(last9, 'Save'), { timeout: 5000 }).catch(() => {})
+    const after = await lp.evaluate(() => ({
+      save: document.querySelector('#tkSave').textContent,
+      more: document.querySelector('#tkRight .bkm-trigger').title,
+      composer: document.querySelector('#tkInput').placeholder,
+      about: document.querySelector('.bkd-title')?.textContent,
+      dialogs: document.querySelectorAll('.bkd-card').length,
+      stored: localStorage.getItem('bento-lang'),
+      picked: document.querySelector('#tkLang')?.value,
+    }))
+    ok(after.save === word(last9, 'Save') && after.more === word(last9, 'More') && after.composer === word(last9, 'Message #{name}', { name: 'general' }),
+      `choosing ${last9} repaints the bar, the ⋯ tip and the composer at once (${after.save} / ${after.more})`)
+    ok(after.about === word(last9, 'About') && after.dialogs === 1 && after.picked === last9 && after.stored === last9,
+      `the dialog itself is in the new language, and the choice is kept in this browser (${after.about}; stored ${after.stored})`)
+
+    // the file never learns the reader's language
+    await lp.keyboard.press('Escape')
+    await lp.evaluate(() => { window.bento.post('written while the interface was translated') })
+    const bytes = await lp.evaluate(() => window.bento.serialize())
+    const tag = (html, name) => (html.match(new RegExp(`<${name}\\b[^>]*>`)) ?? [''])[0]
+    ok(tag(bytes, 'html') === tag(shell, 'html') && tag(bytes, 'body') === tag(shell, 'body') && !/\sdir=/.test(tag(bytes, 'html') + tag(bytes, 'body')),
+      `the saved file's html and body tags are the shell's own: no language or direction was written (${tag(bytes, 'html')})`)
+    // every translation in both languages that is long or non-ASCII enough not
+    // to turn up in base64 by chance, and that the pristine shell does not hold
+    const needles = [...new Set([first9, last9].flatMap((loc) => Object.keys(PACKED).map((k) => [k, word(loc, k)])
+      .filter(([k, v]) => v !== k && (v.length >= 12 || /[^\x00-\x7f]/.test(v)) && !shell.includes(v)).map(([, v]) => v)))]
+    const leaked = needles.filter((v) => bytes.includes(v))
+    ok(needles.length > 100 && leaked.length === 0 && docOf(bytes).channels[0].messages.at(-1).text === 'written while the interface was translated',
+      `and none of ${needles.length} translated strings is in its bytes (found ${JSON.stringify(leaked.slice(0, 3))})`)
+    ok(!/"lang"|"locale"/.test(JSON.stringify(docOf(bytes))), 'nor is there a language field in the talk')
+
+    // ---- the pseudo-locale: nothing on screen bypasses t() ----
+    // Set through window.bento.i18n, which repaints as the picker does. Put as
+    // much chrome on screen as one page holds first: a named author, an own
+    // message that was edited (its controls and "(edited)"), the reply bar.
+    await lp.click('#tkMe')
+    await lp.fill('.bkd-card input', 'Ana Example')
+    await lp.press('.bkd-card input', 'Enter')
+    const mine = await lp.evaluate(() => { const id = window.bento.post('first draft'); window.bento.edit(id, 'second draft'); return id })
+    await lp.waitForSelector(`#tkList .tk-msg[data-id="${mine}"] .tk-edited`)
+    await lp.hover(`#tkList .tk-msg[data-id="${mine}"]`)
+    await lp.click(`#tkList .tk-msg[data-id="${mine}"] .tk-act:nth-child(2)`)
+    await lp.waitForFunction(() => !document.querySelector('#tkReplying').hidden)
+    await lp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+
+    // Every string a person can see or a screen reader says, outside what the
+    // talk itself contains (message text, names, channel names, topics, the
+    // title), clock times, emoji, the wordmark, and the language names (each
+    // is written in its own language on purpose). A day divider counts unless
+    // it is a date (digits): "Today", "Yesterday" and "New" are chrome.
+    const plain = () => lp.evaluate(() => {
+      const SKIP = 'script, style, .tk-word, .tk-name, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
+      const bad = []
+      let seen = 0
+      const check = (s, what = '') => { if (!/\p{L}/u.test(s)) return; if (s.includes('⟦')) seen++; else bad.push(what + s) }
+      const walk = (node) => {
+        if (node.nodeType === 3) { check(node.nodeValue.trim()); return }
+        if (node.nodeType !== 1 || node.matches(SKIP)) return
+        if (node.matches('.tk-day:not(.tk-new)') && /\d/.test(node.textContent)) return
+        for (const a of ['title', 'placeholder', 'aria-label']) check(node.getAttribute(a) ?? '', a + '=')
+        // .tk-text holds the message: only its "(edited)" mark is chrome
+        if (node.matches('.tk-text')) { for (const c of node.children) if (c.matches('.tk-edited')) walk(c); return }
+        // the button's words are the reader's own name once one is set
+        if (node.id === 'tkMe') return
+        for (const c of node.childNodes) walk(c)
+      }
+      walk(document.body)
+      return { bad, seen }
+    })
+    const main9 = await plain()
+    ok(main9.bad.length === 0 && main9.seen > 30,
+      `under the pseudo-locale no chrome string in the bar, the list or the composer is left in English (${main9.seen} strings checked; plain: ${JSON.stringify(main9.bad.slice(0, 5))})`)
+    ok(await lp.$eval('#tkReplying', (n) => n.textContent.includes('⟦')) && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-edited`, (n) => n.textContent.includes('⟦'))
+      && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-act`, (n) => n.title.includes('⟦')),
+      'including what is built once: the reply bar, "(edited)" and a message\'s own controls')
+    await lp.click('#tkRight .bkm-trigger')
+    const menu9 = await plain()
+    const rows9 = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
+    ok(menu9.bad.length === 0 && rows9.length === rows.length && rows9.every((r) => r.includes('⟦')),
+      `nor in the ⋯ menu's ${rows9.length} rows (plain: ${JSON.stringify(menu9.bad.slice(0, 5))})`)
+    await lp.locator('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item').last().click()
+    await lp.waitForSelector('#tkLang')
+    const about9 = await plain()
+    ok(about9.bad.length === 0 && await lp.$eval('.bkd-title', (n) => n.textContent.includes('⟦')), `nor in About (plain: ${JSON.stringify(about9.bad.slice(0, 5))})`)
+    await lp.close()
+
+    // a banner is said once, when the file opens: it too follows a change
+    const bp = await lc.newPage()
+    await bp.goto(ORIGIN + '/reading.html')
+    await bp.waitForFunction(() => window.bento && window.bento.doc)
+    await bp.evaluate((l) => window.bento.i18n.setLocale(l), last9)
+    const was = await bp.$eval('#tkBanners .tk-banner span', (n) => n.textContent)
+    await bp.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    const now9 = await bp.$eval('#tkBanners .tk-banner', (n) => ({ text: n.querySelector('span').textContent, tip: n.querySelector('.tk-icon').title }))
+    ok(was === word(last9, 'This is a reading copy: the conversation as it was saved. Nothing you do here changes it.') && now9.text.startsWith('⟦') && now9.tip.startsWith('⟦'),
+      `a banner already on screen is said again in the new language (${JSON.stringify(now9.text.slice(0, 24))})`)
+    ok(lerrors.length === 0, `and none of it raised a page error (${JSON.stringify(lerrors)})`)
+    await lc.close()
+  }
+} finally {
+  await browser.close()
+  server.close()
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)

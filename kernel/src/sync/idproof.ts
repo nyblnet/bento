@@ -251,15 +251,20 @@ export class IdProofs {
     let ask: string | null = null
     return this.enqueue(actor, async () => {
       const before = view(this.actors.get(actor))
+      // The verdict is recorded in ONE step, at the end. While this beat is being
+      // verified, a reader sees the previous beat's verdict (a member-key verdict
+      // rebuilds an app's panel inside that window), never a transient "unproven",
+      // and never this beat's key or hash before it has proven them.
+      const st0 = this.actors.get(actor)
+      // what an unproven verdict records: unproven, naming what this beat named
+      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }
       try {
-        const st0 = this.actors.get(actor)
-        if (st0) st0.proven = false // until THIS beat proves it
         const idk = f.idk, idh = f.idh
         if (typeof idk !== 'string' || !PUB_RE.test(idk) || typeof idh !== 'string' || !HASH_RE.test(idh)) {
-          if (st0) { st0.idk = undefined; st0.idh = undefined }
+          fail = {}
           return
         }
-        if (st0) { st0.idk = idk; st0.idh = idh }
+        fail = { idk, idh }
         if (!roomId || !f.ik || typeof f.ik !== 'object') return
         const { t, g } = f.ik as { t?: unknown; g?: unknown }
         const now = this.now()
@@ -280,6 +285,7 @@ export class IdProofs {
         if (!resent) { st.lastKey = key; st.lastKeyAt = now }
         st.strict = false
         st.proven = true
+        fail = null
         // the proof, kept under its OWN hash, and only the one this proven beat names
         if (h !== null && h === idh) this.keep(actor, st, h, f.idp)
         if (!st.proofs.has(idh)) {
@@ -290,6 +296,8 @@ export class IdProofs {
           }
         }
       } finally {
+        // until THIS beat proves it
+        if (fail && st0) { st0.proven = false; st0.idk = fail.idk; st0.idh = fail.idh }
         changed = before !== view(this.actors.get(actor))
       }
     }).then(() => { after?.(changed, ask) })

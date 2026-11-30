@@ -1,0 +1,67 @@
+# validate, talk slice: bento/talk: install, typecheck, shell + splice gate, and the talk rigs.
+#
+# Read by scripts/check.mjs: `validate` runs the steps a diff reaches, the
+# release full check runs them all. A failing step here fails `validate` and
+# blocks the merge.
+#
+# Add a new rig's step to the slice of the zone that owns the rig, at the
+# end. Every `run:` needs `shell: bento-step {0}`: GitHub refuses a composite
+# step with no shell, and bento-step (scripts/ci/) fails the step if a rig
+# reports a skip CI does not allow (scripts/lib/ci-skips.mjs). A step here
+# counts as registered for scripts/test-ci-registered.ts.
+
+name: validate-talk
+description: validate, talk slice (runs inside the required validate job)
+runs:
+  using: composite
+  steps:
+    # bento/talk: the messenger. Same pipeline, same gate.
+    - name: Install (talk)
+      working-directory: talk
+      shell: bento-step {0}
+      run: npm ci
+
+    - name: Typecheck (talk)
+      working-directory: talk
+      shell: bento-step {0}
+      run: node_modules/.bin/tsc -b
+
+    - name: Build single-file shell (talk)
+      working-directory: talk
+      shell: bento-step {0}
+      run: npm run build:single
+
+    - name: Splice conformance gate (talk)
+      shell: bento-step {0}
+      run: node scripts/shell-gate.mjs talk/dist-single/Bento_Talk.bento.html
+
+    - name: Talk model rig
+      # The load contract (an unreadable file is refused, never replaced by an
+      # empty talk), deterministic repair, the actions behind every control,
+      # and what each copy carries: above all, which of them carry a key.
+      shell: bento-step {0}
+      run: node scripts/test-talk-model.ts
+
+    - name: Talk message-text rig
+      # A message is someone else's text. md.ts turns it into data and the
+      # view builds nodes from that, so this tree is all a message can make
+      # appear: text, marks, code, and links to http(s)/mailto only.
+      shell: bento-step {0}
+      run: node scripts/test-talk-md.ts
+
+    - name: Talk on the sync engine
+      # What a messenger needs from the merge: two people posting at once both
+      # land in one order, a delete beats a concurrent edit, two reactions to
+      # one message both survive (with the mutant that loses one), and a saved
+      # copy written to offline merges back both ways.
+      shell: bento-step {0}
+      run: node scripts/test-talk-sync.ts
+
+    - name: Talk i18n packed table is current
+      # The catalogs are the source; what ships is the key-once table packed
+      # from them. Fails on a stale table, a key the source uses and a catalog
+      # lacks, a key a catalog kept after the source dropped it, a translation
+      # whose {placeholders} differ from its key's, a t() call whose key is not
+      # a literal, and a catalog file the script's LOCALES does not list.
+      shell: bento-step {0}
+      run: node scripts/build-talk-i18n.mjs --check
