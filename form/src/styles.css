@@ -130,6 +130,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   padding-inline-end: max(12px, env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
 }
+.fm-collectbar { flex-wrap: wrap; gap: 8px; }
+.fm-collect-count { font-size: 13px; color: var(--muted); }
 .fm-fillmain { flex: 1; min-width: 0; }
 /* the language choice: the one control a form copy's header has. 16px so iOS
    does not zoom the page when it is focused. */
@@ -140,6 +142,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   font: inherit; font-size: 16px;
 }
 .fm-lang:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.fm-collectbar .fm-lang { margin-inline-start: 0; max-width: 11em; }
 /* a heading inside the owner menu: says what the rows under it are */
 .fm-menu-heading { padding: 6px 12px 2px; font-size: 12px; color: var(--muted); }
 
