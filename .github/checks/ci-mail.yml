@@ -46,7 +46,7 @@ jobs:
         # unsanitized are the controls. Also link schemes and link warnings.
         run: node scripts/test-mail-sanitize-browser.mjs
 
-  mail-reader-browser:
+  mail-boot-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -64,11 +64,33 @@ jobs:
         run: |
           npm ci --prefix mail
           npm run build:single --prefix mail
-      - name: A hostile message is shown without running it, fetching for it, or entering the app's document
-        # The built shell opens a message that tries script, handlers,
-        # javascript: links, forms, svg, @import, url(), meta refresh, base,
-        # frames and remote images: no request, an empty-sandbox frame under its
-        # own CSP that the app cannot reach into, visible pixels, keyboard scroll, nothing active left, the link check before any navigation, and
-        # message text never becoming an element. Also 5,000 messages to a
-        # drawn list within a bound.
+      - name: Mail starts and shows a hostile message safely
+        # The quick check's one headless load for mail: an empty sandbox, no
+        # href, the message really drawn, and no request.
+        run: node scripts/test-mail-boot-browser.mjs
+
+  mail-reader-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A hostile message is shown without running it, fetching for it, or entering the app's document (Chromium)
+        # The sealed frame, links, keyboard, pixels, images allowed for one
+        # drawing of one message, reply, forward and import, and 5,000 messages
+        # to a drawn list within a bound.
         run: node scripts/test-mail-reader-browser.mjs
+      - name: The same rows on WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-mail-reader-browser.mjs

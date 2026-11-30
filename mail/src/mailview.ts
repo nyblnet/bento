@@ -115,14 +115,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     return (senders = { count: cnt, names });
   }
 
-  // ─────────────────── remote images: the senders the viewer said yes to
-  const remoteKey = () => `bento-mail-remote-${store.doc.docId}`;
-  function remoteList(): string[] {
-    try {
-      const v = JSON.parse(mem.get(remoteKey()) ?? '[]');
-      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-    } catch { return []; }
-  }
+  // An earlier development build remembered senders whose images always
+  // loaded. From is not authenticated, so nothing reads that now: remove it.
+  mem.del(`bento-mail-remote-${store.doc.docId}`);
 
   // ─────────────────────────── body text for search, built in idle time
   // Memory only, never written to the document: it is derived, it is large,
@@ -219,8 +214,6 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       return '';
     },
     me: () => myAddress()?.addr ?? '',
-    remoteAllowed: (a) => remoteList().includes(a),
-    allowRemote: (a) => { const l = remoteList(); if (a && !l.includes(a)) { l.push(a); mem.set(remoteKey(), JSON.stringify(l.slice(-2000))); } },
     act: (what, item) => messageAction(what, item),
     mailto: (href) => openComposer(ctx, mailtoDraft(href)),
     folderName,

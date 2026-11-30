@@ -19,13 +19,19 @@
 //   3. none of the active content survives into the frame's DOM, and no
 //      payload ran: the global they all set is undefined in every window;
 //   4. the notice counts the blocked images; "Load for this message" requests
-//      exactly those, and never the tracking pixel;
+//      exactly those, never the tracking pixel and nothing from CSS. The yes is
+//      for one drawing of one message: the same From address, the same message
+//      opened again or folded and unfolded, and the really saved and reopened
+//      file all load nothing;
 //   5. no link in the frame has an href, and clicking one there (plain, with a
 //      modifier, middle button) goes nowhere; the reader lists the links, and
 //      a deceptive one opens the destination dialog with its warning;
 //   6. message-derived strings are TEXT in the app document: no element made
 //      from a subject, a name, a file name or a label;
-//   7. a 5,000-message document goes from loadDoc to a drawn list within a
+//   7. a reply and a forward, written while the images are allowed, quote text
+//      only, save plain-text drafts and request nothing; a hostile .eml that is
+//      imported and opened requests and runs nothing;
+//   8. a 5,000-message document goes from loadDoc to a drawn list within a
 //      bound (measured 45 ms on the build machine; the bound is about 3x).
 //
 // Every http(s) request is aborted and recorded: the rig never touches the
@@ -42,7 +48,12 @@
 //     3 and 4. 1 stays green: the frame's policy still refuses the loads.
 //
 // BENTO_BROWSER=webkit runs the same rows on WebKit.
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { buildMessage, summarize } from '../mail/src/mime.ts'
+import { SUBJECT, SENDER, LABEL, hostileRaw, greenPixels } from './lib/mail-hostile.mjs'
 
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const ENGINE = process.env.BENTO_BROWSER === 'webkit' ? webkit : chromium
@@ -51,64 +62,6 @@ let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const SHELL = process.env.MAIL_SHELL || new URL('../mail/dist-single/Bento_Mail.bento.html', import.meta.url).href
 const LIST_BOUND_MS = 150
-
-const PWN = (n) => `window.PWNED=${n};try{parent.PWNED=${n}}catch(e){};try{top.PWNED=${n}}catch(e){}`
-const HOSTILE_HTML = `<html><head>
-<base href="https://evil.example/base/">
-<meta http-equiv="refresh" content="0;url=https://evil.example/refresh">
-<link rel="stylesheet" href="https://evil.example/link.css">
-<style>@import url("https://evil.example/import.css"); body{background:url(https://evil.example/bg.png)} .keep{color:#a00}
-:root{--u:url(https://evil.example/var.png)} p{background:var(--u)} div{background:image-set("https://evil.example/set.png" 1x)} @font-face{font-family:F;src:url(https://evil.example/font.woff)} .keep{font-family:F}
-</style>
-</head><body onload="${PWN(1)}" background="https://evil.example/body.png">
-<script>${PWN(2)}</script>
-<p class="keep">Visible text of the message.</p>
-<img src="https://img.example/one.png" width="300" height="80" alt="one" onerror="${PWN(3)}" onload="${PWN(3)}">
-<img src="https://img.example/two.png" alt="two">
-<img src="https://track.example/pixel.gif" width="1" height="1" alt="">
-<img src="x" onerror="${PWN(4)}">
-<a href="javascript:${PWN(5)}">a javascript link</a>
-<a href="https://evil.example/login" onclick="${PWN(6)}">www.mybank.example/login</a>
-<form action="https://evil.example/form" method="post"><input name="user"><button type="submit">Sign in</button></form>
-<svg onload="${PWN(7)}"><script>${PWN(8)}</script><a href="javascript:${PWN(8)}"><text>svg</text></a></svg>
-<iframe src="https://evil.example/frame"></iframe>
-<iframe srcdoc="&lt;script&gt;${PWN(9)}&lt;/script&gt;"></iframe>
-<object data="https://evil.example/object"></object><embed src="https://evil.example/embed">
-<div style="background:url(https://evil.example/div.png);width:40px" onmouseover="${PWN(10)}">a styled div</div>
-<a href="mailto:someone@example.com">write to us</a>
-<div style="background-color:rgb(12, 200, 90);width:200px;height:60px"></div>
-<div style="height:3000px"></div><p>The last line.</p>
-<math><mtext><script>${PWN(11)}</script></mtext></math>
-</body></html>`
-
-const SUBJECT = '<img src=x onerror=window.PWNED=20>'
-const SENDER = '<script>window.PWNED=21</script>'
-const LABEL = '<b onmouseover=window.PWNED=22>label</b>'
-const FILENAME = '<img src=x onerror=window.PWNED=23>.txt'
-const b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
-const hostileRaw = [
-  `From: "${SENDER.replace(/"/g, '')}" <mallory@evil.example>`,
-  'To: you@example.com',
-  'Reply-To: other@evil.example',
-  `Subject: ${SUBJECT}`,
-  'Date: Mon, 30 Nov 2026 10:00:00 +0000',
-  'Message-ID: <hostile@evil.example>',
-  'MIME-Version: 1.0',
-  'Content-Type: multipart/mixed; boundary="mix"',
-  '',
-  '--mix',
-  'Content-Type: text/html; charset=utf-8',
-  'Content-Transfer-Encoding: base64',
-  '',
-  b64(HOSTILE_HTML).replace(/(.{76})/g, '$1\r\n'),
-  '--mix',
-  `Content-Type: text/plain; name="${FILENAME}"`,
-  `Content-Disposition: attachment; filename="${FILENAME}"`,
-  '',
-  'attached',
-  '--mix--',
-  '',
-].join('\r\n')
 
 const stored = (id, raw, flags = {}, labels = []) => ({ id, raw, sum: summarize(raw), flags, labels, added: 1 })
 
@@ -246,16 +199,7 @@ try {
   if (await p.locator('.mv-linkdlg').count()) await p.keyboard.press('Escape')
 
   // ── the message really rendered: pixels, not markup
-  const shot = `data:image/png;base64,${(await p.locator('iframe.m-frame').screenshot()).toString('base64')}`
-  const green = await p.evaluate(async (src) => {
-    const img = new Image(); img.src = src; await img.decode()
-    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height
-    const g = c.getContext('2d'); g.drawImage(img, 0, 0)
-    const d = g.getImageData(0, 0, c.width, c.height).data
-    let n = 0
-    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 12) < 12 && Math.abs(d[i + 1] - 200) < 12 && Math.abs(d[i + 2] - 90) < 12) n++
-    return n
-  }, shot)
+  const green = await greenPixels(p, await p.locator('iframe.m-frame').screenshot())
   ok(green > 8000, `the message's green block is on screen (${green} pixels of its colour)`)
 
   // ── reading with the keyboard
@@ -306,27 +250,116 @@ try {
     `"Load for this message" requests exactly the two pictures: not the tracking pixel, and nothing from any style (${JSON.stringify(asked)})`)
   ok(await p.locator('.mv-notice[data-kind="remote"]').count() === 0 && await p.locator('.mv-notice[data-kind="trackers"]').count() === 1,
     'the blocked-images notice is gone; the tracker stays removed')
-  ok(await p.evaluate(() => localStorage.getItem(`bento-mail-remote-${window.bento.doc.docId}`)) === null,
-    'loading for one message adds no sender to the allow-list')
+  ok(await p.locator('.mv-notice button').allTextContents().then((l) => !l.some((x) => /sender/i.test(x))), 'no choice is offered for a sender')
 
-  // ── the choice covers that message, then that sender, and no one else
-  const openMsg = async (subject, text) => {
+  // ── a reply and a forward, written while that message's images are allowed
+  await p.evaluate(() => localStorage.setItem('bento-mail-from', 'Me <you@example.com>'))
+  const drafts = () => p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.map((m) => ({ raw: m.raw, subject: m.sum.subject })) ?? [])
+  const inComposer = () => p.evaluate(() => {
+    const c = document.querySelector('.mv-compose')
+    return { text: c.querySelector('textarea').value, made: c.querySelectorAll('img, iframe, a, style, link, script, svg:not([aria-hidden]) script, object, embed').length, frames: document.querySelectorAll('.mv-compose iframe').length }
+  })
+  const noMarkup = (text) => !/https?:\/\/(?:img|track|evil)\.example|<img|<a\s|href\s*=|<style|style\s*=|url\(|@import|javascript:/i.test(text)
+  for (const [key, prefix] of [['r', 'Re:'], ['f', 'Fwd:']]) {
+    await p.locator('.mv-subject').click()
     requests.length = 0
-    await p.locator('.mv-row', { hasText: subject }).click()
-    await p.frameLocator('iframe.m-frame').locator(`text=${text}`).waitFor()
-    await p.waitForTimeout(400)
+    await p.keyboard.press(key)
+    await p.waitForSelector('.mv-compose')
+    const c = await inComposer()
+    const body = c.text.split(/\n/).filter((l) => !/^(Subject|From|Date|To): /.test(l)).join('\n')
+    ok(c.text.includes('Visible text of the message.') && noMarkup(body) && c.made === 0,
+      `${prefix} the composer quotes the message's text, with no address, style or element from its HTML (${c.made} elements)`)
+    const had = (await drafts()).length
+    await p.locator('.mv-compose button', { hasText: 'Save draft' }).click()
+    await p.waitForSelector('.mv-compose', { state: 'detached' })
+    const saved = (await drafts()).slice(had)
+    const raw = saved[0]?.raw ?? ''
+    const decoded = raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const content = decoded.slice(decoded.indexOf('\r\n\r\n'))
+      .split(/\r?\n/).filter((l) => !/^(Subject|From|Date|To|Content-[A-Za-z-]+): |filename/.test(l)).join('\n')
+    ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
+      `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
+    await p.waitForTimeout(300)
+    ok(requests.length === 0, `${prefix} writing and saving it requested nothing (${JSON.stringify(requests)})`)
+  }
+
+  // ── import
+  const importedRaw = hostileRaw.replace('<hostile@evil.example>', '<imported@evil.example>').replace('Reply-To: other@evil.example\r\n', '').replace(/^Subject: .*$/m, 'Subject: Imported hostile')
+  requests.length = 0
+  await p.setInputFiles('.mv-file', { name: 'hostile.eml', mimeType: 'message/rfc822', buffer: Buffer.from(importedRaw, 'latin1') })
+  await p.locator('.mv-row', { hasText: 'Imported hostile' }).waitFor()
+  await p.waitForTimeout(300)
+  const importedQuiet = requests.length
+  const openMsg = async (page, subject, text) => {
+    requests.length = 0
+    await page.locator('.mv-row', { hasText: subject }).click()
+    // a conversation that ends in a draft opens with the message folded
+    const folded = page.locator('.mv-msg[data-id="m-hostile"][data-open="false"] .mv-from')
+    if (subject === SUBJECT && await folded.count()) await folded.click()
+    await page.frameLocator('iframe.m-frame').locator(`text=${text}`).waitFor()
+    await page.waitForTimeout(400)
     return [...new Set(requests)]
   }
-  const same = await openMsg('Same sender', 'Visible text of same-sender.')
-  ok(same.length === 0, `another message from the same sender still loads nothing (${JSON.stringify(same)})`)
-  requests.length = 0
-  await p.click('.mv-notice[data-kind="remote"] button:has-text("Always for this sender")')
-  await p.frameLocator('iframe.m-frame').locator('img[src^="https://img.example/"]').first().waitFor({ state: 'attached' })
-  await p.waitForTimeout(400)
-  ok(JSON.stringify([...new Set(requests)]) === '["https://img.example/same-sender.png"]', `"Always for this sender" loads that message's picture (${JSON.stringify(requests)})`)
-  const other = await openMsg('Other sender', 'Visible text of other-sender.')
+  const importedOpen = await openMsg(p, 'Imported hostile', 'Visible text of the message.')
+  const importedFrame = await p.evaluate(() => document.querySelector('iframe.m-frame').getAttribute('sandbox'))
+  ok(importedQuiet === 0 && importedOpen.length === 0 && importedFrame === '' && await p.evaluate(() => typeof window.PWNED) === 'undefined',
+    `importing a hostile .eml and opening it requests nothing and runs nothing (${importedQuiet}, ${JSON.stringify(importedOpen)})`)
+
+  // ── the choice covers one message while it is open: no sender, nothing saved
+  const same = await openMsg(p, 'Same sender', 'Visible text of same-sender.')
+  ok(same.length === 0, `another message from the same From address still loads nothing (${JSON.stringify(same)})`)
+  const other = await openMsg(p, 'Other sender', 'Visible text of other-sender.')
   ok(await p.locator('.mv-notice[data-kind="first"]').textContent() === 'First message from this address', 'a first-time sender is marked')
-  ok(other.length === 0, `and a different sender's message loads nothing (${JSON.stringify(other)})`)
+  ok(other.length === 0, `and so does a different sender's (${JSON.stringify(other)})`)
+  const again = await openMsg(p, SUBJECT, 'Visible text of the message.')
+  ok(again.length === 0 && await p.locator('.mv-notice[data-kind="remote"]').count() === 1, `opening the allowed message again asks again (${JSON.stringify(again)})`)
+
+  // Allow it, fold and unfold it: a redraw is not a second yes.
+  await p.click('.mv-notice[data-kind="remote"] button:has-text("Load for this message")')
+  await p.frameLocator('iframe.m-frame').locator('img[src^="https://img.example/"]').first().waitFor({ state: 'attached' })
+  await p.waitForTimeout(300)
+  const head = p.locator('.mv-msg[data-id="m-hostile"] .mv-from')
+  await head.click()
+  await p.locator('iframe.m-frame').waitFor({ state: 'detached' })
+  requests.length = 0
+  await head.click()
+  await p.frameLocator('iframe.m-frame').locator('text=Visible text of the message.').waitFor()
+  await p.waitForTimeout(400)
+  ok(requests.length === 0 && await p.locator('.mv-notice[data-kind="remote"]').count() === 1, `folding and unfolding it asks again (${JSON.stringify(requests)})`)
+
+  // Allow it again, then really save the file and open that file. The list an
+  // earlier development build kept is planted too, naming this sender.
+  await p.click('.mv-notice[data-kind="remote"] button:has-text("Load for this message")')
+  await p.frameLocator('iframe.m-frame').locator('img[src^="https://img.example/"]').first().waitFor({ state: 'attached' })
+  const legacy = await p.evaluate(() => {
+    const k = `bento-mail-remote-${window.bento.doc.docId}`
+    localStorage.setItem(k, JSON.stringify(['mallory@evil.example']))
+    delete window.showSaveFilePicker
+    return k
+  })
+  const dl = p.waitForEvent('download')
+  await p.evaluate(() => { void window.bento.save() })
+  const dir = mkdtempSync(join(tmpdir(), 'bento-mail-reader-'))
+  try {
+    const file = join(dir, 'saved.bento.html')
+    writeFileSync(file, readFileSync(await (await dl).path()))
+    const q = await context.newPage()
+    popups.length = 0
+    q.on('pageerror', (e) => errors.push(e.message))
+    // Planted before the app starts, so this holds where each file has its own storage too.
+    await q.addInitScript((k) => { if (window === top && !sessionStorage.planted) { sessionStorage.planted = '1'; localStorage.setItem(k, JSON.stringify(['mallory@evil.example'])) } }, legacy)
+    await q.goto(pathToFileURL(file).href)
+    await q.waitForSelector('.mv-row')
+    const planted = await q.evaluate(() => sessionStorage.planted)
+    for (const [subject, text] of [[SUBJECT, 'Visible text of the message.'], ['Same sender', 'Visible text of same-sender.']]) {
+      const asked2 = await openMsg(q, subject, text)
+      ok(asked2.length === 0 && await q.locator('.mv-notice[data-kind="remote"]').count() === 1, `after saving, closing and reopening the file, ${JSON.stringify(text)} still loads nothing (${JSON.stringify(asked2)})`)
+    }
+    ok(planted === '1' && await q.evaluate((k) => localStorage.getItem(k), legacy) === null, 'and an earlier build\'s list of senders is ignored and removed')
+    await q.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
   // WebKit reports the rig's own contentDocument probe above as one page error.
   const probe = ENGINE === webkit ? errors.filter((e) => /^Blocked a frame .*lacks the "allow-same-origin" flag/.test(e)) : []
   ok(probe.length <= 1 && errors.length === probe.length, `no page error (${JSON.stringify(errors)})`)

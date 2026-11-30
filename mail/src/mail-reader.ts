@@ -9,7 +9,8 @@
 //     and NOWHERE else. Every other string from a message (names, addresses,
 //     subjects, file names, the plain-text body) is set with textContent.
 //   - nothing is fetched to show a message. Remote images load only after the
-//     reader asks for them, for that message or for that sender.
+//     reader asks for them, for that message, while it is open. Never for a
+//     sender: From is not authenticated, so anyone could use that choice.
 //   - a link never opens by itself: the destination is shown first, with every
 //     reason to hesitate, and the reader chooses.
 //   - an attachment is offered as a file to save. It is not opened, previewed
@@ -45,8 +46,6 @@ export interface ReaderEnv {
   nameTwin(name: string, addr: string): string;
   /** the viewer's own address, or '' */
   me(): string;
-  remoteAllowed(addr: string): boolean;
-  allowRemote(addr: string): void;
   act(what: MessageAction, item: ThreadMessage): void;
   /** a mailto: link was chosen */
   mailto(href: string): void;
@@ -174,12 +173,14 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
   let items: ThreadMessage[] = [];
   let focusedId = '';
   const expanded = new Set<string>();
-  /** messages the reader loaded remote images for, this session only */
-  const loaded = new Set<string>();
+  /** messages to draw ONCE with remote images, because the reader just asked.
+   *  Spent by that drawing and never saved: any later redraw (a reply saved, a
+   *  star, a fold) would fetch them again and tell the sender about it. There
+   *  is no per-sender choice: anyone can write any address in From */
+  const loadNext = new Set<string>();
   /** messages shown as plain text though they have HTML */
   const plain = new Set<string>();
   const nodes = new Map<string, HTMLElement>();
-  let allowVersion = 0;
 
   const onLink = (href: string, text: string) => showLink(href, text, env);
 
@@ -336,18 +337,16 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     const asText = !hasHtml || (hasText && plain.has(msg.id));
     let safe: SafeHtml | null = null;
     if (!asText) {
-      const remote = loaded.has(msg.id) || (!!from && env.remoteAllowed(from));
+      const remote = loadNext.delete(msg.id);
       safe = sanitizeHtml(p.html, { remote, cid: cidResolver(p) });
       if (safe.blocked > 0) {
         const tip = t('Images load straight from the sender’s server, which then learns your network address and when you opened this.');
-        const once = textButton(t('Load for this message'), () => { loaded.add(msg.id); redraw(msg.id); }, 'mv-notice-btn');
+        const once = textButton(t('Load for this message'), () => { loadNext.add(msg.id); redraw(msg.id); }, 'mv-notice-btn');
         once.title = tip;
-        const always = textButton(t('Always for this sender'), () => { env.allowRemote(from); allowVersion++; redraw(msg.id); }, 'mv-notice-btn');
-        always.title = tip;
         const text = safe.blocked === 1
           ? t('1 remote image was not loaded')
           : t('{n} remote images were not loaded', { n: count(safe.blocked) });
-        notices.append(notice('remote', 'image', text, from ? [once, always] : [once]));
+        notices.append(notice('remote', 'image', text, [once]));
       }
       if (safe.trackers > 0) {
         notices.append(notice('trackers', 'info', safe.trackers === 1
@@ -397,7 +396,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     old.replaceWith(made);
   }
 
-  const signature = (list: ThreadMessage[]) => `${env.ctx.viewerTz()}|${allowVersion}|${env.currentFolderId()}|` +
+  const signature = (list: ThreadMessage[]) => `${env.ctx.viewerTz()}|${env.currentFolderId()}|` +
     list.map((it) => `${it.msg.id}:${it.folder.id}:${it.msg.raw.length}:${it.msg.flags.star ? 1 : 0}${it.msg.flags.draft ? 1 : 0}`).join(',');
 
   return {

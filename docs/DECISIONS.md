@@ -17896,3 +17896,11 @@ identity port (`home/web/src/idport.ts`).
   text.** Deleting text joins its neighbours: `ur<l(` became `url(`. The
   allowlist covers the functions a value may call, not properties. CSS loads
   nothing, even after the reader allows images.
+- **Remote images are allowed for one drawing of one message, never
+  remembered.** A redraw would fetch them again, so saving a reply told the
+  sender when (a rig row found it); now every redraw starts with them off. `From` is not
+  authenticated: after one "always for this sender", anyone who forges that
+  address gets their images loaded. A per-sender choice needs verified senders
+  first.
+- **A reply or forward quotes text.** The composer has no HTML, so nothing from
+  a message's markup leaves the sealed frame that way.
