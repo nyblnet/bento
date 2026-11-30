@@ -1278,6 +1278,8 @@ export const fr: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "Rien ne garantit le nom de cette personne : c’est seulement ce qu’elle a saisi.",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "La clé de cette personne ne peut pas encore être vérifiée ; son nom est donc seulement ce qu’elle a saisi.",
   "The identity service didn’t answer. Try again in a minute.": "Le service d’identité n’a pas répondu. Réessayez dans une minute.",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "Vous n’avez pas choisi d’utiliser votre propre identité dans ce fichier, donc personne ici ne peut être vérifié.",
+  "{role} (unconfirmed)": "{role} (non confirmé)",
   "(passkey sign-in)": "(connexion par clé d’accès)",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "Connexion avec une clé d’accès uniquement, dans un navigateur ou sur un nouvel appareil. Ce type de connexion dure une semaine au plus.",
   "new account": "nouveau compte",
@@ -1288,6 +1290,7 @@ export const fr: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "Son adresse e-mail n’a pas été confirmée depuis le {date} : elle ne l’atteint peut-être plus. La connexion elle-même est vérifiée.",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "L’application dans laquelle ce fichier est ouvert n’a pas transmis tout ce qu’a dit le service d’identité, donc personne n’est garanti ici. Mettre à jour cette application peut résoudre le problème.",
   "this sign-in was revoked": "cette connexion a été révoquée",
+  "account deleted": "compte supprimé",
   "This sign-in was revoked, so their name is only what they typed.": "Cette connexion a été révoquée ; son nom est donc seulement ce qu’elle a saisi.",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "Cette connexion a été révoquée après un incident de sécurité. Ce que cette clé a fait dans cette présentation n’est peut-être pas de cette personne : gardez-la, ou retirez cet appareil avec ✕.",
 }

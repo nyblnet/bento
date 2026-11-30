@@ -14,18 +14,50 @@
 //               <date>" where they apply
 //   changed     the binding differs from the one this device saw before: no ✓
 //   revoked     "this sign-in was revoked": no ✓; after an incident the room
-//               owner also sees a flag on the row
-//   unverified  the agent knows nobody by that key
-//   unproven    the person's key is only CLAIMED in presence
+//               owner also sees a flag on the row; "account deleted" when the
+//               agent says its own account was deleted
+//   unverified  the agent knows nobody by that key (or its proof forks,
+//               or names another key: the resolver answers null)
+//   unproven    the person has not proven, in this session, that they hold
+//               the identity key they name
 //   failed      the agent errored, was malformed, did not answer in time, or
 //               its answer lacks the marker saying it carries every field
 //   checking    waiting for the agent
 //
-// THE PROOF RULE. A presence `pub` is a claim: anyone holding the room's read
-// key can name someone else's key. A peer is looked up ONLY when the session
-// says it proved that key (`session.keyProven(actor, pub)`), a method on the
-// session, never a field of the peer, because a peer's presence is whatever
-// that peer sent.
+// THE PROOF RULE (security-ruling ID3, A4). An identity proof is public
+// certificates, so anyone in the room can copy one. A peer is looked up ONLY
+// through the session (`session.resolvePeer(actor, agent)`), which asks the
+// agent only about an identity that actor proved, in this session, it holds
+// (idproof.ts), and answers 'unproven' without asking otherwise. Never a field
+// of the peer: a peer's presence is whatever that peer sent.
+//
+// IDENTITY IS NOT MEMBERSHIP. The identity key is the person's bento/id device
+// key, not the room member key. A ✓ says who the person is; it never says they
+// may edit, and nothing here reads or grants a role: the role and the ✕ remove
+// control still come from the member key (`session.keyProven`). A reader's ✓
+// is shown like anyone else's (maintainer, 2026-11-29).
+//
+// ONE OPEN, ONE SET OF ANSWERS. Answers are kept only for the open they were
+// given in (the session and the document), and all of them are forgotten as
+// soon as a peer proves an identity or a proof the panel has not seen before:
+// the host's resolver judges each device against the longest chain it holds
+// (ruling A3), so a second device of the same account arriving can change the
+// first one's answer.
+//
+// NO GRACE, NO FLASH. A row reads what the session reports at the moment it
+// is built: a peer whose identity the session no longer proves is "not
+// verified" at once. The session keeps an actor's previous verdict while it
+// verifies the next beat and records the new one in a single step, so a panel
+// rebuilt inside that window (by the same beat's member-key verdict) still sees
+// a peer who keeps proving as proven.
+//
+// OUR OWN IDENTITY goes out through `session.useIdentity(agent)` (editor.ts),
+// once per open, only while the deck is live: whoami is the host's consent.
+// The host resolves peers only after that consent in this open (ruling R3:
+// before it, every answer is null), so until whoami has answered an identity
+// the panel asks nothing and a proven peer reads "couldn't check" (why
+// 'consent'), never "not verified": a null then would mean nothing. Nothing is
+// ever sent while a whoami prompt is pending, so no answer waits behind it.
 //
 // ON WHERE THERE IS AN AGENT: nothing here runs unless the host exposes one
 // (identityAgent() is null on file://, on bento.page and in every host that has
@@ -34,9 +66,9 @@
 // kill switch. Where an agent IS present, a ✓ still needs an answer carrying
 // the completeness marker (vouchstate.ts), so a host whose relay drops fields
 // shows "couldn't check", never a ✓ it cannot back.
-import { identityAgent, type IdentityAgent } from '../../../kernel/src/identity.ts'
+import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'
 import { lsGet } from '../../../kernel/src/storage.ts'
-import { claimedName, stateFromAnswer, type VouchState } from './vouchstate'
+import { claimedName, stateFromResolve, type VouchState } from './vouchstate'
 
 export type { VouchState } from './vouchstate'
 
@@ -55,35 +87,99 @@ export function vouchAgent(): IdentityAgent | null {
   return vouchEnabled() ? identityAgent() : null
 }
 
-const cache = new Map<string, { at: number; state: VouchState }>()
-const inflight = new Map<string, Promise<VouchState>>()
+/** What the panel needs from the live session (SyncSession). */
+export interface PeerIdentities {
+  peerIdentity(actor: string): { pub: string; proof: IdentityProof } | null
+  resolvePeer(actor: string, agent: IdentityAgent): Promise<ResolvedIdentity | null | 'unproven'>
+}
 
-/** What to show right now for a key, without waiting. */
-function cachedState(pub: string): VouchState | undefined {
-  const c = cache.get(pub)
+/** A short fingerprint of a proof, for noticing that one changed (not a security check). */
+function fingerprint(s: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36) + ':' + s.length
+}
+
+/** The answers of one open: one session, one document, one agent. */
+interface Open {
+  src: PeerIdentities
+  docId: string
+  agent: IdentityAgent
+  /** bumped whenever the answers are forgotten: a late answer of an older set is dropped */
+  gen: number
+  cache: Map<string, { at: number; state: VouchState }>
+  inflight: Map<string, Promise<VouchState>>
+  /** each actor's last proven identity (pub and proof fingerprint) the panel saw */
+  seen: Map<string, string>
+  /** whoami answered an identity in this open: the host will resolve peers */
+  own: boolean
+}
+let open: Open | null = null
+
+/**
+ * The People panel's resolver for this open. Call it once per panel render
+ * with every peer's actor; it starts afresh for another session, document or
+ * agent, and forgets every answer when the proven identities changed.
+ */
+export function vouchOpen(src: PeerIdentities, docId: string, agent: IdentityAgent, actors: string[], own: boolean): void {
+  if (!open || open.src !== src || open.docId !== docId || open.agent !== agent || open.own !== own) {
+    open = { src, docId, agent, own, gen: 0, cache: new Map(), inflight: new Map(), seen: new Map() }
+  }
+  // a NEW identity or proof forgets every answer; one that drops out for a
+  // moment (a beat being verified, a peer leaving) forgets nothing
+  let fresh = false
+  for (const a of actors) {
+    const id = src.peerIdentity(a)
+    if (!id) continue
+    let p: string
+    try { p = fingerprint(JSON.stringify(id.proof)) } catch { p = '?' }
+    const key = `${id.pub}\u001f${p}`
+    if (open.seen.get(a) !== key) { open.seen.set(a, key); fresh = true }
+  }
+  if (fresh) {
+    open.gen++
+    open.cache.clear()
+    open.inflight.clear()
+  }
+}
+
+/** What to show right now for an actor, without waiting. */
+function cachedState(o: Open, actor: string): VouchState | undefined {
+  const c = o.cache.get(actor)
   if (!c) return undefined
   const ttl = c.state.kind === 'failed' ? TTL_FAIL_MS : TTL_OK_MS
   return Date.now() - c.at < ttl ? c.state : undefined
 }
 
-/** Ask the agent who holds `pub`. Never rejects; a rejection, a malformed
- *  answer and a timeout are all `failed`. */
-function resolvePeer(agent: IdentityAgent, pub: string): Promise<VouchState> {
-  const hit = cachedState(pub)
+/** Ask, through the session, who `actor` is. Never rejects; a rejection, a
+ *  malformed answer and a timeout are all `failed`. */
+function resolveActor(o: Open, actor: string): Promise<VouchState> {
+  const hit = cachedState(o, actor)
   if (hit) return Promise.resolve(hit)
-  const pending = inflight.get(pub)
+  const pending = o.inflight.get(actor)
   if (pending) return pending
+  const gen = o.gen
   const p = new Promise<VouchState>((done) => {
     const timer = setTimeout(() => done({ kind: 'failed' }), RESOLVE_TIMEOUT_MS)
     let call: Promise<unknown>
-    try { call = Promise.resolve(agent.resolve({ pub })) } catch { call = Promise.reject(new Error('resolve threw')) }
-    call.then((r) => done(stateFromAnswer(r, Date.now())), () => done({ kind: 'failed' })).finally(() => clearTimeout(timer))
+    try { call = Promise.resolve(o.src.resolvePeer(actor, o.agent)) } catch { call = Promise.reject(new Error('resolve threw')) }
+    call.then((r) => done(stateFromResolve(r, Date.now())), () => done({ kind: 'failed' })).finally(() => clearTimeout(timer))
   }).then((state) => {
-    cache.set(pub, { at: Date.now(), state })
-    inflight.delete(pub)
+    // kept only for the set of identities it was given for; 'unproven' is
+    // never kept (the next beat may prove it)
+    if (open === o && o.gen === gen) {
+      if (state.kind !== 'unproven') o.cache.set(actor, { at: Date.now(), state })
+      o.inflight.delete(actor)
+    }
     return state
   })
-  inflight.set(pub, p)
+  o.inflight.set(actor, p)
   return p
 }
 
@@ -107,7 +203,7 @@ export interface PaintOpts {
 }
 
 /** Paint one state into the row's name element. `claimed` is what the person
- *  typed; a verified name replaces it, with the typed one kept in the tooltip. */
+ *  typed; a verified address (A5) replaces it, with the typed name kept in the tooltip. */
 export function paintVouch(who: HTMLElement, claimed: string, state: VouchState, o: PaintOpts): void {
   const { t } = o
   const mark = document.createElement('span')
@@ -163,7 +259,7 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       tips.push(t('This person’s verified identity differs from the one this device saw before. Check with them before you trust it.'))
       break
     case 'revoked':
-      label(t('this sign-in was revoked'))
+      label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))
       tips.push(t('This sign-in was revoked, so their name is only what they typed.'))
       break
     case 'unverified':
@@ -178,7 +274,9 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
       label(t('couldn’t check'))
       tips.push(state.why === 'incomplete'
         ? t('The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.')
-        : t('The identity service didn’t answer. Try again in a minute.'))
+        : state.why === 'consent'
+          ? t('You haven’t chosen to use your own identity in this file, so nobody here can be checked.')
+          : t('The identity service didn’t answer. Try again in a minute.'))
       break
   }
   mark.title = tips.join('\n')
@@ -201,14 +299,18 @@ export function paintVouch(who: HTMLElement, claimed: string, state: VouchState,
 }
 
 /** Decorate a People row: show what is known now, then upgrade it when the
- *  agent answers. `proven` is whether the session proved the peer holds `pub`. */
-export function decoratePeer(
-  who: HTMLElement, claimed: string, pub: string | undefined, proven: boolean, agent: IdentityAgent, o: PaintOpts,
-): void {
+ *  agent answers. Call vouchOpen for this render first. */
+export function decoratePeer(who: HTMLElement, claimed: string, actor: string, o: PaintOpts): void {
   const name = claimedName(claimed)
-  if (!pub || !proven) { paintVouch(who, name, { kind: 'unproven' }, o); return }
-  const hit = cachedState(pub)
+  const op = open
+  if (!op || !op.src.peerIdentity(actor)) {
+    paintVouch(who, name, { kind: 'unproven' }, o)
+    return
+  }
+  // our own consent first: before it the host answers every peer null
+  if (!op.own) { paintVouch(who, name, { kind: 'failed', why: 'consent' }, o); return }
+  const hit = cachedState(op, actor)
   paintVouch(who, name, hit ?? { kind: 'checking' }, o)
   if (hit) return
-  void resolvePeer(agent, pub).then((s) => { if (who.isConnected) paintVouch(who, name, s, o) })
+  void resolveActor(op, actor).then((s) => { if (who.isConnected) paintVouch(who, name, s, o) })
 }

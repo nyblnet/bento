@@ -1278,6 +1278,8 @@ export const zhHant: Catalog = {
   "Nothing vouches for this person’s name — it is only what they typed.": "沒有任何服務為此人的名字擔保 — 這只是對方自己輸入的。",
   "This person’s key can’t be checked yet, so their name is only what they typed.": "暫時無法檢查此人的金鑰，因此其名字只是對方自己輸入的。",
   "The identity service didn’t answer. Try again in a minute.": "身分服務沒有回應。請稍後再試。",
+  "You haven’t chosen to use your own identity in this file, so nobody here can be checked.": "你尚未選擇在此檔案中使用自己的身分，因此無法核實這裡的任何人。",
+  "{role} (unconfirmed)": "{role}（未確認）",
   "(passkey sign-in)": "（通行金鑰登入）",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "僅憑通行金鑰在瀏覽器或新裝置上登入。此類登入最長有效一週。",
   "new account": "新帳戶",
@@ -1288,6 +1290,7 @@ export const zhHant: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "此人的電子郵件地址自 {date} 起未再確認，可能已無法聯絡到對方。登入本身已驗證。",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "開啟此檔案的應用程式沒有完整轉達身分服務的回答，因此這裡不為任何人擔保。更新該應用程式可能會解決此問題。",
   "this sign-in was revoked": "此登入已被撤銷",
+  "account deleted": "帳戶已刪除",
   "This sign-in was revoked, so their name is only what they typed.": "此登入已被撤銷，因此其名字只是對方自己輸入的。",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "此登入在一次安全事件後被撤銷。此金鑰在本簡報中所做的操作可能並非本人所為：保留對方，或用 ✕ 移除此裝置。",
 }
