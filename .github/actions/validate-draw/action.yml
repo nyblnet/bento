@@ -77,3 +77,12 @@ runs:
       # undo depth, and undo never moves the file's identity or mode.
       shell: bento-step {0}
       run: node scripts/test-draw-store.ts
+
+    - name: Draw draw.io import rig
+      # An imported file is untrusted: only known kinds, checked colours,
+      # bounded numbers and plain text may reach an item, what could not be
+      # carried is reported, and a hostile file is refused quickly. If this
+      # goes red, an import can lose somebody's connectors or labels without
+      # saying so, or let a file's own markup or addresses into a drawing.
+      shell: bento-step {0}
+      run: node scripts/test-draw-drawio.ts
