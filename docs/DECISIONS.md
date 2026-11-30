@@ -17497,3 +17497,37 @@ exactly this; that recheck can go once this ships).
   the changed path. Member-key proofs (`keyProven`) are untouched.
 - Guarded by `scripts/test-sync-keyproof.ts` ("[verdict]" rows, including an
   app reading `peerIdentity` on every peers event) and its mutants.
+
+## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
+
+Provisional (recommended). bento/talk now carries the `bento/enc` envelope
+(PLATFORM §4) the way spaces does: a gate on open that publishes
+`window.bento = { format: 'bento/talk', locked: true }`, the password held by
+the kernel (`setEncryptionPassword`) so every write stays encrypted, and
+set / change / remove in the About dialog.
+
+- **The gate has two exits: the document the password opens, or the closed
+  tab.** A wrong password asks again, and so does an envelope no password opens
+  (damaged, or sealed some other way). Neither ever becomes the starter talk,
+  and neither does an envelope whose plaintext is not a readable talk.
+- **`window.bento.serialize()` throws on a sealed talk.** It is the plain path
+  (`serializeFile`), and spaces' `serialize()` returns plaintext shell bytes
+  even when a password is set. talk does not copy that: a script that asks for
+  "the file" and gets the conversation unencrypted, inside bytes that look like
+  a save, has been handed a leak quietly. `serializeAuto()` (spaces' name for
+  it) is the encryption-aware path and is what ⌘S writes; `sealed` says which
+  case a script is in. An unprotected talk's `serialize()` is unchanged.
+- **Copies inherit the password.** Every *Save a … copy* goes through
+  `serializeAuto`, including the invite, view-only, reading and fresh copies.
+  The recipient needs the password as well as the file.
+- **No plaintext in the browser while sealed.** The recovery snapshot is not
+  written; this docId's snapshot is deleted when a password is set and whenever
+  a sealed talk boots; recovery is never offered. The app guards each site
+  itself (`isBodySealed`) rather than leaning on the store's backstop.
+- **Setting or removing a password does not save by itself.** It marks the talk
+  unsaved and says so, as spaces does; the file on disk changes on the next
+  save.
+- **The tab title is neutral while sealed**, matching the saved file's own
+  title and file name.
+- Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
+  §7, with the mutant named in its header.
