@@ -4,7 +4,9 @@
 // ECVRF-P256-SHA256-TAI (RFC 9381, suite 0x01): the roster log's account index.
 //
 // The transparency log names an account by idx = beta = VRF(directory key,
-// "bento-rlog/1/addr\n" || address), never by a plain hash of the address: a
+// "bento-rlog/1/addr\n" || address || "\n" || generation), the generation being
+// the hash of the account's first chain link (accountAlpha), never by a plain
+// hash of the address: a
 // hash of an address is a dictionary lookup away from the address, a VRF
 // output is not without the directory's secret, and the proof pi still lets
 // anyone holding the address check that idx belongs to it. The proof format is
@@ -207,9 +209,24 @@ export function addressAlpha(normalized) {
   return new TextEncoder().encode(ADDR_PREFIX + normalized)
 }
 
-/** The log's account index for an address: {idx (32 bytes), pi (81 bytes)}. */
-export async function accountIndex(sk, normalized) {
-  const pi = await prove(sk, addressAlpha(normalized))
+const GEN = /^[A-Za-z0-9_-]{43}$/
+/**
+ * The alpha for one ACCOUNT: its address, a newline and its generation, the
+ * base64url SHA-256 of the account's first chain link (its setup ros.).
+ * Deleting an account deletes its chain, and a new account set up later at the
+ * same address starts a new one, so it gets a new index: the deleted account's
+ * leaves never link to it (#1046 review). A peer holding the chain has the
+ * generation, so the proof pi still verifies from public data.
+ */
+export function accountAlpha(normalized, gen) {
+  if (typeof gen !== 'string' || !GEN.test(gen)) throw new Error('vrf: account generation required')
+  return new TextEncoder().encode(ADDR_PREFIX + normalized + '\n' + gen)
+}
+
+/** The log's account index for an account: {idx (32 bytes), pi (81 bytes)}; `gen` as accountAlpha. */
+export async function accountIndex(sk, normalized, gen) {
+  addressAlpha(normalized) // the address checks
+  const pi = await prove(sk, accountAlpha(normalized, gen))
   return { idx: await proofToHash(pi), pi }
 }
 

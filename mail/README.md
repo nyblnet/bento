@@ -83,3 +83,21 @@ Stated rather than implied (`docs/PLATFORM.md` section 10): no autosave, no
 `bento/enc` password envelope (an encrypted file is refused, not opened), no
 collaboration, no signed-update check wired into the chrome, no translated
 catalogs, and no starter content beyond the empty mailbox.
+
+## What is stored on the device
+
+- **Sign-ins** are never in the file. On `file://` they are in memory only. On
+  https they are encrypted in IndexedDB, under a key that cannot be exported.
+  Script running on that origin can still ask for them to be decrypted.
+- **The mail cache** is in memory only on `file://` and opaque origins. **On
+  https, the cache of a document without a password is plain text in
+  IndexedDB.** The device's own disk encryption is its only protection. A
+  password-protected document's cache is in memory only. `sealDocument()`
+  clears what was stored and must finish before anything says the document is
+  protected. After that, only the document's id is kept, as a marker.
+- **There is no outbox.** A queue of unsent mail needs its own design first.
+- **Everything the app writes goes through `outgoing()`** (`src/outgoing.ts`).
+  It removes credential fields from accounts, and stops if a token this page
+  holds is anywhere in the text. It cannot see a token that is encoded (base64
+  in a MIME part) or split across two values. Scripts that read `bento.doc`
+  directly are not covered.

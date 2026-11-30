@@ -22,7 +22,7 @@
 //      can set a prototype on the way through.
 
 import assert from 'node:assert/strict';
-import { parseDoc, emptyDoc, uid, FORMAT, VERSION, type MailDoc, type ParseResult } from '../mail/src/model.ts';
+import { parseDoc, forFile, emptyDoc, uid, FORMAT, VERSION, type MailDoc, type ParseResult } from '../mail/src/model.ts';
 import { Store } from '../mail/src/store.ts';
 
 let checks = 0, failures = 0;
@@ -429,6 +429,21 @@ H('the store — one step per commit, content undone, identity kept');
   for (let i = 0; i < 150; i++) big.commit((d) => { d.title = `t${i}`; });
   let depth = 0; while (big.undo()) depth++;
   ok(depth === 100 && big.doc.title === 't49', `undo depth is capped (${depth})`);
+}
+
+{
+  // What may be WRITTEN: the same allowlist on the way out.
+  const doc = load(base()).doc;
+  const planted = { id: 'acc-x', kind: 'jmap', name: 'Work', session: 'https://mail.example/jmap/session', token: 'SECRET-1', deep: { refreshToken: 'SECRET-2' } };
+  doc.accounts.push(planted as unknown as MailDoc['accounts'][number]);
+  const out = forFile(doc);
+  ok(JSON.stringify(doc).includes('SECRET-1') && !/SECRET/.test(JSON.stringify(out)), 'a credential put on an account in memory is not in what is written');
+  ok(JSON.stringify(out.accounts.at(-1)) === JSON.stringify({ id: 'acc-x', kind: 'jmap', name: 'Work', session: 'https://mail.example/jmap/session' }) && out.docId === doc.docId && out.folders === doc.folders,
+    'the account keeps its descriptor and the rest of the document is untouched');
+  for (const session of ['https://me:SECRET@mail.example/s', 'https://mail.example/s?access_token=SECRET', 'https://mail.example/s#token=SECRET']) {
+    const r = load(base({ accounts: [{ id: 'a1', kind: 'jmap', name: 'Work', session }] }));
+    ok(!JSON.stringify(r.doc).includes('SECRET') && !r.repaired.join().includes('SECRET') && r.repaired.some((m) => /carries a sign-in/.test(m)), `a session address with a sign-in in it is dropped and never quoted (${session.replace('SECRET', '…')})`);
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

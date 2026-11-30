@@ -6,6 +6,9 @@
 #   npx wrangler secret put SES_ACCESS_KEY_ID     # an IAM key allowed ses:SendEmail on the sending identity and configuration set only
 #   npx wrangler secret put SES_SECRET_ACCESS_KEY # its secret
 #   (and set SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET, SES_EVENTS_TOPIC_ARN below; README "Mail")
+#   npx wrangler secret put LOG_KEY_JWK   # the roster log's Ed25519 checkpoint key (private JWK), minted offline with logkeys.mjs; never the release key nor DIR_KEY_JWK
+#   npx wrangler secret put VRF_KEY       # the roster log's VRF secret (32-byte P-256 scalar, base64url), minted with logkeys.mjs
+#   (and set MIN_COUNTERSIGN_AT and LOG_WITNESSES below: the log and every countersign fail closed until they read)
 #   npx wrangler deploy
 # Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ({"<old kid>": "<raw point b64u>"}, README).
 # Local:
@@ -41,6 +44,21 @@ INCIDENTS = "[]"
 # route answers 403 and nothing can pull it. Setting it, and deploying the
 # ObIndex migration below, are the maintainer's.
 LEVER_PUBKEY = ""
+# The roster transparency log (src/rosterlog.js). The origin and key name are
+# permanent: a change is a NEW log (.../v2), and the log answers 500 to every
+# op while its genesis leaf no longer matches (origin, VRF key, log key, floor).
+LOG_ORIGIN = "id.bento.page/roster-log/v1"
+LOG_KEY_NAME = "id.bento.page/roster-log/v1"
+# The minimum countersign date, epoch ms: nothing the directory signs or logs
+# may carry an earlier time. Empty: the log answers 500 (fail closed). Set once
+# at launch by the maintainer; it is written into the genesis leaf for good,
+# never lowered, and a raise means a new log.
+MIN_COUNTERSIGN_AT = ""
+# Cosigning witnesses, [{"name","vkey","url"}]: a C2SP tlog-witness each, its
+# vkey a cosignature/v1 (type 0x04) verifier key, its url the submission
+# prefix (https). Empty is allowed (appends never wait on a witness), but at
+# least one witness off this Cloudflare account is a launch requirement.
+LOG_WITNESSES = "[]"
 
 [[durable_objects.bindings]]
 name = "LEDGER"
@@ -54,6 +72,11 @@ class_name = "Roster"
 [[durable_objects.bindings]]
 name = "OBINDEX"
 class_name = "ObIndex"
+
+# The roster transparency log (src/rosterlog.js), one instance named "log"
+[[durable_objects.bindings]]
+name = "ROSTER_LOG"
+class_name = "RosterLog"
 
 # Never deployed, so the migrations were rewritten rather than extended: the
 # first design's Address object (typed-code bindings) is gone, and v1 no longer
@@ -69,3 +92,7 @@ new_sqlite_classes = ["Roster"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["ObIndex"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["RosterLog"]
