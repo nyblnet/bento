@@ -29,7 +29,7 @@
 //   node lever.mjs devvars --out .dev.vars --key <scratch path>/drill-key.jwk
 //   npx wrangler dev --port 8787 --ip 127.0.0.1
 //
-// (`devvars` writes DEV=1, MAILER=log, a fresh test DIR_KEY_JWK with its
+// (`devvars` writes DEV=1, MAILER=log, MIN_COUNTERSIGN_AT, test roster-log keys, a fresh test DIR_KEY_JWK with its
 // DIR_KID and DIR_PUBKEYS, a CHALLENGE_KEY, and LEVER_PUBKEY for the drill key
 // it writes beside it; wrangler dev reads .dev.vars, which git ignores.) The
 // drill first seeds a VICTIM through the public routes (drill.mjs): a browser
@@ -48,6 +48,7 @@ import { b64uEnc, signStatement } from '../../kernel/src/statements.ts'
 import { verifyInc } from '../../kernel/src/devices.ts'
 import { buildLever, LEVER_ROUTE, LEVER_LIMITS } from './src/lever.js'
 import { seedVictim, readBack } from './drill.mjs'
+import { mintLogKeys } from './logkeys.mjs'
 
 const COUNTS = ['visited', 'accounts', 'certificates', 'voids', 'reverts', 'words', 'mails', 'held', 'already', 'skipped', 'mailFailed']
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
@@ -107,6 +108,10 @@ export async function main(argv, io = {}) {
       DIR_PUBKEYS: JSON.stringify([{ kid: 'dev-1', pub: await raw(dir) }]),
       CHALLENGE_KEY: b64uEnc(crypto.getRandomValues(new Uint8Array(32))),
       LEVER_PUBKEY: await raw(lev),
+      // the minimum countersign date (src/floor.js): 2026-01-01, before any local clock
+      MIN_COUNTERSIGN_AT: String(Date.parse('2026-01-01T00:00:00Z')),
+      // the roster log's two keys (logkeys.mjs), fresh TEST keys: every change, setup and record is logged first
+      ...(await mintLogKeys()).secrets,
     }
     // never over an existing file: it may be someone's real local configuration. Both are checked before
     // either is written, so a refusal leaves nothing behind ('wx' still refuses a file that appears meanwhile)

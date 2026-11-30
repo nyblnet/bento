@@ -66,6 +66,7 @@ import { INCIDENT_ENROL } from './browsers.js'
 import { voidLink } from './links.js'
 import { dayOf, putIncident, shardPage, signIncident, spendLeverNonce, storedIncidents } from './obindex.js'
 import { HOW, fingerprint, mintToken, named, notify, ownNonce, rosterLines, voidLines, when } from './roster.js'
+import { LogError } from './rosterlog.js'
 
 const MIN = 60_000, DAY = 86_400_000
 
@@ -398,6 +399,14 @@ export async function leverRevert(obj, th, now, origin, out) {
   const ut = await mintToken('void')
   // F1: the undo link must reach the person before anything changes, and stay true while it goes
   const hold = await obj.takeHold(now, 'revert')
+  // the roster log takes the removal the revert queues (q) before the notice goes: a refusal changes nothing
+  try {
+    await obj.logLeaf('q', address, now, removesAt, `revert.${await sha256b64u(xRos)}`)
+  } catch (e) {
+    if (!(e instanceof LogError)) throw e
+    await obj.dropHold(hold)
+    return out(503, { error: 'mail' })
+  }
   const sent = await notify(obj.env, address, 'A passkey on your bento/id account was suspended', [
     `At ${when(now)} the link in the security incident email reverted the change that added ${await named(rv.target, records[rv.target])}.`,
     `That passkey can no longer be used. It will be removed from this account at ${when(removesAt)}. The passkey that asked for the change is not affected.`,
