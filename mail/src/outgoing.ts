@@ -15,8 +15,8 @@
 // VALUES are compared, not finished text: JSON escapes characters and .ics
 // folds lines, and either could hide a token. An encrypted save is checked
 // before it is encrypted for the same reason. The result is a COPY (containers
-// new, strings shared), so nothing can change between the check and the write,
-// which may wait for a permission prompt.
+// new, strings shared), so nothing can change between the check and the write:
+// the kernel may wait for a permission prompt before it makes the file.
 //
 // What it cannot see: a token that is encoded inside a string (a base64 MIME
 // part, say) or split across two strings.

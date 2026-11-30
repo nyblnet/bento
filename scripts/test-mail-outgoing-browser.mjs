@@ -18,12 +18,18 @@
 // For each: nothing is written and no file picker opens, the document stays
 // unsaved, and the place is named and the token is not. Also: JSON escapes and
 // .ics line folding cannot hide a token; a field name counts; a token planted
-// on an account is removed and the save goes on; mail that only looks as if it
-// holds a token saves; and the bytes written are the ones checked, even if a
-// token arrives while the file picker is open.
+// on an account is removed and the save goes on; and mail that only looks as if
+// it holds a token saves.
+//
+// One row is a regression row, NOT proof: a token that arrives while the file
+// picker is open. The kernel makes the file before it opens the picker, so the
+// row passes even without outgoing()'s copy. The copy matters for the
+// permission prompt the kernel shows before making the file, when it
+// reconnects to a saved file, which a fake handle cannot reach here. The copy
+// itself is tested in test-mail-grants.ts.
 //
 // Mutations (Chromium, judged by exit code): outgoing() skipping forFile,
-// and outgoing() skipping the exact check. See the PR for the rows.
+// and outgoing() skipping the exact check, each turn rows red. See the PR.
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -162,7 +168,7 @@ try {
   }
   await p.close()
 
-  H('what is written is what was checked')
+  H('a token that arrives while the file picker is open (a regression row)')
   p = await start(true)
   await hold(p)
   await p.evaluate((token) => {
