@@ -15,6 +15,13 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
+  responses for bento/dash" and "Save responses as a bento/dash data file…":
+  the counted responses as one dataset with typed columns (numbers, dates,
+  yes/no, categories in the question's option order), ready for bento/dash's
+  "Replace from JSON…". Whatever a respondent typed arrives as text and never
+  as a formula; test responses are left out, as in the CSV.
+
 - **First slice: a form that is a file.** One HTML file builds a form (text,
   paragraph, choice, multiple choice, dropdown, scale, number, date and note
   items over several pages, with show-when conditions and an optional quiz),
@@ -23,6 +30,13 @@ bento/form has not been released yet.
   seals the answers so only the owner file can open them, as a
   `.bento-response` file or a pasteable code; the owner file imports them,
   summarises them and exports CSV. No network code: a form never phones home.
+- **Password protection for the owner file.** "Set password…" in the menu
+  encrypts the file that holds people's answers (`bento/enc`): it then opens
+  at a password gate, every save stays encrypted, and the browser keeps no
+  plaintext recovery snapshot of it. "Change password…" and "Remove
+  password…" follow. The form copy for respondents is never encrypted and
+  never carries the password. The first response to arrive suggests setting
+  one, once. A lost password cannot be recovered by anyone.
 - **More question types.** Yes / No, Rating (numbered 1 to a top of 3 to 10),
   Ranking (move up / move down buttons, no dragging; the starting order is not
   an answer until something moves or "Keep this order" is ticked), Grid (rows

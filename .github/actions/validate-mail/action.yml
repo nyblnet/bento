@@ -44,3 +44,17 @@ runs:
       # key that could be a credential survives a load.
       shell: bento-step {0}
       run: node scripts/test-mail-model.ts
+
+    - name: Mail MIME rig
+      # Parsing hostile mail: headers, encoded words, nested multiparts,
+      # charsets, mbox splitting, and building a message that reads back the
+      # same. Includes a seeded fuzz: the parser never throws.
+      shell: bento-step {0}
+      run: node scripts/test-mail-mime.ts
+
+    - name: Mail iCalendar rig
+      # Wall time plus zone: a weekly 10:00 stays at 10:00 across a clock
+      # change. Recurrence, exceptions, overrides, invitation replies, and
+      # rules from a stranger that must never hang.
+      shell: bento-step {0}
+      run: node scripts/test-mail-ical.ts
