@@ -44,6 +44,8 @@ import {
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
+import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
+import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
@@ -377,13 +379,11 @@ console.log('bento/talk — the format\n')
   // a pin whose message is gone (a pin that raced the delete, a hand-made file)
   d.pins!['m-gone'] = { by: BEN.by, at: 999 }
   ok(pinsOf(d, GENERAL).length === 0 && pinsOf(d, side.id).length === 1 && !pinsOf(d, side.id).some((p) => p.message.id === 'm-gone'), 'a pin whose message is gone is not listed')
-  ok(togglePin(d, a.id, ANA.by, 500) === 'pinned' && !Object.hasOwn(d.pins!, 'm-gone') && Object.keys(d.pins!).sort().join() === [a.id, c.id].sort().join(),
-    'and is dropped by the next pin')
-  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
   const extra = post(d, GENERAL, ANA, 'to delete', undefined, 9)!
-  ok(deleteMessage(d, extra.id) && !Object.hasOwn(d.pins!, 'm-gone'), 'or by the next delete')
-  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
-  ok(dropDanglingPins(d) === 1 && dropDanglingPins(d) === 0 && Object.keys(d.pins!).length === 2, 'dropping them is counted, and done once')
+  ok(togglePin(d, a.id, ANA.by, 500) === 'pinned' && deleteMessage(d, extra.id) && Object.hasOwn(d.pins!, 'm-gone') && Object.keys(d.pins!).sort().join() === [a.id, c.id, 'm-gone'].sort().join(),
+    'another pin or delete leaves it alone: its message may only be late')
+  ok(dropDanglingPins(d, () => false) === 0 && Object.hasOwn(d.pins!, 'm-gone'), 'nor is it dropped while its message is not known to be deleted')
+  ok(dropDanglingPins(d, (id) => id === 'm-gone') === 1 && dropDanglingPins(d, () => true) === 0 && Object.keys(d.pins!).length === 2, 'once it is, it is dropped, counted, and done once; a pin whose message is here never is')
   ok(deleteChannel(d, side.id) && !Object.hasOwn(d.pins!, c.id) && Object.keys(d.pins!).join() === a.id, 'deleting a channel removes the pins of its messages')
 
   // the cap, per channel
@@ -441,6 +441,111 @@ console.log('bento/talk — the format\n')
   const withPins = JSON.stringify(full)
   const round = parseDoc(withPins)
   ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withPins, 'and a file that has pins loads byte for byte too')
+}
+
+// ---- files and their messages, when one arrives without the other -----------------------
+{
+  const mine = (m: { by: string }): boolean => m.by === ANA.by
+  const uri = (s: string): string => bytesToAsset(new TextEncoder().encode(s))
+  const put = (d: TalkDoc, who: typeof ANA, key: string, at: number) => post(d, GENERAL, who, '', undefined, at, undefined, [{ key, name: key, mime: '', size: 5, dataUri: uri(key) }])!
+  const quiet = (p: { restore: unknown[]; drop: unknown[]; forget: unknown[] }): boolean => !p.restore.length && !p.drop.length && !p.forget.length
+
+  const d = emptyDoc('Keep')
+  const k = new FileKeeper(d, mine)
+  const m1 = put(d, BEN, 'sX', 1)
+  const m2 = put(d, ANA, 'sX', 2)
+  ok(quiet(k.look(d, true)) && k.wouldLose(d).length === 0, 'a file that is named and held needs nothing')
+  d.channels[0].messages = d.channels[0].messages.filter((m) => m.id !== m1.id)
+  delete d.assets!.sX // what Ben's delete did, not knowing of the second message
+  let p = k.look(d, false)
+  ok(p.restore.length === 1 && p.restore[0][0] === 'sX' && p.restore[0][1] === uri('sX') && k.wouldLose(d).join() === 'sX', 'the sender of a message whose bytes were dropped puts them back; until then a save would lose them')
+  applyPlan(d, p)
+  ok(quiet(k.look(d, true)) && k.wouldLose(d).length === 0, 'and then it is settled')
+  const other = emptyDoc('Other')
+  put(other, BEN, 'sY', 1)
+  const ok2 = new FileKeeper(other, mine)
+  delete other.assets!.sY
+  ok(quiet(ok2.look(other, false)) && ok2.wouldLose(other).join() === 'sY', 'a copy that did not send it restores nothing, and would still lose it by saving')
+
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  k.look(d, true)
+  d.blobs = {}
+  ok(k.look(d, false).offer && !k.look(d, false).offer, 'if only its reference is dropped, the sender offers the bytes again, once')
+
+  // a late reference: only the copy that published it drops it for everyone
+  deleteMessage(d, m2.id)
+  k.look(d, true)
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  p = k.look(d, true)
+  ok(p.drop.join() === 'sX', 'a reference this copy publishes after the delete is dropped')
+  applyPlan(d, p)
+  ok(!Object.keys(d.blobs!).length && quiet(k.look(d, true)), 'once')
+  d.blobs = { sX: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  ok(quiet(k.look(d, false)), "somebody else's reference is left alone: their message with the same bytes may be on its way")
+  d.blobs = {}
+  d.assets = { sX: uri('sX'), sNEVER: uri('sNEVER') }
+  p = k.look(d, false)
+  ok(p.forget.join() === 'sX' && !p.drop.length, 'bytes that arrive after the delete with no reference are let go; a file no message has named yet is kept')
+
+  // what the file lacked when it was opened is not something a save can lose
+  const partial = emptyDoc('Partial')
+  put(partial, BEN, 'sOLD', 1)
+  delete partial.assets!.sOLD
+  const pk = new FileKeeper(partial, mine)
+  ok(missingKeys(partial).join() === 'sOLD' && pk.wouldLose(partial).length === 0, 'a talk opened without some bytes can still be saved')
+  put(partial, BEN, 'sNEW', 2)
+  delete partial.assets!.sNEW
+  pk.look(partial, false)
+  ok(pk.wouldLose(partial).join() === 'sNEW', 'but not over bytes that went missing since')
+  partial.assets!.sOLD = uri('sOLD')
+  pk.look(partial, false)
+  delete partial.assets!.sOLD
+  ok(pk.wouldLose(partial).sort().join() === 'sNEW,sOLD', 'nor over ones that arrived and were lost again')
+  const swapped = emptyDoc('Swapped')
+  put(swapped, ANA, 'sZ', 1)
+  ok(quiet(pk.look(swapped, true)) && pk.wouldLose(swapped).length === 0, 'a replaced talk starts afresh')
+
+  const refOnly = emptyDoc('RefOnly')
+  const rm = put(refOnly, BEN, 'sR', 1)
+  delete refOnly.assets!.sR
+  refOnly.blobs = { sR: { key: 'K'.repeat(32), mime: '', size: 5 } }
+  deleteMessage(refOnly, rm.id)
+  ok(!Object.keys(refOnly.blobs).length, 'deleting a message in a copy that has only the reference drops the reference')
+}
+
+// ---- bytes another tab (or a recovery snapshot) hands over -------------------------------
+// Any page of the same origin can post to the channel they come by. Mutant (by
+// hand, 2026-11-30): in tabfiles.ts adoptFile drop the assetKey comparison →
+// "other bytes under a wanted key are refused" goes red.
+{
+  const bytes = new Uint8Array(100 * 1024).fill(7)
+  const key = await assetKey(bytes)
+  const good = bytesToAsset(bytes)
+  const want = (k: string): TalkDoc => {
+    const d = emptyDoc('Want')
+    d.channels[0].messages.push({ id: 'm', by: 'u', name: 'n', at: 1, text: '', files: [{ key: k, name: 'x', mime: '', size: bytes.length }] })
+    return d
+  }
+  let d = want(key)
+  ok(await adoptFile(() => d, key, good) && d.assets![key] === good, 'bytes a message names, with the right hash, are taken')
+  ok(!(await adoptFile(() => d, key, good)), 'and only while they are missing')
+  d = want(key + '~1')
+  ok(await adoptFile(() => d, key + '~1', good), 'a key that had to make room is judged by the hash it was made from')
+  d = want(key)
+  ok(!(await adoptFile(() => d, key, bytesToAsset(new Uint8Array(100 * 1024).fill(8)))) && d.assets === undefined, 'other bytes under a wanted key are refused')
+  const other = new Uint8Array(100 * 1024).fill(9)
+  const otherKey = await assetKey(other)
+  ok(!(await adoptFile(() => d, otherKey, bytesToAsset(other))) && d.assets === undefined, 'a file no message names is refused, whatever its hash')
+  const small = new Uint8Array(100).fill(7)
+  const sd = want(await assetKey(small))
+  ok(!(await adoptFile(() => sd, sd.channels[0].messages[0].files![0].key, bytesToAsset(small))), 'a small one is refused: the session carries those, and would send this one on')
+  let bad = 0
+  for (const v of [null, 7, {}, 'https://evil.example/x', 'data:text/html,' + 'x'.repeat(90_000), 'data:image/png;base64,' + '*'.repeat(90_000)]) if (await adoptFile(() => d, key, v)) bad++
+  ok(bad === 0 && d.assets === undefined, 'so is anything that is not base64 bytes')
+  const late = want(key)
+  const racing = adoptFile(() => late, key, good)
+  late.channels[0].messages = []
+  ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

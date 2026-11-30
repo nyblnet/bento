@@ -28,13 +28,13 @@
 // of another message keeps both changes"), and the model rig's "reactions and
 // pins are content, merged per key" with them.
 
-import { SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
+import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
 import { BLOB_INLINE_MAX } from '../talk/src/sync/crdt.ts'
 import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
-  togglePin, pinsOf, isPinned, parseDoc,
+  togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
@@ -77,10 +77,12 @@ function pair(seed: TalkDoc, E: Engine = SyncState): [Replica, Replica] {
   }
   return [mk('ana'), mk('ben')]
 }
-/** a local change: mutate, diff against the before-image, return the ops */
+/** a local change: mutate, tidy as the store does, diff against the
+ *  before-image, return the ops */
 function local(r: Replica, fn: (d: TalkDoc) => void): Op[] {
   const before = clone(r.doc)
   fn(r.doc)
+  dropDanglingPins(r.doc, (id) => messageGone(r.engine, id))
   return r.engine.diff(before as never, r.doc as never, { text: true })
 }
 const deliver = (r: Replica, ops: Op[]): void => { r.engine.apply(r.doc as never, clone(ops)) }
@@ -356,6 +358,52 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   const del = local(e, (d) => { deleteMessage(d, gone) })
   deliver(c, del)
   ok(view(c.doc) === view(e.doc) && Object.keys(c.doc.pins ?? {}).length === 0, 'deleting a pinned message removes its pin on every replica')
+}
+
+// ---- pins: a pin that arrives before its message ------------------------------------
+// Delivery is ordered per author only. Cy has Ana's pin and not yet the
+// message of Ben's it pins, and changes something else meanwhile. Mutant (by
+// hand, 2026-11-30): in sync/crdt.ts make messageGone answer true → red.
+{
+  const s = pinSeed()
+  const [ana, ben] = pair(s)
+  const [cy] = pair(s)
+  ;(cy.engine as unknown as { actor: string }).actor = 'cy'
+  let id = ''
+  const msg = local(ben, (d) => { id = post(d, GENERAL, BEN, 'new from ben', undefined, 5000)!.id })
+  deliver(ana, msg)
+  const pin = local(ana, (d) => { togglePin(d, id, ANA.by, 5001) })
+  deliver(cy, pin); deliver(ben, pin)
+  const early = isPinned(cy.doc, id) && !cy.doc.channels[0].messages.some((m) => m.id === id)
+  const first = cy.doc.channels[0].messages[0].id
+  const busy = local(cy, (d) => { togglePin(d, first, 'u-cy', 5002) })
+  const more = local(cy, (d) => { const x = post(d, GENERAL, ANA, 'temp', undefined, 5003)!; deleteMessage(d, x.id) })
+  for (const r of [ana, ben]) { deliver(r, busy); deliver(r, more) }
+  deliver(cy, msg)
+  ok(early, 'a pin can arrive before its message')
+  ok([ana, ben, cy].every((r) => isPinned(r.doc, id) && isPinned(r.doc, first) && pinsOf(r.doc, GENERAL).length === 2) && view(ana.doc) === view(ben.doc) && view(ben.doc) === view(cy.doc),
+    'and a change made meanwhile does not unpin it: all three copies keep both pins')
+  // and the map still does not grow: deleted, its leftover goes, on every copy
+  const del = local(ben, (d) => { deleteMessage(d, id) })
+  deliver(cy, del)
+  // (Ana's clock runs ahead first, so her pin outranks the delete's unpin)
+  const ahead = local(ana, (d) => { for (let i = 0; i < 5; i++) post(d, GENERAL, ANA, 'ahead', undefined, 5010 + i) })
+  const raced = [...ahead, ...local(ana, (d) => { togglePin(d, id, ANA.by, 5004); togglePin(d, id, ANA.by, 5005) })]
+  deliver(ana, del); deliver(ben, raced); deliver(cy, raced)
+  const left = Object.hasOwn(ben.doc.pins ?? {}, id)
+  const tidy = local(cy, (d) => { d.title = 'anything' })
+  deliver(ana, tidy); deliver(ben, tidy)
+  ok(left && [ana, ben, cy].every((r) => !Object.hasOwn(r.doc.pins ?? {}, id)), 'once its message is known deleted, the next change by anyone drops a leftover pin everywhere')
+  // a channel's delete counts for a message posted into it that nobody had seen
+  const [x, y] = pair(pinSeed())
+  let room = ''
+  deliver(y, local(x, (d) => { room = addChannel(d, 'room')!.id }))
+  let late = ''
+  const posted = local(x, (d) => { late = post(d, room, ANA, 'late', undefined, 1)!.id; togglePin(d, late, ANA.by, 2) })
+  const gone = local(y, (d) => { deleteChannel(d, room) })
+  deliver(y, posted); deliver(x, gone)
+  deliver(x, local(y, (d) => { d.title = 'after' }))
+  ok(!Object.hasOwn(y.doc.pins ?? {}, late) && !Object.hasOwn(x.doc.pins ?? {}, late), 'so is the pin of a message whose channel was deleted as it was posted')
 }
 
 // ---- the mutant: pins as ONE value must lose one ------------------------------------

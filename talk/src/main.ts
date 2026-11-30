@@ -26,16 +26,19 @@ import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
 import {
-  FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText, threadOf,
+  FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText, threadOf,
   type TalkDoc,
 } from './model.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
 import { Store } from './store.ts'
 import { SyncSession, type SyncNotice } from './sync/session.ts'
+import { messageGone } from './sync/crdt.ts'
+import { FileKeeper, applyPlan, missingKeys } from './keep.ts'
+import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
-import { me } from './viewer.ts'
+import { me, authorId } from './viewer.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -214,17 +217,94 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     by: typeof p.sel?.[0] === 'string' ? p.sel[0] : undefined,
   }))
 
+  // ───────────────────────────────────────────────── files and their messages
+  //
+  // keep.ts says what is out of step, tabfiles.ts asks the other tabs.
+
+  const keeper = new FileKeeper(store.doc, (m) => m.by === authorId())
+  const tabFiles = session
+    ? new TabFiles(() => store.doc, () => { store.setDirty(true); store.emit('remote') })
+    : null
+  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)) }
+  let planned = 0
+  const reconcile = (local: boolean): void => {
+    const plan = keeper.look(store.doc, local)
+    for (const k of plan.forget) delete store.doc.assets?.[k]
+    tabFiles?.ask()
+    // a copy that cannot write sends nothing
+    if (store.readOnly || (!plan.restore.length && !plan.drop.length && !plan.offer)) return
+    // Not from inside the event: while the session applies a change it takes
+    // no local one. Looked at afresh then, since more may have arrived.
+    if (planned) return
+    planned = window.setTimeout(() => {
+      planned = 0
+      const now = keeper.look(store.doc, false)
+      // a local change makes the session look at the pool; `doc` alone asks it to
+      if (now.restore.length || now.drop.length) store.commit(() => applyPlan(store.doc, now))
+      else store.emit('doc')
+    }, 0)
+  }
+  store.on('doc', () => reconcile(true))
+  store.on('remote', () => reconcile(false))
+
+  /** Get what is missing from the other tabs, and from what this browser kept.
+   *  Resolves as soon as nothing is missing, or after a short wait. */
+  const gatherFiles = async (): Promise<void> => {
+    if (!missingKeys(store.doc).length) return
+    // never out of, or into, a plaintext copy of a sealed talk
+    if (!isBodySealed() && !store.readOnly) {
+      const snap = await getRecovery(store.doc.docId).catch(() => null)
+      const kept = snap && snap.docId === store.doc.docId ? parseDoc(snap.json) : null
+      let n = 0
+      if (kept?.ok) for (const k of missingKeys(store.doc)) if (await adoptFile(() => store.doc, k, kept.doc.assets?.[k])) n++
+      if (n) { store.setDirty(true); store.emit('remote') }
+    }
+    tabFiles?.ask(true)
+    for (let i = 0; tabFiles && i < 15 && missingKeys(store.doc).length; i++) await new Promise((r) => setTimeout(r, 100))
+  }
+
+  /** Thrown instead of writing a talk over a file that may hold more of it. */
+  class WouldLoseFiles extends Error {
+    readonly count: number
+    constructor(count: number) { super('files'); this.count = count }
+  }
+  const lostText = (n: number): string =>
+    t('Not saved. The contents of {n} file(s) in this talk are in another tab or copy, and not in this one, so saving over the file could remove them. Save from the tab that has them, or save a copy.', { n })
+  const refuseSave = (n: number): void => {
+    const body = document.createElement('div')
+    body.className = 'tk-form'
+    const p = document.createElement('p')
+    p.textContent = lostText(n)
+    body.append(p)
+    const cancel = button(t('Cancel'))
+    const copy = button(t('Save a copy…'), 'tk-btn tk-primary')
+    const d = createDialog({ title: t('Files are missing from this tab'), content: body, actions: [cancel, copy] })
+    cancel.onclick = () => d.close()
+    copy.onclick = () => { d.close(); void saveCopy('copy') }
+    d.open()
+  }
+
   // ─────────────────────────────────────────────────────────── saving
 
   const doSave = async (quiet = false): Promise<void> => {
     if (frozen) { view.status(t('This file is open read-only; it is not saved over.')); return }
+    await gatherFiles()
     let outcome
     try {
       outcome = await saves.run(
         () => { disarm(); stampSync(store, session); if (!quiet) view.status(t('Saving…')) },
-        (snapshot) => saveFile(snapshot),
+        // judged on the very document being written, not on an earlier look
+        (snapshot) => {
+          const lost = keeper.wouldLose(snapshot).length
+          if (lost) throw new WouldLoseFiles(lost)
+          return saveFile(snapshot)
+        },
       )
     } catch (err) {
+      if (err instanceof WouldLoseFiles) {
+        if (quiet) { view.status(lostText(err.count)); void keepRecovery() } else refuseSave(err.count)
+        return
+      }
       view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
       return
     }
@@ -243,10 +323,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const writeCopy = async (copy: TalkDoc, suffix: string, done: string): Promise<void> => {
     const html = await serializeAuto(copy)
     const ok = await writeUpdatedFileAs(html, copy, { suffix })
-    if (ok) view.status(done)
+    const n = missingKeys(copy).length
+    if (ok) view.status(n ? done + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : done)
   }
 
   const saveCopy = async (kind: CopyKind): Promise<void> => {
+    if (kind !== 'fresh') await gatherFiles()
     disarm()
     if (kind === 'copy') {
       stampSync(store, session)
@@ -318,7 +400,14 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
 
   if (session) {
-    session.onPeers(() => view.refreshLive())
+    let here = 0
+    session.onPeers(() => {
+      view.refreshLive()
+      const n = session.peers().length
+      if (n > here) tabFiles?.ask(true) // whoever just came may hold what is missing
+      here = n
+    })
+    tabFiles?.ask()
     session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
     // a talk REPLACED under us may carry different credentials
@@ -340,11 +429,18 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     autosaveTimer = window.setTimeout(() => {
       if (store.readOnly || !store.dirty) return
       if (hasFileHandle()) { void doSave(true); return }
-      // never a sealed talk's plaintext into IndexedDB (PLATFORM §4)
-      if (isBodySealed()) return
-      const revision = store.revision
-      void putRecovery(store.doc).then((stored) => { if (stored) keptRevision = revision })
+      void keepRecovery()
     }, 2500)
+  }
+  /** One snapshot per talk, shared by its tabs: gathering first is what keeps
+   *  this one from dropping a file that only the last one held. */
+  async function keepRecovery(): Promise<void> {
+    // never a sealed talk's plaintext into IndexedDB (PLATFORM §4)
+    if (isBodySealed()) return
+    await gatherFiles()
+    if (isBodySealed() || !store.dirty) return
+    const revision = store.revision
+    if (await putRecovery(store.doc)) keptRevision = revision
   }
   store.on('doc', autosave)
   store.on('remote', autosave)
@@ -393,6 +489,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     for (const k of FROM_LIVE) {
       if (live[k] !== undefined) out[k] = live[k]
       else delete out[k]
+    }
+    // a file it names and does not bring, and this talk holds, stays
+    for (const k of missingKeys(res.doc)) {
+      const held = store.doc.assets && Object.hasOwn(store.doc.assets, k) ? store.doc.assets[k] : undefined
+      if (typeof held === 'string') (res.doc.assets ??= {})[k] = held
     }
     return res.doc
   }

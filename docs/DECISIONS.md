@@ -17875,3 +17875,46 @@ identity port (`home/web/src/idport.ts`).
   open and its port as it stops, and the port checks for the stop itself.
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
+
+## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
+
+Replaces two "known limits" of *files in messages* and the pin cleanup rule of
+*pins are the talk's*. Changes are ordered per author only, so a pin, a file
+reference or a file can arrive before the message it belongs to. Cleaning up
+on absence deleted valid pins for everyone (reproduced: three copies, one
+late message).
+
+- **A pin is dropped only when its message is known to be deleted.** The sync
+  engine's tombstones say so (`messageGone`), for the message or its channel.
+  The cleanup runs inside local changes, so the map still does not grow.
+- **Only the copy that published a late reference drops it for everyone.**
+  Another person's message with the same bytes may still be on its way. Bytes
+  that arrive with no reference after their message's delete are let go
+  locally, before the differ sees them.
+- **The sender restores.** The copy that sent a message keeps its file's bytes
+  in memory while the message exists. It puts them back if a delete elsewhere
+  took them. If only a large file's reference went, it has the session publish
+  a new one; an old reference belongs to its room and is never put back.
+- **A save over a file never drops bytes that went missing since the talk was
+  opened.** This is judged on the document being written. The quiet save
+  follows the same rule and keeps the recovery copy instead, which first
+  collects what the last one held. Bytes missing at opening do not block, or a
+  talk that lost a file once could never be saved.
+- **Tabs exchange large files over their own channel**
+  (`bento-talk-files-<docId>`), because the session leaves these to the relay.
+  A tab offers only files its messages name. A tab takes only a file it lacks,
+  of a size the session does not carry, whose bytes hash to its key.
+
+- **The pool limit is 16 MB, not 32.** Measured on one fast laptop, median of
+  5 posts in a 300-message talk (Chromium / WebKit): the longest block after a
+  post was 45 / 41 ms at 8 MB, 85 / 72 at 16 and 175 / 143 at 32. At 32 MB,
+  opening took 306 / 354 ms, serializing 50 / 62 ms, and handing all the files
+  to a second tab (its opening included) 313 / 362 ms. The block comes with
+  every message, so it sets the limit. Phones, the file write itself and a
+  live sync over a network were not measured.
+
+**Limits.** Restoring needs the sender's copy to be open, now or later. A
+reference published by someone other than the sender, who then closes the tab
+before cleaning up, stays. The relay still holds a deleted file's encrypted
+blob until the room expires, and a browser may keep its encrypted cached copy:
+there is no route to delete either. An upload already running is not stopped.
