@@ -50,7 +50,6 @@
 //      off; a hostile drawing puts no script, handler, link or address in it;
 //      it keeps to its budget; repeated saves never pile stills up; and an
 //      encrypted drawing has none, before or after it is opened again.
-//
 //   M. THE AUDIT LANGUAGE ELSEWHERE. The same for the dialogs, the import and
 //      password toasts, the outline and the password screen.
 //
