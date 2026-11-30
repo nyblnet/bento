@@ -41,7 +41,11 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
   are no drafts, and nothing typed is stored unsealed. It has its own `docId`
   (`collects` names the form), so it never shares a recovery snapshot or a
   remembered file with the owner file. The owner imports the collector file
-  itself or the responses file it saves. This protects what was already
+  itself or the responses file it saves. Several windows can have one collector
+  open: before a collector writes over its file or its recovery copy, it takes
+  in everything there, under a lock the windows share, and it does not write if
+  it cannot take everything in. Two devices sharing one file (a synced folder)
+  have no such lock: give each device its own collector. This protects what was already
   collected. It cannot protect against somebody who alters the collector file
   or watches a person typing.
 

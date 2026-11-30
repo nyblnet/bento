@@ -252,6 +252,7 @@ export const zhHans: Catalog = {
   "Test response, submitted {when}": "测试回复，提交于 {when}",
   "Text": "文字",
   "Text block": "文字块",
+  "That file is not a collector for this form. Nothing was written. Save under another name.": "该文件不是此表单的收集用副本。未写入任何内容。请用其他名称保存。",
   "That is not a bento/form document.": "这不是 bento/form 文档。",
   "That password did not open this form. Try again.": "该密码无法打开此表单。请重试。",
   "The browser did not allow copying.": "浏览器不允许复制。",

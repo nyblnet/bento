@@ -252,6 +252,7 @@ export const it: Catalog = {
   "Test response, submitted {when}": "Risposta di prova, inviata il {when}",
   "Text": "Testo",
   "Text block": "Blocco di testo",
+  "That file is not a collector for this form. Nothing was written. Save under another name.": "Quel file non è una copia di raccolta di questo modulo. Non è stato scritto nulla. Salvare con un altro nome.",
   "That is not a bento/form document.": "Non è un documento bento/form.",
   "That password did not open this form. Try again.": "Questa password non ha aperto il modulo. Riprovare.",
   "The browser did not allow copying.": "Il browser non ha consentito la copia.",

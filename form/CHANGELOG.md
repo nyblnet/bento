@@ -56,7 +56,11 @@ bento/form has not been released yet.
   and "Clear and start over" blanks a half-filled form. Responses are kept in
   the browser until the file is saved, and in the file after each response
   once Save has picked it (where the browser can rewrite a file). The owner
-  file imports the collector file itself, or the responses file it saves.
+  file imports the collector file itself, or the responses file it saves. The
+  same collector can be open in several windows: every save first takes in
+  what the file and the browser already hold, and a file that is not a
+  collector for this form is never written over. While a response is in the
+  window and nowhere else, a warning stays on screen.
 - **Eight more languages.** The builder, the results and, above all, the form
   people fill in now read in Japanese, Simplified and Traditional Chinese,
   Spanish, French, German, Italian and Portuguese as well as English. The

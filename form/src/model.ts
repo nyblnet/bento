@@ -601,6 +601,18 @@ export function appendSealed(doc: FormDoc, more: Envelope[]): number {
   return next.length - had.length
 }
 
+/**
+ * Take in envelopes kept somewhere else (the file, the browser) BEFORE that
+ * place is written over. False when this document still lacks one of them
+ * (no room): writing then would lose it.
+ */
+export function absorbSealed(doc: FormDoc, list: unknown): boolean {
+  const theirs = readSealed(list, sealingId(doc)).kept
+  appendSealed(doc, theirs)
+  const held = new Set((doc.sealed ?? []).map((e) => e.ct))
+  return theirs.every((e) => held.has(e.ct))
+}
+
 /** Whether a collector can take one more response of any size. */
 export function sealedFull(doc: FormDoc): boolean {
   const { kept, bytes } = readSealed(doc.sealed ?? [], sealingId(doc))

@@ -252,6 +252,7 @@ export const ja: Catalog = {
   "Test response, submitted {when}": "テスト回答（送信日時：{when}）",
   "Text": "テキスト",
   "Text block": "テキストブロック",
+  "That file is not a collector for this form. Nothing was written. Save under another name.": "そのファイルはこのフォームの収集用コピーではありません。何も書き込まれていません。別の名前で保存してください。",
   "That is not a bento/form document.": "これは bento/form のドキュメントではありません。",
   "That password did not open this form. Try again.": "そのパスワードではこのフォームを開けませんでした。もう一度お試しください。",
   "The browser did not allow copying.": "ブラウザーがコピーを許可しませんでした。",

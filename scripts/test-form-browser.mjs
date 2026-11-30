@@ -27,6 +27,11 @@
 //      form copy's draft as the control); the next person starts blank; a
 //      reload brings the sealed responses back; its recovery snapshot is not
 //      the owner's; and the owner file imports both ways it can be handed back.
+//   9. one collector in two windows over one file (a save picker backed by a
+//      file this rig holds): with the browser's store off or on, no response
+//      is lost whichever window saves last; a file that is not this form's
+//      collector is never written over; and while a response is in the window
+//      only, a warning stays on screen and closing asks first.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -41,6 +46,9 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+/** A collector file as a newer build would have written it. */
+const colNewer = (html) => html.replace(/(id="bento-doc">[^<]*?"version":)1\b/, '$199')
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -292,6 +300,132 @@ try {
       `the owner file imports the collector file itself, both answers readable there (${JSON.stringify(got)})`)
     const twice = await owner.evaluate((t) => window.bento.importResponses([t]), handed)
     ok(twice.added === 0 && twice.duplicate === 2, `and the responses file is the same two again (${JSON.stringify(twice)})`)
+  }
+
+  // ---- 9. two windows, one file
+  {
+    const url = pathToFileURL(join(tmp, 'picnic-collector.bento.html')).href
+    /** A context whose save picker hands out one file, held here. */
+    const desk = async (noStore) => {
+      const c = await newContext('en')
+      const disk = { text: '', at: 1, fail: false }
+      await c.exposeFunction('__disk', () => ({ ...disk }))
+      await c.exposeFunction('__write', (text) => { if (disk.fail) return false; disk.text = text; disk.at++; return true })
+      await c.addInitScript((off) => {
+        window.showSaveFilePicker = async () => ({
+          kind: 'file', name: 'shared.bento.html',
+          getFile: async () => { const d = await window.__disk(); return new File([d.text], 'shared.bento.html', { lastModified: d.at }) },
+          createWritable: async () => {
+            const parts = []
+            return { write: async (x) => { parts.push(x) }, close: async () => { if (!await window.__write(await new Blob(parts).text())) throw new Error('disk failed') }, abort: async () => {} }
+          },
+        })
+        if (off) Object.defineProperty(window, 'indexedDB', { value: undefined })
+      }, noStore)
+      return { c, disk }
+    }
+    const win = async (c, name) => {
+      const p = await c.newPage()
+      watch(p, name)
+      await p.goto(url)
+      await p.waitForFunction(() => window.bento?.mode === 'collector')
+      return p
+    }
+    /** Answer and submit; leaves the confirmation up. Gives the new ciphertext. */
+    const submit = async (p) => {
+      const had = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
+      if (await p.locator('[data-next-person]').count()) await p.locator('[data-next-person]').click()
+      await p.locator('[data-item="q-name"] input').fill('Two Windows')
+      await p.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+      for (let i = 0; i < 10; i++) {
+        const next = p.locator('[data-fill] button', { hasText: /^Next$/ })
+        if (await next.count() && await next.isVisible()) await next.click()
+        else break
+      }
+      await p.locator('[data-fill] button[type="submit"]').click()
+      await p.waitForSelector('[data-next-person]', { timeout: 5000 })
+      const now = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
+      return now.find((x) => !had.includes(x)) ?? '(none)'
+    }
+    const save = async (p) => {
+      await p.evaluate(() => { document.querySelector('.fm-status').textContent = '' })
+      await p.locator('.fm-right .fm-primary').click()
+      await p.waitForFunction(() => /^(Saved|Could not)/.test(document.querySelector('.fm-status').textContent), null, { timeout: 5000 }).catch(() => {})
+      return p.locator('.fm-status').innerText()
+    }
+
+    // no browser store: the file is the only place the windows meet
+    const off = await desk(true)
+    const a = await win(off.c, 'window A'), b = await win(off.c, 'window B')
+    const locks = await a.evaluate(() => !!navigator.locks)
+    const a1 = await submit(a), b1 = await submit(b)
+    const s1 = [await save(a), await save(b)]
+    ok(locks && s1.join() === 'Saved,Saved' && off.disk.text.includes(a1) && off.disk.text.includes(b1),
+      `no browser store: window B saves over the file window A saved, and both responses are in it (${s1.join()})`)
+    const a2 = await submit(a) // A's file has changed under it: the automatic save after a submit
+    const b2 = await submit(b)
+    const at = off.disk.at
+    const [sa, sb] = await Promise.all([save(a), save(b)])
+    ok(off.disk.at > at && sa === 'Saved' && sb === 'Saved' && [a1, b1, a2, b2].every((x) => off.disk.text.includes(x)),
+      `and both go on saving, even at once, with all four in the file (${sa}, ${sb}; ${[a1, b1, a2, b2].filter((x) => off.disk.text.includes(x)).length} of 4)`)
+    ok(await a.locator('.fm-collect-risk').isHidden() && await b.locator('.fm-collect-risk').isHidden(), 'with everything in the file, neither window warns')
+
+    // a file that is not this form's collector, the owner file first of all
+    const ownerHtml = await owner.evaluate(() => window.bento.serialize())
+    for (const [what, text] of [['the owner file', ownerHtml], ['some other page', '<!doctype html><p>somebody else\'s page'], ['a collector from a newer version', colNewer(readFileSync(join(tmp, 'picnic-collector.bento.html'), 'utf8'))]]) {
+      const x = await desk(true)
+      x.disk.text = text
+      const p = await win(x.c, `over ${what}`)
+      await submit(p)
+      const said = await save(p)
+      ok(x.disk.text === text && x.disk.at === 1 && /Nothing was written/.test(said) && await p.locator('.fm-collect-risk').isVisible(),
+        `${what}, picked by mistake, is not written over, and the window still warns ("${said.slice(0, 48)}…")`)
+      x.disk.text = ''
+      const again = await save(p)
+      ok(again === 'Saved' && x.disk.text.includes('"collects"'), `and the next Save asks for a file again (${again})`)
+      await x.c.close()
+    }
+
+    // both places fail: the response is in this window and nowhere else
+    off.disk.fail = true
+    const lost = await submit(a)
+    const risk = a.locator('.fm-collect-risk')
+    const first = [await risk.isVisible(), await a.evaluate((x) => window.bento.doc.sealed.some((e) => e.ct === x), lost), await a.locator('.fm-collect-risk button').count()]
+    await a.locator('[data-next-person]').click()
+    const nextPerson = await risk.isVisible()
+    await a.locator('.fm-lang').selectOption('de')
+    const inGerman = await risk.innerText()
+    await a.locator('.fm-lang').selectOption('en')
+    let asked = 0
+    const dialog = (d) => { asked++; void d.dismiss() }
+    a.on('dialog', dialog)
+    await a.close({ runBeforeUnload: true })
+    await new Promise((r) => setTimeout(r, 300))
+    ok(first.join() === 'true,true,0' && nextPerson && /Speichern/.test(inGerman) && asked === 1 && !a.isClosed(),
+      `with both the file and the browser's store failing, the response stays in the window, the warning stays through the next person and a change of language with nothing to dismiss it, and closing asks first (${first.join()}, ${nextPerson}, asked ${asked})`)
+    off.disk.fail = false
+    const rescued = await save(a)
+    ok(rescued === 'Saved' && off.disk.text.includes(lost) && await risk.isHidden(), `once the disk works, Save writes it and the warning goes (${rescued})`)
+    await off.c.close()
+
+    // the browser's store on: no file is picked until the end
+    const on = await desk(false)
+    const c1 = await win(on.c, 'window C'), d1 = await win(on.c, 'window D')
+    const cs = await Promise.all([submit(c1), submit(d1)])
+    cs.push(await submit(c1))
+    ok(await c1.locator('.fm-collect-risk').isHidden(), 'a response the browser kept needs no warning')
+    await c1.close()
+    await d1.close()
+    const e1 = await win(on.c, 'window E')
+    await e1.waitForFunction(() => window.bento.doc.sealed.length >= 3, null, { timeout: 5000 }).catch(() => {})
+    const back = await e1.evaluate(() => window.bento.doc.sealed.map((x) => x.ct))
+    ok(cs.every((x) => back.includes(x)) && back.length === 3, `two windows sharing the browser's store lose nothing to each other, saved nowhere else (${back.length} of 3 back)`)
+    const f1 = await win(on.c, 'window F')
+    await f1.waitForFunction(() => window.bento.doc.sealed.length >= 3, null, { timeout: 5000 }).catch(() => {})
+    const onlyE = await submit(e1)
+    const sf = await save(f1)
+    ok(sf === 'Saved' && [...cs, onlyE].every((x) => on.disk.text.includes(x)), `and a Save in one window carries what the other just kept in the browser (${sf})`)
+    await on.c.close()
   }
 
   // ---- 6. one of each later question type, through the real controls

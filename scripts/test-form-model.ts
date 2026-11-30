@@ -21,7 +21,7 @@
 
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
-  MAX_SEALED, MAX_SEALED_BYTES, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
+  MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
   parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
@@ -432,6 +432,10 @@ const e1 = await sealFor('ra'), e2 = await sealFor('rb'), e3 = await sealFor('rc
   const full = collectorCopy(real)!
   full.sealed = many.slice(0, MAX_SEALED - 1)
   ok(!sealedFull(full) && appendSealed(full, [many[MAX_SEALED - 1]]) === 1 && sealedFull(full) && appendSealed(full, [e2]) === 0, 'full is known before a response is lost to it')
+  const low = collectorCopy(real)!
+  low.sealed = [e1]
+  ok(absorbSealed(low, [e2, 'junk', foreign]) && J(low.sealed) === J([e1, e2]) && absorbSealed(low, undefined), 'absorbing another copy takes in what it has; junk and no list at all lose nothing')
+  ok(!absorbSealed(full, [e2]) && full.sealed!.length === MAX_SEALED, 'and says no when there is no room, so the other copy is not written over')
   const fat = { ...e1, ct: 'B'.repeat(600_000) }
   const bytes = readSealed(Array.from({ length: 80 }, (_, i) => ({ ...fat, ct: String(i).padStart(4, 'B') + fat.ct.slice(4) })), real.docId)
   ok(bytes.kept.length > 10 && bytes.kept.length < 80 && bytes.bytes <= MAX_SEALED_BYTES, 'and never more than the byte cap')
@@ -460,6 +464,8 @@ H('a collector file handed back is read as text')
     ['a file past the size cap', good + ' '.repeat(MAX_COLLECTOR_FILE_CHARS)],
   ]
   for (const [name, t] of refused) ok(!readCollectorFile(t, real.docId).ok, `${name}: refused`)
+  const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
+  ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
 }
 

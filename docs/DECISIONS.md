@@ -17792,3 +17792,28 @@ a list of exact-shape response envelopes.
 - A later envelope version must go in a new field or behind a format-version
   bump. A build that does not know a version drops it from `sealed` on load,
   and a save would then lose it.
+
+## 2026-11-30 — bento/form: a collector merges before it writes
+
+Provisional (recommended). As first merged, a collector open in two windows
+could lose responses. The first Save in one window wrote over the file the
+other had saved, without reading it. The first window still counted itself as
+saved, and its next save to that file was refused with no way on.
+
+- **Nothing is written over before it has been taken in.** `absorbSealed()`
+  merges the file's and the browser's envelopes first. If any valid envelope
+  does not fit, nothing is written there. The read and the write run under one
+  Web Lock shared by the collector's windows. In a browser without locks, the
+  recovery copy does not count as saved, so the warning stays until a file
+  save. File writes there are still merged and checked by the kernel, but
+  without a lock a small gap between check and write remains.
+- **The app picks the file for a first Save**, because the kernel's `saveFile`
+  picks and writes in one step. It uses the kernel's exported picker id and
+  `adoptFileHandle`, so a host sees the same request.
+- **A non-empty file is written over only if it is a collector for this form**
+  and not from a newer format version. Anything else, the owner file included,
+  is refused, and the next Save asks for a file again.
+- **"Only in this window" is a state, not a notice.** The warning shows while
+  it is true and cannot be dismissed, and closing the window asks first.
+- **Not covered:** two devices writing one synced file, because a lock does not
+  reach another device. Each device needs its own collector.
