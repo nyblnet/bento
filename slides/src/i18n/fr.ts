@@ -1288,6 +1288,7 @@ export const fr: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "Son adresse e-mail n’a pas été confirmée depuis le {date} : elle ne l’atteint peut-être plus. La connexion elle-même est vérifiée.",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "L’application dans laquelle ce fichier est ouvert n’a pas transmis tout ce qu’a dit le service d’identité, donc personne n’est garanti ici. Mettre à jour cette application peut résoudre le problème.",
   "this sign-in was revoked": "cette connexion a été révoquée",
+  "account deleted": "compte supprimé",
   "This sign-in was revoked, so their name is only what they typed.": "Cette connexion a été révoquée ; son nom est donc seulement ce qu’elle a saisi.",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "Cette connexion a été révoquée après un incident de sécurité. Ce que cette clé a fait dans cette présentation n’est peut-être pas de cette personne : gardez-la, ou retirez cet appareil avec ✕.",
 }

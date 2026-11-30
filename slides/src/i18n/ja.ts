@@ -1288,6 +1288,7 @@ export const ja: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "このメールアドレスは {date} 以降確認されていないため、本人に届かなくなっている可能性があります。サインイン自体は確認済みです。",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "このファイルを開いているアプリが ID サービスの回答をすべて伝えなかったため、ここでは誰の身元も保証されません。アプリを更新すると直る場合があります。",
   "this sign-in was revoked": "このサインインは取り消されました",
+  "account deleted": "アカウント削除済み",
   "This sign-in was revoked, so their name is only what they typed.": "このサインインは取り消されたため、名前は本人が入力しただけのものです。",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "このサインインはセキュリティインシデントの後に取り消されました。この鍵がこのデッキで行った操作は本人によるものではない可能性があります。そのままにするか、✕ でこの端末を削除してください。",
 }

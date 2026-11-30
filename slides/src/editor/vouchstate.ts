@@ -36,7 +36,11 @@
 //   unconfirmedSince the ✓ is qualified "unconfirmed since <date>" for as long
 //                    as the agent sends it (the address, not the account)
 //   revoked          no ✓ at all: "this sign-in was revoked"; 'incident' (the
-//                    post-compromise lever) also flags the row for the owner
+//                    post-compromise lever) also flags the row for the owner;
+//                    'deleted' reads "account deleted". The agent says
+//                    'deleted' only for its OWN account (a deletion it verified,
+//                    kernel identityport.ts createProofResolver step 5), never
+//                    for a peer's, so this row is the person's own other device
 //   managedBy        not shown (organisation identity is later); never parsed
 //
 // The three time fields above that are stronger when missing must be ABSENT or
@@ -64,7 +68,7 @@ export type VouchState =
       unconfirmedOn: number | null
     }
   | { kind: 'changed'; name: string; via: string }
-  | { kind: 'revoked'; incident: boolean }
+  | { kind: 'revoked'; incident: boolean; deleted?: true }
   | { kind: 'unverified' }
   | { kind: 'unproven' }
   /** 'incomplete': the answer lacks the marker, so it may have lost fields */
@@ -141,6 +145,7 @@ function decide(r: unknown, now: number): VouchState {
   if (rv !== undefined && rv !== false) {
     if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false }
     if (rv === 'incident') return { kind: 'revoked', incident: true }
+    if (rv === 'deleted') return { kind: 'revoked', incident: false, deleted: true }
     return { kind: 'failed' }
   }
   const name = claimedName(a.name)

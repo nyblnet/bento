@@ -33,6 +33,10 @@ pre-1.0.
   the saved title and first-page preview as U+FFFD, the character a browser shows
   for it anyway, so the file is still recognised as a genuine release. The
   document itself keeps the character.
+- **The People panel says "account deleted" for your own deleted account.**
+  When the app you opened the file in has seen your bento/id account deleted,
+  your other devices in the session show "account deleted", with no ✓,
+  instead of "this sign-in was revoked". Other people's rows never show it.
 
 ## [1.3.0] — 2026-11-22
 

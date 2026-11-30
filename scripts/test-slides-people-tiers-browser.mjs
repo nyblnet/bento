@@ -17,7 +17,7 @@
 //      account"; native + old + a change -> "account changed on <date>";
 //      unconfirmedSince -> "unconfirmed since <date>" beside the \u2713, next to a
 //      hostile 78-character name; revoked (incident flag for the owner, none
-//      for signout); an answer with only the six original fields (what
+//      for signout; "account deleted" for 'deleted'); an answer with only the six original fields (what
 //      home/bridge.js relays today) and one whose vouchedBy carries a
 //      qualifier -> "couldn't check", no \u2713; six fields with changed: true ->
 //      "\u26A0 changed" all the same (it only takes the \u2713 away); the
@@ -37,6 +37,7 @@
 //      global WAS probed (the positive control that the default-on path ran).
 // RIG_MUTANT=<name> rebuilds with one source edit and restores the file:
 //   owner        the incident flag is never given a row
+//   deletedlabel a deletion painted as a plain revocation
 //   proof        every named key treated as proven
 //   layout       the name not isolated (the old single-line ellipsis)
 //   nomarker     the completeness-marker check short-circuited
@@ -63,6 +64,8 @@ function ok(cond, msg) {
 // [file under slides/src, needle (exactly once), replacement], or a list of them
 const MUTANTS = {
   owner: ['editor/editor.ts', 'ownerRow: iAmOwner ? row : null', 'ownerRow: null'],
+  // a deletion painted as a plain revocation
+  deletedlabel: ['editor/vouch.ts', "label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))", "label(t('this sign-in was revoked'))"],
   proof: ['editor/editor.ts', 'decoratePeer(who, peer.name, peer.pub, keyOk, vouchAgent,', 'decoratePeer(who, peer.name, peer.pub, true, vouchAgent,'],
   layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
   nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],
@@ -232,6 +235,7 @@ async function seat(s, peers) {
       native: g1('Nate Native', { tier: 'native', accountSince: now - 90 * DAY, rosterChangedAt: now - 2 * DAY }),
       incident: g1('Ivy Incident', { revoked: 'incident' }),
       signout: g1('Sam Signout', { revoked: 'signout' }),
+      deleted: g1('Dee Deleted', { revoked: 'deleted' }),
       unconf: g1(HOSTILE78, { accountSince: now - 90 * DAY, unconfirmedSince: now - 40 * DAY }),
       fdfd: g1(FDFD, { unconfirmedSince: now - 40 * DAY }),
       legacy: six('Leo Legacy'),
@@ -317,6 +321,7 @@ try {
       ['rig-longname', 'Bart', 'longname', true], ['rig-tickname', 'Vic', 'tickname', true],
       ['rig-sqrt', 'Mal \u221A via id.bento.page', 'none', false],
       ['rig-legchanged', 'Lena', 'legchanged', true], ['rig-rtl', 'Rhea', 'rtl', true],
+      ['rig-deleted', 'Dee', 'deleted', true],
     ])
     let rs = await s.rows()
 
@@ -363,6 +368,10 @@ try {
     ok(ivy?.flagBeforeKick, 'incident: the flag sits beside the ✕ remove control')
     const sam = rs.find((r) => r.text.startsWith('Sam'))
     ok(sam?.state === 'revoked' && !sam.text.includes('\u2713') && sam.flag === null, 'signed out everywhere: revoked, no \u2713, no incident flag')
+    ok(sam?.mark === 'this sign-in was revoked', `signed out everywhere: "this sign-in was revoked" (${sam?.mark})`)
+    const dee = rs.find((r) => r.text.startsWith('Dee'))
+    ok(dee?.state === 'revoked' && dee.mark === 'account deleted' && !dee.text.includes('\u2713') && dee.flag === null && dee.color === ivyMark,
+      `revoked 'deleted' (the agent's own account): "account deleted", no \u2713, no flag, the warning colour (${dee?.mark})`)
 
     const eve = rs.find((r) => r.text.startsWith('Eve'))
     const calls = await s.p.evaluate(() => window.__calls.slice())

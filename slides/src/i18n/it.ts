@@ -1288,6 +1288,7 @@ export const it: Catalog = {
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "Il suo indirizzo email non è stato confermato dal {date}, quindi potrebbe non raggiungerla più. L’accesso in sé è verificato.",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "L’app in cui è aperto questo file non ha trasmesso tutto ciò che ha detto il servizio di identità, quindi qui nessuno è garantito. Aggiornare quell’app potrebbe risolvere.",
   "this sign-in was revoked": "questo accesso è stato revocato",
+  "account deleted": "account eliminato",
   "This sign-in was revoked, so their name is only what they typed.": "Questo accesso è stato revocato, quindi il suo nome è solo ciò che ha digitato.",
   "This sign-in was revoked after a security incident. What this key did in this deck may not have been them: keep them, or remove this device with ✕.": "Questo accesso è stato revocato dopo un incidente di sicurezza. Ciò che questa chiave ha fatto in questa presentazione potrebbe non essere opera di questa persona: mantienila o rimuovi questo dispositivo con ✕.",
 }
