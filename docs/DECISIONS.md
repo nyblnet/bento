@@ -17370,3 +17370,44 @@ was gone, and the document can paint anything it likes.
   nothing asks again until the file is opened again (consent stays per open).
   A signature still being made when it is pressed is not handed out. Stop is
   per open, like consent: another tab's open of the file keeps its own.
+
+## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
+
+The bento/home extension's tripwire now watches `https://signin.id.bento.page`
+too, the page that holds the person's passkey ceremony.
+
+- **A separate signed list, not an entry in bento/home's.** The sign-in host
+  deploys on its own credentials and cadence, so a bento/home release cannot
+  honestly describe it. Its list is `bento/id-signin/served` (same envelope,
+  release key, serial, KEEP, withdrawn and grace rules) at
+  `https://bento.page/releases/id-signin/served.json`. Neither type is
+  accepted in place of the other, the extension picks the list by the page's
+  origin, and each list may describe only its own roles (`signin` for this
+  one, `library`/`frame` for bento/home's).
+- **The list is written from the worker's own map.** `server/signin/src/worker.js`
+  FILES is the whole site and HEADERS the one header set, so the writer
+  (`scripts/lib/signin-served.mjs`) imports both instead of reading a
+  `_headers` file. No worker, ever: the host sends `worker-src 'none'`, a
+  sign-in release that lists one is malformed, and any worker registered on
+  the origin is a mismatch.
+- **Its loaded files are checked, not only its `<script>` elements.** Nearly
+  all of the host's code is in modules its pages import, which no `<script>`
+  names. On the sign-in host only, the observer records what the page fetched
+  from its own origin (resource timing, through an observer started before any
+  page script) and reads each back from the HTTP cache; every one must be a
+  file the release serves, byte for byte, with no query. A file whose bytes
+  could not be read is `loaded-unread` (unverified, never a pass).
+  bento/home's pages read nothing more than before.
+- **Release order:** sign and publish the list (`scripts/sign-signin-served.mjs`,
+  `--held` the published one, or `--first`) BEFORE the host is deployed, as
+  for bento/home.
+
+Not covered: a file fetched after the page's report (a later dynamic import),
+and the worker, page-request and navigation rules, which are about
+bento/home's own worker (the sign-in host has none).
+
+Guards: `scripts/test-webext-tripwire.ts` (the writer against the honest
+worker's answers, the type and role separation, the judge's sign-in rules,
+the signer) and `scripts/test-webext-tripwire-browser.mjs` rows
+`signin-honest`, `signin-module-byte` and `signin-home-list`, with mutants in
+`scripts/test-webext-tripwire-mutants.mjs`.

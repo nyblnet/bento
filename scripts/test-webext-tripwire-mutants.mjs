@@ -218,6 +218,11 @@ const MUTANTS = [
   // the build's own 404 page (security ruling #956 D1)
   { name: 'a script-free unlisted page is loud (the build\'s 404 page)', row: 'unlisted-404-build', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (false) {' },
   { name: 'an unlisted page is quiet even with a script', row: 'unlisted-404-build-script', file: J, from: 'if (!obs.scripts?.length && !obs.flags?.length && !listedPath(list, origin, obs.url)) {', to: 'if (!obs.flags?.length && !listedPath(list, origin, obs.url)) {' },
+  // the bento/id sign-in host: its own list, its own role, its loaded files
+  { name: 'sign-in host: loaded rule off', row: 'signin-module-byte', file: J, from: "if (obs.role !== 'signin' || !Array.isArray(obs.loaded)) return []", to: 'return []' },
+  { name: 'sign-in host: the observer reads no loaded files', row: 'signin-module-byte', file: W, from: "return { ok: true, loaded: who.role === 'signin' }", to: 'return { ok: true, loaded: false }' },
+  { name: 'sign-in host: its role ignored (not watched)', row: 'signin-module-byte', file: W, from: ": origin === SIGNIN_ORIGIN ? 'signin' : null)", to: ': null)' },
+  { name: 'sign-in host: its list read as bento/home\'s type', row: 'signin-home-list', file: W, from: "type: SIGNIN_TYPE, unchecked:", to: 'type: SERVED_TYPE, unchecked:' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS).
 // manifest.json edits anchor in the copy the browser rig rewrites first (it re-points the

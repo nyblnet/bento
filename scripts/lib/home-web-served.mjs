@@ -193,9 +193,9 @@ export async function buildScriptTexts(out) {
  * caller), or null for the first. The serial only goes up; releases are newest
  * first and the oldest fall off after KEEP.
  */
-export function nextServed(held, release, at = new Date().toISOString(), { withdraw = [] } = {}) {
-  if (held && (held.type !== SERVED_TYPE || held.v !== SERVED_V || !Number.isSafeInteger(held.serial))) {
-    throw new Error('the held release list is not a v1 bento/home list')
+export function nextServed(held, release, at = new Date().toISOString(), { withdraw = [], type = SERVED_TYPE } = {}) {
+  if (held && (held.type !== type || held.v !== SERVED_V || !Number.isSafeInteger(held.serial))) {
+    throw new Error(`the held release list is not a v1 ${type} list`)
   }
   const older = (held ? held.releases : []).map((r) => ({ ...r }))
   // R1: a release with a known hole is WITHDRAWN: still listed, so serving it is a loud mismatch, not a quiet "outdated"
@@ -205,7 +205,7 @@ export function nextServed(held, release, at = new Date().toISOString(), { withd
     hit[0].withdrawn = true
   }
   return {
-    type: SERVED_TYPE, v: SERVED_V,
+    type, v: SERVED_V,
     serial: held ? held.serial + 1 : 1,
     at,
     releases: [release, ...older].slice(0, KEEP),
