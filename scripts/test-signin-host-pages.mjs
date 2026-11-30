@@ -27,6 +27,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
+import { offboxGuard } from './lib/offbox-guard.mjs'
 import { signinDirectory } from './lib/id-signin-directory-stub.mjs'
 import { parseRos } from '../kernel/src/roster.ts'
 
@@ -184,7 +185,8 @@ const linkIn = (mails, kind, to) => {
 
 // ---- the browser ---------------------------------------------------------------------
 const type = WEBKIT ? pw.webkit : pw.chromium
-const browser = await type.launch({ headless: true, ...(CHROME ? { channel: 'chrome' } : {}) })
+const guard = await offboxGuard()
+const browser = await guard.launch(type, { headless: true, ...(CHROME ? { channel: 'chrome' } : {}) })
 console.log(`${WEBKIT ? 'WebKit' : CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}${PASSKEYS ? ', CDP virtual authenticator' : ', no authenticator (passkey rows run in the Chromium engines)'}`)
 
 let handler = null, W = null, twist = null
@@ -735,8 +737,10 @@ try {
   ok(sockets.length === 0, `no WebSocket was opened (${sockets.length})`)
   const strayHere = stray.filter((x) => !x.endsWith('/favicon.ico'))
   ok(strayHere.length === 0, `nothing was fetched outside the routed origins (${JSON.stringify(strayHere.slice(0, 3))})`)
+  await guard.check(browser, ok)
 } finally {
   await browser.close()
+  guard.close()
   rmSync(tmp, { recursive: true, force: true })
 }
 
