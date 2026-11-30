@@ -79,10 +79,10 @@ runs:
       run: node scripts/test-mail-callayout.ts
 
     - name: Mail sign-in custody rig
-      # A token is never in the document: the scan finds every
-      # credential-looking key and value and leaves ordinary mail alone.
-      # Where a sign-in is kept, by where the page runs. The AES-GCM wrap: a
-      # ciphertext moved to another record or tampered with does not open, and
-      # the IV never repeats.
+      # The exact check on everything the app writes: a held token stops it, a
+      # token-like string in ordinary mail does not, and every way out of the
+      # app is known. Where a sign-in is kept, by where the page runs. The
+      # AES-GCM wrap: a moved or altered ciphertext does not open, and the IV
+      # never repeats.
       shell: bento-step {0}
       run: node scripts/test-mail-grants.ts

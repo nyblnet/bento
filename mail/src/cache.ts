@@ -2,21 +2,27 @@
 // Copyright (c) 2026 The Bento authors
 //
 // The mail cache: what this device holds of a provider account so the app
-// works offline. Mailboxes, message summaries, message sources, the sync
-// cursors, and the outbox of operations waiting to be replayed.
+// works offline. Mailboxes, message summaries, message sources and the sync
+// cursors. Nothing here exists only here: there is NO OUTBOX. Password
+// protection must clear this cache, so it cannot also promise to keep unsent
+// mail; a queue needs its own design (encrypted, or emptied safely first).
 //
 // The provider is the record; this is a working copy, and it is disposable:
 // `clear()` removes everything for one account, `dropDocument()` everything
 // for a document.
 //
-// PLAINTEXT, AND WHERE. The cache holds mail in plaintext in IndexedDB, as
-// every local mail client keeps mail on disk; the device's own disk
-// encryption is the protection. A document that is password-protected must
-// not gain a plaintext copy beside it, so the caller says whether the
-// document is `sealed`, and a sealed document's cache lives in memory only
-// (and whatever an earlier, unsealed session left in IndexedDB for that
-// account is deleted). Memory is also where it lives when IndexedDB cannot be
-// used. The interface is the same either way; `persistent` says which.
+// PLAINTEXT, AND WHERE. On https, an UNPROTECTED document's cache is plain
+// text in IndexedDB; the device's own disk encryption is the only protection.
+// On file:// and opaque origins (mayPersist in grants.ts) it is in memory
+// only, because other local files may share that storage.
+//
+// A PASSWORD-PROTECTED document keeps no plain text beside it. sealDocument()
+// clears every account of the document and records a marker (the document's id
+// and nothing else) in ONE transaction, and resolves only once that committed.
+// If it rejects, the clear is NOT confirmed and nothing may say the document
+// is protected. Every write checks the marker in its own transaction, so a tab
+// that has not heard of the password cannot write plain text back. The marker
+// stays until unsealDocument(), when the person removes the password.
 //
 // ONE DATABASE, `bento-mail-cache`, shared by every document on the origin.
 // Every record's key starts with [docId, accountId], so one account's rows
@@ -30,17 +36,11 @@
 // A grant (token) is never stored here: see grants.ts.
 
 import { bytesToBinary, type Summary } from './mime.ts'
+import { mayPersist } from './grants.ts'
 import type { FolderRole, MessageFlags } from './model.ts'
 
 export interface CachedMailbox { id: string; name: string; role: FolderRole | ''; parentId: string | null; total: number; unread: number; sort: number }
 export interface CachedMessage { id: string; blobId: string; threadId: string; mailboxIds: string[]; flags: MessageFlags; sum: Summary; size: number; receivedAt: number }
-export type OutboxOp =
-  | { kind: 'flags'; ids: string[]; flags: Partial<MessageFlags> }
-  | { kind: 'move'; ids: string[]; to: string; from?: string }
-  | { kind: 'destroy'; ids: string[] }
-  | { kind: 'send'; raw: string; identityId: string; sendAt?: number }
-export interface OutboxEntry { seq: number; op: OutboxOp; added: number; tries: number; error?: string }
-
 export interface AccountCache {
   /** True while writes reach IndexedDB; false while they stay in memory. */
   readonly persistent: boolean
@@ -63,27 +63,22 @@ export interface AccountCache {
   putSource(id: string, raw: string): Promise<void>
   state(type: 'mailbox' | 'email'): Promise<string>
   setState(type: 'mailbox' | 'email', s: string): Promise<void>
-  /** In `seq` order. */
-  outbox(): Promise<OutboxEntry[]>
-  enqueue(op: OutboxOp): Promise<OutboxEntry>
-  done(seq: number): Promise<void>
-  failed(seq: number, error: string): Promise<void>
-  /** The effect of an op on the cached messages, before the server answers. */
-  applyLocal(op: OutboxOp): Promise<void>
-  counts(): Promise<{ messages: number; bytes: number; outbox: number }>
+  counts(): Promise<{ messages: number; bytes: number }>
   clear(): Promise<void>
 }
 
 /** `unavailable`: IndexedDB cannot be opened. `blocked`: another tab holds an
  *  older version. `quota`: the device is full even after sources were evicted.
+ *  `sealed`: the document is password-protected, so nothing may be stored.
  *  `invalid`: the caller passed something that is not what the method stores.
  *  `failed`: a read or write failed for another reason. */
-export type CacheErrorKind = 'unavailable' | 'blocked' | 'quota' | 'invalid' | 'failed'
+export type CacheErrorKind = 'unavailable' | 'blocked' | 'quota' | 'sealed' | 'invalid' | 'failed'
 
 const SENTENCE: Record<CacheErrorKind, string> = {
   unavailable: 'the mail cache cannot be opened on this device',
   blocked: 'the mail cache is held open by another tab',
   quota: 'this device is out of space for the mail cache',
+  sealed: 'this document is password-protected, so its mail is not stored on this device',
   invalid: 'that is not something the mail cache stores',
   failed: 'the mail cache did not answer',
 }
@@ -100,7 +95,6 @@ export class CacheError extends Error {
 
 export const DEFAULT_SOURCE_BUDGET = 500 * 1024 * 1024
 const MAX_ID = 1024
-const MAX_ERROR = 500
 
 // ─────────────────────────────────────────────────────────────── validation
 
@@ -154,35 +148,6 @@ function readMessage(v: unknown): CachedMessage | null {
   return { id, blobId, threadId, mailboxIds: [...new Set(mailboxIds)], flags, sum, size, receivedAt }
 }
 
-function readOp(v: unknown): OutboxOp | null {
-  if (!isObj(v)) return null
-  if (v.kind === 'flags') {
-    const flags = readFlags(v.flags)
-    return isIds(v.ids) && flags ? { kind: 'flags', ids: [...v.ids], flags } : null
-  }
-  if (v.kind === 'move') {
-    if (!isIds(v.ids) || !isId(v.to)) return null
-    if (v.from !== undefined && !isId(v.from)) return null
-    return v.from === undefined ? { kind: 'move', ids: [...v.ids], to: v.to } : { kind: 'move', ids: [...v.ids], to: v.to, from: v.from }
-  }
-  if (v.kind === 'destroy') return isIds(v.ids) ? { kind: 'destroy', ids: [...v.ids] } : null
-  if (v.kind === 'send') {
-    if (typeof v.raw !== 'string' || typeof v.identityId !== 'string') return null
-    if (v.sendAt !== undefined && !isNum(v.sendAt)) return null
-    return v.sendAt === undefined ? { kind: 'send', raw: v.raw, identityId: v.identityId } : { kind: 'send', raw: v.raw, identityId: v.identityId, sendAt: v.sendAt }
-  }
-  return null
-}
-
-function readEntry(v: unknown): OutboxEntry | null {
-  if (!isObj(v)) return null
-  const op = readOp(v.op)
-  if (!op || !Number.isSafeInteger(v.seq) || (v.seq as number) < 1 || !isNum(v.added) || !isCount(v.tries)) return null
-  const e: OutboxEntry = { seq: v.seq as number, op, added: v.added, tries: v.tries }
-  if (typeof v.error === 'string') e.error = v.error.slice(0, MAX_ERROR)
-  return e
-}
-
 /** What a caller hands in must be the real thing: a write of something else is
  *  the caller's bug, and saying so beats storing a record no read will return. */
 function must<T>(v: T | null): T {
@@ -194,11 +159,6 @@ const byNewest = (a: CachedMessage, b: CachedMessage) =>
   b.receivedAt - a.receivedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
 const byOrder = (a: CachedMailbox, b: CachedMailbox) =>
   a.sort - b.sort || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
-
-function moved(m: CachedMessage, to: string, from?: string): string[] {
-  const rest = from === undefined ? [] : m.mailboxIds.filter((x) => x !== from && x !== to)
-  return [...rest, to]
-}
 
 /** A binary string to bytes; null if a character is not a byte. */
 function toBytes(raw: string): Uint8Array<ArrayBuffer> | null {
@@ -225,8 +185,6 @@ class MemoryCache implements AccountCache {
   #srcs = new Map<string, { raw: string; t: number }>()
   #bytes = 0
   #states = new Map<string, string>()
-  #out = new Map<number, OutboxEntry>()
-  #seq = 0
   constructor(budget: number) { this.#budget = budget }
 
   async mailboxes() { return [...this.#boxes.values()].map((b) => ({ ...b })).sort(byOrder) }
@@ -291,33 +249,10 @@ class MemoryCache implements AccountCache {
     if ((type !== 'mailbox' && type !== 'email') || typeof s !== 'string') throw new CacheError('invalid')
     this.#states.set(type, s)
   }
-  async outbox() { return [...this.#out.values()].sort((a, b) => a.seq - b.seq).map((e) => must(readEntry(e))) }
-  async enqueue(op: OutboxOp) {
-    const e: OutboxEntry = { seq: ++this.#seq, op: must(readOp(op)), added: Date.now(), tries: 0 }
-    this.#out.set(e.seq, e)
-    return must(readEntry(e))
-  }
-  async done(seq: number) { this.#out.delete(seq) }
-  async failed(seq: number, error: string) {
-    const e = this.#out.get(seq)
-    if (e) this.#out.set(seq, { ...e, tries: e.tries + 1, error: String(error).slice(0, MAX_ERROR) })
-  }
-  async applyLocal(op: OutboxOp) {
-    const o = must(readOp(op))
-    if (o.kind === 'destroy') { for (const id of o.ids) this.#drop(id); return }
-    if (o.kind === 'send') return
-    for (const id of o.ids) {
-      const m = this.#msgs.get(id)
-      if (!m) continue
-      if (o.kind === 'flags') this.#msgs.set(id, { ...m, flags: { ...m.flags, ...o.flags } })
-      else this.#msgs.set(id, { ...m, mailboxIds: moved(m, o.to, o.from) })
-    }
-  }
-  async counts() { return { messages: this.#msgs.size, bytes: this.#bytes, outbox: this.#out.size } }
+  async counts() { return { messages: this.#msgs.size, bytes: this.#bytes } }
   async clear() {
-    this.#boxes.clear(); this.#msgs.clear(); this.#srcs.clear(); this.#states.clear(); this.#out.clear()
+    this.#boxes.clear(); this.#msgs.clear(); this.#srcs.clear(); this.#states.clear();
     this.#bytes = 0
-    // #seq is kept: a sequence number is never handed out twice in a session.
   }
 }
 
@@ -330,8 +265,10 @@ const MSGS = 'messages'
 const SRCS = 'sources'
 const SRCMETA = 'sourceMeta'
 const META = 'meta'
-const OUTBOX = 'outbox'
-const ALL = [BOXES, MSGS, SRCS, SRCMETA, META, OUTBOX]
+const SEALED = 'sealed'
+/** The stores that hold an account's rows. The markers are not among them. */
+const ALL = [BOXES, MSGS, SRCS, SRCMETA, META]
+const CLEAR_TIMEOUT_MS = 5000
 const OPEN_TIMEOUT_MS = 4000
 
 let dbp: Promise<IDBDatabase> | null = null
@@ -360,7 +297,7 @@ function openDb(): Promise<IDBDatabase> {
       make(SRCS, ['d', 'a', 'id'])
       make(SRCMETA, ['d', 'a', 'id'])?.createIndex('lru', ['d', 'a', 't'])
       make(META, ['d', 'a', 'k'])
-      make(OUTBOX, ['d', 'a', 'seq'])
+      if (!db.objectStoreNames.contains(SEALED)) db.createObjectStore(SEALED, { keyPath: 'd' })
     }
     req.onblocked = () => fail('blocked')
     req.onerror = (e) => { e.preventDefault(); fail('unavailable') }
@@ -375,7 +312,7 @@ function openDb(): Promise<IDBDatabase> {
       db.onversionchange = () => { db.close(); forget() }
       // Closed underneath us: storage cleared, or the database deleted.
       db.onclose = forget
-      if (ALL.some((s) => !db.objectStoreNames.contains(s))) { db.close(); reject(new CacheError('unavailable')); return }
+      if ([...ALL, SEALED].some((s) => !db.objectStoreNames.contains(s))) { db.close(); reject(new CacheError('unavailable')); return }
       resolve(db)
     }
   })
@@ -448,7 +385,13 @@ class IdbCache implements AccountCache {
   /** Every key of this account in a store keyed [d, a, …]: an array sorts above any other key. */
   #all(): IDBKeyRange { return IDBKeyRange.bound([this.#d, this.#a], [this.#d, this.#a, []]) }
   #tx<T>(stores: string[], mode: IDBTransactionMode, fn: (t: IDBTransaction) => Promise<T>, relaxed = false): Promise<T> {
-    return tx(getDb, stores, mode, fn, relaxed)
+    if (mode === 'readonly') return tx(getDb, stores, mode, fn, relaxed)
+    // The marker is read inside the transaction that writes: a clear is either
+    // before it (and this refuses) or after it (and clears what it wrote).
+    return tx(getDb, [...stores, SEALED], mode, async (t) => {
+      if (await rq(t.objectStore(SEALED).getKey(this.#d)) !== undefined) throw new CacheError('sealed')
+      return fn(t)
+    }, relaxed)
   }
   #record(m: CachedMessage) {
     return { d: this.#d, a: this.#a, id: m.id, r: m.receivedAt, bx: m.mailboxIds.map((b) => [this.#d, this.#a, b, m.receivedAt]), m }
@@ -683,79 +626,15 @@ class IdbCache implements AccountCache {
     }))
   }
 
-  async outbox() {
-    const recs = await this.#tx([OUTBOX], 'readonly', (t) => rq(t.objectStore(OUTBOX).getAll(this.#all())) as Promise<unknown[]>)
-    // getAll answers in key order, and the key ends in seq.
-    return recs.flatMap((r) => {
-      const e = isObj(r) ? readEntry(r.e) : null
-      return e && isObj(r) && e.seq === r.seq ? [e] : []
-    })
-  }
-
-  async enqueue(op: OutboxOp) {
-    const clean = must(readOp(op))
-    return this.#write(() => this.#tx([OUTBOX, META], 'readwrite', async (t) => {
-      const out = t.objectStore(OUTBOX)
-      // The next number is above both the counter and anything still queued,
-      // so a number is never reused, whichever of the two went missing.
-      const counter = (await rq(t.objectStore(META).get(this.#key('seq')))) as unknown
-      const lastKey = await new Promise<number>((resolve, reject) => {
-        const c = out.openKeyCursor(IDBKeyRange.bound([this.#d, this.#a, -Infinity], [this.#d, this.#a, Infinity]), 'prev')
-        c.onerror = () => reject(c.error)
-        c.onsuccess = () => {
-          const k = c.result?.key
-          const n = Array.isArray(k) ? k[2] : 0
-          resolve(typeof n === 'number' && Number.isSafeInteger(n) ? n : 0)
-        }
-      })
-      const had = isObj(counter) && Number.isSafeInteger(counter.v) && (counter.v as number) > 0 ? counter.v as number : 0
-      const e: OutboxEntry = { seq: Math.max(had, lastKey) + 1, op: clean, added: Date.now(), tries: 0 }
-      out.put({ d: this.#d, a: this.#a, seq: e.seq, e })
-      t.objectStore(META).put({ d: this.#d, a: this.#a, k: 'seq', v: e.seq })
-      return e
-    }))
-  }
-
-  async done(seq: number) {
-    if (!Number.isSafeInteger(seq)) return
-    await this.#tx([OUTBOX], 'readwrite', async (t) => { t.objectStore(OUTBOX).delete(this.#key(seq)) })
-  }
-
-  async failed(seq: number, error: string) {
-    if (!Number.isSafeInteger(seq)) return
-    await this.#tx([OUTBOX], 'readwrite', async (t) => {
-      const s = t.objectStore(OUTBOX)
-      const rec = (await rq(s.get(this.#key(seq)))) as unknown
-      const e = isObj(rec) ? readEntry(rec.e) : null
-      if (e) s.put({ d: this.#d, a: this.#a, seq, e: { ...e, tries: e.tries + 1, error: String(error).slice(0, MAX_ERROR) } })
-    })
-  }
-
-  async applyLocal(op: OutboxOp) {
-    const o = must(readOp(op))
-    if (o.kind === 'send') return
-    if (o.kind === 'destroy') return this.removeMessages(o.ids)
-    await this.#write(() => this.#tx([MSGS], 'readwrite', async (t) => {
-      const s = t.objectStore(MSGS)
-      const recs = await Promise.all(o.ids.map((id) => rq(s.get(this.#key(id))) as Promise<unknown>))
-      for (const rec of recs) {
-        const m = this.#message(rec)
-        if (!m) continue
-        s.put(this.#record(o.kind === 'flags' ? { ...m, flags: { ...m.flags, ...o.flags } } : { ...m, mailboxIds: moved(m, o.to, o.from) }))
-      }
-    }))
-  }
-
   counts() {
-    return this.#tx([MSGS, SRCMETA, META, OUTBOX], 'readwrite', async (t) => {
-      const [messages, outbox, bytes] = await Promise.all([
+    return this.#tx([MSGS, SRCMETA, META], 'readwrite', async (t) => {
+      const [messages, bytes] = await Promise.all([
         rq(t.objectStore(MSGS).count(this.#all())),
-        rq(t.objectStore(OUTBOX).count(this.#all())),
         this.#recount(t),
       ])
       // The recount is the truth; leave it as the running total.
       this.#setBytes(t, bytes)
-      return { messages, bytes, outbox }
+      return { messages, bytes }
     })
   }
 
@@ -771,19 +650,23 @@ const held = new Map<string, MemoryCache>()
 
 /** Open the database only if it already exists; never create one to delete from. */
 function openExisting(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    if (typeof indexedDB === 'undefined') { resolve(null); return }
+  // Only "there is none" answers null. Anything else is a failure to look, and
+  // the caller must not report the records gone.
+  return new Promise((resolve, reject) => {
     let req: IDBOpenDBRequest
-    try { req = indexedDB.open(DB_NAME) } catch { resolve(null); return }
+    try { req = indexedDB.open(DB_NAME) } catch { reject(new CacheError('unavailable')); return }
     let created = false
-    const timer = setTimeout(() => resolve(null), OPEN_TIMEOUT_MS)
+    const timer = setTimeout(() => reject(new CacheError('unavailable')), OPEN_TIMEOUT_MS)
     req.onupgradeneeded = (e) => { if (e.oldVersion === 0) { created = true; req.transaction?.abort() } }
     req.onsuccess = () => {
       clearTimeout(timer)
       if (created) { req.result.close(); resolve(null) } else resolve(req.result)
     }
-    req.onerror = (e) => { e.preventDefault(); clearTimeout(timer); resolve(null) }   // the abort lands here
-    req.onblocked = () => { clearTimeout(timer); resolve(null) }
+    req.onerror = (e) => {
+      e.preventDefault(); clearTimeout(timer)
+      if (created) resolve(null); else reject(new CacheError('unavailable'))   // our own abort lands here
+    }
+    req.onblocked = () => { clearTimeout(timer); reject(new CacheError('blocked')) }
   })
 }
 
@@ -800,12 +683,46 @@ async function purge(range: () => IDBKeyRange): Promise<void> {
   }
 }
 
+/** Documents this page knows are sealed. Set before anything is awaited, so no
+ *  later call in this page picks IndexedDB, whatever the clear then does. */
+const sealedHere = new Set<string>()
+
+/**
+ * Clear everything stored for a document and bar it from being stored again,
+ * for a password being turned on (or a protected document being opened).
+ * Resolves only when that has COMMITTED. Rejects with a CacheError when it
+ * could not be confirmed: do not say the document is protected, tell the
+ * person, and try again. This page keeps the cache in memory either way.
+ */
+export async function sealDocument(docId: string): Promise<void> {
+  if (!isId(docId)) throw new CacheError('invalid')
+  sealedHere.add(docId)
+  if (!mayPersist()) return                // nothing is ever stored here
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // Another tab can hold the stores for as long as it likes. A clear that ends
+  // after this gave up has still happened, but it was not confirmed in time.
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new CacheError('blocked')), CLEAR_TIMEOUT_MS) })
+  const clear = tx(getDb, [...ALL, SEALED], 'readwrite', async (t) => {
+    t.objectStore(SEALED).put({ d: docId })
+    for (const s of ALL) t.objectStore(s).delete(IDBKeyRange.bound([docId], [docId, []]))
+  })
+  clear.catch(() => undefined)             // if the timeout wins, this still has a handler
+  try { await Promise.race([clear, late]) } finally { clearTimeout(timer) }
+}
+
+/** The person removed the password: the document may be stored again. */
+export async function unsealDocument(docId: string): Promise<void> {
+  if (!isId(docId)) throw new CacheError('invalid')
+  if (mayPersist()) await tx(getDb, [SEALED], 'readwrite', async (t) => { t.objectStore(SEALED).delete(docId) })
+  sealedHere.delete(docId)
+}
+
 export interface OpenCacheOptions {
   docId: string
   accountId: string
-  /** Is the document password-protected (now)? A function is asked again
-   *  before every call, so a document sealed mid-session stops writing. */
-  sealed: boolean | (() => boolean)
+  /** Is the document password-protected? If it is, opening waits for
+   *  sealDocument and rejects if that does. */
+  sealed: boolean
   /** Bytes of message sources kept per account. */
   sourceBudget?: number
 }
@@ -814,39 +731,41 @@ export async function openCache(o: OpenCacheOptions): Promise<AccountCache> {
   if (!isId(o.docId) || !isId(o.accountId)) throw new CacheError('invalid')
   const { docId: d, accountId: a } = o
   const budget = isCount(o.sourceBudget) ? o.sourceBudget : DEFAULT_SOURCE_BUDGET
-  const sealed = typeof o.sealed === 'function' ? o.sealed : () => o.sealed as boolean
   const memKey = JSON.stringify([d, a])
   const memory = (): MemoryCache => {
     let m = held.get(memKey)
     if (!m) { m = new MemoryCache(budget); held.set(memKey, m) }
     return m
   }
-  const forgetPersisted = () => purge(() => IDBKeyRange.bound([d, a], [d, a, []])).catch(() => undefined)
+  if (o.sealed) await sealDocument(d)
 
   let idb: IdbCache | null = null
-  let wasSealed = sealed()
-  if (wasSealed) {
-    // A sealed document keeps nothing in the clear on disk, including what an
-    // earlier unsealed session cached for this account.
-    await forgetPersisted()
-  } else {
-    try { await getDb(); idb = new IdbCache(d, a, budget) } catch { idb = null }
+  if (!sealedHere.has(d) && mayPersist()) {
+    try {
+      // A marker another tab or an earlier session left is obeyed, whatever
+      // this caller believes about the document.
+      const marked = await tx(getDb, [SEALED], 'readonly', (t) => rq(t.objectStore(SEALED).getKey(d)))
+      if (marked === undefined) idb = new IdbCache(d, a, budget)
+      else sealedHere.add(d)
+    } catch { idb = null }
   }
 
-  const pick = (): AccountCache => {
-    const now = sealed()
-    if (now && !wasSealed) void forgetPersisted()
-    wasSealed = now
-    if (now) return memory()
-    // Unsealed after a sealed start: the persistent store is tried on the next open.
-    return idb ?? memory()
-  }
-  // Every call goes to whichever store the document's state allows NOW.
+  const pick = (): AccountCache => (idb && !sealedHere.has(d) ? idb : memory())
+  // Every call goes to whichever store the document's state allows NOW. A
+  // write that meets the marker (another tab set a password) goes to memory.
   return new Proxy({} as AccountCache, {
     get(_t, prop) {
       const c = pick() as unknown as Record<PropertyKey, unknown>
       const v = c[prop]
-      return typeof v === 'function' ? (v as (...args: unknown[]) => unknown).bind(c) : v
+      if (typeof v !== 'function') return v
+      return async (...args: unknown[]) => {
+        try { return await (v as (...a: unknown[]) => unknown).apply(c, args) } catch (e) {
+          if (!(e instanceof CacheError) || e.kind !== 'sealed') throw e
+          sealedHere.add(d)
+          const m = memory() as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>
+          return m[prop](...args)
+        }
+      }
     },
   })
 }
@@ -857,5 +776,5 @@ export async function dropDocument(docId: string): Promise<void> {
   for (const k of [...held.keys()]) {
     if ((JSON.parse(k) as string[])[0] === docId) held.delete(k)
   }
-  await purge(() => IDBKeyRange.bound([docId], [docId, []]))
+  if (mayPersist()) await purge(() => IDBKeyRange.bound([docId], [docId, []]))
 }

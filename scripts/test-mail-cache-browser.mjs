@@ -20,16 +20,18 @@
 //      leaves no record; the token is nowhere in the page, the serialized
 //      document, localStorage, the URL, the console or `bento`.
 //   B. Sign-ins on file://: held for the session, gone after a reload, nothing
-//      written to IndexedDB or localStorage. A token put on an account in
-//      memory is not in serialize() and not in a file really saved.
+//      written to IndexedDB or localStorage. The mail cache there is in
+//      memory only, gone on a reload; on http the same cache persists (control).
 //   C. The cache, the same rows against IndexedDB and against memory (a sealed
 //      document): mailboxes, newest-first listings per mailbox, sources with a
-//      byte budget and least-recently-read eviction, sync states, the outbox,
-//      optimistic effects, counts, clear.
+//      byte budget and least-recently-read eviction, sync states,
+//      counts, clear, and no outbox.
 //   D. IndexedDB only: a mailbox listing goes through the index (the store is
-//      never scanned); everything survives a reload, outbox order included;
+//      never scanned); everything survives a reload;
 //      garbage written straight into the stores is dropped on read; a sealed
-//      document writes nothing and purges what an unsealed session left;
+//      document stores nothing but a marker. Sealing waits for the clear: done
+//      when it resolves even with writes already started, reported when it
+//      fails or another tab holds it up, and kept to by a tab that never heard;
 //      clear and dropDocument leave no record; a database deleted underneath
 //      an open handle; a full device (simulated: see the row) evicts sources,
 //      then reports a typed error.
@@ -42,8 +44,9 @@
 // grant's plaintext bytes as `ct` -> A "no string and no run of bytes" and the
 // final "no database holds the token" go red. The wrap key made extractable ->
 // the three key rows. chooseBackend picking IndexedDB on file: -> all of B.
-// cache.ts openCache ignoring `sealed` -> every sealed row in B, C and D.
-// model.ts forFile returning its input -> the serialize and saved-file rows.
+// cache.ts: sealDocument not waiting for the clear, writes not checking the
+// marker, and mayPersist ignored on file://, each turn rows red (see the PR).
+// What the app writes to files is test-mail-outgoing-browser.mjs.
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
@@ -362,35 +365,38 @@ try {
   ok(fafter.g === null, 'after a reload the grant is gone: the account reads as not signed in')
   ok(!fafter.dbs.includes('bento-mail-grants') && fafter.inIdb === null && fafter.ls === false, 'and nothing was written to IndexedDB or localStorage')
 
-  // ── the FILE: a credential put on an account in memory, then a real save
-  for (const key of ['showSaveFilePicker', 'showOpenFilePicker']) await f.evaluate((k) => { delete window[k] }, key)
-  const planted2 = await f.evaluate((token) => {
-    window.bento.store.commit((d) => {
-      d.accounts.push({ id: 'acc-file', kind: 'jmap', name: 'Planted account', token, nested: { refreshToken: token },
-        session: `https://mail.example/jmap/session?access_token=${token}` })
-    }, 'plant')
-    return { inMemory: JSON.stringify(window.bento.doc).includes(token), serialized: window.bento.serialize().includes(token) }
-  }, TOKEN2)
-  ok(planted2.inMemory && !planted2.serialized, 'a token planted on an account is in memory (control) and not in serialize()')
-  const download = f.waitForEvent('download')
-  await f.evaluate(() => { void window.bento.save() })
-  const saved = readFileSync(await (await download).path(), 'utf8')
-  ok(saved.includes('Planted account') && saved.includes('acc-file'), `the saved file holds that account (${saved.length} characters written)`)
-  ok(!saved.includes(TOKEN2), 'and the token is nowhere in it: not a key, not nested, not in the session address')
-
-  // A sealed document's cache on a page that has never had the cache database.
-  const fsealed = await f.evaluate(async () => {
+  // The cache on file://: memory only, protected or not, and gone on a reload.
+  const CACHED = 'Subject: cached-on-file-0001'
+  const storage = (page) => page.evaluate(async (needle) => ({
+    dbs: await window.__t.names(), idb: await window.__t.anywhere(needle),
+    ls: Object.entries({ ...localStorage, ...sessionStorage }).flat().join('\n').includes(needle),
+    caches: typeof caches === 'undefined' ? 0 : await caches.keys().then((k) => k.length, () => 0),
+  }), CACHED)
+  const useCache = (page) => page.evaluate(async (raw) => {
     const { cache: C } = window.__device
-    const before = await window.__t.names()
-    const c = await C.openCache({ docId: 'doc-sealed', accountId: 'acc-1', sealed: true })
-    await c.putMailboxes([{ id: 'in', name: 'Inbox', role: 'inbox', parentId: null, total: 1, unread: 0, sort: 0 }], 's1')
-    await c.putSource('m1', 'Subject: sealed\r\n\r\nbody')
-    await c.enqueue({ kind: 'destroy', ids: ['m1'] })
+    const out = []
+    for (const sealed of [false, true]) {
+      const c = await C.openCache({ docId: `doc-file-${sealed}`, accountId: 'acc-1', sealed })
+      await c.putMailboxes([{ id: 'in', name: 'Inbox', role: 'inbox', parentId: null, total: 1, unread: 0, sort: 0 }], 's1')
+      await c.putSource('m1', raw)
+      out.push([c.persistent, (await c.mailboxes()).length, await c.source('m1') === raw])
+    }
     await C.dropDocument('doc-nothing')
-    return { before, after: await window.__t.names(), persistent: c.persistent, boxes: (await c.mailboxes()).length }
+    return out
+  }, CACHED)
+  const readCache = (page) => page.evaluate(async () => {
+    const c = await window.__device.cache.openCache({ docId: 'doc-file-false', accountId: 'acc-1', sealed: false })
+    return [c.persistent, await c.source('m1')]
   })
-  ok(fsealed.persistent === false && fsealed.boxes === 1, 'a sealed document\'s cache works, and says it is not persistent')
-  ok(!fsealed.before.includes('bento-mail-cache') && !fsealed.after.includes('bento-mail-cache'), 'and neither it nor dropDocument created the cache database')
+  ok(JSON.stringify(await useCache(f)) === '[[false,1,true],[false,1,true]]', 'on file:// the mail cache works in memory, for a protected document and an unprotected one')
+  const fstore = await storage(f)
+  ok(!fstore.dbs.includes('bento-mail-cache') && fstore.idb === null && !fstore.ls && fstore.caches === 0, `and nothing is written to IndexedDB, localStorage, sessionStorage or Cache Storage (${JSON.stringify(fstore)})`)
+  await reload(f)
+  ok(JSON.stringify(await readCache(f)) === '[false,null]', 'after a reload the cached mail is gone')
+  await useCache(p)
+  await reload(p)
+  ok(JSON.stringify(await readCache(p)) === JSON.stringify([true, CACHED]) && (await storage(p)).idb === 'bento-mail-cache', 'control: on an origin that may persist, the same cache of an unprotected document is still there after a reload')
+  await p.evaluate(async () => { await window.__device.cache.dropDocument('doc-file-false') })
   await f.close()
 
   // ═════════════════════════════════════════ C. the cache: the same rows, twice
@@ -468,44 +474,12 @@ try {
     await other.putSource('o', body('o', 900))
     same([(await c.counts()).bytes, (await other.counts()).bytes, !!(await c.source('d'))], [300, 900, true], 'the budget is per account')
 
-    // the outbox
-    same(await c.outbox(), [], 'the outbox starts empty')
-    const e1 = await c.enqueue({ kind: 'flags', ids: ['m2'], flags: { seen: true } })
-    const e2 = await c.enqueue({ kind: 'move', ids: ['m3'], to: 'in', from: 'ar' })
-    const e3 = await c.enqueue({ kind: 'send', raw: 'Subject: x\r\n\r\nhi', identityId: 'id-1', sendAt: 9000 })
-    same([e1.seq, e2.seq, e3.seq, e1.tries], [1, 2, 3, 0], 'entries are numbered in order, from 1')
-    same((await c.outbox()).map((e) => [e.seq, e.op.kind]), [[1, 'flags'], [2, 'move'], [3, 'send']], 'the outbox lists them in that order')
-    same((await c.outbox())[2].op, { kind: 'send', raw: 'Subject: x\r\n\r\nhi', identityId: 'id-1', sendAt: 9000 }, 'an op comes back as it went in')
-    await c.failed(1, 'the server said no')
-    await c.failed(1, 'x'.repeat(2000))
-    const f1 = (await c.outbox())[0]
-    same([f1.tries, f1.error.length], [2, 500], 'failed counts the tries and keeps a bounded error text')
-    await c.done(2)
-    await c.done(77)
-    await c.failed(77, 'nothing there')
-    same((await c.outbox()).map((e) => e.seq), [1, 3], 'done removes one entry; done or failed on an unknown number does nothing')
-    await c.done(3)
-    const e4 = await c.enqueue({ kind: 'destroy', ids: ['m9'] })
-    same(e4.seq, 4, 'a number is never reused, even after the last entry is done')
-    same((await other.enqueue({ kind: 'destroy', ids: ['x'] })).seq, 1, 'each account numbers its own outbox')
-    same((await T.rejects(c.enqueue({ kind: 'explode', ids: [] })))?.kind, 'invalid', 'an op of an unknown kind is refused')
-    same((await c.counts()).outbox, 2, 'counts: the outbox')
-
-    // optimistic effects
-    await c.applyLocal({ kind: 'flags', ids: ['m2', 'm4', 'gone'], flags: { seen: true, star: true } })
-    same([(await c.message('m2')).flags, (await c.message('m4')).flags, (await c.message('m3')).flags], [{ seen: true, star: true }, { seen: true, star: true }, {}], 'applyLocal flags: set on the named messages only; an unknown id is skipped')
-    await c.applyLocal({ kind: 'flags', ids: ['m2'], flags: { star: false } })
-    same((await c.message('m2')).flags, { seen: true, star: false }, 'flags merge: one flag changes, the others stay')
-    await c.applyLocal({ kind: 'move', ids: ['m2'], to: 'zz', from: 'in' })
-    same([(await c.message('m2')).mailboxIds, ids(await c.messages({ mailboxId: 'zz' })), ids(await c.messages({ mailboxId: 'in' }))], [['ar', 'zz'], 'm2', 'm4,m5,m0'], 'applyLocal move with a source mailbox: leaves that one, keeps the others, and the listings follow')
-    await c.applyLocal({ kind: 'move', ids: ['m2'], to: 'in' })
-    same([(await c.message('m2')).mailboxIds, ids(await c.messages({ mailboxId: 'ar' })), ids(await c.messages({ mailboxId: 'zz' }))], [['in'], 'm3', ''], 'applyLocal move with no source: the message is in the target only')
+    // removing messages
+    await c.putMessages([{ ...msg('m2', 3000, ['in']), flags: { seen: true } }])
     await c.putSource('m4', 'Subject: four\r\n\r\n')
-    await c.applyLocal({ kind: 'destroy', ids: ['m4'] })
-    same([await c.message('m4'), await c.source('m4'), ids(await c.messages({ mailboxId: 'in' }))], [null, null, 'm2,m5,m0'], 'applyLocal destroy: the message and its source are gone')
-    const before = JSON.stringify(await c.messages({}))
-    await c.applyLocal({ kind: 'send', raw: 'x', identityId: 'i' })
-    same(JSON.stringify(await c.messages({})), before, 'applyLocal send changes no cached message')
+    await c.removeMessages(['m4', 'gone'])
+    same([await c.message('m4'), await c.source('m4'), ids(await c.messages({ mailboxId: 'in' })), ids(await c.messages({ mailboxId: 'ar' }))], [null, null, 'm2,m5,m0', 'm3'], 'removeMessages: the message and its source are gone, and a replaced message follows its new mailboxes')
+    same(['outbox', 'enqueue', 'done', 'failed', 'applyLocal'].filter((k) => c[k] !== undefined), [], 'there is no outbox to use')
 
     // removing mailboxes
     await c.putMessages([msg('k1', 100, ['zz']), msg('k2', 200, ['zz', 'in'])])
@@ -517,16 +491,17 @@ try {
     same((await T.rejects(c.putMailboxes([{ ...box('q', 1), role: 'junk' }], 's')))?.kind, 'invalid', 'putting a mailbox with an unknown role is refused')
 
     // counts and clear
-    same(await c.counts(), { messages: 5, bytes: 300, outbox: 2 }, 'counts: messages, source bytes, outbox')
+    same(await c.counts(), { messages: 5, bytes: 300 }, 'counts: messages and source bytes')
     await c.clear()
-    same([await c.counts(), await c.mailboxes(), await c.messages({}), await c.outbox(), await c.state('mailbox'), await c.state('email'), await c.source('d')],
-      [{ messages: 0, bytes: 0, outbox: 0 }, [], [], [], '', '', null], 'clear: nothing of the account is left')
-    same([await other.counts(), !!(await other.source('o'))], [{ messages: 0, bytes: 900, outbox: 1 }, true], 'and the other account is untouched')
+    same([await c.counts(), await c.mailboxes(), await c.messages({}), await c.state('mailbox'), await c.state('email'), await c.source('d')],
+      [{ messages: 0, bytes: 0 }, [], [], '', '', null], 'clear: nothing of the account is left')
+    same([await other.counts(), !!(await other.source('o'))], [{ messages: 0, bytes: 900 }, true], 'and the other account is untouched')
     if (!sealed) {
       const left = (await T.dump('bento-mail-cache')).filter((r) => Array.isArray(r.key) && r.key[0] === docId && r.key[1] === 'acc-1')
       same(left.length, 0, 'no record of the cleared account is left in any store of the database')
     }
-    same((await c.enqueue({ kind: 'destroy', ids: ['z'] })).seq > 0, true, 'the cleared account still works')
+    await c.putMessages([msg('z', 1, ['in'])])
+    same((await c.counts()).messages, 1, 'the cleared account still works')
     await other.clear(); await c.clear()
     return rows
   }
@@ -534,8 +509,8 @@ try {
     H(`C. the cache contract, ${sealed ? 'in memory (a sealed document)' : 'in IndexedDB'}`)
     for (const [c, m] of await p.evaluate(contract, { docId: sealed ? 'doc-c-sealed' : 'doc-c-open', sealed })) ok(c, m)
   }
-  const sealedTrace = await p.evaluate(async () => (await window.__t.dump('bento-mail-cache')).filter((r) => window.__t.holds(r, 'doc-c-sealed')).length)
-  ok(sealedTrace === 0, 'after the sealed run, no record in the cache database mentions the sealed document')
+  const sealedTrace = await p.evaluate(async () => (await window.__t.dump('bento-mail-cache')).filter((r) => r.store !== 'sealed' && window.__t.holds(r, 'doc-c-sealed')).length)
+  ok(sealedTrace === 0, 'after the sealed run, only the marker mentions the sealed document (its contents are checked in D)')
 
   // ══════════════════════════════════════════════════════ D. IndexedDB only
   H('D. IndexedDB: the index, reloads, garbage, sealing, deletion')
@@ -550,9 +525,6 @@ try {
     await c.putMailboxes([{ id: 'big', name: 'Big', role: '', parentId: null, total: 400, unread: 0, sort: 1 }, { id: 'small', name: 'Small', role: 'inbox', parentId: null, total: 5, unread: 0, sort: 0 }], 'mb-9')
     await c.setState('email', 'em-9')
     await c.putSource('small-0', 'Subject: kept\r\n\r\nacross a reload')
-    for (const id of ['x1', 'x2', 'x3', 'x4', 'x5']) await c.enqueue({ kind: 'destroy', ids: [id] })
-    await c.done(2)
-    await c.failed(3, 'offline')
 
     // Count what a listing asks the database for.
     const calls = []
@@ -600,18 +572,12 @@ try {
       top: (await c.messages({ mailboxId: 'big', limit: 2 })).map((m) => m.id),
       source: await c.source('small-0'),
       counts: await c.counts(),
-      outbox: (await c.outbox()).map((e) => [e.seq, e.op.ids[0], e.tries, e.error ?? '']),
     }
-    out.next = (await c.enqueue({ kind: 'destroy', ids: ['x6'] })).seq
-    await c.done(out.next); await c.done(5)
-    out.afterDone = (await c.enqueue({ kind: 'destroy', ids: ['x7'] })).seq
     return out
   })
   ok(back.persistent && back.boxes.join() === 'small,big' && back.states.join() === 'mb-9,em-9', 'after a reload: the mailboxes and both sync states')
   ok(back.small.join() === 'small-4,small-3,small-2,small-1,small-0' && back.top.join() === 'big-399,big-398', 'after a reload: the listings')
-  ok(back.source === 'Subject: kept\r\n\r\nacross a reload' && back.counts.messages === 405 && back.counts.bytes === 32 && back.counts.outbox === 4, `after a reload: the source, and the counts (${JSON.stringify(back.counts)})`)
-  ok(JSON.stringify(back.outbox) === JSON.stringify([[1, 'x1', 0, ''], [3, 'x3', 1, 'offline'], [4, 'x4', 0, ''], [5, 'x5', 0, '']]), 'after a reload: the outbox in its order, with tries and errors')
-  ok(back.next === 6 && back.afterDone === 7, 'and numbering goes on from where it was, never reusing a number that was done')
+  ok(back.source === 'Subject: kept\r\n\r\nacross a reload' && back.counts.messages === 405 && back.counts.bytes === 32, `after a reload: the source, and the counts (${JSON.stringify(back.counts)})`)
 
   const garbage = await p.evaluate(async () => {
     const { cache: C } = window.__device
@@ -622,7 +588,6 @@ try {
     const good = { id: 'good', blobId: 'b', threadId: 't', mailboxIds: ['in'], flags: { seen: true }, size: 1, receivedAt: 50, sum }
     await c.putMessages([good])
     await c.putMailboxes([{ id: 'in', name: 'Inbox', role: 'inbox', parentId: null, total: 1, unread: 0, sort: 0 }], 'ok')
-    await c.enqueue({ kind: 'destroy', ids: ['a'] })
     await c.putSource('good', 'Subject: good\r\n\r\n')
     const W = (store, v) => T.write('bento-mail-cache', store, v)
     const bx = (r) => [[d, a, 'in', r]]
@@ -640,10 +605,6 @@ try {
     await W('mailboxes', { d, a, id: 'b2', v: { id: 'b2', name: 5, role: '', parentId: null, total: 0, unread: 0, sort: 0 } })
     await W('mailboxes', { d, a, id: 'b3', v: { id: 'b3', name: 'x', role: 'root', parentId: null, total: 0, unread: 0, sort: 0 } })
     await W('mailboxes', { d, a, id: 'b4', v: { id: 'b4', name: 'x', role: '', parentId: null, total: -1, unread: 0, sort: 0 } })
-    await W('outbox', { d, a, seq: 50, e: 'nope' })
-    await W('outbox', { d, a, seq: 51, e: { seq: 51, op: { kind: 'rm -rf', ids: [] }, added: 1, tries: 0 } })
-    await W('outbox', { d, a, seq: 52, e: { seq: 99, op: { kind: 'destroy', ids: ['a'] }, added: 1, tries: 0 } })
-    await W('outbox', { d, a, seq: 53, e: { seq: 53, op: { kind: 'move', ids: ['a'], to: 9 }, added: 1, tries: 0 } })
     await W('sources', { d, a, id: 'gs', b: 'a string, not bytes' })
     await W('sourceMeta', { d, a, id: 'gs', n: 'big', t: 'never' })
     await W('meta', { d, a, k: 'state:email', v: { not: 'a string' } })
@@ -656,15 +617,11 @@ try {
       out.extra = await c.message('extra')
       out.one = [await c.message('g1'), await c.message('g4'), await c.message('g7')]
       out.boxes = (await c.mailboxes()).map((b) => b.id)
-      out.outbox = (await c.outbox()).map((e) => e.seq)
       out.state = [await c.state('email'), await c.state('mailbox')]
       out.source = [await c.source('gs'), await c.source('good')]
       // writes still work over a garbage running total, and the total heals
       await c.putSource('s2', 'x'.repeat(100))
       out.counts = await c.counts()
-      out.nextSeq = (await c.enqueue({ kind: 'destroy', ids: ['b'] })).seq
-      await c.applyLocal({ kind: 'flags', ids: ['g1', 'g2', 'good'], flags: { star: true } })
-      out.flagged = (await c.message('good')).flags
       await c.removeMailboxes(['in'])
       out.afterRemove = (await c.messages({})).length
       out.threw = null
@@ -677,10 +634,10 @@ try {
   ok(garbage.inbox?.join() === 'good,extra' && garbage.limited?.join() === 'good,extra' && garbage.all?.join() === 'good,extra', `seven malformed message records in the mailbox's own index run are dropped from every listing (${garbage.inbox})`)
   ok(JSON.stringify(garbage.extra?.flags) === '{"seen":true}' && !JSON.stringify(garbage.extra).includes('test-token-7'), 'a record with extra keys comes back with only the fields a message has')
   ok(JSON.stringify(garbage.one) === '[null,null,null]', 'a malformed record, or one whose message names another id, is null by id')
-  ok(garbage.boxes?.join() === 'in' && garbage.outbox?.join() === '1', 'malformed mailboxes and outbox entries are dropped; the real ones remain')
+  ok(garbage.boxes?.join() === 'in', 'malformed mailboxes are dropped; the real one remains')
   ok(JSON.stringify(garbage.state) === '["","ok"]' && JSON.stringify(garbage.source) === '[null,"Subject: good\\r\\n\\r\\n"]', 'a state that is not text reads as none; a source that is not bytes reads as none')
-  ok(garbage.counts?.bytes === 117 && garbage.nextSeq === 54, `a garbage running total is recounted (${garbage.counts?.bytes} bytes), and the next outbox number is above every key in the store (${garbage.nextSeq})`)
-  ok(JSON.stringify(garbage.flagged) === '{"seen":true,"star":true}' && garbage.afterRemove === 0, 'optimistic effects and mailbox removal work over garbage')
+  ok(garbage.counts?.bytes === 117, `a garbage running total is recounted (${garbage.counts?.bytes} bytes)`)
+  ok(garbage.afterRemove === 0, 'mailbox removal works over garbage')
   ok(garbage.left === 0, 'clear removes the garbage too: no record of the document left')
 
   const sealing = await p.evaluate(async () => {
@@ -694,7 +651,6 @@ try {
       await c.putMailboxes([{ id: 'in', name: 'Inbox', role: 'inbox', parentId: null, total: 1, unread: 0, sort: 0 }], 's')
       await c.putSource(id, 'Subject: secret plans\r\n\r\n')
       await c.setState('email', 'e')
-      await c.enqueue({ kind: 'send', raw: 'Subject: secret plans\r\n\r\n', identityId: 'i' })
     }
     const out = {}
     // 1. sealed from the start
@@ -707,28 +663,89 @@ try {
     const keep = await C.openCache({ docId: 'doc-s2', accountId: 'acc-2', sealed: false })
     await fill(keep, 'k1')
     out.unsealedRecords = await mine('doc-s2')
-    const later = await C.openCache({ docId: 'doc-s2', accountId: 'acc-1', sealed: true })
-    out.purged = { records: (await T.dump('bento-mail-cache')).filter((r) => r.key[0] === 'doc-s2' && r.key[1] === 'acc-1').length, otherAccount: (await keep.counts()).messages, sees: (await later.messages({})).length }
-    // 3. sealed part-way through a session
-    let locked = false
-    const flip = await C.openCache({ docId: 'doc-s3', accountId: 'acc-1', sealed: () => locked })
+    await C.openCache({ docId: 'doc-s2', accountId: 'acc-1', sealed: true })
+    out.purged = { records: await mine('doc-s2'), sees: (await keep.messages({})).length, persistent: keep.persistent }
+    // 3. sealed part-way through a session, with writes started first
+    const flip = await C.openCache({ docId: 'doc-s3', accountId: 'acc-1', sealed: false })
     await fill(flip, 'm1')
     out.flipBefore = { persistent: flip.persistent, records: await mine('doc-s3') }
-    locked = true
+    const racing = Array.from({ length: 20 }, (_, i) => flip.putMessages([m(`race-${i}`)]))
+    await C.sealDocument('doc-s3')
+    out.atResolve = await mine('doc-s3')          // no wait: resolved means cleared
+    await Promise.all(racing)
     await fill(flip, 'm2')
-    await new Promise((r) => setTimeout(r, 150))     // the purge is not awaited by the call that noticed
-    out.flipAfter = { persistent: flip.persistent, records: await mine('doc-s3'), sees: (await flip.messages({})).map((x) => x.id) }
+    out.flipAfter = { persistent: flip.persistent, records: await mine('doc-s3'), has: !!(await flip.message('m2')) }
+    const marks = (await T.dump('bento-mail-cache')).filter((r) => r.store === 'sealed').map((r) => r.value)
+    out.marks = marks.every((v) => Object.keys(v).join() === 'd') && marks.some((v) => v.d === 'doc-s3')
+    // a later open that believes the document is unprotected obeys the marker
+    out.lied = (await C.openCache({ docId: 'doc-s3', accountId: 'acc-9', sealed: false })).persistent
+    await C.unsealDocument('doc-s3')
+    out.unsealed = (await C.openCache({ docId: 'doc-s3', accountId: 'acc-9', sealed: false })).persistent
     out.anywhere = (await T.dump('bento-mail-cache')).filter((r) => ['doc-s1', 'doc-s3'].includes(r.key[0])).length
     await C.dropDocument('doc-s2')
     return out
   })
   ok(sealing.sealed.persistent === false && sealing.sealed.works === 1 && sealing.sealed.again === 1, 'a sealed document: the cache works, in memory, and a second open in the page finds the same one')
-  ok(sealing.sealed.records === 0, 'a sealed document: messages, mailboxes, a source, a state and an outbox entry were put, and IndexedDB holds no record of the document')
-  ok(sealing.unsealedRecords > 0 && sealing.purged.records === 0 && sealing.purged.sees === 0, `a document cached while unsealed (${sealing.unsealedRecords} records) and then opened sealed: that account's plaintext records are deleted`)
-  ok(sealing.purged.otherAccount === 1, 'and only that account\'s: another account of the document, not opened sealed, still has its cache')
+  ok(sealing.sealed.records === 0, 'a sealed document: messages, mailboxes, a source, and a state were put, and IndexedDB holds no record of the document')
+  ok(sealing.unsealedRecords > 0 && sealing.purged.records === 0 && sealing.purged.sees === 0, `a document cached while unsealed (${sealing.unsealedRecords} records) and then opened sealed: its plain-text records are deleted`)
+  ok(sealing.purged.sees === 0 && sealing.purged.persistent === false, 'and so are every other account\'s, and a cache already open moves to memory')
   ok(sealing.flipBefore.persistent === true && sealing.flipBefore.records > 0, 'a document sealed mid-session: before, it caches to IndexedDB')
-  ok(sealing.flipAfter.persistent === false && sealing.flipAfter.records === 0 && sealing.flipAfter.sees.join() === 'm2', 'after, writes stay in memory and the earlier plaintext records are deleted')
+  ok(sealing.atResolve === 0, `when sealDocument resolves, the plain text is already gone, even with 20 writes started before it (${sealing.atResolve} records)`)
+  ok(sealing.flipAfter.persistent === false && sealing.flipAfter.records === 0 && sealing.flipAfter.has, 'after, those writes and new ones stay in memory and nothing is stored')
+  ok(sealing.marks && sealing.lied === false, 'the marker holds only the document id, and an open that thinks the document is unprotected obeys it')
+  ok(sealing.unsealed === true, 'until unsealDocument, when the password is removed')
   ok(sealing.anywhere === 0, 'no record of either sealed document anywhere in the database')
+
+  // ── a clear that fails, one another tab holds up, and a tab that never heard
+  const other = await open(HTTP_URL)
+  const putMail = (page, d) => page.evaluate(async (d) => {
+    const c = window[`c_${d}`] ??= await window.__device.cache.openCache({ docId: d, accountId: 'acc-1', sealed: false })
+    await c.putSource(`m-${Math.random()}`, 'Subject: plain-text-here\r\n\r\n')
+    return c.persistent
+  }, d)
+  const rowsOf = (page, d) => page.evaluate(async (d) => (await window.__t.dump('bento-mail-cache')).filter((r) => Array.isArray(r.key) && r.key[0] === d).length, d)
+  const seal = (page, d) => page.evaluate(async (d) => {
+    const t0 = performance.now()
+    const e = await window.__t.rejects(window.__device.cache.sealDocument(d))
+    return { kind: e?.kind ?? null, ms: Math.round(performance.now() - t0) }
+  }, d)
+  await putMail(p, 'doc-fail')
+  await p.evaluate(() => {
+    window.__del = IDBObjectStore.prototype.delete
+    IDBObjectStore.prototype.delete = function () { throw new DOMException('simulated', 'UnknownError') }
+  })
+  const failedSeal = await seal(p, 'doc-fail')
+  await p.evaluate(() => { IDBObjectStore.prototype.delete = window.__del })
+  const stillThere = await rowsOf(p, 'doc-fail')
+  const afterFail = await putMail(p, 'doc-fail')
+  ok(failedSeal.kind === 'failed' && stillThere > 0, `a clear that fails is reported, never a success, while the plain text is still there (${failedSeal.kind}, ${stillThere} records)`)
+  ok(afterFail === false && await rowsOf(p, 'doc-fail') === stillThere, 'and nothing more is written meanwhile')
+  ok((await seal(p, 'doc-fail')).kind === null && await rowsOf(p, 'doc-fail') === 0, 'trying again clears it and then resolves')
+
+  await putMail(p, 'doc-held')
+  await other.evaluate(() => new Promise((ready) => {
+    const req = indexedDB.open('bento-mail-cache')
+    req.onsuccess = () => {
+      const t = req.result.transaction([...req.result.objectStoreNames], 'readwrite')
+      t.oncomplete = () => { window.__released = true; req.result.close() }
+      window.__hold = true
+      const spin = () => { if (window.__hold) t.objectStore('meta').get(['x']).onsuccess = spin }
+      spin(); ready()
+    }
+  }))
+  const heldUp = await seal(p, 'doc-held')
+  ok(heldUp.kind === 'blocked' && heldUp.ms >= 4500, `a clear another tab holds up is waited for, then reported as blocked (${heldUp.kind} after ${heldUp.ms} ms)`)
+  await other.evaluate(() => { window.__hold = false })
+  await other.waitForFunction(() => window.__released)
+  ok((await seal(p, 'doc-held')).kind === null && await rowsOf(p, 'doc-held') === 0, 'once the other tab lets go, trying again resolves with nothing left')
+
+  const heard = await putMail(other, 'doc-tab')
+  const storedByOther = await rowsOf(p, 'doc-tab')
+  await seal(p, 'doc-tab')
+  const after1 = await putMail(other, 'doc-tab')
+  ok(heard === true && storedByOther > 0 && after1 === false && await rowsOf(p, 'doc-tab') === 0,
+    `a tab that has not heard of the password cannot write plain text back: its write goes to memory (${storedByOther} records before, ${await rowsOf(p, 'doc-tab')} after)`)
+  await other.close()
 
   const dropped = await p.evaluate(async () => {
     const { cache: C } = window.__device
@@ -738,25 +755,25 @@ try {
       const c = await C.openCache({ docId: d, accountId: a, sealed })
       await c.putMessages([{ id: 'm', blobId: '', threadId: '', mailboxIds: ['in'], flags: {}, size: 1, receivedAt: 1, sum }])
       await c.putMailboxes([{ id: 'in', name: 'Inbox', role: 'inbox', parentId: null, total: 1, unread: 0, sort: 0 }], 's')
-      await c.putSource('m', 'x'); await c.setState('email', 'e'); await c.enqueue({ kind: 'destroy', ids: ['m'] })
+      await c.putSource('m', 'x'); await c.setState('email', 'e');
       return c
     }
     const x1 = await fill('doc-x', 'acc-1'), x2 = await fill('doc-x', 'acc-2'), y = await fill('doc-y', 'acc-1')
-    const xm = await fill('doc-x', 'acc-mem', true)
+    const xm = await fill('doc-xm', 'acc-mem', true)
     // a neighbour whose id sorts right after: a range that ran one key too far would take it
     const near = await fill('doc-x\u0000', 'acc-1')
     const count = async (d) => (await T.dump('bento-mail-cache')).filter((r) => r.key[0] === d).length
     const before = [await count('doc-x'), await count('doc-y')]
-    await C.dropDocument('doc-x')
+    await C.dropDocument('doc-x'); await C.dropDocument('doc-xm')
     return {
       before, after: [await count('doc-x'), await count('doc-y'), await count('doc-x\u0000')],
       x: [await x1.counts(), await x2.counts(), await xm.counts()], y: await y.counts(), near: await near.counts(),
       stores: [...new Set((await T.dump('bento-mail-cache')).filter((r) => r.key[0] === 'doc-y').map((r) => r.store))].sort().join(),
     }
   })
-  ok(dropped.before[0] === 18 && dropped.after[0] === 0, `dropDocument: both accounts of the document, ${dropped.before[0]} records in six stores, leave none`)
-  ok(JSON.stringify(dropped.x) === JSON.stringify(Array(3).fill({ messages: 0, bytes: 0, outbox: 0 })), 'its caches, the in-memory one included, read as empty afterwards')
-  ok(dropped.after[1] === 9 && dropped.y.messages === 1 && dropped.after[2] === 9 && dropped.near.messages === 1 && dropped.stores === 'mailboxes,messages,meta,outbox,sourceMeta,sources',
+  ok(dropped.before[0] === 14 && dropped.after[0] === 0, `dropDocument: both accounts of the document, ${dropped.before[0]} records in five stores, leave none`)
+  ok(JSON.stringify(dropped.x) === JSON.stringify(Array(3).fill({ messages: 0, bytes: 0 })), 'its caches, the in-memory one included, read as empty afterwards')
+  ok(dropped.after[1] === 7 && dropped.y.messages === 1 && dropped.after[2] === 7 && dropped.near.messages === 1 && dropped.stores === 'mailboxes,messages,meta,sourceMeta,sources',
     'another document, and one whose id sorts immediately after, are untouched')
 
   const deleted = await p.evaluate(async () => {
@@ -772,7 +789,7 @@ try {
     const gone = !(await T.names()).includes('bento-mail-cache')
     const out = { had, outcome, gone }
     try {
-      out.reads = [(await c.messages({})).length, (await c.mailboxes()).length, (await c.outbox()).length, await c.state('email'), await c.source('m')]
+      out.reads = [(await c.messages({})).length, (await c.mailboxes()).length, await c.state('email'), await c.source('m')]
       await c.putMessages([{ id: 'n', blobId: '', threadId: '', mailboxIds: ['in'], flags: {}, size: 1, receivedAt: 1, sum: { from: '', fromName: '', to: [], subject: '', date: 1, snippet: '', msgid: '', refs: [], att: 0, cal: false } }])
       out.wrote = (await c.messages({ mailboxId: 'in' })).map((m) => m.id)
       out.persistent = c.persistent
@@ -782,7 +799,7 @@ try {
     return out
   })
   ok(deleted.had === 1 && deleted.outcome === 'deleted' && deleted.gone, 'a delete of the whole database from elsewhere is not blocked by the open cache: the handle steps aside')
-  ok(deleted.threw === null && JSON.stringify(deleted.reads) === '[0,0,0,"",null]', `the open cache then reads as empty, without throwing (${deleted.threw})`)
+  ok(deleted.threw === null && JSON.stringify(deleted.reads) === '[0,0,"",null]', `the open cache then reads as empty, without throwing (${deleted.threw})`)
   ok(deleted.wrote?.join() === 'n' && deleted.recreated, 'and the next write recreates the database and is stored')
 
   const quota = await p.evaluate(async () => {
@@ -877,10 +894,6 @@ try {
     const sum = { from: '', fromName: '', to: [], subject: 'kept', date: 1, snippet: '', msgid: '', refs: [], att: 0, cal: false }
     await c.putMessages([1, 2, 3].map((i) => ({ id: `r${i}`, blobId: '', threadId: '', mailboxIds: ['in'], flags: {}, size: 1, receivedAt: i, sum })))
     await c.putSource('r1', 'Subject: kept\r\n\r\n')
-    await c.enqueue({ kind: 'flags', ids: ['r1'], flags: { seen: true } })
-    await c.enqueue({ kind: 'send', raw: 'Subject: out\r\n\r\n', identityId: 'i' })
-    await c.enqueue({ kind: 'destroy', ids: ['r2'] })
-    await c.done(1)
   }, grantOf(TOKEN))
   await p.close()
   await context.close()
@@ -895,13 +908,11 @@ try {
     return {
       grant: await grants.get('acc-1'), extractable: key.extractable, exported: await T.rejects(crypto.subtle.exportKey('raw', key)),
       list: (await c.messages({ mailboxId: 'in' })).map((m) => m.id), source: await c.source('r1'),
-      outbox: (await c.outbox()).map((e) => [e.seq, e.op.kind]), next: (await c.enqueue({ kind: 'destroy', ids: ['r3'] })).seq,
     }
   })
   ok(JSON.stringify(again.grant) === JSON.stringify(grantOf(TOKEN)), 'the grant written before the browser closed decrypts in the new process')
   ok(again.extractable === false && again.exported !== null, 'the key read back from disk is still not extractable')
   ok(again.list.join() === 'r3,r2,r1' && again.source === 'Subject: kept\r\n\r\n', 'the cached messages and a source are there')
-  ok(JSON.stringify(again.outbox) === '[[2,"send"],[3,"destroy"]]' && again.next === 4, 'the outbox is in its order, and numbering goes on')
 
   // ══════════════════════════════════════════════════════════ the whole run
   H('the whole run')
@@ -915,7 +926,7 @@ try {
   const removed = await p.evaluate(async () => {
     const { grants: G, cache: C } = window.__device
     const T = window.__t
-    // "Remove account": the grant, then the cache and its outbox.
+    // "Remove account": the grant, then the cache.
     await new G.Grants('doc-r', G.chooseBackend()).forget('acc-1')
     await (await C.openCache({ docId: 'doc-r', accountId: 'acc-1', sealed: false })).clear()
     return {
@@ -923,7 +934,7 @@ try {
       cache: (await T.dump('bento-mail-cache')).filter((r) => r.key[0] === 'doc-r').length,
     }
   })
-  ok(removed.grants === 0 && removed.cache === 0, 'removing the account (forget, then clear) leaves no grant record and no cache or outbox record')
+  ok(removed.grants === 0 && removed.cache === 0, 'removing the account (forget, then clear) leaves no grant record and no cache record')
   ok(stray.length === 0, `no request to anywhere but the rig's own server (${stray.join(', ') || 'none'})`)
   await p.close()
 } finally {

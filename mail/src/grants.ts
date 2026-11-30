@@ -64,6 +64,9 @@ export class GrantStoreError extends Error {
 }
 
 const MAX_TOKEN = 16384
+/** A shorter token would match ordinary text, and the exact check in
+ *  outgoing.ts must cover every token held, so a shorter one is refused. */
+const MIN_TOKEN = 8
 const MAX_SCOPE = 4096
 
 /** A grant rebuilt from only the fields a grant has, or null when it is not
@@ -72,7 +75,7 @@ const MAX_SCOPE = 4096
 export function cleanGrant(v: unknown): Grant | null {
   if (typeof v !== 'object' || v === null) return null
   const g = v as Record<string, unknown>
-  if (typeof g.token !== 'string' || g.token.length === 0 || g.token.length > MAX_TOKEN) return null
+  if (typeof g.token !== 'string' || g.token.length < MIN_TOKEN || g.token.length > MAX_TOKEN) return null
   if (g.kind !== 'bearer') return null
   if (typeof g.obtained !== 'number' || !Number.isFinite(g.obtained)) return null
   const out: Grant = { token: g.token, kind: 'bearer', obtained: g.obtained }
@@ -365,16 +368,37 @@ function withMemoryFallback(primary: GrantBackend): GrantBackend {
   }
 }
 
+/** May anything private be written to this page's storage? Not from a local
+ *  file or an opaque origin (that storage may be shared with other files), and
+ *  not over plain http except on this machine. The mail cache asks this too. */
+export function mayPersist(env: BackendEnv = ambientEnv()): boolean {
+  const { origin, protocol, hasIdb } = env
+  if (protocol === 'file:' || !origin || origin === 'null') return false
+  return hasIdb && (protocol === 'https:' || (protocol === 'http:' && isLoopback(origin)))
+}
+
 /** The backend for where this page runs. See the header for the table. */
 export function chooseBackend(env: BackendEnv = ambientEnv()): GrantBackend {
-  const { origin, protocol, hasIdb } = env
-  if (protocol === 'file:' || !origin || origin === 'null') return memoryBackend()
-  const secure = protocol === 'https:' || (protocol === 'http:' && isLoopback(origin))
-  if (!secure || !hasIdb) return memoryBackend()
-  return withMemoryFallback(indexedDbBackend())
+  return mayPersist(env) ? withMemoryFallback(indexedDbBackend()) : memoryBackend()
 }
 
 // ─────────────────────────────────────────────────────────────── the API
+
+// Every token this page holds, by record, for the exact check in outgoing.ts.
+// Private to this module: callers can ask about a string, never list them.
+const live = new Map<string, Set<string>>()
+function hold(key: string, g: Grant | null): void {
+  if (!g) return
+  let set = live.get(key)
+  if (!set) live.set(key, set = new Set())
+  set.add(g.token)
+}
+
+/** Does this string contain a token the page holds (not yet forgotten)? */
+export function holdsToken(s: string): boolean {
+  for (const set of live.values()) for (const token of set) if (s.includes(token)) return true
+  return false
+}
 
 /** One document's grants. The record key is the document id and the account
  *  id together, unambiguously, so two documents never share a grant. */
@@ -387,17 +411,30 @@ export class Grants {
   }
   #key(accountId: string): string { return JSON.stringify([this.#docId, accountId]) }
   get persistent(): boolean { return this.#backend.persistent }
-  get(accountId: string): Promise<Grant | null> { return this.#backend.get(this.#key(accountId)) }
-  async put(accountId: string, g: Grant): Promise<void> { await this.#backend.put(this.#key(accountId), mustBeGrant(g)) }
-  forget(accountId: string): Promise<void> { return this.#backend.delete(this.#key(accountId)) }
+  async get(accountId: string): Promise<Grant | null> {
+    const key = this.#key(accountId)
+    const g = await this.#backend.get(key)
+    hold(key, g)
+    return g
+  }
+  async put(accountId: string, g: Grant): Promise<void> {
+    const key = this.#key(accountId)
+    const clean = mustBeGrant(g)
+    hold(key, clean)          // before the store: it is in memory already
+    await this.#backend.put(key, clean)
+  }
+  async forget(accountId: string): Promise<void> {
+    const key = this.#key(accountId)
+    await this.#backend.delete(key)
+    live.delete(key)
+  }
 }
 
-// ───────────────────────────────────────────────── nothing secret in a file
+// ─────────────────────────────────────────── a sign-in inside a session address
 //
-// A scan (model.ts forFile is what keeps a save clean): the paths of anything in a document that looks like
-// a credential. Pure. It flags by KEY anywhere in the document, and by VALUE
-// only inside `accounts[]`: a message's source may say "password" or quote a
-// long opaque string, and that is mail, not a credential.
+// A guess, used for ONE thing: an account's session address is left out of the
+// file when it looks as if it carries a sign-in. It never stops a save; what
+// stops one is the exact check in outgoing.ts.
 
 const KEY_ANY = /token|passw(?:or)?d|passphrase|secret|credential|apikey|bearer|privatekey|cookie/
 const KEY_START = /^(?:refresh|access)/
@@ -435,37 +472,3 @@ function credentialValue(s: string, idKey: boolean): boolean {
 /** A URL that carries a credential: a user:password part, or a parameter that
  *  looks like a token. model.ts keeps such a session address out of the file. */
 export const urlHoldsSecret = (s: string): boolean => credentialValue(s, false);
-
-const present = (v: unknown): boolean => {
-  if (v === undefined || v === null || v === '' || v === false) return false
-  if (Array.isArray(v)) return v.length > 0
-  if (typeof v === 'object') return Object.keys(v as object).length > 0
-  return true
-}
-
-export function assertNoSecrets(doc: unknown): string[] {
-  const found: string[] = []
-  const seen = new Set<object>()
-  const walk = (v: unknown, path: string, inAccount: boolean, key: string): void => {
-    if (typeof v === 'string') {
-      if (inAccount && credentialValue(v, key === 'id')) found.push(path)
-      return
-    }
-    if (typeof v !== 'object' || v === null) return
-    if (seen.has(v)) return
-    seen.add(v)
-    if (Array.isArray(v)) {
-      // Each entry of the document's own `accounts` list is an account.
-      const accounts = path === 'accounts'
-      v.forEach((item, i) => walk(item, `${path}[${i}]`, inAccount || accounts, key))
-      return
-    }
-    for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
-      const p = path ? `${path}.${k}` : k
-      if (credentialKey(k) && present(child)) { found.push(p); continue }
-      walk(child, p, inAccount, k)
-    }
-  }
-  walk(doc, '', false, '')
-  return found
-}

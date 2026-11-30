@@ -82,19 +82,22 @@ jobs:
         # Pinned outside app packages: browser automation is not shipped in documents.
         run: |
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
-          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Build the tested standalone document
         run: |
           npm ci --prefix mail
           npm run build:single --prefix mail
-      - name: A sign-in stays on the device and out of the file; the mail cache lists fast and deletes completely
-        # The built shell from a local http origin and from file://. A grant
-        # survives a reload and a browser restart, wrapped: the raw IndexedDB
-        # record holds no plaintext token and the key cannot be exported. On
-        # file:// nothing is written. A token put on an account in memory is
-        # not in a file really saved. A sealed document's cache writes nothing
-        # to IndexedDB. Listings go through the index; garbage in the stores is
-        # dropped on read; clear and dropDocument leave no record. 10,000
-        # messages put and listed within a bound.
+      - name: Sign-ins stay on the device, and the mail cache never outlives a password (Chromium)
+        # The built shell from a local http origin and from file://. Sign-ins
+        # wrapped in IndexedDB, or in memory only on file://, where the cache
+        # writes nothing either. A password's clear is waited for, and a
+        # failed or held-up one is reported; another tab cannot write back.
         run: node scripts/test-mail-cache-browser.mjs
+      - name: The same rows on WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-mail-cache-browser.mjs
+      - name: No way out of the app writes a sign-in token (Chromium)
+        # Every save, serialize() and .ics export, through the app's own code.
+        run: node scripts/test-mail-outgoing-browser.mjs
+      - name: The same rows on WebKit (ways out)
+        run: BENTO_BROWSER=webkit node scripts/test-mail-outgoing-browser.mjs

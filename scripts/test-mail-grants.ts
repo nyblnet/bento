@@ -8,9 +8,10 @@
 // is kept depends on where the page runs. This rig runs the parts that need no
 // browser:
 //
-//   1. assertNoSecrets: the scan for a credential in a document. Every credential-looking
-//      key, nested and in arrays; credential-looking values inside accounts[];
-//      and no false alarm on ordinary mail that merely says "password".
+//   1. urlHoldsSecret: which session addresses are kept out of a file. A guess,
+//      used for nothing else. Then outgoing(): the exact check on everything
+//      written, and a list of every file that writes out of the app, so a new
+//      way out fails here until it uses outgoing().
 //   2. memoryBackend and the Grants class: get, put, forget, copies not
 //      references, two documents never sharing a grant, fixed error text.
 //   3. chooseBackend: file:, a null origin, https, http on loopback, plain
@@ -27,12 +28,13 @@
 
 import assert from 'node:assert';
 import {
-  assertNoSecrets, memoryBackend, chooseBackend, Grants, GrantStoreError,
+  urlHoldsSecret, holdsToken, mayPersist, memoryBackend, chooseBackend, Grants, GrantStoreError,
   newWrapKey, sealGrant, openGrant, isWrapKey, cleanGrant, type Grant,
 } from '../mail/src/grants.ts';
+import { readFileSync, readdirSync } from 'node:fs';
+import { outgoing, HeldTokenError } from '../mail/src/outgoing.ts';
 import { starterDoc } from '../mail/src/starter.ts';
-import { parseDoc } from '../mail/src/model.ts';
-import { buildMessage, summarize } from '../mail/src/mime.ts';
+import { parseDoc, type MailDoc } from '../mail/src/model.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -47,107 +49,66 @@ const rejects = async (p: Promise<unknown>): Promise<unknown> => { try { await p
 const TOKEN = 'test-token-1';
 const grant = (token = TOKEN): Grant => ({ token, kind: 'bearer', obtained: 1_800_000_000_000 });
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
+const parseDocOk = (v: unknown): MailDoc => { const r = parseDoc(JSON.stringify(v)); if (!r.ok) throw new Error('fixture'); return r.doc; };
 
-// ─────────────────────────────────────────────────────────── assertNoSecrets
-H('assertNoSecrets: a clean document');
-
-const fresh = () => JSON.parse(JSON.stringify(starterDoc(T0, 'Europe/Berlin'))) as Record<string, any>;
-eq(assertNoSecrets(fresh()), [], 'the starter document has nothing that looks like a credential');
-{
-  const d = fresh();
-  d.accounts.push({ id: 'acc-jmap', kind: 'jmap', name: 'Work', address: 'me@example.com', session: 'https://mail.example.com/.well-known/jmap', color: '#3366cc' });
-  d.accounts.push({ id: '0b0e7a52-6f0f-4c55-9d3b-2f7f1f1c9a10', kind: 'graph', name: 'A long display name that is ordinary prose, not a secret at all' });
-  eq(assertNoSecrets(d), [], 'ordinary account descriptors (address, session URL, colour, a uuid id) are clean');
-}
-{
-  const d = fresh();
-  const raw = buildMessage({
-    from: { name: 'IT', addr: 'it@example.com' }, to: [{ name: '', addr: 'me@example.com' }],
-    subject: 'Your password and access token', date: T0,
-    text: 'Your password expires soon. Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789 was quoted in a log.\n'
-      + 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk\n',
-  });
-  d.folders[0].messages.push({ id: 'm-pw', raw, sum: summarize(raw), flags: {}, labels: [], added: T0 });
-  eq(assertNoSecrets(d), [], 'a message whose source says "password" and quotes a bearer header and a JWT is mail, not a credential');
-}
-eq(assertNoSecrets(null), [], 'null');
-eq(assertNoSecrets('token'), [], 'a bare string');
-eq(assertNoSecrets({ token: '' , password: null, secret: false, refreshToken: undefined, apiKey: [], auth: {} }), [], 'credential-named keys that hold nothing are not findings');
-
-H('assertNoSecrets: credential-looking keys');
-for (const key of ['token', 'Token', 'access_token', 'accessToken', 'refresh_token', 'refreshToken', 'refresh', 'id_token',
-  'password', 'passwd', 'pwd', 'pass', 'passphrase', 'secret', 'clientSecret', 'client_secret', 'authorization', 'Authorization',
-  'auth', 'apiKey', 'api_key', 'api-key', 'bearer', 'credential', 'credentials', 'privateKey', 'cookie', 'accessKey', 'sessionId']) {
-  const d = fresh();
-  d.accounts[0][key] = 'x';
-  eq(assertNoSecrets(d), [`accounts[0].${key}`], `accounts[0].${key}`);
-}
-{
-  const d = fresh();
-  d.settings = { sync: { providers: [{ name: 'a' }, { name: 'b', oauth: { refresh_token: 'test-token-2' } }] } };
-  eq(assertNoSecrets(d), ['settings.sync.providers[1].oauth.refresh_token'], 'nested, inside an array, outside accounts: found by key, with its path');
-}
-{
-  const d = fresh();
-  d.accounts[0].grant = { token: 'test-token-3', kind: 'bearer', obtained: 1 };
-  d.folders[0].password = 'hunter2';
-  eq(assertNoSecrets(d), ['accounts[0].grant.token', 'folders[0].password'], 'more than one, each with its own path');
-}
-{
-  const d = fresh();
-  d.accounts[0].token = 0;
-  d.accounts[0].secret = { a: 1 };
-  eq(assertNoSecrets(d), ['accounts[0].token', 'accounts[0].secret'], 'a number or an object under a credential key is a finding too');
-}
-{
-  const loop: Record<string, unknown> = { name: 'x' };
-  loop.self = loop;
-  eq(assertNoSecrets({ accounts: [loop] }), [], 'a cycle terminates');
-}
-
-H('assertNoSecrets: credential-looking values inside accounts[]');
-const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk';
-const valueRows: Array<[string, string, boolean]> = [
-  ['a JWT', JWT, true],
-  ['a bearer header value', 'Bearer test-token-1-test-token-1', true],
-  ['a basic header value', 'Basic dXNlcjpwYXNzd29yZA==', true],
-  ['a long opaque string', 'fmFAKE0123456789abcdefFAKE0123456789abcdef', true],
-  ['a known token prefix', 'ya29.test-token-1', true],
+// ──────────────────────────────────────────────────────────── session address
+H('urlHoldsSecret: session addresses');
+for (const [what, value, flagged] of [
   ['a URL with a password in it', 'https://me:test-token-1@mail.example.com/jmap', true],
   ['a URL with a token in the query', 'https://mail.example.com/jmap?access_token=test-token-1', true],
   ['a URL with a token in the fragment', 'https://mail.example.com/cb#id_token=test-token-1', true],
   ['a URL with an opaque query value', 'https://mail.example.com/jmap?x=FAKE0123456789abcdefFAKE0123456789abcdef', true],
   ['a plain session URL', 'https://mail.example.com/.well-known/jmap?v=2', false],
-  ['an address', 'someone.with.a.very.long.name.indeed@example.com', false],
-  ['a uuid', '0b0e7a52-6f0f-4c55-9d3b-2f7f1f1c9a10', false],
-  ['a sentence', 'Work mail for the 2026 project, shared with the team', false],
-  ['a long word of letters only', 'abcdefghijklmnopqrstuvwxyzabcdefghijklmnop', false],
-];
-for (const [what, value, flagged] of valueRows) {
-  const d = fresh();
-  d.accounts[0].session = value;
-  eq(assertNoSecrets(d), flagged ? ['accounts[0].session'] : [], `${what}: ${flagged ? 'found' : 'clean'}`);
-}
+] as Array<[string, string, boolean]>) eq(urlHoldsSecret(value), flagged, `${what}: ${flagged ? 'left out' : 'kept'}`);
+
+// ───────────────────────────────────────────────────────────────── outgoing
+H('outgoing: the exact check');
 {
-  const d = fresh();
-  d.accounts[0].extra = { nested: [JWT] };
-  eq(assertNoSecrets(d), ['accounts[0].extra.nested[0]'], 'a JWT nested inside an account, under an innocent key');
-  const e = fresh();
-  e.accounts[0].id = 'acc_FAKE0123456789abcdefFAKE0123456789';
-  eq(assertNoSecrets(e), [], 'an account id may be a long opaque string');
-  e.accounts[0].id = JWT;
-  eq(assertNoSecrets(e), ['accounts[0].id'], 'but a JWT as an id is still found');
-  const f = fresh();
-  f.notes = JWT;
-  eq(assertNoSecrets(f), [], 'values are judged only inside accounts[]: the same string elsewhere is not a finding');
+  const HELD = 'held-"token"\\with/escapes';
+  const g = new Grants('doc-out', memoryBackend());
+  const place = (fn: () => unknown): string | null => { try { fn(); return null; } catch (e) { return e instanceof HeldTokenError && !e.message.includes(HELD) && !e.place.includes(HELD) ? e.place : `unexpected: ${String(e)}`; } };
+  const doc = () => parseDocOk(starterDoc(T0, 'Europe/Berlin'));
+  const d = doc(); d.title = `x ${HELD} y`;
+  eq(place(() => outgoing('doc', d)), null, 'control: the same string is not a token until the page holds it');
+  await g.put('acc-1', grant(HELD));
+  ok(holdsToken(`a${HELD}b`) && !holdsToken(HELD.slice(0, -1)), 'holdsToken: anywhere in a string, whole only');
+  eq(place(() => outgoing('doc', d)), 'title', 'a value: named by its place');
+  eq(place(() => outgoing('part', { a: [{ b: HELD }] }, 'calendar')), 'calendar.a[0].b', 'deep inside an export');
+  eq(place(() => outgoing('part', { a: { [`k${HELD}`]: 1 } }, 'calendar')), 'calendar.a (a field name)', 'a field name: its parent is named, the name never is');
+  const e = doc(); (e.accounts as unknown[]).push({ id: 'acc-9', kind: 'jmap', name: 'W', token: HELD });
+  ok(!JSON.stringify(outgoing('doc', e)).includes('held-'), 'a token on an account is removed, and does not stop the write');
+  const f = doc(); f.accounts.push({ id: 'acc-9', kind: 'jmap', name: HELD });
+  eq(place(() => outgoing('doc', f))?.endsWith('.name'), true, 'a token in a field an account may keep does stop it');
+  const h = doc(); const copy = outgoing('doc', h); h.folders[0].name = 'changed later';
+  ok(copy.folders[0].name !== 'changed later', 'the result is a copy: a later change does not reach it');
+  const same = doc();
+  eq(JSON.stringify(outgoing('doc', same)), JSON.stringify(same), 'and an ordinary document comes through unchanged');
+  await g.put('acc-1', grant('replacement-token'));
+  eq(place(() => outgoing('doc', d)), 'title', 'a replaced token is still looked for (it may still work)');
+  await g.forget('acc-1');
+  eq(place(() => outgoing('doc', d)), null, 'until the account is forgotten');
+  ok(cleanGrant(grant('short')) === null && cleanGrant(grant('12345678')) !== null, 'a token too short to look for exactly (under 8 characters) is not accepted at all');
 }
+
+H('every way out of the app is known');
 {
-  // The loader and this check agree: what parseDoc keeps of an account is clean.
-  const d = fresh();
-  d.accounts.push({ id: 'acc-x', kind: 'jmap', name: 'X', token: TOKEN, refresh_token: 'test-token-2', password: 'p' });
-  ok(assertNoSecrets(d).length === 3, 'a file carrying credentials on an account has three findings');
-  const parsed = parseDoc(JSON.stringify(d));
-  ok(parsed.ok && assertNoSecrets(parsed.doc).length === 0 && !JSON.stringify(parsed.doc).includes(TOKEN), 'and after the loader has read it, none, and no token in the document');
+  // One line per place that makes bytes or text leave. A new one fails here:
+  // pass its data through outgoing(), give it a row in
+  // test-mail-outgoing-browser.mjs, and only then add it.
+  const KNOWN = [
+    'cal-ui.ts: createObjectURL',          // download(): its one caller is calview.ts
+    'calview.ts: download(',               // .ics export, from what outgoing() returned
+    'main.ts: saveFile(',                  // every save, from what outgoing() returned
+    'main.ts: JSON.stringify(outgoing(',   // bento.serialize()
+  ];
+  const WAYS = /\b(saveFile\(|serialize(?:With|File|DocInto|Auto)\(|writeUpdatedFile(?:As)?\(|writeBackupBeside\(|createObjectURL|showSaveFilePicker|createWritable|clipboard|execCommand|sendBeacon|postMessage\(|autosave|JSON\.stringify\((?:outgoing\(|store\.doc|ctx\.store\.doc)|(?<!function )download\()/g;
+  const dir = new URL('../mail/src/', import.meta.url);
+  const found = new Set<string>();
+  for (const file of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+    const code = readFileSync(new URL(file, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
+    for (const m of code.matchAll(WAYS)) found.add(`${file}: ${m[1].replace(/^JSON\.stringify\(outgoing\($/, 'JSON.stringify(outgoing(')}`);
+  }
+  eq([...found].sort(), [...KNOWN].sort(), 'exactly the known ways out, no more and no fewer');
 }
 
 // ───────────────────────────────────────────────────────────── memoryBackend
