@@ -338,6 +338,14 @@ console.log('bento/talk — the format\n')
   proto.channels[0].messages.push({ id: '__proto__', by: 'u', name: 'n', at: 1, text: 'odd id' })
   ok(togglePin(proto, '__proto__', ANA.by, 1) === 'none' && Object.getPrototypeOf(proto.pins ?? {}) === Object.prototype, 'a message id that is a prototype name is not pinned')
 
+  // a fresh talk starts with no pins: they name the old talk's messages and people
+  const src = emptyDoc('Source')
+  const pm = post(src, GENERAL, ANA, 'pinned', undefined, 1)!
+  togglePin(src, pm.id, ANA.by, 2)
+  const freshPins = duplicateAsNew(src, false)
+  ok(freshPins.pins === undefined && !JSON.stringify(freshPins).includes(pm.id) && !JSON.stringify(freshPins).includes(ANA.by) && isPinned(duplicateAsNew(src, true), pm.id),
+    'a fresh talk carries no pin, so no message or author id of the old one; a copy that keeps the messages keeps their pins')
+
   // the mixed-version fold: what a copy on a shape without the map wrote
   const dotted = '{"format":"bento/talk","version":1,"docId":"d-dot","title":"Dotted","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u-ana","name":"Ana","at":5,"text":"one"},{"id":"m2","by":"u-ana","name":"Ana","at":6,"text":"two"}]}],"pins":{"m1":{"by":"u-ana","at":10}},"pins.m2":{"by":"u-ben","at":20},"pins.m1":{"by":"u-old","at":1},"other.key":7}'
   const folded = parseDoc(dotted)

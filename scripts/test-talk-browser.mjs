@@ -44,6 +44,12 @@
 //      no translated string; and under the pseudo-locale no chrome string is
 //      left in plain English (nothing bypasses t()).
 //
+//  14. pins and mute: a message is pinned from its own controls, marked,
+//      counted in the header and listed newest first; picking one from the
+//      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
+//      unread count but still shows a mention of the reader; the mute survives
+//      a reload and is in no byte of the file.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -63,6 +69,10 @@
 // that re-say the ⋯ trigger's tip → four rows of 11 go red, each naming the
 // tip still in the language before. (The catalogs' own mutant is on the build
 // script: see the header of scripts/build-talk-i18n.mjs.)
+
+// Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
+// branch show nothing (drop its mention badge) → "a mention still shows" goes
+// red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -842,6 +852,103 @@ try {
       `a banner already on screen is said again in the new language (${JSON.stringify(now9.text.slice(0, 24))})`)
     ok(lerrors.length === 0, `and none of it raised a page error (${JSON.stringify(lerrors)})`)
     await lc.close()
+  }
+
+  // ---- 14. pins and mute ------------------------------------------------------------------------------
+  {
+    const w14 = relayWorld()
+    const peer14 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w14.attach(c)
+      return c
+    }
+    const ac = await peer14(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    const [m1, m2] = await a.evaluate(() => [window.bento.post('pin me first'), window.bento.post('pin me second')])
+    for (let i = 0; i < 25; i++) await a.evaluate((n) => window.bento.post('filler line ' + n), i)
+    const press = async (pg, id) => {
+      const r = `#tkList .tk-msg[data-id="${id}"]`
+      await pg.locator(r).scrollIntoViewIfNeeded()
+      await pg.hover(r)
+      await pg.click(`${r} .tk-act-pin`)
+    }
+    const state = (pg, id) => pg.$eval(`#tkList .tk-msg[data-id="${id}"]`, (n) => ({ mark: !!n.querySelector('.tk-pinned'), pressed: n.querySelector('.tk-act-pin').getAttribute('aria-pressed') }))
+    const onScreen = (id) => {
+      const r = document.querySelector(`#tkList .tk-msg[data-id="${id}"]`).getBoundingClientRect(), s = document.querySelector('#tkScroll').getBoundingClientRect()
+      return r.top >= s.top - 1 && r.bottom <= s.bottom + 1
+    }
+    ok(await a.$eval('#tkPins', (n) => n.hidden) && (await state(a, m1)).pressed === 'false', 'with nothing pinned, the header offers no list')
+    await press(a, m1)
+    await a.waitForTimeout(5) // two pins, two times
+    await press(a, m2)
+    const s1 = await state(a, m1)
+    ok(s1.mark && s1.pressed === 'true' && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '2' && await a.$eval('#tkPins', (n) => /2/.test(n.getAttribute('aria-label')) && !n.hidden),
+      `a message pinned from its controls is marked, pressed and counted (${JSON.stringify(s1)})`)
+    await a.evaluate(() => { document.querySelector('#tkScroll').scrollTop = 1e6 })
+    const away = !(await a.evaluate(onScreen, m1))
+    await a.click('#tkPins')
+    const listed = await a.$$eval('.tk-pinlist .tk-hit .tk-text', (ns) => ns.map((n) => n.textContent))
+    ok(listed.join() === 'pin me second,pin me first', `the list is newest pin first (${JSON.stringify(listed)})`)
+    await a.locator('.tk-pinlist .tk-hit').nth(1).click()
+    await a.waitForFunction(onScreen, m1, { timeout: 5000 }).catch(() => {})
+    ok(away && await a.evaluate(onScreen, m1) && await a.$('.tk-pinlist') === null, 'picking one closes the list and brings a message that was off screen into view')
+    await press(a, m1)
+    ok(!(await state(a, m1)).mark && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '1', 'pressing it again unpins')
+
+    // Ben's pin reaches Ana
+    const room = await a.evaluate(() => window.bento.addChannel('standup'))
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite14.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer14(), b = await openIn(bc, '/invite14.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b, 'Ben Example')
+    await b.evaluate(() => window.bento.open('c-general'))
+    await b.waitForSelector(`#tkList .tk-msg[data-id="${m1}"]`)
+    ok((await state(b, m2)).mark, 'a pin is in the copy Ben was given')
+    await press(b, m1)
+    await a.evaluate(() => window.bento.open('c-general'))
+    await a.waitForFunction((id) => document.querySelector(`#tkList .tk-msg[data-id="${id}"] .tk-pinned`), m1, { timeout: 8000 }).catch(() => {})
+    ok((await state(a, m1)).mark && await a.$eval('#tkPins .tk-pins-n', (n) => n.textContent) === '2', 'a pin Ben makes appears for Ana, live')
+
+    // mute: Ana mutes standup and reads general
+    const ch = (id) => `#tkChannels .tk-ch[data-id="${id}"]`
+    await a.evaluate((id) => window.bento.open(id), room)
+    await a.click('#tkMute')
+    ok(await a.$eval('#tkMute', (n) => n.getAttribute('aria-pressed')) === 'true' && await a.$eval(ch(room), (n) => n.classList.contains('muted') && !!n.querySelector('.tk-ch-muted[aria-label]')),
+      'muting from the header presses the button and marks the channel')
+    await a.evaluate(() => window.bento.open('c-general'))
+    await b.evaluate((id) => { window.bento.post('nothing urgent', id) }, room)
+    await a.waitForFunction((id) => window.bento.doc.channels.find((c) => c.id === id).messages.some((m) => m.text === 'nothing urgent'), room, { timeout: 8000 })
+    await a.waitForTimeout(150)
+    ok(await a.$eval(ch(room), (n) => !n.classList.contains('unread') && !n.querySelector('.tk-badge')), 'a message in a muted channel shows no unread count')
+    // the control: the same kind of message in a channel Ana did not mute
+    const other = await b.evaluate(() => window.bento.addChannel('loud'))
+    await b.evaluate((id) => { window.bento.post('hello', id) }, other)
+    await a.waitForSelector(`${ch(other)} .tk-badge`, { timeout: 8000 }).catch(() => {})
+    ok(await a.$eval(`${ch(other)} .tk-badge`, (n) => n.textContent).catch(() => '') === '1', 'while one that is not muted counts it')
+    await b.evaluate((id) => window.bento.open(id), room)
+    await b.click('#tkInput')
+    await b.locator('#tkInput').pressSequentially('ask @Ana')
+    await b.waitForSelector('.tk-mentions:not([hidden])', { timeout: 5000 }).catch(() => {})
+    await b.press('#tkInput', 'Enter') // picks Ana
+    await b.press('#tkInput', 'Enter') // sends
+    await a.waitForSelector(`${ch(room)} .tk-badge.mention`, { timeout: 8000 }).catch(() => {})
+    const badge = await a.$eval(`${ch(room)} .tk-badge`, (n) => ({ n: n.textContent, mention: n.classList.contains('mention') })).catch(() => null)
+    ok(badge?.n === '1' && badge.mention && await a.$eval(ch(room), (n) => !n.classList.contains('unread')), `a mention still shows, counted alone (${JSON.stringify(badge)})`)
+
+    // the reader's own: not in the file, kept across a reopen
+    const file14 = await a.evaluate(() => window.bento.serialize())
+    const doc14 = docOf(file14)
+    ok(!/"muted?"/.test(JSON.stringify(doc14)) && Object.keys(doc14.pins ?? {}).length === 2, `the saved talk holds both pins and no mute (${Object.keys(doc14).join()})`)
+    pages.set('/muted.html', file14)
+    const again = await openIn(ac, '/muted.html')
+    ok(await again.$eval(ch(room), (n) => n.classList.contains('muted')) && await again.$eval(ch(other), (n) => !n.classList.contains('muted')), 'the mute is still there when this browser opens the file again')
+    const bens = await openIn(bc, '/muted.html')
+    ok(await bens.$eval(ch(room), (n) => !n.classList.contains('muted')), 'and Ben, opening the same file, has muted nothing')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()

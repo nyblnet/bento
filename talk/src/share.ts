@@ -90,6 +90,7 @@ export function duplicateAsNew(doc: TalkDoc, keepMessages = true, now = new Date
   if (!keepMessages) {
     for (const c of out.channels) c.messages = []
     delete out.reacts
+    delete out.pins // they name the old talk's messages and people
   }
   return out
 }
