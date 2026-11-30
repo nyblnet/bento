@@ -33,6 +33,12 @@
 //      replaced by a new drawing; a newer version's drawing opens read-only.
 //   H. ACCESSIBILITY SURFACE. The outline lists every shape and selects from a
 //      row; every button and swatch has a name.
+//   I. IMPORT. A draw.io file chosen from the menu adds its pages in one undo
+//      step and leaves the open page alone; its markup makes no element, its
+//      addresses are never asked for, and what was lost is listed as text. A
+//      file that cannot be read changes nothing. Entities, addresses of every
+//      kind and a 1 GB compressed body are tried, the last by what the
+//      browser's own decompressor was fed and gave back.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -48,8 +54,17 @@
 //   G. in main.ts open(), start the starter for every parse failure
 //      (`if (parsed.err)`) -> G goes red.
 //   H. remove the title and aria-label from main.ts swatches() -> H goes red.
+//   I. in main.ts lostDialog, write the line with innerHTML -> I goes red (an
+//      img element). In importDrawio, push the pages without store.changeDoc
+//      -> I goes red (the import cannot be undone). In io/drawio.ts: enqueue
+//      all of `bytes` at once, or charge the budget after the loop -> I goes
+//      red (fed whole; more than 72 MB came out). Return the value itself from
+//      colorOf -> I goes red (an address reaches the page).
+//      (Making svg.ts esc() return its argument is caught by the label
+//      section before I is reached.)
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -560,6 +575,113 @@ try {
     const withEdge = await unnamed()
     ok(withEdge.swatches > 3 && withEdge.bad.length === 0, `with a connector selected, all ${withEdge.n} have a name (${JSON.stringify(withEdge.bad)})`)
     ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ────────────────────────────────────────────────────────────── I. import
+  section('I. import')
+  {
+    const { ctx, p, requests, errors } = await fresh()
+    const doc = () => p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; return d })
+    const choose = async (name, text) => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: 'Import from draw.io…' }).click()])
+      await chooser.setFiles({ name, mimeType: 'application/xml', buffer: Buffer.from(text) })
+    }
+    const before = await doc()
+    const cell = (id, style, value, x) => `<mxCell id="${id}" value="${value}" style="${style}" vertex="1" parent="1"><mxGeometry x="${x}" y="0" width="120" height="60" as="geometry"/></mxCell>`
+    const IMG = '&lt;img src=https://example.test/a.png onerror=window.__pwned=1&gt;'
+    const xml = `<mxfile><diagram name="Imported"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>`
+      + cell('a', 'html=1;', `One${IMG}`, 0) + cell('b', '', IMG, 300) + cell('c', `shape=${IMG};`, 'Three', 600)
+      + cell('d', 'shape=image;image=https://example.test/b.png;', 'Four', 900)
+      + '<mxCell id="e" edge="1" parent="1" source="a" target="b" style=""><mxGeometry relative="1" as="geometry"/></mxCell>'
+      + '</root></mxGraphModel></diagram></mxfile>'
+    const imgs0 = await p.evaluate(() => document.querySelectorAll('img').length)
+    await choose('x.drawio', xml)
+    await p.waitForSelector('.bkd-card .d-lost')
+    await frames(p)
+    const after = await doc()
+    const got = await p.evaluate(() => ({
+      name: window.bento.store.page.name, texts: window.bento.store.page.shapes.map((s) => s.text).filter(Boolean),
+      mounted: document.querySelectorAll('.d-world .d-item').length, imgs: document.querySelectorAll('img').length,
+      pwned: window.__pwned ?? null, lost: [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent),
+    }))
+    ok(after.pages.length === before.pages.length + 1 && isDeepStrictEqual(after.pages[0], before.pages[0]) && after.docId === before.docId,
+      `the import adds a page and leaves the page that was there, and the docId, alone (${after.pages.length} pages)`)
+    ok(got.name === 'Imported' && got.mounted === 5 && got.texts.includes('One') && got.texts.some((x) => x.startsWith('<img')),
+      `the new page is open with its five items drawn; a label that was markup is text (${JSON.stringify(got.texts)}; ${got.mounted} nodes)`)
+    ok(got.imgs === imgs0 && got.pwned === null && requests.length === 0,
+      `nothing in it became an element, ran, or was asked for (img ${imgs0} → ${got.imgs}, __pwned ${got.pwned}, requests ${JSON.stringify(requests)})`)
+    ok(got.lost.some((x) => x.includes('<img src=')) && got.lost.some((x) => /picture/.test(x)),
+      `what was lost is listed, a hostile shape name as text (${JSON.stringify(got.lost)})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok(isDeepStrictEqual((await doc()).pages, before.pages), 'one undo takes the whole import back')
+    await choose('bad.drawio', xml.slice(0, 300))
+    const said = await p.waitForFunction(() => /damaged/.test(document.body.innerText), null, { timeout: 5000 }).then(() => true, () => false)
+    ok(said && isDeepStrictEqual((await doc()).pages, before.pages), 'a damaged file is refused, in words, and changes nothing')
+    const refusedAs = async (name, text, words) => {
+      // an earlier refusal may still be on screen
+      await p.waitForFunction((w) => !document.body.innerText.includes(w), words, { timeout: 15000 })
+      await choose(name, text)
+      const said = await p.waitForFunction((w) => document.body.innerText.includes(w), words, { timeout: 15000 }).then(() => true, () => false)
+      return said && isDeepStrictEqual((await doc()).pages, before.pages)
+    }
+    ok(await refusedAs('x.drawio', `<!DOCTYPE mxfile SYSTEM "https://example.test/d.dtd" [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;"><!ENTITY x SYSTEM "https://example.test/x">]>${xml.replace('Three', '&b;&x;')}`, 'damaged'),
+      'a file with its own entities (one of them an address) is refused and changes nothing')
+
+    // every place the format keeps an address, drawn on screen
+    const A = 'https://example.test/'
+    await choose('urls.drawio', '<?xml-stylesheet href="https://example.test/pi.css"?><!DOCTYPE mxfile SYSTEM "https://example.test/ext.dtd">'
+      + `<mxfile><diagram name="Addresses"><mxGraphModel background="url(${A}bg)" backgroundImage="{&quot;src&quot;:&quot;${A}bi.png&quot;}"><root><mxCell id="0"/><mxCell id="1" parent="0"/>`
+      + cell('a', `fillColor=url(${A}f);strokeColor=url(${A}s);fontColor=url(${A}c);fontSource=${A}font`, 'A', 0)
+      + cell('b', `html=1;shape=image;image=${A}i.png;link=${A}l`, `&lt;a href=javascript:window.__pwned=2&gt;B&lt;/a&gt;&lt;img src=${A}v&gt;&lt;iframe src=${A}n&gt;&lt;/iframe&gt;&lt;link rel=stylesheet href=${A}k&gt;&lt;style&gt;@import '${A}y'&lt;/style&gt;`, 300)
+      + `<mxCell id="e" edge="1" parent="1" source="a" target="b" style="strokeColor=url(${A}g);link=${A}h"><mxGeometry relative="1" as="geometry"/></mxCell>`
+      + '</root></mxGraphModel></diagram></mxfile>')
+    await p.waitForFunction(() => window.bento.store.page.name === 'Addresses', null, { timeout: 5000 })
+    await frames(p)
+    await p.waitForTimeout(300)
+    const urls = await p.evaluate(() => ({
+      drawn: document.querySelectorAll('.d-world .d-item').length, pwned: window.__pwned ?? null,
+      html: document.querySelector('.d-world').innerHTML, page: JSON.stringify(window.bento.store.page),
+    }))
+    ok(urls.drawn === 3 && urls.pwned === null && !/example\.test|javascript:/.test(urls.html + urls.page) && requests.length === 0,
+      `a file full of links and picture addresses is drawn with none of them, and asks for nothing (${urls.drawn} drawn, requests ${JSON.stringify(requests)})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+
+    // 1 GB of spaces in about 1 MB. Counts what this browser's own decompressor
+    // takes in: each byte of that is at most 1,032 bytes built in memory.
+    const block = deflateRawSync(Buffer.alloc(1 << 20, 0x20), { finishFlush: constants.Z_FULL_FLUSH })
+    const bomb = Buffer.concat([...Array(1024).fill(block), deflateRawSync(Buffer.alloc(0))])
+    await p.evaluate(() => {
+      const Real = window.DecompressionStream
+      const seen = window.__inflate = { fed: 0, most: 0, made: 0 }
+      window.DecompressionStream = function (how) {
+        const real = new Real(how)
+        const w = real.writable.getWriter(), r = real.readable.getReader()
+        return {
+          writable: new WritableStream({
+            write(c) { seen.fed += c.length; seen.most = Math.max(seen.most, c.length); return w.write(c) },
+            close: () => w.close(), abort: (why) => w.abort(why),
+          }),
+          readable: new ReadableStream({
+            async pull(c) { const { done, value } = await r.read(); if (done) c.close(); else { seen.made += value.length; c.enqueue(value) } },
+            cancel: (why) => r.cancel(why),
+          }, { highWaterMark: 0 }),
+        }
+      }
+    })
+    const large = await refusedAs('bomb.drawio', `<mxfile><diagram>${bomb.toString('base64')}</diagram></mxfile>`, 'too large')
+    const seen = await p.evaluate(() => window.__inflate)
+    const MB = 1024 * 1024
+    ok(large && seen.made > 64 * MB && seen.made < 72 * MB, `a body that would inflate to 1 GB is refused, and stopped at 64 MB (${(seen.made / MB).toFixed(1)} MB came out)`)
+    ok(seen.most === 4096 && seen.fed < bomb.length / 4, `the decompressor was fed a little at a time (${seen.fed} of ${bomb.length} bytes, at most ${seen.most} at once)`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

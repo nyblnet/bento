@@ -17812,3 +17812,23 @@ a list of exact-shape response envelopes.
   in `duplicateAsNew` too.
 - **Mute is viewer state**, in the browser by `docId`. It hides the unread
   count and never a mention of the reader.
+
+## 2026-11-30 — bento/draw: how an imported drawing is read
+
+The draw.io reader (`draw/src/io/`) sets the rules for draw's later importers.
+
+- **No DOM.** A small linear XML reader returns plain objects. It knows the
+  five named entities and numeric ones, and refuses an internal DTD subset.
+  HTML labels are flattened by a scanner and never meet an HTML parser.
+- **Items are built from empty.** Only known kinds, checked colours, bounded
+  numbers and plain text reach one, and every id is minted here. Nothing is
+  fetched: pictures and links are left out.
+- **One size budget covers everything a file inflates to**, charged as it
+  inflates. The decompressor is fed 4 KB at a time, because a browser may
+  inflate a whole chunk before handing any of it back. A file past any limit
+  is refused whole, never cut short.
+- **What is lost is reported, never silent**, and an import adds pages in one
+  undo step. It never replaces what is open.
+
+Guarded by `scripts/test-draw-drawio.ts` and the import section of
+`scripts/test-draw-editor-browser.mjs`.
