@@ -17691,6 +17691,47 @@ re-decide it:
   i18n runtime.
 - The catalogs are machine-drafted and unreviewed by native speakers.
 
+## 2026-11-30 — bento/draw: a connector's path is derived, and the routing rules are part of the format
+
+**Context.** bento/draw (`draw/`, unreleased) is the diagram and whiteboard
+app: a drawing is a list of pages, each an unbounded canvas holding one array
+of items. Three choices in its first slice are ones another app or a later
+agent could contradict, so they are written down here.
+
+- **A connector stores its ends, never its path.** An edge holds `from`, `to`,
+  a routing style and optional waypoints; `draw/src/router.ts` derives the
+  line. Slides stores an anchored connector's computed geometry and re-derives
+  the two endpoints; draw stores none of it. Moving a shape with fifty edges
+  is one edit, and two people moving two shapes can never conflict over a
+  line between them.
+- **So the routing rules are format, and they are versioned.** A better router
+  would redraw files already on disk differently, which breaks "a document
+  renders identically for every viewer" (PLATFORM §8) across versions. The
+  drawing records `router: 1`. A released rule set is frozen; a new one is a
+  new number and the old ones stay in the shell. A file whose `router` is
+  newer than the build opens read-only, like a newer `version`.
+  `scripts/test-draw-router.ts` pins determinism.
+- **A label is plain text.** `text` is never HTML and is never parsed as HTML;
+  it is drawn as escaped SVG text, with formatting per item. Every string from
+  a drawing reaches the page through `draw/src/svg.ts`, which escapes text and
+  validates colours and numbers; `scripts/test-draw-svg.ts` and the editor
+  browser rig hold it to that with hostile input. Per-range formatting, when
+  it comes, is marks over character ranges (the bento/type model), not markup.
+- **Selection reads the model, not the DOM.** Only items the camera can see
+  are mounted, so hit testing, the marquee and snapping go through a spatial
+  index in page coordinates. That is why draw does not use the DOM-measuring
+  selection libraries the slides editor uses: a marquee has to select shapes
+  that have no node.
+- **A frame's contents are computed, not stored.** A shape belongs to a frame
+  when its centre is inside it. A stored parent would make dragging a shape
+  out of a frame a move between two lists, which a merge expresses as delete
+  plus insert and which loses a concurrent edit to the moved shape.
+- **Not wired in this slice:** live collaboration (PLATFORM §10 prefers no
+  wiring to a half-secure one), importers, translated catalogs, and the static
+  first-page preview for file managers. The model is shaped for the shared
+  sync engine (flat properties, one child array per page); the shape is not
+  frozen until the first shared file exists.
+
 ## 2026-11-30 — bento/form: a collector is its own document, and holds only ciphertext
 
 Provisional (recommended). `copy: 'collector'` is the form copy plus `sealed`,

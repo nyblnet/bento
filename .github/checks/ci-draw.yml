@@ -1,0 +1,75 @@
+# NOT A GITHUB WORKFLOW. GitHub runs only .github/workflows/ci.yml, the quick
+# check. This file is a list of check steps: scripts/check.mjs reads it (with
+# the validate-<zone> actions) and runs its steps locally, the fast tier per
+# change and the full check before a release (scripts/sweep.mjs, which
+# release.mjs requires). A new rig still goes in its zone's validate action or
+# here, and needs a tier (scripts/lib/test-tiers.mjs).
+#
+# CI, draw: this zone's own jobs: validate, never release (see ci.yml's header).
+#
+# These jobs are NOT the required check. Only `validate` (ci.yml) gates a
+# merge. Keep each job's id unchanged: the id IS the check name.
+#
+# Each job checks out and builds what it needs for itself. Add this zone's
+# new jobs here, at the end; never in ci.yml.
+
+name: CI (draw)
+
+defaults:
+  run:
+    # Every step fails if a rig in it reports a skip CI does not allow
+    # (scripts/lib/ci-skips.mjs). No job here sets a working-directory, which
+    # this relative path relies on.
+    shell: bash scripts/ci/bento-step {0}
+
+jobs:
+  draw-boot-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix draw
+          npm run build:single --prefix draw
+      - name: Draw boots offline from the built file, saves a file that reopens, and a drag is a real drag
+        # The quick check's headless load for draw. The packaged file starts
+        # on the loader's inline path with no page error, sends no request,
+        # shows its starter drawing, and a save reopens as the same drawing
+        # and passes the splice gate. If this goes red the file people would
+        # be handed does not work, whatever the node rigs say.
+        run: node scripts/test-draw-boot-browser.mjs
+
+  draw-editor-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix draw
+          npm run build:single --prefix draw
+      - name: Connecting, text safety, keyboard, pages, 5,000 shapes, the password and the refusals
+        # The slower proofs in the real editor: gestures through real pointer
+        # input, a drawing protected with a password, a drawing of 5,000
+        # shapes, and the files the app must refuse to open. None of it is
+        # visible to a node rig.
+        run: node scripts/test-draw-editor-browser.mjs
