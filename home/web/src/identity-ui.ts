@@ -135,15 +135,36 @@ const onVisible = () => { if (document.visibilityState === 'visible') void rerea
  */
 export type Gate = { onLoad: () => boolean; hourly: () => Promise<boolean> }
 
-let ticking = false
-/** The hourly check-in: the kill switch first, every time (security ruling 985, M2). */
-async function tick(gate: Gate) {
-  if (working || stopped || ticking) return
-  ticking = true
-  try {
-    if (!(await gate.hourly()) || stopped || working) return
-    render(await agent.checkIn())
-  } finally { ticking = false }
+let ticking: Promise<void> | null = null
+/** The hourly check-in: the kill switch first, every time (security ruling 985, M2). One at a time; a second caller waits for the first. */
+function tick(gate: Gate): Promise<void> {
+  if (working || stopped) return Promise.resolve()
+  return ticking ??= (async () => {
+    try {
+      if (!(await gate.hourly()) || stopped || working) return
+      render(await agent.checkIn())
+    } finally { ticking = null }
+  })()
+}
+
+/** An asked-for check-in runs at most this often, whoever asks (a document can ask whoami again and again). */
+export const CHECKIN_ASKED_EVERY_MS = 60_000
+let gateOf: Gate | null = null
+let askedAt = -Infinity
+/**
+ * A check-in now, not on the hour: for an open document whose countersign ran
+ * out while the browser slept (idport.ts). Exactly the hourly path, kill switch
+ * first; nothing before the load's own check-in has run, and at most one per
+ * CHECKIN_ASKED_EVERY_MS. Resolves when it has finished (or was not run).
+ */
+export function checkInNow(): Promise<void> {
+  const gate = gateOf
+  if (!gate || stopped) return Promise.resolve()
+  if (ticking) return ticking
+  const t = Date.now()
+  if (t >= askedAt && t - askedAt < CHECKIN_ASKED_EVERY_MS) return Promise.resolve()
+  askedAt = t
+  return tick(gate)
 }
 
 /** Start bento/id in this page: only after the kill switch has said this build may run. */
@@ -159,9 +180,17 @@ export function startIdentity(gate: Gate) {
     if (gate.onLoad()) render(await agent.checkIn())
     if (stopped) return
     $('id-box').dataset.ready = '1'   // the first check-in is done (rigs wait for it)
+    gateOf = gate
     timer = setInterval(() => void tick(gate), CHECKIN_EVERY_MS)
   })()
 }
+
+/**
+ * Whether bento/id was stopped in this page: the kill switch answered that this build must not run
+ * (here or in another tab). Once true, it stays true. A release channel that did not answer is NOT a
+ * stop. A stop keeps the held sign-in (withdrawal is about code), so holding one proves nothing.
+ */
+export function identityStopped(): boolean { return stopped }
 
 /** Stop bento/id in this page for good: no check-in, no line, no button (the page has stopped). */
 export function stopIdentity() {
