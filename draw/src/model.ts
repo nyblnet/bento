@@ -502,6 +502,23 @@ export function describe(doc: DrawDoc): string {
   return out.join('\n')
 }
 
+/**
+ * Make `next` carry the open file's identity and mode. Used wherever content
+ * arrives that is not a file being opened: Replace from JSON, a snapshot this
+ * browser kept. Content may change; who the file is, whether it is a reading
+ * copy and any capability it carries may not.
+ */
+export function keepIdentity(next: DrawDoc, live: DrawDoc): DrawDoc {
+  const n = next as Record<string, unknown>
+  const l = live as Record<string, unknown>
+  n.docId = live.docId
+  for (const k of ['readonly', 'template', 'collab']) {
+    if (l[k] === undefined) delete n[k]
+    else n[k] = l[k]
+  }
+  return next
+}
+
 // ───────────────────────────────────────────────────── derived geometry
 //
 // What router.ts hands back for one edge. NEVER stored (rule 4): it is here
