@@ -17812,3 +17812,38 @@ a list of exact-shape response envelopes.
   in `duplicateAsNew` too.
 - **Mute is viewer state**, in the browser by `docId`. It hides the unread
   count and never a mention of the reader.
+
+## 2026-11-30 — bento/form: a collector never overwrites responses it has not read
+
+Provisional (recommended). The collector first merged in #1057 could lose
+responses when it was open in two windows: a first Save wrote over the file
+another window had saved without reading it, that window still counted as
+saved and could not save to the file again, and the save after a Submit ran
+before the browser's copy was merged.
+
+- **Read, take everything in, write, read back.** Before every write the
+  browser's copy and the file are merged into the document (`absorbSealed()`,
+  all or nothing), under one Web Lock shared by the collector's windows. If the
+  union does not fit, that copy is not written over.
+- **Only the same collector is written over**: same form, same `docId`, not a
+  newer format version. Any other non-empty file, and one that cannot be read,
+  is left untouched and let go, so the next Save asks for another file and does
+  not reconnect to the refused one.
+- **A file that changed between the read and the write** is read and merged
+  again, up to three attempts. After that the responses stay in the window,
+  with the warning and a button that saves them as their own file.
+- **"Saved" means a read showed it.** A file or recovery write counts only
+  after it is read back with every response. A download never counts. Any read
+  of the file resets "saved" until a write is confirmed, and both copies are
+  checked again when the window gets focus. Exception: a password-protected
+  collector, which this app never writes, has a file the app cannot read back.
+  It relies on the kernel's own refusal and keeps no recovery copy.
+- **The app picks the file for a first Save**, because the kernel's `saveFile`
+  picks and writes in one step. It uses the kernel's exported picker id and
+  `adoptFileHandle`, with no kernel change.
+- **Not closed, and the README says so:** another device on a synced file, an
+  older build in another window, a program that ignores the lock, and a browser
+  without Web Locks. Without locks, the browser's copy never counts as saved,
+  but a file that is read back still does.
+- **The language picker is off while a response is being sealed**, so a redraw
+  cannot send it twice.

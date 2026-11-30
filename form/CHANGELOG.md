@@ -64,3 +64,17 @@ bento/form has not been released yet.
   picks it in the ⋯ menu, and a form copy or a collector offers it in its header, where
   changing it keeps the answers typed so far. What the author typed is shown
   as written.
+- **Fixed: a collector open in two windows could lose responses.** If one
+  window saved over the file another had saved, the other's responses were
+  erased from it without being read, while that window still counted as saved,
+  and its next save to the file was refused for good. The save after a Submit
+  could also leave out what another window had kept in the browser. Now a
+  collector reads its file and the browser's copy before writing, keeps
+  everything from both sides, and reads the result back before it says
+  "Saved". A file that is not this same collector, cannot be read, or leaves
+  no room is left untouched, and the next Save asks for another. While a
+  response is in the window and nowhere else that can be checked, a warning
+  stays on screen with a button to save the responses as their own file, and
+  closing the window asks first. A download does not count as saved. The
+  language picker is off while a response is being sealed, and that now has
+  tests.
