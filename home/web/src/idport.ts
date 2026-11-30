@@ -4,8 +4,10 @@
 // bento/id for the documents bento/home opens in a browser (security ruling
 // ID3): the library's end of the identity port. An IDENTITY-PORT BUILD ONLY
 // (build.mjs: --dev --identity with a test key file). A production build
-// bundles none of this, and its frame accepts no third port, until the
-// security floor (B5) exists.
+// bundles none of this, and its frame accepts no third port. The security
+// floor (B5) is in place: library.ts asks for a port only for a writable open
+// above the floor whose history was refreshed this visit, and the hook below
+// refuses a marked release again.
 //
 // For each open, library.ts calls the hook below. It makes a channel, hands one
 // end to the frame (frame.ts turns it into the frozen `__bentoIdentity`), and
@@ -29,7 +31,8 @@
 // For the rigs, the root element carries data-bento-id: "<served> <dropped>
 // <gated> <prompts>" summed over this tab's opens.
 
-import { setIdentityHook } from './library.ts'
+import { setIdentityHook, heldHistory } from './library.ts'
+import { markOf } from '../../../kernel/src/gate1.ts'
 import { agent, confirmItsYou, onSignInChanged } from './identity-ui.ts'
 import { askConsent } from './consent.ts'
 import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
@@ -83,7 +86,11 @@ function inUse(): { box: HTMLElement; text: HTMLElement; stop: HTMLButtonElement
   return { box, text: document.getElementById('id-in-use-text')!, stop: document.getElementById('id-withdraw') as HTMLButtonElement }
 }
 
-setIdentityHook(({ entry, docId, name, frame }) => {
+setIdentityHook(({ entry, docId, name, frame, release }) => {
+  // the security floor, again here (library.ts already never asks for a marked release): no identity port
+  // for code from a release marked as having a known security problem
+  const h = heldHistory(release.appId)
+  if (!h || markOf(h, release.version) !== null) { count.gated++; show(); return null }
   const { port1, port2 } = new MessageChannel()
   // this open's answer to "may this document know who I am": asked at most once
   let decided: Promise<boolean> | null = null

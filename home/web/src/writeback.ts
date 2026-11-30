@@ -79,7 +79,8 @@ function parts(html: string): Parts | { refuse: string } {
 
 export type Resplice =
   | { html: string; docText: string; encrypted: boolean; previewDropped: boolean }
-  | { refuse: string }
+  /** `unsafe`: the result judges as a release marked below the security floor (the mark may have arrived mid-open) */
+  | { refuse: string; unsafe?: true }
 
 /**
  * The file to write for a save: the posted file's data in the served file's
@@ -131,6 +132,8 @@ export async function resplice(served: string, posted: string, held: History[], 
   const v = await judge(out, held)
   if (v.verdict !== 'genuine') return { refuse: `the result is not a release (${markupProblems(out)[0] ?? v.reason})` }
   if (v.appId !== release.appId || v.release.version !== release.version) return { refuse: `the result is ${v.appId} ${v.release.version}, not the release served` }
+  // the security floor: nothing is ever written INTO a release marked as having a known security problem
+  if (v.unsafe !== null) return { refuse: `${v.release.version} has a known security problem (${v.unsafe.ref})`, unsafe: true }
   const O = parts(out)
   if ('refuse' in O || O.doc.text !== P.doc.text || O.extras.length !== P.extras.length || O.extras.some((b, i) => b.text !== P.extras[i].text)) {
     return { refuse: 'the data did not survive the splice' }

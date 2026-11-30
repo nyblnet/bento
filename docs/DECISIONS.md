@@ -17457,3 +17457,30 @@ fixes it.
 - Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
   `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
   corpus) and four mutants in `scripts/test-gate1-mutants.ts`.
+
+## 2026-11-30 — bento/home in a browser: the security floor (marked releases never run)
+
+The library honours the `unsafe` marks in the signed release history.
+
+- **One refresh per visit, at start.** The library fetches every app's signed
+  history from the release channel once per visit, as soon as the kill switch
+  has answered, so a mark published after the build was made reaches this
+  visit. An open waits for it at most 4 s, then judges against what it holds
+  (the histories the build bundles are the floor offline). This reverses "a
+  file from a bundled release costs no request": it now costs the visit's one
+  refresh, and no request of its own.
+- **A marked release never runs.** A genuine file whose release is marked is
+  treated like a file that does not verify: its code never runs, the page says
+  which release and which advisory, and its document is offered read-only in
+  the newest release. The newest release is never taken if it is itself marked.
+- **Nothing more is written into a marked release.** A save whose result
+  judges as a marked release (the mark arrived after the open) is refused with
+  that reason; the file is unchanged.
+- **Identity only above the floor, and only fresh.** In an identity-port build,
+  an open gets a port only when it runs the file's own release, writable,
+  unmarked, and this visit's refresh reached the channel for that app. A
+  read-only open (which used to get one) and an open after a failed refresh get
+  none; the port's own hook refuses a marked release again.
+- Guarded by `scripts/test-home-web.mjs` ([B5] rows), `scripts/test-home-web-writeback.mjs`
+  ([B5 W1]) and `scripts/test-home-web-identity.mjs` ([B5 I1]-[B5 I3]), each with
+  a mutant. The library's byte budget goes from 40 KB to 44 KB for it.

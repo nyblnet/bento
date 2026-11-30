@@ -38,9 +38,19 @@ const MUTANTS = [
     expect: 'a newer history signed with another key does not make the newer file run',
   },
   {
-    name: 'refresh-every-open', why: '[T2] call the channel on every open',
-    src: { file: 'verify.ts', from: "  if (first.verdict === 'genuine') return first\n", to: '' },
-    expect: 'a file from a bundled release costs no request to the release channel',
+    name: 'refresh-every-open', why: '[B5] the history refresh is not once per visit',
+    src: { file: 'verify.ts', from: 'this.refreshing ??= (async () => {', to: 'this.refreshing = (async () => {' },
+    expect: '[B5] the history refresh is made once per visit',
+  },
+  {
+    name: 'floor-run-marked', why: '[B5] a genuine file of a marked release runs its own code',
+    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine' && v.unsafe === null) {\n", to: "  if (v.verdict === 'genuine') {\n" },
+    expect: '[B5] a genuine 1.2.10 file, its release marked',
+  },
+  {
+    name: 'floor-newest-marked', why: '[B5] newestShell takes a marked release as the newest',
+    src: { file: 'verify.ts', from: '  if (v.unsafe !== null) return { refuse: `the newest release', to: '  if (false) return { refuse: `the newest release' },
+    expect: '[B5] a newest release that is itself marked is refused',
   },
   {
     name: 'post-the-file', why: '[T2] send the file somewhere the CSP still allows',
