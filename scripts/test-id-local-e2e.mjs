@@ -8,8 +8,10 @@
 // by the real relay Room. Two people (alice and bob) set up accounts by mailed
 // link with a virtual passkey, sign in to bento/home, open one live deck, and
 // see each other verified in the People panel. alice then signs in from a
-// second browser, deletes her account, the clock jumps past the 72-hour wait,
-// and her first browser shows her other browser as "account deleted".
+// second browser; every browser sleeps past its countersign and gets its ✓
+// back in the same open with "Confirm it's you"; alice deletes her account,
+// the clock jumps past the 72-hour wait, and her first browser shows her
+// other browser as "account deleted".
 //
 //   node scripts/test-id-local-e2e.mjs          # the rig (headless), tier: full
 //   node scripts/test-id-local-e2e.mjs --try    # the same world, headed, to click through by hand
@@ -442,7 +444,7 @@ pre{white-space:pre-wrap;font:13px ui-monospace,monospace}.to{color:#667;margin:
 <p><button onclick="this.disabled = true; window.__skipAhead(1425).then(() => { this.disabled = false; this.textContent = 'Moved on a day. Again?' })">Skip ahead one day</button>
 <button onclick="this.disabled = true; window.__skipAhead(50).then(() => { this.disabled = false; this.textContent = 'Moved on 50 minutes. Again?' })">Skip ahead 50 minutes</button><br>
 A day is 23 hours 45 minutes. The local directory restarts with its clock moved on, and every window's clock moves with it.
-Skipping more than a day at once lets your sign-ins run out (and the ✓ in an open deck does not come back: a known bug).</p>${items}`
+Skipping more than a day at once lets your sign-ins run out: an open deck asks you to confirm it's you, and the ✓ comes back.</p>${items}`
 }
 
 // ---- run ----------------------------------------------------------------------------------------
@@ -561,10 +563,27 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     rowsB = await proved(fb, PEOPLE.alice, 2) || await peopleRows(fb)
     ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `[bob] 30 minutes on, both of alice's browsers are still verified: ${JSON.stringify(rowsB.map((r) => r.text))}`)
 
+    section('a countersign that lapsed while the deck was open: everyone asleep 25 hours')
+    {
+      // Every browser sleeps past its countersign (24 h). On waking, the documents' sessions can ask
+      // whoami again before the hourly check-in comes round; the library checks in first and answers the
+      // renewed identity (never a final null), and "Confirm it's you" brings the ✓ back in the same open.
+      const at = await bob.page.evaluate(() => Date.now()) + 25 * H
+      await jumpClock(25 * H)
+      await until(async () => checkins() >= 3, 20000)
+      for (const p of people) await confirmAgain(p)
+      rowsB = await proved(fb, PEOPLE.alice, 2) || await peopleRows(fb)
+      ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 2, `[bob] after "Confirm it's you", both of alice's browsers are verified again in the same open: ${JSON.stringify(rowsB.map((r) => r.text))}`)
+      rowsA = await proved(fa, PEOPLE.bob, 1) || await peopleRows(fa)
+      ok(rowsFor(rowsA, PEOPLE.bob).some(verified), `[alice] and bob is verified again in hers: ${JSON.stringify(rowsA.map((r) => r.text))}`)
+      const log = (await bob.page.evaluate(() => window.__idlog)).filter((x) => x.at >= at - 60_000 && x.who)
+      ok(log.length > 0 && log.every((x) => x.who !== 'null'), `[bob] the document asked whoami again after the sleep, and was never told null (${log.map((x) => x.who).join(', ') || 'never asked'})`)
+    }
+
     section('deletion: 72 hours on the directory\'s clock, then "account deleted"')
     if (await deleteAccount(alice)) {
-      // Three days, 23 hours at a time: inside the 24-hour countersign, so it never lapses (see the
-      // countersign row at the end for what happens when it does). Each day every browser checks in,
+      // Three days, 23 hours at a time: inside the 24-hour countersign, so it never lapses (the section
+      // above is what happens when it does). Each day every browser checks in,
       // and because routine signing stops an hour after the last signature (security ruling ID3, A11),
       // each person confirms it's them again, as they would after a night away.
       for (let day = 1; day <= 4; day++) {
@@ -593,40 +612,21 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
       rowsB = await peopleRows(fb)
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 1, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design): ${JSON.stringify(rowsB.map((r) => r.text))}`)
-      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.alice).some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
-      // KNOWN BREAK: the library withdraws an open whose account is no longer held (#1027 R1) before the
-      // resolver can apply ownAccount()'s 'deleted' (#1029), so the row says "not verified". When this
-      // goes green the break is fixed: make it a plain ok() row.
-      if (del) ok(true, `[alice] her other browser's row reads "account deleted": ${JSON.stringify(rowsA.map((r) => r.text))}`)
-      else known(`[alice] her other browser's row does NOT read "account deleted" (#1029 does not reach the panel through the library): ${JSON.stringify(rowsA.map((r) => r.text))}`)
+      // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
+      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsA.some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
+      // the open's identity ends with the account, but its resolve stays for this one answer (idport.ts)
+      ok(!!del, `[alice] her other browser's row reads "account deleted": ${JSON.stringify(rowsA.map((r) => r.text))}`)
 
       // alice's second browser opens bento/home in another tab too, and learns
       const tab2 = await newPage(alice2, `${HOME}/`)
       const e2 = await until(async () => { const x = await box(alice2.page); return x?.state === 'ended' && x }, 30000)
       ok(e2?.why === 'deleted', `[alice-2] bento/home ended the sign-in as deleted (${e2?.why ?? (await box(alice2.page))?.state})`)
       await tab2.close()
-      rowsB = await until(async () => { const r = await peopleRows(fb); return !rowsFor(r, PEOPLE.alice).some(verified) && r }, 30000) || await peopleRows(fb)
+      // a possession proof bob accepted stands up to ID_RESEND_WINDOW_MS (45 s), and the panel caches an answer 30 s
+      rowsB = await until(async () => { const r = await peopleRows(fb); return !rowsFor(r, PEOPLE.alice).some(verified) && r }, 90000) || await peopleRows(fb)
       ok(!rowsFor(rowsB, PEOPLE.alice).some(verified), `[bob] no browser of alice's is verified any more: ${JSON.stringify(rowsB.map((r) => r.text))}`)
       const bb = await box(bob.page)
       ok(bb?.state === 'signed-in', `[bob] is still signed in (${bb?.state}: ${bb?.text})`)
-    }
-
-    section('a countersign that lapsed while the deck was open')
-    {
-      // KNOWN BREAK: bob's browser sleeps 25 hours. On waking the session's 30-second re-sign runs before
-      // the hourly check-in: the sign is refused for re-authentication, the session asks whoami again,
-      // and the library answers null because the countersign has lapsed (publicIdentity). The port
-      // treats a null after consent as final, so after "Confirm it's you" bob's ✓ never returns in this open.
-      await jumpClock(25 * H)
-      await until(async () => checkins() >= 1, 20000)
-      await confirmAgain(bob)
-      await sleep(40_000)
-      const log = await bob.page.evaluate(() => window.__idlog)
-      const lastNull = log.map((x) => x.who).lastIndexOf('null')
-      const after = log.slice(lastNull + 1).filter((x) => x.who?.startsWith('identity'))
-      const back = lastNull < 0 || after.length > 0
-      if (back) ok(true, `[bob] after "Confirm it's you" the document has his identity again (${log.slice(-6).map((x) => x.who ?? x.res).join(', ')})`)
-      else known(`[bob] after a 25-hour sleep the library answered whoami null and the open never asks again: ${log.slice(-6).map((x) => x.who ?? x.res).join(', ')}`)
     }
 
     section('isolation')
