@@ -214,7 +214,7 @@ const MUTANTS: Mutant[] = [
   { name: 'SD3 sweep: certificates never deleted', file: 'browsers.js', from: '  if (dead.length) await s.delete(dead)\n}', to: '}' },
   { name: 'SD3 status: always ok', file: 'browsers.js', from: "    const st = await standingOf(s, pub, rec, now)\n    return out(200, st === 'revoked'", to: "    const st = 'ok'\n    return out(200, st === 'revoked'" },
   { name: 'SD3 CORS: home routes answer *', file: 'browsers.js', from: '  if (path.startsWith(HOME_ROUTES.prefix)) return HOME_ORIGIN\n', to: '' },
-  { name: 'SD3 CORS: a path that is no route answers *', file: 'worker.js', from: "PUBLIC.includes(path) ? ANY : BASE", to: 'ANY' },
+  { name: 'SD3 CORS: a path that is no route answers *', file: 'worker.js', from: "PUBLIC.includes(path) || LOG_ARCHIVED.test(path) ? ANY : BASE", to: 'ANY' },
   { name: 'SD3 CORS: a preflight on no route answers 204', file: 'worker.js', from: "    if (h === BASE) return json(404, { error: 'not-found' }, BASE) // no route, no CORS\n", to: '' },
 
   // --- the sign-in host's own pages: sign-in and sign out everywhere (browsers.js) ---

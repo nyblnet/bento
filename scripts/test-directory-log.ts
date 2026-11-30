@@ -431,7 +431,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok(inf.r.status === 200 && hdr(inf.r) && ij.origin === ORIGIN && ij.logKey === logVkey && ij.vrfPub === b64uEnc(publicKey(vrfSk)) && ij.minCountersignAt === FLOOR && Array.isArray(ij.witnesses) && typeof ij.genesis === 'string' &&
     Object.keys(ij).sort().join() === 'genesis,logKey,minCountersignAt,origin,vrfPub,witnesses', 'routes: GET /v1/log/info is {origin, logKey, vrfPub, minCountersignAt, witnesses, genesis} and nothing more')
   const others = await Promise.all(['/v1/log/', '/v1/log', '/v1/log/entries', '/v1/log/tile/0/000', '/v1/log/proof', '/v1/log/index', '/v1/log/leaf/0', '/v1/log/checkpoint/1/proof', '/v1/log/consistency'].map((pth) => get(pth)))
-  ok(others.every((o) => o.r.status === 404), 'routes: no other /v1/log path answers (no entry, tile, proof or index route)')
+  ok(others.every((o) => o.r.status === 404 && o.r.headers.get('access-control-allow-origin') === null), 'routes: no other /v1/log path answers, and none with CORS (no entry, tile, proof or index route)')
   const before = await sizeNow()
   const posts = await Promise.all([LOG_ROUTES.checkpoint, LOG_ROUTES.info, `${LOG_ROUTES.checkpoint}/1`, '/v1/log/append'].map((pth) => get(pth, 'POST')))
   ok(posts.every((o) => o.r.status === 404) && (await sizeNow()) === before, 'routes: POST to any /v1/log path answers 404 and appends nothing')
