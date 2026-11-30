@@ -41,6 +41,20 @@
  *         off the network in an opaque, storage-less frame. Control: the same
  *         file opened directly (file://) joins the room. The library says the
  *         document is not live here, which is the truth.
+ *   [Lj]  a release that joins: the slides shell built from this tree (it opts
+ *         in to the frame's relay), signed in as 1.3.1. A saved live deck opens
+ *         in the LIVE build and joins its room on the real Room (the owner sees
+ *         it), and the library does not say it is not live here; in the PLAIN
+ *         build the same file opens no socket and the library says so. Needs
+ *         slides/dist-single (npm run build:single --prefix slides) or
+ *         BENTO_SLIDES_SHELL.
+ *   [L2]  that release's deck with its session off (collab.on false), or with
+ *         none: no socket in the LIVE build, and no notice.
+ *   [L6]  the kill switch and a joining document: withdrawn while it is open,
+ *         the page stops and the socket closes with the frame; withdrawn
+ *         before, nothing opens; no status to be had, it opens and joins (the
+ *         switch fails open). An unreachable relay: the document's retries back
+ *         off, each wait longer than the last (kernel online.ts), not a storm.
  *   [L5]  read-only in the newest release: the document is given NO session
  *         (its collab is removed before it is spliced), so no shell can join
  *         with credentials the file never chose that code for. An ENCRYPTED

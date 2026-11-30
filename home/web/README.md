@@ -691,12 +691,12 @@ unreachable from the opaque frame.
 A production build refuses `--live`: whether bento/home ships with live
 sessions on is the maintainer's decision.
 
-**No released shell joins from the frame yet.** The kernel keeps a document
-off the network when it is framed, opaque and storage-less (`sandboxed()` in
-kernel/src/net.ts: that is how Microsoft Teams previews an attachment, and the
-rule is what keeps a Teams pane quiet). The library's frame is all three, so
-slides 1.2.10 opens a live document there and opens no socket; the rig
-measures exactly that, and the page still says the document is not live here.
+**Released shells up to slides 1.3.0 do not join from the frame.** The kernel
+keeps a document off the network when it is framed, opaque and storage-less
+(`sandboxed()` in kernel/src/net.ts: that is how Microsoft Teams previews an
+attachment, and the rule is what keeps a Teams pane quiet). The library's frame
+is all three, so slides 1.2.10 opens a live document there and opens no socket;
+the rig measures exactly that, and the page says the document is not live here.
 
 The kernel half of joining is in place. Before any document can run, the frame
 script installs a declaration, `window.__bentoHostNet = {v: 1, relay}`, frozen,
@@ -709,9 +709,15 @@ then on lets exactly two requests leave the frame: the relay socket and the
 relay blob fetch, each asked for, to that origin, after the app has opted in
 with `allowHostRelay()`. `sandboxed()` still says true, so update checks and
 language packs stay refused, and a Teams pane, where nobody declares anything,
-is unchanged. No app opts in yet, and no release carries this kernel, so no
-shell joins from the frame. The app halves (slides' join, spaces, type) and the
-notice that tells a joining release from one that does not come next.
+is unchanged. Slides opts in (from the first release after 1.3.0); spaces and
+type do not yet.
+
+The frame tells the library, in its ready message, whether it lets a relay
+through (its own declaration, read back). The page says a live document is not
+live here unless both hold: the frame lets a relay through, and the file's
+release is one that joins (`JOINS_FROM` in library.ts: slides from 1.3.1).
+Then the document's own Live button is its status. A document whose session
+is off, or that has none, gets no notice and opens no socket.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials
