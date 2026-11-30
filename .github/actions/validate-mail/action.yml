@@ -58,3 +58,13 @@ runs:
       # rules from a stranger that must never hang.
       shell: bento-step {0}
       run: node scripts/test-mail-ical.ts
+
+    - name: Mail JMAP rig
+      # The protocol layer against a mock server on 127.0.0.1 (no real
+      # account or host): the token goes only in the Authorization header,
+      # only to the session's own origin, never after a redirect elsewhere;
+      # paging, batching, incremental sync, flags, moves, sending (a message
+      # that may have been sent is never undone), the bytes of a source; and
+      # a hostile server gets a typed error, nothing else.
+      shell: bento-step {0}
+      run: node scripts/test-mail-jmap.ts
