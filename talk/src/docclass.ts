@@ -35,6 +35,7 @@ export const TALK_FIELDS = {
   modified: 'content',
   channels: 'content',
   reacts: 'content',
+  pins: 'content',
   assets: 'content',
   blobs: 'content',
 } satisfies Record<DeclaredKeys<TalkDoc>, FieldClass>
@@ -45,6 +46,11 @@ const _modeOk: ModeFieldsOk<typeof TALK_FIELDS> = true
 void _modeOk
 
 /** Doc-level keys merged PER KEY by the sync engine rather than as one value.
- *  ONE list, read by sync/crdt.ts. `reacts` is here so two people reacting at
- *  the same moment both keep theirs (model.ts rule 3). */
-export const DOC_MAPS = ['reacts'] as const
+ *  ONE list, read by sync/crdt.ts and by model.ts parseDoc (which folds back
+ *  what a copy on an older shape wrote beside the map). `reacts` is here so two
+ *  people reacting at the same moment both keep theirs (model.ts rule 3), and
+ *  `pins` so two people pinning different messages do (rule 4).
+ *
+ *  ADDING A NAME HERE CHANGES WHAT SYNCS for every copy already out: read
+ *  model.ts `foldDottedMapKeys` first. */
+export const DOC_MAPS = ['reacts', 'pins'] as const

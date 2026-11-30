@@ -25,13 +25,13 @@ import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
-  type Channel, type Message, type Author, type NewFile,
+  togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
-  rememberedChannel, draft, setDraft,
+  rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
@@ -71,6 +71,9 @@ const ICON = {
   bin: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   smile: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M7 12c1.5 2 4.5 2 6 0" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle cx="7.5" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></svg>',
   clip: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M14.5 9.5l-5.2 5.2a3 3 0 01-4.3-4.3l6-6a2 2 0 012.9 2.9l-5.7 5.7a1 1 0 01-1.5-1.5l4.9-4.9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pin: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M7 3h6l-1 5 3 3H5l3-3-1-5zM10 11v6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  mute: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 1.5h-13L5 14zM8.5 17.5h3M3 3l14 14" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bell: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M5 14V9a5 5 0 0110 0v5l1.5 1.5h-13L5 14zM8.5 17.5h3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   side: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
 }
 
@@ -105,6 +108,8 @@ const BAR = `
       <header class="tk-chan-head">
         <h1 class="tk-chan-name" id="tkChName"></h1>
         <button class="tk-topic" id="tkTopic" type="button"></button>
+        <button class="tk-btn tk-pins" id="tkPins" type="button" hidden></button>
+        <button class="tk-btn tk-icon tk-mute" id="tkMute" type="button"></button>
         <input class="tk-search" id="tkSearch" type="search" spellcheck="false">
       </header>
       <div class="tk-scroll" id="tkScroll"><div class="tk-list" id="tkList" role="log" aria-live="polite"></div></div>
@@ -155,6 +160,8 @@ interface RowOpts {
   pane?: boolean
   /** leave the quote of the parent out (in the pane, a reply to the root) */
   noQuote?: boolean
+  /** the message is pinned in its channel */
+  pinned?: boolean
 }
 
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
@@ -315,6 +322,13 @@ export class View {
 
     this.$('tkMe').onclick = () => this.askName()
     this.$('tkTopic').onclick = () => this.askTopic()
+    this.$('tkPins').onclick = () => this.openPins()
+    this.$('tkMute').onclick = () => {
+      const { docId } = this.store.doc
+      setMuted(docId, this.store.channelId, !isMuted(docId, this.store.channelId))
+      this.paintList(false)
+      this.paintChannels()
+    }
     this.$('tkChName').ondblclick = () => this.askRename()
 
     const searchBox = this.$<HTMLInputElement>('tkSearch')
@@ -590,12 +604,29 @@ export class View {
       b.dataset.id = c.id
       b.appendChild(el('span', 'tk-hash', '#'))
       b.appendChild(el('span', 'tk-ch-name', c.name))
+      const muted = isMuted(doc.docId, c.id)
+      if (muted) {
+        b.classList.add('muted')
+        const mark = el('span', 'tk-ch-muted')
+        mark.innerHTML = ICON.mute // a constant
+        mark.setAttribute('role', 'img')
+        mark.setAttribute('aria-label', t('Muted'))
+        mark.title = t('Muted')
+        b.appendChild(mark)
+      }
       const n = c.id === this.store.channelId && this.atEnd() && !document.hidden ? 0 : unreadCount(doc, c.id)
-      if (n) {
+      const at = n ? mentionCount(doc, c.id) : 0
+      if (muted) {
+        // a muted channel counts nothing, but a mention of the reader is still said
+        if (at) {
+          const badge = el('span', 'tk-badge mention', at > 99 ? '99+' : String(at))
+          badge.setAttribute('aria-label', t('{m} mentioning you', { m: at }))
+          b.appendChild(badge)
+        }
+      } else if (n) {
         b.classList.add('unread')
         const badge = el('span', 'tk-badge', n > 99 ? '99+' : String(n))
         badge.setAttribute('aria-label', t('{n} unread', { n }))
-        const at = mentionCount(doc, c.id)
         if (at) {
           badge.classList.add('mention')
           badge.setAttribute('aria-label', t('{n} unread, {m} mentioning you', { n, m: at }))
@@ -705,6 +736,7 @@ export class View {
     topic.textContent = ch?.topic || (this.store.readOnly ? '' : t('Add a topic'))
     topic.classList.toggle('empty', !ch?.topic)
     topic.disabled = this.store.readOnly
+    this.paintHeadTools(ch)
     if (!ch) { list.replaceChildren(); return }
 
     if (this.query.trim()) { this.paintSearch(); return }
@@ -750,7 +782,7 @@ export class View {
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id) }
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
@@ -786,6 +818,65 @@ export class View {
     if (wasAtEnd) this.maybeRead()
   }
 
+  /** The channel header's own buttons: the pinned list and the reader's mute. */
+  private paintHeadTools(ch: Channel | undefined): void {
+    const pins = this.$('tkPins')
+    const n = ch ? pinsOf(this.store.doc, ch.id).length : 0
+    pins.hidden = !n
+    const icon = el('span', 'tk-pins-icon')
+    icon.innerHTML = ICON.pin // a constant
+    pins.replaceChildren(icon, el('span', 'tk-pins-word', t('Pinned')), el('span', 'tk-pins-n', String(n)))
+    pins.title = t('Pinned messages')
+    pins.setAttribute('aria-label', t('Pinned messages: {n}', { n }))
+    pins.setAttribute('aria-haspopup', 'dialog')
+
+    const mute = this.$('tkMute')
+    const on = !!ch && isMuted(this.store.doc.docId, ch.id)
+    mute.hidden = !ch
+    mute.innerHTML = on ? ICON.mute : ICON.bell // constants
+    mute.classList.toggle('on', on)
+    mute.setAttribute('aria-pressed', String(on))
+    mute.setAttribute('aria-label', t('Mute this channel'))
+    mute.title = on
+      ? t('Muted: no unread count for this channel, only mentions of you. Press to unmute.')
+      : t('Mute this channel: no unread count, only mentions of you')
+  }
+
+  /** The pinned messages of the open channel, newest pin first. */
+  private openPins(): void {
+    const ch = channelOf(this.store.doc, this.store.channelId)
+    if (!ch) return
+    const body = el('div', 'tk-pinlist')
+    const done = el('button', 'tk-btn tk-primary', t('Done'))
+    done.type = 'button'
+    const d = createDialog({ title: t('Pinned in #{name}', { name: ch.name }), content: body, actions: [done] })
+    done.onclick = () => d.close()
+    for (const { message } of pinsOf(this.store.doc, ch.id)) {
+      const b = el('button', 'tk-hit')
+      b.type = 'button'
+      const top = el('div', 'tk-meta')
+      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
+      top.appendChild(el('span', 'tk-time', (dayLabel(message.at) + ' ' + clock(message.at)).trim()))
+      b.appendChild(top)
+      b.appendChild(el('div', 'tk-text', gist(message, 240)))
+      b.onclick = () => {
+        d.close()
+        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+        this.jumpTo(message.id)
+      }
+      body.appendChild(b)
+    }
+    if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
+    d.open()
+    ;(body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+  }
+
+  private pin(id: string): void {
+    let res = ''
+    this.store.commit(() => { res = togglePin(this.store.doc, id, authorId()) })
+    if (res === 'full') this.status(t('This channel already has {n} pinned messages. Unpin one first.', { n: MAX_PINS }))
+  }
+
   private dividers = new Map<string, HTMLElement>()
   private divider(label: string, key: string, cls = ''): HTMLElement {
     let d = this.dividers.get(key)
@@ -811,6 +902,13 @@ export class View {
     art.appendChild(gutter)
 
     const body = el('div', 'tk-body')
+    if (opts.pinned) {
+      art.classList.add('pinned')
+      const mark = el('div', 'tk-pinned')
+      mark.innerHTML = ICON.pin // a constant
+      mark.appendChild(el('span', '', t('Pinned')))
+      body.appendChild(mark)
+    }
     if (!cont) {
       const meta = el('div', 'tk-meta')
       meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
@@ -896,6 +994,10 @@ export class View {
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
       act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)))
+      const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id))
+      pin.classList.add('tk-act-pin')
+      pin.setAttribute('aria-pressed', String(!!opts.pinned))
+      if (opts.pinned) pin.title = t('Unpin')
       if (own) {
         act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) })
         act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m))
@@ -1124,7 +1226,7 @@ export class View {
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId }
+      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {

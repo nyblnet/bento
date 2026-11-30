@@ -9,7 +9,7 @@ import { anim } from './anim'
 import { configureApp } from '../../kernel/src/app.ts'
 import { deckWindowTitle } from './wintitle'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { startNetGuard } from '../../kernel/src/net.ts'
+import { allowHostRelay, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
@@ -73,6 +73,12 @@ startTheme()
 // that did not make the change — which is precisely the set that has an open
 // socket it does not yet know to close (GHSA-5c3x-xqp6-g94r).
 startNetGuard()
+
+// A host that bounds its embedded view's network itself may declare one relay
+// (kernel net.ts hostRelay). Slides opts in: its relay socket and relay blob
+// requests may then reach that relay, and nothing else. Without a declaration
+// this changes nothing.
+allowHostRelay()
 
 // Chrome direction follows the VIEWER's language (Arabic/Hebrew/… get an RTL
 // interface). Deliberately AFTER capturePristine: saves re-serialize the
