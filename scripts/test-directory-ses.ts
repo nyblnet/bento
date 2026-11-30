@@ -40,7 +40,7 @@
 //   R18 the route caps its body, answers 405 to other methods, and carries the
 //       directory's headers.
 
-import worker, { Roster, Ledger } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { MAIL_KINDS, MAIL_TIMEOUT_MS, MAIL_STOP_APPLIES, MAIL_STOP_KEY, deliver, mailEnv, stopApplies } from '../server/directory/src/mail.js'
 import { SES_PATH, sesConfig, signingKey, sigv4 } from '../server/directory/src/ses.js'
@@ -53,6 +53,8 @@ import { readFileSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let fails = 0, passes = 0
@@ -248,7 +250,7 @@ const SES_ENV = {
 }
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   ...SES_ENV,
   AWS_FETCH: (i: string, init?: RequestInit) => outgoing(() => fakeAws(i, init)),
 }

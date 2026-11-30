@@ -17690,3 +17690,110 @@ re-decide it:
   refusals `parseDoc` words in `model.ts`, which node rigs import without the
   i18n runtime.
 - The catalogs are machine-drafted and unreviewed by native speakers.
+
+## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
+
+The directory keeps a transparency log of roster changes from launch. At
+launch it only writes the log and publishes witnessed checkpoints; nothing
+reads it yet, and there is no entry, proof or index route. Leaves are
+permanent, so every format a later client will check is fixed now
+(`server/directory/src/rosterlog.js`, `src/vrf.js`):
+
+- **The account index is a VRF output, never a hash of the address.**
+  idx = ECVRF-P256-SHA256-TAI (RFC 9381, suite 0x01) over
+  `bento-rlog/1/addr\n` + the normalised address, under a VRF key of the
+  log's own. The proof is RFC 9381's, unmodified, so anyone holding the
+  address can check an index belongs to it; without the address, the index
+  says nothing. The RFC's B.1 vectors are the fixture.
+- **One leaf line, strict grammar.** `rl1.<T>.<idx>.<t1>.<t2>.<commit>`, T one
+  of g (genesis), q (request queued), r (ripening), v (void or cancel), d
+  (deletion record), i (incident record). An unknown type, an extra field, a
+  non-canonical encoding or t1 > t2 is refused. The commit is a salted hash
+  of the statement; per-account salts come from a secret the account's
+  deletion destroys, so after deletion no leaf of it can be opened again.
+- **RFC 6962 tree, C2SP checkpoints and witnesses.** Leaf 0 is a genesis leaf
+  naming the origin, the VRF key, the log key and the minimum countersign
+  date; a configuration that no longer matches it stops every operation
+  rather than silently starting a second log. Checkpoints are C2SP signed
+  notes under an Ed25519 log key, made hourly while the log grows and sent to
+  each configured C2SP witness; a witness that is down never holds back an
+  append or the self-signed checkpoint, and a cosignature is kept only once
+  it verifies.
+- **Time rules.** No leaf may carry a time before the minimum countersign
+  date, claim a time earlier than now or than the last checkpoint (less a
+  five-minute skew), or lie in the future, except a queued request's ripening
+  time. Judged against now as well because an idle or unreachable log makes
+  no checkpoint, so the last one can be hours old.
+- **Three keys, three purposes.** The log key and the VRF key are minted
+  offline (`server/directory/logkeys.mjs`), separate from the directory's
+  countersign key and the release key.
+- Guarded by `scripts/test-directory-log.ts` (fast tier), with its mutants in
+  `scripts/test-directory-mutants.ts`.
+
+## 2026-11-30 — bento/id directory: a minimum countersign date in every signer
+
+Nothing the directory signs may carry a time before `MIN_COUNTERSIGN_AT`, a
+value the maintainer sets once at launch (`server/directory/src/floor.js`).
+All four signers check every instant their statement carries before signing:
+`rip.` (requested, ripened), `rdel.` (requested, deleted), `inc.` (from, to,
+issued) and `watt.` (mailbox, logged, expires). The sentinels are not times
+and are never checked: `watt.` mailbox 0 (confirmed) and `inc.` to null (an
+open incident). A refusal signs and stores nothing, as a missing countersign
+key does, and a missing or unreadable value refuses every countersign (fail
+closed). A bad clock or a restored backup can therefore never mint a
+pre-launch time, and the same value sits in the roster log's genesis leaf for
+a later client to read. It is never lowered; raising it means a new log.
+Guarded by rows in `scripts/test-directory-roster.ts`,
+`test-directory-deletion.ts`, `test-directory-browsers.ts` and
+`test-directory-log.ts`, each signer with its own mutant. Every rig that runs
+the real directory takes its test value from
+`scripts/lib/directory-log-env.mjs`.
+
+## 2026-11-30 — bento/id directory: the roster log is written before anything is countersigned
+
+The roster transparency log (see the earlier entry on its formats) now takes
+its leaves in the directory's write paths
+(`server/directory/src/roster.js`, `deletion.js`, `lever.js`, `obindex.js`):
+
+- **Log before countersign.** A chain link's ripening leaf is appended before
+  its `rip.` is signed, a deletion record's before its `rdel.`, and every
+  incident record's before its `inc.`, the lever's and the hand-published
+  `INCIDENTS` configuration's alike. If the log refuses or cannot be
+  reached, nothing is signed or stored, exactly as with a missing key.
+  Over-logging is harmless; a countersigned statement the log lacks is the
+  hole this closes.
+- **Requests before their notice.** Each queued change (member change, reset,
+  the removal after a Remove or a lever revert, deletion, and the reset an
+  undo puts back) is appended once its
+  slot is held and before its waiting notice is mailed; a refusal queues
+  nothing and answers as a mailer outage does.
+- **Cancels never wait on the log.** Cancel and a member's stop of a reset
+  append their leaf first but act even if the log is down. Remove, which
+  queues a removal, and an undo, which makes a chain link (and may queue a
+  set-aside reset again), need their leaves like any request: while the log
+  is down they change nothing and answer try-again (503).
+- **A log outage at ripening** leaves the change waiting (not in effect; a
+  void still stops it), retries a minute later, and never fails the request
+  that happened to ripen it. A retry after a stop between the append and the
+  stored link reuses the first ripening time, so it logs the same leaf once;
+  but a try the log refused forgets its time, and the log takes a reused time
+  only within five minutes of now, so a ripening is never dated to when an
+  outage began.
+- **Erasure.** Per-account leaves are salted with a secret held in the
+  account's object; deleting the account deletes it, so none of that
+  account's leaves can be opened again. The deletion record, which is
+  published anyway, keeps its own leaf's salt. The account index is a VRF
+  over the address AND the account's generation (the hash of its first chain
+  link; alpha = `bento-rlog/1/addr\n` + address + `\n` + generation, which
+  replaces the address-only input in the format entry above), so an account
+  set up again at a deleted address gets a new index: the deleted account's
+  leaves never link to it. A peer holding the chain has the generation, so
+  the proof still verifies from public data.
+- **Hand-published incident records** (the `INCIDENTS` configuration) are
+  issued when the directory first signs their window, logged before they are
+  signed, and their signed copies kept, so each window is logged and signed
+  once; an edited window is issued again, and a window ending in the future
+  cannot be issued.
+- Guarded by rows in `scripts/test-directory-roster.ts`,
+  `test-directory-deletion.ts` and `test-directory-log.ts`, with mutants in
+  `test-directory-mutants.ts` and `test-directory-deletion-mutants.ts`.

@@ -28,6 +28,8 @@ import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
 import { MAIL_TIMEOUT_MS } from './mail.js'
 import { devClock } from './devclock.js'
+import { floor } from './floor.js'
+import { publicLeaf } from './rosterlog.js'
 
 /** The instance that holds the incident records and the lever's nonces. */
 export const INCIDENTS_NAME = 'incidents'
@@ -115,7 +117,11 @@ async function dirKey(env) {
  */
 export async function signIncident(env, { id, from, to, issuedAt }) {
   if (to !== null && to > issuedAt) throw new Error('an incident record may not end after it is issued')
+  floor(env, from, issuedAt, ...(to === null ? [] : [to]))
   const inc = buildInc({ id, from, to, issuedAt, kid: env.DIR_KID })
+  // EVERY record goes into the roster log (an i leaf) BEFORE it is signed, the lever's and the hand-published
+  // INCIDENTS ones alike (browsers.js signVar): no countersigned inc. exists that the log lacks (#1046 review)
+  await publicLeaf(env, 'i', issuedAt, inc)
   return { id, from, to, issuedAt, kid: env.DIR_KID, inc, sig: await signStatement(await dirKey(env), inc) }
 }
 
@@ -130,11 +136,21 @@ function recordReads(r) {
 
 /** The records the lever published. Throws on anything that does not read, the binding missing included. */
 export async function storedIncidents(env) {
-  const { records } = await call(env, INCIDENTS_NAME, 'records')
-  if (!Array.isArray(records)) throw new Error('incident records do not read')
-  for (const r of records) if (!recordReads(r)) throw new Error('an incident record does not read')
-  return records
+  return (await incidentRecords(env)).records
 }
+/**
+ * The lever's records and the signed copies of the INCIDENTS variable's
+ * (`vars`, kept by browsers.js signVar so each window is issued, logged and
+ * signed once). Throws on anything that does not read.
+ */
+export async function incidentRecords(env) {
+  const { records, vars } = await call(env, INCIDENTS_NAME, 'records')
+  if (!Array.isArray(records) || !Array.isArray(vars)) throw new Error('incident records do not read')
+  for (const r of [...records, ...vars]) if (!recordReads(r)) throw new Error('an incident record does not read')
+  return { records, vars }
+}
+/** Keep the signed copy of an INCIDENTS variable record (by its id; a changed window replaces it). */
+export const putVarIncident = (env, rec) => call(env, INCIDENTS_NAME, 'putVar', { rec })
 
 export class ObIndex {
   constructor(state, env) { devClock(env); this.state = state; this.env = env }
@@ -164,7 +180,12 @@ export class ObIndex {
       return out(200, { keys, more: keys.length === limit })
     }
     if (a.op === 'records') {
-      return out(200, { records: [...(await s.list({ prefix: 'inc:' })).values()] })
+      return out(200, { records: [...(await s.list({ prefix: 'inc:' })).values()], vars: [...(await s.list({ prefix: 'var:' })).values()] })
+    }
+    if (a.op === 'putVar') {
+      if (!recordReads(a.rec)) return out(400, { error: 'record' })
+      await s.put(`var:${a.rec.id}`, a.rec)
+      return out(200, { ok: true })
     }
     if (a.op === 'put') {
       if (!recordReads(a.rec)) return out(400, { error: 'record' })

@@ -45,8 +45,51 @@ Every write of one of these brings the alarm forward to its time
 |---|---|
 | `/v1/bind/start`, `/v1/bind/complete`, `/v1/lookup`, `/v1/delete`, `/v1/delete/start`, `/v1/delete/complete` | retired: **410** `{error: "gone"}` for any method (a preflight included) and body; nothing is read, mailed or stored (account deletion uses new paths, `/v1/roster/delete*`) |
 | `GET /v1/keys` | the directory's public keys, for diagnosis (clients trust the list in the signed release) |
+| `GET /v1/log/checkpoint` | the roster transparency log's latest checkpoint (a C2SP signed note) with every witness cosignature, `text/plain; charset=utf-8`, `cache-control: max-age=60` |
+| `GET /v1/log/checkpoint/<size>` | an archived hourly checkpoint, else 404 |
+| `GET /v1/log/info` | `{origin, logKey, vrfPub, minCountersignAt, witnesses, genesis}`: the log's public configuration (signed-note vkeys, the VRF public key, the minimum countersign date, the genesis payload) |
 
 The roster's routes and the sign-in host's are below.
+
+**The roster transparency log is write-only at launch** (`src/rosterlog.js`,
+`src/vrf.js`). The directory appends a leaf for roster events and publishes
+witnessed checkpoints; no route returns a leaf, an account index or a proof,
+and any other `/v1/log/` path or method answers 404. The public reads never
+keep the log object busy (every write needs it): the latest checkpoint and the
+info are read from it at most once a minute per isolate, an archived
+checkpoint is kept a day, and an archived size not kept yet costs the caller's
+per-IP `logArchive` budget (`LIMITS`) first. Leaf, index and
+checkpoint formats are fixed (docs/DECISIONS.md, 2026-11-30), so entry and
+proof routes can be added later without changing anything already logged.
+The log's keys are minted offline with `node server/directory/logkeys.mjs
+keygen --out <path>` (prints only the public halves); `MIN_COUNTERSIGN_AT`
+and `LOG_WITNESSES` are `[vars]` in `wrangler.toml`.
+
+**Log before countersign.** Every chain link's ripening (`r`) is appended to
+the log before its `rip.` is signed, a deletion record (`d`) before its
+`rdel.`, and every incident record (`i`), the lever's and the hand-published
+`INCIDENTS` ones alike, before its `inc.`; a log that refuses or is
+unreachable signs and stores nothing. A hand-published record is issued when
+the directory first signs its window, and its signed copy is kept in the
+incidents object, so each window is logged and signed once (an edited window
+is issued again; one that ends in the future cannot be issued). Each queued
+request (`q`: a member change, a reset, the removal after a Remove or a
+lever revert, a deletion, and the reset an undo puts back) is appended after
+its slot is held and before its waiting notice goes; a refusal queues nothing
+and answers as a mailer outage does. Stops (`v`: Cancel, Remove, an undo, a
+member's stop of a reset) are appended before they act. Cancel's and a
+member's stop are best effort, so a log outage never stands between the
+person and a cancel; Remove and an undo change the chain, so they need the
+log, and while it is down they change nothing and answer `503 mail` (try
+again). A change that comes due while the log is down stays waiting (a void
+still stops it) and is retried a minute on; the op that ripened it carries
+on. Its ripening time is the time the log takes the leaf: a refused try
+forgets its time, and an unreachable one keeps it only while the log still
+takes it (within five minutes of now). Per-account leaves are salted with a
+secret the account's deletion destroys; the deletion record keeps its own
+leaf's salt. An account's index is a VRF over its address and its
+generation (the hash of its first chain link), so an account set up again at
+a deleted address gets a new index.
 
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
@@ -86,6 +129,15 @@ npx wrangler deploy
 Without `DIR_KEY_JWK` nothing can be set up or take effect: every link is
 countersigned before it is stored, so a missing key stores nothing.
 
+**The minimum countersign date.** `MIN_COUNTERSIGN_AT` (epoch ms, a `[vars]`
+value set once at launch) is the earliest time anything the directory signs
+may carry: every `rip.`, `rdel.`, `inc.` and `watt.` time is checked against
+it before signing (`src/floor.js`; the sentinels `watt.` mb 0 and `inc.` to
+null are not times). While it is empty or does not read, every countersign
+fails closed, exactly as without `DIR_KEY_JWK`. The same value is written
+into the roster log's genesis leaf for good: it is never lowered, and raising
+it means a new log.
+
 The incident lever stays off until `LEVER_PUBKEY` (a `[vars]` value in
 `wrangler.toml`) holds the public half of a lever key minted offline:
 
@@ -114,6 +166,7 @@ node scripts/test-directory.ts          # the retired routes, the address normal
 node scripts/test-directory-roster.ts   # the passkey roster, setup links, the void, the reset, mail, headers
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
 node scripts/test-directory-lever.ts    # the incident lever, its records, D1 both ways, and lever.mjs's drill and dry run
+node scripts/test-directory-log.ts      # the roster log: VRF vectors, leaf grammar, tree, checkpoints, a test witness, time rules, routes
 node scripts/test-directory-mutants.ts  # each rule loosened in turn must turn a rig red
 node scripts/test-directory-void-page.mjs [--chrome]  # the void page in a real browser (Playwright; PLAYWRIGHT_MODULE)
 ```

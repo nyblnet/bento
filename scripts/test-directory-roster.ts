@@ -57,7 +57,7 @@
 //     waits (the reset is asked again, so the chain verifies), and a stopped
 //     reset puts the removal back at its own time.
 
-import worker, { Roster } from '../server/directory/src/worker.js'
+import worker, { Roster, RosterLog } from '../server/directory/src/worker.js'
 import { Ledger, ObIndex } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { DIRECTORY_ORIGIN, PASSKEY, SIGNIN_ORIGIN, passkeyOrigins, readCbor, verifyRegistration, verifyMemberAssertion } from '../server/directory/src/passkey.js'
@@ -77,6 +77,10 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
+import { parseLeaf, commitOf, leafSalt } from '../server/directory/src/rosterlog.js'
+import { accountIndex } from '../server/directory/src/vrf.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let fails = 0, passes = 0
@@ -159,7 +163,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -547,6 +551,22 @@ let addAt = 0
   ok(ch.ok && ch.value.seq === 1 && ch.value.members.some((m) => m.pub === A2.pub), `the kernel's chain verifier accepts the directory's chain (${ch.ok ? 'ok' : ch.reason})`)
   // G2: nothing a request answers, and no waiting change, carries a countersign
   ok(!responses.some((x) => x.what === 'request' && x.text.includes('rip.')), 'no request answer carries a rip. countersign')
+}
+{
+  // the minimum countersign date (floor.js): a link whose times fall before it is never countersigned, and nothing is stored
+  const m0 = env.MIN_COUNTERSIGN_AT
+  const tryAt = async (e: string, min: string | undefined) => {
+    const tok = (await setupToken(e))!
+    env.MIN_COUNTERSIGN_AT = min
+    try { return { r: await setup(e, await Authn.make(), { token: tok }), st: (await rosterObj(e)).store } } finally { env.MIN_COUNTERSIGN_AT = m0 }
+  }
+  const late = await tryAt('floor-a@example.com', String(now + 1))
+  ok(late.r.status === 500 && !late.st.has('head') && ![...late.st.keys()].some((k) => k.startsWith('link:')), `floor: a setup head at MIN_COUNTERSIGN_AT - 1 is refused and nothing is stored (${late.r.status})`)
+  const none = await tryAt('floor-b@example.com', undefined)
+  ok(none.r.status === 500 && !none.st.has('head'), 'floor: MIN_COUNTERSIGN_AT missing refuses every countersign (fail closed)')
+  const at = await tryAt('floor-c@example.com', String(now))
+  const l0 = at.st.get('link:00000000') as Record<string, unknown> | undefined
+  ok(at.r.status === 200 && !!l0 && (await verifyRip(String(l0.rip), String(l0.ripSig), { rosText: String(l0.ros), directoryKeys: DIR_KEYS, now })).ok, 'floor: a setup head exactly at MIN_COUNTERSIGN_AT is countersigned (positive control)')
 }
 {
   // the alarm path ripens too
@@ -2566,6 +2586,232 @@ async function runUntil(email: string, t: number) {
   ok(old.status === 400 && old.j.error === 'invalid', `at the end of the keep it answers like a link never known, even before the purge (got ${old.status} ${JSON.stringify(old.j)})`)
   await runUntil(e, tc + ROSTER_LIMITS.endedKeepMs)
   ok(o.store.get('ended') === undefined, 'the alarm deletes the ended link\'s hash')
+}
+
+// =====================================================================
+// 10b. the roster transparency log: log before countersign, request and
+//      void leaves, a log outage, a retry (rosterlog.js accountLeaf)
+// =====================================================================
+{
+  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean; afterAppend: (() => void) | null; refuse: ((leaf: string) => boolean) | null }
+  const leavesNow = () => LOG.leaves().map((l) => parseLeaf(l)!)
+  // a spy on every signature WebCrypto makes: each rip. countersign, with the number of leaves the log held at that moment
+  // (design row 9: no signature is produced without its leaf, and with the log up the leaf comes first)
+  const ripSigned: { leaves: number }[] = []
+  const subtle = crypto.subtle as unknown as { sign: (...a: unknown[]) => Promise<ArrayBuffer> }
+  const realSign = subtle.sign.bind(crypto.subtle)
+  subtle.sign = async (alg: unknown, key: unknown, data: unknown) => {
+    const b = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null
+    if ((alg as { name?: string })?.name === 'ECDSA' && b && new TextDecoder().decode(b.subarray(0, 4)) === 'rip.') ripSigned.push({ leaves: LOG.leaves().length })
+    return realSign(alg, key, data)
+  }
+  // the index is over the address and the account's generation: the hash of its first chain link
+  const idxOf = async (e: string) => b64uEnc((await accountIndex(b64uDec(String(env.VRF_KEY))!, e, await sha256b64u(String((await linkAt(e, 0))?.ros)))).idx)
+  /** Does `leaf` commit to `payload` under the account's logSalt (as the directory would open it)? */
+  const opens = async (e: string, leaf: { commit: string }, payload: string) => {
+    const ls = (await rosterObj(e)).store.get('logSalt') as string | undefined
+    return !!ls && leaf.commit === (await commitOf(await leafSalt(b64uDec(ls)!, payload), payload))
+  }
+  now += DAY
+
+  // row 9: a setup head is logged (r) before its countersign; with the log down nothing is signed or stored
+  const la = 'log-ann@example.com'
+  const n0 = LOG.leaves().length
+  LOG.down = true
+  const tokA = (await setupToken(la))!
+  const down = await setup(la, await Authn.make(), { token: tokA })
+  const stA = (await rosterObj(la)).store
+  ok(down.status === 500 && !stA.has('head') && ![...stA.keys()].some((k) => k.startsWith('link:')) && LOG.leaves().length === n0,
+    `log down: a setup is refused (500), with no head, no link and no countersign stored (${down.status})`)
+  ok(ripSigned.length === 0, `log down: no rip. was even signed for the refused setup (spy on the signer: ${ripSigned.length})`)
+  LOG.down = false
+  const L1 = await Authn.make()
+  const up = await setup(la, L1, { token: tokA }) // the refused setup spent nothing
+  const l0 = await linkAt(la, 0)
+  const r0 = leavesNow().at(-1)!
+  ok(up.status === 200 && LOG.leaves().length === n0 + 1 && r0.T === 'r' && r0.idx === (await idxOf(la)) && r0.t1 === now && r0.t2 === now && (await opens(la, r0, String(l0?.rip))),
+    'log up: the setup head\'s r leaf names the account by its VRF index, carries the rip.\'s two times, and opens to its rip. under the account\'s salt')
+  ok(!(await rosterObj(la)).store.has(`logged:${await sha256b64u(String(l0?.ros))}`), 'the retry note (logged:) is gone once the link is stored')
+  ok(ripSigned.length === 1 && ripSigned[0].leaves === n0 + 1, `log up: the setup's rip. is signed once, AFTER its r leaf is in the log (${JSON.stringify(ripSigned)})`)
+
+  // row 10: a member request is logged (q) before its waiting notice; with the log down nothing is queued or mailed
+  const L2 = await Authn.make()
+  LOG.down = true
+  const mails0 = mailbox.length
+  const rqDown = await request(la, L1, { add: L2 })
+  ok(rqDown.status === 503 && rqDown.j.error === 'mail' && !(await pendOf(la)) && mailbox.length === mails0, `log down: a request is refused as a mailer outage is (503 mail), nothing queued, nothing mailed (${rqDown.status})`)
+  LOG.down = false
+  L1.count = Math.max(L1.count, 0)
+  let atMail = -1
+  mailHook = (m) => { mailHook = null; atMail = LOG.leaves().length; mailbox.push(m) }
+  const n1 = LOG.leaves().length
+  const rq = await request(la, L1, { add: L2 })
+  const q1 = leavesNow().at(-1)!
+  const p1 = await pendOf(la)
+  ok(rq.status === 202 && LOG.leaves().length === n1 + 1 && atMail === n1 + 1 && q1.T === 'q' && q1.t1 === now && q1.t2 === Number(p1?.ripensAt) && (await opens(la, q1, `member.${await sha256b64u(String(p1?.ros))}`)),
+    `a member request appends exactly one q leaf (requestedAt, ripensAt, member.<ros hash>) before its waiting notice goes (${rq.status}, ${atMail} vs ${n1 + 1})`)
+
+  // row 11: a log outage at ripening: the op that ripened goes on, the change stays waiting, a void still stops it
+  now = Number(p1?.ripensAt) + MIN
+  LOG.down = true
+  const h1 = await head(la)
+  const o1 = await rosterObj(la)
+  ok(h1.status === 200 && (await current(la)).head?.seq === 0 && !!(await pendOf(la)) && !(await linkAt(la, 1)), `log down at ripening: GET /v1/roster still answers, and the change is NOT in effect (it waits) (${h1.status})`)
+  ok(o1.alarm !== null && o1.alarm! <= now + 60_000, 'log down at ripening: a retry is due within a minute')
+  // the alarm says so, and keeps a minute's distance (no tight loop)
+  o1.alarm = null
+  const alarmThrew = await o1.obj.alarm!().then(() => false, () => true)
+  ok(!alarmThrew && o1.alarm !== null && o1.alarm! >= now + 59_000 && !!(await pendOf(la)), 'log down: the alarm path leaves it waiting and re-arms a minute on, not at once')
+  ok(ripSigned.length === 1, `log down at ripening: no rip. is signed for the waiting change (spy: ${ripSigned.length})`)
+  // the void still stops it (its v leaf is best effort: a stop never waits on the log)
+  const vl = voidIn([...mailbox].reverse().find((m) => m.to === la && /waiting/.test(m.subject)))
+  const vc = vl ? await voidPost(la, vl.token, 'cancel') : null
+  ok(vc?.status === 200 && !(await pendOf(la)) && (await current(la)).head?.seq === 0, `log down: Cancel from the void link still stops the change (${vc?.status})`)
+  LOG.down = false
+
+  // a cancel with the log up appends its v leaf before the change is dropped
+  now += ROSTER_LIMITS.voidCooldownMs + MIN
+  const L3 = await Authn.make()
+  const rq3 = await request(la, L1, { add: L3 })
+  const p3 = await pendOf(la)
+  const vl3 = voidIn(lastMail(la))
+  const n3 = LOG.leaves().length
+  const vc3 = vl3 ? await voidPost(la, vl3.token, 'cancel') : null
+  const v3 = leavesNow().at(-1)!
+  ok(rq3.status === 202 && vc3?.status === 200 && LOG.leaves().length === n3 + 1 && v3.T === 'v' && v3.t1 === now && v3.t2 === null && (await opens(la, v3, `cancel.${p3?.hash ?? await sha256b64u(String(p3?.ros))}`)),
+    `Cancel appends one v leaf (cancel.<hash of the stopped change>) (${rq3.status}/${vc3?.status})`)
+
+  // row 12: a stop between the append and the stored link: the retry logs the SAME leaf (one leaf), with the first time
+  now += ROSTER_LIMITS.voidCooldownMs + MIN
+  const L4 = await Authn.make()
+  const rq4 = await request(la, L1, { add: L4 })
+  const p4 = await pendOf(la)
+  now = Number(p4?.ripensAt) + MIN
+  const firstAt = now
+  let stops = 1
+  LOG.afterAppend = () => { if (stops-- > 0) throw new Error('stopped after the append (rig)') }
+  const n4 = LOG.leaves().length
+  await head(la)
+  LOG.afterAppend = null
+  ok(rq4.status === 202 && LOG.leaves().length === n4 + 1 && !(await linkAt(la, 1)) && !!(await pendOf(la)), 'a stop right after the ripening leaf was appended: the leaf is in, the link is not, the change still waits')
+  now += 30_000
+  await head(la)
+  const l1 = await linkAt(la, 1)
+  const rip1 = await ripOf(l1)
+  ok(!!l1 && LOG.leaves().length === n4 + 1 && rip1.ok && rip1.value.ripenedAt === firstAt && Number(l1.ripenedAt) === firstAt && (await opens(la, leavesNow().at(-1)!, String(l1.rip))),
+    'the retry stores the link with the FIRST ripenedAt, and its leaf is the one already logged (no second leaf, no second time)')
+
+  // row 10: a reset request is logged (q) before its notice; with the log down nothing is queued or mailed
+  now += DAY
+  const rt = (await resetToken(la)).token!
+  LOG.down = true
+  const mails5 = mailbox.length
+  const rsDown = await reset(la, await Authn.make(), rt)
+  ok(rsDown.status === 503 && !(await pendOf(la)) && mailbox.length === mails5, `log down: a reset request is refused (503), nothing queued or mailed (${rsDown.status})`)
+  LOG.down = false
+  const n5 = LOG.leaves().length
+  const rs = await reset(la, await Authn.make(), rt) // the refused reset spent nothing
+  const p5 = await pendOf(la)
+  const q5 = leavesNow().at(-1)!
+  ok(rs.status === 202 && LOG.leaves().length === n5 + 1 && q5.T === 'q' && q5.t2 === Number(p5?.ripensAt) && (await opens(la, q5, `reset.${await sha256b64u(String(p5?.ros))}`)),
+    `a reset request appends one q leaf (reset.<ros hash>) (${rs.status})`)
+  const vr = voidIn([...mailbox].reverse().find((m) => m.to === la && /reset/.test(m.subject)))
+  if (vr) await voidPost(la, vr.token, 'cancel')
+
+  // Remove from a void link: the stop (v remove.<hash>) and the removal it queues (q removal.<hash>) are logged before
+  // its notice goes, then the suspension link (r); with the log down nothing changes and nothing is mailed
+  now += ROSTER_LIMITS.voidCooldownMs + MIN
+  const L5 = await Authn.make()
+  const rq6 = await request(la, L4, { add: L5 })
+  const p6 = await pendOf(la)
+  const vl6 = voidIn(lastMail(la))
+  LOG.down = true
+  const m6 = mailbox.length
+  const rmDown = vl6 ? await voidPost(la, vl6.token, 'remove') : null
+  ok(rq6.status === 202 && rmDown?.status === 503 && (await pendOf(la))?.voidTok === p6?.voidTok && mailbox.length === m6 && (await current(la)).head?.members.every((m) => !m.quarantined),
+    `log down: Remove changes nothing and mails nothing (503) (${rq6.status}/${rmDown?.status})`)
+  LOG.down = false
+  const n6 = LOG.leaves().length
+  const rm = vl6 ? await voidPost(la, vl6.token, 'remove') : null
+  const [v6, q6, r6] = leavesNow().slice(n6)
+  const x6 = await pendOf(la)
+  ok(rm?.status === 200 && LOG.leaves().length === n6 + 3 && v6?.T === 'v' && (await opens(la, v6, `remove.${p6?.hash ?? await sha256b64u(String(p6?.ros))}`)) &&
+    q6?.T === 'q' && q6.t2 === Number(x6?.ripensAt) && (await opens(la, q6, `removal.${await sha256b64u(String(x6?.ros))}`)) && r6?.T === 'r',
+    `Remove appends v (remove.<hash>), q (removal.<hash>) and the suspension's r, in that order (${rm?.status})`)
+
+  // every leaf of this account opens only under its salt: none of them carries the address
+  ok(LOG.leaves().every((l) => !l.includes(la) && !l.includes(b64uEnc(new TextEncoder().encode(la)))), 'no leaf carries the address in any form')
+
+  // (in a try: a rig that crashes proves nothing, so a throw here is a failed row)
+  try {
+    // #1046 review: an undo makes a chain link, so with the log down it changes nothing and answers try-again (503),
+    // never 500; and the reset an undo queues again is a request like any other: its q leaf is in the log first
+    const um = [...mailbox].reverse().find((m) => m.to === la && /suspended/.test(m.subject))
+    const ul = voidIn(um)
+    const seqU = (await current(la)).head?.seq
+    LOG.down = true
+    const mu = mailbox.length
+    const uDown = ul ? await voidPost(la, ul.token, 'undo') : null
+    LOG.down = false
+    ok(!!ul && uDown?.status === 503 && uDown.j.error === 'mail' && (await current(la)).head?.seq === seqU && (await pendOf(la))?.kind === 'removal' && mailbox.length === mu,
+      `log down: an undo changes nothing and mails nothing, and answers try-again (503 mail), not 500 (${uDown?.status} ${JSON.stringify(uDown?.j)})`)
+    // a reset sets the waiting removal aside; the removal's undo then puts the reset back, re-asked on the new head
+    now += MIN
+    const R1 = await Authn.make()
+    const rs7 = await reset(la, R1, (await resetToken(la)).token!)
+    const p7 = await pendOf(la)
+    ok(rs7.status === 202 && p7?.kind === 'reset' && !!p7?.parked, `control: a reset sets the waiting removal aside (${rs7.status})`)
+    LOG.refuse = (leaf) => leaf.startsWith('rl1.q.')
+    const n7 = LOG.leaves().length, m7 = mailbox.length
+    const uq = ul ? await voidPost(la, ul.token, 'undo') : null
+    LOG.refuse = null
+    const p7b = await pendOf(la)
+    ok(uq?.status === 503 && (await current(la)).head?.seq === seqU && p7b?.kind === 'reset' && p7b?.hash === p7?.hash && !!p7b?.parked && mailbox.length === m7 && !leavesNow().slice(n7).some((l) => l.T === 'q' || l.T === 'r'),
+      `the log refusing the re-queued reset's q leaf: the undo changes nothing (no link, the reset still waits as it was, nothing mailed) (${uq?.status})`)
+    now += MIN // a minute on: the refused try's v leaf (logged, best effort) is not the same leaf again
+    const n8 = LOG.leaves().length
+    const uu = ul ? await voidPost(la, ul.token, 'undo') : null
+    const p8 = await pendOf(la)
+    const [v8, q8, r8] = leavesNow().slice(n8)
+    ok(uu?.status === 200 && p8?.kind === 'reset' && !p8?.parked && v8?.T === 'v' && q8?.T === 'q' && q8.t1 === now && q8.t2 === Number(p8?.ripensAt) && (await opens(la, q8, `reset.${p8?.hash}`)) && r8?.T === 'r' &&
+      (await current(la)).head?.seq === Number(seqU) + 1 && (await parseRos(String(p8?.ros))).value?.prev === (await sha256b64u(String((await linkAt(la, Number(seqU) + 1))?.ros))),
+      `log up: the undo appends v (undo), then q (reset.<hash of the re-asked reset>, now, its new ripening time), then its r, and the reset waits on the new head (${uu?.status})`)
+
+    // #1046 review: a ripening that the log could not take keeps no stale time. Unreachable for 50 minutes: the log
+    // refuses the first time (it is before now - SKEW), so the link ripens at the time it was really taken
+    const cb = 'log-cid@example.com', C1 = await Authn.make()
+    await setup(cb, C1)
+    now += MIN
+    const rqC = await request(cb, C1, { add: await Authn.make() })
+    const pC = await pendOf(cb)
+    now = Number(pC?.ripensAt) + MIN
+    LOG.down = true
+    await head(cb)
+    now += 50 * MIN
+    LOG.down = false
+    await head(cb)
+    const lC = await linkAt(cb, 1)
+    ok(rqC.status === 202 && !!lC && Number(lC.ripenedAt) === now && (await ripOf(lC)).ok && (await ripOf(lC)).value!.ripenedAt === now,
+      `log unreachable at ripening for 50 minutes: the link ripens at the time the log took it, not when the outage began (${lC ? (now - Number(lC.ripenedAt)) / MIN : '-'} min early)`)
+    // the log ANSWERING a refusal: the time is forgotten at once (nothing was taken), so 3 minutes on it ripens at its own time
+    now += ROSTER_LIMITS.voidCooldownMs + MIN
+    const rqC2 = await request(cb, C1, { add: await Authn.make() })
+    const pC2 = await pendOf(cb)
+    now = Number(pC2?.ripensAt) + MIN
+    LOG.refuse = () => true
+    await head(cb)
+    const keptNote = (await rosterObj(cb)).store.has(`logged:${await sha256b64u(String(pC2?.ros))}`)
+    now += 3 * MIN
+    LOG.refuse = null
+    await head(cb)
+    const lC2 = await linkAt(cb, 2)
+    ok(rqC2.status === 202 && !keptNote && !!lC2 && Number(lC2.ripenedAt) === now,
+      `the log refusing the ripening leaf: the retry note is dropped, and 3 minutes on the link ripens then, not at the refused time (${lC2 ? (now - Number(lC2.ripenedAt)) / MIN : '-'} min early)`)
+  } catch (e) {
+    ok(false, `the fix-round log rows threw: ${(e as Error)?.message}`)
+    LOG.down = false; LOG.refuse = null
+  }
+  subtle.sign = realSign
 }
 
 // =====================================================================

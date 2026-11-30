@@ -37,7 +37,7 @@
 //   · the event log carries ob on every entry; the status route reports the
 //     standing; CORS is per route, and a path that is no route gets none.
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import * as workerModule from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { issueChallenge } from '../server/directory/src/challenge.js'
@@ -51,6 +51,9 @@ import { b64uDec, b64uEnc, sha256b64u, signStatement } from '../kernel/src/state
 import { buildRos, buildWout, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { buildDeviceCert, buildWren, buildWret, parseWatt, verifyDevice, verifyInc, CEREMONY_CAP_MS, WATT_MAX_MS } from '../kernel/src/devices.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
+import { parseLeaf, commitOf } from '../server/directory/src/rosterlog.js'
 const { LIMITS } = workerModule
 
 let fails = 0, passes = 0
@@ -133,7 +136,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -538,6 +541,12 @@ let anaWatt = ''
   const nk = await (async () => { const e0 = env.DIR_KEY_JWK; env.DIR_KEY_JWK = undefined; try { return await enrol(ana, B, A1, { get: { count: 9 } }) } finally { env.DIR_KEY_JWK = e0; A1.count = 0 } })()
   ok(nk.status === 500 && !(await storeOf(ana)).has(`wd:${B.pub}`) && JSON.stringify((await storeOf(ana)).get(`pk:${A1.pub}`)) === pk0,
     `DIR_KEY_JWK unset: 500, no certificate stored and the signature counter untouched (${err(nk)})`)
+  // the minimum countersign date (floor.js): a watt. dated before it is never signed (every check-in after this one, at
+  // the rig's floor, is the positive control, mb 0 passing as the sentinel)
+  const m0 = env.MIN_COUNTERSIGN_AT
+  const fl = await (async () => { env.MIN_COUNTERSIGN_AT = String(now + 1); try { return await enrol(ana, B, A1, { get: { count: 9 } }) } finally { env.MIN_COUNTERSIGN_AT = m0; A1.count = 0 } })()
+  ok(fl.status === 500 && !(await storeOf(ana)).has(`wd:${B.pub}`) && JSON.stringify((await storeOf(ana)).get(`pk:${A1.pub}`)) === pk0,
+    `floor: a check-in at MIN_COUNTERSIGN_AT - 1 → 500, no certificate stored and the signature counter untouched (${err(fl)})`)
 }
 {
   // the latest RIPENED head
@@ -1333,6 +1342,35 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   const vs = await Promise.all(((r.j.incidents ?? []) as Record<string, string>[]).map((x) => verifyInc(x.inc, x.sig, { directoryKeys: DIR_KEYS, now })))
   ok(vs.length === 2 && vs.every((v, i) => v.ok && v.value.id === inc[i].id && v.value.from === inc[i].from && v.value.to === inc[i].to && (v.value.to === null || v.value.to <= v.value.issuedAt)),
     `each variable record is served signed (inc. verifies under dir-1 and names the same window) (${vs.map((v) => v.ok ? 'ok' : v.reason).join(', ')})`)
+  // #1046 review: a variable record is countersigned only once its i leaf is in the roster log, issued when the
+  // directory first signs it, and kept, so it is logged and signed once; an edited window is issued, logged and signed again
+  {
+    const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean }
+    const iLeaves = () => LOG.leaves().map((l) => parseLeaf(l)!).filter((l) => l.T === 'i')
+    const incs = ((r.j.incidents ?? []) as { inc: string }[]).map((x) => x.inc)
+    const ils = iLeaves()
+    const wanted = await Promise.all(incs.map((t) => commitOf(new Uint8Array(0), t)))
+    const issued = vs.map((v) => (v.ok ? v.value.issuedAt : -1))
+    ok(incs.length === 2 && wanted.every((c) => ils.filter((l) => l.commit === c).length === 1) && issued.every((t) => t === ils.find((l) => l.commit === wanted[issued.indexOf(t)])?.t1),
+      'each variable record has exactly one i leaf in the roster log (its inc. text, its issuedAt), appended before it was served')
+    const n0 = LOG.leaves().length
+    now += 5 * 60_000
+    const again = await checkin(fay, FB)
+    ok(again.status === 200 && JSON.stringify(((again.j.incidents ?? []) as { inc: string }[]).map((x) => x.inc)) === JSON.stringify(incs) && LOG.leaves().length === n0,
+      'a later check-in serves the same signed texts and appends nothing (each record is issued, logged and signed once)')
+    LOG.down = true
+    env.INCIDENTS = JSON.stringify([...inc, { id: 'inc-2', from: now - DAY, to: null }])
+    const dn = await checkin(fay, FB)
+    LOG.down = false
+    ok(dn.status === 500 && !('watt' in dn.j) && LOG.leaves().length === n0, `with the log down a new variable record is never signed: the check-in answers 500, nothing countersigned (${dn.status})`)
+    const closed = [{ id: 'inc-1', from: inc[0].from, to: now }, inc[1]]
+    env.INCIDENTS = JSON.stringify(closed)
+    const cl = await checkin(fay, FB)
+    const c1 = ((cl.j.incidents ?? []) as { id: string; to: number | null; inc: string }[]).find((x) => x.id === 'inc-1')
+    ok(cl.status === 200 && c1?.to === now && LOG.leaves().length === n0 + 1 && iLeaves().at(-1)!.commit === (await commitOf(new Uint8Array(0), c1.inc)) && iLeaves().at(-1)!.t1 === now,
+      'an edited window (inc-1 closed in the variable) is issued now, logged (one i leaf) and signed again')
+    env.INCIDENTS = JSON.stringify(inc)
+  }
   const st = await api('GET', `${STATUS_ROUTE}?e=${fay}&c=x`)
   ok(st.status === 400, 'status with no certificate hash → 400')
   const st2 = await api('GET', `${STATUS_ROUTE}?e=nobody@example.com&c=${await sha256b64u('x')}`)
