@@ -45,13 +45,25 @@ import { spliceDoc } from './guestbook-deck.mjs'
 import { gateShell } from './shell-gate.mjs'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
 import { homeWebOptions, homeWebKey, prepareHomeWebOut, publishedHistories, homeWebBuildArgs, servedListCheck, servedListArgs, identityCheck } from './home-web-release.mjs'
-import { releasePublicKey } from './sign-payload.mjs'
+import { releasePublicKey, verifyEnvelope } from './sign-payload.mjs'
+import { liveHistoryProblem, unknownArg } from './lib/release-history.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+}
+
+// A flag nobody reads must never pass for a successful release (a mark
+// misspelt, or written --mark-unsafe=1.2.3, would silently not be signed).
+const stray = unknownArg(args, {
+  values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref'],
+  flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity'],
+})
+if (stray) {
+  console.error(`✗ ${stray}; nothing was built or signed`)
+  process.exit(1)
 }
 
 // The security floor: earlier releases THIS release fixes, signed into the
@@ -222,6 +234,27 @@ if (existsSync(published)) {
     `  First release ever, with nothing published yet: --allow-missing-published.`,
   )
   process.exit(1)
+}
+
+// LIVE HISTORY GATE. The history this release extends comes from the published
+// tree. A clone that lags the live site would sign a history without the later
+// releases and marks, so it must hold everything the live one does, checked
+// before anything is signed. A rehearsal (--out) publishes nothing and is not held.
+if (!args.includes('--out')) {
+  const heldFile = join(site, `releases/${app.dir}/history.json`)
+  const problem = await liveHistoryProblem({
+    app: app.appId,
+    heldText: existsSync(heldFile) ? readFileSync(heldFile, 'utf8') : null,
+    fetchLive: async () => {
+      const r = await fetch(`https://bento.page/releases/${app.dir}/history.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+      return { status: r.status, text: await r.text() }
+    },
+    verify: (text) => verifyEnvelope(text, releasePublicKey()),
+  })
+  if (problem) {
+    console.error(`✗ ${problem}; nothing has been signed`)
+    process.exit(1)
+  }
 }
 
 mkdirSync(join(site, `releases/${app.dir}`), { recursive: true })

@@ -31,6 +31,48 @@ export { acceptHistory, matchRelease, historyProblems, cmpVersion }
 
 export const HISTORY_V = 1
 
+/**
+ * Every argument accounted for, or a message saying which is not: a flag in
+ * `values` takes the next argument, one in `flags` takes none, and anything
+ * else (a misspelt flag, the `--flag=value` form, a stray word) is refused. A
+ * release signs marks from its flags, so a flag nobody read must never pass
+ * for a successful run. A missing value is left to the caller's own message.
+ */
+export function unknownArg(args, { values, flags = [] }) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]
+    if (values.some((v) => a === `--${v}`)) { if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) i++; continue }
+    if (flags.some((f) => a === `--${f}`)) continue
+    return /^--[^=]+=/.test(a) ? `${a}: write the value after a space, not "="` : `unknown argument ${a}`
+  }
+  return null
+}
+
+/**
+ * Is the history a release is about to build on (`heldText`, the published
+ * tree's copy, or null when it has none) at least what the LIVE site serves?
+ * A copy that lags would be signed into a history without the later releases
+ * and marks: hosts that hold them refuse it, but a host seeing it first does
+ * not. `fetchLive` answers { status, text }. Returns a problem, or null.
+ * It fails closed: an unreachable channel is a problem, and only a 404 with
+ * nothing held (an app's first history) passes without a live one.
+ */
+export async function liveHistoryProblem({ app, heldText, fetchLive, verify }) {
+  let live
+  try { live = await fetchLive() } catch (e) { return `the live history could not be fetched: ${e.message ?? e}` }
+  if (live.status === 404) return heldText === null ? null : 'the published tree holds a history but the live site serves none (404)'
+  if (live.status !== 200) return `the live history answered ${live.status}`
+  let liveHistory, held
+  try { liveHistory = verify(live.text) } catch (e) { return `the live history does not verify: ${e.message ?? e}` }
+  const problems = historyProblems(liveHistory)
+  if (problems.length) return `the live history is malformed: ${problems[0]}`
+  if (liveHistory.app !== app) return `the live history is for ${liveHistory.app}, not ${app}`
+  if (heldText === null) return 'the live site serves a history, but the published tree has none: update it first'
+  try { held = verify(heldText) } catch (e) { return `the published tree's history does not verify: ${e.message ?? e}` }
+  const r = acceptHistory(liveHistory, held, app)
+  return r.ok ? null : `the published tree's history is behind or differs from the live one (${r.reason}): update it first`
+}
+
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const entryOk = (e) => e && typeof e.version === 'string' && SEMVER.test(e.version) &&
