@@ -145,6 +145,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
   flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--accent); color: #3a2a00; font-size: 11px; font-weight: 700; text-align: center;
 }
+.tk-ch.muted { opacity: 0.55; }
+.tk-ch.muted.on, .tk-ch.muted:hover, .tk-ch.muted:focus-visible { opacity: 0.8; }
+.tk-ch-muted { display: inline-flex; flex: none; color: var(--muted); }
 .tk-person { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-size: 13px; }
 .tk-person.away { opacity: 0.55; }
 .tk-person .tk-avatar { width: 20px; height: 20px; font-size: 11px; border-radius: 6px; }
@@ -175,6 +178,13 @@ button, input, textarea, select { font: inherit; color: inherit; }
   border: 1px solid var(--line); background: var(--field);
 }
 .tk-search:focus { outline: none; border-color: var(--blue); }
+.tk-pins { flex: none; gap: 5px; min-height: 28px; padding: 3px 9px; font-size: 13px; }
+.tk-pins-icon { display: inline-flex; }
+.tk-pins-n { font-weight: 700; }
+.tk-mute { flex: none; min-height: 28px; min-width: 28px; padding: 3px; }
+.tk-mute.on { color: var(--accent-text); }
+.tk-pinlist { display: flex; flex-direction: column; gap: 2px; min-width: min(420px, 78vw); max-height: 60vh; overflow-y: auto; }
+.tk-pinlist .tk-hit { padding-inline: 10px; border-radius: 8px; }
 
 /* ————— messages ————— */
 .tk-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -194,6 +204,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-msg.cont { padding-top: 1px; }
 .tk-msg:hover, .tk-msg:focus-within { background: var(--hover); }
 .tk-msg.flash { animation: tk-flash 1.4s ease-out; }
+.tk-msg.pinned { background: var(--own); }
+.tk-pinned { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.tk-act[aria-pressed="true"] { color: var(--accent-text); }
 @keyframes tk-flash { from { background: rgb(247 166 0 / 0.28); } to { background: transparent; } }
 .tk-gutter { width: 36px; flex: none; display: flex; justify-content: center; }
 .tk-avatar {
@@ -365,6 +378,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-chan-head { padding-inline: 12px; }
   .tk-composer { padding-inline: 10px; }
   .tk-search { flex-basis: 110px; }
+  .tk-pins-word { display: none; }
   .tk-acts { display: flex; position: static; border: 0; box-shadow: none; background: none; align-self: flex-start; }
   .tk-act { width: 30px; height: 30px; }
   .tk-msg .tk-acts { display: none; }

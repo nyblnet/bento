@@ -12,13 +12,29 @@
 // offline merge back both ways. Each is a property bento/talk promises in its
 // UI, and each would be silently false under a wrong shape binding (reactions
 // as a message field, for one — the mutant below proves the rig would see it).
+//
+// PINS are the second per-key map. Their rows: two concurrent pins both
+// survive, a pin racing an unpin converges, a pin racing its message's delete
+// converges and leaves no pin. Mutants, both IN the rig and both asserted:
+//   · the shape with `pins` classed content but NOT listed as a map → one of
+//     two concurrent pins is lost (so the rows measure the binding);
+//   · a replica on the shape as it was BEFORE pins (maps = reacts only)
+//     receives a pin as a literal top-level "pins.<id>" key, which parseDoc
+//     folds back (the mixed-version hazard, measured rather than asserted).
+// Mutant applied by hand (2026-11-30), judged by exit code: in
+// talk/src/docclass.ts make DOC_MAPS `['reacts']` again → 4 rows go red here
+// ("pins are a per-key map", "two people pinning different messages at once:
+// both pins survive", "on both replicas, in one order", "a pin racing an unpin
+// of another message keeps both changes"), and the model rig's "reactions and
+// pins are content, merged per key" with them.
 
 import { SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
 import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
-  renameChannel, GENERAL, type TalkDoc,
+  renameChannel, GENERAL, type TalkDoc, togglePin, pinsOf, isPinned, parseDoc,
 } from '../talk/src/model.ts'
+import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
 let failures = 0
 let checks = 0
@@ -38,6 +54,11 @@ const view = (d: TalkDoc): string => {
   if (r) {
     if (!Object.keys(r).length) delete c.reacts
     else c.reacts = Object.fromEntries(Object.keys(r).sort().map((k) => [k, r[k]]))
+  }
+  const p = c.pins as Record<string, unknown> | undefined
+  if (p) {
+    if (!Object.keys(p).length) delete c.pins
+    else c.pins = Object.fromEntries(Object.keys(p).sort().map((k) => [k, p[k]]))
   }
   return JSON.stringify(c)
 }
@@ -235,6 +256,126 @@ ok(TALK_SHAPE.maps.has('reacts'), 'reactions are a per-key map')
   const e2 = local(a, (d) => { editMessage(d, id, 'ask nobody', 6, []) })
   deliver(b, e2)
   ok(!('mentions' in b.doc.channels[0].messages.at(-1)!) && view(a.doc) === view(b.doc), 'an edit that removes every mention removes the field on both')
+}
+
+// ---- pins: two people, two messages --------------------------------------------
+const pinSeed = (): TalkDoc => {
+  const d = seed()
+  post(d, GENERAL, BEN, 'second', undefined, 1001)
+  return d
+}
+const pinned = (d: TalkDoc): string => pinsOf(d, GENERAL).map((p) => `${p.message.text}:${p.by}`).join()
+ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
+{
+  const [a, b] = pair(pinSeed())
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = local(a, (d) => { togglePin(d, m1, ANA.by, 10) })
+  const ob = local(b, (d) => { togglePin(d, m2, BEN.by, 11) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === `pins.${m1}`, 'a pin is one set on its own key of the map')
+  deliver(a, ob); deliver(b, oa)
+  ok(pinsOf(a.doc, GENERAL).length === 2, `two people pinning different messages at once: both pins survive (${pinned(a.doc)})`)
+  ok(view(a.doc) === view(b.doc) && pinned(a.doc) === pinned(b.doc) && pinned(b.doc) === `second:${BEN.by},first:${ANA.by}`, 'on both replicas, in one order')
+
+  // a pin racing an unpin of ANOTHER message: neither undoes the other
+  const ua = local(a, (d) => { togglePin(d, m2, ANA.by, 20) })   // Ana unpins Ben's
+  const ub = local(b, (d) => { togglePin(d, m1, BEN.by, 21) })   // Ben unpins Ana's
+  deliver(a, ub); deliver(b, ua)
+  ok(pinsOf(a.doc, GENERAL).length === 0 && view(a.doc) === view(b.doc), 'two unpins of different messages at once both land')
+  const pa = local(a, (d) => { togglePin(d, m1, ANA.by, 30) })
+  deliver(b, pa)
+  const pb = local(b, (d) => { togglePin(d, m2, BEN.by, 31) })   // Ben pins the other
+  const ra = local(a, (d) => { togglePin(d, m1, ANA.by, 32) })   // while Ana takes hers back
+  deliver(a, pb); deliver(b, ra)
+  ok(pinned(a.doc) === `second:${BEN.by}` && view(a.doc) === view(b.doc), 'a pin racing an unpin of another message keeps both changes')
+}
+
+// ---- pins: a pin racing an unpin of the SAME message ------------------------------
+{
+  const [a, b] = pair(pinSeed())
+  const m1 = a.doc.channels[0].messages[0].id
+  const first = local(a, (d) => { togglePin(d, m1, ANA.by, 10) })
+  deliver(b, first)
+  // Ana unpins it; Ben, not having seen that, unpins and pins it again (his own pin)
+  const ua = local(a, (d) => { togglePin(d, m1, ANA.by, 20) })
+  const ub1 = local(b, (d) => { togglePin(d, m1, BEN.by, 21) })
+  const ub2 = local(b, (d) => { togglePin(d, m1, BEN.by, 22) })
+  deliver(a, ub1); deliver(a, ub2); deliver(b, ua)
+  ok(view(a.doc) === view(b.doc), 'a pin racing an unpin of the same message converges')
+  ok(isPinned(a.doc, m1) === isPinned(b.doc, m1) && (!isPinned(a.doc, m1) || pinned(a.doc) === `first:${BEN.by}`),
+    `to one answer on both: ${isPinned(a.doc, m1) ? 'pinned, by the later writer' : 'unpinned'}`)
+  // the plain case: both press Pin on an unpinned message at once
+  const [c, e] = pair(pinSeed())
+  const same = c.doc.channels[0].messages[0].id
+  const oc = local(c, (d) => { togglePin(d, same, ANA.by, 10) })
+  const oe = local(e, (d) => { togglePin(d, same, BEN.by, 10) })
+  deliver(c, oe); deliver(e, oc)
+  ok(view(c.doc) === view(e.doc) && pinsOf(c.doc, GENERAL).length === 1, 'two people pinning the same message at once leave one pin, the same on both')
+}
+
+// ---- pins: a pin racing its message's delete ---------------------------------------
+{
+  const [a, b] = pair(pinSeed())
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = local(a, (d) => { togglePin(d, m1, ANA.by, 10) })
+  const ob = local(b, (d) => { deleteMessage(d, m1) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc), 'a pin racing its message\'s delete converges')
+  ok(pinsOf(a.doc, GENERAL).length === 0 && pinsOf(b.doc, GENERAL).length === 0 && texts(a.doc).join() === 'second', 'the message stays deleted and nothing is listed as pinned')
+  ok(Object.hasOwn(a.doc.pins ?? {}, m1) && Object.hasOwn(b.doc.pins ?? {}, m1), 'the merge itself leaves the pin\'s entry behind on both (the next row removes it)')
+  // the next pin, unpin or delete by anyone drops it, and that travels
+  const next = local(b, (d) => { togglePin(d, m2, BEN.by, 20) })
+  deliver(a, next)
+  ok(!Object.hasOwn(a.doc.pins ?? {}, m1) && !Object.hasOwn(b.doc.pins ?? {}, m1) && view(a.doc) === view(b.doc) && pinned(a.doc) === `second:${BEN.by}`,
+    'and the next pin by anyone drops it for everyone: no pin is left for the deleted message')
+  // a delete of an already pinned message takes the pin with it, in the same change
+  const [c, e] = pair(pinSeed())
+  const gone = c.doc.channels[0].messages[0].id
+  deliver(e, local(c, (d) => { togglePin(d, gone, ANA.by, 10) }))
+  ok(isPinned(e.doc, gone), 'a pin arrives')
+  const del = local(e, (d) => { deleteMessage(d, gone) })
+  deliver(c, del)
+  ok(view(c.doc) === view(e.doc) && Object.keys(c.doc.pins ?? {}).length === 0, 'deleting a pinned message removes its pin on every replica')
+}
+
+// ---- the mutant: pins as ONE value must lose one ------------------------------------
+// Same engine, same class map, same edits as the first pins block, but `pins`
+// is not listed as a map: it is content, so it syncs, as a single
+// last-writer-wins register.
+{
+  const WRONG = shape('channels', 'messages', 'text', ['reacts'], TALK_FIELDS)
+  class Wrong extends SyncEngine { constructor(actor: string) { super(actor, WRONG) } }
+  const [a, b] = pair(pinSeed(), Wrong)
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = local(a, (d) => { togglePin(d, m1, ANA.by, 10) })
+  const ob = local(b, (d) => { togglePin(d, m2, BEN.by, 11) })
+  deliver(a, ob); deliver(b, oa)
+  const n = pinsOf(a.doc, GENERAL).length
+  ok(n === 1 && view(a.doc) === view(b.doc), `mutant (pins not a map) loses a pin: ${n} of 2 survive — so the rows above are measuring the binding`)
+}
+
+// ---- mixed versions: a copy on the shape from before pins ----------------------------
+// What a build that predates the map does with a pin it is sent, and what
+// opening its saved file with this build does about it.
+{
+  const { pins: _pins, ...BEFORE_PINS } = TALK_FIELDS
+  void _pins
+  const OLD = shape('channels', 'messages', 'text', ['reacts'], BEFORE_PINS)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const s = pinSeed()
+  const [a] = pair(s)
+  const [, old] = pair(s, Old)
+  const m1 = a.doc.channels[0].messages[0].id
+  const oa = local(a, (d) => { togglePin(d, m1, ANA.by, 10) })
+  deliver(old, oa)
+  const literal = `pins.${m1}`
+  ok(Object.hasOwn(old.doc, literal) && old.doc.pins === undefined,
+    `a copy on the older shape writes the pin as a literal top-level key (${JSON.stringify(Object.keys(old.doc).filter((k) => k.startsWith('pins')))})`)
+  ok(pinsOf(old.doc, GENERAL).length === 0, 'where nothing reads it as a pin')
+  const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('pins')), 'and that copy never sends the key back')
+  const reopened = parseDoc(JSON.stringify(old.doc))
+  ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && pinned(reopened.doc) === `first:${ANA.by}` && reopened.repaired.length === 1,
+    'opening its saved file with this build folds the key back into the map: the pin is listed again')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

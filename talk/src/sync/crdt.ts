@@ -24,7 +24,7 @@ import { DOC_MAPS, TALK_FIELDS } from '../docclass.ts'
  * at once both land, in the same order on every replica (position keys, never
  * clocks); an edit is a text delta on that node; a delete is a tombstone that
  * beats a concurrent edit; a channel deleted while someone posts into it stays
- * deleted. Reactions merge per key through `DOC_MAPS`.
+ * deleted. Reactions and pins merge per key through `DOC_MAPS`.
  *
  * The class map is bound, so doc-level keys sync by ALLOWLIST: a replica emits
  * only what docclass.ts classes 'content' and never echoes a key a newer build

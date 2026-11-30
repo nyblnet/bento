@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The Bento authors
 //
 // What belongs to the READER, not to the talk: their name, their author id,
-// what they have read, and what they were in the middle of typing.
+// what they have read, which channels they muted, and what they were in the
+// middle of typing.
 //
 // None of it is ever written into the document. Two people opening the same
 // file are two readers — the same rule the suite follows for locale, theme and
@@ -36,7 +37,7 @@ export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().
 
 export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
 
-interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string> }
+interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true> }
 
 const key = (docId: string): string => `bento-talk-view-${docId}`
 const load = (docId: string): Marks => {
@@ -98,5 +99,21 @@ export function setDraft(docId: string, channelId: string, text: string): void {
   const drafts = (m.drafts ??= {})
   if (text) drafts[channelId] = text.slice(0, 16_000)
   else delete drafts[channelId]
+  save(docId, m)
+}
+
+/** Has this reader muted the channel? A muted channel shows no unread count
+ *  (a mention of the reader still shows). Nobody else is told, and it is not
+ *  in the file: muting says what one person would rather not follow. */
+export const isMuted = (docId: string, channelId: string): boolean => {
+  const muted = load(docId).muted
+  return !!muted && typeof muted === 'object' && Object.hasOwn(muted, channelId) && muted[channelId] === true
+}
+export function setMuted(docId: string, channelId: string, on: boolean): void {
+  const m = load(docId)
+  const muted = m.muted && typeof m.muted === 'object' ? m.muted : {}
+  if (on) muted[channelId] = true
+  else delete muted[channelId]
+  m.muted = muted
   save(docId, m)
 }

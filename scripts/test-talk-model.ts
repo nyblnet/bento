@@ -19,6 +19,11 @@
 //             and resolve the same way everywhere.
 //   MENTIONS  `mentions` is an optional list of claimed author ids; a file
 //             without it loads byte for byte.
+//   PINS      `pins` is an optional doc-level map, message id → who and when:
+//             pin and unpin, the cap, a delete takes its pin, a pin whose
+//             message is gone is not listed, a dotted key an older shape
+//             wrote is folded back, and a file without the field loads byte
+//             for byte.
 
 
 import {
@@ -26,6 +31,7 @@ import {
   reactionsOf, addChannel, renameChannel, setTopic, deleteChannel, search, cleanChannelName,
   messageCount, toPlainText, MAX_TEXT, type TalkDoc,
   threadRoot, threadRoots, threadOf, repliesOf, people, splitMentions, mentionIds, mentionsOf,
+  togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
 } from '../talk/src/model.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
@@ -162,7 +168,7 @@ console.log('bento/talk — the format\n')
   extra.mystery = 'from a newer build'
 
   for (const k of Object.keys(emptyDoc())) ok(k in TALK_FIELDS, `"${k}" has a field class`)
-  ok(DOC_MAPS.join() === 'reacts' && TALK_FIELDS.reacts === 'content', 'reactions are content, merged per key')
+  ok(DOC_MAPS.join() === 'reacts,pins' && TALK_FIELDS.reacts === 'content' && TALK_FIELDS.pins === 'content', 'reactions and pins are content, merged per key')
 
   ok(isOwner(d) && copyCanWrite(d.collab) && !isReaderCopy(d), 'the copy that made the talk is its owner and can write')
 
@@ -270,6 +276,90 @@ console.log('bento/talk — the format\n')
   const withField = JSON.stringify(d)
   const round = parseDoc(withField)
   ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withField, 'and a file that has the field loads byte for byte too')
+}
+
+// ---- pins -----------------------------------------------------------------------------------
+{
+  const d = emptyDoc('Pins')
+  const side = addChannel(d, 'side')!
+  const a = post(d, GENERAL, ANA, 'first', undefined, 1)!
+  const b = post(d, GENERAL, BEN, 'second', undefined, 2)!
+  const c = post(d, side.id, ANA, 'elsewhere', undefined, 3)!
+  ok(d.pins === undefined && pinsOf(d, GENERAL).length === 0 && !isPinned(d, a.id), 'a talk nobody pinned in has no pins field')
+  ok(togglePin(d, a.id, ANA.by, 100) === 'pinned' && JSON.stringify(d.pins) === JSON.stringify({ [a.id]: { by: ANA.by, at: 100 } }) && isPinned(d, a.id),
+    'a pin is one entry of a doc-level map: message id → who pinned it and when')
+  ok(togglePin(d, b.id, BEN.by, 200) === 'pinned' && togglePin(d, c.id, BEN.by, 300) === 'pinned'
+    && pinsOf(d, GENERAL).map((p) => p.message.id).join() === [b.id, a.id].join() && pinsOf(d, side.id).map((p) => p.message.id).join() === c.id,
+    'a channel lists its own pins, the newest pin first')
+  ok(pinsOf(d, GENERAL)[0].by === BEN.by && pinsOf(d, GENERAL)[0].at === 200 && pinsOf(d, 'c-nope').length === 0, 'each with who pinned it and when; an unknown channel has none')
+  ok(togglePin(d, a.id, BEN.by, 400) === 'unpinned' && !isPinned(d, a.id) && pinsOf(d, GENERAL).length === 1, 'anyone who can write can unpin what someone else pinned')
+  ok(togglePin(d, 'm-nope', ANA.by, 1) === 'none' && Object.keys(d.pins!).length === 2, 'a message that is not there cannot be pinned')
+  d.pins![a.id] = { by: ANA.by, at: 200 }
+  ok(pinsOf(d, GENERAL).map((p) => p.message.id).join() === [a.id, b.id].sort().join(), 'pins made at the same instant list in one order everywhere (by message id)')
+  delete d.pins![a.id]
+
+  // deleting a message takes its pin
+  ok(deleteMessage(d, b.id) && !Object.hasOwn(d.pins!, b.id) && Object.keys(d.pins!).join() === c.id, 'deleting a message removes its pin, and no other')
+
+  // a pin whose message is gone (a pin that raced the delete, a hand-made file)
+  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
+  ok(pinsOf(d, GENERAL).length === 0 && pinsOf(d, side.id).length === 1 && !pinsOf(d, side.id).some((p) => p.message.id === 'm-gone'), 'a pin whose message is gone is not listed')
+  ok(togglePin(d, a.id, ANA.by, 500) === 'pinned' && !Object.hasOwn(d.pins!, 'm-gone') && Object.keys(d.pins!).sort().join() === [a.id, c.id].sort().join(),
+    'and is dropped by the next pin')
+  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
+  const extra = post(d, GENERAL, ANA, 'to delete', undefined, 9)!
+  ok(deleteMessage(d, extra.id) && !Object.hasOwn(d.pins!, 'm-gone'), 'or by the next delete')
+  d.pins!['m-gone'] = { by: BEN.by, at: 999 }
+  ok(dropDanglingPins(d) === 1 && dropDanglingPins(d) === 0 && Object.keys(d.pins!).length === 2, 'dropping them is counted, and done once')
+  ok(deleteChannel(d, side.id) && !Object.hasOwn(d.pins!, c.id) && Object.keys(d.pins!).join() === a.id, 'deleting a channel removes the pins of its messages')
+
+  // the cap, per channel
+  const full = emptyDoc('Cap')
+  const other = addChannel(full, 'other')!
+  const ids: string[] = []
+  for (let i = 0; i <= MAX_PINS; i++) ids.push(post(full, GENERAL, ANA, `m${i}`, undefined, i)!.id)
+  const o = post(full, other.id, ANA, 'in the other channel', undefined, 1)!
+  ok(ids.slice(0, MAX_PINS).every((id, i) => togglePin(full, id, ANA.by, i) === 'pinned') && pinsOf(full, GENERAL).length === MAX_PINS, `a channel takes ${MAX_PINS} pins`)
+  const beforeFull = JSON.stringify(full)
+  ok(togglePin(full, ids[MAX_PINS], ANA.by, 99) === 'full' && JSON.stringify(full) === beforeFull, 'one more is refused, and the talk is unchanged')
+  ok(togglePin(full, o.id, ANA.by, 99) === 'pinned', 'the cap is per channel: another channel still pins')
+  ok(togglePin(full, ids[0], ANA.by, 99) === 'unpinned' && togglePin(full, ids[MAX_PINS], ANA.by, 99) === 'pinned', 'a full channel can still unpin, and then pin again')
+
+  // whatever a peer wrote in the map
+  const odd = emptyDoc('Odd')
+  const m = post(odd, GENERAL, ANA, 'x', undefined, 1)!
+  const m2 = post(odd, GENERAL, ANA, 'y', undefined, 2)!
+  odd.pins = { [m.id]: 'yes' as never, [m2.id]: { by: 7, at: 'soon' } as never }
+  ok(!isPinned(odd, m.id) && pinsOf(odd, GENERAL).length === 1 && pinsOf(odd, GENERAL)[0].by === '' && pinsOf(odd, GENERAL)[0].at === 0,
+    'an entry that is not an object is not a pin; one with the wrong fields is read as what it safely holds')
+  const notMap = parseDoc(JSON.stringify({ ...emptyDoc('NotMap'), pins: ['m1'] }))
+  ok(notMap.ok && notMap.doc.pins === undefined && notMap.repaired.includes('pins'), 'a pins field that is not a map is dropped on load, and reported')
+  const proto = emptyDoc('Proto')
+  proto.channels[0].messages.push({ id: '__proto__', by: 'u', name: 'n', at: 1, text: 'odd id' })
+  ok(togglePin(proto, '__proto__', ANA.by, 1) === 'none' && Object.getPrototypeOf(proto.pins ?? {}) === Object.prototype, 'a message id that is a prototype name is not pinned')
+
+  // the mixed-version fold: what a copy on a shape without the map wrote
+  const dotted = '{"format":"bento/talk","version":1,"docId":"d-dot","title":"Dotted","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u-ana","name":"Ana","at":5,"text":"one"},{"id":"m2","by":"u-ana","name":"Ana","at":6,"text":"two"}]}],"pins":{"m1":{"by":"u-ana","at":10}},"pins.m2":{"by":"u-ben","at":20},"pins.m1":{"by":"u-old","at":1},"other.key":7}'
+  const folded = parseDoc(dotted)
+  ok(folded.ok && !('pins.m2' in folded.doc) && !('pins.m1' in folded.doc) && JSON.stringify(folded.doc.pins!.m2) === '{"by":"u-ben","at":20}',
+    'a pin an older shape wrote as a literal "pins.<id>" key is folded back into the map on load')
+  ok(folded.ok && folded.doc.pins!.m1.by === 'u-ana' && folded.doc['other.key'] === 7, 'never over an entry the map already holds, and no other dotted key is touched')
+  ok(folded.ok && folded.repaired.length === 1 && pinsOf(folded.doc, GENERAL).map((p) => p.message.id).join() === 'm2,m1', 'the fold is reported once, and the folded pin is listed')
+  const again = parseDoc(JSON.stringify(folded.ok && folded.doc))
+  ok(again.ok && again.repaired.length === 0 && JSON.stringify(again.doc) === JSON.stringify(folded.ok && folded.doc), 'what it wrote back loads with nothing left to repair')
+  const noMap: Record<string, unknown> = { 'pins.m1': { by: 'u', at: 1 }, 'reacts.m1 👍 u': 5 }
+  ok(foldDottedMapKeys(noMap) === 2 && JSON.stringify(noMap) === '{"pins":{"m1":{"by":"u","at":1}},"reacts":{"m1 👍 u":5}}', 'the fold makes the map when there is none, for every doc-level map')
+  const alien: Record<string, unknown> = { pins: 'a newer shape', 'pins.m1': { by: 'u', at: 1 }, 'pins.': 1, '.pins': 2, 'pins.__proto__': { by: 'x', at: 1 } }
+  const alienBefore = JSON.stringify(alien)
+  ok(foldDottedMapKeys(alien) === 0 && JSON.stringify(alien) === alienBefore, 'a field that is not a map here is left alone with its dotted keys, and so is a key with no entry name')
+
+  // additive: a file from before the field, and one with it, both load byte for byte
+  const old = '{"format":"bento/talk","version":1,"docId":"d-old","title":"Old","channels":[{"id":"c-general","name":"general","messages":[{"id":"m1","by":"u-ana","name":"Ana","at":5,"text":"hi"}]}],"reacts":{"m1 👍 u-ben":7}}'
+  const loaded = parseDoc(old)
+  ok(loaded.ok && loaded.repaired.length === 0 && JSON.stringify(loaded.doc) === old && !('pins' in loaded.doc), 'a file written before `pins` existed loads byte for byte, with no pins field added')
+  const withPins = JSON.stringify(full)
+  const round = parseDoc(withPins)
+  ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withPins, 'and a file that has pins loads byte for byte too')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
