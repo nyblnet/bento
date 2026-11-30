@@ -192,10 +192,16 @@ export interface FillOpts {
   /** A draft in progress, restored on open (viewer state; never in the file). */
   loadDraft(): Answers | null
   saveDraft(answers: Answers | null): void
+  /** A response this window already sealed: mount on the page that hands it
+   *  back, not on an empty form. Set when fill mode is drawn again in another
+   *  language after Submit. */
+  resume?: Submitted
   /** Set on a collector copy: one device, many people. After Submit there is
    *  nothing to hand back (the host has kept the envelope): the confirmation
    *  offers "Next person" only, which blanks the form and then calls onNext.
-   *  The host gives no drafts in this mode. */
+   *  The host stores no drafts in this mode. Unmounting always hands it the
+   *  answers through saveDraft, so it can redraw the form in another language
+   *  with them, from memory. */
   collector?: { onNext(): void }
 }
 
