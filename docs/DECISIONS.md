@@ -18115,3 +18115,19 @@ its leaves in the directory's write paths
 - Guarded by rows in `scripts/test-directory-roster.ts`,
   `test-directory-deletion.ts` and `test-directory-log.ts`, with mutants in
   `test-directory-mutants.ts` and `test-directory-deletion-mutants.ts`.
+
+## 2026-11-30 — bento/mail: what an invitation may do to the calendar (provisional, recommended; unreleased)
+
+- **`From` is not proof, and the card says so.** It shows the organiser's
+  address and that the sender is not verified. The rules below stop someone
+  who only knows an event's UID. They do not stop a forged `From`; the person
+  does, by seeing what would change first.
+- **Nothing happens without a click.** If answering would change or remove a
+  stored event, the card lists every difference, fields it does not know
+  included, and a second click does it. If that list no longer holds by then,
+  nothing is done. A person's own note on the event counts as a difference.
+- **A message may change a stored event only if** it is from the STORED
+  organiser, names the same organiser, has a sequence not lower, and is about
+  the same thing (one date never changes a series). Every stored copy must
+  allow it. An event with no organiser is the person's own: no message may
+  change it. One-date changes are refused, not applied, for now.
