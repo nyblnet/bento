@@ -90,6 +90,8 @@ const MUTANTS: Mutant[] = [
     from: "  for (const k of Object.keys(h)) if (!HISTORY_KEYS.includes(k)) p.push(", to: "  for (const k of Object.keys(h)) if (false) p.push(" },
   { name: 'a mark need not be fixed by a NEWER release', row: 'G2 fixed-not-newer',
     from: "    if (cmpVersion(m.fixed, m.version) <= 0) p.push(", to: "    if (false) p.push(" },
+  { name: 'a release named as a fix can never be marked (a bad fix stays unmarkable)', row: 'G3 fix-marked-later',
+    from: "    if (seen.has(m.version)) p.push(`${m.version} is marked twice`)", to: "    if (marks.some((x) => x?.version === m.fixed)) p.push('its fix is itself marked')\n    if (seen.has(m.version)) p.push(`${m.version} is marked twice`)" },
   { name: 'markOf finds no mark (every genuine verdict reads unmarked)', row: 'G4 marked-release',
     from: "  return h.unsafe?.find((m) => m.version === version) ?? null", to: '  return null' },
 ]

@@ -457,10 +457,12 @@ export const MAX_MARKS = 256
 /**
  * The security floor's grammar (B5): the payload's top-level keys are exactly
  * app, v, releases and an optional `unsafe`, and every mark is exactly
- * {version, fixed, at, ref}, both versions held, fixed newer and itself
- * unmarked, unique, newest-first. STRICT: an unknown key must never silently
- * drop a mark. A release that fixes nothing newer can't be marked, so the
- * newest release is never below the floor.
+ * {version, fixed, at, ref}, both versions held, fixed newer, unique,
+ * newest-first. STRICT: an unknown key must never silently drop a mark. A
+ * fix may be marked later itself (its own mark names a newer fix): marks are
+ * never changed, so refusing that would leave a bad fix unmarkable. Every
+ * `fixed` is strictly newer, so a chain never loops and always ends at an
+ * unmarked release, and the newest release is never below the floor.
  */
 export function floorProblems(h: History | null | undefined): string[] {
   const p: string[] = []
@@ -471,8 +473,6 @@ export function floorProblems(h: History | null | undefined): string[] {
   if (!Array.isArray(marks)) { p.push('unsafe is not a list'); return p }
   if (marks.length > MAX_MARKS) { p.push(`more than ${MAX_MARKS} marks`); return p }
   const held = new Set(Array.isArray(h.releases) ? h.releases.map((e) => e?.version) : [])
-  const marked = new Set<string>()
-  for (const m of marks) if (m && typeof m === 'object' && typeof m.version === 'string') marked.add(m.version)
   const seen = new Set<string>()
   marks.forEach((m, i) => {
     if (!m || typeof m !== 'object' || Array.isArray(m)) { p.push(`mark ${i} is not an object`); return }
@@ -482,7 +482,6 @@ export function floorProblems(h: History | null | undefined): string[] {
     if (!held.has(m.version)) p.push(`mark on ${m.version}, which is not in the history`)
     if (!held.has(m.fixed)) p.push(`mark on ${m.version} is fixed by ${m.fixed}, which is not in the history`)
     if (cmpVersion(m.fixed, m.version) <= 0) p.push(`mark on ${m.version} is fixed by ${m.fixed}, which is not newer`)
-    if (marked.has(m.fixed)) p.push(`mark on ${m.version} is fixed by ${m.fixed}, which is itself marked`)
     if (seen.has(m.version)) p.push(`${m.version} is marked twice`)
     seen.add(m.version)
     const prev = marks[i - 1]

@@ -192,7 +192,7 @@
    "problem": "not newer"
   },
   {
-   "name": "fixed-is-marked",
+   "name": "fixed-is-marked-later",
    "unsafe": [
     {
      "version": "1.1.0",
@@ -207,9 +207,73 @@
      "ref": "BSA-2026-01"
     }
    ],
+   "ok": true,
+   "why": "1.1.0 fixed 1.0.0 and was itself marked later, fixed by 1.2.0: the chain ends at an unmarked release"
+  },
+  {
+   "name": "chain-of-three",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "0.9.0",
+     "fixed": "1.0.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": true,
+   "why": "every fix but the newest was marked in turn"
+  },
+  {
+   "name": "chain-loops",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.0.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
    "ok": false,
-   "why": "the fixing release must itself be above the floor",
-   "problem": "itself marked"
+   "problem": "not newer",
+   "why": "two releases can never name each other: a fix is strictly newer"
+  },
+  {
+   "name": "chain-marks-the-newest",
+   "unsafe": [
+    {
+     "version": "1.2.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "problem": "not newer",
+   "why": "the end of a chain, the newest release, can never be marked"
   },
   {
    "name": "newest-marked",
@@ -385,7 +449,7 @@
    "why": "1.0.0's mark changed (fixed and ref): a mark is never changed"
   },
   {
-   "name": "more-marks",
+   "name": "fix-marked-later",
    "held": [
     {
      "version": "1.0.0",
@@ -408,8 +472,35 @@
      "ref": "BSA-2026-01"
     }
    ],
+   "ok": true,
+   "why": "1.1.0 fixes 1.0.0 and is now marked itself; 1.0.0's mark is unchanged"
+  },
+  {
+   "name": "fix-marked-later-mark-repointed",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "B"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
    "ok": false,
-   "why": "1.1.0 fixes 1.0.0 but is now marked itself"
+   "why": "marking the fix never re-points the older mark: a mark is never changed"
   },
   {
    "name": "more-marks-valid",
@@ -515,6 +606,27 @@
    "verdict": "genuine",
    "mark": "BSA-2026-01",
    "why": "genuine, and the verdict carries the mark"
+  },
+  {
+   "name": "marked-fix",
+   "file": "../served/genuine-1.1.0-shared-runtime.html",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-02"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "verdict": "genuine",
+   "mark": "BSA-2026-02",
+   "why": "a release that fixed an older one and was marked later carries its own mark"
   },
   {
    "name": "unmarked-release",

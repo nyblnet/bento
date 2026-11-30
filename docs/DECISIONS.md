@@ -17704,9 +17704,15 @@ fixes it.
   and could disagree with the history it refers to; inside the history the
   mark is atomic with the release that fixes it and rides every existing path.
 - **The floor is a set, not a number.** A release is below the floor iff it is
-  marked. `fixed` must be a newer release in the same history and itself
-  unmarked, so the newest release can never be marked and "open it in the
-  newest" is always well-defined.
+  marked. `fixed` must be a strictly newer release in the same history, so the
+  newest release can never be marked and "open it in the newest" is always
+  well-defined.
+- **A fix can be marked later.** If the release that fixed an earlier one turns
+  out to have a problem too, it is marked with its own newer fix; the older
+  mark keeps naming it, unchanged. Because every `fixed` is strictly newer, a
+  chain of marks can't loop and always ends at an unmarked release. Requiring
+  an unmarked `fixed` would combine with permanent marks so that a bad fix
+  could never be marked at all.
 - **Strict grammar.** The payload's top-level keys are exactly `app`, `v`,
   `releases` and the optional `unsafe`; anything else is refused, so a typo
   can never silently drop a mark. Marks are unique, newest-first, at most 256;
@@ -17719,11 +17725,16 @@ fixes it.
 - **The genuine verdict carries the mark.** `verifyServed` and
   `verifyServedHeld` answer `genuine` with a required `unsafe` field (the mark,
   or null). Genuine still means "this is our release"; the floor is the host's
-  second question, but no host can read the first answer without the second.
+  second question. The type makes a TypeScript host see the field; it does not
+  make any host act on it. At this entry NO host refuses a marked release.
+  bento/home in a browser is the first to enforce marks. The browser extension
+  (plain JavaScript: its `prepare()` reads only `genuine` and would run a marked
+  release) and the native hosts do not: each must refuse marked releases
+  before it launches.
 - **Shipped behaviour is unchanged.** No shipped app imports gate 1, published
   histories carry no marks and verify exactly as before, and neither the update
   manifest nor the shipped self-updater changes. Native hosts parse histories
   leniently today and must port these rules before they offer identity.
 - Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
   `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
-  corpus) and four mutants in `scripts/test-gate1-mutants.ts`.
+  corpus) and five mutants in `scripts/test-gate1-mutants.ts`.
