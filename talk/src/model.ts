@@ -815,20 +815,3 @@ export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
 
 export const messageCount = (doc: TalkDoc): number =>
   doc.channels.reduce((n, c) => n + c.messages.length, 0)
-
-/** The whole talk as markdown-ish plain text, one channel after another. */
-export function toPlainText(doc: TalkDoc): string {
-  const out: string[] = [`# ${doc.title}`, '']
-  for (const c of doc.channels) {
-    out.push(`## #${c.name}`, '')
-    for (const m of c.messages) {
-      const when = m.at ? new Date(m.at).toISOString().replace('T', ' ').slice(0, 16) : ''
-      out.push(`**${m.name || 'someone'}** ${when}`.trim())
-      if (m.text) out.push(m.text)
-      // an attachment is named, never included: the export is text
-      for (const f of filesOf(m)) out.push(`[attachment: ${safeFileName(f.name)} (${humanBytes(f.size)})]`)
-      out.push('')
-    }
-  }
-  return out.join('\n')
-}
