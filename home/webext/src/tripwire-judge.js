@@ -316,7 +316,7 @@ export function observationFailures(obs) {
   if (obs.role === 'library' && (!obs.viaWorker || obs.cspFrom === 'navigation') && !obs.bytes && !obs.crossSite) out.push({ rule: 'bytes-unread' })
   // the sign-in host has no worker (worker-src 'none'): its bytes come from the navigation, always cached
   // (Cache-Control: no-cache), so they are unread only for a navigation another site started
-  if (obs.role === 'signin' && !obs.bytes && !obs.crossSite) out.push({ rule: 'bytes-unread' })
+  if (obs.role === 'signin' && !obs.crossSite && !obs.bytes) out.push({ rule: 'bytes-unread' })
   if (!(obs.size > 0)) out.push({ rule: 'size-unread' })
   if (obs.complete === false) out.push({ rule: 'incomplete' })
   // the library's caches and worker registrations are always readable (empty, in stage 1): unread is no pass

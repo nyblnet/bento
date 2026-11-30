@@ -43,7 +43,9 @@ export const ORPHAN_MS = 10000
 /** How long the list may be unreachable before the person is told nothing is being checked. */
 export const NEVER_MS = 3 * 24 * 3600 * 1000
 // caps, again here: the content script is ours, but its numbers are the page's doing
-const MAX_SCRIPTS = 64, MAX_FLAGS = 64, MAX_CACHE = 200, MAX_WORKERS = 16, MAX_LOADED = 64, MAX_STR = 512, MAX_ELEMENTS = 4096, MAX_TEXT = 4 * 1024 * 1024
+const MAX_SCRIPTS = 64, MAX_FLAGS = 64, MAX_CACHE = 200, MAX_WORKERS = 16, MAX_STR = 512, MAX_ELEMENTS = 4096, MAX_TEXT = 4 * 1024 * 1024
+
+const MAX_LOADED = 64
 
 const roleOf = (origin) => (origin === LIBRARY_ORIGIN ? 'library' : FRAME_ORIGINS.includes(origin) ? 'frame' : origin === SIGNIN_ORIGIN ? 'signin' : null)
 const patterns = () => [LIBRARY_ORIGIN, ...FRAME_ORIGINS, SIGNIN_ORIGIN].map((o) => `${o}/*`)
@@ -115,7 +117,8 @@ function senderRole(sender) {
   const role = roleOf(origin)
   if (!role || sender.id !== chrome.runtime.id) return null
   // the library and the sign-in host are top-level pages (frame-ancestors 'none'); the frame page only ever runs framed
-  if ((role === 'library' || role === 'signin') && sender.frameId !== 0) return null
+  if (role === 'library' && sender.frameId !== 0) return null
+  if (role === 'signin' && sender.frameId !== 0) return null
   if (role === 'frame' && sender.frameId === 0) return null
   return { role, origin }
 }
