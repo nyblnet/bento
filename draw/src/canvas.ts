@@ -37,12 +37,26 @@ import {
 import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, routeEdge } from './router.ts'
 import { Grid } from './spatial.ts'
-import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
+import { FONT, LINE_HEIGHT, edgeMarkup, esc, itemsBounds, labelLayout, pageSvg, safeColor, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
 export interface Camera { x: number; y: number; z: number }
+
+/**
+ * Somebody else who has this drawing open: the page they are on and what they
+ * hold. EVERY FIELD IS PEER-SUPPLIED. The name is whatever their copy sent, so
+ * it is only ever written as escaped text; the colour goes through safeColor;
+ * the ids are looked up in the model and never written anywhere.
+ */
+export interface CanvasPeer { name: string; color: string; at: string; sel: readonly string[] }
+
+/** Outlines drawn per peer at most: a peer that claims to hold ten thousand
+ *  shapes must not cost ten thousand nodes on everyone else's screen. */
+const PEER_SEL_MAX = 60
+const PEER_NAME_MAX = 40
+const PEER_FALLBACK = '#8FA3BF'
 
 export interface CanvasHooks {
   /** the tool changed (a placed shape returns to Select) */
@@ -122,6 +136,8 @@ export class Canvas {
   private clip = ''
   /** id → item for the page shown; dropped whenever the model may have moved */
   private lookup: Map<string, Item> | null = null
+  /** everyone else present, on any page; the overlay shows those on this one */
+  private peers: CanvasPeer[] = []
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -494,6 +510,8 @@ export class Canvas {
       const rot = s.rot ? ` transform="rotate(${s.rot} ${p.x + (s.w * z) / 2} ${p.y + (s.h * z) / 2})"` : ''
       return `<rect class="${cls}" x="${p.x}" y="${p.y}" width="${s.w * z}" height="${s.h * z}"${rot}/>`
     }
+    // under the local selection, so this person's own outline and handles win
+    if (this.peers.length) out += this.peerMarkup()
     if (this.target) { const s = shapeOf(page, this.target); if (s) out += outline(s, 'd-target') }
     for (const id of sel) {
       const it = itemOf(page, id)
@@ -543,8 +561,65 @@ export class Canvas {
       const pts = this.ghost.routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
       out += `<polyline class="d-ghost" points="${pts}"/>`
     }
-    // every number above is computed here; no text from the drawing is in it
+    // Every number above is computed here and no text from the drawing is in
+    // it. The one piece of outside text is a peer's name, escaped in
+    // peerMarkup, and a peer's colour, which passed safeColor.
     this.overlay.innerHTML = out
+  }
+
+  /** Who else is here and what they hold (main.ts, from the session's
+   *  presence). Peers on other pages are kept and simply not drawn. */
+  setPeers(list: readonly CanvasPeer[]): void {
+    this.peers = list.map((p) => ({ name: String(p.name ?? ''), color: String(p.color ?? ''), at: String(p.at ?? ''), sel: Array.isArray(p.sel) ? p.sel : [] }))
+    this.paintOverlay()
+  }
+
+  /**
+   * Each present collaborator's selection, outlined in their colour with their
+   * name beside it. Screen space, like the local selection, so the line stays
+   * one weight at any zoom.
+   *
+   * The selection is all presence carries: there is no pointer position on the
+   * wire, so no cursor is drawn here.
+   */
+  private peerMarkup(): string {
+    const z = this.cam.z
+    const page = this.page
+    let out = ''
+    for (const peer of this.peers) {
+      if (peer.at !== this.pageShown) continue
+      // esc as well as safeColor: the value lands inside an attribute
+      const color = esc(safeColor(peer.color, PEER_FALLBACK))
+      let tag: Pt | null = null
+      let drawn = 0
+      for (const id of peer.sel) {
+        if (drawn >= PEER_SEL_MAX) break
+        const it = typeof id === 'string' ? itemOf(page, id) : undefined
+        if (!it) continue
+        drawn++
+        let at: Pt
+        if (isEdge(it)) {
+          const r = this.routeOf(it)
+          const flat = r.flat.map((p) => this.toScreen(p))
+          out += `<polyline class="d-peer d-peer-edge" stroke="${color}" points="${flat.map((q) => `${q.x},${q.y}`).join(' ')}"/>`
+          at = flat[0] ?? this.toScreen(r.a)
+        } else {
+          const p = this.toScreen({ x: it.x, y: it.y })
+          const rot = it.rot ? ` transform="rotate(${it.rot} ${p.x + (it.w * z) / 2} ${p.y + (it.h * z) / 2})"` : ''
+          out += `<rect class="d-peer" stroke="${color}" x="${p.x - 3}" y="${p.y - 3}" width="${it.w * z + 6}" height="${it.h * z + 6}" rx="3"${rot}/>`
+          at = { x: p.x - 3, y: p.y - 3 }
+        }
+        if (!tag || at.y < tag.y) tag = at
+      }
+      if (!tag) continue
+      // THE NAME IS TEXT. It goes through esc() into a <text> node and nowhere
+      // else: whatever a peer calls itself, it is characters on the screen.
+      const name = [...(peer.name.trim() || t('Guest'))].slice(0, PEER_NAME_MAX).join('')
+      const w = this.measure(name, 11, true) + 12
+      out += `<g class="d-peer-tag"><rect fill="${color}" x="${tag.x}" y="${tag.y - 19}" width="${w}" height="17" rx="4"/>`
+        + `<text class="d-peer-name" x="${tag.x + 6}" y="${tag.y - 6.5}">${esc(name)}</text></g>`
+    }
+    return out
   }
 
   /** The four dots a connector can be pulled from, just outside each side. */

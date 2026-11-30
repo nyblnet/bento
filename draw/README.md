@@ -21,11 +21,41 @@ unreleased first slice. It has no release, no version on
 build: its shell looks for updates at `bento.page/releases/draw/`, where
 nothing is published.
 
-What this slice does not have yet, stated plainly:
+**Drawing together is wired up.** A drawing uses the suite's shared sync
+engine, and the file is the capability: you share a drawing by handing
+someone a copy of it.
 
-- **No live collaboration.** The model is shaped for the shared sync engine
-  (flat properties, one item array per page), but no session is wired up. A
-  drawing is edited by one person at a time.
+- Two tabs of one file on the same machine stay in step with no server and
+  no network.
+- **Start live session** (the Live button in the bar) connects this drawing to
+  the relay, end-to-end encrypted: the relay passes sealed changes it cannot
+  read. A drawing nobody has started a session on never opens a connection,
+  and its saved file does not either.
+- **Save an invite copy** makes a file that joins the drawing and can draw,
+  under its own device key. **Save a view-only copy** makes one that follows
+  the drawing live and cannot change it: it holds no signing key. Only the
+  copy that started the session can make invites.
+- **Save a reading copy** is the drawing as it is now, locked, with no room.
+  **Duplicate as a new drawing** is the same drawing under a new identity.
+- Each person's selection is outlined on everyone else's canvas in their
+  colour, with their name. The name is yours, kept by your browser, never
+  written into the drawing.
+
+What that does not do yet:
+
+- **No live cursors.** Presence carries the page a person is on and what they
+  have selected, not where their pointer is.
+- **Undo beside other people is last-writer-wins on what it restores.** Undo
+  puts back the items your step touched and nothing else, so it never reverts
+  a colleague's change to another shape. On the same shape it restores the
+  whole item as it was before your step, which overwrites what somebody else
+  changed on that item since.
+- **Two people moving one shape at the same moment** are settled per
+  property: both screens agree, but `x` may come from one person and `y` from
+  the other.
+
+What this slice does not have at all, stated plainly:
+
 - **No importers.** It opens `bento/draw` files and nothing else. "Replace
   from JSON" takes a `bento/draw` document.
 - **No translated catalogs.** Every UI string goes through `t()`, and the
@@ -133,6 +163,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-sync.ts      # merging: two and three replicas, copies, undo beside a colleague
 ```
 
 The browser rigs drive the built file with Playwright, so build first
@@ -142,6 +173,7 @@ install:
 ```sh
 node scripts/test-draw-boot-browser.mjs     # the quick headless load and save round trip
 node scripts/test-draw-editor-browser.mjs   # gestures, password, 5,000 shapes, refusals
+node scripts/test-draw-live-browser.mjs     # drawing together: dormant by default, two tabs, undo, the copies
 ```
 
 All of them are registered in `.github/actions/validate-draw/action.yml` and
@@ -167,6 +199,10 @@ script or a test harness can tell at once what state the file is in:
 | `save(picker = false)` | Save the file. `true` asks where to save. |
 | `serialize()` | The document as JSON text. |
 | `file()` | The whole file as a save would write it now (encrypted, if a password is set). |
+| `read()` | The document with no sharing keys in it: what a tool should be handed. |
+| `session` | The live session, or `null` where the file has none (a reading copy, a file from a newer version). |
+| `peers()` | Who else has this drawing open: `{ actor, name, color, at, sel }` each, `at` being a page id and `sel` item ids. |
+| `live()` | `'off'`, `'connecting'`, `'open'` or `'closed'`: the relay connection. Same-machine tabs sync while it is `'off'`. |
 | `loadDoc(json)` | Replace the drawing from `bento/draw` JSON text. The file keeps its identity and mode. Throws if the text is not a readable drawing. |
 | `describe()` | The drawing as text: each shape and what it connects to. |
 | `exportSvg(selectionOnly = false)` | The current page, or the selection, as a standalone SVG document (a string). |

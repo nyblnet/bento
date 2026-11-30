@@ -50,10 +50,16 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
       await addVersion(store.doc)
     }
   }
-  store.on('doc', () => {
+  const later = (): void => {
     clearTimeout(timer)
     timer = setTimeout(() => { void write() }, DEBOUNCE_MS)
-  })
+  }
+  store.on('doc', later)
+  // What a colleague drew while this tab was open is in memory and, until the
+  // next save, nowhere else: it is kept like this person's own changes. The
+  // snapshot never holds the room's keys (the kernel leaves `collab` out), and
+  // a restore keeps the OPEN file's (keepIdentity).
+  store.on('remote', later)
   void (async () => {
     const id = store.doc.docId
     if (isBodySealed()) { await clearRecovery(id); return }

@@ -15,11 +15,12 @@ import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, saveFile, serializeAuto, currentFileName, canWriteInPlace, parseEnvelope,
-  decryptEnvelope, setEncryptionPassword, isEncryptionActive, type EncEnvelope,
+  decryptEnvelope, setEncryptionPassword, isEncryptionActive, writeUpdatedFileAs, type EncEnvelope,
 } from '../../kernel/src/save.ts'
-import { checkForUpdates, applyUpdate, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts'
+import { checkForUpdates, applyUpdate, offlineEnabled, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts'
+import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { startTheme, setTheme, themeChoice, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
+import { lsGet, lsJson, lsSet, lsSetJson } from '../../kernel/src/storage.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
@@ -33,6 +34,15 @@ import { Store } from './store.ts'
 import { Canvas, Z_MAX, Z_MIN, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
+import { SyncSession, type SyncNotice } from './sync/session.ts'
+import { duplicateAsNew, forClipboard, inviteCopy, isOwner, isReaderCopy, readerCopy, readingCopy, stampSync } from './share.ts'
+import { safeColor } from './svg.ts'
+
+/** The name other people see beside this person's selection. The READER's, not
+ *  the drawing's: kept beside the browser under the key the whole suite uses
+ *  for a person's name, and never written into the file. */
+const NAME_KEY = 'bento-author'
+const myName = (): string => (lsGet(NAME_KEY) ?? '').trim()
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -77,6 +87,7 @@ const ICON = {
   undo: icon('<path d="M9 7H5V3"/><path d="M5 7a8 8 0 1 1-1.5 8"/>'),
   redo: icon('<path d="M15 7h4V3"/><path d="M19 7a8 8 0 1 0 1.5 8"/>'),
   outline: icon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+  live: icon('<circle cx="12" cy="12" r="2.5"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.5 4.5a10.6 10.6 0 0 0 0 15M19.5 4.5a10.6 10.6 0 0 1 0 15"/>'),
   more: icon('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
   front: icon('<rect x="8" y="8" width="12" height="12" rx="1.5" fill="currentColor"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>'),
   back: icon('<rect x="4" y="4" width="12" height="12" rx="1.5"/><path d="M20 8v11a1 1 0 0 1-1 1H8" fill="none"/>'),
@@ -174,7 +185,51 @@ function open(text: string): void {
 
 function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired: string[]): void {
   const store = new Store(doc)
-  store.readOnly = !!frozen || doc.readonly === true
+  // Three unrelated reasons to open locked: a build that does not understand
+  // the file, a sealed reading copy, and a live copy that may only follow.
+  const reader = isReaderCopy(doc)
+  const sealed = doc.readonly === true && !doc.collab
+  store.readOnly = !!frozen || doc.readonly === true || reader
+
+  // ── the live session
+  //
+  // Same-machine tabs of one file sync at once (BroadcastChannel, which never
+  // leaves the machine). THE RELAY IS NOT DIALLED HERE: only when the file
+  // arrived shared or the person starts a live session (tryJoin, below). A
+  // frozen file or a reading copy has no session at all: there is nothing it
+  // may send and no room it belongs to. A view-only copy has one, because it
+  // follows the drawing, and it stays locked: the session writes what arrives
+  // straight into the document, past `readOnly`.
+  const session = frozen || sealed ? null : new SyncSession(store)
+
+  // A DRAWING GOES LIVE ONLY WHEN ITS HOLDER SAYS SO. The kernel mints sharing
+  // credentials at creation with `on: true`, and a saved file that carries
+  // them joins the relay the next time it is opened. So a drawing that has
+  // never been live is written with `on: false` (disarm, run before every
+  // write), and "Start live session" is what arms it. After that every copy
+  // joins on open, because then the file really did arrive shared.
+  let armed = !!doc.collab && doc.collab.on !== false
+  const disarm = (): void => { if (!armed && store.doc.collab) store.doc.collab.on = false }
+  /** Before EVERY write of this drawing: dormant unless it has been live, and
+   *  carrying this replica's sync state so the file rejoins as a true fork. */
+  const beforeWrite = (): void => { disarm(); stampSync(store, session) }
+
+  type LiveState = 'off' | 'connecting' | 'open' | 'closed'
+  const liveState = (): LiveState => (session ? onlineTransport()?.status ?? 'off' : 'off')
+  let watched: unknown = null
+  const watchTransport = (): void => {
+    const tr = onlineTransport()
+    if (!tr || tr === watched) return
+    watched = tr
+    const prev = tr.onStatus
+    tr.onStatus = (st) => { prev?.(st); paintLive() }
+  }
+  const tryJoin = (): void => {
+    if (!session || offlineEnabled()) return
+    if (armed && sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
+    watchTransport()
+  }
+  const canInvite = (): boolean => !!session && armed && isOwner(store.doc) && sharingOn(store)
 
   const bar = el('header', 'd-bar')
   const main = el('div', 'd-main')
@@ -264,6 +319,12 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     paintOutline()
   }, t('Outline'))
   bOutline.setAttribute('aria-pressed', 'false')
+  const liveLabel = el('span', 'd-label')
+  const bLive = button(ICON.live, t('Live session'), () => liveDialog())
+  bLive.classList.add('d-live')
+  bLive.append(liveLabel)
+  // nothing to offer where there is no session: a reading copy, a newer file
+  bLive.hidden = !session
   const status = el('span', 'd-status')
   status.setAttribute('role', 'status')
   const bSave = el('button', 'd-btn d-primary', t('Save'))
@@ -274,12 +335,15 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     alignEnd: true,
     fill: () => {
       more.item(t('Save a copy…'), () => void save(true))
+      more.item(t('Save a reading copy…'), () => void saveCopy('reading'), { hint: t('The drawing as it is now, locked, with no way back in') })
+      more.item(t('Duplicate as a new drawing…'), () => void saveCopy('duplicate'), { hint: t('The same drawing under a new identity') })
       more.separator()
       more.item(t('Export page as SVG'), () => exportSvg(false))
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
-      more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
+      // forClipboard: the drawing, never the keys to its room
+      more.item(t('Copy document JSON'), () => void copy(JSON.stringify(forClipboard(store.doc), null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.separator()
       more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
@@ -296,12 +360,12 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   more.trigger.innerHTML = ICON.more
 
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bLive, el('span', 'd-grow'), status, more.root)
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
       bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline,
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, bLive,
       el('span', 'd-grow'), status, bSave, more.root,
     )
   }
@@ -367,6 +431,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     const name = currentFileName()
     document.title = `${store.dirty ? '• ' : ''}${store.doc.title} · bento/draw`
     if (frozen) status.textContent = t('Made by a newer bento/draw: open read-only')
+    else if (reader) status.textContent = t('View-only: follows the drawing live')
     else if (store.readOnly) status.textContent = t('Read-only')
     else status.textContent = store.dirty ? t('Edited') : name ? t('Saved') : ''
     bSave.title = name
@@ -561,6 +626,10 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   }
 
   store.on('doc', () => { paintStatus(); paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
+  // Somebody else's change: the same chrome, repainted. Nothing here may
+  // close what this person has open, so the page tabs are rebuilt only when
+  // the page list itself may have moved.
+  store.on('remote', () => { paintStatus(); paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
   store.on('dirty', paintStatus)
   store.on('view', () => {
     if (store.pageId !== lastPage) { lastPage = store.pageId; paintPages(); placeCamera(); saveView() }
@@ -575,6 +644,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
+    beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -588,6 +658,170 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     if (result === 'downloaded') toast(t('This browser cannot write back to the file, so a copy was downloaded.'))
     else if (result === 'copied') toast(t('Copy saved'))
   }
+
+  // ── the copies somebody else is handed (share.ts says what each may do)
+  //
+  // Written through the kernel's share-export path: serializeAuto, so a copy
+  // taken out of a password-protected drawing is encrypted under the same
+  // password, and writeUpdatedFileAs WITHOUT keepHandle, so the open file's
+  // handle is never retargeted. If it were, the next ⌘S would write the full
+  // drawing, owner key and all, over the copy that was just handed out.
+  type CopyKind = 'invite' | 'viewonly' | 'reading' | 'duplicate'
+  async function buildCopy(kind: CopyKind): Promise<DrawDoc | null> {
+    disarm()
+    if (kind === 'invite') {
+      const key = store.doc.collab?.ownerPriv
+      return canInvite() && key ? inviteCopy(store.doc, await mintInvite(key, 'writer')) : null
+    }
+    if (kind === 'viewonly') return liveState() === 'off' ? null : readerCopy(store.doc)
+    if (kind === 'reading') return readingCopy(store.doc)
+    return duplicateAsNew(store.doc)
+  }
+  async function saveCopy(kind: CopyKind): Promise<void> {
+    const said: Record<CopyKind, [string, string, string]> = {
+      invite: ['invite', t('Invite copy saved: send it to bring someone in'), t('Only the copy that started this live session can make invites.')],
+      viewonly: ['view-only', t('View-only copy saved'), t('Start a live session first: a view-only copy follows one.')],
+      reading: ['reading', t('Reading copy saved'), ''],
+      duplicate: ['new', t('New drawing saved: open that file to use it'), ''],
+    }
+    const [suffix, done, refused] = said[kind]
+    try {
+      const out = await buildCopy(kind)
+      if (!out) { toast(refused); return }
+      if (await writeUpdatedFileAs(await serializeAuto(out), out, { suffix })) toast(done)
+    } catch (e) {
+      toast(t('Could not save: {why}', { why: (e as Error).message }))
+    }
+  }
+
+  // ── the live session: the bar button, its dialog, the people in it
+  interface PeerView { actor: string; name: string; color: string; at: string; sel: string[]; away?: boolean }
+  const peers = (): PeerView[] => (session?.peers() ?? []).map((p) => ({
+    actor: p.actor, name: p.name, color: p.color, at: p.slide, sel: Array.isArray(p.sel) ? p.sel : [], away: p.away,
+  }))
+  /** set while the dialog is open: repaints its changing part */
+  let repaintLiveDialog: (() => void) | null = null
+  function paintLive(): void {
+    const state = liveState()
+    const n = peers().length
+    bLive.dataset.state = state
+    const long = state === 'off' ? (n ? t('{n} here on this device', { n: String(n + 1) }) : t('Start live session'))
+      : state === 'open' ? (n ? t('Live · {n} here', { n: String(n + 1) }) : t('Live'))
+        : state === 'connecting' ? t('Connecting…') : t('Offline')
+    liveLabel.textContent = state === 'off' ? (n ? String(n + 1) : t('Live'))
+      : state === 'open' ? (n ? t('Live · {n}', { n: String(n + 1) }) : t('Live'))
+        : state === 'connecting' ? t('Connecting…') : t('Offline')
+    bLive.setAttribute('aria-label', long)
+    bLive.title = state === 'off'
+      ? t('Start live session: draw with other copies of this file in real time, end-to-end encrypted')
+      : t('Live session')
+    canvas.setPeers(peers())
+    repaintLiveDialog?.()
+  }
+
+  function startLive(): void {
+    if (!session) return
+    if (offlineEnabled()) { toast(t('Offline mode is on in this browser.')); return }
+    armed = true
+    session.enableSharing()
+    void startSharing(session, store).then(() => {
+      watchTransport()
+      paintLive()
+      toast(t('Live: send someone an invite copy to bring them in'))
+    })
+  }
+  function stopLive(): void {
+    if (!session) return
+    stopSharing(session, store)
+    armed = false
+    watched = null
+    paintLive()
+    toast(t('Stopped sharing'))
+  }
+
+  function liveDialog(): void {
+    if (!session) return
+    const body = el('div', 'd-form')
+    const about = el('p', 'd-hint')
+    const lab = el('label', '', t('Your name, as others see it'))
+    const name = el('input')
+    name.type = 'text'
+    name.maxLength = 60
+    name.value = myName()
+    name.placeholder = t('Guest')
+    name.autocomplete = 'name'
+    name.addEventListener('change', () => {
+      lsSet(NAME_KEY, name.value.trim().slice(0, 60))
+      // a presence event: the session tells the others under the new name
+      store.emit('view')
+      paintDialog()
+    })
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur() })
+    lab.append(name)
+    const head = el('p', 'd-caption', t('Here now'))
+    const list = el('ul', 'd-people')
+    const copies = el('div', 'd-copies')
+    const invite = el('button', 'd-btn', t('Save an invite copy…'))
+    invite.type = 'button'
+    invite.title = t('Joins this drawing live and can draw')
+    const viewonly = el('button', 'd-btn', t('Save a view-only copy…'))
+    viewonly.type = 'button'
+    viewonly.title = t('Follows this drawing live and cannot change it')
+    copies.append(invite, viewonly)
+    const kept = el('p', 'd-hint', t('The relay keeps a live drawing for 30 days after anyone last used it. Your saved file is the record.'))
+    body.append(about, lab, head, list, copies, kept)
+    const toggle = el('button', 'd-btn')
+    toggle.type = 'button'
+    const done = el('button', 'd-btn d-primary', t('Done'))
+    done.type = 'button'
+
+    function paintDialog(): void {
+      const state = liveState()
+      about.textContent = reader ? t('This is a view-only copy. It follows the drawing live and cannot change it.')
+        : state === 'off' ? t('This drawing is not live. Start a live session and every copy of this file that is open joins it, end-to-end encrypted: the relay passes sealed changes it cannot read.')
+          : state === 'open' ? t('This drawing is live. Every copy of this file that is open joins it, end-to-end encrypted: the relay passes sealed changes it cannot read.')
+            : state === 'connecting' ? t('Connecting to the relay…')
+              : t('The relay is not reachable. What you draw is kept in this file and sent when it is.')
+      // Built from text nodes: a name is whatever the other copy sent.
+      const row = (who: string, color: string | null, where: string, away = false): HTMLElement => {
+        const li = el('li', away ? 'away' : '')
+        const dot = el('span', 'd-dot')
+        if (color) dot.style.background = safeColor(color, '')
+        li.append(dot, el('span', 'd-who', who))
+        if (where) li.append(el('span', 'd-where', where))
+        return li
+      }
+      const pageName = (id: string): string => (id === store.pageId ? '' : store.doc.pages.find((p) => p.id === id)?.name ?? '')
+      list.replaceChildren(
+        row(t('{name} (you)', { name: myName() || t('Guest') }), null, ''),
+        ...peers().map((p) => row(p.name.trim().slice(0, 60) || t('Guest'), p.color, pageName(p.at), p.away)),
+      )
+      invite.disabled = !canInvite()
+      viewonly.disabled = state === 'off' || !readerCopy(store.doc)
+      toggle.textContent = state === 'off' ? t('Start live session') : t('Stop sharing')
+      // a view-only copy has no session of its own to start or stop
+      toggle.hidden = reader
+      copies.hidden = reader
+    }
+
+    const dlg = createDialog({ title: t('Live session'), content: body, actions: [toggle, done], onClose: () => { repaintLiveDialog = null } })
+    toggle.addEventListener('click', () => { if (liveState() === 'off') startLive(); else stopLive(); paintDialog() })
+    invite.addEventListener('click', () => { dlg.close(); void saveCopy('invite') })
+    viewonly.addEventListener('click', () => { dlg.close(); void saveCopy('viewonly') })
+    done.addEventListener('click', () => dlg.close())
+    repaintLiveDialog = paintDialog
+    paintDialog()
+    dlg.open()
+  }
+
+  if (session) {
+    session.onPeers(paintLive)
+    session.onNotice((n) => toast(noticeText(n)))
+    tryJoin()
+    // a drawing REPLACED under us may carry different credentials
+    store.on('doc', tryJoin)
+  }
+  paintLive()
 
   function download(text: string, name: string, type: string): void {
     const a = el('a')
@@ -721,7 +955,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) void applyUpdate(found, store.doc) })
+    apply.addEventListener('click', () => { if (found) { beforeWrite(); void applyUpdate(found, store.doc) } })
     body.append(upStatus)
     createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] }).open()
   }
@@ -780,7 +1014,16 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(store.doc),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => serializeAuto(store.doc),
+    file: () => { beforeWrite(); return serializeAuto(store.doc) },
+    /** the drawing with no sharing keys in it: what a tool should be handed */
+    read: () => forClipboard(store.doc),
+    /** the live session, or null where this file has none (a reading copy, a
+     *  file from a newer build) */
+    session,
+    /** who else has this drawing open: name, colour, page and selection */
+    peers,
+    /** 'off' | 'connecting' | 'open' | 'closed': the relay, not same-device tabs */
+    live: liveState,
     loadDoc,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
@@ -805,4 +1048,22 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     updates: { version: APP_VERSION },
     i18n: i18nApi,
   })
+}
+
+/** What the relay refused, in words somebody can act on. The wording is
+ *  bento/slides' and bento/talk's, so the suite says one thing when live sync
+ *  goes wrong. */
+function noticeText(n: SyncNotice): string {
+  switch (n.code) {
+    case 'too-large':
+      return t('That change is too large to share live (about 1 MB max). It is saved in your copy, but collaborators will not see it.')
+    case 'room-full':
+      return t('This live session has run out of room. Your change is saved in your copy, but collaborators will not see it.')
+    case 'storage-failed':
+      return t('The live session could not store that change. It is saved in your copy, but collaborators will not see it.')
+    case 'rate-limited':
+      return t('Too many changes at once: live sync is catching up.')
+    default:
+      return t('The live session refused a change. It is saved in your copy.')
+  }
 }

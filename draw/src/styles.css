@@ -135,6 +135,11 @@ html, body {
 .d-h { fill: #fff; stroke: #2f6fed; stroke-width: 1.5; }
 .d-h-connect { fill: #2f6fed; stroke: #fff; }
 .d-h-end { fill: #fff; stroke: #2f6fed; stroke-width: 2; }
+/* somebody else's selection: their colour, a dashed line so it is never taken
+   for this person's own, and their name on a tag of the same colour */
+.d-peer { fill: none; stroke-width: 2; stroke-dasharray: 6 3; }
+.d-peer-edge { stroke-width: 5; stroke-opacity: 0.45; stroke-dasharray: none; stroke-linejoin: round; stroke-linecap: round; }
+.d-peer-name { font: 600 11px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #10151d; }
 .d-marquee { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 4 3; }
 .d-ghost { fill: none; stroke: #2f6fed; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
 
@@ -187,6 +192,20 @@ html, body {
 .d-tab-edit { font: inherit; width: 120px; padding: 4px 6px; border: 1px solid var(--blue); border-radius: 7px; background: var(--field); color: var(--ink); }
 .d-zoom .d-btn { min-width: 28px; min-height: 28px; padding: 3px 6px; }
 .d-pct { min-width: 52px; font-variant-numeric: tabular-nums; }
+
+/* ————— the live session ————— */
+.d-live[data-state="open"] { color: var(--accent); font-weight: 600; }
+.d-live[data-state="closed"] { color: var(--bad); }
+.d-live[hidden] { display: none; }
+.d-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.d-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.d-people li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.d-people li.away { opacity: 0.55; }
+.d-dot { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); border: 1px solid var(--line); }
+.d-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-where { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.d-copies { display: flex; flex-wrap: wrap; gap: 6px; }
+.d-copies .d-btn { border-color: var(--line); }
 
 .d-note {
   position: absolute; z-index: 12; top: 10px; left: 50%; transform: translateX(-50%);
