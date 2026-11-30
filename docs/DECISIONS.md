@@ -17973,6 +17973,24 @@ there is no route to delete either. An upload already running is not stopped.
 - **A reply or forward quotes text.** The composer has no HTML, so nothing from
   a message's markup leaves the sealed frame that way.
 
+## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
+
+- **One way out, with an exact check.** `outgoing()` filters account fields
+  (that never stops a save), then looks for each token the page HOLDS in the
+  values, before any bytes exist, and stops the write if it finds one. It is
+  never a guess: a "looks like a token" scan would stop someone saving ordinary
+  mail. Values, not finished text: JSON escapes and `.ics` folds. The bytes
+  are made from the copy it returns, so nothing changes between check and
+  write. A rig lists every way out; a new one fails until it uses this.
+- **The cache has no outbox.** A password has to clear the plain-text cache, so
+  the cache cannot also promise to keep unsent mail.
+- **Turning on a password waits for the clear**, and a clear that fails or is
+  held up is reported, never taken as done. The clear and a marker (only the
+  document's id) are one transaction, and every write checks the marker in its
+  own, so a tab that never heard of the password cannot write plain text back.
+- **On `file://` and opaque origins the cache is memory only**, like sign-ins:
+  local files may share storage. On https an unprotected document's cache is
+  plain text.
 ## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
 
 The directory keeps a transparency log of roster changes from launch. At

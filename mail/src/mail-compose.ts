@@ -17,9 +17,9 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
-import { buildMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
+import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
-import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize } from './mail-ui.ts';
+import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 
 const FROM_KEY = 'bento-mail-from';
 
@@ -280,7 +280,12 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     actions: [
       {
         label: t('Download .eml'), tip: t('A file any mail program can open and send'),
-        run: () => { download(binaryToBytes(source()), `${safeName(subject.value.trim(), t('message'))}.eml`, 'message/rfc822'); return false; },
+        run: () => {
+          const raw = source();
+          const out = exportOut(ctx, { raw, name: subject.value, decoded: decoded(parseMessage(raw)) }, 'message');
+          if (out) download(binaryToBytes(out.raw), `${safeName(out.name.trim(), t('message'))}.eml`, 'message/rfc822');
+          return false;
+        },
       },
       { label: t('Save draft'), kind: 'primary', tip: t('Keep it in the Drafts folder of this file'), run: saveDraft },
     ],

@@ -9,8 +9,9 @@ import './styles.css';
 import { configureApp } from '../../kernel/src/app.ts';
 import { capturePristine, readEmbeddedDoc, saveFile } from '../../kernel/src/save.ts';
 import { startTheme } from '../../kernel/src/theme.ts';
-import { i18nApi } from './i18n.ts';
+import { t, i18nApi } from './i18n.ts';
 import { parseDoc, FORMAT, type MailDoc } from './model.ts';
+import { outgoing, HeldTokenError } from './outgoing.ts';
 import { Store } from './store.ts';
 import { mountChrome, APP_NAME } from './chrome.ts';
 import { mountViews, viewerTz } from './views.ts';
@@ -80,7 +81,17 @@ const store = new Store(doc);
 // fallback; the app says when and with what.
 async function save(forcePicker = false): Promise<void> {
   const rev = store.rev;
-  const result = await saveFile(store.doc, forcePicker);
+  let out: MailDoc;
+  try {
+    out = outgoing('doc', store.doc);     // before any bytes, or any file picker
+  } catch (e) {
+    if (!(e instanceof HeldTokenError)) throw e;
+    chrome.alert(t('Not saved. A sign-in token is in this document, at {place}. Remove it, then save again.', { place: e.place }));
+    chrome.paintSave();
+    return;
+  }
+  chrome.alert('');
+  const result = await saveFile(out, forcePicker);
   // 'copied' wrote a DIFFERENT file, so the open document is still unsaved.
   if (result === 'saved' || result === 'saved-as' || result === 'downloaded') store.markSaved(rev);
   else chrome.paintSave();
@@ -106,7 +117,7 @@ addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault();
   store, chrome,
   show: ctx.show,
   save: (picker = false) => save(picker),
-  serialize: () => JSON.stringify(store.doc),
+  serialize: () => JSON.stringify(outgoing('doc', store.doc)),
   loadDoc: (json: string) => {
     const next = parseDoc(json);
     if (!next.ok) {

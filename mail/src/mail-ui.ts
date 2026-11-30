@@ -10,6 +10,9 @@
 import { el } from './chrome.ts';
 import { t, locale } from './i18n.ts';
 import { wallTime } from './search.ts';
+import type { AppContext } from './ctx.ts';
+import { outgoing, HeldTokenError } from './outgoing.ts';
+import { bytesToBinary, type ParsedMessage } from './mime.ts';
 
 // ─────────────────────────────────────────────────────────────────── icons
 
@@ -289,6 +292,30 @@ export function byteSize(n: number): string {
 }
 
 // ─────────────────────────────────────────────────────────────── downloads
+
+/** Data an export is made from, checked (outgoing.ts); null, with a message
+ *  that stays on screen, when it holds a sign-in token. */
+export function exportOut<T>(ctx: AppContext, value: T, place: string): T | null {
+  try {
+    const out = outgoing('part', value, place);
+    ctx.chrome.alert('');
+    return out;
+  } catch (e) {
+    if (!(e instanceof HeldTokenError)) throw e;
+    ctx.chrome.alert(t('Not saved. A sign-in token is in what you are saving, at {place}.', { place: e.place }));
+    return null;
+  }
+}
+
+/** What a message says once decoded: its source may hide it in base64 or
+ *  quoted-printable, so a check of the source alone is not enough. */
+export function decoded(p: ParsedMessage): unknown {
+  return {
+    headers: p.headers, people: [p.from, p.to, p.cc, p.bcc, p.replyTo],
+    subject: p.subject, text: p.text, html: p.html, calendar: p.calendar.map((c) => c.text),
+    files: [...p.attachments, ...p.inline].map((f) => ({ name: f.filename, content: bytesToBinary(f.bytes) })),
+  };
+}
 
 /** Hand bytes to the browser as a file to save. Nothing is opened or rendered. */
 export function download(bytes: Uint8Array, filename: string, type: string): void {

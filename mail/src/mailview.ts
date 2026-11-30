@@ -34,8 +34,7 @@ import {
 import { parseQuery, matches, bodyText, type Query } from './search.ts';
 import {
   icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
-  listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem,
-} from './mail-ui.ts';
+  listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
 import { createReader, showSource, type MessageAction } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
 import { readMailFiles } from './mail-import.ts';
@@ -794,7 +793,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   function exportEml(m: StoredMessage) {
     // byte for byte what was received
-    download(binaryToBytes(m.raw), `${safeName(m.sum.subject, t('message'))}.eml`, 'message/rfc822');
+    const out = exportOut(ctx, { raw: m.raw, name: m.sum.subject, decoded: decoded(parseMessage(m.raw)) }, 'message');
+    if (out) download(binaryToBytes(out.raw), `${safeName(out.name, t('message'))}.eml`, 'message/rfc822');
   }
 
   function messageAction(what: MessageAction, item: ThreadMessage) {

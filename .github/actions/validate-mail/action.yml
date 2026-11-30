@@ -85,3 +85,12 @@ runs:
       # in a stated zone, the body index. Also the starter mail's shape.
       shell: bento-step {0}
       run: node scripts/test-mail-thread.ts
+
+    - name: Mail sign-in custody rig
+      # The exact check on everything the app writes: a held token stops it, a
+      # token-like string in ordinary mail does not, and every way out of the
+      # app is known. Where a sign-in is kept, by where the page runs. The
+      # AES-GCM wrap: a moved or altered ciphertext does not open, and the IV
+      # never repeats.
+      shell: bento-step {0}
+      run: node scripts/test-mail-grants.ts
