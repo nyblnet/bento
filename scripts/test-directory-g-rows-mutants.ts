@@ -61,7 +61,7 @@ const MUTANTS: Mutant[] = [
   // R-cs: G2, countersign only at ripening
   m('R-cs the request is countersigned at once (as the model\'s design first read)', ['R-cs'],
     { file: ROSTER, from: 'return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt })',
-      to: "return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt, ...(await countersign(this.env, { rosHash: p.hash, requestedAt: now, ripenedAt: p.ripensAt, auth: 'm', cause: null })) })" }),
+      to: "return out(202, { ros: a.ros, requestedAt: now, ripensAt: p.ripensAt, ...(await (async (rip) => ({ rip, ripSig: await countersign(this.env, rip) }))(ripText(this.env, { rosHash: p.hash, requestedAt: now, ripenedAt: p.ripensAt, auth: 'm', cause: null }))) })" }),
   // R1-adel, R1-burn-adel, R-cs-adel: the same three for a staged deletion (deletion.js and the shared void op)
   m('R1-adel a deletion is carried out at once (no 72 h wait)', ['R1-adel'],
     { file: DELETION, from: 'requestedAt: now, ripensAt: now + DELETE_WAIT_MS,', to: 'requestedAt: now, ripensAt: now + 1,' },

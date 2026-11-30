@@ -42,7 +42,7 @@ const MUTANTS: Mutant[] = [
   { name: 'a deletion with no time is executed (Number(undefined) clock)', file: 'deletion.js',
     from: '  if (!Number.isSafeInteger(p.ripensAt) || !Number.isSafeInteger(p.requestedAt) || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false\n', to: '' },
   { name: 'the deletion record is signed AFTER the purge (nothing is kept when the key is missing)', file: 'deletion.js',
-    from: '  const rec = await signRecord(obj.env, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, {" },
+    from: '  const rec = await signRecord(obj.env, s, address, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, s, address, {" },
   // D-A1
   { name: "D-A1: Cancel's cooldown for member changes only (main's rule)", file: 'roster.js',
     from: "        const until = kind === 'member' || kind === 'deletion' ? now + ROSTER_LIMITS.voidCooldownMs : null", to: "        const until = kind === 'member' ? now + ROSTER_LIMITS.voidCooldownMs : null" },
@@ -126,7 +126,7 @@ const MUTANTS: Mutant[] = [
   { name: 'M6: the run holds no hold (a Cancel or Remove during it is accepted, then overridden)', file: 'deletion.js',
     from: "  await obj.takeHold(now, 'delete')\n", to: '' },
   { name: 'M7: the alarm during a run is set at the run\'s endless hold', file: 'roster.js',
-    from: "next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0))", to: 'next.push(Math.max(p.ripensAt, h ? h.until : 0))' },
+    from: "next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))", to: 'next.push(Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))' },
   { name: 'n5: an index call is not bounded in time (a call that never settles holds the run open)', file: 'obindex.js',
     from: "reject(Object.assign(new Error(`obindex ${op} timed out`), { code: 'timeout' })) }, OB_TIMEOUT_MS)", to: "reject(Object.assign(new Error(`obindex ${op} timed out`), { code: 'timeout' })) }, OB_TIMEOUT_MS * 1000)" },
   { name: 'n5: the bound outlasts the hold', file: 'obindex.js', from: 'export const OB_TIMEOUT_MS = MAIL_TIMEOUT_MS', to: 'export const OB_TIMEOUT_MS = MAIL_TIMEOUT_MS + 10_000' },
