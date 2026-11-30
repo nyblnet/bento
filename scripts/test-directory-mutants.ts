@@ -58,7 +58,7 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 
 type Edit = { from: string; to: string }
 /** `also`: further edits in the same file, for a rule held at two doors */
-type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
+type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | 'rosterlog.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
 const MUTANTS: Mutant[] = [
   // --- the first design's routes, retired ---
   { name: 'retired routes served again (fall through)', file: 'worker.js',
@@ -859,7 +859,21 @@ const MUTANTS: Mutant[] = [
   { name: 'vrf: the challenge never compared', file: 'vrf.js',
     from: '  return c2 === D.c ? gammaToHash(D.Gamma) : null', to: '  return gammaToHash(D.Gamma)' },
   { name: 'vrf: the RFC 6979 nonce takes h_string unhashed', file: 'vrf.js',
-    from: '  const h1 = await sha256(hString)', to: '  const h1 = hString.subarray(1)' },
+    from: '  const h1 = await sha256(hString)', to: '  const h1 = hString.subarray(1)' },  // --- the roster log object (rosterlog.js) ---
+  { name: 'rlog grammar: an unknown leaf type accepted', file: 'rosterlog.js', from: "export const LEAF_TYPES = 'gqrvdi'", to: "export const LEAF_TYPES = 'gqrvdix'" },
+  { name: 'rlog grammar: t1 > t2 accepted', file: 'rosterlog.js', from: '  if (t2 !== null && t1 > t2) return null\n', to: '' },
+  { name: 'rlog: append writes a g leaf', file: 'rosterlog.js', from: "  if (L.T === 'g') return json(400, { error: 'genesis' })\n", to: '' },
+  { name: 'rlog: the backdating check removed', file: 'rosterlog.js', from: "  if (L.at < cpAt - LOG_LIMITS.SKEW_MS) return json(409, { error: 'backdated' })\n", to: '' },
+  { name: 'rlog: the floor check removed from append', file: 'rosterlog.js', from: "  if (L.t1 < cfg.floor || (L.t2 !== null && L.t2 < cfg.floor)) return json(400, { error: 'floor' })\n", to: '' },
+  { name: 'rlog: the future check removed', file: 'rosterlog.js', from: "  if (L.at > now + LOG_LIMITS.SKEW_MS || L.t1 > now + LOG_LIMITS.SKEW_MS) return json(400, { error: 'future' })\n", to: '' },
+  { name: 'rlog: the genesis drift check removed', file: 'rosterlog.js', from: "    if (!ok) { console.log('roster log: the configuration no longer matches the genesis leaf'); return false }\n", to: '' },
+  { name: 'rlog: node hashes without the 0x01 prefix', file: 'rosterlog.js', from: 'export async function nodeHash(l, r) { return sha256(cat([0x01], l, r)) }', to: 'export async function nodeHash(l, r) { return sha256(cat(l, r)) }' },
+  { name: 'rlog: a witness outage holds back the self-signed checkpoint', file: 'rosterlog.js', from: "    await s.put('cp:latest', note)\n", to: '' },
+  { name: 'rlog: witness cosignatures kept unverified', file: 'rosterlog.js',
+    from: "      if (await crypto.subtle.verify({ name: 'Ed25519' }, key, raw.subarray(12), enc.encode(cosignedMessage(secs, body)))) out += line + '\\n'",
+    to: "      out += line + '\\n'" },
+  { name: 'rlog: no retry after a witness 409', file: 'rosterlog.js', from: '{ old = Number(text.trim()); continue }', to: '{ return \'\' }' },
+  { name: 'rlog: a missing witness list refused (it must be allowed)', file: 'rosterlog.js', from: "JSON.parse(env.LOG_WITNESSES ?? '[]')", to: 'JSON.parse(env.LOG_WITNESSES)' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -915,6 +929,7 @@ const JUDGED_BY: Record<string, string[]> = {
   'browsers.js': ['test-directory-browsers.ts'],
   'retire.js': ['test-directory-browsers.ts'],
   'vrf.js': ['test-directory-log.ts'],
+  'rosterlog.js': ['test-directory-log.ts'],
 }
 for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 

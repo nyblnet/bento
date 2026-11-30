@@ -17420,3 +17420,40 @@ agent only about a bento/id identity that actor proved in this session
   'unproven' rows, with mutants) and `scripts/test-slides-people-tiers-browser.mjs`
   (peers carrying real identity possession proofs: unproven, fork, reader,
   label, membership, whoami once, the recheck, each with a mutant).
+
+## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
+
+The directory keeps a transparency log of roster changes from launch. At
+launch it only writes the log and publishes witnessed checkpoints; nothing
+reads it yet, and there is no entry, proof or index route. Leaves are
+permanent, so every format a later client will check is fixed now
+(`server/directory/src/rosterlog.js`, `src/vrf.js`):
+
+- **The account index is a VRF output, never a hash of the address.**
+  idx = ECVRF-P256-SHA256-TAI (RFC 9381, suite 0x01) over
+  `bento-rlog/1/addr\n` + the normalised address, under a VRF key of the
+  log's own. The proof is RFC 9381's, unmodified, so anyone holding the
+  address can check an index belongs to it; without the address, the index
+  says nothing. The RFC's B.1 vectors are the fixture.
+- **One leaf line, strict grammar.** `rl1.<T>.<idx>.<t1>.<t2>.<commit>`, T one
+  of g (genesis), q (request queued), r (ripening), v (void or cancel), d
+  (deletion record), i (incident record). An unknown type, an extra field, a
+  non-canonical encoding or t1 > t2 is refused. The commit is a salted hash
+  of the statement; per-account salts come from a secret the account's
+  deletion destroys, so after deletion no leaf of it can be opened again.
+- **RFC 6962 tree, C2SP checkpoints and witnesses.** Leaf 0 is a genesis leaf
+  naming the origin, the VRF key, the log key and the minimum countersign
+  date; a configuration that no longer matches it stops every operation
+  rather than silently starting a second log. Checkpoints are C2SP signed
+  notes under an Ed25519 log key, made hourly while the log grows and sent to
+  each configured C2SP witness; a witness that is down never holds back an
+  append or the self-signed checkpoint, and a cosignature is kept only once
+  it verifies.
+- **Time rules.** No leaf may carry a time before the minimum countersign
+  date, claim a time earlier than the last checkpoint (less a five-minute
+  skew), or lie in the future, except a queued request's ripening time.
+- **Three keys, three purposes.** The log key and the VRF key are minted
+  offline (`server/directory/logkeys.mjs`), separate from the directory's
+  countersign key and the release key.
+- Guarded by `scripts/test-directory-log.ts` (fast tier), with its mutants in
+  `scripts/test-directory-mutants.ts`.

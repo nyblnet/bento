@@ -34,6 +34,7 @@ import { PAGE_HEADERS, VOID_CSS, VOID_HTML, VOID_JS, VOID_PATHS } from './voidpa
 import { ObIndex } from './obindex.js'
 import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
+import { RosterLog } from './rosterlog.js'
 
 export const LIMITS = {
   // per IP per hour. challengeAddr (an enrolment's challenge), challengeAddrHome
@@ -336,7 +337,7 @@ async function route(req, env) {
 /** The sealed audience of a deletion request's challenge (challenge.js). */
 const DELETE_AUDIENCE = 'adel'
 
-export { Roster, ObIndex }
+export { Roster, ObIndex, RosterLog }
 
 // --- the per-IP ledger ----------------------------------------------------------------
 // Keys on HMAC(daySalt, ip); the salt is minted in storage per UTC day and

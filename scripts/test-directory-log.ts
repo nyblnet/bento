@@ -13,19 +13,35 @@
 //     point off the curve are each refused;
 //   · the index of an address is that VRF over "bento-rlog/1/addr\n" + the
 //     address, and is never a plain hash of the address under any prefix the
-//     directory uses.
+//     directory uses;
+//   · the log object (rosterlog.js): the leaf grammar, strict; a genesis leaf
+//     written at boot from the configuration; an RFC 6962 tree (the reference
+//     vectors, and roots, inclusion and consistency proofs for sizes 1..33
+//     against a naive implementation); C2SP checkpoints whose signature an
+//     independent Ed25519 verify accepts; a local test witness
+//     (scripts/lib/test-witness.mjs) that cosigns, refuses a bad proof,
+//     resyncs after a 409, and whose outage never stops an append or the
+//     self-signed checkpoint; the time rules (floor, backdating, future); an
+//     identical leaf appended once; configuration drift and missing keys
+//     answering 500 to every op.
 
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { prove, verify, proofToHash, publicKey, accountIndex, addressAlpha, PI_LEN, ADDR_PREFIX, _internals } from '../server/directory/src/vrf.js'
 import { addressKey } from '../server/directory/src/address.js'
+import { RosterLog, MerkleStore, LOG_LIMITS, ZERO_IDX, parseLeaf, buildLeaf, commitOf, leafHash, vkeyOf, checkpointBody } from '../server/directory/src/rosterlog.js'
+import { b64uEnc } from '../kernel/src/statements.ts'
+// @ts-ignore: a .mjs helper
+import { testWitness, verifyConsistency } from './lib/test-witness.mjs'
+import nodeCrypto from 'node:crypto'
+import { mintLogKeys } from '../server/directory/logkeys.mjs'
 
 let fails = 0, passes = 0
 const ok = (c: unknown, n: string) => { if (c) { passes++; if (process.env.ROWS) console.log('ok   ' + n) } else { fails++; console.log('FAIL ' + n) } }
 const hx = (s: string) => Uint8Array.from(Buffer.from(s, 'hex'))
 const xh = (b: Uint8Array | null) => (b ? Buffer.from(b).toString('hex') : 'null')
-const enc = (s: string) => new TextEncoder().encode(s)
 const sha = async (b: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
+const enc = (s: string) => new TextEncoder().encode(s)
 
 // ---------- row 1: RFC 9381 B.1 vectors ----------
 const fixture = JSON.parse(fs.readFileSync(new URL('../server/directory/fixtures/ecvrf-p256-tai.json', import.meta.url), 'utf8'))
@@ -89,6 +105,304 @@ for (const v of fixture.vectors) {
   const sk2 = sk.slice(); sk2[5] ^= 1
   ok(xh((await accountIndex(sk2, addr)).idx) !== xh(idx), 'index: another VRF key gives another idx (the index needs the secret)')
 }
+
+// ---------- the log object (rosterlog.js) ----------
+const MINUTE = 60_000, HOUR = 60 * MINUTE
+let now = Date.parse('2027-01-10T09:00:00Z')
+const realNow = Date.now
+Date.now = () => now
+const FLOOR = Date.parse('2027-01-01T00:00:00Z')
+const SKEW = LOG_LIMITS.SKEW_MS
+const ORIGIN = 'id.bento.test/roster-log/v1'
+
+/** A Durable Object's storage, KV API only (the roster rig's shape), with an alarm the rig fires by hand. */
+function store() {
+  const m = new Map<string, unknown>()
+  const st = {
+    m, alarm: null as number | null,
+    storage: {
+      async get(k: string) { return structuredClone(m.get(k)) },
+      async put(k: string, v: unknown) { m.set(k, structuredClone(v)) },
+      async delete(k: string | string[]) { for (const x of ([] as string[]).concat(k)) m.delete(x) },
+      async list(o?: { prefix?: string }) { return new Map([...m].filter(([k]) => !o?.prefix || k.startsWith(o.prefix)).sort(([a], [b]) => (a < b ? -1 : 1))) },
+      async setAlarm(t: number) { st.alarm = t },
+      async getAlarm() { return st.alarm },
+    },
+  }
+  return st
+}
+const logKp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
+const logJwk = await crypto.subtle.exportKey('jwk', logKp.privateKey)
+const logPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', logKp.publicKey))
+const vrfSk = crypto.getRandomValues(new Uint8Array(32)); vrfSk[0] &= 0x7f; vrfSk[31] |= 1
+const logVkey = await vkeyOf(ORIGIN, 0x01, logPubRaw)
+const W = await testWitness({ name: 'witness.test/w1', origin: ORIGIN, logVkey })
+function logEnv(over: Record<string, unknown> = {}) {
+  return {
+    LOG_ORIGIN: ORIGIN, LOG_KEY_NAME: ORIGIN, LOG_KEY_JWK: JSON.stringify(logJwk), VRF_KEY: b64uEnc(vrfSk),
+    MIN_COUNTERSIGN_AT: String(FLOOR), LOG_WITNESSES: JSON.stringify([{ name: W.name, vkey: W.vkey, url: 'https://witness.test/w1' }]),
+    LOG_WITNESS_FETCH: (u: string, i: RequestInit) => W.fetch(u, i), DIR_KID: 'dir-1', ...over,
+  } as Record<string, unknown>
+}
+const st = store()
+let log = new RosterLog(st as never, logEnv() as never)
+const op = async (body: unknown, l = log) => { const r = await l.fetch(new Request('https://log/', { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, j: await r.json() as Record<string, any> } }
+/** Fire the alarm the way the runtime does: it is cleared first. */
+async function fire(l = log, s = st) { s.alarm = null; await l.alarm() }
+const sizeNow = async () => (await st.storage.get('size')) as number
+const idxOf = async (a: string) => b64uEnc((await accountIndex(vrfSk, a)).idx)
+const zcommit = await commitOf(new Uint8Array(0), 'x')
+
+// ---------- row 3: leaf grammar ----------
+{
+  const idx = await idxOf('alice@example.com')
+  const good: string[] = [
+    `rl1.q.${idx}.${FLOOR}.${FLOOR + 72 * HOUR}.${zcommit}`, `rl1.r.${idx}.${FLOOR}.${FLOOR}.${zcommit}`, `rl1.v.${idx}.${FLOOR}..${zcommit}`,
+    `rl1.d.${idx}.0.9007199254740991.${zcommit}`, `rl1.i.${ZERO_IDX}.${FLOOR}..${zcommit}`, `rl1.g.${ZERO_IDX}.${FLOOR}..${zcommit}`,
+  ]
+  ok(good.every((t) => parseLeaf(t) !== null), 'grammar: one leaf of each type (g q r v d i), times at 0 and at 2^53-1, reads')
+  ok(parseLeaf(good[1])!.at === FLOOR && parseLeaf(`rl1.r.${idx}.${FLOOR}.${FLOOR + 5}.${zcommit}`)!.at === FLOOR + 5 && parseLeaf(good[0])!.at === FLOOR, 'grammar: at() is t2 for r and d, t1 for the others')
+  const bad: [string, string][] = [
+    [`rl1.x.${idx}.${FLOOR}..${zcommit}`, 'an unknown type'],
+    [`rl1.q.${idx.slice(1)}.${FLOOR}.${FLOOR}.${zcommit}`, 'a 42-char idx'],
+    [`rl1.q.${idx}A.${FLOOR}.${FLOOR}.${zcommit}`, 'a 44-char idx'],
+    [`rl1.q.${idx}.0${FLOOR}.${FLOOR}.${zcommit}`, 'a leading zero'],
+    [`rl1.q.${idx}.${FLOOR}.${FLOOR}.${zcommit}.x`, 'an extra field'],
+    [`rl1.q.${idx}.${FLOOR}..${zcommit}`, 'a q without t2'],
+    [`rl1.v.${idx}.${FLOOR}.${FLOOR}.${zcommit}`, 'a v with t2'],
+    [`rl1.q.${ZERO_IDX}.${FLOOR}.${FLOOR}.${zcommit}`, 'a per-account leaf with the zero idx'],
+    [`rl1.i.${idx}.${FLOOR}..${zcommit}`, 'an incident leaf with an account idx'],
+    [`rl1.q.${idx}.${FLOOR + 1}.${FLOOR}.${zcommit}`, 't1 > t2'],
+    [`rl1.q.${idx.slice(0, 42)}B.${FLOOR}.${FLOOR}.${zcommit}`, 'a non-canonical last idx char'],
+    [`rl1.q.${idx}.${FLOOR}.${FLOOR}.${zcommit}\n`, 'a trailing newline'],
+    [`RL1.q.${idx}.${FLOOR}.${FLOOR}.${zcommit}`, 'another version tag'],
+    [`rl1.q.${idx}.9007199254740992.9007199254740993.${zcommit}`, 'a time past 2^53-1'],
+    [`rl1.q.${idx}.${FLOOR}.${FLOOR}.${zcommit.slice(1)}`, 'a short commit'],
+  ]
+  for (const [t, why] of bad) ok(parseLeaf(t) === null, `grammar: refused, ${why}`)
+  let threw = false
+  try { buildLeaf({ T: 'q', idx, t1: FLOOR, commit: zcommit }) } catch { threw = true }
+  ok(threw, 'grammar: buildLeaf throws on a leaf out of grammar')
+  const r = await op({ op: 'append', leaf: good[5] })
+  ok(r.status === 400 && r.j.error === 'genesis', 'grammar: a g leaf is refused by append (only boot writes it)')
+  const r2 = await op({ op: 'append', leaf: bad[0][0] })
+  ok(r2.status === 400 && r2.j.error === 'grammar' && (await sizeNow()) === 1, 'grammar: append refuses an out-of-grammar leaf and stores nothing')
+}
+
+// ---------- genesis ----------
+{
+  const g = parseLeaf((await st.storage.get('leaf:000000000000')) as string)!
+  const payload = (await st.storage.get('genesis')) as string
+  ok(payload === `rlg.${ORIGIN}.${b64uEnc(publicKey(vrfSk))}.${b64uEnc(logPubRaw)}.dir-1`, 'genesis: the payload names the origin, the VRF key, the log key and the directory kids')
+  ok(g.T === 'g' && g.t1 === FLOOR && g.t2 === null && g.idx === ZERO_IDX && g.commit === (await commitOf(new Uint8Array(0), payload)), 'genesis: leaf 0 is g, t1 = MIN_COUNTERSIGN_AT, an unsalted commit to the payload')
+  const info = await op({ op: 'info' })
+  ok(info.j.genesis === payload && info.j.minCountersignAt === FLOOR && info.j.logKey === logVkey && info.j.vrfPub === b64uEnc(publicKey(vrfSk)) && info.j.witnesses[0] === W.vkey, 'genesis: info carries it, the floor, the log vkey, the VRF key and the witnesses')
+}
+
+// ---------- row 4: the Merkle tree ----------
+{
+  const naiveMth = async (D: Uint8Array[]): Promise<Uint8Array> => {
+    if (D.length === 0) return sha(new Uint8Array(0))
+    if (D.length === 1) return sha(new Uint8Array([0, ...D[0]]))
+    let k = 1; while (k * 2 < D.length) k *= 2
+    return sha(new Uint8Array([1, ...(await naiveMth(D.slice(0, k))), ...(await naiveMth(D.slice(k)))]))
+  }
+  const naivePath = async (m: number, D: Uint8Array[]): Promise<Uint8Array[]> => {
+    if (D.length === 1) return []
+    let k = 1; while (k * 2 < D.length) k *= 2
+    return m < k ? [...(await naivePath(m, D.slice(0, k))), await naiveMth(D.slice(k))] : [...(await naivePath(m - k, D.slice(k))), await naiveMth(D.slice(0, k))]
+  }
+  const naiveSub = async (m: number, D: Uint8Array[], b: boolean): Promise<Uint8Array[]> => {
+    if (m === D.length) return b ? [] : [await naiveMth(D)]
+    let k = 1; while (k * 2 < D.length) k *= 2
+    return m <= k ? [...(await naiveSub(m, D.slice(0, k), b)), await naiveMth(D.slice(k))] : [...(await naiveSub(m - k, D.slice(k), false)), await naiveMth(D.slice(0, k))]
+  }
+  const vec = JSON.parse(fs.readFileSync(new URL('../server/directory/fixtures/rfc6962-merkle.json', import.meta.url), 'utf8'))
+  const vs = store(), vt = new MerkleStore(vs.storage)
+  let vok = xh(await vt.root(0)) === vec.rootHashes[0]
+  for (let i = 0; i < vec.leaves.length; i++) {
+    await vt.append(i, await leafHash(hx(vec.leaves[i])))
+    vok &&= xh(await vt.root(i + 1)) === vec.rootHashes[i + 1]
+  }
+  for (let l = 0; l < vec.nodeHashes.length; l++) for (let i = 0; i < vec.nodeHashes[l].length; i++) vok &&= xh(await vt.node(l, i)) === vec.nodeHashes[l][i]
+  ok(vok && vec.rootHashes.length === 9, 'merkle: the RFC 6962 reference tree (8 leaves): every root 0..8 and every stored node hash')
+  const D: Uint8Array[] = [], ms = store(), mt = new MerkleStore(ms.storage)
+  let roots = true, incl = true, cons = true, verified = true, tamperedRefused = true
+  for (let n = 1; n <= 33; n++) {
+    D.push(crypto.getRandomValues(new Uint8Array(1 + (n % 7))))
+    await mt.append(n - 1, await leafHash(D[n - 1]))
+    const root = await mt.root(n)
+    roots &&= xh(root) === xh(await naiveMth(D))
+    for (let i = 0; i < n; i++) incl &&= (await mt.inclusion(i, n)).map(xh).join() === (await naivePath(i, D)).map(xh).join()
+    for (let m = 1; m <= n; m++) {
+      const p = await mt.consistency(m, n)
+      cons &&= p.map(xh).join() === (m === n ? '' : (await naiveSub(m, D, true)).map(xh).join())
+      verified &&= await verifyConsistency(m, n, await mt.root(m), root, p)
+      if (p.length) { const t = p.map((h) => h.slice()); t[0][0] ^= 1; tamperedRefused &&= !(await verifyConsistency(m, n, await mt.root(m), root, t)) }
+    }
+  }
+  ok(roots, 'merkle: roots for sizes 1..33 equal a naive RFC 6962 MTH')
+  ok(incl, 'merkle: inclusion paths for every leaf of every size 1..33 equal a naive PATH')
+  ok(cons, 'merkle: consistency proofs for every m <= n <= 33 equal a naive PROOF')
+  ok(verified && tamperedRefused, 'merkle: every proof verifies under the witness\'s independent RFC 9162 check, and a flipped byte does not')
+  const writes = [...ms.m.keys()].filter((k) => k.startsWith('node:')).length
+  ok(writes === 33 + 16 + 8 + 4 + 2 + 1, 'merkle: only complete subtrees are stored (64 nodes for 33 leaves)')
+}
+
+// ---------- rows 5 and 6: checkpoints and the witness ----------
+const nodeVerify = (pub: Uint8Array, msg: string, sig: Uint8Array) =>
+  nodeCrypto.verify(null, Buffer.from(msg), nodeCrypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: b64uEnc(pub) }, format: 'jwk' }), Buffer.from(sig))
+/** Read a published checkpoint independently: {body, size, root, logOk, cosigs: [{secs, ok}]}. */
+async function readCp(note: string | null) {
+  if (typeof note !== 'string') return { body: '', origin: '', size: -1, root: '', logOk: false, cosigs: [] as { secs: number; ok: boolean }[] }
+  const at = note.lastIndexOf('\n\n'), body = note.slice(0, at + 1)
+  const [o, sz, rt] = body.split('\n')
+  const kid = (await sha(new Uint8Array([...enc(ORIGIN), 0x0a, 0x01, ...logPubRaw]))).subarray(0, 4)
+  const wraw = Buffer.from(W.vkey.split('+').slice(2).join('+'), 'base64'), wpub = new Uint8Array(wraw.subarray(1))
+  const wkid = (await sha(new Uint8Array([...enc(W.name), 0x0a, 0x04, ...wpub]))).subarray(0, 4)
+  let logOk = false; const cosigs: { secs: number; ok: boolean }[] = []
+  for (const line of note.slice(at + 2).split('\n').filter(Boolean)) {
+    const [dash, name, sig] = line.split(' ')
+    const raw = new Uint8Array(Buffer.from(sig, 'base64'))
+    if (dash !== '—') continue
+    if (name === ORIGIN && xh(raw.subarray(0, 4)) === xh(kid)) logOk = raw.length === 68 && nodeVerify(logPubRaw, body, raw.subarray(4))
+    if (name === W.name && xh(raw.subarray(0, 4)) === xh(wkid)) {
+      const secs = Number(Buffer.from(raw.subarray(4, 12)).readBigUInt64BE())
+      cosigs.push({ secs, ok: nodeVerify(wpub, `cosignature/v1\ntime ${secs}\n${body}`, raw.subarray(12)) })
+    }
+  }
+  return { body, origin: o, size: Number(sz), root: rt, logOk, cosigs }
+}
+async function leavesRoot(n: number) {
+  const t = new MerkleStore(store().storage)
+  for (let i = 0; i < n; i++) await t.append(i, await sha(new Uint8Array([0, ...enc((await st.storage.get(`leaf:${String(i).padStart(12, '0')}`)) as string)])))
+  return Buffer.from(await t.root(n)).toString('base64')
+}
+const leafAt = async (T: string, a: string, t1: number, t2: number | null = null) => buildLeaf({ T, idx: T === 'i' ? ZERO_IDX : await idxOf(a), t1, t2, commit: await commitOf(crypto.getRandomValues(new Uint8Array(32)), `${T}${t1}${Math.random()}`) })
+{
+  ok(st.alarm === now, 'checkpoint: boot arms the first checkpoint at once')
+  await fire()
+  const cp = await readCp((await op({ op: 'checkpoint' })).j.note)
+  ok(cp.origin === ORIGIN && cp.size === 1 && cp.root === (await leavesRoot(1)) && cp.body === `${ORIGIN}\n1\n${cp.root}\n`, 'checkpoint: origin, size and root (standard base64) lines, each ending in a newline')
+  ok(cp.logOk, 'checkpoint: the log signature verifies under the published vkey with an independent Ed25519 verify, key ID = SHA-256(name || 0x0A || 0x01 || pub)[:4]')
+  ok(logVkey.startsWith(`${ORIGIN}+`) && Buffer.from(logVkey.split('+').slice(2).join('+'), 'base64')[0] === 0x01, 'checkpoint: the log vkey is a signed-note Ed25519 (type 0x01) key named for the origin')
+  ok(cp.cosigs.length === 1 && cp.cosigs[0].ok && cp.cosigs[0].secs === Math.floor(now / 1000) && W.size === 1, 'witness: the test witness cosigns size 1 (cosignature/v1, timestamped), and the log keeps it')
+  ok(st.alarm === now + HOUR, 'checkpoint: a log that grew re-arms the hourly checkpoint')
+
+  for (let i = 0; i < 6; i++) { now += MINUTE; ok((await op({ op: 'append', leaf: await leafAt('r', `u${i}@example.com`, now - 10 * MINUTE, now) })).status === 200, `append: a ripening leaf ${i + 1} is accepted`) }
+  now = st.alarm!; await fire()
+  const cp2 = await readCp((await op({ op: 'checkpoint' })).j.note)
+  ok(cp2.size === 7 && cp2.root === (await leavesRoot(7)) && cp2.logOk && cp2.cosigs.length === 1 && cp2.cosigs[0].ok && W.size === 7, 'witness: cosigns 1 -> 7 over the log\'s consistency proof')
+  ok((await op({ op: 'archived', size: 1 })).j.note?.split('\n')[1] === '1' && (await op({ op: 'archived', size: 7 })).j.note === (await op({ op: 'checkpoint' })).j.note && (await op({ op: 'archived', size: 3 })).j.note === null, 'checkpoint: each hourly checkpoint is archived by size, nothing in between')
+
+  // a bad proof, straight at the witness
+  const good = `old 7\n\n${(await op({ op: 'checkpoint' })).j.note}`
+  const [s1] = await W.handle(good)
+  ok(s1 === 200, 'witness: the same size again with no proof cosigns')
+  now += MINUTE; await op({ op: 'append', leaf: await leafAt('v', 'x@example.com', now) })
+  const t8 = new MerkleStore(st.storage)
+  const proof = await t8.consistency(7, 8)
+  const body8 = checkpointBody(ORIGIN, 8, await t8.root(8))
+  const sig8 = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, logKp.privateKey, enc(body8)))
+  const kid = (await sha(new Uint8Array([...enc(ORIGIN), 0x0a, 0x01, ...logPubRaw]))).subarray(0, 4)
+  const note8 = `${body8}\n— ${ORIGIN} ${Buffer.from([...kid, ...sig8]).toString('base64')}\n`
+  const badProof = proof.map((h) => h.slice()); badProof[0][3] ^= 1
+  const [s2] = await W.handle(`old 7\n${badProof.map((h) => Buffer.from(h).toString('base64') + '\n').join('')}\n${note8}`)
+  ok(s2 === 422 && W.size === 7, 'witness: a bad consistency proof is refused (422) and moves nothing')
+  const [s3, t3] = await W.handle(`old 5\n\n${note8}`)
+  ok(s3 === 409 && t3 === '7\n', 'witness: an old size that is not its own answers 409 with its size')
+  const forged = note8.replace(/ (\S+)\n$/, (_m, s) => { const b = Buffer.from(s, 'base64'); b[10] ^= 1; return ` ${b.toString('base64')}\n` })
+  ok((await W.handle(`old 7\n${proof.map((h) => Buffer.from(h).toString('base64') + '\n').join('')}\n${forged}`))[0] === 403, 'witness: a checkpoint whose log signature fails is refused (403)')
+
+  // a witness restored from an old backup: 409, the log retries once from its size
+  const root1 = Buffer.from((await readCp((await op({ op: 'archived', size: 1 })).j.note)).root, 'base64')
+  W.restore(1, new Uint8Array(root1))
+  now = st.alarm!; await fire()
+  const cp3 = await readCp((await op({ op: 'checkpoint' })).j.note)
+  ok(cp3.size === 8 && cp3.cosigs.length === 1 && cp3.cosigs[0].ok && W.size === 8, 'witness: after a 409 the log resyncs from the witness\'s size and is cosigned')
+
+  // a witness that is down: appends go on and a self-signed checkpoint is published
+  now = st.alarm!; await fire()
+  const cpIdle = await readCp((await op({ op: 'checkpoint' })).j.note)
+  ok(cpIdle.size === 8 && cpIdle.cosigs.length === 1 && cpIdle.cosigs[0].ok && cpIdle.cosigs[0].secs === Math.floor(now / 1000) && st.alarm === null, 'checkpoint: an hour with no append re-signs the same size (a fresh witness time) and leaves the alarm unarmed')
+  W.down = true
+  now += 2 * HOUR
+  const before = W.calls
+  const ra = await op({ op: 'append', leaf: await leafAt('q', 'y@example.com', now, now + 72 * HOUR) })
+  ok(ra.status === 200 && ra.j.index === 8 && W.calls === before, 'witness down: an append goes through and never calls a witness')
+  ok(st.alarm === now, 'checkpoint: the first append after an idle hour checkpoints at once')
+  await fire()
+  const cp4 = await readCp((await op({ op: 'checkpoint' })).j.note)
+  ok(cp4.size === 9 && cp4.logOk && cp4.cosigs.length === 0 && W.calls === before + 1, 'witness down: the self-signed checkpoint is still published')
+  W.down = false
+
+  // a witness answer that does not verify is not kept
+  // the right name and key ID, a timestamp, and a signature that is not the witness's
+  const liarLine = `— ${W.name} ${Buffer.concat([Buffer.from(W.vkey.split('+')[1], 'hex'), Buffer.alloc(8, 1), Buffer.alloc(64, 7)]).toString('base64')}\n`
+  const liar = { ...W, fetch: async () => new Response(liarLine, { status: 200 }) }
+  const lst = store()
+  const llog = new RosterLog(lst as never, logEnv({ LOG_WITNESS_FETCH: liar.fetch }) as never)
+  await op({ op: 'info' }, llog); await fire(llog, lst)
+  ok(!((await op({ op: 'checkpoint' }, llog)).j.note ?? W.name).includes(W.name), 'witness: a cosignature line that does not verify under the witness key is dropped')
+}
+
+// ---------- row 8: the time rules ----------
+{
+  now += 10 * MINUTE; await fire()
+  const cpAt = (await st.storage.get('cpAt')) as number
+  now += MINUTE
+  const r1 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW - 1) })
+  ok(r1.status === 409 && r1.j.error === 'backdated', 'backdating: after a checkpoint at T, a leaf at T - SKEW - 1 is refused')
+  const r2 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', cpAt - SKEW) })
+  ok(r2.status === 200, 'backdating: a leaf at T - SKEW is accepted')
+  const r3 = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', cpAt - 3 * HOUR, now) })
+  ok(r3.status === 200, 'backdating: judged on at() (a ripening\'s t2), not on its request time')
+  const sz = await sizeNow()
+  const r4 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', FLOOR - 1) })
+  ok(r4.status === 400 && r4.j.error === 'floor' && (await sizeNow()) === sz, 'floor: a leaf before MIN_COUNTERSIGN_AT is refused')
+  const r5 = await op({ op: 'append', leaf: await leafAt('v', 'z@example.com', now + SKEW + 1) })
+  ok(r5.status === 400 && r5.j.error === 'future', 'time: a leaf after now + SKEW is refused')
+  const r6 = await op({ op: 'append', leaf: await leafAt('q', 'z@example.com', now, now + 72 * HOUR) })
+  ok(r6.status === 200, 'time: a queued request\'s t2 (when it ripens) may be in the future')
+  const r7 = await op({ op: 'append', leaf: await leafAt('r', 'z@example.com', now + SKEW + 1, now + SKEW + 1) })
+  ok(r7.status === 400, 'time: a ripening in the future is refused')
+  // an identical leaf: answered with its index, whatever the clock says now
+  const same = await leafAt('r', 'w@example.com', now - MINUTE, now)
+  const a1 = await op({ op: 'append', leaf: same })
+  now += 3 * HOUR; await fire()
+  const a2 = await op({ op: 'append', leaf: same })
+  ok(a1.status === 200 && a2.status === 200 && a2.j.index === a1.j.index && a2.j.again === true && (await sizeNow()) === a1.j.size, 'retry: an identical leaf is answered with its first index and appended once')
+}
+
+// ---------- row 14: configuration drift and fail-closed configuration ----------
+{
+  const all = async (l: RosterLog) => [await op({ op: 'append', leaf: await leafAt('v', 'q@example.com', now) }, l), await op({ op: 'checkpoint' }, l), await op({ op: 'info' }, l)]
+  const sk2 = vrfSk.slice(); sk2[9] ^= 1
+  for (const [over, why] of [[{ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }, 'another floor'], [{ VRF_KEY: b64uEnc(sk2) }, 'another VRF key'], [{ LOG_ORIGIN: 'id.bento.test/roster-log/v2' }, 'another origin']] as const) {
+    const rs = await all(new RosterLog(st as never, logEnv(over) as never))
+    ok(rs.every((r) => r.status === 500 && r.j.error === 'drift'), `drift: ${why} than the genesis leaf answers 500 to every op`)
+  }
+  const kp2 = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']) as CryptoKeyPair
+  const rk = await all(new RosterLog(st as never, logEnv({ LOG_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', kp2.privateKey)) }) as never))
+  ok(rk.every((r) => r.status === 500), 'drift: another log key than the genesis leaf answers 500 to every op')
+  const sz = await sizeNow()
+  const rr = await all(new RosterLog(st as never, logEnv({ DIR_KID: 'dir-2', DIR_RETIRED_KEYS: '{"dir-1":"x"}' }) as never))
+  ok(rr.every((r) => r.status === 200) && (await sizeNow()) === sz + 1, 'drift: a directory key rotation is not drift (the kids are recorded at genesis only)')
+  for (const [over, why] of [[{ LOG_KEY_JWK: undefined }, 'LOG_KEY_JWK'], [{ VRF_KEY: undefined }, 'VRF_KEY'], [{ MIN_COUNTERSIGN_AT: undefined }, 'MIN_COUNTERSIGN_AT'], [{ MIN_COUNTERSIGN_AT: '0' + FLOOR }, 'a MIN_COUNTERSIGN_AT that does not read'],
+    [{ LOG_ORIGIN: undefined }, 'LOG_ORIGIN'], [{ LOG_WITNESSES: '{' }, 'a LOG_WITNESSES that does not read'], [{ LOG_WITNESSES: JSON.stringify([{ name: W.name, vkey: logVkey, url: 'https://w' }]) }, 'a witness with a non-cosignature key'],
+    [{ VRF_KEY: b64uEnc(new Uint8Array(32)) }, 'a zero VRF key']] as const) {
+    const fresh = store()
+    const rs = await all(new RosterLog(fresh as never, logEnv(over as Record<string, unknown>) as never))
+    ok(rs.every((r) => r.status === 500 && r.j.error === 'config') && fresh.m.size === 0, `config: missing or bad ${why} answers 500 and writes nothing`)
+  }
+  const none = store()
+  const rn = await op({ op: 'info' }, new RosterLog(none as never, logEnv({ LOG_WITNESSES: undefined }) as never))
+  ok(rn.status === 200 && rn.j.witnesses.length === 0, 'config: no witness configured is allowed (the list is empty; a launch blocker on the ops list, not a refusal)')
+  const minted = await mintLogKeys(ORIGIN)
+  const mi = await op({ op: 'info' }, new RosterLog(store() as never, logEnv({ ...minted.secrets }) as never))
+  ok(mi.status === 200 && mi.j.logKey === minted.vkey && mi.j.vrfPub === minted.vrfPub && !JSON.stringify(mi.j).includes(JSON.parse(minted.secrets.LOG_KEY_JWK).d) && !JSON.stringify(mi.j).includes(minted.secrets.VRF_KEY), 'logkeys.mjs: minted keys configure the log, and info carries only their public halves')
+}
+Date.now = realNow
 
 // ---------- paths: the roster log never reaches a shipped surface ----------
 // Runs when the branch changes the log's own files; asserts nothing under the
