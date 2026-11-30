@@ -23,9 +23,14 @@ Stage 1 is **open and present, nothing kept**:
   security problem (an `unsafe` mark, signed at the release that fixes it)
   never runs either. Its file opens read-only in the newest release with
   nothing to press, its live session removed and no identity, with a notice
-  and **Update this file**: that puts the original document (live session
-  included) into the newest shell, writes it in place through the open's
-  handle (or downloads it as a new file without one), and opens it writable.
+  and **Update this file**. An ENCRYPTED file is not shown (its session is
+  inside the ciphertext, where it can't be removed): nothing runs, and the page
+  offers only the update. The update puts the original document exactly (live
+  session included), its language packs and other carried data blocks, and its
+  title (the generic one if encrypted) into the newest shell. It drops the
+  first-page preview, as every save here does. It writes that in place through
+  the open's handle, never over a file that changed on disk (or downloads it
+  as a new file without one), with no backup, and opens it writable.
   Nothing is written before that click. Once
   per visit, at start, the page refreshes every app's signed history from the
   release channel, so a mark published after the build was made is known; an
@@ -240,12 +245,14 @@ from the list, bounded strings, rising numbers), takes one at a time, answers
 saves past a rate with a refusal, and closes a document that keeps sending what
 it does not accept. A save it does not accept gets no answer and no write.
 
-In-place writes and a relay: the production frame has no relay today. The
-release floor for live rooms now exists: a marked release's code never runs
-here, and a read-only open (the newest, showing a marked or unverifiable
-file) has its live session removed, so no code below the floor can join a
-room. A production build that gives the frame a relay still needs its own
-review of the relay's frame policy.
+In-place writes and a relay: the production frame has no relay today, and the
+security floor does not make one safe. A read-only open never has a live
+session, and a release the held history marks never starts. But a release
+marked only in a history this page could not fetch in time still runs, with its
+session, and one marked after it starts keeps running (above). So no
+production build may give the frame a relay until live sessions wait for a
+fresh history, a live open closes when its release is marked, and the relay's
+frame policy has had its own review. None of these exists.
 
 ## Build and run locally
 

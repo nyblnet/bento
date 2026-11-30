@@ -17518,10 +17518,20 @@ person accepts the update.
   version, and offers **Update this file**. If the newest release cannot be
   fetched or verified, nothing opens and the file is unchanged; the marked
   code is never a fallback.
-- **Update writes the original document.** On the click, the original
-  document text, live session included, goes into the newest shell (as a
-  release's own update re-splices it), is judged again (genuine, same app,
-  unmarked), and is written in place through the open's handle, never over a
+- **An encrypted file is not shown read-only.** Its live session is inside the
+  ciphertext, where it can't be removed, so the newest release would get the
+  room and its keys once unlocked. Only a body in the app's own plaintext
+  format is shown (an allowlist). For anything else nothing runs: the page
+  gives the reason and offers only Update this file.
+- **Update keeps the file's data, not only its document.** On the click, the
+  write-back's own rules (`resplice`) put these into the newest shell: the
+  original document text exactly, live session included; every carried data
+  block (language packs); and the title, or the app's generic title for an
+  encrypted body. The first-page preview is dropped, as in every save from
+  this page. Packs matter because the update writes in place with no backup,
+  so one left out would be lost. The result is judged: it must be the newest
+  release in the held history and unmarked, so a replayed older manifest can
+  neither open a marked file nor update it. It is written in place through the open's handle, never over a
   file that changed since it was read; without a handle it downloads as a new
   file. It then opens like any genuine file of the newest release: writable,
   with its own live credentials and identity eligibility. Unsaved changes made
@@ -17529,5 +17539,6 @@ person accepts the update.
 - The advisory id is the only mark text shown; the mark ships with the fix, so
   it discloses nothing new.
 - Guarded by `scripts/test-home-web.mjs` ([B5 H1]-[B5 H3]),
-  `scripts/test-home-web-writeback.mjs` ([B5 H2] through a handle) and
+  `scripts/test-home-web-writeback.mjs` ([B5 H2] through a handle, [B5 H4] to
+  [B5 H9]) and
   `scripts/test-home-web-identity.mjs` ([B5 I1]), each with a mutant.

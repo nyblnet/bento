@@ -2952,7 +2952,7 @@ const MUTANTS = {
     A('library.ts', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null'),
     A('idport.ts', '  if (!h || markOf(h, release.version) !== null) { count.gated++; show(); return null }\n', '')]],
   'm1-identity-read-only': ['[B5 I1] a file whose release is marked never runs, and no identity port is made for it', [
-    A('library.ts', 'writable: false, handle: null, identity: false, kept: await entryFor(bytes) })', 'writable: false, handle: null, identity: true, kept: await entryFor(bytes) })')]],
+    A('library.ts', 'kept: await entryFor(bytes), identity: false })', 'kept: await entryFor(bytes), identity: true })')]],
   'floor-identity-not-fresh': ['[B5 I2] the history refresh blocked: the file opens writable, with no identity port', [
     A('library.ts', 'identity: histories.fresh(v.appId) })', 'identity: true })')]],
   'floor-identity-read-only': ['[B5 I3] a file shown read-only in the newest release gets no identity port', [
