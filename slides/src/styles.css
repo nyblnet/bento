@@ -256,7 +256,10 @@ option { background: var(--field); color: var(--ink); }
   display: flex; align-items: center; gap: 7px; font: inherit; font-size: 15px; white-space: nowrap;
   color: var(--ink); background: none; border: 0; padding: 0; border-radius: 6px; cursor: pointer;
 }
-.ed-logo-mark { display: block; border-radius: 5px; }
+.ed-logo > b { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.ed-logo-mark { display: block; height: 20px; width: auto; max-width: 140px; border-radius: 5px; object-fit: contain; overflow: hidden; flex-shrink: 0; }
+:root[data-theme="dark"] .ed-logo-light { display: none; }
+:root:not([data-theme="dark"]) .ed-logo-dark { display: none; }
 
 /* The deck title is a GHOST field: no box at rest, the shared field's border
    on hover, its fill and amber ring once focused. Its height is the bar's. */

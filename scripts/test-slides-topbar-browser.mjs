@@ -224,6 +224,94 @@ try {
   ok(one.observers === 2 && many.observers === 2, `ResizeObservers on a top bar: ${one.observers} → ${many.observers} (fit + bar-bottom)`)
   ok(await p.evaluate(() => document.querySelectorAll('.ed-topbar').length) === 1, 'one top bar in the document')
 
+  // --- 5. theme.brand: custom topbar logo, dark variant, sanitization & fallback
+  console.log('\ntheme.brand: custom mark, dark variant, sanitization and fallback\n')
+  const defaultBrand = await p.evaluate(() => ({
+    text: document.querySelector('.ed-logo > b')?.textContent ?? '',
+    rects: document.querySelectorAll('.ed-logo .ed-logo-mark rect').length,
+  }))
+  ok(defaultBrand.text === 'bento/slides' && defaultBrand.rects === 4,
+    `default topbar shows built-in mark + bento/slides (${defaultBrand.text}, ${defaultBrand.rects} rects)`)
+
+  const customState = await p.evaluate(() => {
+    const prevTheme = document.documentElement.dataset.theme
+    const d = structuredClone(window.bento.doc)
+    d.assets = { ...(d.assets ?? {}), lightBrand: '<svg viewBox="0 0 64 32"><rect width="64" height="32" fill="#123456"/></svg>' }
+    d.theme.brand = {
+      logo: 'asset:lightBrand',
+      logoDark:
+        '<svg viewBox="0 0 32 32" class="ed-about-overlay" overflow="visible" style="position:fixed;inset:0;width:100vw;height:100vh">' +
+        '<style>body{background:rgb(255,0,0) !important}</style>' +
+        '<script>window.__brandXss=1</script>' +
+        '<circle cx="16" cy="16" r="14" fill="#abcdef" style="fill:red" onclick="window.__brandXss=2"/></svg>',
+      name: 'acme/decks',
+    }
+    window.bento.loadDoc(JSON.stringify(d))
+    const read = () => ({
+      text: document.querySelector('.ed-logo > b')?.textContent ?? '',
+      lightShown: getComputedStyle(document.querySelector('.ed-logo-light')).display !== 'none',
+      darkShown: getComputedStyle(document.querySelector('.ed-logo-dark')).display !== 'none',
+      lightRect: document.querySelector('.ed-logo-light')?.getBoundingClientRect().width ?? 0,
+      darkH: document.querySelector('.ed-logo-dark')?.getBoundingClientRect().height ?? 0,
+      hasScript: document.querySelectorAll('.ed-logo script').length,
+      hasStyleEl: document.querySelectorAll('.ed-logo style').length,
+      hasStyleAttr: document.querySelectorAll('.ed-logo .ed-logo-mark [style], .ed-logo .ed-logo-mark[style]').length,
+      hasHijackClass: !!document.querySelector('.ed-logo .ed-about-overlay'),
+      hasOnclick: !!document.querySelector('.ed-logo [onclick]'),
+      bodyNotRed: getComputedStyle(document.body).backgroundColor !== 'rgb(255, 0, 0)',
+      darkInterned: String(window.bento.doc.theme.brand?.logoDark ?? '').startsWith('asset:'),
+      xss: window.__brandXss ?? null,
+    })
+    document.documentElement.dataset.theme = 'light'
+    const light = read()
+    document.documentElement.dataset.theme = 'dark'
+    const dark = read()
+    if (prevTheme === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = prevTheme
+    return { light, dark }
+  })
+  ok(customState.light.text === 'acme/decks', `custom wordmark renders ("${customState.light.text}")`)
+  ok(customState.light.lightShown && !customState.light.darkShown, 'light theme shows logo and hides logoDark')
+  ok(!customState.dark.lightShown && customState.dark.darkShown, 'dark theme shows logoDark and hides logo')
+  ok(customState.light.lightRect > 30, `wide 2:1 SVG lockup keeps aspect ratio at 20px height (${customState.light.lightRect.toFixed(1)}px wide)`)
+  ok(customState.light.darkInterned, 'inline logoDark SVG is interned into doc.assets on load')
+  ok(customState.light.hasScript === 0 && !customState.light.hasOnclick && customState.light.xss === null,
+    'inline SVG logo strips <script> and onclick handlers')
+  ok(customState.dark.hasStyleEl === 0 && customState.dark.hasStyleAttr === 0 && !customState.dark.hasHijackClass && customState.dark.bodyNotRed && Math.abs(customState.dark.darkH - 20) < 0.5,
+    'inline SVG logo strips <style>, style="", host classes and stays bounded to 20px without polluting the page')
+
+  await p.locator('.ed-logo').click()
+  await p.locator('.ed-file-menu [data-cmd="about"]').click()
+  const aboutBrand = await p.evaluate(() => {
+    const text = document.querySelector('.ed-about-logo b')?.textContent ?? ''
+    document.querySelectorAll('.ed-about-overlay').forEach((o) => o.remove())
+    return text
+  })
+  ok(aboutBrand === 'bento/slides', `About dialog stays bento/slides ("${aboutBrand}")`)
+
+  const markOnlyAndFallback = await p.evaluate(() => {
+    const d1 = structuredClone(window.bento.doc)
+    d1.theme.brand = { logo: 'asset:missing-key', name: '' }
+    window.bento.loadDoc(JSON.stringify(d1))
+    const markOnly = {
+      hasWordmark: !!document.querySelector('.ed-logo > b'),
+      fallbackRects: document.querySelectorAll('.ed-logo .ed-logo-mark rect').length,
+      ariaLabel: document.querySelector('.ed-logo')?.getAttribute('aria-label') ?? '',
+    }
+    const d2 = structuredClone(window.bento.doc)
+    delete d2.theme.brand
+    window.bento.loadDoc(JSON.stringify(d2))
+    const restored = {
+      text: document.querySelector('.ed-logo > b')?.textContent ?? '',
+      rects: document.querySelectorAll('.ed-logo .ed-logo-mark rect').length,
+    }
+    return { markOnly, restored }
+  })
+  ok(!markOnlyAndFallback.markOnly.hasWordmark && markOnlyAndFallback.markOnly.fallbackRects === 4 && /^File —/.test(markOnlyAndFallback.markOnly.ariaLabel),
+    'missing asset falls back to built-in mark and empty name hides wordmark while preserving button aria-label')
+  ok(markOnlyAndFallback.restored.text === 'bento/slides' && markOnlyAndFallback.restored.rects === 4,
+    'removing theme.brand restores default bento/slides branding live')
+
   assert.deepEqual(errors, [])
 } finally { await browser.close() }
 

@@ -170,6 +170,13 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
     add({ code: 'missing-asset', severity: 'error', path: `fonts.${f.family}`,
       message: `Font "${f.family}" points at asset "${f.asset}", which is not in doc.assets — the face will not load and text falls back silently.` })
   }
+  for (const key of ['logo', 'logoDark'] as const) {
+    const ref = doc.theme?.brand?.[key]
+    if (typeof ref === 'string' && ref.startsWith('asset:') && !assets[ref.slice(6)]) {
+      add({ code: 'missing-asset', severity: 'error', path: `theme.brand.${key}`,
+        message: `theme.brand.${key} references asset "${ref.slice(6)}", which is not in doc.assets — the topbar falls back to the default mark.` })
+    }
+  }
   // A live-shared deck carries the keys to its own room — that is how opening a
   // copy joins a session with no account and nothing to configure. The file IS
   // the invitation, and that is deliberate.

@@ -24,7 +24,8 @@
 // Deliberately DOM-free, so the rig runs it in node.
 
 import { MODEL_KEYS } from './modelkeys.generated'
-import { FORMAT, parseDoc, type BentoDoc, type Slide, type TokenType, type TokenValue } from './model'
+import { FORMAT, parseDoc, type BentoDoc, type Brand, type Slide, type TokenType, type TokenValue } from './model'
+import { internBrandAssets, isValidName, isValidRef } from './brand'
 import { LIMITS, SLIDE_CHECKS, checkElementProp, sanitizeAssets, sanitizeFonts, sanitizeSlide, withDropReport, withPathSegment, type Dropped } from './untrusted'
 import { TOKEN_TYPES, protoName, tokenName } from './tokens'
 import { FROM_LIVE } from '../../kernel/src/docfields.ts'
@@ -102,6 +103,31 @@ function tokens(v: unknown, dropped: Dropped[]): BentoDoc['theme']['tokens'] {
     out.set[name] = { type, values }
   }
   return out
+}
+
+/**
+ * theme.brand: inline SVG / data:image URIs exceed plainObject's 1 KB scalar
+ * ceiling and must be held to offline-only embedded sources (never http(s)
+ * beacons or javascript:). Each key is checked individually so one bad field
+ * does not cost the others.
+ */
+function brand(v: unknown, dropped: Dropped[]): Brand | undefined {
+  if (!isObj(v)) { dropped.push({ path: '/theme/brand', reason: 'not an object — dropped' }); return undefined }
+  const out: Brand = {}
+  for (const [k, x] of Object.entries(v)) {
+    if (k === '__proto__') continue
+    if (!(MODEL_KEYS.themeBrand as readonly string[]).includes(k)) {
+      dropped.push({ path: `/theme/brand/${k}`, reason: 'unknown key — dropped' }); continue
+    }
+    if (k === 'logo' || k === 'logoDark') {
+      if (isValidRef(x)) out[k] = x
+      else dropped.push({ path: `/theme/brand/${k}`, reason: 'invalid logo — expected asset:<key>, data:image/…, or <svg…>' })
+    } else if (k === 'name') {
+      if (isValidName(x)) out.name = x
+      else dropped.push({ path: '/theme/brand/name', reason: 'invalid value — dropped' })
+    }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /** Relay blob references: { key, mime, size } and nothing else. */
@@ -184,12 +210,16 @@ export function sanitizeDoc(base: Record<string, unknown>, live?: BentoDoc): { d
         case 'title': if (typeof v === 'string' && v.length <= LIMITS.scalar * 5) out.title = v; break
         case 'version': case 'modified': if (typeof v === 'number' || typeof v === 'string') out[key] = v; break
         case 'theme': {
-          const { tokens: tk, ...rest } = isObj(v) ? v : {} as Record<string, unknown>
+          const { tokens: tk, brand: br, ...rest } = isObj(v) ? v : {} as Record<string, unknown>
           const o = isObj(v) ? plainObject(rest, '/theme', extra) : plainObject(v, '/theme', extra)
           if (o) {
             const g = tk === undefined ? undefined : tokens(tk, extra)
+            const b = br === undefined ? undefined : brand(br, extra)
             // back in the input's key order, so an honest snapshot round-trips byte-identical
-            out.theme = Object.fromEntries(Object.keys(v as object).flatMap((k) => k === 'tokens' ? (g ? [[k, g]] : []) : k in o ? [[k, o[k]]] : []))
+            out.theme = Object.fromEntries(Object.keys(v as object).flatMap((k) =>
+              k === 'tokens' ? (g ? [[k, g]] : [])
+                : k === 'brand' ? (b ? [[k, b]] : [])
+                  : k in o ? [[k, o[k]]] : []))
           }
           break
         }
@@ -204,7 +234,7 @@ export function sanitizeDoc(base: Record<string, unknown>, live?: BentoDoc): { d
   if (!Array.isArray(doc.slides) || !doc.slides.length) return null
   if (!doc.size || typeof doc.size.width !== 'number' || typeof doc.size.height !== 'number') doc.size = live?.size ?? { ...DEFAULT_SIZE }
   if (!isObj(doc.theme) && live) doc.theme = live.theme
-  return { doc, dropped: [...dropped, ...result.extra] }
+  return { doc: internBrandAssets(doc), dropped: [...dropped, ...result.extra] }
 }
 
 /**
@@ -260,6 +290,11 @@ export function guardOpenedDoc(doc: BentoDoc): Dropped[] {
       out.push({ path: '/fonts', reason: 'font entries outside the CSS-value rule — dropped or trimmed' })
     }
     doc.fonts = after
+  }
+  const interned = internBrandAssets(doc)
+  if (interned !== doc) {
+    doc.assets = interned.assets
+    doc.theme = interned.theme
   }
   return out
 }

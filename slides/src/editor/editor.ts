@@ -11,7 +11,8 @@ import {
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
   paginates, inLinearFlow,
   type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
-import { THEME_CHOICES, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
+import { THEME_CHOICES, onThemeChange, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
+import { isEqual, renderTopbarBrand, resolveBrand, type Brand } from './brand'
 import type { InPlaceOutcome } from '../update'
 import { APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace, checkForUpdates, compareVersions, offlineEnabled, sandboxed, setAutoCheck, setOffline } from '../update'
 import { CHART_PRESETS } from '../charts'
@@ -435,13 +436,19 @@ export class Editor {
     logo.type = 'button'
     logo.className = 'ed-logo'
     logo.setAttribute('aria-label', t('File — new, import, export, history, properties'))
-    logo.innerHTML =
-      `<svg class="ed-logo-mark" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">` +
-      `<rect width="32" height="32" rx="7" fill="#16273E"/>` +
-      `<rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>` +
-      `<rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>` +
-      `<rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>` +
-      `</svg> <b>bento<span style="color:#FF9E8A">/</span>slides</b>`
+    let brand: Brand = resolveBrand(this.store.doc)
+    renderTopbarBrand(logo, brand)
+    const offBrand = this.store.on('doc', () => {
+      const next = resolveBrand(this.store.doc)
+      if (isEqual(brand, next)) return
+      brand = next
+      renderTopbarBrand(logo, next)
+      this.fitTopbar()
+    })
+    const offBrandTheme = onThemeChange(() => {
+      if (brand.dark) this.fitTopbar()
+    })
+    this.buildScope.signal.addEventListener('abort', () => { offBrand(); offBrandTheme() })
     logo.title = t('File — new, import, export, history, properties')
     const fileD = this.fileDropdown(logo)
     const title = document.createElement('input')

@@ -21,10 +21,12 @@ import {
 } from '../../kernel/src/save.ts'
 import type { BentoDoc } from './model'
 import { pruneUnusedAssets } from './assets'
+import { internBrandAssets } from './brand'
 import { adoptBuiltinFonts } from './fonts'
 import { stampSchema } from './schema'
 
 function prepareForSave(doc: BentoDoc): BentoDoc {
+  doc = internBrandAssets(doc)
   // …and the written JSON opens with its `$schema` pointer (schema.ts).
   return stampSchema(pruneUnusedAssets(adoptBuiltinFonts(doc)))
 }
