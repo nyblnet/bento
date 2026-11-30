@@ -55,6 +55,12 @@
 //  13. an open thread pane and the password gate, both on screen, are said
 //      again when the language changes.
 //
+//  17. tabs pass files for the open talk only: nothing that replaces it in
+//      place (loadDoc, Replace from JSON, a recovered copy) changes which talk
+//      it is, and Start a fresh talk only writes a file, so its file channel
+//      stays its own and answers nothing for another. A tab at a sealed talk's
+//      password gate neither asks for files nor answers; unlocked, it does both.
+//
 //  16. a file a message names is never lost and one it no longer names is not
 //      kept: a large file reaches a second tab with no relay; a tab that lacks
 //      a file's bytes will not save over the file (nor quietly), says why and
@@ -68,6 +74,10 @@
 //      list jumps to it; Ben's pin reaches Ana live. A muted channel shows no
 //      unread count but still shows a mention of the reader; the mute survives
 //      a reload and is in no byte of the file.
+//
+//  15. Export as Markdown… downloads one channel or every channel, each equal
+//      to what window.bento.markdown() returns, and in English under another
+//      interface language.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -94,6 +104,11 @@
 // file" goes red. For 13: in talk/src/view.ts relabel(), drop
 // `this.paneRows.clear()` → the thread pane row goes red.
 
+// Mutations for 17, each alone: main.ts gate() keeps every FROM_LIVE field but
+// docId → the loadDoc and Replace rows go red (and, because the talk has
+// changed by then, the three after them that ask about it); main.ts passwordGate() opens a
+// BroadcastChannel named bento-talk-files-… → the gate row goes red.
+//
 // Mutations for 16, each applied alone and judged by its own rows (2026-11-30;
 // every row of 16 but the composers' also fails on the build before the fix):
 // tabfiles.ts answer() posts nothing → the second tab's two rows (with
@@ -1467,6 +1482,140 @@ try {
       ok(getSeen && afterDown.every(emptyPool), `nor does one deleted while the other person is fetching it (${JSON.stringify({ getSeen, afterDown })})`)
       await close()
     }
+  }
+
+  // ---- 15. the Markdown export ---------------------------------------------------------------------------
+  {
+    const xc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await xc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await xc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await xc.addInitScript(() => { delete window.showSaveFilePicker })
+    const x = await openIn(xc, '/fresh.html')
+    await named(x, 'Ana Example')
+    const side = await x.evaluate(() => {
+      const id = window.bento.addChannel('side')
+      window.bento.post('only in side', id)
+      const g = window.bento.post('only in general', 'c-general')
+      window.bento.edit(g, 'only in general, edited')
+      window.bento.open('c-general')
+      return id
+    })
+    const exportAs = async (label, button) => {
+      const [dl] = await Promise.all([x.waitForEvent('download'), (async () => {
+        await menuItem(x, label)
+        await x.locator('.bkd-actions button', { hasText: button }).click()
+      })()])
+      return { name: dl.suggestedFilename(), text: readFileSync(await dl.path(), 'utf8') }
+    }
+    const all = await exportAs('Export as Markdown…', 'Every channel')
+    const api = await x.evaluate((id) => ({ all: window.bento.markdown(), one: window.bento.markdown({ channelId: 'c-general' }), side: window.bento.markdown({ channelId: id }) }), side)
+    ok(/\.md$/.test(all.name) && all.text === api.all && all.text.includes('## #general') && all.text.includes('## #side') && all.text.includes('only in side') && all.text.includes('(edited)'),
+      `Every channel downloads what window.bento.markdown() returns (${all.name})`)
+    const one = await exportAs('Export as Markdown…', 'This channel')
+    ok(/general\.md$/.test(one.name) && one.text === api.one && one.text.includes('only in general, edited') && !one.text.includes('only in side') && api.side.includes('only in side'),
+      `This channel downloads that channel alone (${one.name})`)
+    await x.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    ok(await x.evaluate(() => window.bento.markdown()) === api.all, 'the export is the same bytes under another interface language')
+    await xc.close()
+  }
+
+  // ---- 17. which talk a tab passes files for ----------------------------------------------------------
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c.addInitScript(() => {
+      delete window.showSaveFilePicker
+      localStorage.setItem('bento-author', 'Ana Example')
+      const Real = window.BroadcastChannel
+      window.__files = [] // every file channel this page opens
+      window.BroadcastChannel = class extends Real { constructor(n) { super(n); if (String(n).startsWith('bento-talk-files-')) window.__files.push(String(n)) } }
+    })
+    pages.set('/blank.html', '<!doctype html><title>blank</title>')
+    const asker = await c.newPage()
+    await asker.goto(ORIGIN + '/blank.html')
+    /** ask for a file as another tab would: does anyone hand it over? */
+    const ask = (docId, key) => asker.evaluate(({ docId, key }) => new Promise((res) => {
+      const ch = new BroadcastChannel('bento-talk-files-' + docId)
+      const done = (v) => { ch.close(); res(v) }
+      ch.onmessage = (e) => { if (e.data?.t === 'have' && e.data.key === key) done(true) }
+      ch.postMessage({ t: 'want', keys: [key] })
+      setTimeout(() => done(false), 1000)
+    }), { docId, key })
+    const start = await openIn(c, '/fresh.html')
+    pages.set('/one17.html', await start.evaluate(() => window.bento.serialize()))
+    await start.close()
+    const x = await openIn(c, '/one17.html')
+    const id = await x.evaluate(() => window.bento.doc.docId)
+    await x.setInputFiles('#tkFile', [{ name: 'big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(100 * 1024, 9) }])
+    await x.waitForSelector('#tkPending .tk-pend')
+    await x.press('#tkInput', 'Enter')
+    const key = await x.evaluate(() => window.bento.doc.channels[0].messages.at(-1).files[0].key)
+    /** the talk `title` as another talk would hold it */
+    const alien = (pg, title) => pg.evaluate((t) => JSON.stringify({ ...window.bento.read(), docId: 'd-other', title: t }), title)
+    const where = async (pg) => ({ id: await pg.evaluate(() => window.bento.doc.docId), title: await pg.evaluate(() => window.bento.doc.title), chans: await pg.evaluate(() => window.__files.join()), own: await ask(id, key), other: await ask('d-other', key) })
+    const stays = (w, title) => w.id === id && w.title === title && w.chans === 'bento-talk-files-' + id && w.own && !w.other
+
+    const loaded = await x.evaluate((json) => window.bento.loadDoc(json), await alien(x, 'Loaded'))
+    const w1 = await where(x)
+    ok(loaded && stays(w1, 'Loaded'), `loadDoc of another talk replaces the content, not which talk this is: its file channel still answers, and one for the other does not (${JSON.stringify(w1)})`)
+    const json = await alien(x, 'Pasted')
+    await menuItem(x, 'Replace from JSON…')
+    await x.fill('.bkd-card textarea', json)
+    await x.locator('.bkd-actions button', { hasText: 'Replace' }).click()
+    await x.waitForFunction(() => window.bento.doc.title === 'Pasted', null, { timeout: 5000 }).catch(() => {})
+    const w2 = await where(x)
+    ok(stays(w2, 'Pasted'), `so does Replace from JSON (${JSON.stringify(w2)})`)
+    const fresh = docOf(await downloadOf(x, () => menuItem(x, 'Start a fresh talk from this one…')))
+    const w3 = await where(x)
+    ok(fresh.docId !== id && stays(w3, 'Pasted'), `Start a fresh talk writes another file and leaves this talk open (${JSON.stringify(w3)})`)
+
+    // a recovered copy: wait for this talk's own, then make it claim to be another
+    await x.waitForTimeout(3300)
+    await x.close({ runBeforeUnload: false })
+    const planted = await asker.evaluate(async (docId) => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('bento-talk-autosave'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+      try {
+        const st = () => db.transaction('recovery', 'readwrite').objectStore('recovery')
+        const snap = await new Promise((res) => { const r = st().get(docId); r.onsuccess = () => res(r.result) })
+        if (!snap) return false
+        snap.json = JSON.stringify({ ...JSON.parse(snap.json), docId: 'd-other', title: 'Recovered' })
+        return await new Promise((res) => { const r = st().put(snap); r.onsuccess = () => res(true); r.onerror = () => res(false) })
+      } finally { db.close() }
+    }, id)
+    const y = await openIn(c, '/one17.html')
+    await y.locator('#tkBanners button', { hasText: 'Restore' }).click({ timeout: 5000 }).catch(() => {})
+    await y.waitForFunction(() => window.bento.doc.title === 'Recovered', null, { timeout: 5000 }).catch(() => {})
+    const w4 = await where(y)
+    ok(planted && stays(w4, 'Recovered'), `and so does restoring a recovered copy (${JSON.stringify(w4)})`)
+
+    // a sealed talk: it holds one file and lacks another, so once open it must answer AND ask
+    await y.evaluate(() => {
+      const d = window.bento.read()
+      d.channels[0].messages.push({ id: 'm-lacks', by: 'u-x', name: 'Ben', at: Date.now(), text: '', files: [{ key: 'sLACKS', name: 'lost.bin', mime: '', size: 5 }] })
+      window.bento.loadDoc(d)
+    })
+    await y.click('#tkMark')
+    await y.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    for (const i of [0, 1]) await y.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
+    await y.locator('.bkd-actions .tk-primary').click()
+    await y.waitForFunction(() => window.bento.sealed === true)
+    pages.set('/gate17.html', await y.evaluate(() => window.bento.serializeAuto()))
+    await y.close({ runBeforeUnload: false })
+    await asker.evaluate((docId) => { window.heard = []; window.ear = new BroadcastChannel('bento-talk-files-' + docId); window.ear.onmessage = (e) => { if (e.data?.t === 'want' && e.data.keys?.includes('sLACKS')) window.heard.push('want') } }, id)
+    const g = await c.newPage()
+    await g.goto(ORIGIN + '/gate17.html')
+    await g.waitForSelector('.tk-gate input')
+    await g.waitForTimeout(500)
+    const locked = { state: await g.evaluate(() => window.bento.locked), chans: await g.evaluate(() => window.__files.length), answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
+    ok(locked.state === true && locked.chans === 0 && !locked.answers && locked.asks === 0, `a tab at the password gate opens no file channel, answers no request and makes none (${JSON.stringify(locked)})`)
+    await g.fill('.tk-gate input', 'correct horse battery')
+    await g.press('.tk-gate input', 'Enter')
+    await g.waitForFunction(() => window.bento.doc, null, { timeout: 15000 }).catch(() => {})
+    await asker.waitForFunction(() => window.heard.length > 0, null, { timeout: 5000 }).catch(() => {})
+    const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
+    ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
+    await c.close()
   }
 } finally {
   await browser.close()
