@@ -62,6 +62,6 @@ export function starterDoc(): FormDoc {
       ],
     },
   ]
-  doc.settings = { confirm: 'Thank you. Your answer is sealed: send it back to the organiser.', progress: true }
+  doc.settings = { confirm: 'Thank you. Your answer is sealed.', progress: true }
   return doc
 }
