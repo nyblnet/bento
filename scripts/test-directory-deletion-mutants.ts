@@ -32,6 +32,7 @@ const MUTANTS: Mutant[] = [
   // the wait and the execution
   { name: 'no wait: the deletion ripens at once', file: 'deletion.js', from: 'requestedAt: now, ripensAt: now + DELETE_WAIT_MS,', to: 'requestedAt: now, ripensAt: now,',
     also: [{ from: ' || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false', to: ') return false' }] },
+  { name: 'floor: the rdel. signer skips the minimum countersign date', file: 'deletion.js', from: '  floor(env, rec.requestedAt, rec.deletedAt)\n', to: '' },
   { name: 'executed without storing the record', file: 'deletion.js', from: "  await s.put('rdel', { ...rec, deletedAt: now })\n", to: '' },
   { name: 'executed without purging the account', file: 'deletion.js', from: "    const keys = [...(await s.list({ limit: 128 })).keys()].filter((k) => !keep.has(k))\n", to: '    const keys = []\n' },
   { name: 'the head is not re-checked at execution', file: 'deletion.js', from: '  if (!cur || cur.hash !== p.headHash) {', to: '  if (!cur) {' },
@@ -158,6 +159,8 @@ function tree(): string {
   for (const t of TREE) cpSync(join(root, t), join(d, t), { recursive: true })
   mkdirSync(join(d, 'scripts'))
   cpSync(join(root, 'scripts', RIG), join(d, 'scripts', RIG))
+  // the roster-log env every directory rig spreads in (scripts/lib/directory-log-env.mjs)
+  mkdirSync(join(d, 'scripts', 'lib'), { recursive: true }); cpSync(join(root, 'scripts/lib/directory-log-env.mjs'), join(d, 'scripts/lib/directory-log-env.mjs'))
   return d
 }
 function run(d: string): Promise<{ passed: number | null; failed: number | null }> {

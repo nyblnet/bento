@@ -27,7 +27,10 @@
 //   · its public routes: GET /v1/log/checkpoint, /v1/log/checkpoint/<size> and
 //     /v1/log/info with their headers, and nothing else (no entry, tile,
 //     proof or index route; POST answers 404); no answer carries a leaf, an
-//     account index or a proof.
+//     account index or a proof;
+//   · the minimum countersign date: floor.js reads MIN_COUNTERSIGN_AT strictly
+//     and fails closed; inc. never signs a time before it (rip., rdel. and
+//     watt. rows are in the roster, deletion and browsers rigs).
 
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -40,6 +43,8 @@ import { testWitness, verifyConsistency } from './lib/test-witness.mjs'
 import nodeCrypto from 'node:crypto'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
 import worker, { LOG_ROUTES } from '../server/directory/src/worker.js'
+import { floor, floorOf } from '../server/directory/src/floor.js'
+import { signIncident } from '../server/directory/src/obindex.js'
 
 let fails = 0, passes = 0
 const ok = (c: unknown, n: string) => { if (c) { passes++; if (process.env.ROWS) console.log('ok   ' + n) } else { fails++; console.log('FAIL ' + n) } }
@@ -451,6 +456,25 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
   ok(!all.includes('rl1.') && leaves.every((l) => !all.includes(l)), 'write-only: no route answer carries a leaf')
   ok(idxs.every((i) => !all.includes(i)), 'write-only: no route answer carries an account index')
   ok(hashes.every((h) => !all.includes(h)), 'write-only: no route answer carries a tree hash other than a published root (no proof)')
+}
+
+// ---------- row 7: the minimum countersign date (floor.js) ----------
+// The rip., rdel. and watt. rows run on the real objects in test-directory-roster.ts,
+// test-directory-deletion.ts and test-directory-browsers.ts; inc. is signed here.
+{
+  const M = FLOOR
+  const reads = [[String(M), M], [undefined, null], ['', null], ['0' + M, null], [String(M) + '.5', null], ['-1', null], [' ' + M, null], ['99999999999999999', null]] as const
+  ok(reads.every(([v, want]) => { try { return floorOf({ MIN_COUNTERSIGN_AT: v }) === want } catch { return want === null } }), 'floor: MIN_COUNTERSIGN_AT reads only as a plain positive integer; missing or anything else throws')
+  const t = (...xs: number[]) => { try { floor({ MIN_COUNTERSIGN_AT: String(M) }, ...xs); return true } catch { return false } }
+  ok(t(M) && t(M, M + 1) && !t(M - 1) && !t(M, M - 1) && !t(M + 1, NaN) && !t(M, null as never), 'floor: every time >= the floor, else it throws (a non-integer included)')
+  const dk = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair
+  const denv = { DIR_KID: 'dir-1', DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dk.privateKey)), MIN_COUNTERSIGN_AT: String(M) }
+  const sign = (x: { from: number; to: number | null; issuedAt: number }) => signIncident(denv, { id: 'inc-floor', ...x }).then((r: { inc: string }) => r.inc, () => null)
+  ok((await sign({ from: M - 1, to: null, issuedAt: M })) === null, 'floor: inc. with from at MIN - 1 is never signed')
+  ok((await sign({ from: M, to: null, issuedAt: M - 1 })) === null, 'floor: inc. issued at MIN - 1 is never signed')
+  ok((await sign({ from: M, to: M - 1, issuedAt: M })) === null, 'floor: inc. with to at MIN - 1 is never signed (from and issuedAt at MIN)')
+  ok(/^inc\.inc-floor\./.test(String(await sign({ from: M, to: null, issuedAt: M }))) && /^inc\.inc-floor\./.test(String(await sign({ from: M, to: M, issuedAt: M }))), 'floor: inc. exactly at MIN signs, to null passing as the open sentinel')
+  ok((await signIncident({ ...denv, MIN_COUNTERSIGN_AT: undefined }, { id: 'inc-floor', from: M, to: null, issuedAt: M }).then(() => 'signed', () => null)) === null, 'floor: inc. with MIN_COUNTERSIGN_AT missing is never signed (fail closed)')
 }
 
 Date.now = realNow

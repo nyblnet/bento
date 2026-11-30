@@ -551,6 +551,22 @@ let addAt = 0
   ok(!responses.some((x) => x.what === 'request' && x.text.includes('rip.')), 'no request answer carries a rip. countersign')
 }
 {
+  // the minimum countersign date (floor.js): a link whose times fall before it is never countersigned, and nothing is stored
+  const m0 = env.MIN_COUNTERSIGN_AT
+  const tryAt = async (e: string, min: string | undefined) => {
+    const tok = (await setupToken(e))!
+    env.MIN_COUNTERSIGN_AT = min
+    try { return { r: await setup(e, await Authn.make(), { token: tok }), st: (await rosterObj(e)).store } } finally { env.MIN_COUNTERSIGN_AT = m0 }
+  }
+  const late = await tryAt('floor-a@example.com', String(now + 1))
+  ok(late.r.status === 500 && !late.st.has('head') && ![...late.st.keys()].some((k) => k.startsWith('link:')), `floor: a setup head at MIN_COUNTERSIGN_AT - 1 is refused and nothing is stored (${late.r.status})`)
+  const none = await tryAt('floor-b@example.com', undefined)
+  ok(none.r.status === 500 && !none.st.has('head'), 'floor: MIN_COUNTERSIGN_AT missing refuses every countersign (fail closed)')
+  const at = await tryAt('floor-c@example.com', String(now))
+  const l0 = at.st.get('link:00000000') as Record<string, unknown> | undefined
+  ok(at.r.status === 200 && !!l0 && (await verifyRip(String(l0.rip), String(l0.ripSig), { rosText: String(l0.ros), directoryKeys: DIR_KEYS, now })).ok, 'floor: a setup head exactly at MIN_COUNTERSIGN_AT is countersigned (positive control)')
+}
+{
   // the alarm path ripens too
   now += HOUR
   const o = await rosterObj(alice)

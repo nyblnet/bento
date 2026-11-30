@@ -99,6 +99,15 @@ npx wrangler deploy
 Without `DIR_KEY_JWK` nothing can be set up or take effect: every link is
 countersigned before it is stored, so a missing key stores nothing.
 
+**The minimum countersign date.** `MIN_COUNTERSIGN_AT` (epoch ms, a `[vars]`
+value set once at launch) is the earliest time anything the directory signs
+may carry: every `rip.`, `rdel.`, `inc.` and `watt.` time is checked against
+it before signing (`src/floor.js`; the sentinels `watt.` mb 0 and `inc.` to
+null are not times). While it is empty or does not read, every countersign
+fails closed, exactly as without `DIR_KEY_JWK`. The same value is written
+into the roster log's genesis leaf for good: it is never lowered, and raising
+it means a new log.
+
 The incident lever stays off until `LEVER_PUBKEY` (a `[vars]` value in
 `wrangler.toml`) holds the public half of a lever key minted offline:
 

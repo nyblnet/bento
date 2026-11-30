@@ -1167,6 +1167,26 @@ for (const lapsed of [false, true]) {
   await fire(await rosterObj(iv))
   ok((await storeOf(iv)).get('rdel') && !(await storeOf(iv)).get('head'), 'with the key back, the next alarm carries it out')
 }
+{
+  // the minimum countersign date (floor.js): a deletion record dated before it is never signed, and nothing is removed
+  now += DAY
+  const fl = 'del-floor@example.com'
+  const [F1] = await twoKeys(fl)
+  await askDelete(fl, F1)
+  now += DELETE_WAIT_MS
+  const m0 = env.MIN_COUNTERSIGN_AT
+  env.MIN_COUNTERSIGN_AT = String(now + 1)
+  let threw = false
+  try { await fire(await rosterObj(fl)) } catch { threw = true }
+  const st = await storeOf(fl)
+  ok(threw && st.get('head') && st.get('pend') && !st.get('rdel'), 'floor: a deletion record at MIN_COUNTERSIGN_AT - 1 is never signed, and nothing is removed')
+  const asked = Number(((await pendOf(fl)) as Record<string, unknown>)?.requestedAt)
+  env.MIN_COUNTERSIGN_AT = String(asked)
+  await fire(await rosterObj(fl))
+  env.MIN_COUNTERSIGN_AT = m0
+  const rec = (await storeOf(fl)).get('rdel') as { text?: string } | undefined
+  ok(!!rec && parseRdel(String(rec.text)).ok && parseRdel(String(rec.text)).value!.requestedAt === asked && !(await storeOf(fl)).get('head'), 'floor: with the request exactly at MIN_COUNTERSIGN_AT the record is signed and carried out (positive control)')
+}
 
 // =====================================================================
 // 7. D-A3: nothing while anything else waits (an undo window included)

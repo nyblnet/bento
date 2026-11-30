@@ -540,6 +540,12 @@ let anaWatt = ''
   const nk = await (async () => { const e0 = env.DIR_KEY_JWK; env.DIR_KEY_JWK = undefined; try { return await enrol(ana, B, A1, { get: { count: 9 } }) } finally { env.DIR_KEY_JWK = e0; A1.count = 0 } })()
   ok(nk.status === 500 && !(await storeOf(ana)).has(`wd:${B.pub}`) && JSON.stringify((await storeOf(ana)).get(`pk:${A1.pub}`)) === pk0,
     `DIR_KEY_JWK unset: 500, no certificate stored and the signature counter untouched (${err(nk)})`)
+  // the minimum countersign date (floor.js): a watt. dated before it is never signed (every check-in after this one, at
+  // the rig's floor, is the positive control, mb 0 passing as the sentinel)
+  const m0 = env.MIN_COUNTERSIGN_AT
+  const fl = await (async () => { env.MIN_COUNTERSIGN_AT = String(now + 1); try { return await enrol(ana, B, A1, { get: { count: 9 } }) } finally { env.MIN_COUNTERSIGN_AT = m0; A1.count = 0 } })()
+  ok(fl.status === 500 && !(await storeOf(ana)).has(`wd:${B.pub}`) && JSON.stringify((await storeOf(ana)).get(`pk:${A1.pub}`)) === pk0,
+    `floor: a check-in at MIN_COUNTERSIGN_AT - 1 → 500, no certificate stored and the signature counter untouched (${err(fl)})`)
 }
 {
   // the latest RIPENED head

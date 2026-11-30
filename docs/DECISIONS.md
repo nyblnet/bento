@@ -17457,3 +17457,22 @@ permanent, so every format a later client will check is fixed now
   countersign key and the release key.
 - Guarded by `scripts/test-directory-log.ts` (fast tier), with its mutants in
   `scripts/test-directory-mutants.ts`.
+
+## 2026-11-30 — bento/id directory: a minimum countersign date in every signer
+
+Nothing the directory signs may carry a time before `MIN_COUNTERSIGN_AT`, a
+value the maintainer sets once at launch (`server/directory/src/floor.js`).
+All four signers check every instant their statement carries before signing:
+`rip.` (requested, ripened), `rdel.` (requested, deleted), `inc.` (from, to,
+issued) and `watt.` (mailbox, logged, expires). The sentinels are not times
+and are never checked: `watt.` mailbox 0 (confirmed) and `inc.` to null (an
+open incident). A refusal signs and stores nothing, as a missing countersign
+key does, and a missing or unreadable value refuses every countersign (fail
+closed). A bad clock or a restored backup can therefore never mint a
+pre-launch time, and the same value sits in the roster log's genesis leaf for
+a later client to read. It is never lowered; raising it means a new log.
+Guarded by rows in `scripts/test-directory-roster.ts`,
+`test-directory-deletion.ts`, `test-directory-browsers.ts` and
+`test-directory-log.ts`, each signer with its own mutant. Every rig that runs
+the real directory takes its test value from
+`scripts/lib/directory-log-env.mjs`.

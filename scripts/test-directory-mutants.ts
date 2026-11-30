@@ -58,7 +58,7 @@ const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.
 
 type Edit = { from: string; to: string }
 /** `also`: further edits in the same file, for a rule held at two doors */
-type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | 'rosterlog.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
+type Mutant = Edit & { name: string; file: 'worker.js' | 'roster.js' | 'passkey.js' | 'links.js' | 'mail.js' | 'voidpage.js' | 'browsers.js' | 'challenge.js' | 'retire.js' | 'consent.js' | 'lever.js' | 'obindex.js' | 'devdrill.js' | 'vrf.js' | 'rosterlog.js' | 'floor.js' | '../lever.mjs' | '../drill.mjs'; also?: Edit[] }
 const MUTANTS: Mutant[] = [
   // --- the first design's routes, retired ---
   { name: 'retired routes served again (fall through)', file: 'worker.js',
@@ -879,6 +879,14 @@ const MUTANTS: Mutant[] = [
   { name: 'rlog routes: the checkpoint served without CORS', file: 'worker.js', from: "headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }", to: "headers: { ...BASE, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' }" },
   { name: 'rlog routes: an info op that lists the leaves', file: 'rosterlog.js', from: "genesis: await this.state.storage.get('genesis') })", to: "genesis: await this.state.storage.get('genesis'), leaves: [...(await this.state.storage.list({ prefix: 'leaf:' })).values()] })" },
   { name: 'rlog routes: a log failure passed through with its reason', file: 'worker.js', from: "  if (r.status !== 200) return json(500, { error: 'log' })\n", to: "  if (r.status !== 200) return json(500, await r.json())\n" },
+  // --- the minimum countersign date (floor.js; the rdel. signer's mutant is in test-directory-deletion-mutants.ts) ---
+  { name: 'floor: > where >= (a time exactly at the floor refused)', file: 'floor.js', from: 'if (!Number.isSafeInteger(t) || t < f)', to: 'if (!Number.isSafeInteger(t) || t <= f)' },
+  { name: 'floor: never throws', file: 'floor.js', from: "  for (const t of times) if (!Number.isSafeInteger(t) || t < f) throw new Error('a countersigned time before MIN_COUNTERSIGN_AT')\n", to: '' },
+  { name: 'floor: a missing MIN_COUNTERSIGN_AT reads as 0 (fail open)', file: 'floor.js', from: "  if (!Number.isSafeInteger(n)) throw new Error('MIN_COUNTERSIGN_AT is not configured')\n", to: '  if (!Number.isSafeInteger(n)) return 0\n' },
+  { name: 'floor: the rip. countersign skips it', file: 'roster.js', from: '  floor(env, r.requestedAt, r.ripenedAt)\n', to: '' },
+  { name: 'floor: the watt. countersign skips it', file: 'browsers.js', from: '  floor(env, now, expires, ...(m === 0 ? [] : [m]))\n', to: '' },
+  { name: 'floor: the inc. signer skips it', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '' },
+  { name: 'floor: the inc. signer skips its end', file: 'obindex.js', from: '  floor(env, from, issuedAt, ...(to === null ? [] : [to]))\n', to: '  floor(env, from, issuedAt)\n' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -935,6 +943,7 @@ const JUDGED_BY: Record<string, string[]> = {
   'retire.js': ['test-directory-browsers.ts'],
   'vrf.js': ['test-directory-log.ts'],
   'rosterlog.js': ['test-directory-log.ts'],
+  'floor.js': ['test-directory-log.ts', 'test-directory-roster.ts'],
 }
 for (const rs of Object.values(JUDGED_BY)) for (const f of rs) if (!RIGS.includes(f)) throw new Error(`JUDGED_BY names ${f}, which is not one of this suite's rigs`)
 

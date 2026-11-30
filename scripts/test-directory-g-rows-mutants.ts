@@ -130,6 +130,8 @@ function tree(): string {
   for (const p of TREE) cpSync(join(root, p), join(d, p), { recursive: true })
   mkdirSync(join(d, 'scripts'), { recursive: true })
   cpSync(join(root, 'scripts', RIG), join(d, 'scripts', RIG))
+  // the roster-log env every directory rig spreads in (scripts/lib/directory-log-env.mjs)
+  mkdirSync(join(d, 'scripts', 'lib'), { recursive: true }); cpSync(join(root, 'scripts/lib/directory-log-env.mjs'), join(d, 'scripts/lib/directory-log-env.mjs'))
   return d
 }
 type Run = { passed: number; failed: number; red: Set<string> }
