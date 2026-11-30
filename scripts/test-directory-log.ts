@@ -354,12 +354,25 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
 
   // a witness answer that does not verify is not kept
   // the right name and key ID, a timestamp, and a signature that is not the witness's
-  const liarLine = `— ${W.name} ${Buffer.concat([Buffer.from(W.vkey.split('+')[1], 'hex'), Buffer.alloc(8, 1), Buffer.alloc(64, 7)]).toString('base64')}\n`
+  const liarTs = Buffer.alloc(8); liarTs.writeBigUInt64BE(BigInt(Math.floor(now / 1000)))
+  const liarLine = `— ${W.name} ${Buffer.concat([Buffer.from(W.vkey.split('+')[1], 'hex'), liarTs, Buffer.alloc(64, 7)]).toString('base64')}\n`
   const liar = { ...W, fetch: async () => new Response(liarLine, { status: 200 }) }
   const lst = store()
   const llog = new RosterLog(lst as never, logEnv({ LOG_WITNESS_FETCH: liar.fetch }) as never)
   await op({ op: 'info' }, llog); await fire(llog, lst)
   ok(!((await op({ op: 'checkpoint' }, llog)).j.note ?? W.name).includes(W.name), 'witness: a cosignature line that does not verify under the witness key is dropped')
+  // a cosignature that verifies but carries a time far from now is not kept: it is the outside time bound
+  const cosignedWith = async (skewSecs: number) => {
+    const w = await testWitness({ name: 'witness.test/clock', origin: ORIGIN, logVkey })
+    w.skewSecs = skewSecs
+    const cst = store()
+    const clog = new RosterLog(cst as never, logEnv({ LOG_WITNESSES: JSON.stringify([{ name: w.name, vkey: w.vkey, url: 'https://witness.test/clock' }]), LOG_WITNESS_FETCH: w.fetch }) as never)
+    await op({ op: 'info' }, clog); await fire(clog, cst)
+    return w.calls === 1 && String((await op({ op: 'checkpoint' }, clog)).j.note).includes(w.name)
+  }
+  const edge = SKEW / 1000
+  ok((await cosignedWith(edge)) && (await cosignedWith(-edge)) && !(await cosignedWith(edge + 1)) && !(await cosignedWith(-edge - 1)) && !(await cosignedWith(10 * 365 * 86_400)),
+    'witness: a valid cosignature timed SKEW from now is kept; one a second further either way, or ten years on, is dropped')
 }
 
 // ---------- row 8: the time rules ----------
@@ -410,7 +423,7 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
 {
   const all = async (l: RosterLog) => [await op({ op: 'append', leaf: await leafAt('v', 'q@example.com', now) }, l), await op({ op: 'checkpoint' }, l), await op({ op: 'info' }, l)]
   const sk2 = vrfSk.slice(); sk2[9] ^= 1
-  for (const [over, why] of [[{ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }, 'another floor'], [{ VRF_KEY: b64uEnc(sk2) }, 'another VRF key'], [{ LOG_ORIGIN: 'id.bento.test/roster-log/v2' }, 'another origin']] as const) {
+  for (const [over, why] of [[{ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }, 'another floor'], [{ VRF_KEY: b64uEnc(sk2) }, 'another VRF key'], [{ LOG_ORIGIN: 'id.bento.test/roster-log/v2' }, 'another origin'], [{ LOG_KEY_NAME: 'id.bento.test/another-name' }, 'another log key name']] as const) {
     const rs = await all(new RosterLog(st as never, logEnv(over) as never))
     ok(rs.every((r) => r.status === 500 && r.j.error === 'drift'), `drift: ${why} than the genesis leaf answers 500 to every op`)
   }
@@ -469,31 +482,49 @@ const leafAt = async (T: string, a: string, t1: number, t2: number | null = null
     let calls = 0
     const counted = { idFromName: (n: string) => n, get: (id: string) => ({ fetch: (u: string, i: RequestInit) => { calls++; return (id === 'log' ? log : (null as never)).fetch(new Request(u, i)) } }) }
     const fenv = { ROSTER_LOG: counted, LEDGER: ledgerNs } as Record<string, unknown>
-    const flood = await Promise.all(Array.from({ length: 40 }, (_, i) => get(i % 2 ? LOG_ROUTES.info : LOG_ROUTES.checkpoint, 'GET', fenv)))
+    const l00 = charged
+    const flood = []
+    for (let i = 0; i < 40; i++) flood.push(await get(i % 2 ? LOG_ROUTES.info : LOG_ROUTES.checkpoint, 'GET', fenv))
     const first = calls
-    ok(flood.every((f) => f.r.status === 200) && first === 2 && flood.filter((_, i) => !(i % 2)).every((f) => f.t === flood[0].t),
-      `routes: 40 GETs of the checkpoint and the info reach the log object ${first} times (once each per minute per isolate), all answered`)
+    ok(flood.every((f) => f.r.status === 200) && first === 2 && charged - l00 === 2 && flood.filter((_, i) => !(i % 2)).every((f) => f.t === flood[0].t),
+      `routes: 40 GETs of the checkpoint and the info reach the log object ${first} times (once each per minute per isolate) and charge the per-IP budget ${charged - l00} times, all answered`)
     now += LOG_READS.ttlMs + 1
     await get(LOG_ROUTES.checkpoint, 'GET', fenv); await get(LOG_ROUTES.info, 'GET', fenv)
     ok(calls === first + 2, 'routes: a minute on, the checkpoint and the info are read from the log object again')
     const c0 = calls, l0 = charged
-    const same = []
-    for (let i = 0; i < 20; i++) same.push(await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv))
-    now += LOG_READS.ttlMs + 1 // an archived checkpoint never changes: kept past the minute
-    same.push(await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv))
-    ok(same.every((x) => x.r.status === 200 && x.t === same[0].t) && calls - c0 === 1 && charged - l0 === 1,
-      `routes: 21 GETs of one archived checkpoint, a minute apart at the end, ask the log object ${calls - c0} time(s) and charge the per-IP budget ${charged - l0} time(s)`)
+    for (let i = 0; i < 20; i++) await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv)
+    ok(calls - c0 === 1 && charged - l0 === 1, `routes: 20 GETs of one archived checkpoint ask the log object ${calls - c0} time(s) and charge the per-IP budget ${charged - l0} time(s)`)
+    // over the per-IP budget: what is kept still answers; anything else is refused before the log object is asked
     const c1 = calls; allow = false
+    const kept = await Promise.all([`${LOG_ROUTES.checkpoint}/1`, LOG_ROUTES.info].map((x) => get(x, 'GET', fenv)))
     const over = await get(`${LOG_ROUTES.checkpoint}/7`, 'GET', fenv)
-    const keptOne = await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv)
-    ok(over.r.status === 429 && calls === c1 && keptOne.r.status === 200, 'routes: an archived size not kept yet, over the per-IP budget, answers 429 without asking the log object; a kept one still answers')
+    now += LOG_READS.ttlMs + 1
+    const lapsed = await Promise.all([LOG_ROUTES.checkpoint, LOG_ROUTES.info, `${LOG_ROUTES.checkpoint}/1`].map((x) => get(x, 'GET', fenv)))
+    ok(kept.every((x) => x.r.status === 200) && over.r.status === 429 && lapsed.every((x) => x.r.status === 429) && calls === c1,
+      'routes: over the per-IP budget, a read kept in the isolate still answers and any other (an unkept size, the checkpoint and info once lapsed) is 429 without asking the log object')
     allow = true
+    // an archived checkpoint gains its cosignatures after it is first published, so it too is read again a minute on
+    const n1 = `cp:${'1'.padStart(12, '0')}`, was = await st.storage.get(n1)
+    const a0 = await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv)
+    await st.storage.put(n1, `${was}— later cosignature\n`)
+    now += LOG_READS.ttlMs + 1
+    const a9 = await get(`${LOG_ROUTES.checkpoint}/1`, 'GET', fenv)
+    await st.storage.put(n1, was)
+    ok(a0.t === was && a9.t === `${was}— later cosignature\n`, 'routes: a cosignature added to an archived checkpoint is served within a minute')
+    // a caller that goes away mid-read ends its own call to the log: no other reader may wait on it
+    let calls2 = 0
+    const hung = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => (calls2++ ? log.fetch(new Request(u, i)) : new Promise<Response>(() => {})) }) }
+    const henv = { ROSTER_LOG: hung, LEDGER: ledgerNs } as Record<string, unknown>
+    void get(LOG_ROUTES.checkpoint, 'GET', henv).catch(() => null)
+    await new Promise((r) => setTimeout(r, 20))
+    const second = await Promise.race([get(LOG_ROUTES.checkpoint, 'GET', henv), new Promise<null>((r) => { setTimeout(() => r(null), 1000) })])
+    ok(calls2 >= 1 && second?.r.status === 200, 'routes: a read whose caller never gets its answer holds no other reader up')
   }
   const pre = await worker.fetch(new Request(`https://id.bento.page${LOG_ROUTES.checkpoint}`, { method: 'OPTIONS' }), wenv as never)
   ok(pre.status === 204 && pre.headers.get('access-control-allow-methods') === 'GET, OPTIONS' && pre.headers.get('access-control-allow-origin') === '*', 'routes: a preflight is GET only, CORS *')
   const down = await get(LOG_ROUTES.checkpoint, 'GET', {})
   const drift = { idFromName: (n: string) => n, get: () => ({ fetch: (u: string, i: RequestInit) => new RosterLog(st as never, logEnv({ MIN_COUNTERSIGN_AT: String(FLOOR + 1) }) as never).fetch(new Request(u, i)) }) }
-  const dr = await get(LOG_ROUTES.info, 'GET', { ROSTER_LOG: drift })
+  const dr = await get(LOG_ROUTES.info, 'GET', { ROSTER_LOG: drift, LEDGER: ledgerNs })
   ok(down.r.status === 500 && dr.r.status === 500 && JSON.parse(dr.t).error === 'log' && !dr.t.includes('drift'), 'routes: no log binding, or a log in drift, answers 500 and names nothing inside')
   // write-only: no answer carries a leaf, an account index, or any stored hash but a published root
   const leaves = [...st.m].filter(([k]) => k.startsWith('leaf:')).map(([, v]) => v as string)

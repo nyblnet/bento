@@ -73,7 +73,7 @@ export async function testWitness({ name = 'witness.test/w1', origin, logVkey })
   const logPub = await subtle.importKey('raw', lraw.subarray(1), { name: 'Ed25519' }, false, ['verify'])
   const state = { size: 0, root: await sha(new Uint8Array(0)) }
   const w = {
-    name, vkey, pub, down: false, calls: 0, cosigned: [],
+    name, vkey, pub, down: false, skewSecs: 0, calls: 0, cosigned: [],
     get size() { return state.size },
     /** a witness restored from an older backup: it forgets everything after `size` (root given) */
     restore(size, root) { state.size = size; state.root = root },
@@ -105,7 +105,7 @@ export async function testWitness({ name = 'witness.test/w1', origin, logVkey })
       if (old === size && hexOf(root) !== hexOf(state.root)) return [422, 'root differs']
       if (old !== 0 && old !== size && !(await verifyConsistency(old, size, state.root, root, proof))) return [422, 'inconsistent']
       state.size = size; state.root = root
-      const secs = Math.floor(Date.now() / 1000)
+      const secs = Math.floor(Date.now() / 1000) + w.skewSecs
       const ts = Buffer.alloc(8); ts.writeBigUInt64BE(BigInt(secs))
       const sig = new Uint8Array(await subtle.sign({ name: 'Ed25519' }, kp.privateKey, te.encode(`cosignature/v1\ntime ${secs}\n${note.text}`)))
       const line = `— ${name} ${b64e(Buffer.concat([myId, ts, sig]))}\n`

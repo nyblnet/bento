@@ -52,8 +52,8 @@ export const LIMITS = {
   // retire.js) are per IP per hour FOR ONE ADDRESS (browsers.js):
   // never a count shared by every caller, which a stranger could fill to starve
   // the owner's browsers. A check-in is counted only once its signature verifies
-  // logArchive: an archived checkpoint the isolate has not cached yet (each distinct size is a call to the log object)
-  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20, challengeAddrRetire: 20, retire: 20, logArchive: 120 },
+  // logRead: a public roster-log read this isolate has not kept (each is a call to the log object)
+  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20, challengeAddrRetire: 20, retire: 20, logRead: 120 },
 }
 const DAY = 86_400_000
 
@@ -354,12 +354,14 @@ async function route(req, env) {
  * How often the public log routes may reach the log object. That one object
  * also takes every leaf, and every setup, request, ripening, deletion and
  * lever record fails closed without it, so an anonymous GET must never be a
- * way to keep it busy: the latest checkpoint and the info are read at most
- * once a minute per isolate (the answer's own max-age), an archived checkpoint
- * (it never changes) is kept a day, and an archived size not kept yet costs
- * the caller's per-IP logArchive budget before the object is asked.
+ * way to keep it busy. Each answer is kept in the isolate for its own max-age
+ * (an archived checkpoint's too: it gains its cosignatures, and is signed again
+ * at the same size after an idle hour), and a read that is not kept costs the
+ * caller's per-IP logRead budget before the object is asked. Only
+ * finished answers are kept, never a call in flight: a request must not wait on
+ * another request's call, which ends if that caller goes away.
  */
-export const LOG_READS = Object.freeze({ ttlMs: 60_000, archivedTtlMs: DAY, max: 256 })
+export const LOG_READS = Object.freeze({ ttlMs: 60_000, max: 256 })
 const logReads = new WeakMap() // env -> Map(route key -> { until, b })
 
 /** The roster log's three GET routes (LOG_ROUTES); everything else under the prefix is 404. */
@@ -368,24 +370,19 @@ async function logRoute(req, env, p, ip) {
   if (req.method !== 'GET' || (p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)) return json(404, { error: 'not-found' }, headersFor(p))
   if (!env.ROSTER_LOG) return json(500, { error: 'log' })
   const ask = archived ? { op: 'archived', size: Number(archived[1]) } : { op: p === LOG_ROUTES.info ? 'info' : 'checkpoint' }
-  let kept = logReads.get(env)
-  if (!kept) logReads.set(env, (kept = new Map()))
+  let reads = logReads.get(env)
+  if (!reads) logReads.set(env, (reads = new Map()))
   const key = archived ? `archived:${ask.size}` : ask.op, now = Date.now()
-  const fresh = (h) => !!h && h.until > now
-  let hit = kept.get(key)
-  if (!fresh(hit)) {
-    if (archived && !(await ledger(env, ip, 'logArchive'))) return json(429, { error: 'rate-limited' })
-    hit = kept.get(key) // calls that missed together share one read
-    if (!fresh(hit)) {
-      const stub = env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log'))
-      hit = { until: now + LOG_READS.ttlMs, read: stub.fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) }).then((r) => (r.status === 200 ? r.json() : null)).catch(() => null) }
-      if (kept.size >= LOG_READS.max) kept.clear()
-      kept.set(key, hit)
-    }
+  let hit = reads.get(key)
+  if (!hit || hit.until <= now) {
+    if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
+    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
+    if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept
+    hit = { until: now + LOG_READS.ttlMs, b: await r.json() }
+    if (reads.size >= LOG_READS.max) reads.clear()
+    reads.set(key, hit)
   }
-  const b = await hit.read
-  if (!b) { if (kept.get(key) === hit) kept.delete(key); return json(500, { error: 'log' }) } // a failure is never kept
-  if (archived && typeof b.note === 'string') hit.until = Math.max(hit.until, now + LOG_READS.archivedTtlMs)
+  const b = hit.b
   if (ask.op === 'info') return json(200, b)
   if (typeof b.note !== 'string') return json(404, { error: 'not-found' })
   return new Response(b.note, { status: 200, headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' } })

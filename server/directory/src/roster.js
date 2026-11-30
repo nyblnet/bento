@@ -115,7 +115,7 @@ import { indexOb, obDayKey } from './obindex.js'
 import { leverOp, leverRevert } from './lever.js'
 import { chainOpts, checkCosign, ckConsent, linkOut, ripeAt, sinceOf, X5_WAIT_MS } from './consent.js'
 import { floor } from './floor.js'
-import { LogError, accountLeaf } from './rosterlog.js'
+import { LOG_LIMITS, LogError, accountLeaf } from './rosterlog.js'
 
 const MIN = 60_000, DAY = 86_400_000
 
@@ -504,6 +504,7 @@ export class Roster {
   async ended(h, why, at, by = null) {
     if (typeof h !== 'string') return
     const s = this.state.storage
+    await s.delete('logged') // the change is over, so the ripening time kept for its retry (link) is too
     const list = ((await s.get('ended')) || []).filter((e) => e.h !== h)
     list.push({ h, why, at, ...(by ? { by } : {}) })
     await s.put('ended', list.slice(-ROSTER_LIMITS.endedKeep))
@@ -602,8 +603,10 @@ export class Roster {
   /** Make a change the head. `p` is a waiting (or immediate) change. */
   /**
    * Put `ros` at the head of the chain, countersigned under `auth` (and
-   * `cause`), with the link's extra fields. The countersign is made FIRST, so
-   * a missing key stores nothing. Returns the new head.
+   * `cause`), with the link's extra fields. The roster log's leaf and then the
+   * countersign are made FIRST, so a log that refuses or a missing key stores
+   * nothing, and the object's gate stays closed throughout (accountLeaf), so
+   * what the caller read before still holds after. Returns the new head.
    */
   async link(ros, { auth, cause = null, requestedAt, now, kind, extra = {} }) {
     const s = this.state.storage
@@ -611,46 +614,39 @@ export class Roster {
     if (!h.ok) throw new Error('a link that does not parse') // never: each was built or parsed before
     const hash = await sha256b64u(ros)
     // LOG BEFORE COUNTERSIGN: the ripening leaf is in the roster log before the
-    // rip. is signed, so no countersigned link exists that the log lacks. A
-    // retry after a stop between the two reuses the first ripenedAt (stored
-    // under logged:<hash> before the append), so it logs the same leaf, which
-    // the log answers with its first index; only a time the log has since
-    // excluded (it never took that leaf) is replaced by now. An append that
-    // FAILED (the log refused or could not be reached) forgets that time: the
-    // change was still waiting, and voidable, all through the outage, so the
-    // next try ripens at its own time (a second r leaf, if the first did land
-    // unseen, is over-logging, which is harmless).
-    const logged = await s.get(`logged:${hash}`)
+    // rip. is signed, so no countersigned link exists that the log lacks. The
+    // first ripenedAt is kept (under `logged`, one change at a time) before the
+    // append: a retry after a stop between the two reuses it, so it logs the
+    // same leaf, which the log answers with its first index. But the change is
+    // still waiting, and voidable, until its link is stored, so a kept time is
+    // reused ONLY within the log's skew of now, whether or not the first append
+    // landed (the log answers a repeat without its time rules): after that the
+    // link ripens now, with a second r leaf, which is harmless. An append the
+    // log REFUSED took nothing, and forgets the time at once.
+    const kept = await s.get('logged')
+    const reuse = kept?.hash === hash && kept.ripenedAt <= now && now - kept.ripenedAt <= LOG_LIMITS.SKEW_MS
+    const ripenedAt = reuse ? kept.ripenedAt : now
+    const rip = ripText(this.env, { rosHash: hash, requestedAt, ripenedAt, auth, cause })
+    await s.put('logged', { hash, ripenedAt })
     // the link that starts a chain names the account's generation (vrf.js accountAlpha) by its own hash
     const first = (await s.get('head')) ? null : hash
-    let ripenedAt = Number.isSafeInteger(logged?.ripenedAt) ? logged.ripenedAt : now
-    let rip
-    for (let attempt = 0; ; attempt++) {
-      rip = ripText(this.env, { rosHash: hash, requestedAt, ripenedAt, auth, cause })
-      await s.put(`logged:${hash}`, { ripenedAt })
-      try {
-        await accountLeaf(this.env, s, h.value.address, 'r', requestedAt, ripenedAt, rip, first)
-        break
-      } catch (e) {
-        if (!(e instanceof LogError)) throw e
-        if (e.reason === 'backdated' && ripenedAt !== now && !attempt) { ripenedAt = now; continue }
-        // the log answered and took nothing: the time is forgotten. With no answer the leaf may be in, so the time
-        // is kept for the retry, which the log takes again only within its skew of now (else 'backdated', above)
-        if (!e.unreachable) await s.delete(`logged:${hash}`)
-        throw e
-      }
+    try {
+      await accountLeaf(this.env, this.state, h.value.address, 'r', requestedAt, ripenedAt, rip, first)
+    } catch (e) {
+      if (e instanceof LogError && !e.unreachable) await s.delete('logged')
+      throw e
     }
     const ripSig = await countersign(this.env, rip)
     const prev = await s.get('head')
     const head = { ros, hash, seq: h.value.seq, members: h.value.members, ripenedAt, createdAt: prev?.createdAt ?? ripenedAt }
     await s.put(`link:${String(head.seq).padStart(8, '0')}`, { ros, rip, ripSig, kind, requestedAt, ripenedAt, ...extra })
     await s.put('head', head)
-    await s.delete(`logged:${hash}`)
+    await s.delete('logged')
     return head
   }
 
   /** A per-account leaf (rosterlog.js accountLeaf) for this account; throws LogError. */
-  async logLeaf(T, address, t1, t2, payload) { return accountLeaf(this.env, this.state.storage, address, T, t1, t2, payload) }
+  async logLeaf(T, address, t1, t2, payload) { return accountLeaf(this.env, this.state, address, T, t1, t2, payload) }
   /** The same, best effort: for a stop, which must never wait on the log. False (and a line) when it failed. */
   async tryLogLeaf(T, address, t1, t2, payload) {
     try { await this.logLeaf(T, address, t1, t2, payload); return true } catch (e) { console.log(`roster: a ${T} leaf was not logged: ${e && e.message}`); return false }

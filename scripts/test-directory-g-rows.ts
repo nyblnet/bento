@@ -127,6 +127,8 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         allStores.push(store)
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
+          // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
             async put(k: string, v: unknown) { store.set(k, structuredClone(v)) },
@@ -160,7 +162,7 @@ const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirK
 const DIR_KEYS = { 'dir-1': DIR_PUB }
 const leverKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const env: Record<string, unknown> = {
-  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog, outgoing), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   LEVER_PUBKEY: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', leverKp.publicKey))),
   MAILER: { send: (m: Mail) => outgoing(() => { mailbox.push(m) }) },
 }

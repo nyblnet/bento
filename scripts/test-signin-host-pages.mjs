@@ -125,7 +125,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { storage: {
+        const state = { blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },

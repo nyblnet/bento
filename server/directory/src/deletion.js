@@ -78,14 +78,14 @@ let dirSigner = null
  * is published anyway, so the d leaf still opens once the account's logSalt
  * is gone with the rest of it.
  */
-async function signRecord(env, s, address, rec) {
+async function signRecord(env, state, address, rec) {
   if (typeof env.DIR_KEY_JWK !== 'string' || typeof env.DIR_KID !== 'string') throw new Error('DIR_KEY_JWK and DIR_KID are not configured')
   if (!dirSigner || dirSigner.jwk !== env.DIR_KEY_JWK) {
     dirSigner = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
   floor(env, rec.requestedAt, rec.deletedAt)
   const text = buildRdel({ ...rec, kid: env.DIR_KID })
-  const { salt } = await accountLeaf(env, s, address, 'd', rec.requestedAt, rec.deletedAt, text)
+  const { salt } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text)
   return { text, sig: await signStatement(dirSigner.key, text), rlSalt: salt }
 }
 
@@ -173,7 +173,7 @@ export async function deletionOp(obj, a, now, h) {
     }
     // the roster log takes the request (q, over the head it names) before its notice goes: a refusal queues nothing
     try {
-      await accountLeaf(obj.env, s, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)
+      await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)
     } catch (e) {
       if (!(e instanceof LogError)) throw e
       if (await ours()) await s.delete('pend')
@@ -247,14 +247,16 @@ async function executeDeletionOnce(obj, p, now, h) {
   const name = await accountNameOf(address)
   if (!name) throw new Error('an address with no storage name') // never: the head parsed
   // the record FIRST: without the key nothing is removed
-  const rec = await signRecord(obj.env, s, address, {
+  const rec = await signRecord(obj.env, obj.state, address, {
     accountName: b64uEnc(name), lastHeadHash: cur.hash, lastSeq: cur.seq, requestedAt: p.requestedAt, deletedAt: now, by: 'm',
   })
   // From here the run holds the roster (security's M6 on #1018): the index calls below open the input gate, and the
   // one-run guard makes a ripen landing then skip, so without the hold the deletion still looks waiting and an
   // owner's Cancel or Remove, a reset or a request would be accepted and then overridden by this run. Every op that
   // could act on the waiting deletion refuses while held; the purge removes the hold with everything else. Taken
-  // AFTER signing, which opens no gate and throws for a missing key: a deletion that cannot sign leaves no hold.
+  // AFTER signing, which throws for a missing key or a log that did not take the d leaf: a deletion that cannot sign
+  // leaves no hold. Signing calls the roster log, with the gate closed (rosterlog.js accountLeaf), so nothing lands
+  // between the checks above and the hold.
   await obj.takeHold(now, 'delete')
   // ... and STORED first: a purge that fails part way must never leave the
   // address with neither its head nor its record (a bare 404)

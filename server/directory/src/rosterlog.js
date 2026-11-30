@@ -23,15 +23,18 @@
 // THE TREE is RFC 6962 / 9162: leaf hash SHA-256(0x00 || leaf), node hash
 // SHA-256(0x01 || left || right). Leaf 0 is the genesis leaf, written at boot
 // from the configuration, so the log is never empty; a configuration that no
-// longer matches it (origin, VRF key, log key, floor) answers 500 to every op,
-// so config drift never silently forks the log.
+// longer matches it (origin, VRF key, log key, floor), or a log key NAME other
+// than the one stored at boot (the published vkey), answers 500 to every op, so
+// config drift never silently forks the log.
 //
 // CHECKPOINTS are C2SP tlog-checkpoint signed notes, signed with an Ed25519
 // log key (signed-note type 0x01), built hourly while the log grows (and on the
 // first append after an idle hour), stored, then sent to each configured
 // witness (C2SP tlog-witness add-checkpoint). A witness's cosignature (type
-// 0x04, timestamped) is kept only once it verifies. A witness that fails never
-// blocks an append or the self-signed checkpoint.
+// 0x04, timestamped) is kept only once it verifies and its time is within
+// SKEW_MS of now (it is the outside time bound, so a witness's wrong clock must
+// not become the log's). A witness that fails never blocks an append or the
+// self-signed checkpoint.
 //
 // THE TIME RULES an append must meet: every time >= MIN_COUNTERSIGN_AT; at(leaf)
 // no earlier than SKEW_MS before NOW, nor before the last checkpoint minus
@@ -45,6 +48,7 @@
 
 import { b64uEnc, b64uDec } from '../../../kernel/src/statements.ts'
 import { publicKey as vrfPublicKey, accountIndex } from './vrf.js'
+import { devClock } from './devclock.js'
 
 const MIN = 60_000, HOUR = 60 * MIN
 export const LOG_LIMITS = {
@@ -54,6 +58,8 @@ export const LOG_LIMITS = {
   CHECKPOINT_MS: HOUR,
   /** one witness call, bounded */
   WITNESS_TIMEOUT_MS: 10_000,
+  /** one append from a Roster object, bounded: its gate is closed meanwhile, and the platform resets an object whose gate stays closed 30 s */
+  APPEND_TIMEOUT_MS: 10_000,
   /** signed-note verifiers must accept 16 signatures; we never configure more */
   MAX_WITNESSES: 15,
 }
@@ -248,7 +254,7 @@ function safeObj(s) { try { const o = JSON.parse(s ?? '{}'); return o && typeof 
 const json = (status, body) => Response.json(body, { status })
 
 export class RosterLog {
-  constructor(state, env) { this.state = state; this.env = env; this.cfg = null; this.booted = false; this.tree = new MerkleStore(state.storage) }
+  constructor(state, env) { devClock(env); this.state = state; this.env = env; this.cfg = null; this.booted = false; this.tree = new MerkleStore(state.storage) }
 
   async fetch(req) {
     let cfg
@@ -273,6 +279,7 @@ export class RosterLog {
     if (size === 0) {
       const leaf = buildLeaf({ T: 'g', idx: ZERO_IDX, t1: cfg.floor, commit: await commitOf(new Uint8Array(0), cfg.genesis) })
       await s.put('genesis', cfg.genesis)
+      await s.put('vkey', cfg.vkey)
       await this.put(0, leaf)
       await s.put('size', 1)
       await this.arm(Date.now())
@@ -280,7 +287,8 @@ export class RosterLog {
       return true
     }
     const g = parseLeaf(await s.get(`leaf:${pad12(0)}`)), payload = await s.get('genesis')
-    const ok = !!g && g.T === 'g' && g.t1 === cfg.floor && typeof payload === 'string' && payload.startsWith(cfg.genesisPrefix) &&
+    // the key NAME is not in the genesis payload, so it is held to the vkey kept at boot: every checkpoint is signed under it
+    const ok = !!g && g.T === 'g' && g.t1 === cfg.floor && (await s.get('vkey')) === cfg.vkey && typeof payload === 'string' && payload.startsWith(cfg.genesisPrefix) &&
       /^[A-Za-z0-9_,-]*$/.test(payload.slice(cfg.genesisPrefix.length)) && g.commit === (await commitOf(new Uint8Array(0), payload))
     if (!ok) { console.log('roster log: the configuration no longer matches the genesis leaf'); return false }
     this.booted = true
@@ -380,6 +388,7 @@ export class RosterLog {
       const raw = b64d(m[2])
       if (!raw || raw.length !== 4 + 8 + 64 || hex(raw.subarray(0, 4)) !== hex(w.keyId)) continue
       const secs = new DataView(raw.buffer, raw.byteOffset + 4, 8).getBigUint64(0)
+      if (Math.abs(Number(secs) * 1000 - Date.now()) > LOG_LIMITS.SKEW_MS) continue // it has just cosigned: any other time is a wrong clock or an old signature
       if (await crypto.subtle.verify({ name: 'Ed25519' }, key, raw.subarray(12), enc.encode(cosignedMessage(secs, body)))) out += line + '\n'
     }
     return out
@@ -442,8 +451,15 @@ async function generationOf(s, first) {
  * every way to open its leaves, and a new account at the same address gets a
  * new index. `first`: the setup link's hash, for the leaf of the link that
  * starts the chain. Returns { index, salt (b64u) }; throws LogError.
+ *
+ * The append is a call to another object, and a call opens this object's input
+ * gate: another op could act on the account while it waits (a Cancel answered
+ * 200 that the ripening then overrides, or two setups that each sign a first
+ * link). So it runs under `closed`, and to its caller it is as atomic as a
+ * storage write.
  */
-export async function accountLeaf(env, s, address, T, t1, t2, payload, first = null) {
+export async function accountLeaf(env, state, address, T, t1, t2, payload, first = null) {
+  const s = state.storage
   const k = vrfKeyOf(env)
   let v = await s.get('vrf')
   if (!v || v.pub !== k.pub || (first && v.gen !== first)) {
@@ -456,7 +472,26 @@ export async function accountLeaf(env, s, address, T, t1, t2, payload, first = n
   if (typeof ls !== 'string') { ls = b64uEnc(crypto.getRandomValues(new Uint8Array(32))); await s.put('logSalt', ls) }
   const salt = await leafSalt(b64uDec(ls), payload)
   const leaf = buildLeaf({ T, idx: v.idx, t1, t2, commit: await commitOf(salt, payload) })
-  return { index: await appendLeaf(env, leaf), salt: b64uEnc(salt) }
+  return { index: await closed(state, () => appendLeaf(env, leaf)), salt: b64uEnc(salt) }
+}
+
+/**
+ * Run `f` with the object's input gate closed: nothing else is delivered to
+ * the object until it is done, at most APPEND_TIMEOUT_MS (then a LogError that
+ * says no answer came). Its error never leaves the platform's callback, where
+ * it would reset the object. A state without the call is refused, never run
+ * with the gate open.
+ */
+async function closed(state, f) {
+  if (typeof state.blockConcurrencyWhile !== 'function') throw new LogError('no blockConcurrencyWhile')
+  let r
+  await state.blockConcurrencyWhile(async () => {
+    let t
+    const late = new Promise((_, no) => { t = setTimeout(() => no(new LogError('the log did not answer in time', null, true)), LOG_LIMITS.APPEND_TIMEOUT_MS) })
+    try { r = { v: await Promise.race([f(), late]) } } catch (e) { r = { e } } finally { clearTimeout(t) }
+  })
+  if ('e' in r) throw r.e
+  return r.v
 }
 
 /** Append a public leaf (i: an incident record), unsalted and not per account. Throws LogError. */

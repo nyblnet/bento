@@ -149,8 +149,11 @@ export async function incidentRecords(env) {
   for (const r of [...records, ...vars]) if (!recordReads(r)) throw new Error('an incident record does not read')
   return { records, vars }
 }
-/** Keep the signed copy of an INCIDENTS variable record (by its id; a changed window replaces it). */
-export const putVarIncident = (env, rec) => call(env, INCIDENTS_NAME, 'putVar', { rec })
+/**
+ * Keep the signed copy of an INCIDENTS variable record (by its id; a changed window replaces it) and answer the one
+ * kept: of two first answers at once, both are logged and the first kept is the one every answer serves.
+ */
+export const putVarIncident = async (env, rec) => (await call(env, INCIDENTS_NAME, 'putVar', { rec })).rec
 
 export class ObIndex {
   constructor(state, env) { devClock(env); this.state = state; this.env = env }
@@ -184,8 +187,10 @@ export class ObIndex {
     }
     if (a.op === 'putVar') {
       if (!recordReads(a.rec)) return out(400, { error: 'record' })
+      const had = await s.get(`var:${a.rec.id}`)
+      if (had && had.from === a.rec.from && had.to === a.rec.to && had.kid === a.rec.kid) return out(200, { rec: had })
       await s.put(`var:${a.rec.id}`, a.rec)
-      return out(200, { ok: true })
+      return out(200, { rec: a.rec })
     }
     if (a.op === 'put') {
       if (!recordReads(a.rec)) return out(400, { error: 'record' })

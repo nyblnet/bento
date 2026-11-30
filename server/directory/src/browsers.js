@@ -201,8 +201,7 @@ async function signVar(env, x, vars, now) {
   const kept = vars.find((r) => r.id === x.id)
   if (kept && kept.from === x.from && kept.to === x.to && kept.kid === env.DIR_KID) return kept
   const rec = await signIncident(env, { ...x, issuedAt: now })
-  await putVarIncident(env, rec)
-  return rec
+  return putVarIncident(env, rec)
 }
 /**
  * The published incident records: the lever's stored ones and the

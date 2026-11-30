@@ -127,6 +127,8 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         allStores.push(store)
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
+          // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
             async put(k: string, v: unknown) { store.set(k, structuredClone(v)) },
@@ -163,7 +165,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  ...directoryLogEnv(RosterLog), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog, outgoing), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -2593,7 +2595,7 @@ async function runUntil(email: string, t: number) {
 //      void leaves, a log outage, a retry (rosterlog.js accountLeaf)
 // =====================================================================
 {
-  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean; afterAppend: (() => void) | null; refuse: ((leaf: string) => boolean) | null }
+  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean; afterAppend: (() => void | Promise<void>) | null; refuse: ((leaf: string) => boolean) | null }
   const leavesNow = () => LOG.leaves().map((l) => parseLeaf(l)!)
   // a spy on every signature WebCrypto makes: each rip. countersign, with the number of leaves the log held at that moment
   // (design row 9: no signature is produced without its leaf, and with the log up the leaf comes first)
@@ -2631,7 +2633,7 @@ async function runUntil(email: string, t: number) {
   const r0 = leavesNow().at(-1)!
   ok(up.status === 200 && LOG.leaves().length === n0 + 1 && r0.T === 'r' && r0.idx === (await idxOf(la)) && r0.t1 === now && r0.t2 === now && (await opens(la, r0, String(l0?.rip))),
     'log up: the setup head\'s r leaf names the account by its VRF index, carries the rip.\'s two times, and opens to its rip. under the account\'s salt')
-  ok(!(await rosterObj(la)).store.has(`logged:${await sha256b64u(String(l0?.ros))}`), 'the retry note (logged:) is gone once the link is stored')
+  ok(!(await rosterObj(la)).store.has('logged'), 'the retry note (logged) is gone once the link is stored')
   ok(ripSigned.length === 1 && ripSigned[0].leaves === n0 + 1, `log up: the setup's rip. is signed once, AFTER its r leaf is in the log (${JSON.stringify(ripSigned)})`)
 
   // row 10: a member request is logged (q) before its waiting notice; with the log down nothing is queued or mailed
@@ -2665,8 +2667,10 @@ async function runUntil(email: string, t: number) {
   ok(ripSigned.length === 1, `log down at ripening: no rip. is signed for the waiting change (spy: ${ripSigned.length})`)
   // the void still stops it (its v leaf is best effort: a stop never waits on the log)
   const vl = voidIn([...mailbox].reverse().find((m) => m.to === la && /waiting/.test(m.subject)))
+  const noted = o1.store.has('logged')
   const vc = vl ? await voidPost(la, vl.token, 'cancel') : null
   ok(vc?.status === 200 && !(await pendOf(la)) && (await current(la)).head?.seq === 0, `log down: Cancel from the void link still stops the change (${vc?.status})`)
+  ok(noted && ![...o1.store.keys()].some((k) => k.startsWith('logged')), 'the ripening time kept for the unanswered try goes with the stopped change (no logged key is left)')
   LOG.down = false
 
   // a cancel with the log up appends its v leaf before the change is dropped
@@ -2800,16 +2804,70 @@ async function runUntil(email: string, t: number) {
     now = Number(pC2?.ripensAt) + MIN
     LOG.refuse = () => true
     await head(cb)
-    const keptNote = (await rosterObj(cb)).store.has(`logged:${await sha256b64u(String(pC2?.ros))}`)
+    const keptNote = (await rosterObj(cb)).store.has('logged')
     now += 3 * MIN
     LOG.refuse = null
     await head(cb)
     const lC2 = await linkAt(cb, 2)
     ok(rqC2.status === 202 && !keptNote && !!lC2 && Number(lC2.ripenedAt) === now,
       `the log refusing the ripening leaf: the retry note is dropped, and 3 minutes on the link ripens then, not at the refused time (${lC2 ? (now - Number(lC2.ripenedAt)) / MIN : '-'} min early)`)
+    // the leaf LANDED but no answer came, and the retry comes 50 minutes on: the log would answer the same leaf
+    // again without its time rules, so the account itself must not reuse a time that old
+    now += ROSTER_LIMITS.voidCooldownMs + MIN
+    const rqC3 = await request(cb, C1, { add: await Authn.make() })
+    now = Number((await pendOf(cb))?.ripensAt) + MIN
+    LOG.afterAppend = () => { throw new Error('stopped after the append (rig)') }
+    const n9 = LOG.leaves().length
+    await head(cb)
+    LOG.afterAppend = null
+    const landed = LOG.leaves().length === n9 + 1 && !(await linkAt(cb, 3)) && !!(await pendOf(cb))
+    now += 50 * MIN
+    await head(cb)
+    const lC3 = await linkAt(cb, 3)
+    ok(rqC3.status === 202 && landed && !!lC3 && Number(lC3.ripenedAt) === now && LOG.leaves().length === n9 + 2 && leavesNow().at(-1)!.t2 === now,
+      `a ripening leaf taken but never answered, retried 50 minutes on: the link ripens at the retry, with its own leaf (${lC3 ? (now - Number(lC3.ripenedAt)) / MIN : '-'} min early)`)
+
+    // the append is a call to another object. It must not let another op act on the account meanwhile: the gate stays closed
+    const inFlight = () => {
+      let go!: () => void, called!: () => void
+      const began = new Promise<void>((r) => { called = r }), wait = new Promise<void>((r) => { go = r })
+      LOG.afterAppend = () => { LOG.afterAppend = null; called(); return wait }
+      return { began, go }
+    }
+    const soon = (p: Promise<unknown>) => Promise.race([p.then(() => true, () => true), new Promise<boolean>((r) => { setTimeout(() => r(false), 300) })])
+    // a Cancel pressed while a due change's leaf is on its way, with the log refusing everything after it: the Cancel
+    // is either told it is too late, or it stops the change; never answered "cancelled" and then overridden
+    now += ROSTER_LIMITS.voidCooldownMs + MIN
+    const rqC4 = await request(cb, C1, { add: await Authn.make() })
+    const vC4 = voidIn(lastMail(cb))
+    now = Number((await pendOf(cb))?.ripensAt) + MIN
+    const f4 = inFlight()
+    const h4 = head(cb)
+    const began4 = await soon(f4.began)
+    LOG.refuse = () => true
+    const c4 = voidPost(cb, vC4?.token ?? '', 'cancel')
+    const early4 = await soon(c4)
+    f4.go()
+    const [, rc4] = await Promise.all([h4, c4])
+    LOG.refuse = null
+    ok(rqC4.status === 202 && !!vC4 && began4 && !early4 && rc4.status === 409 && rc4.j.error === 'late' && !!(await linkAt(cb, 4)) && !(await pendOf(cb)),
+      `a Cancel pressed while the ripening leaf is in flight waits for it and is told the change took effect (${rc4.status} ${JSON.stringify(rc4.j)}), never answered "cancelled" and then overridden`)
+    // two setups from two links at once: the first leaf in flight must not let a second first link be signed
+    const tw = 'log-twin@example.com', T1 = await Authn.make(), T2 = await Authn.make()
+    const tok1 = (await setupToken(tw))!, ch1 = await challenge(tw), ch2 = await challenge(tw)
+    const signed0 = ripSigned.length, n10 = LOG.leaves().length
+    const f5 = inFlight()
+    const s1 = setup(tw, T1, { token: tok1, ch: ch1 })
+    const began5 = await soon(f5.began)
+    const s2 = setup(tw, T2, { token: tok1, ch: ch2 })
+    await soon(s2)
+    f5.go()
+    const [r1, r2] = await Promise.all([s1, s2])
+    ok(began5 && r1.status === 200 && r2.status === 409 && ripSigned.length === signed0 + 1 && LOG.leaves().length === n10 + 1 && (await current(tw)).head?.members[0]?.pub === T1.pub,
+      `a second setup while the first one's leaf is in flight waits and is refused: one first link is logged and signed, never two (${r1.status}/${r2.status}, ${ripSigned.length - signed0} signed)`)
   } catch (e) {
     ok(false, `the fix-round log rows threw: ${(e as Error)?.message}`)
-    LOG.down = false; LOG.refuse = null
+    LOG.down = false; LOG.refuse = null; LOG.afterAppend = null
   }
   subtle.sign = realSign
 }
