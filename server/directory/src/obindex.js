@@ -27,6 +27,7 @@
 import { buildInc } from '../../../kernel/src/devices.ts'
 import { signStatement } from '../../../kernel/src/statements.ts'
 import { MAIL_TIMEOUT_MS } from './mail.js'
+import { devClock } from './devclock.js'
 
 /** The instance that holds the incident records and the lever's nonces. */
 export const INCIDENTS_NAME = 'incidents'
@@ -136,7 +137,7 @@ export async function storedIncidents(env) {
 }
 
 export class ObIndex {
-  constructor(state, env) { this.state = state; this.env = env }
+  constructor(state, env) { devClock(env); this.state = state; this.env = env }
 
   async fetch(req) {
     const s = this.state.storage

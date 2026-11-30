@@ -103,6 +103,8 @@ jobs:
         uses: ./.github/actions/validate-form
       - name: validate (draw)
         uses: ./.github/actions/validate-draw
+      - name: validate (mail)
+        uses: ./.github/actions/validate-mail
 
       - name: validate (convert)
         uses: ./.github/actions/validate-convert

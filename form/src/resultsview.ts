@@ -17,9 +17,10 @@
 //   4. NEVER COLOUR ALONE: every bar carries its count and its share as text.
 
 import { t } from './i18n.ts'
-import { OPTION_TYPES, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
+import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
 import { counted, summarize } from './results.ts'
-import type { ImportReport, ItemSummary, ResultsOpts, Unmount } from './contract.ts'
+import { cleanAnswer, otherText } from './logic.ts'
+import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
 
 const TEXTS_SHOWN = 50
 /** A response file is a few hundred kilobytes at most; anything far larger is
@@ -42,7 +43,27 @@ function answerText(item: Item, r: Response): string {
   const all: unknown = r.answers
   if (!all || typeof all !== 'object' || !Object.hasOwn(all, item.id)) return ''
   const a: unknown = (all as Record<string, unknown>)[item.id]
-  const one = (v: unknown): string => OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
+  const one = (v: unknown): string => {
+    if (OPTION_TYPES.includes(item.type) && v === OTHER_ID) {
+      const text = otherText(item, all)
+      return text === undefined ? t('Other') : t('Other: {text}', { text })
+    }
+    return OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
+  }
+  if (item.type === 'yesno' || item.type === 'consent') return a === 'yes' ? t('Yes') : a === 'no' ? t('No') : ''
+  if (item.type === 'ranking') {
+    // an order that is not a full one is not an answer (logic.ts), so it is not shown as one
+    const order = cleanAnswer(item, a)
+    return Array.isArray(order) ? order.map((id, i) => `${i + 1}. ${optionLabel(item, id)}`).join('\n') : ''
+  }
+  if (item.type === 'matrix') {
+    const grid = cleanAnswer(item, a)
+    if (!grid || typeof grid !== 'object' || Array.isArray(grid)) return ''
+    return (item.rows ?? []).filter((row) => Object.hasOwn(grid, row.id)).map((row) => {
+      const x = grid[row.id]
+      return `${row.label}: ${(Array.isArray(x) ? x : [x]).map((id) => optionLabel(item, id)).join(', ')}`
+    }).join('\n')
+  }
   if (Array.isArray(a)) return a.map(one).join(', ')
   if (typeof a === 'string' || typeof a === 'number') return one(a)
   return ''
@@ -260,12 +281,19 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
 
   // ───────────────────────────────────────────────────────────── summary
 
-  function bars(s: ItemSummary): HTMLElement {
+  /** The fixed rows results.ts names in English, in the reader's language. */
+  function countLabel(item: Item, c: OptionCount): string {
+    if (item.type === 'yesno') return c.id === 'yes' ? t('Yes') : t('No')
+    if (item.type === 'consent') return t('Agreed')
+    return c.id === OTHER_ID ? t('Other') : c.label
+  }
+
+  function bars(item: Item, counts: OptionCount[], answered: number): HTMLElement {
     const list = h('ul', 'fm-res-bars')
-    for (const c of s.counts ?? []) {
-      const share = s.answered ? Math.round((c.n / s.answered) * 100) : 0
+    for (const c of counts) {
+      const share = answered ? Math.round((c.n / answered) * 100) : 0
       const li = h('li', 'fm-res-bar-row')
-      const label = h('span', 'fm-res-bar-label', c.label)
+      const label = h('span', 'fm-res-bar-label', countLabel(item, c))
       label.dir = 'auto'
       const track = h('span', 'fm-res-track')
       track.setAttribute('aria-hidden', 'true')
@@ -298,7 +326,37 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       }
       sec.append(dl)
     }
-    if (s.counts?.length) sec.append(bars(s))
+    if (s.counts?.length) sec.append(bars(s.item, s.counts, s.answered))
+    if (s.ranks?.length) {
+      sec.append(h('p', 'fm-res-dim', t('Average position, best first. Lower is better.')))
+      const list = h('ol', 'fm-res-ranks')
+      for (const r of s.ranks) {
+        const li = h('li')
+        const name = h('span', undefined, r.label)
+        name.dir = 'auto'
+        li.append(name, ' ', h('span', 'fm-res-rank-n', t('(average {n})', { n: fmt(r.mean) })))
+        list.append(li)
+      }
+      sec.append(list)
+    }
+    for (const row of s.rows ?? []) {
+      const head = h('h4', 'fm-res-sub', row.label)
+      head.dir = 'auto'
+      sec.append(head, h('p', 'fm-res-dim', t('{n} answered', { n: row.answered })), bars(s.item, row.counts, row.answered))
+    }
+    if (s.otherTexts?.length) {
+      sec.append(h('h4', 'fm-res-sub', t('Other answers')))
+      const list = h('ul', 'fm-res-texts')
+      for (const text of s.otherTexts.slice(0, TEXTS_SHOWN)) {
+        const li = h('li', undefined, text)
+        li.dir = 'auto'
+        list.append(li)
+      }
+      sec.append(list)
+      if (s.otherTexts.length > TEXTS_SHOWN) {
+        sec.append(h('p', 'fm-res-dim', t('Showing the newest {shown} of {n}. The CSV export has them all.', { shown: TEXTS_SHOWN, n: s.otherTexts.length })))
+      }
+    }
     if (s.texts?.length) {
       const all = showAll.has(s.item.id)
       const list = h('ul', 'fm-res-texts')

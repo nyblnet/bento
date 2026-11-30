@@ -68,7 +68,8 @@ const buf = (u: Uint8Array): BufferSource => u as unknown as BufferSource
 
 // ───────────────────────────────────────────────────────────────── base64url
 
-function toB64u(bytes: Uint8Array): string {
+/** Exported for box.ts (the mailbox client), which must encode the same way. */
+export function toB64u(bytes: Uint8Array): string {
   let s = ''
   // in slices: one argument per byte overflows the call stack on a large frame
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -77,7 +78,7 @@ function toB64u(bytes: Uint8Array): string {
 
 /** Strict: the alphabet only, no padding, and it must re-encode to itself (so
  *  two different strings can never mean the same bytes). null otherwise. */
-function fromB64u(s: string): Uint8Array | null {
+export function fromB64u(s: string): Uint8Array | null {
   if (typeof s !== 'string' || !/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) return null
   let bin: string
   try {

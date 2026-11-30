@@ -83,7 +83,8 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-fill-note-text { margin: 0; white-space: pre-wrap; }
 
 .fm-fill .fm-input { min-height: 44px; padding: 9px 12px; font-size: 16px; border-color: var(--muted); }
-.fm-fill input[type="number"].fm-input, .fm-fill input[type="date"].fm-input { max-width: 16em; }
+.fm-fill input[type="number"].fm-input, .fm-fill input[type="date"].fm-input,
+.fm-fill input[type="time"].fm-input, .fm-fill input[type="tel"].fm-input { max-width: 16em; }
 .fm-fill select.fm-input { max-width: 100%; }
 .fm-fill-group { margin: 0; padding: 0; border: 0; min-width: 0; }
 .fm-fill-opts { display: flex; flex-direction: column; }
@@ -99,6 +100,37 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-fill-step input { margin: 0; }
 .fm-fill-end { color: var(--muted); font-size: 14px; padding-bottom: 8px; max-width: 12em; }
 .fm-fill-end:empty { display: none; }
+.fm-fill-other { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.fm-fill-other .fm-fill-opt { flex: none; }
+.fm-fill .fm-fill-other-text { flex: 1 1 12em; width: auto; min-width: 0; }
+.fm-fill-consent { font-size: 17px; font-weight: 650; padding-inline: 0; }
+.fm-fill-consent:hover { background: none; }
+/* A rating: numbered boxes. The number is the label; the chosen one is marked
+   by its radio and a heavier frame, never by colour alone. */
+.fm-fill-rate .fm-fill-steps { gap: 6px; }
+.fm-fill-rate .fm-fill-step {
+  justify-content: center; min-height: 60px; border: 1px solid var(--muted);
+  font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.fm-fill-rate .fm-fill-step:has(input:checked) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.fm-fill-rank { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fm-fill-rank-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+}
+.fm-fill-rank-n { flex: none; min-width: 1.8em; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.fm-fill-rank-name { flex: 1 1 8em; min-width: 0; }
+.fm-fill .fm-fill-rank-btn { min-height: 44px; min-width: 44px; padding: 6px 12px; font-size: 15px; }
+.fm-fill-matrix { display: flex; flex-direction: column; gap: 14px; }
+.fm-fill-matrix-legend { padding: 0; margin-bottom: 2px; font-weight: 650; font-size: 16px; }
+.fm-fill-grid-scroll { overflow-x: auto; max-width: 100%; }
+.fm-fill-grid { border-collapse: collapse; width: 100%; }
+.fm-fill-grid th, .fm-fill-grid td { padding: 0; border-bottom: 1px solid var(--line); }
+.fm-fill-grid thead th { padding: 6px 8px; font-size: 15px; font-weight: 650; text-align: center; vertical-align: bottom; }
+.fm-fill-grid tbody th { padding-block: 8px; padding-inline: 0 12px; font-weight: 400; text-align: start; }
+.fm-fill-cell { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+.fm-fill-cell:hover { background: var(--hover); }
+.fm-fill-cell input { width: 20px; height: 20px; margin: 0; accent-color: var(--blue); }
 .fm-fill .fm-fill-clear { margin-top: 6px; min-height: 44px; border-color: transparent; background: none; color: var(--ink-2); text-decoration: underline; font-size: 14px; }
 
 .fm-fill-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
@@ -152,6 +184,7 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-build-opts { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .fm-build-opt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: 100%; }
 .fm-build-opt > .fm-input { flex: 1 1 160px; width: auto; min-width: 0; }
+.fm-build-opts > .fm-build-cap { font-weight: 650; }
 .fm-build-quiz { padding-top: 10px; border-top: 1px dashed var(--line); }
 .fm-build-cond {
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
@@ -204,6 +237,9 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
 .fm-res-texts { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 3px; }
 .fm-res-texts li { white-space: pre-wrap; }
 .fm-res-q > .fm-btn { align-self: flex-start; }
+.fm-res-sub { margin: 4px 0 0; font-size: 13px; font-weight: 650; }
+.fm-res-ranks { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 3px; }
+.fm-res-rank-n { font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .fm-res-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .fm-res-table { border-collapse: collapse; min-width: 100%; font-size: 13px; }
 .fm-res-table th, .fm-res-table td {
@@ -221,6 +257,9 @@ textarea.fm-input { resize: vertical; line-height: 1.45; }
   .fm-fill { padding-top: 16px; }
   .fm-fill-title { font-size: 22px; }
   .fm-fill-nav .fm-btn { flex: 1 1 auto; }
+  /* the name takes the first line whole; the two buttons share the second */
+  .fm-fill-rank-name { flex-basis: calc(100% - 3em); }
+  .fm-fill .fm-fill-rank-btn { flex: 1 1 0; }
   .fm-build, .fm-res { padding-inline: 10px; }
   .fm-build-acts { margin-inline-start: 0; flex-basis: 100%; }
   .fm-build-field.fm-build-narrow { flex-basis: 110px; }

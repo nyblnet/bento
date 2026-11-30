@@ -18,8 +18,10 @@
 //      answers may have come from a stranger: a malformed condition is false,
 //      a wrong-typed answer is no answer.
 
-import { MAX_TEXT_ANSWER, OPTION_TYPES } from './model.ts'
-import type { Answer, Answers, Cond, FormDoc, Item, ShowIf } from './model.ts'
+import {
+  HAS_OPTIONS, ITEM_TYPES, MAX_TEXT_ANSWER, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, otherKey,
+} from './model.ts'
+import type { Answer, Answers, Cond, FormDoc, Item, MatrixAnswer, ShowIf } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
 
 // ───────────────────────────────────────────────────────────────── answers
@@ -49,6 +51,52 @@ export function scaleRange(item: Item): { min: number; max: number } {
 const optionIds = (item: Item): Set<string> =>
   new Set((Array.isArray(item.options) ? item.options : []).map((o) => o.id))
 
+/** Whether this question offers "Other" (choice and multi only). */
+export const hasOther = (item: Item): boolean => item.other === true && OTHER_TYPES.includes(item.type)
+
+/** What a choice or multi may be answered with: its options, and the reserved
+ *  "Other" id when the question offers it. */
+const choiceIds = (item: Item): Set<string> => {
+  const ids = optionIds(item)
+  if (hasOther(item)) ids.add(OTHER_ID)
+  return ids
+}
+
+/** The top of a rating: 1..max, default 5; a max outside 3..10 is the default. */
+export function ratingMax(item: Item): number {
+  const max = int(item.max, RATING_DEFAULT_MAX)
+  return max < RATING_MIN_MAX || max > RATING_MAX_MAX ? RATING_DEFAULT_MAX : max
+}
+
+const rowsOf = (item: Item): string[] => (Array.isArray(item.rows) ? item.rows : []).map((r) => r.id)
+
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** A ranking is every option id exactly once, in the respondent's order. */
+function isPermutation(item: Item, v: unknown): v is string[] {
+  const ids = optionIds(item)
+  return Array.isArray(v) && ids.size > 0 && v.length === ids.size && new Set(v).size === ids.size &&
+    v.every((x) => typeof x === 'string' && ids.has(x))
+}
+
+/** The usable part of a matrix answer: known rows, known columns, in the
+ *  item's row order. Read by own keys only. */
+function cleanMatrix(item: Item, v: unknown): MatrixAnswer | undefined {
+  if (!isPlain(v)) return undefined
+  const cols = optionIds(item)
+  const out: MatrixAnswer = {}
+  let n = 0
+  for (const row of rowsOf(item)) {
+    const x = own(v, row)
+    if (item.multiple === true) {
+      if (!Array.isArray(x)) continue
+      const kept = [...new Set(x.filter((c): c is string => typeof c === 'string' && cols.has(c)))]
+      if (kept.length) { out[row] = kept; n++ }
+    } else if (typeof x === 'string' && cols.has(x)) { out[row] = x; n++ }
+  }
+  return n ? out : undefined
+}
+
 /**
  * One answer as its item understands it, or undefined when there is nothing
  * usable: the wrong type, an empty value, an option the item does not have, a
@@ -70,12 +118,31 @@ export function cleanAnswer(item: Item, v: unknown): Answer | undefined {
       const { min, max } = scaleRange(item)
       return Number.isInteger(n) && n >= min && n <= max ? n : undefined
     }
+    case 'time':
+    case 'email':
+    case 'url':
+    case 'phone':
+      // kept even when malformed, so validate can say what is wrong with it
+      return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined
+    case 'yesno':
+      return v === 'yes' || v === 'no' ? v : undefined
+    case 'consent':
+      // agreement is the only answer there is; not agreeing is no answer
+      return v === 'yes' ? v : undefined
+    case 'rating': {
+      const n = toNum(v)
+      return Number.isInteger(n) && n >= 1 && n <= ratingMax(item) ? n : undefined
+    }
+    case 'ranking':
+      return isPermutation(item, v) ? v : undefined
+    case 'matrix':
+      return cleanMatrix(item, v)
     case 'choice':
     case 'dropdown':
-      return typeof v === 'string' && optionIds(item).has(v) ? v : undefined
+      return typeof v === 'string' && choiceIds(item).has(v) ? v : undefined
     case 'multi': {
       if (!Array.isArray(v)) return undefined
-      const ids = optionIds(item)
+      const ids = choiceIds(item)
       const kept = [...new Set(v.filter((x): x is string => typeof x === 'string' && ids.has(x)))]
       return kept.length ? kept : undefined
     }
@@ -93,6 +160,8 @@ const norm = (s: string): string => s.trim().toLowerCase()
 function equals(item: Item, a: Answer, v: unknown): boolean {
   if (typeof v !== 'string' && typeof v !== 'number') return false
   if (typeof a === 'number') return a === toNum(v)
+  // a matrix or a ranking is not one value: only answered / empty read them
+  if (item.type === 'matrix' || item.type === 'ranking' || isPlain(a)) return false
   // an option is named by its id, exactly; free text compares the way a person reads it
   if (Array.isArray(a)) return a.length === 1 && a[0] === String(v)
   return OPTION_TYPES.includes(item.type) ? a === String(v) : norm(a) === norm(String(v))
@@ -109,6 +178,7 @@ function holds(c: unknown, known: Known): boolean {
     case 'isNot': return !hit || !equals(hit.item, hit.value, v)
     case 'has':
       if (!hit || (typeof v !== 'string' && typeof v !== 'number')) return false
+      if (hit.item.type === 'matrix' || hit.item.type === 'ranking') return false
       return Array.isArray(hit.value) ? hit.value.includes(String(v)) : hit.value === String(v)
     case 'lt':
     case 'gt': {
@@ -130,9 +200,11 @@ function shown(showIf: unknown, known: Known): boolean {
 
 /** One walk in document order: what is shown, and the usable answers of the
  *  shown questions (rule 1: `known` only ever holds what came before). */
-function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known } {
+function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known; others: Map<string, string> } {
   const ids = new Set<string>()
   const known: Known = new Map()
+  /** item id -> the text typed beside "Other", only while "Other" is chosen */
+  const others = new Map<string, string>()
   const given = answers && typeof answers === 'object' ? answers : {}
   for (const page of doc.pages) {
     if (!shown(page.showIf, known)) continue
@@ -141,10 +213,15 @@ function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known 
       if (!shown(item.showIf, known)) continue
       ids.add(item.id)
       const value = cleanAnswer(item, own(given, item.id))
-      if (value !== undefined) known.set(item.id, { item, value })
+      if (value === undefined) continue
+      known.set(item.id, { item, value })
+      if (hasOther(item) && (Array.isArray(value) ? value.includes(OTHER_ID) : value === OTHER_ID)) {
+        const text = own(given, otherKey(item.id))
+        if (typeof text === 'string' && text.trim() !== '') others.set(item.id, text)
+      }
     }
   }
-  return { ids, known }
+  return { ids, known, others }
 }
 
 /** The ids of the pages AND items shown for these answers. */
@@ -153,11 +230,27 @@ export function visibleIds(doc: FormDoc, answers: Answers): Set<string> {
 }
 
 /** Only the answers a response should carry: to shown questions, of the right
- *  type, unknown options removed, empty values dropped. */
+ *  type, unknown options removed, empty values dropped. The text beside
+ *  "Other" travels under otherKey(id), and only while "Other" is chosen. */
 export function cleanAnswers(doc: FormDoc, answers: Answers): Answers {
   const out: Answers = {}
-  for (const [id, { value }] of walk(doc, answers).known) out[id] = value
+  const { known, others } = walk(doc, answers)
+  for (const [id, { value }] of known) {
+    out[id] = value
+    const text = others.get(id)
+    if (text !== undefined) out[otherKey(id)] = text
+  }
   return out
+}
+
+/** The text a stored response carries beside "Other" for this question, or
+ *  undefined when "Other" was not chosen (or the question does not offer it). */
+export function otherText(item: Item, answers: unknown): string | undefined {
+  if (!hasOther(item) || !isPlain(answers)) return undefined
+  const a = cleanAnswer(item, own(answers, item.id))
+  if (!(Array.isArray(a) ? a.includes(OTHER_ID) : a === OTHER_ID)) return undefined
+  const text = own(answers, otherKey(item.id))
+  return typeof text === 'string' && text.trim() !== '' ? text : undefined
 }
 
 // ───────────────────────────────────────────────────────────────── validation
@@ -175,7 +268,48 @@ export function isRealDate(s: string): boolean {
 }
 
 const isBlank = (v: unknown): boolean =>
-  v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0)
+  v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) ||
+  (isPlain(v) && Object.keys(v).length === 0)
+
+// The four checks below are FORMAT checks only. They say an answer is shaped
+// like a time, an address or a number; they cannot say that the mailbox
+// exists, the page loads or the phone rings.
+
+/** HH:MM on a 24-hour clock (the value of a time input). */
+export const isTime = (s: string): boolean => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s)
+
+/** Something@something.something, with no spaces. Format only. */
+export const isEmail = (s: string): boolean => s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+
+/** An http or https address that URL can parse. Format only; never fetched. */
+export function isWebUrl(s: string): boolean {
+  if (s.length > 2000 || /\s/.test(s)) return false
+  try {
+    const u = new URL(s)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== ''
+  } catch { return false }
+}
+
+/** Digits, spaces, + - ( ), and at least six digits. Format only. */
+export const isPhone = (s: string): boolean =>
+  s.length <= 40 && /^[\d\s+\-()]+$/.test(s) && (s.match(/\d/g) ?? []).length >= 6
+
+function matrixProblem(item: Item, v: unknown): Problem['code'] | null {
+  if (!isPlain(v)) return 'badOption'
+  const rows = rowsOf(item)
+  const cols = optionIds(item)
+  const known = new Set(rows)
+  for (const k of Object.keys(v)) {
+    const x = v[k]
+    if (!known.has(k)) return 'badOption'
+    const ok = item.multiple === true
+      ? Array.isArray(x) && x.length > 0 && x.every((c) => typeof c === 'string' && cols.has(c))
+      : typeof x === 'string' && cols.has(x)
+    if (!ok) return 'badOption'
+  }
+  // required means every row, not any row
+  return item.required && rows.some((r) => !Object.hasOwn(v, r)) ? 'required' : null
+}
 
 function problemOf(item: Item, v: unknown): Problem['code'] | null {
   switch (item.type) {
@@ -202,16 +336,44 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
     }
     case 'date':
       return typeof v === 'string' && isRealDate(v.trim()) ? null : 'badDate'
+    case 'time':
+      return typeof v === 'string' && isTime(v.trim()) ? null : 'badTime'
+    case 'email':
+      return typeof v === 'string' && isEmail(v.trim()) ? null : 'badEmail'
+    case 'url':
+      return typeof v === 'string' && isWebUrl(v.trim()) ? null : 'badUrl'
+    case 'phone':
+      return typeof v === 'string' && isPhone(v.trim()) ? null : 'badPhone'
+    case 'yesno':
+      return v === 'yes' || v === 'no' ? null : 'badOption'
+    case 'consent':
+      return v === 'yes' ? null : 'badOption'
+    case 'rating': {
+      const n = toNum(v)
+      if (!Number.isInteger(n)) return 'notNumber'
+      return n < 1 ? 'tooSmall' : n > ratingMax(item) ? 'tooLarge' : null
+    }
+    case 'ranking':
+      return isPermutation(item, v) ? null : 'badOption'
+    case 'matrix':
+      return matrixProblem(item, v)
     case 'choice':
     case 'dropdown':
-      return typeof v === 'string' && optionIds(item).has(v) ? null : 'badOption'
+      return typeof v === 'string' && choiceIds(item).has(v) ? null : 'badOption'
     case 'multi': {
-      const ids = optionIds(item)
+      const ids = choiceIds(item)
       return Array.isArray(v) && v.every((x) => typeof x === 'string' && ids.has(x)) ? null : 'badOption'
     }
     default:
       return null
   }
+}
+
+/** "Other" is chosen: its text has to say what the other thing is. */
+function otherProblem(item: Item, v: unknown, text: unknown): Problem['code'] | null {
+  if (!hasOther(item) || !(Array.isArray(v) ? v.includes(OTHER_ID) : v === OTHER_ID)) return null
+  if (typeof text !== 'string' || text.trim() === '') return 'otherEmpty'
+  return text.length > MAX_TEXT_ANSWER ? 'tooLong' : null
 }
 
 /** What stops these answers being submitted: at most one problem per shown
@@ -223,9 +385,13 @@ export function validate(doc: FormDoc, answers: Answers): Problem[] {
   const given = answers && typeof answers === 'object' ? answers : {}
   for (const page of doc.pages) {
     for (const item of page.items) {
-      if (item.type === 'note' || !ids.has(item.id)) continue
+      // a note takes no answer; neither does a type this build does not know
+      // (fill mode shows its label and no control, so it could never be given one)
+      if (item.type === 'note' || !(ITEM_TYPES as readonly string[]).includes(item.type) || !ids.has(item.id)) continue
       const v = own(given, item.id)
-      const code = isBlank(v) ? (item.required ? 'required' : null) : problemOf(item, v)
+      const code = isBlank(v)
+        ? (item.required ? 'required' : null)
+        : problemOf(item, v) ?? otherProblem(item, v, own(given, otherKey(item.id)))
       if (code) out.push({ item: item.id, code })
     }
   }
@@ -240,6 +406,8 @@ const keyOf = (item: Item): string[] | null =>
 
 function isRight(item: Item, key: string[], a: Answer | undefined): boolean {
   if (a === undefined) return false
+  // an order and a grid have no single right answer to compare with
+  if (item.type === 'ranking' || item.type === 'matrix' || isPlain(a)) return false
   if (Array.isArray(a)) {
     const want = new Set(key)
     return a.length === want.size && a.every((x) => want.has(x))
@@ -318,7 +486,8 @@ export function lint(doc: FormDoc): Lint[] {
     for (const item of page.items) {
       if (item.type !== 'note') {
         if (typeof item.label !== 'string' || !item.label.trim()) say('noLabel', item.id)
-        if (OPTION_TYPES.includes(item.type) && (Array.isArray(item.options) ? item.options.length : 0) < 2) say('fewOptions', item.id)
+        if (HAS_OPTIONS.includes(item.type) && (Array.isArray(item.options) ? item.options.length : 0) < 2) say('fewOptions', item.id)
+        if (item.type === 'matrix' && !rowsOf(item).length) say('noRows', item.id)
       }
       conds(item.showIf, item.id, pos)
       pos++

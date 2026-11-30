@@ -30,10 +30,11 @@
 //      address (email), never the answer's `name` (a device label, A5); a
 //      reader (role viewer, no member key) shows its \u2713; a \u2713 with a claimed
 //      member key gets the "?" and never \u2715; whoami once per open; the last
-//      peer to beat keeps its \u2713 while that beat is verified.
+//      peer to beat keeps its \u2713 while that beat is verified (the session
+//      holds the previous verdict; the panel has no grace of its own).
 //   1c. our own whoami declined: a proven peer reads "couldn't check" (why
 //      consent), the agent is asked about nobody.
-//   1b. a peer whose later beat stops proving loses its \u2713 within one recheck;
+//   1b. a peer whose later beat stops proving reads "not verified" within 300 ms;
 //      a fork (a second device, the resolver now null for both) drops the
 //      first device's cached \u2713 and reads "not verified". Every mark and tag is measured
 //      visible (getBoundingClientRect inside each clipping ancestor, no
@@ -54,12 +55,12 @@
 //   label        the answer's name (a device label) shown, not the address (A5)
 //   rolegate     a reader's identity never looked up
 //   idmember     a proven identity given the remove control (a \u2713 taken as membership)
-//   nosettle     no recheck: a row drops to "not verified" while its beat is verified
+//   transient    the session marks a peer unproven while it verifies each beat (pre-#1030)
 //   nofresh      a new identity in the room forgets no answer (a fork's first device stays \u2713)
 //   noidentity   our own identity never offered (useIdentity never gets the agent)
 //   idrepeat     whoami asked again on every status change
 //   noconsent    peers resolved before our own whoami consented (ruling R3)
-//   restart      the recheck timed from the latest rebuild, not from when the identity was lost
+//   stale        a row whose identity is no longer proven keeps its cached answer
 //   roleclaim    a role nobody proved shown plainly beside a \u2713
 //   layout       the name not isolated (the old single-line ellipsis)
 //   nomarker     the completeness-marker check short-circuited
@@ -98,8 +99,10 @@ const MUTANTS = {
   // a \u2713 taken as membership: a proven identity gets the remove control
   idmember: [['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk && !this.session?.peerIdentity(peer.actor)) {'],
     ['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && (keyOk || !!this.session?.peerIdentity(peer.actor))) {']],
-  // no recheck: a row drops to "not verified" while its beat is being verified
-  nosettle: ['editor/vouch.ts', 'const kept = op && left > 0', 'const kept = op && left > SETTLE_MS'],
+  // the session drops a peer to unproven while it verifies each beat (the
+  // transient the kernel removed): the last peer to beat flashes "not verified"
+  transient: ['../../kernel/src/sync/idproof.ts', "let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }",
+    "let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }; if (st0) st0.proven = false"],
   // a new identity in the room forgets nothing (the fork's first device keeps its cached \u2713)
   nofresh: ['editor/vouch.ts', 'open.seen.set(a, key); fresh = true', 'open.seen.set(a, key); fresh = false'],
   // our own identity never offered (useIdentity never given the agent)
@@ -107,8 +110,8 @@ const MUTANTS = {
   // whoami asked again on every status change, not once per open
   // peers resolved before our own consent (the host answers null: "not verified")
   noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'this.identityOwn === this.store.doc.docId || true)'],
-  // the grace restarts on every rebuild (timed from the latest one, not from the loss)
-  restart: ['editor/vouch.ts', 'if (!op.lostAt.has(actor)) op.lostAt.set(actor, now)', 'op.lostAt.set(actor, now)'],
+  // a row whose identity the session no longer proves keeps its cached answer (a stale \u2713)
+  stale: ['editor/vouch.ts', "paintVouch(who, name, { kind: 'unproven' }, o)\n    return", "paintVouch(who, name, (op && cachedState(op, actor)) || { kind: 'unproven' }, o)\n    return"],
   // the claimed role shown plainly beside a \u2713
   roleclaim: ['editor/editor.ts', 'vouchAgent && this.session && !keyOk ? t(', 'vouchAgent && this.session && keyOk ? t('],
   idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
@@ -511,16 +514,24 @@ try {
     ok(ritaRow && /Viewer/.test(ritaRow.where) && !ritaRow.kick, 'the reader keeps its "Viewer" role and gets no remove control')
     ok((await s.p.evaluate(() => window.__whoami)) === 1, 'our own identity: whoami asked exactly once in this open, once live')
 
-    // every beat is re-verified, and the panel can rebuild while it is: the
-    // peer that beat last (Lou) must not drop to "not verified" for it
-    const steady = []
+    // every beat is re-verified, and the panel can rebuild while it is (the
+    // same beat's member-key verdict rebuilds it). The session holds the
+    // previous verdict meanwhile, so NO row changes across re-beats: in
+    // particular the peer that beats last (no later beat rebuilds the panel
+    // for it) never reads "not verified". Every row is compared, so the row
+    // stays sensitive whichever peer happens to beat last.
+    const stateOf = async () => (await s.rows()).map((r) => r.state)
+    const base = await stateOf()
+    const lastActor = await s.p.evaluate(() => window.__peers.at(-1)[1])
+    const flips = []
     for (let i = 0; i < 6; i++) {
       await s.p.evaluate(() => window.__rebeat())
       await s.p.waitForTimeout(i % 2 ? 60 : 700)
-      const lr = (await s.rows()).find((r) => r.text.startsWith('Lou') || r.text.includes('alice.chain@example.com'))
-      steady.push(lr?.state ?? 'missing')
+      const now = await stateOf()
+      flips.push(now.length === base.length ? now.filter((x, j) => x !== base[j]).length : -1)
     }
-    ok(steady.every((x) => x === 'verified'), `re-beats: the last peer to beat keeps its \u2713 at 60 ms and 700 ms (${steady.join(',')})`)
+    ok(base.filter((x) => x === 'verified').length >= 8 && flips.every((x) => x === 0),
+      `re-beats: no row changes state at 60 ms or 700 ms after a re-beat, the last to beat (${lastActor}) included (rows changed per beat: ${flips.join(',')})`)
 
     const bartName = await s.p.evaluate(() => {
       const n = [...document.querySelectorAll('.ed-share-peers .vouch-name')].find((x) => x.textContent.startsWith('Bartholomew'))
@@ -590,22 +601,22 @@ try {
     ok(byText(rs, 'gus@example.com')?.state === 'verified' && byText(rs, 'fiona@example.com')?.state === 'verified',
       'positive control: two proven identities, both \u2713')
     // Gus's later beats carry an ik another key signed. Everyone keeps beating
-    // every 100 ms, so the panel rebuilds faster than the recheck: the grace
-    // still runs from when his identity was lost, and he is unproven within it
+    // every 100 ms, so the panel rebuilds on every beat: Gus reads "not
+    // verified" from his first unproven beat on, with no grace in between
     await s.p.evaluate(async () => { window.__id['rig-gus'].signWith = (await window.__peer.key()).key })
     await s.p.evaluate(() => { window.__stream = setInterval(() => { void window.__rebeat() }, 100) })
-    await s.p.waitForTimeout(700)
+    await s.p.waitForTimeout(300)
     const streamed = []
     for (let i = 0; i < 15; i++) {
       streamed.push((await s.rows()).find((r) => r.text.startsWith('Gus') || r.text.includes('gus@example.com'))?.state ?? 'missing')
       await s.p.waitForTimeout(100)
     }
     await s.p.evaluate(() => clearInterval(window.__stream))
-    ok(streamed.every((x) => x === 'unproven'), `beats every 100 ms after Gus stops proving: "not verified" from 700 ms on, every rebuild (${streamed.join(',')})`)
+    ok(streamed.every((x) => x === 'unproven'), `beats every 100 ms after Gus stops proving: "not verified" from 300 ms on, every rebuild (${streamed.join(',')})`)
     await s.p.waitForTimeout(600)
     rs = await s.rows()
     const gus = rs.find((r) => r.text.startsWith('Gus'))
-    ok(gus?.state === 'unproven' && !gus.text.includes('\u2713'), 'a peer whose later beat does not prove its identity: "not verified" within one recheck, the \u2713 gone')
+    ok(gus?.state === 'unproven' && !gus.text.includes('\u2713'), 'a peer whose later beat does not prove its identity: "not verified", the \u2713 gone')
     // a fork: a second device of the account presents a chain that forks
     // Fiona's, and the resolver now answers null for both (ruling A3 ii)
     const f1 = await s.p.evaluate(() => window.__id['rig-f1'].id.pub)

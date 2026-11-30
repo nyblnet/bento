@@ -1,0 +1,342 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/mail model rig.  node scripts/test-mail-model.ts
+//
+// Properties that fail SILENTLY, and that a shipped file cannot be talked out
+// of once it exists:
+//
+//   1. THE LOAD CONTRACT. An unreadable document, another app's document, or
+//      one written by a NEWER bento/mail must never be replaced by an empty
+//      mailbox: the first save would write the empty one over the mail. Only
+//      an ABSENT or EMPTY block may start a new document.
+//
+//   2. NO CREDENTIAL RIDES IN A FILE. An account is a descriptor. Whatever
+//      else a file's account carries (a token, a password, a key under a name
+//      nobody thought of) is dropped on load, by allowlist.
+//
+//   3. REPAIR IS DETERMINISTIC AND REPORTED. Two readers of one file agree on
+//      every id, and nothing is changed without saying so.
+//
+//   4. UNKNOWN FIELDS SURVIVE (formats are additive), and no key from a file
+//      can set a prototype on the way through.
+
+import assert from 'node:assert/strict';
+import { parseDoc, emptyDoc, uid, FORMAT, VERSION, type MailDoc, type ParseResult } from '../mail/src/model.ts';
+import { Store } from '../mail/src/store.ts';
+
+let checks = 0, failures = 0;
+const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
+/** an assert.* that reports like ok() instead of stopping the run */
+const same = (a: unknown, b: unknown, m: string) => {
+  try { assert.deepStrictEqual(a, b); ok(true, m); } catch (e) { ok(false, `${m}\n        ${(e as Error).message.split('\n').slice(0, 6).join('\n        ')}`); }
+};
+const H = (s: string) => console.log(`\n=== ${s} ===`);
+
+const msg = (over: Record<string, unknown> = {}) => ({
+  id: 'm1', raw: 'From: a@example.org\r\nSubject: Hi\r\n\r\nHello.\r\n',
+  sum: { from: 'a@example.org', fromName: 'A', to: ['b@example.org'], subject: 'Hi', date: 1700000000000,
+         snippet: 'Hello.', msgid: '<1@example.org>', refs: [], att: 0, cal: false },
+  flags: { seen: true }, labels: [], added: 1700000000001, ...over,
+});
+const base = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  format: FORMAT, version: 1, docId: 'doc-1', title: 'T',
+  created: '2026-01-01T00:00:00.000Z', modified: '2026-01-02T00:00:00.000Z',
+  accounts: [{ id: 'a-local', kind: 'local', name: 'On this file' }],
+  folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg()] }],
+  labels: [{ id: 'l1', name: 'Work', color: '#aa0000' }],
+  calendars: [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: '', events: [{ id: 'e1', title: 'Lunch' }] }],
+  rules: [], templates: [], signatures: [], ...over,
+});
+const parse = (v: unknown): ParseResult => parseDoc(typeof v === 'string' ? v : JSON.stringify(v));
+/** parse something that must load */
+const load = (v: unknown): { doc: MailDoc; repaired: string[] } => {
+  const r = parse(v);
+  if (!r.ok) throw new Error(`fixture refused: ${r.err} ${r.detail}`);
+  return r;
+};
+const err = (v: unknown): string => { const r = parse(v); return r.ok ? 'ok' : r.err; };
+const said = (rep: string[], re: RegExp) => rep.some((s) => re.test(s));
+
+H('the load contract — an unreadable file never becomes an empty mailbox');
+{
+  ok(err('') === 'empty', 'an empty block is the ONLY path to a new document');
+  ok(err('   \n ') === 'empty', 'whitespace counts as empty');
+  ok(err('{not json') === 'json', 'malformed JSON is refused, not a fresh mailbox');
+  ok(err('[]') === 'shape' && err('null') === 'shape' && err('"x"') === 'shape' && err('7') === 'shape',
+     'JSON that is not an object is refused');
+  const slides = parse({ format: 'bento/slides', slides: [] });
+  ok(!slides.ok && slides.err === 'format' && /bento\/slides/.test(slides.detail), 'a slides file is refused, and the refusal names what it is');
+  ok(err({ title: 'x' }) === 'format', 'an object with no format is refused');
+  ok(err({ format: 'bento/enc', v: 1, ct: 'x' }) === 'format', 'an encrypted envelope is refused (bento/mail opens none yet)');
+  const newer = parse(base({ version: VERSION + 1 }));
+  ok(!newer.ok && newer.err === 'version', 'a NEWER format version is refused');
+  ok(!newer.ok && /newer/.test(newer.detail), 'and the refusal says it is newer');
+  ok(err(base({ version: 99 })) === 'version', 'any newer version, not only the next');
+  ok(parse(base()).ok, 'the current version opens');
+  const noVer = load(base({ version: undefined }));
+  ok(noVer.doc.version === VERSION && said(noVer.repaired, /version/), 'a missing version is read as 1, and reported');
+  const badVer = load(base({ version: '1' }));
+  ok(badVer.doc.version === VERSION && said(badVer.repaired, /version/), 'a version that is not a number is read as 1, and reported');
+  for (const r of [parse(''), parse('{'), parse('[]'), parse({ format: 'x' }), newer]) {
+    ok(!r.ok && typeof r.detail === 'string', `every refusal carries a detail string (${r.ok ? '' : r.err})`);
+  }
+}
+
+H('round trip — a well-formed document loads with nothing to repair');
+{
+  const fresh = emptyDoc();
+  const r = load(JSON.stringify(fresh));
+  same(r.repaired, [], 'parseDoc(JSON.stringify(emptyDoc())) reports no repairs');
+  same(r.doc, fresh, 'and returns the same document');
+  ok(/^[0-9a-f-]{36}$/.test(fresh.docId), 'emptyDoc mints a docId');
+  ok(emptyDoc().docId !== fresh.docId, 'a different one each time');
+  same(fresh.accounts, [{ id: 'a-local', kind: 'local', name: 'On this file' }], 'emptyDoc has the one local account');
+  same(fresh.folders.map((f) => `${f.id}:${f.role}`),
+       ['f-inbox:inbox', 'f-archive:archive', 'f-sent:sent', 'f-drafts:drafts', 'f-trash:trash'], 'and the five folders, ids derived from their roles');
+  same(fresh.calendars, [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: '', events: [] }], 'and one calendar');
+  ok(fresh.format === FORMAT && fresh.version === VERSION, 'format and version are declared');
+  const full = load(base());
+  same(full.repaired, [], 'a full, valid document reports no repairs');
+  same(full.doc, base(), 'and comes back unchanged');
+  ok(/^m-[0-9a-z]{8}$/.test(uid()) && /^x-/.test(uid('x')) && uid() !== uid(), 'uid(prefix) gives a short prefixed id');
+}
+
+H('formats are additive — unknown fields are preserved');
+{
+  const r = load(base({
+    future: { a: [1, { b: 2 }] }, flag: true,
+    folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', sort: 'date', messages: [msg({ thread: 't9', sum: { ...msg().sum, lang: 'sv' } })] }],
+    labels: [{ id: 'l1', name: 'Work', icon: 'star' }],
+    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: 'Europe/Stockholm', share: { x: 1 }, events: [{ id: 'e1', rrule: 'FREQ=DAILY', alarms: [{ m: 5 }] }] }],
+  }));
+  same(r.repaired, [], 'unknown fields are not a repair');
+  same(r.doc.future, { a: [1, { b: 2 }] }, 'an unknown top-level object survives');
+  ok(r.doc.flag === true, 'an unknown top-level scalar survives');
+  const f = r.doc.folders[0] as unknown as Record<string, unknown>;
+  ok(f.sort === 'date', 'an unknown folder field survives');
+  ok((r.doc.folders[0].messages[0] as unknown as Record<string, unknown>).thread === 't9', 'an unknown message field survives');
+  ok((r.doc.folders[0].messages[0].sum as unknown as Record<string, unknown>).lang === 'sv', 'an unknown summary field survives');
+  ok((r.doc.labels[0] as unknown as Record<string, unknown>).icon === 'star', 'an unknown label field survives');
+  same((r.doc.calendars[0] as unknown as Record<string, unknown>).share, { x: 1 }, 'an unknown calendar field survives');
+  same(r.doc.calendars[0].events[0], { id: 'e1', rrule: 'FREQ=DAILY', alarms: [{ m: 5 }] }, 'an event keeps every field it came with');
+  const again = load(JSON.stringify(r.doc));
+  same(again.doc, r.doc, 'and all of it survives a second load of what was saved');
+}
+
+H('accounts carry descriptors only — no credential rides in a file');
+{
+  const r = load(base({ accounts: [
+    { id: 'a-local', kind: 'local', name: 'On this file' },
+    { id: 'a1', kind: 'jmap', name: 'Work', address: 'me@example.org', session: 'https://example.org/jmap', color: '#112233',
+      token: 'SECRET-TOKEN', password: 'SECRET-PW', accessToken: 'SECRET-AT', refresh_token: 'SECRET-RT',
+      auth: { bearer: 'SECRET-NESTED' }, anythingElse: 'SECRET-OTHER' },
+  ] }));
+  same(r.doc.accounts[1], { id: 'a1', kind: 'jmap', name: 'Work', address: 'me@example.org', session: 'https://example.org/jmap', color: '#112233' },
+       'exactly the descriptor keys survive');
+  ok(!/SECRET/.test(JSON.stringify(r.doc)), 'no dropped value is anywhere in the document');
+  ok(said(r.repaired, /accounts\[1\].*6 key/), 'the drop is reported, with its count');
+  ok(said(r.repaired, /"token"/) && said(r.repaired, /"anythingElse"/), 'by key name');
+  ok(!/SECRET/.test(r.repaired.join('\n')), 'and never by value');
+  const absent = load(base({ accounts: [{ id: 'a-local', kind: 'local', name: 'x' }, { id: 'a2', kind: 'imap', name: 'N' }] }));
+  same(absent.doc.accounts[1], { id: 'a2', kind: 'imap', name: 'N' }, 'optional descriptors that are ABSENT stay absent');
+  same(absent.repaired, [], 'and that is not a repair');
+  const typed = load(base({ accounts: [{ id: 'a-local', kind: 'local', name: 'x', address: { secret: 'SECRET' }, session: 7 }] }));
+  same(typed.doc.accounts[0], { id: 'a-local', kind: 'local', name: 'x' }, 'a descriptor that is not text is dropped, so an object cannot hide under an allowed name');
+  const kinds = load(base({ accounts: [{ id: 'a-local', kind: 'local', name: 'x' }, { id: 'a3', kind: 'ftp', name: 'N' }, { kind: 'jmap', name: 'no id' }, 'junk'] }));
+  ok(kinds.doc.accounts.length === 1 && kinds.repaired.length === 3, 'an unknown kind, a missing id and a non-object are each dropped and reported');
+  for (const kind of ['local', 'jmap', 'graph', 'gmail', 'imap']) {
+    ok(load(base({ accounts: [{ id: 'a-local', kind: 'local', name: 'x' }, { id: 'ak', kind, name: 'K' }] })).doc.accounts.length === 2, `kind ${kind} is kept`);
+  }
+  const noLocal = load(base({ accounts: [{ id: 'a1', kind: 'imap', name: 'N' }] }));
+  same(noLocal.doc.accounts[0], { id: 'a-local', kind: 'local', name: 'On this file' }, 'a missing a-local is re-added, first');
+  ok(said(noLocal.repaired, /a-local/), 'and reported');
+  const css = load(base({ accounts: [{ id: 'a-local', kind: 'local', name: 'x', color: 'red;background:url(//x)' }] }));
+  ok(css.doc.accounts[0].color === undefined && said(css.repaired, /colour/), 'a colour that is not a hex colour is dropped');
+}
+
+H('prototype keys from a file never land on an object');
+{
+  // written as text: an object literal would set the prototype instead of making the key
+  const proto = '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"polluted":true}}';
+  const text = JSON.stringify(base({
+    X: 1,
+    accounts: [{ id: 'a-local', kind: 'local', name: 'x', Y: 1 }],
+    folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', Z: 1, messages: [msg({ W: 1, sum: { ...msg().sum, V: 1 }, flags: { seen: true, U: 1 } })] }],
+    labels: [{ id: 'l1', name: 'L', T: 1 }],
+    calendars: [{ id: 'c1', name: 'C', color: '#000', tz: '', S: 1, events: [{ id: 'e1', R: 1, deep: { Q: 1 } }] }],
+    rules: [{ P: 1 }], templates: [{ O: 1 }], signatures: [{ N: 1 }], keep: { M: 1, list: [{ L: 1 }] },
+  })).replace(/"[L-Z]":1/g, proto.slice(1, -1));
+  ok((text.match(/__proto__/g) ?? []).length === 15, 'the fixture carries the keys at every one of 15 places');
+  const r = load(text);
+  const walk = (v: unknown, path: string, bad: string[]): string[] => {
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`, bad));
+    else if (v && typeof v === 'object') {
+      if (Object.getPrototypeOf(v) !== Object.prototype) bad.push(`${path}: prototype changed`);
+      for (const k of Object.keys(v)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') bad.push(`${path}.${k}`);
+        walk((v as Record<string, unknown>)[k], `${path}.${k}`, bad);
+      }
+    }
+    return bad;
+  };
+  same(walk(r.doc, 'doc', []), [], 'no object in the result has a changed prototype or an own __proto__/constructor/prototype key');
+  ok(({} as Record<string, unknown>).polluted === undefined, 'Object.prototype is untouched');
+  ok((r.doc.folders[0] as unknown as Record<string, unknown>).polluted === undefined
+     && (r.doc.calendars[0].events[0] as Record<string, unknown>).polluted === undefined, 'nothing reads as polluted through a prototype');
+  ok(said(r.repaired, /__proto__/), 'the dropped keys are reported');
+  ok(!/polluted/.test(JSON.stringify(r.doc)), 'and their values are gone from what would be saved');
+  ok(r.doc.folders[0].messages.length === 1 && r.doc.calendars[0].events.length === 1, 'the objects that carried them are otherwise kept');
+  const store = new Store(r.doc);
+  store.commit((d) => { d.title = 'changed'; });
+  store.undo();
+  same(walk(store.doc, 'doc', []), [], 'and a store snapshot round trip keeps it that way');
+  const deep = `${'{"a":'.repeat(20000)}1${'}'.repeat(20000)}`;
+  const d = parseDoc(`{"format":"${FORMAT}","version":1,"deep":${deep}}`);
+  ok(d.ok || d.err === 'shape' || d.err === 'json', `hostile nesting is read or refused, never a crash (${d.ok ? 'read' : d.err})`);
+}
+
+H('repair — deterministic, reported, and never a silent loss');
+{
+  const broken = base({
+    docId: 'doc-1', title: 7, created: null, modified: undefined,
+    accounts: 'nope',
+    folders: [
+      { name: 'Loose', messages: [
+        msg({ id: undefined }), msg({ id: '' }), msg({ id: 'dup' }), msg({ id: 'dup' }),
+        msg({ raw: 42 }), msg({ id: 'm9', raw: undefined }), 'junk',
+        msg({ id: 'm10', sum: null, flags: 'x', labels: 'y', added: 'z' }),
+        msg({ id: 'm11', raw: 'snowman ☃' }),
+      ] },
+      { id: 'f-a', name: 'A', role: 'archive', messages: {} },
+      { id: 'f-a', name: 'A again', messages: [] },
+      { id: 'f-b', name: 'Second archive', role: 'archive', messages: [] },
+      { id: 'f-c', name: 'Bad role', role: 'outbox', messages: [] },
+      { role: 'sent', messages: [] },
+      null,
+    ],
+    labels: [{ id: 'l1', name: 'One' }, { id: 'l1', name: 'Two' }, { name: 'no id' }, { id: 'l2' }, { id: 'l3', name: 'C', color: 'javascript:1' }],
+    calendars: [
+      { id: 'c1', events: [{ id: 'e1' }, { id: 'e1', later: true }, { title: 'no id' }, 'junk', { id: 5 }] },
+      { id: 'c1', name: 'dup' }, { name: 'no id' },
+      { id: 'c2', name: 'N', color: 'blue', tz: 3, events: 'none' },
+    ],
+    rules: {}, templates: 'x', signatures: null,
+  });
+  const text = JSON.stringify(broken);
+  const a = load(text), b = load(text);
+  same(a.doc, b.doc, 'the same bytes give the same document twice, derived ids included');
+  same(a.repaired, b.repaired, 'and the same repair report');
+  const d = a.doc;
+  ok(d.docId === 'doc-1', 'an existing docId is kept');
+  ok(d.title === 'Mailbox' && said(a.repaired, /title/), 'a title that is not text is replaced, and reported');
+  ok(d.created === '' && d.modified === '' && said(a.repaired, /created/) && said(a.repaired, /modified/), 'dates that are not strings are cleared, never stamped with now');
+  same(d.accounts, [{ id: 'a-local', kind: 'local', name: 'On this file' }], 'accounts that is not a list becomes the one local account');
+  ok(said(a.repaired, /accounts was not a list/), 'and says so');
+
+  same(d.folders.map((f) => f.id), ['f-inbox', d.folders[1].id, 'f-a', 'f-b', 'f-c', 'f-sent'], 'folders: the inbox re-added first, duplicates and non-objects gone');
+  ok(/^f-0-[0-9a-z]+$/.test(d.folders[1].id), `a folder with no id and no role gets a derived one (${d.folders[1].id})`);
+  ok(d.folders[5].role === 'sent' && d.folders[5].name === 'Sent', 'a folder with a role and no id or name gets both from the role');
+  ok(d.folders[0].role === 'inbox' && d.folders[0].messages.length === 0 && said(a.repaired, /missing inbox/), 'the missing inbox is re-added as f-inbox, and reported');
+  ok(d.folders[2].role === 'archive' && d.folders[3].role === undefined && said(a.repaired, /second archive/), 'a second folder claiming a role loses the role, not its mail');
+  ok(d.folders[4].role === undefined && said(a.repaired, /unknown role/), 'an unknown role is removed');
+  same(d.folders[2].messages, [], 'messages that is not a list becomes an empty one');
+  ok(said(a.repaired, /folders\[2\]: dropped, duplicate id "f-a"/), 'a duplicate folder id is dropped keeping the FIRST');
+  ok(d.folders[2].name === 'A', '(the first one)');
+
+  const ms = d.folders[1].messages;
+  same(ms.map((m) => m.id), [ms[0].id, ms[1].id, 'dup', 'm10'], 'messages: two derived ids, the first duplicate, the repaired one');
+  ok(/^m-0-[0-9a-z]+$/.test(ms[0].id) && /^m-1-[0-9a-z]+$/.test(ms[1].id) && ms[0].id !== ms[1].id,
+     `a message with no id gets one from its position and Message-ID (${ms[0].id}, ${ms[1].id})`);
+  ok(said(a.repaired, /messages\[3\]: dropped, duplicate id "dup"/), 'a duplicate message id is dropped keeping the first');
+  ok(said(a.repaired, /messages\[4\]: dropped, no source/) && said(a.repaired, /messages\[5\]: dropped, no source/), 'a message whose raw is not a string is dropped');
+  ok(said(a.repaired, /messages\[6\]: dropped, not an object/), 'so is a non-object');
+  ok(said(a.repaired, /messages\[8\]: dropped, the source is not a byte string/), 'and one whose raw has a char code above 255');
+  same(ms[3], { id: 'm10', raw: msg().raw,
+                sum: { from: '', fromName: '', to: [], subject: '', date: 0, snippet: '', msgid: '', refs: [], att: 0, cal: false },
+                flags: {}, labels: [], added: 0 }, 'a message with a broken summary, flags, labels and date keeps its source and gets empty ones');
+  ok(said(a.repaired, /messages\[7\]: summary missing/), 'reported');
+
+  same(d.labels, [{ id: 'l1', name: 'One' }, { id: 'l2', name: 'l2' }, { id: 'l3', name: 'C' }], 'labels: first duplicate kept, no-id dropped, name defaulted, bad colour dropped');
+  same(d.calendars.map((c) => c.id), ['c1', 'c2'], 'calendars: duplicate and no-id dropped');
+  same(d.calendars[0], { id: 'c1', name: 'Calendar', color: '#3B82F6', tz: '', events: [{ id: 'e1' }] }, 'a calendar gets its defaults; events keep the first of a duplicate id and drop what has no string id');
+  same(d.calendars[1], { id: 'c2', name: 'N', color: '#3B82F6', tz: '', events: [] }, 'a colour that is not hex, a tz that is not text and events that is not a list are all repaired');
+  same([d.rules, d.templates, d.signatures], [[], [], []], 'rules, templates and signatures that are not lists become empty ones');
+  ok(said(a.repaired, /rules was not a list/) && said(a.repaired, /templates was not a list/) && said(a.repaired, /signatures was not a list/), 'each reported');
+
+  const healed = load(JSON.stringify(d));
+  same(healed.repaired.filter((s) => !/created|modified/.test(s)), [], 'a repaired document, saved and reopened, needs no further repair');
+  same(healed.doc, d, 'and is unchanged by it: repair is idempotent');
+
+  const sum = load(base({ folders: [{ id: 'f-inbox', name: 'I', role: 'inbox', messages: [
+    msg({ sum: { from: 1, fromName: null, to: ['a', 2, 'b'], subject: {}, date: 'x', snippet: [], msgid: 5, refs: 'r', att: -3.5, cal: 'yes' } })] }] }));
+  same(sum.doc.folders[0].messages[0].sum, { from: '', fromName: '', to: ['a', 'b'], subject: '', date: 0, snippet: '', msgid: '', refs: [], att: 0, cal: false },
+       'summary fields: strings only where strings are expected, numbers finite and non-negative');
+  const flags = load(base({ folders: [{ id: 'f-inbox', name: 'I', role: 'inbox', messages: [msg({ flags: { seen: false, star: 1, answered: true, other: true } })] }] }));
+  same(flags.doc.folders[0].messages[0].flags, { seen: false, answered: true }, 'flags: the four known ones, booleans only');
+  const bin = load(base({ folders: [{ id: 'f-inbox', name: 'I', role: 'inbox', messages: [msg({ raw: 'café \u0000ÿ' })] }] }));
+  ok(bin.doc.folders[0].messages[0].raw === 'café \u0000ÿ' && bin.repaired.length === 0, 'a source using the whole 0..255 range is kept exactly');
+
+  const stray = load(base({ folders: [{ id: 'f-inbox', name: 'Inbox', messages: [msg()] }] }));
+  ok(stray.doc.folders.length === 1 && stray.doc.folders[0].role === 'inbox' && stray.doc.folders[0].messages.length === 1,
+     'an f-inbox that lost its role gets it back, rather than a second, empty inbox beside it');
+  const clash = load(base({ folders: [{ id: 'f-inbox', name: 'Odd', role: 'trash', messages: [] }] }));
+  same(clash.doc.folders.map((f) => `${f.id}:${f.role}`), ['f-inbox~:inbox', 'f-inbox:trash'], 'a re-added inbox never takes an id that is in use');
+  const collide = load(base({ folders: [{ id: 'f-inbox', name: 'I', role: 'inbox', messages: [msg({ id: undefined, sum: { ...msg().sum, msgid: '' } }), msg({ id: `m-0-${(0x811c9dc5).toString(36)}` })] }] }));
+  const ids = collide.doc.folders[0].messages.map((m) => m.id);
+  ok(ids.length === 2 && ids[0] !== ids[1] && ids[0].endsWith('~'), `a derived id never takes one a later message really has (${ids.join(', ')})`);
+
+  const minted = load(base({ docId: undefined }));
+  ok(/^[0-9a-f-]{36}$/.test(minted.doc.docId) && said(minted.repaired, /docId/), 'a missing docId is minted, and reported');
+  ok(load(base({ docId: '' })).doc.docId !== '', 'an empty docId counts as missing');
+  const noLists = load({ format: FORMAT, version: 1, docId: 'd', title: 'T', created: 'c', modified: 'm' });
+  ok(noLists.doc.folders.length === 1 && noLists.doc.accounts.length === 1 && noLists.doc.calendars.length === 0, 'a document with its lists ABSENT loads: an inbox, the local account, no calendar');
+  ok(noLists.repaired.length === 9, `and reports each absent list and each re-add (${noLists.repaired.length})`);
+}
+
+H('the store — one step per commit, content undone, identity kept');
+{
+  const store = new Store(load(base()).doc);
+  const seen: string[] = [];
+  const off = store.on((_d, why) => seen.push(why));
+  ok(!store.dirty && !store.canUndo && !store.canRedo, 'a new store is clean, with nothing to undo');
+  store.commit((d) => { d.title = 'One'; }, 'Rename');
+  ok(store.doc.title === 'One' && store.dirty && store.canUndo && store.undoLabel === 'Rename', 'commit mutates, marks dirty, and names its undo step');
+  ok(store.doc.modified !== '2026-01-02T00:00:00.000Z' && !Number.isNaN(Date.parse(store.doc.modified)), 'commit bumps modified');
+  const raw = store.doc.folders[0].messages[0].raw;
+  store.commit((d) => { d.folders[0].messages[0].flags.star = true; });
+  ok(store.undo() && store.doc.folders[0].messages[0].flags.star === undefined && store.doc.title === 'One', 'undo takes back exactly the last commit');
+  ok(store.redo() && store.doc.folders[0].messages[0].flags.star === true, 'redo reapplies it');
+  ok(store.doc.folders[0].messages[0].raw === raw, 'a message source comes through undo and redo intact');
+  store.undo(); store.undo();
+  ok(store.doc.title === 'T' && !store.canUndo && store.canRedo && !store.undo(), 'undo to the start, and no further');
+  store.commit((d) => { d.title = 'Fork'; });
+  ok(!store.canRedo, 'a new commit clears redo');
+  store.markSaved();
+  ok(!store.dirty, 'markSaved clears dirty');
+  const rev = store.rev;
+  store.commit((d) => { d.title = 'During the write'; });
+  store.markSaved(rev);
+  ok(store.dirty, 'a save that began before an edit does not mark that edit saved');
+  store.markSaved(store.rev);
+  let threw = false;
+  try { store.commit((d) => { d.title = 'half'; throw new Error('boom'); }); } catch { threw = true; }
+  ok(threw && store.doc.title === 'During the write' && !store.dirty, 'a mutator that throws leaves the document, the undo stack and the dirty flag as they were');
+  const other = load(base({ docId: 'doc-2', title: 'Other' })).doc;
+  store.replace(other);
+  ok(store.doc.docId === 'doc-2' && store.dirty, 'replace swaps the whole document in');
+  store.undo();
+  ok(store.doc.title === 'During the write' && store.doc.docId === 'doc-2', 'undoing a replace brings back the CONTENT; identity stays the live document\'s');
+  off();
+  const n = seen.length;
+  store.commit((d) => { d.title = 'unheard'; });
+  ok(seen.length === n && seen.includes('commit') && seen.includes('undo') && seen.includes('redo') && seen.includes('replace') && seen.includes('saved'),
+     'listeners hear every kind of change, until they unsubscribe');
+  const big = new Store(load(base()).doc);
+  for (let i = 0; i < 150; i++) big.commit((d) => { d.title = `t${i}`; });
+  let depth = 0; while (big.undo()) depth++;
+  ok(depth === 100 && big.doc.title === 't49', `undo depth is capped (${depth})`);
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`);
+if (failures) process.exit(1);
