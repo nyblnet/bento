@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Boot. Read the embedded form, decide which of the two copies this file is,
+// Boot. Read the embedded form, decide which of the three copies this file is,
 // and wire it to the file: save, recovery, the copies, the sealed responses.
 //
 // bento/form is a form that is a FILE (docs/PLATFORM.md §1). An OWNER FILE
 // boots into the bar and its three tabs (Build, Preview, Results). A FORM COPY
 // (`copy: 'form'`) boots straight into fill mode and has no way to the other
-// two: the private key and the responses are simply not in it.
+// two: the private key and the responses are simply not in it. A COLLECTOR
+// (`copy: 'collector'`) is fill mode in a loop, one device and many people; it
+// keeps each response sealed, so the device cannot read what it collected.
 //
 // NOTHING HERE TOUCHES THE NETWORK. A response travels as a file or a pasted
 // code, by whatever channel its sender chooses; this build has no update
@@ -20,7 +22,7 @@ import '../../kernel/src/ui/dialog.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
-  writeUpdatedFileAs, hasFileHandle, isBodySealed, downloadFile,
+  writeUpdatedFileAs, hasFileHandle, isBodySealed, downloadFile, setEncryptionPassword,
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -31,23 +33,25 @@ import { createMenu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import {
-  FORMAT, parseDoc, isOwnerFile, respondentCopy, duplicateAsNew, formRev, keyTravels, uid,
+  FORMAT, parseDoc, isOwnerFile, sealingId, respondentCopy, collectorCopy, appendSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
   readResponse, acceptResponse, responseList,
   type Answers, type FormDoc, type Response,
 } from './model.ts'
 import {
   RESPONSE_FILE_EXT,
-  type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
+  type Envelope, type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
 } from './contract.ts'
 import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
 import { score as scoreAnswers } from './logic.ts'
-import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, readEnvelopes } from './seal.ts'
+import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
+import { envelopesFromFileText, looksLikeHtml, MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
 import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
+import { passwordGate, passwordFeature } from './password.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -114,6 +118,7 @@ const ICON = {
   undo: (): SVGElement => icon(['M8 5L3 10l5 5', 'M3 10h9a5 5 0 015 5']),
   redo: (): SVGElement => icon(['M12 5l5 5-5 5', 'M17 10H8a5 5 0 00-5 5']),
   save: (): SVGElement => icon(['M4 4h9l3 3v9H4z', 'M7 4v4h5V4', 'M7 16v-5h6v5']),
+  out: (): SVGElement => icon(['M10 3v9', 'M6 8.5l4 4 4-4', 'M4 16h12']),
   more: (): SVGElement => icon([], [4, 10, 16]),
 }
 
@@ -211,7 +216,7 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       const rev = await formRev(doc)
       const rid = uid('r')
       const payload: SealedPayload = { rid, at: Date.now(), rev, answers }
-      const envelope = await seal(payload, { docId: doc.docId, pub })
+      const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
       const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
       return { envelope, code: encodeCode(envelope), rid, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
@@ -252,6 +257,151 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
   mountFill(main, fillOpts(doc, false))
   publish({ format: FORMAT, version: APP_VERSION, get doc() { return doc }, mode: 'fill' })
+}
+
+// ───────────────────────────────────────────────────────────── the collector
+
+/**
+ * The collector: the form, over and over, on one device. Each response is
+ * sealed at Submit and the envelope is all that is kept: in this document,
+ * and before the confirmation shows, in the file itself (once Save has picked
+ * it, where the browser can rewrite a file) and in the browser's recovery
+ * store, which is ciphertext too. There is no draft, and no call that could
+ * read a response: the private key was never in this file.
+ */
+function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): void {
+  document.getElementById('bento-splash')?.remove()
+  const app = document.getElementById('app')!
+  const page = h('div', 'fm-fillpage')
+  const head = h('header', 'fm-fillbar fm-collectbar')
+  const tally = h('span', 'fm-collect-count')
+  tally.dataset.collected = ''
+  const statusLine = h('span', 'fm-status')
+  statusLine.setAttribute('role', 'status')
+  statusLine.setAttribute('aria-live', 'polite')
+  const handBtn = barButton(t('Save responses…'), ICON.out(), t('Save the sealed responses as a file for the form\'s owner'))
+  handBtn.dataset.handover = ''
+  const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
+  const right = h('div', 'fm-right')
+  right.append(handBtn, saveBtn)
+  head.append(brand(), tally, statusLine, right)
+  const notices = h('div', 'fm-notices')
+  const main = h('main', 'fm-fillmain')
+  page.append(head, notices, main)
+  app.replaceChildren(page)
+  document.title = doc.title || 'bento/form'
+
+  let revision = 0
+  let dirty = false
+  /** the revision the recovery store holds */
+  let keptRevision = -1
+  let warned = false
+  const status = (text: string): void => { statusLine.textContent = text }
+  const paint = (): void => {
+    const n = doc.sealed?.length ?? 0
+    tally.textContent = t('{n} sealed response(s) on this device', { n })
+    handBtn.disabled = n === 0
+    saveBtn.disabled = !!frozen
+    saveBtn.classList.toggle('fm-dirty', dirty)
+  }
+
+  const saves = new SaveQueue<FormDoc>({ getDocument: () => doc, getRevision: () => revision })
+  /** Whether the file now holds everything this document does. */
+  const save = async (quiet: boolean): Promise<boolean> => {
+    if (frozen) return false
+    try {
+      const out = await saves.run(() => { if (!quiet) status(t('Saving…')) }, (snapshot) => saveFile(snapshot))
+      if (!out || out.value === 'cancelled') { if (!quiet) status(''); return false }
+      const current = out.isCurrent()
+      if (current) dirty = false
+      paint()
+      if (!quiet) status(out.value === 'downloaded' ? t('Downloaded an updated copy') : t('Saved'))
+      return current
+    } catch (err) {
+      status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+      return false
+    }
+  }
+
+  /** Put what the browser kept for this collector back in, and keep the union.
+   *  Never a replacement: two windows on one collector both append, and the
+   *  snapshot is the only place they meet. */
+  const keepNow = async (): Promise<boolean> => {
+    try {
+      const snap = await getRecovery(doc.docId)
+      if (snap) {
+        const raw = JSON.parse(snap.json) as { sealed?: unknown }
+        if (Array.isArray(raw?.sealed) && appendSealed(doc, raw.sealed as Envelope[])) { revision++; dirty = true }
+      }
+    } catch { /* an unreadable snapshot is no reason to keep less */ }
+    const at = revision
+    const stored = await putRecovery(doc).catch(() => false)
+    if (stored) keptRevision = at
+    paint()
+    return stored
+  }
+  /** Never rejects: by the time it runs the response is already in the
+   *  document, and a submit that failed here would be sent in twice. */
+  const keep = async (): Promise<boolean> => {
+    if (frozen || isBodySealed()) return false
+    try {
+      if (navigator.locks) return await navigator.locks.request(`bento-form-collector-${doc.docId}`, () => keepNow()) as boolean
+    } catch { /* no locks on this origin: without one, as before */ }
+    return keepNow()
+  }
+
+  const base = fillOpts(doc, false)
+  mountFill(main, {
+    ...base,
+    // Nothing a person typed is ever written anywhere unsealed.
+    loadDraft: () => null,
+    saveDraft: () => { /* a collector keeps no drafts */ },
+    submit: async (answers) => {
+      if (frozen) throw new Error('This collector is open read-only.')
+      if (sealedFull(doc)) {
+        notice(notices, t('This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.'))
+        throw new Error('This collector is full.')
+      }
+      const s = await base.submit(answers)
+      if (appendSealed(doc, [s.envelope]) !== 1) throw new Error('The response could not be kept.')
+      revision++
+      dirty = true
+      const inFile = hasFileHandle() && await save(true)
+      const inBrowser = await keep()
+      if (!inFile && !inBrowser && !warned) {
+        warned = true
+        notice(notices, t('This browser cannot keep responses by itself. Press Save before closing this window.'))
+      }
+      paint()
+      return { ...s, code: '' }
+    },
+    collector: { onNext: () => status('') },
+  })
+
+  saveBtn.onclick = () => { void save(false) }
+  handBtn.onclick = () => {
+    if (!doc.sealed?.length) return
+    downloadFile(encodeFileMany(doc.sealed), `${fileBase(doc.title)} responses${RESPONSE_FILE_EXT}`)
+    status(t('Give that file to the form\'s owner. Only they can open what is in it.'))
+  }
+  window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save(false) }
+  })
+  window.addEventListener('beforeunload', (e) => {
+    if (dirty && keptRevision !== revision) e.preventDefault()
+  })
+
+  if (frozen) notice(notices, NEWER())
+  if (repaired.length) notice(notices, t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+  paint()
+  // what the browser kept comes back BEFORE old snapshots are pruned
+  void keep().finally(() => { void pruneOld() })
+  publish({
+    format: FORMAT, version: APP_VERSION, mode: 'collector',
+    get doc() { return doc },
+    // the bytes a save would write: sealed responses, and no key to open them
+    serialize: () => serializeFile(doc),
+  })
 }
 
 // ───────────────────────────────────────────────────────────── the owner file
@@ -390,7 +540,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
 
   const paintChrome = (): void => {
     title.textContent = store.doc.title || t('Untitled form')
-    document.title = `${store.dirty ? '• ' : ''}${store.doc.title || t('Untitled form')} · bento/form`
+    // neutral while sealed, like the saved file's own <title> and its file name
+    const name = isBodySealed() ? 'bento/form' : `${store.doc.title || t('Untitled form')} · bento/form`
+    document.title = `${store.dirty ? '• ' : ''}${name}`
     for (const tab of TABS) tabBtn[tab].textContent = tabLabel(tab)
     undoBtn.disabled = store.readOnly || !store.canUndo()
     redoBtn.disabled = store.readOnly || !store.canRedo()
@@ -468,10 +620,15 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   /** Write an export. The picked handle is NEVER kept (writeUpdatedFileAs's
    *  default): if it were, the next ⌘S would write the owner file, private
    *  key and responses included, over the copy that was just sent out. */
-  const writeCopy = async (copy: FormDoc, suffix: string, done: string): Promise<boolean> => {
+  const writeCopy = async (copy: FormDoc, suffix: string, done: string, plain = false): Promise<boolean> => {
     try {
-      const html = await serializeAuto(copy)
-      const ok = await writeUpdatedFileAs(html, copy, { suffix })
+      // serializeAuto follows the held password. `plain` is for the one copy
+      // that must not: the form copy, which other people have to open.
+      const html = plain ? serializeFile(copy) : await serializeAuto(copy)
+      // While the owner file is sealed the kernel suggests a neutral file name;
+      // a plain copy carries its title anyway, so it keeps a name of its own.
+      const suggestedName = plain && isBodySealed() ? `${fileBase(copy.title).replace(/\s+/g, '_')}-${suffix}.bento.html` : undefined
+      const ok = await writeUpdatedFileAs(html, copy, { suffix, suggestedName })
       if (ok) status(done, 9000)
       return ok
     } catch (err) {
@@ -484,11 +641,25 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return }
     const copy = respondentCopy(store.doc)
     if (!copy) { status(t('This form has no key to seal answers with.')); return }
-    const ok = await writeCopy(copy, 'form', t('Form copy saved. Send that file to the people who should answer.'))
+    // NEVER under the owner's password, and never carrying it: respondents
+    // must be able to open this file, and it holds nothing the password guards.
+    const ok = await writeCopy(copy, 'form', t('Form copy saved. Send that file to the people who should answer.'), true)
     if (ok && keyUnsaved) {
       // Answers to that copy can only be opened with the key in THIS window.
       store.setDirty(true)
       status(t('Form copy saved. Now save this file too: it holds the key that opens the answers.'), 12000)
+    }
+  }
+
+  /** The collector: like the form copy, always plain (a protected owner file's
+   *  password must never be needed, or known, on a collecting device). */
+  const saveCollector = async (): Promise<void> => {
+    const copy = (await ensureKey()) || store.doc.collect?.pub ? collectorCopy(store.doc) : null
+    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    const ok = await writeCopy(copy, 'collector', t('Collector saved. Open that file on the device people will use.'), true)
+    if (ok && keyUnsaved) {
+      store.setDirty(true)
+      status(t('Collector saved. Now save this file too: it holds the key that opens the answers.'), 12000)
     }
   }
 
@@ -501,7 +672,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       status(t('This browser could not make a key for the new form.'))
       return
     }
-    await writeCopy(copy, 'copy', t('New form saved. Open that file to use it; you are still in the original.'))
+    // Another OWNER file (it has a private key): it goes through the
+    // encryption-aware path, so a duplicate of a protected form is written
+    // under the same password, as the other apps' identity forks are.
+    await writeCopy(copy, 'copy', isBodySealed()
+      ? t('New form saved with the same password. Open that file to use it; you are still in the original.')
+      : t('New form saved. Open that file to use it; you are still in the original.'))
   }
 
   // ─────────────────────────────────────────────────────────── responses
@@ -512,7 +688,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     const docId = store.doc.docId
     const read: Response[] = []
     for (const text of texts) {
-      for (const env of readEnvelopes(text)) {
+      // a collector file handed back whole is read as text, never as a page
+      const envelopes = looksLikeHtml(text) ? envelopesFromFileText(text, docId) : readEnvelopes(text)
+      for (const env of envelopes) {
         // What comes out of an envelope is data from a stranger: opened with
         // this form's key only, then judged as a response, or counted rejected.
         const payload = priv && !store.readOnly ? await openEnvelope(env, { docId, priv }) : null
@@ -530,6 +708,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     for (const r of read) if (acceptResponse(probe, r) !== 'duplicate') changes++
     if (changes) store.commit(apply, { undoable: false })
     else report.duplicate += read.length
+    if (report.added) password.responseArrived()
     return report
   }
 
@@ -552,7 +731,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     // never let the browser navigate away from an unsaved form to a dropped file
     e.preventDefault()
     if (handled) return
-    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.size <= 8 * 1024 * 1024)
+    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.size <= MAX_COLLECTOR_FILE_CHARS)
     if (!files.length) return
     void Promise.all(files.map((f) => f.text().catch(() => ''))).then(async (texts) => {
       show('results')
@@ -613,6 +792,22 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     ta.focus()
   }
 
+  // ─────────────────────────────────────────────────────────── the password
+
+  const password = passwordFeature({
+    docId: () => store.doc.docId,
+    readOnly: () => store.readOnly,
+    notices,
+    changed: (say) => {
+      // whatever the browser kept is not this file any more (and is deleted
+      // when a password is set), so leaving asks first
+      keptRevision = -1
+      store.setDirty(true)
+      paintChrome()
+      status(say, 9000)
+    },
+  })
+
   /** The responses as bento/dash document JSON, or null (and a reason on the
    *  status line) when there are none to hand over. */
   function dashJson(): string | null {
@@ -628,7 +823,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     menu.item(t('Save form for respondents…'), () => { void saveForRespondents() }, {
       hint: t('The copy people fill in: no key, no answers'), off: locked && !store.doc.collect?.pub,
     })
+    menu.item(t('Save collector for one shared device…'), () => { void saveCollector() }, {
+      hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
+    })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.separator()
+    password.menuItems(menu)
     menu.separator()
     menu.item(t('Copy document JSON'), () => {
       const json = JSON.stringify(forClipboard(), null, 2)
@@ -718,7 +918,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     if (store.dirty && !store.readOnly && (!onDisk || keptRevision !== store.revision)) e.preventDefault()
   })
   void pruneOld()
-  if (!store.readOnly && !fromStarter) void checkRecovery()
+  // A SEALED FORM IS NEVER OFFERED A PLAINTEXT COPY, and one an unprotected
+  // session left for this docId is deleted (PLATFORM §4).
+  if (isBodySealed()) void clearRecovery(store.doc.docId)
+  else if (!store.readOnly && !fromStarter) void checkRecovery()
 
   async function checkRecovery(): Promise<void> {
     const snap = await getRecovery(store.doc.docId)
@@ -774,8 +977,15 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     format: FORMAT,
     version: APP_VERSION,
     get doc() { return store.doc },
-    // the bytes a save would write
-    serialize: () => serializeFile(store.doc),
+    // `serialize()` is the PLAIN path, so on a protected form it throws rather
+    // than hand a script the answers unencrypted inside bytes that look like a
+    // save. `serializeAuto()` is the bytes a save writes, as in the other apps.
+    serialize: () => {
+      if (isBodySealed()) throw new Error('bento/form: this form is password-protected, and serialize() is the unencrypted path. Use serializeAuto() for the bytes a save writes.')
+      return serializeFile(store.doc)
+    },
+    serializeAuto: () => serializeAuto(store.doc),
+    get sealed() { return isBodySealed() },
     loadDoc: (json: string | object): boolean => {
       const next = gate(typeof json === 'string' ? json : JSON.stringify(json))
       if (!next || store.readOnly) return false
@@ -783,9 +993,14 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       return true
     },
     respondentCopy: () => respondentCopy(store.doc),
+    collectorCopy: () => collectorCopy(store.doc),
     // the form copy as a whole file, for tests and scripts
     serializeCopy: (): string | null => {
       const copy = respondentCopy(store.doc)
+      return copy ? serializeFile(copy) : null
+    },
+    serializeCollector: (): string | null => {
+      const copy = collectorCopy(store.doc)
       return copy ? serializeFile(copy) : null
     },
     importResponses: (texts: string[]) => importTexts(texts),
@@ -802,18 +1017,38 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
 
 const embedded = readEmbeddedDoc() ?? ''
 
-if (parseEnvelope(embedded)) {
-  // A password-protected form. This build has no password gate yet, so it
-  // refuses rather than guess: opening it as a new form would put an empty
-  // one a single save away from overwriting the encrypted one.
-  refuse(t('This form is password-protected, and this version of bento/form cannot unlock it yet.'))
-} else {
-  const res = parseDoc(embedded)
+/** Boot what a file holds, plain or just decrypted. `sealedWith` is the
+ *  password that opened it, held from here on by a file that saves itself. */
+function openText(text: string, sealedWith?: string): void {
+  const res = parseDoc(text)
   if (res.ok) {
-    if (isOwnerFile(res.doc)) bootOwner(res.doc, res.repaired, res.frozen, false)
-    else bootFill(res.doc, res.frozen)
+    if (res.doc.copy === 'form') bootFill(res.doc, res.frozen)
+    else {
+      // held by the kernel BEFORE a file that saves itself boots, so its first
+      // autosave already knows not to keep a copy, and every save stays
+      // encrypted. (This app never writes a collector that way; one that was
+      // is still kept as it was found.)
+      if (sealedWith !== undefined) setEncryptionPassword(sealedWith)
+      if (isOwnerFile(res.doc)) bootOwner(res.doc, res.repaired, res.frozen, false)
+      else bootCollector(res.doc, res.repaired, res.frozen)
+    }
   }
-  // THE ONLY path to the starter: a shell with nothing in it.
-  else if (res.err === 'empty') bootOwner(starterDoc(), [], undefined, true)
-  else refuse(res.detail)
+  // THE ONLY path to the starter: a shell with nothing in it. Never an
+  // envelope's plaintext: an empty form would sit one save away from
+  // overwriting the encrypted one.
+  else if (res.err === 'empty' && sealedWith === undefined) bootOwner(starterDoc(), [], undefined, true)
+  else refuse(res.detail || t('The form inside this file is empty.'))
 }
+
+const envelope = parseEnvelope(embedded)
+if (envelope?.kdf) {
+  // Sealed to a document key, not a password: no password opens it, and this
+  // build has no other way in. Refused rather than asked for one forever.
+  refuse(t('This form is sealed in a way this version of bento/form cannot open.'))
+} else if (envelope) {
+  // A password-protected form (docs/PLATFORM.md §4). The shell's loader looks
+  // for `window.bento` to know the app started, and a form waiting at its gate
+  // has no document to publish: `locked` is the suite's shape for that.
+  publish({ format: FORMAT, version: APP_VERSION, locked: true })
+  passwordGate(envelope, (json, pass) => openText(json, pass))
+} else openText(embedded)
