@@ -46,6 +46,30 @@ jobs:
         # unsanitized are the controls. Also link schemes and link warnings.
         run: node scripts/test-mail-sanitize-browser.mjs
 
+  mail-calendar-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The calendar with a mouse and a keyboard, and an .ics from a stranger
+        # The built shell: create, edit, move and resize (in another zone), one
+        # date of a series, and a round trip through .ics. Markup in an .ics is
+        # shown as text and requests nothing. Phone width and both themes.
+        run: node scripts/test-mail-calendar-browser.mjs
+
   mail-boot-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
