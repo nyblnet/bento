@@ -35,6 +35,12 @@
  *   measured against (security's second review of #983, M5). Rows that open a deck need the
  *   http frame site, which an https library cannot frame: run the C5 rows only.
  *
+ * The bento/id sign-in host (signin-* rows) is the REAL host: server/signin's
+ * worker and files (local.mjs siteHandler), served on a third local origin
+ * (127.0.0.1 on its own port, so the shipped https://signin.id.bento.page
+ * name needs no DNS), with its own list (scripts/lib/signin-served.mjs) at
+ * /releases/id-signin/served.json on the channel.
+ *
  * Every row names the rule it guards; scripts/test-webext-tripwire-mutants.mjs
  * turns each rule off and requires that row to go red.
  */
@@ -51,6 +57,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { freePorts, parseHeaders } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { describeBuild, nextServed, buildScriptTexts } = await import(path.join(ROOT, 'scripts/lib/home-web-served.mjs'))
+const { describeSignin, nextSignin } = await import(path.join(ROOT, 'scripts/lib/signin-served.mjs'))
+const signinLocal = await import(path.join(ROOT, 'server/signin/local.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const chromium = pw.chromium ?? pw.default?.chromium
 
@@ -67,6 +75,7 @@ const [pl, pf, pr] = await freePorts(3)
 const H2 = !!process.env.TW_H2
 const LIB = `${H2 ? 'https' : 'http'}://127.0.0.1:${pl}`, FRM = `http://localhost:${pf}`, CHAN = `http://127.0.0.1:${pr}`
 const LIST_PATH = '/releases/home-web/served.json'
+const SIGNIN_LIST_PATH = '/releases/id-signin/served.json'
 const A = path.join(work, 'A')
 const BUILD_MUTANT = process.env.TW_BUILD_MUTANT || null
 execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', A, '--library-origin', LIB, '--frame-origin', FRM,
@@ -204,6 +213,7 @@ const serve = (key) => ((H2 && key === 'lib') ? (h) => http2.createSecureServer(
     // the inline scripts' text, published beside the list (scripts/<sha256>.js)
     const sm = /^\/releases\/home-web\/scripts\/([0-9a-f]{64})\.js$/.exec(p)
     if (sm && state.scripts.has(sm[1])) { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); res.end(state.scripts.get(sm[1])); return }
+    if (p === SIGNIN_LIST_PATH && state.signinList != null) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); res.end(state.signinList); return }
     if (p === LIST_PATH && state.list != null) { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }); res.end(state.list); return }
     res.writeHead(404).end(); return
   }
@@ -220,6 +230,23 @@ const servers = [[serve('lib'), pl], [serve('frame'), pf], [serve('chan'), pr]]
 for (const [s, port] of servers) await new Promise((r) => s.listen(port, '127.0.0.1', r))
 // localhost must answer on both families
 const frame6 = serve('frame'); await new Promise((r) => frame6.listen(pf, '::1', r)).catch(() => {})
+
+// the sign-in host: its own worker over its own files, a row's `signin` overrides answering first
+const signinHandler = await signinLocal.siteHandler()
+const signinSite = await signinLocal.serve(async (request) => {
+  const f = state.signin?.get(new URL(request.url).pathname)
+  return f ? new Response(f.body, { status: 200, headers: f.headers }) : signinHandler(request)
+})
+const SIGN = signinSite.url
+const relS = await describeSignin({ origin: SIGN, at: new Date(Date.now() - 10 * DAY).toISOString() })
+const listS = nextSignin(null, relS)
+/** The honest host's answer at `p` with `from` (exactly once) replaced, same headers. */
+const signinVariant = async (p, from, to) => {
+  const r = await signinHandler(new Request(`${SIGN}${p}`))
+  const t = await r.text()
+  if (t.split(from).length !== 2) throw new Error(`signinVariant: "${from.slice(0, 40)}" is not in ${p} exactly once`)
+  return { body: t.replace(from, () => to), headers: Object.fromEntries(r.headers) }
+}
 
 /** A copy of an honest file with `from` (exactly once) replaced. */
 const variant = (file, from, to, headers = {}) => {
@@ -246,7 +273,9 @@ fs.writeFileSync(configPath, [
   `export const KEY = ${JSON.stringify(KEY.jwk)}`,
   `export const LIBRARY_ORIGIN = ${JSON.stringify(LIB)}`,
   `export const FRAME_ORIGINS = ${JSON.stringify([FRM])}`,
-  `export const LIST_URL = ${JSON.stringify(CHAN + LIST_PATH)}`, '',
+  `export const LIST_URL = ${JSON.stringify(CHAN + LIST_PATH)}`,
+  `export const SIGNIN_ORIGIN = ${JSON.stringify(SIGN)}`,
+  `export const SIGNIN_LIST_URL = ${JSON.stringify(CHAN + SIGNIN_LIST_PATH)}`, '',
 ].join('\n'))
 const man = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'))
 const twScript = man.content_scripts.find((c) => c.js.includes('src/tripwire-observe.js'))
@@ -254,7 +283,12 @@ if (!twScript || JSON.stringify(twScript.matches) !== JSON.stringify(['https://h
 twScript.matches = [H2 ? 'https://127.0.0.1/*' : 'http://127.0.0.1/*']
 // the frame site, as the shipped manifest will name it once its domain is chosen: in frames
 man.content_scripts.push({ ...twScript, matches: ['http://localhost/*'], all_frames: true, match_origin_as_fallback: undefined })
-man.host_permissions = man.host_permissions.filter((h) => h !== 'https://home.bento.page/*').concat(['http://127.0.0.1/*', 'http://localhost/*', ...(H2 ? ['https://127.0.0.1/*'] : [])])
+// the sign-in host: the shipped entry, re-pointed at its local origin (127.0.0.1, which the library's entry also
+// matches: the observer runs once, and the extension tells the roles apart by origin)
+const twSignin = man.content_scripts.find((c) => c.js.includes('src/tripwire-observe.js') && JSON.stringify(c.matches) === JSON.stringify(['https://signin.id.bento.page/*']))
+if (!twSignin) throw new Error('manifest.json no longer has the sign-in host\'s tripwire content script this rig re-points')
+twSignin.matches = ['http://127.0.0.1/*']
+man.host_permissions = man.host_permissions.filter((h) => h !== 'https://home.bento.page/*' && h !== 'https://signin.id.bento.page/*').concat(['http://127.0.0.1/*', 'http://localhost/*', ...(H2 ? ['https://127.0.0.1/*'] : [])])
 fs.writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(man, null, 2))
 for (const m of MUTANT ?? []) {
   const f = path.join(EXT, m.file)
@@ -286,7 +320,7 @@ await until(() => sw.evaluate(() => !!globalThis.chrome?.storage?.local))
 { const v = await sw.evaluate(() => chrome.runtime.getManifest().version); const b = ctx.browser()?.version?.() ?? ''; console.log(`extension ${extId} v${v} | chromium ${b} | node ${process.version}`) }
 const store = {
   log: () => sw.evaluate(() => chrome.storage.local.get('tripwireLog').then((r) => r.tripwireLog ?? [])),
-  reset: () => sw.evaluate(async () => { await chrome.storage.local.remove(['tripwireLog', 'tripwireList', 'tripwireUncheckedSince']); await chrome.storage.session.clear() }),
+  reset: () => sw.evaluate(async () => { await chrome.storage.local.remove(['tripwireLog', 'tripwireList', 'tripwireUncheckedSince', 'tripwireSigninList', 'tripwireUncheckedSince:signin']); await chrome.storage.session.clear() }),
   hold: (raw) => sw.evaluate(async (raw) => {
     const e = JSON.parse(raw); await chrome.storage.local.set({ tripwireList: { payload: e.payload, sig: e.sig, serial: JSON.parse(e.payload).serial, fetchedAt: Date.now() } })
   }, raw),
@@ -323,7 +357,7 @@ const section = (m) => console.log(`\n=== ${m}`)
 
 const page = await ctx.newPage()
 await closeExtras(page)
-async function fresh({ list = list1, held = null, lib = {}, frame = {}, keepWorkers = false } = {}) {
+async function fresh({ list = list1, held = null, lib = {}, frame = {}, keepWorkers = false, signinList = listS, signin = {} } = {}) {
   await closeExtras(page)
   // the last row's document leaves first (its pagehide report lands now, not in this row's record)
   await page.goto('about:blank').catch(() => {})
@@ -346,6 +380,8 @@ async function fresh({ list = list1, held = null, lib = {}, frame = {}, keepWork
   for (const [k, v] of Object.entries(lib)) state.lib.set(k, v)
   for (const [k, v] of Object.entries(frame)) state.frame.set(k, v)
   state.list = list == null ? null : typeof list === 'string' ? list : await sign(list)
+  state.signinList = signinList == null ? null : typeof signinList === 'string' ? signinList : await sign(signinList)
+  state.signin = new Map(Object.entries(signin))
   if (held) await store.hold(typeof held === 'string' ? held : await sign(held))
 }
 const libDoc = honest.lib.get('/index.html')
@@ -480,6 +516,51 @@ if (row('conflict')) {
   const v = await visit(page, `${LIB}/`)
   ok(v.lib?.list.status === 'conflict', `refused as a conflict (got ${v.lib?.list.status})`)
   ok(v.lib?.warned.includes('tab'), `loud (warned: ${v.lib?.warned})`)
+}
+
+// --- the bento/id sign-in host: its own list, its own role ----------------------------------------------
+/** Visit a sign-in host page; return this visit's (full) event. */
+async function visitSignin(url) {
+  const t0 = Date.now()
+  await page.goto(url, { timeout: 60000 }).catch((e) => note(`navigation to ${url.slice(0, 60)} did not finish: ${String(e?.message ?? e).split('\n')[0].slice(0, 80)}`))
+  const origin0 = await page.evaluate(() => performance.timeOrigin).catch(() => null)
+  const mine = (e) => e.role === 'signin' && !e.early && Math.abs((e.page?.timeOrigin ?? 0) - origin0) < 1
+  await until(async () => (await store.log()).some(mine), 40000)
+  await new Promise((r) => setTimeout(r, 300))
+  const log = await store.log()
+  return { s: log.find(mine), all: log.filter((e) => Date.parse(e.at) >= t0 - 50) }
+}
+const loadedPaths = (e) => (e?.page?.loaded ?? []).map((x) => `${new URL(x.url).pathname}${x.sha256 ? '' : '(unread)'}`).sort().join(' ')
+
+if (row('signin-honest')) {
+  section('signin-honest: the sign-in host as server/signin serves it, its own list  (rules: all, positive control)')
+  await fresh()
+  for (const p of ['/', '/account', '/setup']) {
+    const v = await visitSignin(`${SIGN}${p}`)
+    ok(v.s?.verdict === 'ok' && v.s?.origin === SIGN, `${p}: ok, judged as the sign-in host (got ${v.s?.verdict} ${rules(v.s)}, role ${v.s?.role})`)
+    ok(v.s?.observed.bytes && v.s?.observed.loaded && v.s?.observed.workers && v.s?.observed.cache && v.s?.page.cspFrom === 'navigation',
+      `${p}: its bytes, loaded files, workers and caches were all OBSERVED (${JSON.stringify(v.s?.observed)}, CSP from ${v.s?.page.cspFrom})`)
+    ok((v.s?.page.loaded ?? []).length >= 2 && v.s.page.loaded.every((x) => x.sha256), `${p}: the files it loaded, each read back (${loadedPaths(v.s)})`)
+  }
+  ok(loadedPaths((await store.log()).find((e) => e.role === 'signin' && e.url === `${SIGN}/account`)).includes('/account-client.js'), 'the account page\'s imported module is among them (no <script> names it)')
+  ok(reportTabs().length === 0, 'nothing warned, no report tab')
+}
+
+if (row('signin-module-byte')) {
+  section('signin-module-byte: one character of /account-client.js, same length (imported by /account.js, named by no <script>) changed  (rule: loaded)')
+  const bad = await signinVariant('/account-client.js', "The account pages' seam", "The account pages' seaM")
+  await fresh({ signin: { '/account-client.js': bad } })
+  const v = await visitSignin(`${SIGN}/account`)
+  ok(v.s?.verdict === 'mismatch' && rules(v.s) === 'loaded', `mismatch on loaded only (got ${v.s?.verdict} ${rules(v.s)}; loaded ${loadedPaths(v.s)})`)
+  ok(v.s?.warned.includes('tab') && v.s?.class === 'tampered', `warned loudly, as tampered: ${v.s?.warned} ${v.s?.class}`)
+}
+
+if (row('signin-home-list')) {
+  section('signin-home-list: the sign-in list URL serves bento/home\'s genuine list  (rule: each list is its own type)')
+  await fresh({ signinList: list1 })
+  const v = await visitSignin(`${SIGN}/`)
+  ok(v.s?.list.status === 'invalid' && v.s?.verdict === 'unchecked', `refused as invalid, nothing judged (got ${v.s?.list.status}, ${v.s?.verdict}: ${v.s?.list.why ?? ''})`)
+  ok(v.s?.warned.includes('tab') || v.s?.warned.includes('notification'), `and that warns: ${v.s?.warned}`)
 }
 
 // --- the security ruling's rows (C1-C5, R1, R3): a page that tries to stop, flood or outgrow the check ----
@@ -1810,5 +1891,6 @@ ok(sockets.length === 0, `no WebSocket was opened (${sockets.length})`)
 await ctx.close()
 for (const [s] of servers) s.close()
 frame6.close()
+await signinSite.close()
 console.log(`\n${checks - failures}/${checks} checks passed${MUTANT ? ' (MUTANT)' : ''}`)
 process.exit(failures ? 1 : 0)

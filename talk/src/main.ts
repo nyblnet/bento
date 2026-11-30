@@ -14,6 +14,7 @@ import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
   writeUpdatedFileAs, hasFileHandle, canWriteInPlace, isBodySealed, downloadFile, suggestedFileName,
+  decryptEnvelope, setEncryptionPassword, isEncryptionActive, type EncEnvelope,
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -23,9 +24,9 @@ import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
-import { t } from './i18n.ts'
+import { t, locale, setLocale, localeChoices } from './i18n.ts'
 import {
-  FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText,
+  FORMAT, parseDoc, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, toPlainText, threadOf,
   type TalkDoc,
 } from './model.ts'
 import { starterDoc } from './starter.ts'
@@ -55,11 +56,14 @@ const publish = (api: unknown): void => { (window as unknown as BentoWindow).ben
 
 const embedded = readEmbeddedDoc() ?? ''
 
-if (parseEnvelope(embedded)) {
-  // A password-protected talk. This build has no password gate yet, so it
-  // refuses rather than guess: opening it as a new talk would put an empty
-  // conversation one ⌘S away from overwriting an encrypted one.
-  refuse(t('This talk is password-protected, and this version of bento/talk cannot unlock it yet.'))
+const envelope = parseEnvelope(embedded)
+if (envelope) {
+  // A password-protected talk (docs/PLATFORM.md §4). MOUNTED, though locked:
+  // the shell's loader decides whether the app started by looking for
+  // `window.bento`, and a talk waiting at its gate has no document to publish
+  // yet. `locked` is the suite's shape; the real object replaces it on unlock.
+  publish({ format: FORMAT, locked: true })
+  passwordGate(envelope)
 } else {
   const res = parseDoc(embedded)
   if (res.ok) boot(res.doc, res.repaired, res.frozen)
@@ -85,6 +89,63 @@ function refuse(detail: string): void {
   document.title = 'bento/talk'
   // the loader's contract: a deliberate refusal is a started app
   publish({ format: FORMAT, refused: true })
+}
+
+/**
+ * A password-protected talk: ask, decrypt, then boot.
+ *
+ * The ONLY ways out of the gate are the document the password opens, or the
+ * closed tab. A wrong password asks again, and so does an envelope nothing
+ * opens: neither ever becomes an empty talk, which would sit one ⌘S away from
+ * overwriting the encrypted one. Built from text nodes, like everything here.
+ */
+function passwordGate(env: EncEnvelope): void {
+  // neutral title while sealed, matching the saved file's own <title>
+  document.title = 'bento/talk'
+  document.getElementById('bento-splash')?.remove()
+  const wrap = document.createElement('div')
+  wrap.className = 'tk-gate'
+  const card = document.createElement('form')
+  card.className = 'tk-gate-card tk-form'
+  const text = (tag: string, s: string, cls = ''): HTMLElement => {
+    const n = document.createElement(tag)
+    n.textContent = s
+    if (cls) n.className = cls
+    return n
+  }
+  const input = document.createElement('input')
+  input.type = 'password'
+  input.autocomplete = 'current-password'
+  input.setAttribute('aria-label', t('Password'))
+  const go = button(t('Unlock'), 'tk-btn tk-primary')
+  go.type = 'submit'
+  const err = text('p', '', 'tk-gate-err')
+  err.setAttribute('role', 'alert')
+  card.append(text('h1', t('This talk is locked')), text('p', t('Enter the password to open it.')), input, go, err)
+  wrap.append(card)
+  document.body.append(wrap)
+  input.focus()
+
+  let busy = false
+  card.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const pass = input.value
+    if (!pass || busy) return
+    busy = true
+    go.disabled = true
+    void decryptEnvelope(env, pass).then((json) => {
+      busy = false
+      go.disabled = false
+      if (json === null) { err.textContent = t('Wrong password — try again'); input.select(); return }
+      const res = parseDoc(json)
+      // never the starter, whatever the envelope held: not even for 'empty'
+      if (!res.ok) { err.textContent = t('Unlocked, but the talk inside could not be read.'); return }
+      // held by the kernel from here on, so every later write stays encrypted
+      setEncryptionPassword(pass)
+      wrap.remove()
+      boot(res.doc, res.repaired, res.frozen)
+    })
+  })
 }
 
 function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
@@ -135,6 +196,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   const peers = (): PeerInfo[] => (session?.peers() ?? []).map((p) => ({
     actor: p.actor, name: p.name, color: p.color, where: p.slide, typing: p.editing, away: p.away,
+    by: typeof p.sel?.[0] === 'string' ? p.sel[0] : undefined,
   }))
 
   // ─────────────────────────────────────────────────────────── saving
@@ -161,6 +223,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
   }
 
+  // Every copy goes through serializeAuto, the encryption-aware path: a copy
+  // taken out of a password-protected talk is written under the same password.
   const writeCopy = async (copy: TalkDoc, suffix: string, done: string): Promise<void> => {
     const html = await serializeAuto(copy)
     const ok = await writeUpdatedFileAs(html, copy, { suffix })
@@ -232,14 +296,15 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     about: () => openAbout(),
   })
 
-  if (frozen) view.banner(t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
-  else if (isReaderCopy(doc)) view.banner(t('This is a view-only copy. It follows the talk live but cannot write to it.'))
-  else if (doc.readonly) view.banner(t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
-  if (repaired.length) view.banner(t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+  // (functions, so a banner is said again when the reader changes language)
+  if (frozen) view.banner(() => t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
+  else if (isReaderCopy(doc)) view.banner(() => t('This is a view-only copy. It follows the talk live but cannot write to it.'))
+  else if (doc.readonly) view.banner(() => t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
+  if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
 
   if (session) {
     session.onPeers(() => view.refreshLive())
-    session.onNotice((n) => view.banner(noticeText(n)))
+    session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
@@ -275,7 +340,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (store.dirty && !store.readOnly && keptRevision !== store.revision) e.preventDefault()
   })
   void pruneOld()
-  if (!store.readOnly) void checkRecovery()
+  // A SEALED TALK IS NEVER OFFERED A PLAINTEXT COPY, and one an unsealed
+  // session left for this docId is deleted (this docId's only).
+  if (isBodySealed()) void clearRecovery(store.doc.docId)
+  else if (!store.readOnly) void checkRecovery()
 
   async function checkRecovery(): Promise<void> {
     const snap = await getRecovery(store.doc.docId)
@@ -285,11 +353,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) return
     const extra = messageCount(recovered) - messageCount(store.doc)
     view.banner(
-      extra > 0
+      () => extra > 0
         ? t('This browser kept {n} message(s) that are not in this file.', { n: extra })
         : t('This browser kept a different version of this talk than the file holds.'),
       {
-        label: t('Restore'),
+        label: () => t('Restore'),
         run: () => { store.replaceDoc(recovered); view.status(t('Restored — save to keep it in the file')) },
       },
     )
@@ -337,7 +405,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     ta.focus()
   }
 
-  function openAbout(): void {
+  function openAbout(atLanguage = false): void {
     const body = document.createElement('div')
     body.className = 'tk-form tk-about'
     const p = (text: string, cls = ''): HTMLElement => {
@@ -366,6 +434,30 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     themeRow.append(sel)
     body.append(themeRow)
 
+    // The language is the READER's (this browser's), like the theme: it is
+    // never written into the talk. Each choice is labelled in its own language.
+    const langRow = document.createElement('label')
+    langRow.textContent = t('Language')
+    const lang = document.createElement('select')
+    lang.id = 'tkLang'
+    for (const c of localeChoices()) {
+      const o = document.createElement('option')
+      o.value = c.code
+      o.lang = c.code
+      o.textContent = c.label
+      o.selected = c.code === locale()
+      lang.append(o)
+    }
+    lang.onchange = () => {
+      setLocale(lang.value)
+      view.relabel()
+      // this dialog's own words are rebuilt by opening it again
+      d.close()
+      openAbout(true)
+    }
+    langRow.append(lang)
+    body.append(langRow)
+
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
     upd.onclick = async () => {
@@ -383,10 +475,102 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       }
     }
     body.insertBefore(upd, result)
+
+    // The password. Not on a copy that cannot be written to, and only where a
+    // PASSWORD is what seals the file (isEncryptionActive, not isBodySealed).
+    if (!store.readOnly) {
+      if (isEncryptionActive()) {
+        p(t('This talk is password-protected. Every save and every copy is written encrypted.'), 'tk-dim')
+        const change = button(t('Change password…'))
+        change.onclick = () => { d.close(); openPassword(true) }
+        const remove = button(t('Remove password'), 'tk-btn tk-danger')
+        remove.onclick = () => { d.close(); openRemovePassword() }
+        body.append(change, remove)
+      } else if (!isBodySealed()) {
+        const set = button(t('Set a password…'))
+        set.onclick = () => { d.close(); openPassword(false) }
+        body.append(set)
+      }
+    }
+
     const close = button(t('Done'), 'tk-btn tk-primary')
     const d = createDialog({ title: t('About'), content: body, actions: [close] })
     close.onclick = () => d.close()
     d.open()
+    if (atLanguage) lang.focus()
+  }
+
+  /** Set or change the password: two fields, and the one thing to know first. */
+  function openPassword(changing: boolean): void {
+    const body = document.createElement('div')
+    body.className = 'tk-form'
+    const note = document.createElement('p')
+    note.textContent = t('A forgotten password cannot be recovered. Without it, nobody can open this file.')
+    body.append(note)
+    const field = (label: string): HTMLInputElement => {
+      const lab = document.createElement('label')
+      lab.textContent = label
+      const i = document.createElement('input')
+      i.type = 'password'
+      i.autocomplete = 'new-password'
+      lab.append(i)
+      body.append(lab)
+      return i
+    }
+    const a = field(t('Password'))
+    const b = field(t('Confirm password'))
+    const err = document.createElement('p')
+    err.className = 'tk-gate-err'
+    err.setAttribute('role', 'alert')
+    body.append(err)
+    const cancel = button(t('Cancel'))
+    const ok = button(t('Set password'), 'tk-btn tk-primary')
+    const d = createDialog({
+      title: changing ? t('Change the password') : t('Set a password'),
+      content: body, actions: [cancel, ok], dismissOnBackdrop: false,
+    })
+    const go = (): void => {
+      if (!a.value) { err.textContent = t('Enter a password.'); a.focus(); return }
+      if (a.value !== b.value) { err.textContent = t('The passwords do not match.'); b.focus(); return }
+      setEncryptionPassword(a.value)
+      // what an unsealed session kept in the browser is plaintext: delete it
+      keptRevision = -1
+      void clearRecovery(store.doc.docId)
+      d.close()
+      sealChanged(t('Password set. Save to write this talk encrypted.'))
+    }
+    cancel.onclick = () => d.close()
+    ok.onclick = go
+    for (const i of [a, b]) i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); go() } }
+    d.open()
+    a.focus()
+  }
+
+  function openRemovePassword(): void {
+    const body = document.createElement('div')
+    body.className = 'tk-form'
+    const note = document.createElement('p')
+    note.textContent = t('The next save writes this talk unencrypted: anyone who has the file can read it.')
+    body.append(note)
+    const cancel = button(t('Cancel'))
+    const ok = button(t('Remove password'), 'tk-btn tk-danger')
+    const d = createDialog({ title: t('Remove the password?'), content: body, actions: [cancel, ok], dismissOnBackdrop: false })
+    cancel.onclick = () => d.close()
+    ok.onclick = () => {
+      setEncryptionPassword(null)
+      d.close()
+      sealChanged(t('Password removed. Save to write this talk unencrypted.'))
+    }
+    d.open()
+    cancel.focus()
+  }
+
+  /** The file on disk no longer matches what a save would write: mark the talk
+   *  unsaved, repaint the bar (the tab's title follows the seal) and say so. */
+  function sealChanged(say: string): void {
+    store.setDirty(true)
+    view.refreshLive()
+    view.status(say)
   }
 
   // ─────────────────────────────────────────────────────────── scripting
@@ -404,8 +588,17 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     version: APP_VERSION,
     get doc() { return store.doc },
     read: () => forClipboard(store.doc),
-    // the bytes a save would write: dormant unless this talk has been live
-    serialize: () => { disarm(); stampSync(store, session); return serializeFile(store.doc) },
+    // The bytes a save would write: dormant unless this talk has been live.
+    // `serialize()` is the PLAIN path (kernel serializeFile), so on a
+    // password-protected talk it throws rather than hand a script the
+    // conversation unencrypted inside a file that looks saved; `serializeAuto()`
+    // is the encryption-aware one, as in bento/spaces, and is what ⌘S writes.
+    serialize: () => {
+      if (isBodySealed()) throw new Error('bento/talk: this talk is password-protected, and serialize() is the unencrypted path. Use serializeAuto() for the bytes a save writes.')
+      disarm(); stampSync(store, session); return serializeFile(store.doc)
+    },
+    serializeAuto: () => { disarm(); stampSync(store, session); return serializeAuto(store.doc) },
+    get sealed() { return isBodySealed() },
     loadDoc: (json: string | object): boolean => {
       const next = gate(typeof json === 'string' ? json : JSON.stringify(json))
       if (!next || store.readOnly) return false
@@ -417,11 +610,14 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
+    /** the message ids of the thread `id` is in, its root first */
+    thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,
     live: liveState,
-    i18n: i18nApi,
+    // setLocale here repaints, as the picker in About does
+    i18n: { ...i18nApi, setLocale: (code: string) => { setLocale(code); view.relabel() } },
     canWriteInPlace,
   })
 }

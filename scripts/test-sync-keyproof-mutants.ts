@@ -97,6 +97,11 @@ const MUTANTS: Array<{ name: string; edits: Edit[]; row?: string }> = [
     to: '      let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }\n      if (st0) st0.proven = false\n' }] },
   { name: "verdict: a beat's key is recorded before it is proven", row: 'that key reads unproven until its verdict', edits: [{ file: ID,
     from: '        fail = { idk, idh }\n', to: '        fail = { idk, idh }\n        if (st0) { st0.idk = idk; st0.idh = idh }\n' }] },
+  // #1030 n1: a key swapped in with a forged ik
+  { name: "verdict: forged swap: the beat's key is recorded before it is proven", row: 'a key swapped in with a forged ik never reads proven', edits: [{ file: ID,
+    from: '        fail = { idk, idh }\n', to: '        fail = { idk, idh }\n        if (st0) { st0.idk = idk; st0.idh = idh }\n' }] },
+  { name: 'verdict: forged swap: a failed beat leaves the earlier key proven', row: 'once judged nobody is proven', edits: [{ file: ID,
+    from: '        if (fail && st0) { st0.proven = false; st0.idk = fail.idk; st0.idh = fail.idh }', to: '        if (fail && st0) { st0.idk = st0.idk }' }] },
   { name: 'a beat with no identity fields keeps an earlier identity proof', edits: [{ file: ID,
     from: '      if (st) { st.proven = false; st.idk = undefined; st.idh = undefined }', to: '      if (st) { st.idk = st.idk }' }] },
   { name: 'a peer that left keeps its identity (and its last ik replays)', edits: [

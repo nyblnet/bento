@@ -45,6 +45,15 @@ per counted response and a typed column per question. form/ does not import
 dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
 holds it to dash's own reader and validator.
 
+The client half of **collecting online** exists and is not wired in:
+`src/box.ts` posts a sealed response to a write-only box on the relay and lets
+the owner file read it back, and `src/outbox.ts` keeps sealed responses that
+are waiting to be sent. Nothing in the app imports either, so the paragraph
+above about having no network code still holds for every build. The relay has
+no such route yet; the wire it is to be built to is written out at the top of
+`src/box.ts`, and the client is proven against a mock of it
+(`scripts/lib/mock-mailbox.mjs`, by `scripts/test-form-box.ts`).
+
 ## Run it
 
 ```sh
@@ -59,6 +68,6 @@ npm run build:single   # a local build; not a release
 `form/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone.
 `src/contract.ts` names the seams between the modules. The rigs are
-`scripts/test-form-*`: four run in node (model, logic, seal, results) and one
+`scripts/test-form-*`: five run in node (model, logic, seal, results, box) and one
 drives the built shell in a browser through the whole loop, from the owner
 file to a form copy, a sealed response and back.

@@ -59,6 +59,18 @@
       "world": "ISOLATED",
       "run_at": "document_start",
       "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "https://signin.id.bento.page/*"
+      ],
+      "all_frames": false,
+      "js": [
+        "src/tripwire-observe.js"
+      ],
+      "world": "ISOLATED",
+      "run_at": "document_start",
+      "match_origin_as_fallback": true
     }
   ],
   "icons": {
@@ -91,7 +103,8 @@
   "default_locale": "en",
   "host_permissions": [
     "file:///*",
-    "https://home.bento.page/*"
+    "https://home.bento.page/*",
+    "https://signin.id.bento.page/*"
   ],
   "sandbox": {
     "pages": [

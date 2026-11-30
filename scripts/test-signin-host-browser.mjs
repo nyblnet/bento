@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
+import { offboxGuard } from './lib/offbox-guard.mjs'
 import { statementChallenge, verifyAssertion } from '../kernel/src/webauthn.ts'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -83,7 +84,8 @@ async function site(mutant) {
 }
 
 // ---- the browser --------------------------------------------------------------
-const browser = await chromium.launch({ ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
+const guard = await offboxGuard()
+const browser = await guard.launch(chromium, { ...(CHROME ? { channel: 'chrome' } : {}), headless: true })
 console.log(`${CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser.version()}`)
 
 // The person's passkey for rp id.bento.page.
@@ -486,8 +488,10 @@ try {
   ok(sockets.length === 0, `no WebSocket was opened (${sockets.length})`)
   const stray = refused.filter((x) => !x.endsWith('/favicon.ico'))
   ok(stray.length === 0, `nothing was fetched outside the routed origins (${JSON.stringify(stray.slice(0, 3))})`)
+  await guard.check(browser, ok)
 } finally {
   await browser.close()
+  guard.close()
   rmSync(tmp, { recursive: true, force: true })
 }
 

@@ -15,7 +15,7 @@
 // remembered".
 
 import { lsGet, lsSet, lsJson, lsSetJson } from '../../kernel/src/storage.ts'
-import { uid, type TalkDoc, type Author } from './model.ts'
+import { uid, mentionsOf, type TalkDoc, type Author, type Message } from './model.ts'
 
 const NAME_KEY = 'bento-author' // shared with the suite's comment author name
 const ID_KEY = 'bento-talk-author-id'
@@ -65,13 +65,23 @@ export function markRead(doc: TalkDoc, channelId: string): void {
  * the alternative is every old message lighting up at once.
  */
 export function unreadCount(doc: TalkDoc, channelId: string, self = authorId()): number {
+  return unread(doc, channelId, self).length
+}
+
+/** How many of those unread messages mention this reader. A mention is a
+ *  claim by its sender (model.ts): it earns a stronger badge, nothing else. */
+export function mentionCount(doc: TalkDoc, channelId: string, self = authorId()): number {
+  return unread(doc, channelId, self).filter((m) => mentionsOf(m).includes(self)).length
+}
+
+function unread(doc: TalkDoc, channelId: string, self: string): Message[] {
   const ch = doc.channels.find((c) => c.id === channelId)
-  if (!ch || !ch.messages.length) return 0
+  if (!ch || !ch.messages.length) return []
   const mark = lastRead(doc.docId, channelId)
-  if (mark === undefined) return ch.messages.filter((m) => m.by !== self).length
+  if (mark === undefined) return ch.messages.filter((m) => m.by !== self)
   const at = ch.messages.findIndex((m) => m.id === mark)
-  if (at < 0) return 0
-  return ch.messages.slice(at + 1).filter((m) => m.by !== self).length
+  if (at < 0) return []
+  return ch.messages.slice(at + 1).filter((m) => m.by !== self)
 }
 
 export const rememberedChannel = (docId: string): string | undefined => load(docId).channel

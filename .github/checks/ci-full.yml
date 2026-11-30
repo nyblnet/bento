@@ -101,6 +101,8 @@ jobs:
         uses: ./.github/actions/validate-talk
       - name: validate (form)
         uses: ./.github/actions/validate-form
+      - name: validate (mail)
+        uses: ./.github/actions/validate-mail
 
       - name: validate (convert)
         uses: ./.github/actions/validate-convert

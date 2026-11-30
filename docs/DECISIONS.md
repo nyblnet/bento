@@ -17532,3 +17532,161 @@ A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
   of any kind, the form copy is fill mode only and holds no private key, a
   response is imported once, refused as a duplicate, and rejected when sealed
   for another form).
+
+## 2026-11-30 · The People panel's identity recheck is removed
+
+The session now keeps a peer's previous identity verdict while it verifies the
+next beat (entry above), so the slides People panel no longer needs the 250 ms
+recheck it kept for a row that had shown a proven identity ("One recheck",
+2026-11-30). A row reads what the session reports when it is built: a peer
+whose identity is no longer proven reads "not verified" at once, and a peer
+who keeps proving never reads it in between.
+
+- Guarded by `scripts/test-slides-people-tiers-browser.mjs`: the last peer to
+  beat keeps its ✓ across re-beats (red when the session's transient unproven
+  is put back), and a peer whose later beats stop proving reads "not verified"
+  within 300 ms while every peer beats every 100 ms (red when the row keeps its
+  cached answer).
+
+## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
+
+The bento/home extension's tripwire now watches `https://signin.id.bento.page`
+too, the page that holds the person's passkey ceremony.
+
+- **A separate signed list, not an entry in bento/home's.** The sign-in host
+  deploys on its own credentials and cadence, so a bento/home release cannot
+  honestly describe it. Its list is `bento/id-signin/served` (same envelope,
+  release key, serial, KEEP, withdrawn and grace rules) at
+  `https://bento.page/releases/id-signin/served.json`. Neither type is
+  accepted in place of the other, the extension picks the list by the page's
+  origin, and each list may describe only its own roles (`signin` for this
+  one, `library`/`frame` for bento/home's).
+- **The list is written from the worker's own map.** `server/signin/src/worker.js`
+  FILES is the whole site and HEADERS the one header set, so the writer
+  (`scripts/lib/signin-served.mjs`) imports both instead of reading a
+  `_headers` file. No worker, ever: the host sends `worker-src 'none'`, a
+  sign-in release that lists one is malformed, and any worker registered on
+  the origin is a mismatch.
+- **Its loaded files are checked, not only its `<script>` elements.** Nearly
+  all of the host's code is in modules its pages import, which no `<script>`
+  names. On the sign-in host only, the observer records what the page fetched
+  from its own origin (resource timing, through an observer started before any
+  page script) and reads each back from the HTTP cache; every one must be a
+  file the release serves, byte for byte, with no query. A file whose bytes
+  could not be read is `loaded-unread` (unverified, never a pass).
+  bento/home's pages read nothing more than before.
+- **Release order:** sign and publish the list (`scripts/sign-signin-served.mjs`,
+  `--held` the published one, or `--first`) BEFORE the host is deployed, as
+  for bento/home.
+
+Not covered: a file fetched after the page's report (a later dynamic import),
+and the worker, page-request and navigation rules, which are about
+bento/home's own worker (the sign-in host has none).
+
+Guards: `scripts/test-webext-tripwire.ts` (the writer against the honest
+worker's answers, the type and role separation, the judge's sign-in rules,
+the signer) and `scripts/test-webext-tripwire-browser.mjs` rows
+`signin-honest`, `signin-module-byte` and `signin-home-list`, with mutants in
+`scripts/test-webext-tripwire-mutants.mjs`.
+## 2026-11-30 · bento/talk: a password, and what a sealed talk's `serialize()` returns
+
+Provisional (recommended). bento/talk now carries the `bento/enc` envelope
+(PLATFORM §4) the way spaces does: a gate on open that publishes
+`window.bento = { format: 'bento/talk', locked: true }`, the password held by
+the kernel (`setEncryptionPassword`) so every write stays encrypted, and
+set / change / remove in the About dialog.
+
+- **The gate has two exits: the document the password opens, or the closed
+  tab.** A wrong password asks again, and so does an envelope no password opens
+  (damaged, or sealed some other way). Neither ever becomes the starter talk,
+  and neither does an envelope whose plaintext is not a readable talk.
+- **`window.bento.serialize()` throws on a sealed talk.** It is the plain path
+  (`serializeFile`), and spaces' `serialize()` returns plaintext shell bytes
+  even when a password is set. talk does not copy that: a script that asks for
+  "the file" and gets the conversation unencrypted, inside bytes that look like
+  a save, has been handed a leak quietly. `serializeAuto()` (spaces' name for
+  it) is the encryption-aware path and is what ⌘S writes; `sealed` says which
+  case a script is in. An unprotected talk's `serialize()` is unchanged.
+- **Copies inherit the password.** Every *Save a … copy* goes through
+  `serializeAuto`, including the invite, view-only, reading and fresh copies.
+  The recipient needs the password as well as the file.
+- **No plaintext in the browser while sealed.** The recovery snapshot is not
+  written; this docId's snapshot is deleted when a password is set and whenever
+  a sealed talk boots; recovery is never offered. The app guards each site
+  itself (`isBodySealed`) rather than leaning on the store's backstop.
+- **Setting or removing a password does not save by itself.** It marks the talk
+  unsaved and says so, as spaces does; the file on disk changes on the next
+  save.
+- **The tab title is neutral while sealed**, matching the saved file's own
+  title and file name.
+- Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
+  §7, with the mutant named in its header.
+
+## 2026-11-30 · bento/talk: replies stay in the channel, and a mention is a claimed author id
+
+Both provisional (recommended); bento/talk is unreleased.
+
+- **Replies stay in the channel.** A thread is not a place messages move to.
+  A reply is an ordinary message of its channel, drawn there with a quote of
+  its parent, and the thread pane is a second view of the same messages: the
+  root and every message whose `re` chain reaches it. A reader who never opens
+  a thread misses nothing, and a talk exported or read by a tool has one order.
+- **No thread object in the format.** A thread is computed from `re`
+  (`threadRoots` in `talk/src/model.ts`), so the frozen sync shape is untouched
+  and there is no second container to merge. `re` is a peer's text: the walk
+  ends at a parent that is not in the channel (the message that named it is a
+  root) and at a cycle (its root is the member first in the channel, the same
+  on every replica).
+- **`mentions` holds claimed author ids.** An optional, additive
+  `mentions: string[]` on a message carries the `by` ids picked from the `@`
+  list; the text keeps a plain `@Name`. Ids and not names, because a name is
+  not unique and changes; a plain name in the text, because the message must
+  read the same in a build, an export or a tool that knows nothing of the
+  field. Like `by`, a mention is whatever the sending copy says: it decides
+  how a message and a badge are drawn and must never grant anything.
+- **Which thread is open, and what mentions me, are the reader's.** Neither is
+  written into the document; the mention badge is derived from the reader's
+  own author id and read mark.
+- **People here now are named through presence.** To offer someone who has
+  joined and not written yet, a copy puts the author id it writes under in
+  the presence field for a selection (`sel`), which a talk has no other use
+  for. It is a claim, shown only as a name to pick. A dedicated presence field
+  would say this more plainly and needs a kernel change.
+
+## 2026-11-30 — bento/talk: translations (provisional, recommended; unreleased)
+
+bento/talk gets its catalogs before its first release, as the first slice said
+it would. What is settled here, so the next change to `talk/` does not have to
+re-decide it:
+
+- **The language set is bento/type's, and it is derived, never restated.**
+  `LOCALES` in `scripts/build-talk-i18n.mjs` is the list. The About picker is
+  built from the generated `PACKED_LOCALES` (a packed language with no label is
+  a type error), and the browser rig reads the same table for both the
+  languages and the words it expects. No rig, facade or document holds a
+  second copy.
+- **The build script refuses what its siblings skip.** A catalog file missing
+  from `LOCALES`, a `LOCALES` entry with no file, a missing key, a dead key, a
+  changed `{placeholder}` and a `t()` call whose key is not a string literal
+  are all errors, in every mode; `--check` adds a stale `packed.ts`. Keys are
+  swept with the TypeScript parser talk already installs, so a comment that
+  mentions `t()` is not a call.
+- **`pt` is Brazilian in wording**, following bento/slides (see 2026-08-29,
+  the open question on `pt`); `pt-BR` and `pt-PT` both map to it.
+- **A translation reused from another app is reused only in the same sense.**
+  The relay refusals, Save, Cancel, Done, Theme, Dark and the like are
+  bento/slides' wording verbatim. Where the identical English key means
+  something else there, talk says its own thing: slides' "Light" is a font
+  weight, its "New" is "create", its "Edit" is a menu name.
+- **Changing language repaints in place.** `View.relabel()` re-says what is
+  set once (the ⋯ tip and its rows, banners, the reply bar, message rows);
+  banner words are passed as functions for that reason. `window.bento.i18n
+  .setLocale` repaints too, so the pseudo-locale audit exercises the same path
+  as the picker.
+- **Not translated, deliberately or for now:** what people wrote; the starter
+  talk's own messages; the name "Guest" a message is written under when its
+  author set none (it is document content; the People list shows a translated
+  "Guest"); dates and clock times (the browser's locale); and the load
+  refusals `parseDoc` words in `model.ts`, which node rigs import without the
+  i18n runtime.
+- The catalogs are machine-drafted and unreviewed by native speakers.

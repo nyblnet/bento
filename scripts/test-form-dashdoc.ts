@@ -291,5 +291,30 @@ H('the form is not changed by exporting it')
   ok(!J(toDashDoc(d)).includes('priv') && !J(toDashDoc({ ...d, collect: { v: 1, pub: 'PUBKEY', priv: 'SECRETKEY' } })).includes('SECRETKEY'), 'and the collection key is not in what it hands over')
 }
 
+H('the later question types: typed where dash has a type, text otherwise')
+{
+  const items = [
+    { id: 'yn', type: 'yesno', label: 'Coming' },
+    { id: 'rt', type: 'rating', label: 'Stars', max: 5 },
+    { id: 'tm', type: 'time', label: 'Arrive' },
+    { id: 'em', type: 'email', label: 'Email' },
+    { id: 'ok', type: 'consent', label: 'Agree' },
+    { id: 'rk', type: 'ranking', label: 'Rank', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
+    { id: 'mx', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Row' }], options: [{ id: 'g', label: 'Good' }] },
+  ] as unknown as Item[]
+  const l = land(form(items, [
+    resp('a1', 0, { yn: 'yes', rt: 4, tm: '09:30', em: '=x@example.com', ok: 'yes', rk: ['b', 'a'], mx: { r1: 'g' } }),
+    resp('a2', 1, { yn: 'no' }),
+  ]))
+  clean(l, 'the later types')
+  const t = Object.fromEntries(names(l.sheet).map((n, i) => [n, types(l.sheet)[i]]))
+  ok(t.Coming === 'bool' && t.Stars === 'number' && t.Arrive === 'text' && t.Email === 'text' && t.Agree === 'bool' && t.Rank === 'text' && t.Grid === 'text',
+    `yes/no and consent are bool, rating a number, the rest text ${J(t)}`)
+  ok(J(col(l.sheet, 'Coming')) === '[true,false]' && J(col(l.sheet, 'Stars')) === '[4,null]' && J(col(l.sheet, 'Agree')) === '[true,null]',
+    `their values ${J([col(l.sheet, 'Coming'), col(l.sheet, 'Stars'), col(l.sheet, 'Agree')])}`)
+  ok(col(l.sheet, 'Email')[0] === '=x@example.com' && col(l.sheet, 'Rank')[0] === '["b","a"]' && col(l.sheet, 'Grid')[0] === '{"r1":"g"}',
+    'a ranking and a grid arrive as the stored answer in text; an address starting with = stays text')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

@@ -19,21 +19,27 @@ import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import '../../kernel/src/ui/menu.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
+import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
-  renameChannel, setTopic, deleteChannel, search, type Channel, type Message,
+  renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
+  splitMentions, type Channel, type Message, type Author,
 } from './model.ts'
 import type { Store } from './store.ts'
 import {
-  me, authorId, authorName, setAuthorName, markRead, unreadCount, lastRead, rememberChannel,
+  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft,
 } from './viewer.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
 
-export interface PeerInfo { actor: string; name: string; color: string; where: string; typing?: string; away?: boolean }
+export interface PeerInfo {
+  actor: string; name: string; color: string; where: string; typing?: string; away?: boolean
+  /** the author id this peer says it writes under: a claim, as `Message.by` is */
+  by?: string
+}
 
 /** What the view asks of the app. The view owns no file, key or socket. */
 export interface ViewHost {
@@ -107,6 +113,7 @@ const BAR = `
         <button class="tk-btn tk-primary tk-icon" id="tkSend" type="submit"></button>
       </form>
     </section>
+    <aside class="tk-thread" id="tkThread" hidden></aside>
   </div>`
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -123,12 +130,39 @@ export function hueOf(id: string): number {
   return h % 360
 }
 
+/** Words for the screen: fixed, or said afresh each time they are asked for. */
+export type Words = string | (() => string)
+const say = (w: Words): string => (typeof w === 'function' ? w() : w)
+
 const initial = (name: string): string => ([...(name || '?').trim()][0] ?? '?').toUpperCase()
 
 /** How many of a channel's newest messages are painted at once. */
 const WINDOW = 300
 
 interface Row { el: HTMLElement; sig: string }
+
+/** What a row is drawn with beyond the message itself. */
+interface RowOpts {
+  /** the names its `@Name` runs are highlighted for (its mentions' known names) */
+  names: string[]
+  /** a root with replies, in the channel: the line that opens its thread */
+  thread?: { n: number; last: number }
+  /** drawn in the thread pane */
+  pane?: boolean
+  /** leave the quote of the parent out (in the pane, a reply to the root) */
+  noQuote?: boolean
+}
+
+/** Put `want` into `list` in order, moving as few nodes as the change needs:
+ *  a node that is moved loses its focus and its caret. */
+function place(list: HTMLElement, want: HTMLElement[]): void {
+  let at = list.firstChild
+  for (const node of want) {
+    if (node === at) { at = at.nextSibling; continue }
+    list.insertBefore(node, at)
+  }
+  while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
+}
 
 export class View {
   private host: ViewHost
@@ -139,12 +173,25 @@ export class View {
   private shown = WINDOW
   private replyTo: string | null = null
   private editing: string | null = null
+  /** the row being edited is the thread pane's copy, not the channel's */
+  private editingPane = false
+  /** The root of the thread open in the pane. Viewer state, like the channel:
+   *  never saved in the file. */
+  private threadId: string | null = null
+  private paneRows = new Map<string, Row>()
+  /** the people picked from the @ list while writing in a composer */
+  private picks = new WeakMap<HTMLTextAreaElement, Author[]>()
+  /** the open @ list */
+  private at: { input: HTMLTextAreaElement; box: HTMLElement; items: Author[]; on: number } | null = null
+  private peopleMemo: { rev: number; map: Map<string, string[]> } | null = null
   private query = ''
   /** the read mark as it was when this channel was opened: where "New" is drawn */
   private newFrom: string | undefined
   private menu: Menu
   private typingTimer = 0
   private pendingNew = 0
+  /** one relabel function per banner on screen */
+  private banners = new Set<() => void>()
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -184,23 +231,48 @@ export class View {
     if (text) s.dataset.timer = String(window.setTimeout(() => { s.textContent = '' }, 4000))
   }
 
-  banner(text: string, action?: { label: string; run: () => void }): HTMLElement {
+  /** A banner's words given as a FUNCTION are said again when the reader
+   *  changes language (relabel); a plain string stays as it was written. */
+  banner(text: Words, action?: { label: Words; run: () => void }): HTMLElement {
     const b = el('div', 'tk-banner')
-    b.appendChild(el('span', '', text))
-    if (action) {
-      const a = el('button', 'tk-btn', action.label)
-      a.type = 'button'
-      a.onclick = () => { action.run(); b.remove() }
-      b.appendChild(a)
+    const span = b.appendChild(el('span'))
+    const a = action ? b.appendChild(el('button', 'tk-btn')) : null
+    const x = b.appendChild(el('button', 'tk-btn tk-icon', '×'))
+    const label = (): void => {
+      span.textContent = say(text)
+      if (a && action) a.textContent = say(action.label)
+      x.title = t('Dismiss')
+      x.setAttribute('aria-label', t('Dismiss'))
     }
-    const x = el('button', 'tk-btn tk-icon', '×')
+    const gone = (): void => { this.banners.delete(label); b.remove() }
+    if (a && action) {
+      a.type = 'button'
+      a.onclick = () => { action.run(); gone() }
+    }
     x.type = 'button'
-    x.title = t('Dismiss')
-    x.setAttribute('aria-label', t('Dismiss'))
-    x.onclick = () => b.remove()
-    b.appendChild(x)
+    x.onclick = gone
+    label()
+    this.banners.add(label)
     this.$('tkBanners').appendChild(b)
     return b
+  }
+
+  /**
+   * The reader chose another language. paint() already re-says most labels;
+   * this also redoes the ones that are set once: the ⋯ trigger's tip and the
+   * rows it last opened with, the banners, the reply bar, the new-messages
+   * pill, and the message rows (their tips and "(edited)" are built with the
+   * row and kept while it is unchanged).
+   */
+  relabel(): void {
+    this.menu.trigger.title = t('More')
+    this.menu.trigger.setAttribute('aria-label', t('More'))
+    this.fillMenu()
+    for (const label of this.banners) label()
+    this.rows.clear()
+    if (this.replyTo) this.setReply(this.replyTo, false)
+    this.paint(false)
+    if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
@@ -247,6 +319,7 @@ export class View {
     this.$('tkSend').innerHTML = ICON.send
     form.onsubmit = (e) => { e.preventDefault(); this.send() }
     input.onkeydown = (e) => {
+      if (this.atKey(e)) return
       // Enter sends, Shift+Enter breaks the line. Not while an IME is composing:
       // that Enter belongs to the candidate window.
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send() }
@@ -257,14 +330,25 @@ export class View {
       this.grow(input)
       setDraft(this.store.doc.docId, this.store.channelId, input.value)
       this.noteTyping(!!input.value)
+      this.atInput(input)
     }
+    input.onblur = () => this.atClose()
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
+
+    this.buildThread()
 
     document.addEventListener('keydown', (e) => {
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.host.save() }
       else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); searchBox.focus(); searchBox.select() }
+      // Esc closes the thread, unless it was pressed in a field outside the
+      // pane (the search box, the channel's composer: it means something there)
+      else if (e.key === 'Escape' && this.threadId && !e.defaultPrevented) {
+        const on = e.target as HTMLElement | null
+        const field = !!on?.closest?.('input, textarea')
+        if (!field || this.$('tkThread').contains(on)) { e.preventDefault(); this.closeThread() }
+      }
     })
   }
 
@@ -305,7 +389,8 @@ export class View {
     title.readOnly = this.store.readOnly
     title.title = t('Name of this talk')
     title.setAttribute('aria-label', t('Name of this talk'))
-    document.title = `${doc.title} — bento/talk`
+    // neutral while sealed, like the saved file's own <title> and its filename
+    document.title = isBodySealed() ? 'bento/talk' : `${doc.title} — bento/talk`
 
     const save = this.$('tkSave')
     save.textContent = this.store.dirty ? t('Save') + ' •' : t('Save')
@@ -375,6 +460,11 @@ export class View {
         b.classList.add('unread')
         const badge = el('span', 'tk-badge', n > 99 ? '99+' : String(n))
         badge.setAttribute('aria-label', t('{n} unread', { n }))
+        const at = mentionCount(doc, c.id)
+        if (at) {
+          badge.classList.add('mention')
+          badge.setAttribute('aria-label', t('{n} unread, {m} mentioning you', { n, m: at }))
+        }
         b.appendChild(badge)
       }
       b.onclick = () => { this.store.openChannel(c.id); this.root.classList.remove('tk-side-open') }
@@ -386,8 +476,8 @@ export class View {
   private paintPeople(): void {
     const ul = this.$('tkPeople')
     const self = el('li', 'tk-person')
-    self.appendChild(this.avatar(authorId(), authorName() || 'Guest'))
-    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || 'Guest' })))
+    self.appendChild(this.avatar(authorId(), authorName() || t('Guest')))
+    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || t('Guest') })))
     const others = this.host.peers().map((p) => {
       const li = el('li', 'tk-person' + (p.away ? ' away' : ''))
       const dot = el('span', 'tk-avatar', initial(p.name))
@@ -424,6 +514,7 @@ export class View {
     this.shown = WINDOW
     this.setReply(null, false)
     this.editing = null
+    this.closeThread(false)
     this.query = ''
     this.$<HTMLInputElement>('tkSearch').value = ''
     const input = this.$<HTMLTextAreaElement>('tkInput')
@@ -460,6 +551,7 @@ export class View {
   paint(mine: boolean): void {
     this.paintChrome()
     this.paintList(mine)
+    this.paintThread(mine)
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
@@ -505,6 +597,8 @@ export class View {
     let prev: Message | undefined
     let newDrawn = false
     const markAt = this.newFrom === undefined ? -1 : ch.messages.findIndex((m) => m.id === this.newFrom)
+    const threads = this.threadsOf(ch)
+    const known = this.known()
     visible.forEach((m, i) => {
       const day = dayKey(m.at)
       if (!prev || dayKey(prev.at) !== day) want.push(this.divider(dayLabel(m.at), 'd' + day))
@@ -518,14 +612,15 @@ export class View {
         && want[want.length - 1]?.classList.contains('tk-msg')
       const reacts = reactionsOf(doc, m.id)
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
-      const editing = this.editing === m.id
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly])
+      const editing = this.editing === m.id && !this.editingPane
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id) }
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self)])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
         // a row being edited keeps its node, or the caret would be thrown away
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
         else {
-          row = { el: this.row(ch, m, cont, reacts, parent, editing), sig }
+          row = { el: this.row(ch, m, cont, reacts, parent, editing, opts), sig }
           this.rows.set(m.id, row)
         }
       }
@@ -566,10 +661,10 @@ export class View {
     return d
   }
 
-  private row(ch: Channel, m: Message, cont: boolean, reacts: Array<{ emoji: string; by: string[] }>, parent: Message | undefined, editing: boolean): HTMLElement {
+  private row(ch: Channel, m: Message, cont: boolean, reacts: Array<{ emoji: string; by: string[] }>, parent: Message | undefined, editing: boolean, opts: RowOpts): HTMLElement {
     const self = authorId()
     const own = m.by === self
-    const art = el('article', 'tk-msg' + (cont ? ' cont' : '') + (own ? ' own' : ''))
+    const art = el('article', 'tk-msg' + (cont ? ' cont' : '') + (own ? ' own' : '') + (mentionsOf(m).includes(self) ? ' mention-me' : ''))
     art.dataset.id = m.id
     const gutter = el('div', 'tk-gutter')
     if (cont) {
@@ -587,7 +682,7 @@ export class View {
       meta.appendChild(tm)
       body.appendChild(meta)
     }
-    if (m.re) {
+    if (m.re && !opts.noQuote) {
       const re = el('button', 'tk-re')
       re.type = 'button'
       if (parent) {
@@ -604,7 +699,7 @@ export class View {
     if (editing) body.appendChild(this.editBox(m))
     else {
       const text = el('div', 'tk-text')
-      renderBlocks(text, parse(m.text))
+      renderBlocks(text, parse(m.text), opts.names)
       if (m.edited) text.appendChild(el('span', 'tk-edited', ' ' + t('(edited)')))
       body.appendChild(text)
     }
@@ -621,6 +716,17 @@ export class View {
         bar.appendChild(chip)
       }
       body.appendChild(bar)
+    }
+    if (opts.thread) {
+      const { n, last } = opts.thread
+      const when = dayKey(last) === dayKey(Date.now()) ? clock(last) : (dayLabel(last) + ' ' + clock(last)).trim()
+      const open = el('button', 'tk-thread-link', n === 1
+        ? t('1 reply · last reply {time}', { time: when })
+        : t('{n} replies · last reply {time}', { n, time: when }))
+      open.type = 'button'
+      open.title = t('Open thread')
+      open.onclick = () => this.openThread(m.id)
+      body.appendChild(open)
     }
     art.appendChild(body)
 
@@ -649,9 +755,10 @@ export class View {
         acts.appendChild(pick)
       })
       smile.classList.add('tk-act-react')
-      act(ICON.reply, t('Reply'), () => this.setReply(m.id))
+      // in the pane every reply answers the thread: Reply is its composer
+      act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)))
       if (own) {
-        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.paintList(false) })
+        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) })
         act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m))
       }
       art.appendChild(acts)
@@ -666,10 +773,20 @@ export class View {
     ta.rows = 1
     const done = (save: boolean): void => {
       const text = ta.value
+      const inPane = this.editingPane
       this.editing = null
-      if (save && text.trim() && text !== m.text) this.store.commit(() => { editMessage(this.store.doc, m.id, text) })
-      else this.paintList(false)
-      this.focusInput()
+      this.editingPane = false
+      if (save && text.trim() && text !== m.text) {
+        // a mention stays while its @Name is still in the text. An id nobody
+        // here has a name for cannot be checked, and is kept.
+        const known = this.known()
+        const had = mentionsOf(m)
+        const keep = had.filter((id) => !known.get(id)?.length
+          || mentionIds(text, known.get(id)!.map((name) => ({ by: id, name }))).length)
+        this.store.commit(() => { editMessage(this.store.doc, m.id, text, undefined, had.length ? keep : undefined) })
+      } else { this.paintList(false); this.paintThread(false) }
+      if (inPane && this.threadId) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
+      else this.focusInput()
     }
     ta.onkeydown = (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(true) }
@@ -731,7 +848,8 @@ export class View {
     if (!text.trim() || this.store.readOnly) return
     if (!authorName()) { this.askName(() => this.send()); return }
     const re = this.replyTo ?? undefined
-    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re) })
+    const mentions = this.takeMentions(input, text)
+    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re, undefined, mentions) })
     input.value = ''
     this.grow(input)
     setDraft(this.store.doc.docId, this.store.channelId, '')
@@ -742,6 +860,263 @@ export class View {
     this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
     this.paintList(true)
     this.paintChannels()
+  }
+
+  // ───────────────────────────────────────────────────────────── threads
+
+  /** root id → how many replies and when the last one was written, for the
+   *  roots of a channel that have any. */
+  private threadsOf(ch: Channel): Map<string, { n: number; last: number }> {
+    const out = new Map<string, { n: number; last: number }>()
+    const roots = threadRoots(ch)
+    for (const m of ch.messages) {
+      const root = roots.get(m.id)!
+      if (root === m.id) continue
+      const th = out.get(root) ?? { n: 0, last: 0 }
+      th.n++
+      th.last = m.at
+      out.set(root, th)
+    }
+    return out
+  }
+
+  private buildThread(): void {
+    const pane = this.$('tkThread')
+    const head = el('header', 'tk-chan-head')
+    const back = el('button', 'tk-btn tk-icon tk-thread-back', '←')
+    back.type = 'button'
+    back.id = 'tkThreadBack'
+    const close = el('button', 'tk-btn tk-icon tk-thread-close', '×')
+    close.type = 'button'
+    close.id = 'tkThreadClose'
+    back.onclick = close.onclick = () => this.closeThread()
+    const title = el('h2', 'tk-chan-name')
+    title.id = 'tkThreadTitle'
+    const where = el('span', 'tk-thread-where')
+    where.id = 'tkThreadWhere'
+    head.append(back, title, where, close)
+    const scroll = el('div', 'tk-scroll')
+    scroll.id = 'tkThreadScroll'
+    const list = el('div', 'tk-list')
+    list.id = 'tkThreadList'
+    scroll.appendChild(list)
+    const form = el('form', 'tk-composer')
+    form.id = 'tkThreadComposer'
+    const input = el('textarea')
+    input.id = 'tkThreadInput'
+    input.rows = 1
+    const send = el('button', 'tk-btn tk-primary tk-icon')
+    send.type = 'submit'
+    send.id = 'tkThreadSend'
+    send.innerHTML = ICON.send // a constant
+    form.append(input, send)
+    form.onsubmit = (e) => { e.preventDefault(); this.sendThread() }
+    input.onkeydown = (e) => {
+      if (this.atKey(e)) return
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
+    }
+    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input) }
+    input.onblur = () => this.atClose()
+    pane.append(head, scroll, form)
+  }
+
+  private openThread(id: string): void {
+    this.threadId = id
+    this.paneRows.clear()
+    this.paintThread(true)
+    if (this.threadId && !this.store.readOnly) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
+  }
+
+  private closeThread(focus = true): void {
+    if (!this.threadId) return
+    const inside = this.$('tkThread').contains(document.activeElement)
+    this.threadId = null
+    if (this.editingPane) { this.editing = null; this.editingPane = false }
+    this.atClose()
+    this.paintThread(false)
+    if (focus && inside) this.focusInput()
+  }
+
+  private paintThread(mine: boolean): void {
+    const pane = this.$('tkThread')
+    const doc = this.store.doc
+    const ch = channelOf(doc, this.store.channelId)
+    const msgs = this.threadId && ch ? threadOf(doc, this.threadId) : []
+    // the root is gone (deleted, or its channel is): there is no thread to show
+    if (!ch || !msgs.length || msgs[0].id !== this.threadId || !ch.messages.includes(msgs[0])) {
+      this.threadId = null
+      this.paneRows.clear()
+      pane.hidden = true
+      this.root.classList.remove('tk-thread-open')
+      this.$('tkThreadList').replaceChildren()
+      return
+    }
+    pane.hidden = false
+    this.root.classList.add('tk-thread-open')
+    pane.setAttribute('aria-label', t('Thread'))
+    this.$('tkThreadTitle').textContent = t('Thread')
+    this.$('tkThreadWhere').textContent = '#' + ch.name
+    for (const [id, label] of [['tkThreadBack', t('Back')], ['tkThreadClose', t('Close thread')]]) {
+      this.$(id).title = label
+      this.$(id).setAttribute('aria-label', label)
+    }
+    const input = this.$<HTMLTextAreaElement>('tkThreadInput')
+    input.placeholder = t('Reply in thread')
+    input.setAttribute('aria-label', input.placeholder)
+    this.$('tkThreadSend').title = t('Send (Enter)')
+    this.$('tkThreadSend').setAttribute('aria-label', t('Send'))
+    this.$('tkThreadComposer').hidden = this.store.readOnly
+
+    const scroll = this.$('tkThreadScroll')
+    const wasAtEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48
+    const self = authorId()
+    const known = this.known()
+    const rootId = msgs[0].id
+    const want: HTMLElement[] = []
+    const live = new Set<string>()
+    msgs.forEach((m, i) => {
+      const reacts = reactionsOf(doc, m.id)
+      const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
+      const editing = this.editing === m.id && this.editingPane
+      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId }
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self)])
+      let row = this.paneRows.get(m.id)
+      if (!row || row.sig !== sig) {
+        if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
+        else {
+          row = { el: this.row(ch, m, false, reacts, parent, editing, opts), sig }
+          this.paneRows.set(m.id, row)
+        }
+      }
+      live.add(m.id)
+      want.push(row.el)
+      if (i === 0) {
+        const n = msgs.length - 1
+        want.push(this.divider(n === 1 ? t('1 reply') : t('{n} replies', { n }), 'thread', 'tk-thread-count'))
+      }
+    })
+    for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
+    place(this.$('tkThreadList'), want)
+    if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
+  }
+
+  private sendThread(): void {
+    const input = this.$<HTMLTextAreaElement>('tkThreadInput')
+    const text = input.value
+    const root = this.threadId
+    if (!text.trim() || this.store.readOnly || !root) return
+    if (!authorName()) { this.askName(() => this.sendThread()); return }
+    const mentions = this.takeMentions(input, text)
+    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions) })
+    input.value = ''
+    this.grow(input)
+    this.noteTyping(false)
+  }
+
+  // ───────────────────────────────────────────────────────────── mentions
+  //
+  // A name in the list, and a name in a highlighted mention, is something a
+  // peer wrote: it is put on screen with textContent, like every other name.
+
+  /** Everyone this copy has a name for: author id → names, the newest last.
+   *  From the messages in the talk, the people here now, and this reader. */
+  private known(): Map<string, string[]> {
+    if (this.peopleMemo?.rev !== this.store.revision) this.peopleMemo = { rev: this.store.revision, map: people(this.store.doc) }
+    const out = new Map(this.peopleMemo.map)
+    const add = (by: string | undefined, name: string): void => {
+      if (!by || !name) return
+      out.set(by, [...(out.get(by) ?? []).filter((n) => n !== name), name])
+    }
+    for (const p of this.host.peers()) add(p.by, p.name)
+    add(authorId(), authorName())
+    return out
+  }
+
+  private namesFor(m: Message, known: Map<string, string[]>): string[] {
+    return mentionsOf(m).flatMap((id) => known.get(id) ?? [])
+  }
+
+  /** The mentions to store with `text`, from what was picked in `input`. */
+  private takeMentions(input: HTMLTextAreaElement, text: string): string[] {
+    const ids = mentionIds(text, this.picks.get(input) ?? [])
+    this.picks.delete(input)
+    return ids
+  }
+
+  /** Called as a composer's text changes: open, refill or close the @ list. */
+  private atInput(input: HTMLTextAreaElement): void {
+    const before = input.value.slice(0, input.selectionStart)
+    const m = /(?:^|[^\p{L}\p{N}_@])@([^\s@]{0,40})$/u.exec(before)
+    if (!m || this.store.readOnly) { this.atClose(); return }
+    const q = m[1].toLowerCase()
+    const self = authorId()
+    const items = [...this.known()]
+      .filter(([by]) => by !== self)
+      .map(([by, names]) => ({ by, name: names.at(-1)! }))
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 8)
+    if (!items.length) { this.atClose(); return }
+    let box = this.at?.input === input ? this.at.box : null
+    if (!box) {
+      this.atClose()
+      box = el('div', 'tk-mentions')
+      box.setAttribute('role', 'listbox')
+      box.setAttribute('aria-label', t('People to mention'))
+      input.parentElement!.appendChild(box)
+    }
+    const on = Math.min(this.at?.input === input ? this.at.on : 0, items.length - 1)
+    this.at = { input, box, items, on }
+    box.replaceChildren(...items.map((p, i) => {
+      const b = el('button', 'tk-mention' + (i === on ? ' on' : ''))
+      b.type = 'button'
+      b.setAttribute('role', 'option')
+      b.setAttribute('aria-selected', String(i === on))
+      b.appendChild(this.avatar(p.by, p.name))
+      b.appendChild(el('span', '', p.name))
+      b.onmousedown = (e) => e.preventDefault() // the composer keeps its focus
+      b.onclick = () => this.atPick(i)
+      return b
+    }))
+  }
+
+  /** A key pressed in a composer while the @ list is open. True: it was the list's. */
+  private atKey(e: KeyboardEvent): boolean {
+    const at = this.at
+    if (!at || e.isComposing) return false
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      at.on = (at.on + (e.key === 'ArrowDown' ? 1 : at.items.length - 1)) % at.items.length
+      ;[...at.box.children].forEach((b, i) => {
+        b.classList.toggle('on', i === at.on)
+        b.setAttribute('aria-selected', String(i === at.on))
+      })
+    } else if (e.key === 'Enter' || e.key === 'Tab') this.atPick(at.on)
+    else if (e.key === 'Escape') this.atClose()
+    else return false
+    e.preventDefault()
+    return true
+  }
+
+  private atPick(i: number): void {
+    const at = this.at
+    const p = at?.items[i]
+    if (!at || !p) return
+    const { input } = at
+    const caret = input.selectionStart
+    const start = input.value.lastIndexOf('@', caret - 1)
+    this.atClose()
+    if (start < 0) return
+    const put = '@' + p.name + ' '
+    input.value = input.value.slice(0, start) + put + input.value.slice(caret)
+    input.setSelectionRange(start + put.length, start + put.length)
+    this.picks.set(input, [...(this.picks.get(input) ?? []), p])
+    input.focus()
+    input.dispatchEvent(new Event('input')) // grow, draft: as if it had been typed
+  }
+
+  private atClose(): void {
+    this.at?.box.remove()
+    this.at = null
   }
 
   private react(id: string, emoji: string): void {
@@ -900,13 +1275,13 @@ export class View {
 // ─────────────────────────────────────────────────────────────── rendering
 
 /** Build the nodes for a message's blocks. Text only, node by node. */
-export function renderBlocks(into: HTMLElement, blocks: Block[]): void {
+export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[] = []): void {
   let list: HTMLElement | null = null
   for (const b of blocks) {
     if (b.t === 'li') {
       if (!list) { list = el('ul'); into.appendChild(list) }
       const li = el('li')
-      renderInline(li, b.c)
+      renderInline(li, b.c, names)
       list.appendChild(li)
       continue
     }
@@ -917,20 +1292,24 @@ export function renderBlocks(into: HTMLElement, blocks: Block[]): void {
       into.appendChild(pre)
     } else {
       const p = el(b.t === 'quote' ? 'blockquote' : 'p')
-      renderInline(p, b.c)
+      renderInline(p, b.c, names)
       into.appendChild(p)
     }
   }
 }
 
-function renderInline(into: HTMLElement, nodes: Inline[]): void {
+function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void {
   for (const n of nodes) {
     if (n.t === 'text') {
       // line breaks inside a paragraph are kept as the author typed them
       const parts = n.v.split('\n')
       parts.forEach((part, i) => {
         if (i) into.appendChild(document.createElement('br'))
-        if (part) into.appendChild(document.createTextNode(part))
+        // an `@Name` this message mentions is marked; it is still only text
+        for (const run of splitMentions(part, names)) {
+          if (run.name === undefined) into.appendChild(document.createTextNode(run.v))
+          else into.appendChild(el('span', 'tk-at', run.v))
+        }
       })
     } else if (n.t === 'code') {
       into.appendChild(el('code', '', n.v))
@@ -943,7 +1322,7 @@ function renderInline(into: HTMLElement, nodes: Inline[]): void {
     } else {
       const tag = n.t === 'b' ? 'strong' : n.t === 'i' ? 'em' : 's'
       const node = el(tag)
-      renderInline(node, n.c)
+      renderInline(node, n.c, names)
       into.appendChild(node)
     }
   }

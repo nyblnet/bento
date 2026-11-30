@@ -37,20 +37,74 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
-light and dark themes, a phone layout, and the scripting surface every bento app
-has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`).
+a password (below), light and dark themes, a phone layout, translations
+(below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
+`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`).
+
+- **Threads.** A reply stays in the channel, quoting its parent. A message
+  that has replies also shows "N replies · last reply …", which opens the
+  thread beside the channel (over it on a phone): the root, every reply whose
+  chain of parents leads to it, and a composer that answers the root. Esc
+  closes it. A thread is computed from `re`; nothing new is stored for it, and
+  which thread is open belongs to the reader.
+- **Mentions.** `@` in a composer offers the people who have written in the
+  talk and the people here now. The text keeps a plain `@Name`; the message
+  stores the author ids that were picked. A message that mentions you is
+  marked, and its channel's unread badge is drawn stronger. A mention is a
+  claim by the copy that sent it, exactly as the author is: it changes how a
+  message is drawn and nothing else.
+
+### A password
+
+*About → Set a password…* seals the talk with the suite's `bento/enc` envelope
+(`docs/PLATFORM.md` §4): from the next save on, the file's document block is
+ciphertext, and the file opens at a password gate. There is no recovery: a
+forgotten password leaves a file nobody can open.
+
+- **Everything written while it is set is encrypted**: ⌘S, every *Save a …
+  copy* (under the same password), and the download of a newer version.
+- **The browser keeps no readable copy.** The recovery snapshot is not written
+  while a password is set, the one an earlier session left for this talk is
+  deleted when the password is set and when a sealed file is opened, and none
+  is offered.
+- **The tab and the file name go neutral** (`bento/talk`) while it is set.
+- **Scripting.** At the gate `window.bento` is `{ format, locked: true }`.
+  After unlocking, `serialize()` — the unencrypted path — throws, and
+  `serializeAuto()` returns the bytes a save writes (a promise; it works on an
+  unprotected talk too). `sealed` says which case this is. `doc`, `read()`,
+  *Copy talk JSON* and *Export as text* are the open conversation, as asked for.
+- **What it does not cover.** The password protects the file at rest. A live
+  session is encrypted by the talk's own sharing key, as before, and anyone
+  holding an unlocked copy can save it without the password.
+
+### Languages
+
+The interface is English plus the catalogs in `src/i18n/`: Japanese (`ja`),
+Simplified and Traditional Chinese (`zh-Hans`, `zh-Hant`), Spanish (`es`),
+French (`fr`), German (`de`), Italian (`it`) and Portuguese (`pt`, Brazilian in
+wording, as in bento/slides). That sentence is a description, not the list:
+the list is `LOCALES` in `scripts/build-talk-i18n.mjs`, `ls talk/src/i18n/` is
+the check, and the script fails when the two disagree. The picker in About is
+built from the packed table, so it cannot offer a different set.
+
+- The language is the **reader's**: the browser's, or the choice made in About
+  (kept in this browser). It is never written into the talk, and what people
+  wrote is never translated.
+- **A new UI string goes into every catalog in the same pull request.** Strings
+  are English-as-key through `t()` (never at module scope), the per-locale
+  files are the source, and `node scripts/build-talk-i18n.mjs` packs them into
+  `src/i18n/packed.ts`. `--check` (run in CI) fails on a stale table, a missing
+  or dead key, a changed `{placeholder}`, a `t()` call whose key is not a
+  literal, and a catalog file `LOCALES` does not name.
+- The catalogs were **machine-drafted and have not been reviewed by native
+  speakers**. Corrections are welcome as ordinary edits to one catalog file.
+- Dates and clock times follow the browser's own locale, not the language
+  chosen in About.
 
 ## What is not, yet
 
-- **Passwords.** A password-protected talk (`bento/enc`) is refused with a
-  message rather than opened: this build has no password gate, and opening an
-  encrypted file as a new talk would put an empty conversation one save away
-  from overwriting it.
-- **Translations.** Every string goes through the shared i18n runtime, with no
-  catalogs yet; the interface is English.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
@@ -71,7 +125,8 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
-          "re": "m…", "edited": 1764500060000 } ] } ],
+          "re": "m…", "edited": 1764500060000,
+          "mentions": ["u…"] } ] } ],
   "reacts": { "m… 👍 u…": 1764500000000 } }
 ```
 
@@ -80,8 +135,14 @@ has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
   is ever parsed as HTML.
 - Reactions are one doc-level map with a key per (message, emoji, person), so
   two people reacting at the same moment both keep theirs.
-- What a reader has read, their open channel, their draft and their name are in
-  the browser's storage, never in the document.
+- `re` is the id of the message a reply answers, in the same channel. A thread
+  is the root and everything whose `re` chain reaches it; the walk stops at a
+  parent that is gone and at a cycle, so any file resolves.
+- `mentions` is optional: the author ids a message names. A file without it
+  loads unchanged.
+- What a reader has read, their open channel, their open thread, their draft
+  and their name are in the browser's storage or in memory, never in the
+  document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
   parent nodes, `messages` child nodes, `text` the merged text. Those three
   names are frozen from the first shared file.
@@ -100,6 +161,7 @@ npm run build:single   # → dist-single/Bento_Talk.bento.html; a local build, n
 ```sh
 cd talk && node_modules/.bin/tsc -b && npm run build:single
 node ../scripts/shell-gate.mjs dist-single/Bento_Talk.bento.html
+node ../scripts/build-talk-i18n.mjs --check # catalogs complete, packed table current
 node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine

@@ -88,10 +88,18 @@ function draftsOf(item: Item): Draft[] {
   switch (item.type as string) {
     case 'text':
     case 'paragraph':
+    case 'time':
+    case 'email':
+    case 'url':
+    case 'phone':
       return [{ head, type: 'text', cell: (r) => { const a = answerOf(item, r); return typeof a === 'string' ? a : null } }]
     case 'number':
     case 'scale':
+    case 'rating':
       return [{ head, type: 'number', cell: (r) => { const a = answerOf(item, r); return typeof a === 'number' ? a : null } }]
+    case 'yesno':
+    case 'consent':
+      return [{ head, type: 'bool', cell: (r) => { const a = answerOf(item, r); return a === 'yes' ? true : a === 'no' ? false : null } }]
     case 'date': {
       const d: Draft = {
         head, type: 'date',
