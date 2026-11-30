@@ -23,7 +23,19 @@
 //      "\u26A0 changed" all the same (it only takes the \u2713 away); the
 //      unconfirmed tag painted in the warning colour, not the tier tags' grey;
 //      a right-to-left 80-character name (Hebrew, RLO, Braille blanks, U+FDFD);
-//      an unproven peer is never looked up. Every mark and tag is measured
+//      an unproven peer is never looked up. Peers carry a bento/id identity in
+//      presence (idk/idh/ik/idp, idproof.ts) and the panel asks only through
+//      session.resolvePeer: an identity named with an ik another key signed is
+//      "not verified" (unproven) and never asked about; the name shown is the
+//      address (email), never the answer's `name` (a device label, A5); a
+//      reader (role viewer, no member key) shows its \u2713; a \u2713 with a claimed
+//      member key gets the "?" and never \u2715; whoami once per open; the last
+//      peer to beat keeps its \u2713 while that beat is verified.
+//   1c. our own whoami declined: a proven peer reads "couldn't check" (why
+//      consent), the agent is asked about nobody.
+//   1b. a peer whose later beat stops proving loses its \u2713 within one recheck;
+//      a fork (a second device, the resolver now null for both) drops the
+//      first device's cached \u2713 and reads "not verified". Every mark and tag is measured
 //      visible (getBoundingClientRect inside each clipping ancestor, no
 //      ellipsis) at 1440, 1000 and 760.
 //   2. phone widths 390x844 and 320x568 (ed-bar-fold, Share inside ⋯): every
@@ -38,7 +50,17 @@
 // RIG_MUTANT=<name> rebuilds with one source edit and restores the file:
 //   owner        the incident flag is never given a row
 //   deletedlabel a deletion painted as a plain revocation
-//   proof        every named key treated as proven
+//   oldpath      the old vouch path: the presence member key looked up, no identity proof
+//   label        the answer's name (a device label) shown, not the address (A5)
+//   rolegate     a reader's identity never looked up
+//   idmember     a proven identity given the remove control (a \u2713 taken as membership)
+//   nosettle     no recheck: a row drops to "not verified" while its beat is verified
+//   nofresh      a new identity in the room forgets no answer (a fork's first device stays \u2713)
+//   noidentity   our own identity never offered (useIdentity never gets the agent)
+//   idrepeat     whoami asked again on every status change
+//   noconsent    peers resolved before our own whoami consented (ruling R3)
+//   restart      the recheck timed from the latest rebuild, not from when the identity was lost
+//   roleclaim    a role nobody proved shown plainly beside a \u2713
 //   layout       the name not isolated (the old single-line ellipsis)
 //   nomarker     the completeness-marker check short-circuited
 //   probe-always the agent asked for even under the kill switch
@@ -66,7 +88,30 @@ const MUTANTS = {
   owner: ['editor/editor.ts', 'ownerRow: iAmOwner ? row : null', 'ownerRow: null'],
   // a deletion painted as a plain revocation
   deletedlabel: ['editor/vouch.ts', "label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))", "label(t('this sign-in was revoked'))"],
-  proof: ['editor/editor.ts', 'decoratePeer(who, peer.name, peer.pub, keyOk, vouchAgent,', 'decoratePeer(who, peer.name, peer.pub, true, vouchAgent,'],
+  // the old vouch path: the presence member key looked up, unproven, with no identity proof
+  oldpath: ['editor/editor.ts', 'vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),',
+    "vouchOpen({ peerIdentity: (a: string) => { const x = peers.find((q) => q.actor === a); return x?.pub ? { pub: x.pub, proof: {} as never } : null }, resolvePeer: (a: string, g: import('../../../kernel/src/identity.ts').IdentityAgent) => g.resolve({ pub: peers.find((q) => q.actor === a)?.pub ?? '' }) }, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),"],
+  // A5: the answer's name (a device label) shown instead of the address
+  label: ['editor/vouchstate.ts', 'const name = claimedName(a.email)', 'const name = claimedName(a.name)'],
+  // a reader's identity hidden (resolve gated on role)
+  rolegate: ['editor/editor.ts', 'if (vouchAgent && this.session) {', "if (vouchAgent && this.session && peer.role !== 'viewer') {"],
+  // a \u2713 taken as membership: a proven identity gets the remove control
+  idmember: [['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk && !this.session?.peerIdentity(peer.actor)) {'],
+    ['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && (keyOk || !!this.session?.peerIdentity(peer.actor))) {']],
+  // no recheck: a row drops to "not verified" while its beat is being verified
+  nosettle: ['editor/vouch.ts', 'const kept = op && left > 0', 'const kept = op && left > SETTLE_MS'],
+  // a new identity in the room forgets nothing (the fork's first device keeps its cached \u2713)
+  nofresh: ['editor/vouch.ts', 'open.seen.set(a, key); fresh = true', 'open.seen.set(a, key); fresh = false'],
+  // our own identity never offered (useIdentity never given the agent)
+  noidentity: ['editor/editor.ts', 'void s.useIdentity(agent)', 'void s.useIdentity(null)'],
+  // whoami asked again on every status change, not once per open
+  // peers resolved before our own consent (the host answers null: "not verified")
+  noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'this.identityOwn === this.store.doc.docId || true)'],
+  // the grace restarts on every rebuild (timed from the latest one, not from the loss)
+  restart: ['editor/vouch.ts', 'if (!op.lostAt.has(actor)) op.lostAt.set(actor, now)', 'op.lostAt.set(actor, now)'],
+  // the claimed role shown plainly beside a \u2713
+  roleclaim: ['editor/editor.ts', 'vouchAgent && this.session && !keyOk ? t(', 'vouchAgent && this.session && keyOk ? t('],
+  idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
   layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
   nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],
   // the unconfirmed tag painted in the muted grey of the other tags, not the warning amber
@@ -122,22 +167,34 @@ const DESC_INIT = () => {
     o.getOwnPropertyDescriptor = function (t, k) { if (k === '__bentoIdentity') window.__desc++; return f.apply(this, arguments) }
   }
 }
-// the test agent answers from window.__answers, keyed by pub, filled in once keys exist
+// the test agent answers from window.__answers, keyed by the identity pub,
+// filled in once keys exist. Like the kernel's resolver it answers only for a
+// proof that certifies the queried pub (createProofResolver's binding, A4).
 const AGENT_INIT = () => {
   window.__answers = {}
   window.__calls = []
+  window.__whoami = 0
   const agent = Object.freeze({
     contract: 1,
-    whoami: async () => null,
+    // consent given unless the rig declines it (no proof: nothing to carry, but
+    // the host now resolves peers); declined = null, as after "Not here"
+    whoami: async () => {
+      window.__whoami++
+      return window.__declined ? null : { name: 'me@example.com', email: 'me@example.com', vouchedBy: 'id.bento.page', accountPub: 'g:' + 'A'.repeat(43), devicePub: 'B'.repeat(87) }
+    },
     sign: async () => ({ ok: false, reason: 'unavailable' }),
-    resolve: async (q) => { window.__calls.push(q.pub); return window.__answers[q.pub] ?? null },
+    resolve: async (q) => {
+      window.__calls.push(q.pub)
+      if (q.proof?.device?.devicePub !== q.pub) return null
+      return window.__answers[q.pub] ?? null
+    },
   })
   Object.defineProperty(globalThis, '__bentoIdentity', { value: agent, writable: false, configurable: false })
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let sockets = 0
-async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
+async function open({ flag, agent, declined, viewport = { width: 1440, height: 900 } }) {
   const ctx = await browser.newContext({ viewport, locale: 'en-US' })
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
@@ -147,6 +204,7 @@ async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
   await p.addInitScript(DESC_INIT)
   if (flag !== undefined) await p.addInitScript((v) => { try { localStorage.setItem('bento-people-vouch', v) } catch {} }, flag)
   if (agent) await p.addInitScript(AGENT_INIT)
+  if (declined) await p.addInitScript(() => { window.__declined = true })
   await p.goto('file://' + file)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title'))
   const info = await p.evaluate(() => ({ v: window.bento.doc.collab?.v, hasPriv: !!window.bento.doc.collab?.ownerPriv, room: window.bento.doc.collab?.room, docId: window.bento.doc.docId }))
@@ -179,8 +237,26 @@ async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
         const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
         return { key: kp.privateKey, pub: b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) }
       },
-      async beat(actor, name, pub, signWith) {
-        const f = { pv: window.__pv, t: 'p', a: actor, p: { name, color: '#8FA3BF', slide: window.bento.doc.slides[0].id, sel: [], pub, role: 'editor' } }
+      // a bento/id identity: the device key and the public proof that certifies it
+      async idKey() {
+        const k = await this.key()
+        const proof = { device: { devicePub: k.pub, rig: true }, chain: [] }
+        const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(proof))))
+        return { ...k, proof, idh: b64u(h) }
+      },
+      // idproof.ts: ik = the identity key's signature over prove.<nonce>.<room>
+      async idFields(actor, id, signWith) {
+        const last = (window.__idT ??= {})
+        const t = Math.max(Date.now(), (last[actor] ?? 0) + 1)
+        last[actor] = t
+        const n = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`idpres.v1.${roomId}.${actor}.${id.pub}.${id.idh}.${t}`))).slice(0, 16)
+        const text = `prove.${b64u(n)}.${roomId}`
+        const g = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signWith, new TextEncoder().encode(text)))
+        return { idk: id.pub, idh: id.idh, ik: { t, g: b64u(g) }, idp: id.proof }
+      },
+      async beat(actor, name, pub, signWith, id, role = 'editor') {
+        const f = { pv: window.__pv, t: 'p', a: actor, p: { name, color: '#8FA3BF', slide: window.bento.doc.slides[0].id, sel: [], pub, role } }
+        if (id) Object.assign(f, await this.idFields(actor, id.id, id.signWith))
         if (signWith) {
           const t = Date.now()
           const text = `pres.v1.${roomId}.${actor}.${pub}.${t}`
@@ -205,6 +281,7 @@ async function open({ flag, agent, viewport = { width: 1440, height: 900 } }) {
     return {
       text: who.textContent, state: v?.dataset.vouch ?? null, mark: v?.textContent ?? null, tip: v?.title ?? '', color: v ? getComputedStyle(v).color : null,
       vouched: who.classList.contains('vouched'),
+      where: r.querySelector('.where')?.textContent ?? '',
       tags: [...who.querySelectorAll('.vouch-tag')].map((s) => ({ tag: s.dataset.tag, text: s.textContent, tip: s.title, color: getComputedStyle(s).color })),
       flag: r.querySelector(':scope > .vouch-flag')?.title ?? null,
       flagBeforeKick: !!r.querySelector(':scope > .vouch-flag + .kick'),
@@ -220,15 +297,28 @@ const FDFD = '\uFDFD'.repeat(30)
 // mark or the tags out of sight)
 const RTL80 = ('\u05E8\u05D7\u05DC ' + '\u202E\u2800\uFDFD\u05E9\u05DC\u05D5\u05DD '.repeat(20)).slice(0, 110)
 
-/** Make the peers (proven or not), set the agent's answers, open the panel. */
+/** Make the peers, set the agent's answers, open the panel. A peer is
+ *  [actor, typed name, answer kind, member key proven, identity, role]:
+ *  identity 'proven' (default) carries a bento/id identity with a valid ik,
+ *  'none' carries none, 'forged' names an identity it cannot sign for (its ik
+ *  is signed by another key); role 'viewer' (a reader copy) sends no member key. */
 async function seat(s, peers) {
   await s.p.evaluate(async (peers) => {
-    window.__k = {}
-    for (const [actor] of peers) window.__k[actor] = await window.__peer.key()
+    window.__k ??= {}
+    window.__id ??= {}
+    window.__peers ??= []
+    for (const [actor, , , , id = 'proven'] of peers) {
+      window.__k[actor] = await window.__peer.key()
+      if (id !== 'none') window.__id[actor] = { id: await window.__peer.idKey(), mode: id }
+      if (id === 'forged') window.__id[actor].signWith = (await window.__peer.key()).key
+      else if (id !== 'none') window.__id[actor].signWith = window.__id[actor].id.key
+    }
+    window.__peers.push(...peers)
   }, peers)
   await s.p.evaluate(async ({ peers, DAY, HOSTILE78, FDFD, RTL80 }) => {
     const now = Date.now()
-    const six = (name, extra = {}) => ({ name, email: 'x@example.com', vouchedBy: 'id.bento.page', accountPub: name.slice(0, 1), firstSeen: 1, changed: false, ...extra })
+    // the shown name is the address (A5): `email`; `name` holds a label nobody may see
+    const six = (addr, extra = {}) => ({ name: 'Label ' + addr.slice(0, 3), email: addr, vouchedBy: 'id.bento.page', accountPub: addr.slice(0, 1), firstSeen: 1, changed: false, ...extra })
     const g1 = (name, extra = {}) => six(name, { fields: 'g1', ...extra })
     const answer = {
       plain: g1('Alice Real'),
@@ -245,15 +335,25 @@ async function seat(s, peers) {
       longname: g1('Bartholomew ' + 'Featherstonehaugh-'.repeat(4)),
       tickname: g1('Vic \u2713 via bigcorp.com'),
       borrowed: g1('Alice Real'),
+      idonly: g1('iris@example.com'),
+      reader: g1('rita@example.com'),
+      fork1: g1('fiona@example.com'),
+      gus: g1('gus@example.com'),
+      // A5: the label a page chose for the device is in `name`; the row shows the address
+      label: six('alice.chain@example.com', { fields: 'g1', name: 'Mallory' }),
     }
     for (const [actor, , kind] of peers) {
-      const k = window.__k[actor]
-      if (window.__answers && answer[kind]) window.__answers[k.pub] = answer[kind]
+      const id = window.__id[actor]
+      if (id && window.__answers && answer[kind]) window.__answers[id.id.pub] = answer[kind]
     }
     // a peer beats again, as a real one does every few seconds; a beat can be
     // missed while the session is still starting
     window.__rebeat = async () => {
-      for (const [actor, name, , proven] of peers) { const k = window.__k[actor]; await window.__peer.beat(actor, name, k.pub, proven ? k.key : null) }
+      for (const [actor, name, , proven, , role] of window.__peers) {
+        const k = window.__k[actor]
+        const reader = role === 'viewer'
+        await window.__peer.beat(actor, name, reader ? undefined : k.pub, proven && !reader ? k.key : null, window.__id[actor], role)
+      }
     }
     await window.__rebeat()
   }, { peers, DAY, HOSTILE78, FDFD, RTL80 })
@@ -317,10 +417,12 @@ try {
       ['rig-plain', 'Alice', 'plain', true], ['rig-native', 'Nate', 'native', true],
       ['rig-incident', 'Ivy', 'incident', true], ['rig-signout', 'Sam', 'signout', true],
       ['rig-unconf', 'Ulla', 'unconf', true], ['rig-legacy', 'Leo', 'legacy', true],
-      ['rig-qualvia', 'Quinn', 'qualvia', true], ['rig-borrow', 'Eve', 'borrowed', false],
+      ['rig-qualvia', 'Quinn', 'qualvia', true], ['rig-borrow', 'Eve', 'borrowed', true, 'forged'],
       ['rig-longname', 'Bart', 'longname', true], ['rig-tickname', 'Vic', 'tickname', true],
-      ['rig-sqrt', 'Mal \u221A via id.bento.page', 'none', false],
+      ['rig-sqrt', 'Mal \u221A via id.bento.page', 'none', false, 'none'],
       ['rig-legchanged', 'Lena', 'legchanged', true], ['rig-rtl', 'Rhea', 'rtl', true],
+      ['rig-idonly', 'Iris', 'idonly', false], ['rig-reader', 'Rita', 'reader', false, 'proven', 'viewer'],
+      ['rig-label', 'Lou', 'label', true],
       ['rig-deleted', 'Dee', 'deleted', true],
     ])
     let rs = await s.rows()
@@ -375,11 +477,50 @@ try {
 
     const eve = rs.find((r) => r.text.startsWith('Eve'))
     const calls = await s.p.evaluate(() => window.__calls.slice())
-    const evePub = await s.p.evaluate(() => window.__k['rig-borrow'].pub)
-    const alicePub = await s.p.evaluate(() => window.__k['rig-plain'].pub)
-    ok(eve?.state === 'unproven' && !eve.text.includes('\u2713'), 'borrowed key: an unproven peer is not ticked')
-    ok(!calls.includes(evePub), 'borrowed key: the agent is never asked about an unproven key')
-    ok(calls.includes(alicePub), 'positive control: the agent IS asked about a proven key')
+    const evePub = await s.p.evaluate(() => window.__id['rig-borrow'].id.pub)
+    const alicePub = await s.p.evaluate(() => window.__id['rig-plain'].id.pub)
+    ok(eve?.state === 'unproven' && eve.mark === 'not verified' && !eve.text.includes('\u2713'),
+      'unproven: an identity named with a possession proof another key signed shows "not verified" (unproven), no \u2713')
+    ok(/can’t be checked yet/.test(eve?.tip ?? ''), 'unproven: its tooltip says the key cannot be checked yet')
+    ok(!calls.includes(evePub), 'unproven: the agent is never asked about an identity the peer did not prove')
+    ok(calls.includes(alicePub), 'positive control: the agent IS asked about a proven identity')
+    ok(rs.filter((r) => r.state !== null).length === rs.length, 'every row is decorated (none left plain)')
+
+    // A5: the name shown is the address from the verified chain, never the label in `name`
+    const lou = byText(rs, 'alice.chain@example.com')
+    ok(lou?.state === 'verified' && !lou.text.includes('Mallory'), 'the verified name is the address from the chain; the device label "Mallory" is never shown')
+    ok(rs.every((r) => !r.text.includes('Label ')), 'no row shows an answer\'s `name` (every one holds a label)')
+
+    // identity is not membership: a ✓ grants no role and no ✕
+    const iris = byText(rs, 'iris@example.com')
+    const irisRow = await s.p.evaluate(() => {
+      const r = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((x) => x.textContent.includes('iris@example.com'))
+      return r ? { kick: !!r.querySelector(':scope > .kick'), unproven: !!r.querySelector(':scope > .kick-unproven') } : null
+    })
+    ok(iris?.state === 'verified', 'a proven identity with an unproven member key: the \u2713 is shown')
+    ok(irisRow && !irisRow.kick && irisRow.unproven, 'the same row: no \u2715 remove control, only the "?" of a claimed member key (a \u2713 is not membership)')
+    ok(/Editor \(unconfirmed\)/.test(iris?.where ?? ''), `the same row: the role she claims reads "Editor (unconfirmed)" beside the \u2713 (${iris?.where})`)
+    const alice = byText(rs, 'Alice Real')
+    ok(/^Editor\b/.test(alice?.where ?? '') && !/unconfirmed/.test(alice?.where ?? ''), `positive control: a proven member key shows its role plainly (${alice?.where})`)
+    const rita = byText(rs, 'rita@example.com')
+    const ritaRow = await s.p.evaluate(() => {
+      const r = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')].find((x) => x.textContent.includes('rita@example.com'))
+      return r ? { where: r.querySelector('.where')?.textContent ?? '', kick: !!r.querySelector(':scope > .kick, :scope > .kick-unproven') } : null
+    })
+    ok(rita?.state === 'verified' && rita.mark === '\u2713 via id.bento.page', 'a reader with a proven identity: the \u2713 is shown (readers see and are seen)')
+    ok(ritaRow && /Viewer/.test(ritaRow.where) && !ritaRow.kick, 'the reader keeps its "Viewer" role and gets no remove control')
+    ok((await s.p.evaluate(() => window.__whoami)) === 1, 'our own identity: whoami asked exactly once in this open, once live')
+
+    // every beat is re-verified, and the panel can rebuild while it is: the
+    // peer that beat last (Lou) must not drop to "not verified" for it
+    const steady = []
+    for (let i = 0; i < 6; i++) {
+      await s.p.evaluate(() => window.__rebeat())
+      await s.p.waitForTimeout(i % 2 ? 60 : 700)
+      const lr = (await s.rows()).find((r) => r.text.startsWith('Lou') || r.text.includes('alice.chain@example.com'))
+      steady.push(lr?.state ?? 'missing')
+    }
+    ok(steady.every((x) => x === 'verified'), `re-beats: the last peer to beat keeps its \u2713 at 60 ms and 700 ms (${steady.join(',')})`)
 
     const bartName = await s.p.evaluate(() => {
       const n = [...document.querySelectorAll('.ed-share-peers .vouch-name')].find((x) => x.textContent.startsWith('Bartholomew'))
@@ -433,7 +574,71 @@ try {
     rs = await s.rows()
     const ivy2 = rs.find((r) => r.text.startsWith('Ivy'))
     ok(ivy2?.state === 'revoked' && ivy2.flag === null, 'not the owner: revoked is shown, the owner flag is not')
+    const iris2 = byText(rs, 'iris@example.com')
+    ok(iris2?.state === 'verified' && /Editor \(unconfirmed\)/.test(iris2.where), `not the owner: a \u2713 beside a role nobody proved reads "Editor (unconfirmed)" (${iris2?.where})`)
+    const rita2 = byText(rs, 'rita@example.com')
+    ok(/Viewer \(unconfirmed\)/.test(rita2?.where ?? ''), `not the owner: a reader with no member key reads "Viewer (unconfirmed)" (${rita2?.where})`)
     ok(s.errors.length === 0, `no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
+    await s.ctx.close()
+  }
+
+  // ---- 1b. a proof that stops proving, and a fork ----
+  {
+    const s = await open({ agent: true })
+    await seat(s, [['rig-gus', 'Gus', 'gus', true], ['rig-f1', 'Fiona', 'fork1', true]])
+    let rs = await s.rows()
+    ok(byText(rs, 'gus@example.com')?.state === 'verified' && byText(rs, 'fiona@example.com')?.state === 'verified',
+      'positive control: two proven identities, both \u2713')
+    // Gus's later beats carry an ik another key signed. Everyone keeps beating
+    // every 100 ms, so the panel rebuilds faster than the recheck: the grace
+    // still runs from when his identity was lost, and he is unproven within it
+    await s.p.evaluate(async () => { window.__id['rig-gus'].signWith = (await window.__peer.key()).key })
+    await s.p.evaluate(() => { window.__stream = setInterval(() => { void window.__rebeat() }, 100) })
+    await s.p.waitForTimeout(700)
+    const streamed = []
+    for (let i = 0; i < 15; i++) {
+      streamed.push((await s.rows()).find((r) => r.text.startsWith('Gus') || r.text.includes('gus@example.com'))?.state ?? 'missing')
+      await s.p.waitForTimeout(100)
+    }
+    await s.p.evaluate(() => clearInterval(window.__stream))
+    ok(streamed.every((x) => x === 'unproven'), `beats every 100 ms after Gus stops proving: "not verified" from 700 ms on, every rebuild (${streamed.join(',')})`)
+    await s.p.waitForTimeout(600)
+    rs = await s.rows()
+    const gus = rs.find((r) => r.text.startsWith('Gus'))
+    ok(gus?.state === 'unproven' && !gus.text.includes('\u2713'), 'a peer whose later beat does not prove its identity: "not verified" within one recheck, the \u2713 gone')
+    // a fork: a second device of the account presents a chain that forks
+    // Fiona's, and the resolver now answers null for both (ruling A3 ii)
+    const f1 = await s.p.evaluate(() => window.__id['rig-f1'].id.pub)
+    const asked = (pub) => s.p.evaluate((pub) => window.__calls.filter((x) => x === pub).length, pub)
+    const before = await asked(f1)
+    await s.p.evaluate((f1) => { window.__answers[f1] = null }, f1)
+    await seat(s, [['rig-f2', 'Fern', 'forked', true]])
+    await s.p.waitForTimeout(800)
+    rs = await s.rows()
+    const fiona = rs.find((r) => r.text.startsWith('Fiona'))
+    const fern = rs.find((r) => r.text.startsWith('Fern'))
+    ok(fiona?.state === 'unverified' && fiona.mark === 'not verified' && !fiona.text.includes('\u2713'),
+      'fork: once a second device of the account arrives, the first one\'s cached \u2713 is dropped and the resolver\'s null reads "not verified"')
+    ok(fern?.state === 'unverified' && !fern.text.includes('\u2713'), 'fork: the second device reads "not verified" too (null, never a \u2713)')
+    ok((await asked(f1)) > before, 'fork: the first device was asked again (its answer was not served from the cache)')
+    ok(/Nothing vouches/.test(fiona?.tip ?? ''), 'fork/null: its tooltip says nothing vouches for the name')
+    ok(s.errors.length === 0, `1b: no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
+    await s.ctx.close()
+  }
+
+  // ---- 1c. our own consent declined: the host resolves nobody (ruling R3) ----
+  {
+    const s = await open({ agent: true, declined: true })
+    await seat(s, [['rig-plain', 'Alice', 'plain', true], ['rig-borrow', 'Eve', 'borrowed', true, 'forged']])
+    const rs = await s.rows()
+    const al = rs.find((r) => r.text.startsWith('Alice'))
+    ok((await s.p.evaluate(() => window.__whoami)) === 1, 'declined: whoami was asked once (and said no)')
+    ok(al?.state === 'failed' && al.mark === 'couldn’t check' && !al.text.includes('\u2713'),
+      'declined: a proven peer reads "couldn’t check", never "not verified" (a null now would mean nothing)')
+    ok(/haven’t chosen to use your own identity/.test(al?.tip ?? ''), 'declined: its tooltip says your own identity is not in use in this file')
+    ok(rs.find((r) => r.text.startsWith('Eve'))?.state === 'unproven', 'declined: an unproven peer is still "not verified" (unproven)')
+    ok((await s.p.evaluate(() => window.__calls.length)) === 0, 'declined: the agent is asked about nobody (0 resolve calls)')
+    ok(s.errors.length === 0, `1c: no page errors${s.errors.length ? ': ' + s.errors[0] : ''}`)
     await s.ctx.close()
   }
 
@@ -485,6 +690,7 @@ try {
     ok(rs.length === 1 && rs[0].state === null && rs[0].text === 'Alice' && rs[0].tags.length === 0 && !rs[0].vouched, 'kill switch off: the row is unchanged')
     ok((await s.p.evaluate(() => window.__calls.length)) === 0, 'kill switch off: the agent is never asked (0 resolve calls)')
     ok((await s.p.evaluate(() => window.__desc)) === 0, 'kill switch off: the agent global is never even read (0 descriptor reads)')
+    ok((await s.p.evaluate(() => window.__whoami)) === 0, 'kill switch off: our own identity is never asked for (0 whoami)')
     offHtml = await peersHtml(s)
     await s.ctx.close()
   }
