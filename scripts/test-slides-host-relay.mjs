@@ -32,13 +32,14 @@ import { dirname, join } from 'node:path'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 // ---- mutants: slides' opt-in, each must turn its own row red ----------------------------
+// (each keeps every import read: an unread one fails tsc and the build, which is no kill)
 const MUTANTS = [
   { name: 'slides never opts in', row: '[declared] the deck joins its room',
-    file: 'slides/src/main.ts', from: '\nallowHostRelay()\n', to: '\n' },
+    file: 'slides/src/main.ts', from: '\nallowHostRelay()\n', to: '\nvoid allowHostRelay\n' },
   { name: 'tryJoin keeps every embedded view off the relay', row: '[declared] the deck joins its room',
-    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed()) return\n' },
+    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && (hostRelay() === null || true)) return\n' },
   { name: 'tryJoin joins with nothing declared', row: '[none] the editor starts no relay transport',
-    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && false) return\n' },
+    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && hostRelay() === null && false) return\n' },
 ]
 if (process.argv.includes('--mutants')) {
   // Each mutant edits the source, rebuilds the shell, runs this rig, and puts
