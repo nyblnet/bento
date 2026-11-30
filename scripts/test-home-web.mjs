@@ -365,17 +365,36 @@ if (runs('floor')) {
   await page.goto(B.library + '/')
   let mark = B.seen.length
   let u = await open(page, 'deck')
-  ok(!!u && !u.viewing && u.frames === 0 && frameRequests(B, mark).length === 0 && /bento\/slides 1\.2\.10, which has a known security problem \(BSA-TEST-01\)/.test(u.problem),
-    `[B5] a genuine 1.2.10 file, its release marked by the channel's signed history: its own code never runs, and the page says why (${(u?.problem ?? '').slice(0, 110)})`)
-  ok(/read-only in the newest bento\/slides/.test(u?.readonly ?? '') && !u?.download, '[B5] it is offered read-only in the newest release, with no Download of the marked bytes')
-  await page.click('#readonly')
-  const fr = await booted(page)
+  let fr = await booted(page)
   u = await ui(page)
-  const ro = fr ? await fr.evaluate(() => window.bento.doc.title) : null
-  ok(!!fr && /^Read-only in bento\/slides 1\.2\.99$/.test(u.label) && ro === CANARY, `[B5] on request, its document opens read-only in the newest, unmarked release (${u.label})`)
+  const notice = 'This file was saved by bento/slides 1.2.10, which has a known security problem (BSA-TEST-01). It is open read-only in 1.2.99. Update this file to edit it.'
+  const shown = fr ? await fr.evaluate(() => ({ title: window.bento.doc.title })) : null
+  ok(!!fr && u.label === 'Read-only in bento/slides 1.2.99' && shown?.title === CANARY && frameRequests(B, mark).length === 1,
+    `[B5 H1] a genuine 1.2.10 file, its release marked by the channel's signed history: its own code never runs; with nothing to press it opens read-only in the newest, unmarked release (${u.label || u.problem})`)
+  const upd = await page.evaluate(() => { const b = document.getElementById('update'); return !!b && !b.hidden && b.offsetParent !== null })
+  ok(u.notice === notice && upd && !u.download, `[B5 H1] the page says why, offers "Update this file", and no Download of the marked bytes ("${u.notice}")`)
+  // Update, with no handle (the file input): the original document in the newest shell, downloaded as a new file; then it opens writable
+  const dl = page.waitForEvent('download', { timeout: 15000 }).catch(() => null)
+  await page.click('#update', { timeout: 5000 }).catch(() => {})
+  const d = await dl
+  const got = d ? fs.readFileSync(await d.path(), 'utf8') : ''
+  u = await until(async () => { const v = await ui(page); return v.label === 'bento/slides 1.2.99' ? v : null }, 15000) ?? await ui(page)
+  fr = await booted(page)
+  const docBlock = (h) => scanBlocks(h).find((b) => b.id === 'bento-doc')?.text.trim() ?? null
+  ok(!!d && got === spliceDoc(futureShell, docJson) && docBlock(got) === docJson, `[B5 H2] Update without a handle downloads the ORIGINAL document in the newest shell (${d ? got.length + ' B' : 'no download'})`)
+  ok(!!fr && u.label === 'bento/slides 1.2.99' && !u.notice, `[B5 H2] then the updated file opens writable in the newest, with no read-only notice (${u.label || u.problem})`)
+
   // positive control: the newer file of the unmarked 1.2.99 runs as itself
   u = await open(page, 'futureDeck')
   ok(!!(await booted(page)) && u?.label === 'bento/slides 1.2.99', `[B5] positive control: a file of the unmarked 1.2.99 runs in its own release (${u?.label || u?.problem})`)
+
+  // the newest release cannot be fetched: the marked file is not opened at all
+  B.s.files.delete('/releases/slides/manifest.json')
+  await page.goto(B.library + '/')
+  mark = B.seen.length
+  u = await open(page, 'deck')
+  ok(!!u && !u.viewing && u.frames === 0 && frameRequests(B, mark).length === 0 && /known security problem \(BSA-TEST-01\), and the newer release could not be fetched/.test(u.problem),
+    `[B5 H3] the newest release unreachable: nothing runs, and the page says why (${(u?.problem ?? '').slice(0, 120)})`)
 
   // the newest release named by the signed manifest is itself marked: refused, nothing runs
   B.s.files.set('/releases/slides/manifest.json', manifestMarked)

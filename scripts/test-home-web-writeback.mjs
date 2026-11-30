@@ -68,6 +68,10 @@
  *        after the open (the visit's history refresh answered late) makes the
  *        next save write nothing, with the reason; positive control: the same
  *        late refresh with no mark, and the save is written.
+ *   [B5 H2] M1: a marked 1.3.0 file opened through a handle opens read-only in
+ *        the newest with ZERO writes; "Update this file" writes the original
+ *        document into the newest shell through that handle, and the file then
+ *        opens writable in the newest, saving in place.
  *   [T2] every request is on the allow-list and none carries the canary or a
  *        marker (plain, base64, URI-encoded); positive control: planted requests
  *        from the library and the frame are seen.
@@ -130,6 +134,9 @@ const MUTANTS = [
   { name: 'floor-write-marked', why: '[B5] a save is written into a release marked as having a known security problem',
     src: { file: 'writeback.ts', from: '  if (v.unsafe !== null) return { refuse:', to: '  if (false) return { refuse:' },
     only: 'b5', expect: '[B5 W1] a mark that lands after the open' },
+  { name: 'm1-write-before-click', why: '[M1] the update is written as soon as the marked file opens, before the person asks',
+    src: { file: 'library.ts', from: "  show('update', true)\n", to: "  show('update', true)\n  void updateFile()\n" },
+    only: 'b5', expect: '[B5 H2] a marked 1.3.0 file opened through a handle' },
   { name: 'recovery-by-docid', why: '[S.1a] the reopened entry is matched without the bytes\' hash',
     src: { file: 'library.ts', from: 'const again = [...kept.values()].find((k) => k.opened === opened && mem.has(', to: 'const again = [...kept.values()].find((k) => mem.has(' },
     only: 's1a', expect: '[S.1a] NEGATIVE' },
@@ -1199,6 +1206,38 @@ if (want('b5') && CHROMIUM) {
     } else {
       ok(!!u && u.writes > 0 && disk.includes(mark), `[B5 W1] ${label}: ⌘S writes the file (${u?.writes ?? 0} writes)`)
     }
+    await ctx.close()
+  }
+
+  // M1: Update this file, through the open's handle
+  B.s.files.set('/releases/slides/history.json', marked)
+  B.s.files.set('/releases/slides/manifest.json', manifestFuture)
+  B.s.files.set('/releases/slides/Bento_Slides.bento.html', futureShell)
+  {
+    const ctx = await context()
+    const page = await ctx.newPage()
+    await page.goto(B.library + '/')
+    const o = await openByHandle(page, 'deck130')
+    const fr = await booted(page)
+    const before = await ui(page)
+    const docText = scanBlocks(files.deck130).find((b) => b.id === 'bento-doc').text.trim()
+    ok(!!fr && before.label === 'Read-only in bento/slides 1.3.99' && before.writes === 0 && (await opfsText(page, o.name)) === files.deck130,
+      `[B5 H2] a marked 1.3.0 file opened through a handle: read-only in the newest, nothing written before the person asks (${before.label || before.problem}; ${before.writes} writes)`)
+    await page.click('#update', { timeout: 5000 }).catch(() => {})
+    const u = await until(async () => { const v = await ui(page); return v.label === 'bento/slides 1.3.99 · saves to this file' ? v : null }, 20000)
+    const disk = await opfsText(page, o.name)
+    const vd = await judge(disk, [JSON.parse(historyPlus)])
+    const was = vd.verdict === 'genuine' ? vd.release.version : `unknown (${vd.reason})`
+    ok(!!u && u.writes === 1 && disk === spliceDoc(futureShell, docText) && was === '1.3.99',
+      `[B5 H2] Update this file writes the ORIGINAL document into the newest shell, in place (${u?.writes ?? 0} writes; ${was}), and it opens writable (${u?.label ?? (await ui(page)).label})`)
+    const fr2 = u ? await booted(page) : null
+    if (fr2) {
+      const mark = await edit(fr2)
+      MARKS.push(mark)
+      await cmdS(fr2)
+      const w = await until(async () => { const v = await ui(page); return v.writes > 1 ? v : null }, 20000)
+      ok(!!w && (await opfsText(page, o.name)).includes(mark), `[B5 H2] the updated file saves in place in the newest release (${w?.writes ?? 1} writes)`)
+    } else ok(false, '[B5 H2] the updated file booted')
     await ctx.close()
   }
 }

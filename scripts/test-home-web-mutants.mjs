@@ -44,8 +44,8 @@ const MUTANTS = [
   },
   {
     name: 'floor-run-marked', why: '[B5] a genuine file of a marked release runs its own code',
-    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine' && v.unsafe === null) {\n", to: "  if (v.verdict === 'genuine') {\n" },
-    expect: '[B5] a genuine 1.2.10 file, its release marked',
+    src: { file: 'library.ts', from: '    if (v.unsafe !== null) return openMarked(', to: '    if (false) return openMarked(' },
+    expect: '[B5 H1] a genuine 1.2.10 file, its release marked',
   },
   {
     name: 'floor-newest-marked', why: '[B5] newestShell takes a marked release as the newest',

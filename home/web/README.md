@@ -21,7 +21,12 @@ Stage 1 is **open and present, nothing kept**:
   signed release of its app;
 - the security floor: a release the signed history MARKS as having a known
   security problem (an `unsafe` mark, signed at the release that fixes it)
-  never runs either, and its files are offered read-only in the newest. Once
+  never runs either. Its file opens read-only in the newest release with
+  nothing to press, its live session removed and no identity, with a notice
+  and **Update this file**: that puts the original document (live session
+  included) into the newest shell, writes it in place through the open's
+  handle (or downloads it as a new file without one), and opens it writable.
+  Nothing is written before that click. Once
   per visit, at start, the page refreshes every app's signed history from the
   release channel, so a mark published after the build was made is known; an
   open waits for it at most 4 s, then judges against what it holds. The newest
@@ -226,9 +231,12 @@ from the list, bounded strings, rising numbers), takes one at a time, answers
 saves past a rate with a refusal, and closes a document that keeps sending what
 it does not accept. A save it does not accept gets no answer and no write.
 
-In-place writes and a relay: the production frame has no relay today. Before a
-production build gives the frame one, either the release floor for live rooms
-ships or in-place handle writes are turned off for live opens (export only).
+In-place writes and a relay: the production frame has no relay today. The
+release floor for live rooms now exists: a marked release's code never runs
+here, and a read-only open (the newest, showing a marked or unverifiable
+file) has its live session removed, so no code below the floor can join a
+room. A production build that gives the frame a relay still needs its own
+review of the relay's frame policy.
 
 ## Build and run locally
 
@@ -736,9 +744,9 @@ joins as an invited member mints a new member key on every open.
 
 ## Not built yet
 
-- Update on request: re-splicing an old file's document into the newest
-  release, keeping the original bytes as a sibling. A file runs and saves in its
-  own release.
+- Update on request for a file whose release is NOT marked: it runs and saves
+  in its own release. (A marked release's file is updated in place on request,
+  above.)
 - A recovery cache that outlives the tab (see "The document's store").
 - Persisted file handles: a handle lives for one open.
 - The relay, in a production build: a live document opens as it was last

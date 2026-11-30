@@ -113,7 +113,7 @@ const MUTANTS = [
   },
   {
     name: 'library-keeps-document', only: 'd5', why: 'the library keeps a copy of the open document in session storage',
-    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine' && v.unsafe === null) {\n", to: "  if (v.verdict === 'genuine' && v.unsafe === null) {\n    try { sessionStorage.setItem('bento-last', html) } catch {}\n" },
+    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine') {\n", to: "  if (v.verdict === 'genuine') {\n    try { sessionStorage.setItem('bento-last', html) } catch {}\n" },
     expect: ['[D5-b2]'],
   },
   {

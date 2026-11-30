@@ -17484,3 +17484,31 @@ The library honours the `unsafe` marks in the signed release history.
 - Guarded by `scripts/test-home-web.mjs` ([B5] rows), `scripts/test-home-web-writeback.mjs`
   ([B5 W1]) and `scripts/test-home-web-identity.mjs` ([B5 I1]-[B5 I3]), each with
   a mutant. The library's byte budget goes from 40 KB to 44 KB for it.
+
+## 2026-11-30 — bento/home in a browser: a file of a marked release opens read-only in the newest, and updates on request (M1)
+
+Maintainer ruling M1: bento/home normally runs a file with the release it
+carries; if that release is marked as having a known security problem, the
+file opens read-only in the newest release, and is written only after the
+person accepts the update.
+
+- **No button to open it.** The file is genuine and the person asked to open
+  it, so its document opens read-only in the newest release at once (never
+  its own code), with its live session removed, no file handle and no
+  identity. A notice names the release, the advisory id and the newest
+  version, and offers **Update this file**. If the newest release cannot be
+  fetched or verified, nothing opens and the file is unchanged; the marked
+  code is never a fallback.
+- **Update writes the original document.** On the click, the original
+  document text, live session included, goes into the newest shell (as a
+  release's own update re-splices it), is judged again (genuine, same app,
+  unmarked), and is written in place through the open's handle, never over a
+  file that changed since it was read; without a handle it downloads as a new
+  file. It then opens like any genuine file of the newest release: writable,
+  with its own live credentials and identity eligibility. Unsaved changes made
+  in the read-only view are not carried: the person is asked first.
+- The advisory id is the only mark text shown; the mark ships with the fix, so
+  it discloses nothing new.
+- Guarded by `scripts/test-home-web.mjs` ([B5 H1]-[B5 H3]),
+  `scripts/test-home-web-writeback.mjs` ([B5 H2] through a handle) and
+  `scripts/test-home-web-identity.mjs` ([B5 I1]), each with a mutant.

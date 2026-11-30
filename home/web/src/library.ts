@@ -149,6 +149,13 @@ let session: Session | null = null
  * save.
  */
 const FLOOR_WAIT_MS = 4000
+/**
+ * M1: a file whose own release is marked, open read-only in the newest. What
+ * "Update this file" needs: the ORIGINAL document text (its live session
+ * included), the handle this open came with, and the newest shell it was shown in.
+ */
+interface Marked { docText: string; appId: string; name: string; handle: FileHandle | null; newest: { html: string; version: string }; opened: string }
+let marked: Marked | null = null
 const markedNow = (r: { appId: string; version: string }) => { const h = histories.get(r.appId); return !!h && markOf(h, r.version) !== null }
 const floor = (async () => {
   await bundled // the build's own histories first: the refresh is taken on top of them
@@ -222,6 +229,8 @@ function closeDocument(ask = false): boolean {
   session.port?.close()
   session.frame.remove()
   session = null
+  marked = null
+  show('update', false)
   document.body.classList.remove('viewing')
   show('notice', false)
   chip()
@@ -514,7 +523,9 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   await Promise.race([floor, new Promise((r) => setTimeout(r, FLOOR_WAIT_MS))])
   const v = await judgeWithRefresh(html, histories)
   say('status', '')
-  if (v.verdict === 'genuine' && v.unsafe === null) {
+  if (v.verdict === 'genuine') {
+    // the security floor (M1): a marked release's own code never runs
+    if (v.unsafe !== null) return openMarked(html, bytes, file.name, handle, { appId: v.appId, version: v.release.version, ref: v.unsafe.ref })
     const k = await entryFor(bytes)
     serve(html, v.plan, file.name, `${appName(v.appId)} ${v.release.version}${handle ? ' · saves to this file' : ''}`,
       // bento/id only where this visit's refresh reached the channel for the app (a mark may have been published since this build)
@@ -523,11 +534,9 @@ async function openFile(file: File, handle: FileHandle | null = null) {
     liveNotice('text' in d ? d.text : null)
     return
   }
-  // Unverifiable, or a release below the security floor: its code never runs.
-  // Offer the document read-only in the newest signed release of its app, on request.
-  fail(v.verdict === 'genuine'
-    ? `This file was saved by ${appName(v.appId)} ${v.release.version}, which has a known security problem (${v.unsafe!.ref}), so its code will not run here.`
-    : `This file's code is not a Bento release this page can verify, so it will not run here (${v.reason}).`)
+  // Unverifiable: its code never runs. Offer the document read-only in the
+  // newest signed release of its app, on request.
+  fail(`This file's code is not a Bento release this page can verify, so it will not run here (${v.reason}).`)
   const doc = extractDoc(html)
   const app = 'text' in doc ? APPS.find((a) => a.format === doc.format) : undefined
   if (!app || !('text' in doc)) return
@@ -552,6 +561,65 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   }
 }
 
+/**
+ * M1 (the security floor): a genuine file whose release is MARKED. Its code
+ * never runs. The person asked to open it, and it is ours, so with no button
+ * to press its document opens read-only in the newest release (never marked:
+ * newestShell refuses that), its live session removed, no handle, no identity.
+ * "Update this file" is the only way to edit it.
+ */
+async function openMarked(html: string, bytes: ArrayBuffer, name: string, handle: FileHandle | null, m: { appId: string; version: string; ref: string }) {
+  const saved = `This file was saved by ${appName(m.appId)} ${m.version}, which has a known security problem (${m.ref})`
+  const doc = extractDoc(html)
+  if (!('text' in doc)) return fail(`${saved}, so its code will not run here, and it holds no document to show. Your file was not changed.`)
+  say('status', 'Fetching the newest signed release…')
+  const newest = await newestShell(m.appId, histories, KEY, RELEASE_BASE, net, resolveSigned)
+  say('status', '')
+  const refused = () => fail(`${saved}, and the newer release could not be fetched, so it was not opened. Your file was not changed.`)
+  if ('refuse' in newest) return refused()
+  const spliced = spliceDoc(newest.html, withoutSession(doc.text))
+  const v = spliced === null ? null : await judge(spliced, histories.list())
+  if (!spliced || !v || v.verdict !== 'genuine' || v.appId !== m.appId || v.unsafe !== null) return refused()
+  serve(spliced, v.plan, name, `Read-only in ${appName(m.appId)} ${newest.version}`,
+    { download: false, release: { appId: v.appId, version: v.release.version }, writable: false, handle: null, identity: false, kept: await entryFor(bytes) })
+  marked = { docText: doc.text, appId: m.appId, name, handle, newest, opened: await hashOf(bytes) }
+  say('notice', `${saved}. It is open read-only in ${newest.version}. Update this file to edit it.`)
+  show('notice', true)
+  show('update', true)
+}
+
+/**
+ * "Update this file" (M1): the ORIGINAL document, live session included, put
+ * into the newest shell (as a release's own update does), judged again, then
+ * written: in place through the open's handle (the person asked, on this
+ * click; never over a file that changed since it was read), else downloaded as
+ * a new file. Then it opens as any genuine file of the newest release does.
+ */
+async function updateFile() {
+  const m = marked, s = session
+  if (!m || !s) return
+  if (s.kept.dirty && !confirm('Your changes in this read-only view are not part of the update and will be lost. Update anyway? To keep them, choose Cancel, then Save as a new file.')) return
+  const updated = spliceDoc(m.newest.html, m.docText)
+  const v = updated === null ? null : await judge(updated, histories.list())
+  if (!updated || !v || v.verdict !== 'genuine' || v.appId !== m.appId || v.unsafe !== null) return tellSave('This file could not be updated: the newest release could not take its document. Your file was not changed.')
+  if (m.handle) {
+    const now = await m.handle.getFile().then((f) => f.arrayBuffer()).then((b) => hashOf(b), () => null)
+    if (session !== s) return
+    if (now !== m.opened) return tellSave('Your file changed on disk since it was opened here, so it was not updated. Open it again to update it.')
+    try {
+      const w = await m.handle.createWritable()
+      await w.write(new Blob([updated], { type: 'text/html' }))
+      await w.close()
+    } catch (e) { return tellSave(`Your file could not be updated (${String((e as Error)?.name ?? e)}). It was not changed.`) }
+  } else download(updated, m.name)
+  if (session !== s) return
+  settle(s.kept)
+  const k = await entryFor(new TextEncoder().encode(updated).buffer as ArrayBuffer)
+  serve(updated, v.plan, m.name, `${appName(v.appId)} ${v.release.version}${m.handle ? ' · saves to this file' : ''}`,
+    { download: true, release: { appId: v.appId, version: v.release.version }, writable: true, handle: m.handle, kept: k, identity: histories.fresh(m.appId) })
+  liveNotice(m.docText)
+}
+
 function pick() {
   const input = $<HTMLInputElement>('file')
   const f = input.files?.[0]
@@ -572,6 +640,7 @@ $('file').addEventListener('click', (e) => {
 })
 $('close').addEventListener('click', () => closeDocument(true))
 $('save-copy').addEventListener('click', () => void saveHeld())
+$('update').addEventListener('click', () => void updateFile())
 $('saved-it').addEventListener('click', () => { if (session) settle(session.kept) })
 addEventListener('beforeunload', (e) => { if ([...kept.values()].some((k) => k.dirty)) e.preventDefault() })
 $('reload').addEventListener('click', () => location.reload())
