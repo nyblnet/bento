@@ -35,8 +35,6 @@ What this slice does not have yet, stated plainly:
 - **Connectors do not follow a turn.** A turned shape is drawn and sized
   turned, but its connectors still meet its upright outline (router rule set
   1 does not know about rotation). Frames cannot be turned.
-- **No translated catalogs.** Every UI string goes through `t()`, and the
-  interface reads in English only.
 
 The document format may still change in ways that do not migrate. It is
 developed in the open because the apps share one tree and one kernel, not
@@ -141,6 +139,7 @@ node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
+node scripts/test-draw-i18n.ts      # every interface string, in every language
 ```
 
 The browser rigs drive the built file with Playwright, so build first
@@ -155,6 +154,24 @@ node scripts/test-draw-editor-browser.mjs   # gestures, password, 5,000 shapes, 
 All of them are registered in `.github/actions/validate-draw/action.yml` and
 `.github/checks/ci-draw.yml`. `node scripts/check.mjs --affected` runs the
 ones a change reaches.
+
+## Languages
+
+The interface follows the reader, never the file. It is chosen in About and
+kept by the browser. Every interface string goes through `t()`, with the
+English sentence as its key; a name kept in a table is marked with `msg()`
+(`src/msg.ts`) and translated where it is shown. The translations are
+machine-drafted and have not been reviewed by native speakers. They are in
+`src/i18n/`, and the list of languages is `LOCALES` in
+`scripts/build-draw-i18n.mjs`. A new string needs its translation in every
+file there, then:
+
+```sh
+node scripts/build-draw-i18n.mjs   # repack; names any string a catalog lacks
+```
+
+`bento.i18n.setLocale('x-pseudo')` wraps every translated string in ⟦ ⟧, so
+one that missed `t()` stands out.
 
 ## Scripting: `window.bento`
 

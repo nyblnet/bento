@@ -43,6 +43,9 @@
 //      back, by pointer, by keyboard and by finger; a turned shape is still
 //      sized along its own sides. A pinch moves only the camera: what the
 //      first finger had started is put back, and nothing is placed.
+//   K. LANGUAGES. Choosing a language changes the words already on screen and
+//      is remembered, without editing the drawing or entering the file; in the
+//      audit language every word of the chrome comes out wrapped.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -73,6 +76,9 @@
 //      press; start a pinch without cancelDrag; leave out the point between
 //      the fingers; turn frames; let Delete take the connector; give each
 //      arrow press its own step.
+//   K. in main.ts: do not run `spoken` in speak(); call applyDirection()
+//      before capturePristine() after setting a language; pass a button's tip
+//      as plain English -> K goes red.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
@@ -910,6 +916,67 @@ try {
     ok((await item(p, 'k')).pts?.length === 2 && await depth(p) === d0 + 1, `a finger makes a waypoint, one step (${JSON.stringify((await item(p, 'k')).pts)})`)
     await undo(p)
     ok(await doc() === before && errors.length === 0, `undo leaves the drawing as it was, and no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────── K. languages
+  section('K. languages')
+  {
+    const { ctx, p, requests, errors } = await fresh()
+    const doc = () => p.evaluate(() => JSON.stringify(window.bento.doc))
+    const names = () => p.evaluate(() => ({
+      undo: document.querySelector('.d-bar .d-btn[title*="⌘Z"]')?.title, save: document.querySelector('.d-bar .d-primary').textContent,
+      shapes: document.querySelector('.bkm-trigger .bkm-label').textContent, canvas: window.bento.canvas.root.getAttribute('aria-label'),
+      item: document.querySelector('.d-item[data-id="check"]').getAttribute('aria-label'), lang: document.documentElement.lang,
+    }))
+    const before = await doc()
+    await p.click('button.bkm-trigger[aria-label="More"]')
+    await p.getByRole('menuitem', { name: 'About bento/draw' }).click()
+    await p.selectOption('.d-lang select', 'de')
+    await frames(p)
+    const de = await names()
+    const again = await p.evaluate(() => [document.querySelector('[role="dialog"] h2')?.textContent, document.querySelector('.d-lang select')?.value])
+    ok(de.lang === 'de' && /Rückgängig/.test(de.undo) && de.save === 'Speichern' && de.shapes === 'Formen' && de.canvas === 'Zeichenfläche' && de.item === 'Validate cart, Prozess',
+      `choosing German in About changes the words already on screen (${JSON.stringify(de)})`)
+    ok(/Über bento\/draw/.test(again[0] ?? '') && again[1] === 'de', `the dialog comes back in German (${JSON.stringify(again)})`)
+    const state = await p.evaluate(() => ({ depth: window.bento.store.undoDepth, dirty: window.bento.store.dirty }))
+    const html = await p.evaluate(() => window.bento.file())
+    ok(await doc() === before && state.depth === 0 && !state.dirty && /^<!DOCTYPE html>\s*<html lang="en">/.test(html),
+      `the drawing is not edited, and the choice is not in the saved file (${JSON.stringify(state)}; ${html.slice(0, 40).replace(/\s+/g, ' ')})`)
+    const q = await ctx.newPage()
+    await q.goto(SHELL_URL)
+    await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    ok(await q.evaluate(() => document.querySelector('.d-bar .d-primary').textContent) === 'Speichern', 'it is remembered by this browser')
+    await q.close()
+
+    // the audit: every word the app shows is wrapped, except what the drawing
+    // says and the marks on a few buttons
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => { window.bento.i18n.setLocale('x-pseudo'); window.bento.select(['check']) })
+    await frames(p)
+    const open = [() => p.evaluate(() => {}), () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[0].click()),
+      () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[1].click()), () => p.evaluate(() => window.bento.select(['e3']))]
+    const loose = new Set()
+    let heard = 0
+    for (const step of open) {
+      await step()
+      await frames(p)
+      const got = await p.evaluate(() => {
+        const own = new Set(window.bento.doc.pages.flatMap((pg) => [pg.name, ...pg.shapes.map((s) => s.text)]).concat(window.bento.doc.title).filter(Boolean))
+        const said = []
+        for (const n of document.querySelectorAll('#app *')) {
+          if (n.closest('.d-world, svg')) continue
+          for (const a of ['title', 'aria-label', 'placeholder']) if (n.getAttribute(a)) said.push(n.getAttribute(a))
+          for (const c of n.childNodes) if (c.nodeType === 3 && c.data.trim()) said.push(c.data.trim())
+        }
+        const plain = (x) => !x.includes('⟦') && !own.has(x) && !/^(A−|A\+|↻|\+◦|[−+×]|\d+%)$/.test(x)
+        return { n: said.length, bad: said.filter(plain) }
+      })
+      heard += got.n
+      for (const x of got.bad) loose.add(x)
+    }
+    ok(heard > 100 && loose.size === 0, `every word in the bar, the menus and the properties goes through t() (${heard} looked at; not: ${JSON.stringify([...loose])})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

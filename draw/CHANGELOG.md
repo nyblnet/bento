@@ -75,5 +75,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   in one undo step: shapes, connectors still attached, labels, colours and
   corners. A list says what could not be brought in, such as pictures, links
   and shapes this app does not have. Nothing in the file is run or fetched.
-- **Not in this version.** No live collaboration, no importer but draw.io's,
-  and the interface is in English only.
+- **Eight more languages.** The interface also reads in Japanese, Simplified
+  and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
+  Pick one in About. The choice belongs to the reader and is never written
+  into the file.
+- **Not in this version.** No live collaboration, and no importer but
+  draw.io's.
