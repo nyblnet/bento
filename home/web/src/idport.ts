@@ -18,21 +18,32 @@
 //            (consent.ts). "Use here" answers the agent's PublicIdentity;
 //            "Not here", or no sign-in, answers null, and that is final for the
 //            open. Nothing is remembered across opens (R3: per open, keyed on
-//            the entry this page minted, never the docId).
+//            the entry this page minted, never the docId). A countersign that
+//            ran out (a browser asleep past a day) is NOT a null: the held
+//            sign-in checks in first (identity-ui.ts checkInNow, kill switch
+//            first), and if it still has no countersign, the consented open is
+//            told the identity it already holds, so the document asks again
+//            later instead of ending the identity for the open.
 //   sign     routine purposes only (the port refuses the rest), signed with W
 //            within the routine session's limits (identity.ts signRoutine,
 //            A11). 'reauth' shows "Confirm it's you" in the bar.
 //   resolve  a peer's proof, checked OFFLINE under the pinned directory keys by
 //            the kernel's resolver (createProofResolver), one per open: no
-//            network, no state shared between opens.
+//            network, no state shared between opens. When the consented
+//            account is DELETED, whoami and sign end as for any account no
+//            longer held, but resolve stays, for one answer only: a proof of
+//            that same account, marked 'deleted' (ownAccount, A7), so the
+//            person's other browsers read "account deleted" (provisional,
+//            docs/DECISIONS.md 2026-11-30).
 //
 // For the rigs, the root element carries data-bento-id: "<served> <dropped>
 // <gated> <prompts>" summed over this tab's opens.
 
 import { setIdentityHook } from './library.ts'
-import { agent, confirmItsYou, onSignInChanged } from './identity-ui.ts'
+import { agent, checkInNow, confirmItsYou, onSignInChanged } from './identity-ui.ts'
 import { askConsent } from './consent.ts'
 import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
+import type { PublicIdentity } from '../../../kernel/src/identity.ts'
 import { ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../../../kernel/src/roster.ts'
 
 declare const __DIRECTORY_KEYS__: Record<string, string>
@@ -94,6 +105,8 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   let consentedAddress = ''
   // "Stop using it" in the bar: no identity for the rest of this open (whoami null, sign declined, resolve null)
   let withdrawn = false
+  // the identity this open was last told (whoami), for a countersign that ran out (see current())
+  let given: PublicIdentity | null = null
   const chip = inUse()
   const showInUse = () => {
     chip.text.textContent = `Your bento/id here: ${consentedAddress}`
@@ -106,10 +119,30 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   // (A sign-out followed by the same account's sign-in does not bring it back: the person signed out.)
   const offChanged = onSignInChanged(() => {
     if (consentedFor === null || withdrawn) return
-    void agent.heldAnchor().then((a) => { if (a !== consentedFor) { withdrawn = true; hideInUse() } })
+    void agent.heldAnchor().then(async (a) => {
+      if (a === consentedFor) return
+      // the account itself was deleted: not withdrawn, so resolve can still say so (whoami and sign
+      // end anyway: they need the account held). Any other end withdraws all three.
+      const mine = await agent.ownAccount()
+      if (!(mine && mine.revoked === 'deleted' && mine.anchor === consentedFor)) withdrawn = true
+      hideInUse()
+    })
   })
   // (whose sign-in is held, in force or not: a countersign that ran out is the session's answer, 'reauth' or 'unavailable')
   const sameAccount = async () => consentedFor !== null && (await agent.heldAnchor()) === consentedFor
+  // Who is signed in, for whoami. A sign-in held here whose countersign ran out (asleep past a day:
+  // the document's session can ask before the hourly check-in comes round) checks in first. If it
+  // still has none (offline, the kill switch unanswered), an open already given this account is told
+  // the same identity again: the document keeps it and asks later, where a null would end it for
+  // the open (the port and the document both take a null as final).
+  const current = async (): Promise<PublicIdentity | null> => {
+    const me = await agent.publicIdentity()
+    if (me || (await agent.heldAnchor()) === null) return me
+    await checkInNow()
+    const again = await agent.publicIdentity()
+    if (again) return again
+    return given && !withdrawn && (await sameAccount()) ? given : null
+  }
   let cancel: (() => void) | null = null
   // the agent's own account, read before each resolve (A7): the kernel's option is synchronous
   let own: { anchor: string; revoked: false | 'deleted' } | null = null
@@ -119,7 +152,7 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   })
   const host: IdentityHost = {
     async whoami() {
-      const me = await agent.publicIdentity()
+      const me = await current()
       if (!me) return null
       if (!decided) {
         count.prompts++
@@ -133,8 +166,8 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       if (!(await decided) || withdrawn) return null
       // asked again after the answer: the sign-in may have changed meanwhile ("Confirm it's you" makes a new W;
       // the same account keeps its anchor), but never to another account
-      const now = await agent.publicIdentity()
-      if (now && now.accountPub === consentedFor && !withdrawn) { showInUse(); return now }
+      const now = await current()
+      if (now && now.accountPub === consentedFor && !withdrawn) { given = now; showInUse(); return now }
       hideInUse()
       return null
     },
@@ -149,8 +182,14 @@ setIdentityHook(({ entry, docId, name, frame }) => {
     async resolve(_ctx, query) {
       if (withdrawn) return null
       own = await agent.ownAccount()
+      // the consented account deleted (not withdrawn: see the hook above)
+      const gone = consentedFor !== null && own?.revoked === 'deleted' && own.anchor === consentedFor
       const r = await resolver.resolve(query)
-      return withdrawn ? null : r
+      if (withdrawn) return null
+      // the account is gone: only "this account was deleted" is still said, about this account
+      // (the kernel marks 'deleted' only on answers for own.anchor, A7, which `gone` holds to the consented one)
+      if (gone) return r && r.revoked === 'deleted' ? r : null
+      return r
     },
   }
   const session: IdentitySession = serveIdentity(port1, {

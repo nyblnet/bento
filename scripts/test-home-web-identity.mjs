@@ -33,7 +33,8 @@
 // gate, the library's consent dialog (A10, a mutant per guard), per-open
 // consent, routine signing and its limits (A11), offline resolve, and a build
 // without the port ([W10]), and the bar's sign that an open holds the identity, with its
-// withdraw ([N3]). Security's Q6 consent-chrome probe is its own run.
+// withdraw ([N3]), and the open's lifecycle: a deleted account ([D1]) and a
+// countersign that ran out ([L1]). Security's Q6 consent-chrome probe is its own run.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -2589,6 +2590,108 @@ Object.assign(ROWS, {
       [!settledP || (await p) === 'gone', 'the document never gets an answer'],
     ]
   },
+
+  // ---- the open's lifecycle (the end-to-end run's two breaks: a deleted account, a countersign that ran out) ----
+  async "[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted"(dist) {
+    const { st, frame, me } = await consented(dist)
+    const peer = await peerProof(st)
+    const own0 = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    const peer0 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    await st.dir.deleteAccount(ADDRESS)
+    // another tab's load checks in and is told; this tab learns it from the shared store, and the document says nothing
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const ended = await until(async () => { const b = await box(st); return b.state === 'ended' && b.why === 'deleted' }, 8000)
+    const chipGone = await until(() => st.page.evaluate(() => document.getElementById('id-in-use').hidden), 3000)
+    const own1 = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    const peer1 = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const s1 = await signCall(frame, 'show', 'live')
+    // last: a null whoami makes the port refuse everything after it by itself
+    const w1 = await whoamiCall(frame)
+    await close(st)
+    return [
+      [!!me && !!own0 && !own0.revoked && !!peer0, `control: before the deletion the open resolved its own account's proof (not revoked) and a peer's (${own0 ? String(own0.revoked) : 'null'}, ${peer0 ? 'resolved' : 'null'})`],
+      [!!ended && !!chipGone, `control: the library ended the sign-in as deleted, and the bar no longer shows the identity in use (${!!ended}, ${!!chipGone})`],
+      [!!own1 && own1.revoked === 'deleted' && own1.accountPub === me.accountPub, `resolve still answers this account's own proof, as deleted (${own1 ? String(own1.revoked) : 'null'})`],
+      [peer1 === null, `and nothing else: a peer's proof answers null (${peer1 ? 'RESOLVED' : 'null'})`],
+      [s1.ok === false && s1.reason === 'declined', `sign is declined (${s1.ok ? 'SIGNED' : s1.reason})`],
+      [w1 === null, `whoami answers null (${w1?.email ?? 'null'})`],
+    ]
+  },
+
+  async '[D1] an open ended by a sign-out stays ended for resolve, even when that account is deleted afterwards'(dist) {
+    const { st, frame, me } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    const gone = await until(() => st.page.evaluate(() => document.getElementById('id-in-use').hidden), 5000)
+    // the same account signs in again in the other tab (the open stays ended: the person signed out), and is then deleted
+    const c = await ceremony(sb)
+    await st.dir.deleteAccount(ADDRESS)
+    const pc = await st.ctx.newPage()
+    await pc.goto(HOME + '/')
+    const ended = await until(async () => { const b = await box(st); return b.state === 'ended' && b.why === 'deleted' }, 8000)
+    const own = await resolveCall(frame, { pub: me.devicePub, proof: me.proof })
+    await close(st)
+    return [
+      [!!me && !!gone && c.box.state === 'signed-in' && !!ended, `control: given, signed out in another tab, signed in again there, then deleted (${!!gone}, ${c.box.state}, ${!!ended})`],
+      [own === null, `resolve answers null, not "deleted": the open ended at the sign-out (${own ? String(own.revoked) : 'null'})`],
+    ]
+  },
+
+  async "[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open"(dist) {
+    const { st, frame, me } = await consented(dist)
+    const n0 = st.dirHits.length, q0 = statusAsked.length
+    // asleep 25 hours: no timer fires, so the hourly check-in has not run when the document asks again
+    await st.setTime(st.now() + 25 * HOUR)
+    const w1 = await whoamiCall(frame)
+    const hits = st.dirHits.slice(n0)
+    const asked = statusAsked.length - q0
+    const s1 = await signCall(frame, 'show', 'live')
+    const offered = await until(() => st.page.locator('#id-reauth').isVisible(), 2000)
+    const ps = offered ? await reauthFromBar(st) : 'no button'
+    const w2 = await whoamiCall(frame)
+    const s2 = await signCall(frame, 'show', 'live')
+    const chip = await st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    await close(st)
+    return [
+      [!!me, 'control: the open was given the identity'],
+      [hits.includes('/v1/home/checkin') && asked >= 1, `whoami checked in first, the kill switch asked first (${hits.join(' ') || 'no request'}; status asked ${asked})`],
+      [!!w1 && w1.devicePub === me.devicePub && w1.proof?.device?.watt !== me.proof.device.watt,
+        `whoami answers the same key with a renewed countersign, not null (${w1 ? (w1.proof?.device?.watt === me.proof.device.watt ? 'the OLD countersign' : 'renewed') : 'null'})`],
+      [s1.ok === false && s1.reason === 'reauth' && !!offered, `signing still waits for the person (${s1.ok ? 'SIGNED' : s1.reason}; "Confirm it's you" ${offered ? 'shown' : 'NOT shown'})`],
+      [!!w2 && w2.devicePub !== me.devicePub && w2.accountPub === me.accountPub, `after "Confirm it's you" (${ps}), whoami in the same open answers the new key (${w2 ? (w2.devicePub === me.devicePub ? 'the old key' : 'new key') : 'null'})`],
+      [s2.ok === true && s2.pub === w2?.devicePub, `and the open signs with it (${s2.ok ? 'signed' : s2.reason})`],
+      [chip, 'the bar still shows the identity in use'],
+    ]
+  },
+
+  async '[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute'(dist) {
+    const { st, frame, me } = await consented(dist)
+    await st.setTime(st.now() + 25 * HOUR)
+    st.status = 'abort'
+    const n0 = st.dirHits.length, q0 = statusAsked.length
+    const w = []
+    for (let i = 0; i < 3; i++) w.push(await whoamiCall(frame))
+    const hits1 = st.dirHits.slice(n0)
+    const asked = statusAsked.length - q0
+    st.status = null
+    await st.setTime(st.now() + 2 * 60_000)
+    const n1 = st.dirHits.length
+    const w2 = await whoamiCall(frame)
+    const hits2 = st.dirHits.slice(n1)
+    await close(st)
+    return [
+      [!!me, 'control: the open was given the identity'],
+      [hits1.length === 0, `no request reached the directory while the release channel gave no answer (${hits1.join(' ') || 'none'})`],
+      [w.every((x) => !!x && x.devicePub === me.devicePub && x.proof?.device?.watt === me.proof.device.watt), `whoami answers the identity the open holds, never null (${w.map((x) => (x ? 'held' : 'null')).join(', ')})`],
+      [asked === 1, `three whoami calls asked for one check-in: the release channel was asked once (${asked})`],
+      [hits2.includes('/v1/home/checkin') && !!w2 && w2.proof?.device?.watt !== me.proof.device.watt, `two minutes on, with the channel answering, whoami checks in and answers a renewed countersign (${hits2.join(' ') || 'no request'}; ${w2 ? 'identity' : 'null'})`],
+    ]
+  },
 })
 
 // ---- mutants: [the row that must go red, the edits (home/web/src) or a dist edit] -------------------
@@ -2824,7 +2927,7 @@ const MUTANTS = {
   'learns-unsaid': ["[W5] consent: the library's own dialog over an inert, covered frame; one prompt per open", [
     A('consent.ts', "    card.append(title, asks, file, what, learns, caveat, row)\n", "    card.append(title, asks, file, what, caveat, row)\n")]],
   'consent-any-account': ['[W6] consent is for the account it named, also while this page is still checking the new sign-in', [
-    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { showInUse(); return now }\n      hideInUse()\n      return null\n', '      showInUse()\n      return now\n'),
+    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { given = now; showInUse(); return now }\n      hideInUse()\n      return null\n', '      showInUse()\n      return now\n'),
     A('idport.ts', "      if (withdrawn || !(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", "      if (withdrawn) { hideInUse(); return { ok: false, reason: 'declined' } }\n")]],
   // whoami's own account check (idport.ts `now.accountPub === consentedFor`) has no mutant of its own, MEASURED:
   // every change of the held sign-in is followed by render() and so by the bar's hook, which starts its anchor
@@ -2835,7 +2938,7 @@ const MUTANTS = {
   'consent-any-account-sign': ['[W6] consent is for the account it named, also while this page is still checking the new sign-in', [
     A('idport.ts', "      if (withdrawn || !(await sameAccount())) { hideInUse(); return { ok: false, reason: 'declined' } }\n", "      if (withdrawn) { hideInUse(); return { ok: false, reason: 'declined' } }\n")]],
   'in-use-never-shown': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
-    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { showInUse(); return now }\n', '      if (now && now.accountPub === consentedFor && !withdrawn) return now\n')]],
+    A('idport.ts', '      if (now && now.accountPub === consentedFor && !withdrawn) { given = now; showInUse(); return now }\n', '      if (now && now.accountPub === consentedFor && !withdrawn) { given = now; return now }\n')]],
   'in-use-kept-after-close': ['[N3] after "Use here" the bar shows which account this open was given, drawn by the library, and closing the open removes it', [
     A('idport.ts', '      if (b) b.hidden = true\n      hideInUse()\n', '      if (b) b.hidden = true\n')]],
   'in-use-on-not-here': ['[N3] after "Not here" the bar shows no identity', [
@@ -2847,11 +2950,11 @@ const MUTANTS = {
     A('idport.ts', "      if (withdrawn) return { ok: false, reason: 'declined' }\n", '')]],
   'withdraw-resolve-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
     A('idport.ts', '      if (withdrawn) return null\n      own = await agent.ownAccount()', '      own = await agent.ownAccount()'),
-    A('idport.ts', '      return withdrawn ? null : r\n', '      return r\n')]],
+    A('idport.ts', '      const r = await resolver.resolve(query)\n      if (withdrawn) return null\n', '      const r = await resolver.resolve(query)\n')]],
   'withdraw-whoami-kept': ['[N3] "Stop using it" withdraws the identity for the rest of the open: no signature, no whoami, no resolve, no new prompt', [
     A('idport.ts', '      if (!(await decided) || withdrawn) return null\n', '      if (!(await decided)) return null\n')]],
   'in-use-left-to-the-document': ['[N3] the indicator goes when another tab signs out, though the document says nothing; signing in again does not bring it back', [
-    A('idport.ts', '    void agent.heldAnchor().then((a) => { if (a !== consentedFor) { withdrawn = true; hideInUse() } })\n', '')]],
+    A('idport.ts', '    void agent.heldAnchor().then(async (a) => {\n      if (a === consentedFor) return\n', '    void agent.heldAnchor().then(async (a) => {\n      return\n')]],
   // the original layout's two faults, put back: the address cut to 40ch with an ellipsis, and the same squeezed into the bar
   'in-use-truncated': ['[N3] the indicator shows the whole address, and Stop is its own target, on a phone with a long file name', [
     A('idport.ts', "    text.id = 'id-in-use-text'\n", "    text.id = 'id-in-use-text'\n    text.style.maxWidth = '40ch'; text.style.overflow = 'hidden'; text.style.textOverflow = 'ellipsis'; text.style.whiteSpace = 'nowrap'\n")]],
@@ -2860,6 +2963,27 @@ const MUTANTS = {
     A('idport.ts', "    document.querySelector('header.bar')!.after(box)\n", "    document.getElementById('close')!.before(box)\n")]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
+  // the open's lifecycle: a deleted account still says so (resolve only), a countersign that ran out is not a final null
+  'deleted-as-withdrawn': ["[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted", [
+    A('idport.ts', "      if (!(mine && mine.revoked === 'deleted' && mine.anchor === consentedFor)) withdrawn = true\n", '      withdrawn = true\n')]],
+  'deleted-never-withdrawn': ['[D1] an open ended by a sign-out stays ended for resolve, even when that account is deleted afterwards', [
+    A('idport.ts', "      if (!(mine && mine.revoked === 'deleted' && mine.anchor === consentedFor)) withdrawn = true\n", '')]],
+  'deleted-resolve-silenced': ["[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted", [
+    A('idport.ts', "      if (gone) return r && r.revoked === 'deleted' ? r : null\n", '      if (gone) return null\n')]],
+  'deleted-resolve-any-proof': ["[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted", [
+    A('idport.ts', "      if (gone) return r && r.revoked === 'deleted' ? r : null\n", '      if (gone) return r\n')]],
+  'deleted-not-noticed': ["[D1] the open's account deleted: whoami and sign end, and resolve answers only that account's own proof, as deleted", [
+    A('idport.ts', "      const gone = consentedFor !== null && own?.revoked === 'deleted' && own.anchor === consentedFor\n", '      const gone = false\n')]],
+  'lapse-no-checkin': ["[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open", [
+    A('idport.ts', '    await checkInNow()\n', '')]],
+  'lapse-null-final': ['[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute', [
+    A('idport.ts', '    return given && !withdrawn && (await sameAccount()) ? given : null\n', '    return null\n')]],
+  'lapse-given-not-kept': ['[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute', [
+    A('idport.ts', '{ given = now; showInUse(); return now }', '{ showInUse(); return now }')]],
+  'lapse-checkin-ungated': ['[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute', [
+    A('identity-ui.ts', '  askedAt = t\n  return tick(gate)\n', '  askedAt = t\n  return agent.checkIn().then(render)\n')]],
+  'lapse-checkin-unbounded': ['[L1] with the release channel unanswered, no check-in runs and the open keeps the identity it holds; asked again later, it renews; one asked-for check-in a minute', [
+    A('identity-ui.ts', 'export const CHECKIN_ASKED_EVERY_MS = 60_000\n', 'export const CHECKIN_ASKED_EVERY_MS = 0\n')]],
 }
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 anchors('scripts/test-home-web-identity.mjs', Object.entries(MUTANTS).filter(([, m]) => Array.isArray(m[1])).map(([name, m]) => ({ name, edits: homeWebSrc(m[1]) })))
