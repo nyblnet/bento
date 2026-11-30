@@ -322,6 +322,7 @@ export class View {
     searchBox.onkeydown = (e) => { if (e.key === 'Escape') { searchBox.value = ''; this.query = ''; this.paintList(false); this.focusInput() } }
 
     const scroll = this.$('tkScroll')
+    followImages(scroll)
     scroll.addEventListener('scroll', () => { if (this.atEnd()) { this.clearNewPill(); this.maybeRead() } }, { passive: true })
     this.$('tkNew').onclick = () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() }
 
@@ -1060,6 +1061,7 @@ export class View {
     pending.id = 'tkThreadPending'
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
+    followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
 
@@ -1471,6 +1473,16 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
       into.appendChild(node)
     }
   }
+}
+
+/** An image takes its height only once it is decoded, after the list has been
+ *  scrolled. A reader who was at the end stays at the end. `load` does not
+ *  bubble, so it is caught on the way down; growing fires no scroll event, so
+ *  `end` still says where the reader was before it. */
+function followImages(scroll: HTMLElement): void {
+  let end = true
+  scroll.addEventListener('scroll', () => { end = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48 }, { passive: true })
+  scroll.addEventListener('load', () => { if (end) scroll.scrollTop = scroll.scrollHeight }, true)
 }
 
 /** A message in a few words: its text, or the name of what it carries. */

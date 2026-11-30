@@ -871,6 +871,12 @@ try {
     const f = await openIn(fc, '/fresh.html')
     const ferrors = []
     f.on('pageerror', (e) => ferrors.push(e.message))
+    // a picture tall enough to push the end away once it is decoded
+    const tall = Buffer.from(await f.evaluate(async () => {
+      const c = new OffscreenCanvas(40, 400)
+      c.getContext('2d').fillRect(0, 0, 40, 400)
+      return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())]
+    }))
     await named(f, 'Ana Example')
     const attach = async (files) => {
       await f.setInputFiles('#tkFile', files)
@@ -889,6 +895,15 @@ try {
     await f.click(`${row} .tk-thumb`)
     ok(await f.waitForSelector('.tk-zoom img', { timeout: 4000 }).then(() => true, () => false) && fc.pages().length === 1, 'it opens larger in the page, never in another tab')
     await f.locator('.bkd-actions .tk-primary').click()
+
+    for (let i = 0; i < 12; i++) await f.evaluate((n) => window.bento.post('line ' + n), i)
+    await attach([{ name: 'tall.png', mimeType: 'image/png', buffer: tall }])
+    await f.press('#tkInput', 'Enter')
+    row = await rowOf()
+    await f.waitForFunction((r) => (document.querySelector(r + ' .tk-thumb img')?.getBoundingClientRect().height ?? 0) > 200, row, { timeout: 8000 }).catch(() => {})
+    await f.waitForTimeout(100)
+    const end = await f.evaluate((r) => { const s = document.querySelector('#tkScroll'); return { over: s.scrollHeight - s.clientHeight, gap: s.scrollHeight - s.scrollTop - s.clientHeight, h: document.querySelector(r + ' .tk-thumb img').getBoundingClientRect().height } }, row)
+    ok(end.over > 100 && end.h > 200 && end.gap < 2, `a tall picture that decodes after it is posted keeps the list at its end (${JSON.stringify(end)})`)
 
     // a paste
     await f.evaluate((b64) => {
