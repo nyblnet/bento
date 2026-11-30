@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/form model rig.  node scripts/test-form-model.ts
+//
+// Three properties, each of which fails SILENTLY:
+//
+//   1. THE LOAD CONTRACT. Only an empty block may become a new form; any
+//      other unreadable block is somebody's form and somebody's responses,
+//      and is refused rather than replaced.
+//   2. THE FORM COPY CARRIES NOTHING OF THE OWNER'S. The private key, the
+//      responses and (unless the quiz gives feedback) the answer key must not
+//      appear ANYWHERE in the copy people are handed. Checked on the
+//      serialized bytes, and on documents where those fields are absent too:
+//      a strip that only works when the field is present is half a strip.
+//   3. A RESPONSE IS A STRANGER'S DATA. readResponse keeps an exact, bounded
+//      shape and drops the rest.
+
+import {
+  FORMAT, MAX_TEXT_ANSWER, parseDoc, respondentCopy, formRev, readResponse, acceptResponse, responseList,
+  type FormDoc, type Response,
+} from '../form/src/model.ts'
+
+let checks = 0, failures = 0
+const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const H = (s: string) => console.log(`\n=== ${s} ===`)
+const J = (v: unknown) => JSON.stringify(v)
+
+const PRIV = 'PRIVATE-KEY-MATERIAL-zq81'
+const PUB = 'PUBLIC-KEY-MATERIAL'
+
+const pages = () => [
+  { id: 'p1', title: 'About you', items: [
+    { id: 'q1', type: 'text', label: 'Your name', required: true },
+    { id: 'q2', type: 'choice', label: 'Colour', options: [{ id: 'o1', label: 'Red' }, { id: 'o2', label: 'Blue' }], correct: ['o2'], points: 3 },
+    { id: 'n1', type: 'note', label: 'Nearly done.' },
+  ] },
+  { id: 'p2', items: [
+    { id: 'q3', type: 'multi', label: 'Toppings', options: [{ id: 'a', label: 'Ham' }, { id: 'b', label: 'Corn' }], showIf: { all: [{ q: 'q2', op: 'is', v: 'o2' }] } },
+    { id: 'q4', type: 'number', label: 'How many', correct: ['42'] },
+  ] },
+]
+
+/** An owner file with every owner-only thing in it. */
+const owner = (over: Record<string, unknown> = {}): FormDoc => ({
+  format: FORMAT, version: 1, docId: 'doc-1', title: 'Lunch',
+  pages: pages(),
+  quiz: { on: true },
+  collect: { v: 1, pub: PUB, priv: PRIV },
+  responses: {
+    r1: { rid: 'r1', at: 1000, rev: 'rv', answers: { q1: 'SECRET-ANSWER-Ada', q2: 'o1', q4: 7 } },
+    r2: { rid: 'r2', at: 2000, rev: 'rv', answers: { q1: 'SECRET-ANSWER-Grace' }, test: true },
+  },
+  collab: { key: 'COLLAB-ROOM-KEY' },
+  readonly: true, template: true,
+  ...over,
+} as unknown as FormDoc)
+
+const text = (over: Record<string, unknown> = {}) => J(owner(over))
+
+H('the load contract: an unreadable file never becomes an empty form')
+{
+  const e = parseDoc('')
+  ok(!e.ok && e.err === 'empty', 'an empty block is the only path to a new form')
+  const w = parseDoc('  \n\t ')
+  ok(!w.ok && w.err === 'empty', 'whitespace counts as empty')
+  const bad = parseDoc('{not json')
+  ok(!bad.ok && bad.err === 'json', 'malformed JSON is refused')
+  const arr = parseDoc('[]')
+  ok(!arr.ok && arr.err === 'shape', 'JSON that is not an object is refused')
+  const slides = parseDoc(J({ format: 'bento/slides', slides: [] }))
+  ok(!slides.ok && slides.err === 'format', 'another app\'s document is refused')
+  ok(!slides.ok && slides.detail.includes('bento/slides'), 'and the refusal names the format it found')
+  const noPages = parseDoc(J({ format: FORMAT, title: 'x' }))
+  ok(!noPages.ok && noPages.err === 'shape', 'a form with no pages is refused')
+  const notArr = parseDoc(J({ format: FORMAT, pages: {} }))
+  ok(!notArr.ok && notArr.err === 'shape', 'pages that are not a list are refused')
+  const good = parseDoc(text())
+  ok(good.ok && good.repaired.length === 0 && good.frozen === undefined, 'a well-formed owner file loads with nothing repaired')
+  ok(good.ok && good.doc.collect?.priv === PRIV && Object.keys(good.doc.responses ?? {}).length === 2, 'and keeps its key and its responses')
+}
+
+H('repairs are deterministic and reported')
+{
+  const damaged = J({
+    format: FORMAT, docId: 'doc-1',
+    pages: [
+      { id: 'p1', items: [
+        { id: 'q1', type: 'text', label: 'a' },
+        { id: 'q1', type: 'text' },
+        { id: 'bad id!', type: 'choice', label: 'c', options: [{ id: 'o1', label: 'x' }, { id: 'o1' }, 'junk'] },
+        'junk',
+        { id: '__proto__', type: 7, label: 'd' },
+      ] },
+      'junk',
+      { id: 'p1', items: 'nope' },
+    ],
+    responses: [],
+    copy: 'other',
+  })
+  const a = parseDoc(damaged), b = parseDoc(damaged)
+  ok(a.ok && b.ok && J(a.doc) === J(b.doc), 'two readers of one damaged file end with the same document')
+  ok(a.ok && b.ok && J(a.repaired) === J(b.repaired) && a.repaired.length > 0, 'and report the same repairs')
+  if (a.ok) {
+    const ids = a.doc.pages.flatMap((p) => [p.id, ...p.items.map((i) => i.id)])
+    ok(new Set(ids).size === ids.length, 'every page and item id is unique afterwards')
+    ok(J(ids) === J(['p1', 'q1', 'q1_2', 'q1_3', 'q1_4', 'p2']), `ids are derived from position (${ids.join(' ')})`)
+    ok(a.repaired.includes('version') && a.repaired.includes('title') && a.repaired.includes('responses') && a.repaired.includes('copy'),
+      'top-level repairs are named')
+    ok(a.repaired.includes('page 1 item 2: id') && a.repaired.includes('page 1 item 2: label'), 'item repairs say where')
+    const opts = a.doc.pages[0].items[2].options ?? []
+    ok(J(opts.map((o) => o.id)) === J(['o1', 'o2']) && opts[1].label === '', 'a duplicate option id is replaced by its position')
+    ok(a.doc.pages[0].items[3].type === 'note', 'an item with no usable type becomes a note')
+    ok(a.doc.responses === undefined && a.doc.copy === undefined, 'unusable responses and an unknown copy kind are removed')
+  }
+  const noDoc = parseDoc(J({ format: FORMAT, pages: [] }))
+  ok(noDoc.ok && noDoc.doc.pages.length === 1 && noDoc.repaired.includes('pages') && noDoc.repaired.includes('docId'),
+    'an empty page list gets one page, and a missing docId is minted and reported')
+}
+
+H('unknown fields survive; a newer version is frozen')
+{
+  const p = parseDoc(text({
+    future: { a: [1, 2] },
+    pages: [{ id: 'p1', mood: 'calm', items: [{ id: 'q1', type: 'text', label: 'x', sparkle: 9, options: 'kept-as-is' }, { id: 'q2', type: 'matrix', label: 'y', rows: [1] }] }],
+  }))
+  ok(p.ok && J(p.doc.future) === J({ a: [1, 2] }), 'an unknown top-level field is preserved')
+  ok(p.ok && p.doc.pages[0].mood === 'calm' && p.doc.pages[0].items[0].sparkle === 9, 'unknown page and item fields are preserved')
+  ok(p.ok && (p.doc.pages[0].items[1].type as string) === 'matrix' && J(p.doc.pages[0].items[1].rows) === J([1]) && p.repaired.length === 0,
+    'an unknown item type is kept as data, not repaired')
+  const newer = parseDoc(text({ version: 2 }))
+  ok(newer.ok && newer.frozen === 'version' && newer.doc.version === 2, 'a newer version loads frozen, its version untouched')
+  const same = parseDoc(text({ version: 1 }))
+  ok(same.ok && same.frozen === undefined, 'the current version is not frozen')
+}
+
+H('a form copy carries no private key and no responses, whatever the file says')
+{
+  const p = parseDoc(text({ copy: 'form' }))
+  ok(p.ok && p.doc.collect?.priv === undefined && p.doc.collect?.pub === PUB, 'collect.priv is dropped on parse, pub kept')
+  ok(p.ok && p.doc.responses === undefined, 'responses are dropped on parse')
+  ok(p.ok && p.repaired.includes('collect.priv') && p.repaired.includes('responses'), 'and both are reported')
+  ok(p.ok && !J(p.doc).includes(PRIV) && !J(p.doc).includes('SECRET-ANSWER'), 'neither appears anywhere in the parsed document')
+  const clean = parseDoc(J(respondentCopy(owner())))
+  ok(clean.ok && clean.repaired.length === 0 && clean.doc.copy === 'form', 'a real form copy parses with nothing to repair')
+  const noKey = parseDoc(text({ copy: 'form', collect: undefined }))
+  ok(!noKey.ok && noKey.err === 'shape', 'a form copy with no key is refused, not opened unable to seal')
+  const badKey = parseDoc(text({ copy: 'form', collect: { v: 1, pub: 5 } }))
+  ok(!badKey.ok && badKey.err === 'shape', 'a form copy with an unusable key is refused')
+  const ownerBadKey = parseDoc(text({ collect: { v: 1, pub: 5 } }))
+  ok(ownerBadKey.ok && ownerBadKey.doc.collect === undefined && ownerBadKey.repaired.includes('collect'), 'an owner file with an unusable key loses it and says so')
+}
+
+H('respondentCopy: the one place a form copy is made')
+{
+  const src = owner()
+  const before = J(src)
+  const c = respondentCopy(src)!
+  const out = J(c)
+  ok(J(src) === before, 'the owner document is not changed')
+  ok(c.copy === 'form', 'the copy is marked as a form')
+  ok(c.responses === undefined && !Object.hasOwn(c, 'responses'), 'responses are gone')
+  ok(J(c.collect) === J({ v: 1, pub: PUB }), 'collect holds the public key only')
+  ok(!Object.hasOwn(c, 'collab'), 'the collab block is gone')
+  ok(!Object.hasOwn(c, 'readonly') && !Object.hasOwn(c, 'template'), 'readonly and template do not travel')
+  ok(c.pages.every((p) => p.items.every((i) => !Object.hasOwn(i, 'correct') && !Object.hasOwn(i, 'points'))), 'the answer key is gone when the quiz gives no feedback')
+  ok(c.docId === src.docId && c.title === src.title && J(c.pages[1].items[0].showIf) === J(src.pages[1].items[0].showIf), 'identity, title and logic are kept')
+
+  // the leak row: nothing of the owner's survives anywhere in the bytes
+  ok(!out.includes(PRIV), 'the private key string appears nowhere in the copy')
+  ok(!out.includes('SECRET-ANSWER'), 'no response answer string appears anywhere in the copy')
+  ok(!out.includes('COLLAB-ROOM-KEY'), 'the collab key appears nowhere in the copy')
+  ok(!out.includes('"correct"') && !out.includes('"points"'), 'no answer key field appears anywhere in the copy')
+
+  const fb = respondentCopy(owner({ quiz: { on: true, feedback: true } }))!
+  ok(J(fb.pages[0].items[1].correct) === J(['o2']) && fb.pages[0].items[1].points === 3, 'with instant feedback the answer key travels')
+  ok(!J(fb).includes(PRIV) && !J(fb).includes('SECRET-ANSWER'), 'and the private key and responses still do not')
+  const off = respondentCopy(owner({ quiz: { on: false, feedback: true } }))!
+  ok(!J(off).includes('"correct"'), 'feedback without the quiz on does not carry the key')
+}
+
+H('respondentCopy when the owner-only fields are ABSENT')
+{
+  const bare: FormDoc = { format: FORMAT, version: 1, docId: 'doc-2', title: 'Bare', pages: [{ id: 'p1', items: [{ id: 'q1', type: 'text', label: 'x' }] }], collect: { v: 1, pub: PUB } }
+  const c = respondentCopy(bare)
+  ok(!!c && c.copy === 'form' && J(c.collect) === J({ v: 1, pub: PUB }), 'no priv, no responses, no collab, no quiz: still a form copy')
+  ok(!!c && J(Object.keys(c).sort()) === J(['collect', 'copy', 'docId', 'format', 'pages', 'title', 'version']), 'and it gains no fields the owner file lacked')
+  ok(!!c && J(c.pages) === J(bare.pages), 'items without an answer key are untouched')
+  ok(respondentCopy({ ...bare, collect: undefined }) === null, 'no collection key at all: null, the caller mints one first')
+  ok(respondentCopy({ ...bare, collect: { v: 1, pub: '' } }) === null, 'an empty public key: null')
+  const emptyMap = respondentCopy({ ...bare, responses: {} })
+  ok(!!emptyMap && !Object.hasOwn(emptyMap, 'responses'), 'an empty responses map is removed too')
+}
+
+H('formRev names the question set both copies hold')
+{
+  const o = owner()
+  const rev = await formRev(o)
+  ok(/^[A-Za-z0-9_-]{22}$/.test(rev), `the revision is 22 base64url characters (${rev})`)
+  ok(await formRev(respondentCopy(o)!) === rev, 'owner file and form copy agree (key not travelling)')
+  const fb = owner({ quiz: { on: true, feedback: true } })
+  ok(await formRev(fb) === rev && await formRev(respondentCopy(fb)!) === rev, 'and agree when the answer key travels')
+  const parsed = parseDoc(J(respondentCopy(o)))
+  ok(parsed.ok && await formRev(parsed.doc) === rev, 'and after the copy is saved and read back')
+  ok(await formRev(owner({ responses: {}, title: 'Other', collect: { v: 1, pub: 'x' } })) === rev, 'responses, title and keys are not part of it')
+  const edit = async (fn: (d: FormDoc) => void) => { const d = owner(); fn(d); return formRev(d) }
+  ok(await edit((d) => { d.pages[0].items[0].label = 'Your full name' }) !== rev, 'a changed label changes it')
+  ok(await edit((d) => { d.pages[0].items[1].options![1].label = 'Navy' }) !== rev, 'a changed option label changes it')
+  ok(await edit((d) => { d.pages[0].items[1].options!.push({ id: 'o3', label: 'Green' }) }) !== rev, 'an added option changes it')
+  ok(await edit((d) => { d.pages[1].items[0].showIf = { all: [{ q: 'q2', op: 'is', v: 'o1' }] } }) !== rev, 'a changed showIf changes it')
+  ok(await edit((d) => { d.pages[1].showIf = { any: [{ q: 'q1', op: 'answered' }] } }) !== rev, 'a page-level showIf changes it')
+  ok(await edit((d) => { d.pages[0].items[1].correct = ['o1']; d.pages[0].items[1].points = 9 }) === rev, 'a changed answer key does not')
+}
+
+H('readResponse: an exact, bounded shape from a stranger')
+{
+  const d = owner()
+  const base = { rid: 'r9', at: 5, rev: 'rv', answers: { q1: 'Ada' } }
+  ok(J(readResponse(d, base)) === J(base), 'a plain response reads back as itself')
+  for (const [name, v] of [['null', null], ['a string', 'x'], ['a number', 3], ['an array', [base]], ['undefined', undefined]] as const) {
+    ok(readResponse(d, v) === null, `${name} is not a response`)
+  }
+  ok(readResponse(d, { ...base, rid: '__proto__' }) === null, 'a rid of __proto__ is refused')
+  ok(readResponse(d, { ...base, rid: 'has space' }) === null && readResponse(d, { ...base, rid: 7 }) === null, 'an unsafe or non-string rid is refused')
+  ok(readResponse(d, { ...base, at: '5' }) === null && readResponse(d, { ...base, at: Infinity }) === null && readResponse(d, { ...base, at: NaN }) === null, 'a time that is not a finite number is refused')
+  ok(readResponse(d, { ...base, rev: 'x'.repeat(65) }) === null && readResponse(d, { ...base, rev: 1 }) === null, 'an oversize or non-string revision is refused')
+  ok(readResponse(d, { ...base, answers: ['Ada'] }) === null && readResponse(d, { ...base, answers: null }) === null, 'answers that are not an object are refused')
+
+  const r = readResponse(d, { ...base, answers: { q1: 'Ada', ghost: 'boo', n1: 'to a note', q4: 3 } })
+  ok(!!r && J(r.answers) === J({ q1: 'Ada', q4: 3 }), 'answers to unknown ids and to notes are dropped')
+  const t = readResponse(d, { ...base, answers: { q1: { deep: 1 }, q2: true, q3: ['a', 5], q4: null } })
+  ok(!!t && J(t.answers) === J({}), 'answers of the wrong type are dropped')
+  const big = readResponse(d, { ...base, answers: { q1: 'x'.repeat(MAX_TEXT_ANSWER + 1), q3: ['y'.repeat(65)], q4: Infinity } })
+  ok(!!big && J(big.answers) === J({}), 'oversize strings, oversize option ids and non-finite numbers are dropped')
+  const edge = readResponse(d, { ...base, answers: { q1: 'x'.repeat(MAX_TEXT_ANSWER) } })
+  ok(!!edge && (edge.answers.q1 as string).length === MAX_TEXT_ANSWER, 'a string exactly at the cap is kept')
+
+  // JSON.parse makes "__proto__" an OWN key; it must not become a prototype or an answer
+  const hostile = JSON.parse('{"rid":"r9","at":5,"rev":"rv","answers":{"__proto__":{"q1":"injected"},"constructor":"x","q1":"Ada"}}')
+  const h = readResponse(d, hostile)
+  ok(!!h && J(Object.keys(h.answers)) === J(['q1']) && Object.getPrototypeOf(h.answers) === Object.prototype, 'a __proto__ key is dropped and the answers keep a plain prototype')
+  ok(({} as Record<string, unknown>).q1 === undefined, 'and nothing reached Object.prototype')
+  const extra = readResponse(d, { ...base, test: true, admin: true, __proto__: { test: true } })
+  ok(!!extra && J(Object.keys(extra).sort()) === J(['answers', 'at', 'rev', 'rid']), 'extra fields, `test` among them, are not carried in')
+}
+
+H('acceptResponse: added, updated, duplicate')
+{
+  const d = owner({ responses: undefined })
+  const r = (at: number, name: string): Response => ({ rid: 'r1', at, rev: 'rv', answers: { q1: name } })
+  ok(acceptResponse(d, r(100, 'first')) === 'added' && d.responses!.r1.answers.q1 === 'first', 'a new rid is added (and the map is created when absent)')
+  ok(acceptResponse(d, r(100, 'first')) === 'duplicate', 'the same response again is a duplicate')
+  ok(acceptResponse(d, r(50, 'older')) === 'duplicate' && d.responses!.r1.answers.q1 === 'first', 'an older one with the same rid does not replace it')
+  ok(acceptResponse(d, r(200, 'newer')) === 'updated' && d.responses!.r1.answers.q1 === 'newer', 'a newer one replaces it')
+  ok(d.responses!.r1.test === undefined, 'a response not marked as a test does not become one')
+  d.responses!.r1.test = true
+  ok(acceptResponse(d, r(300, 'newest')) === 'updated' && d.responses!.r1.test === true && d.responses!.r1.answers.q1 === 'newest', 'an update keeps the owner\'s test mark')
+  ok(acceptResponse(d, { rid: 'constructor', at: 1, rev: 'rv', answers: {} }) === 'added' && Object.hasOwn(d.responses!, 'constructor'), 'a rid that names an Object.prototype member is still just a key')
+  ok(J(responseList(d).map((x) => x.rid)) === J(['constructor', 'r1']), 'responseList is oldest first')
+}
+
+console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
+process.exit(failures ? 1 : 0)
