@@ -13,9 +13,16 @@ still settling.
 
 This first slice has no network code at all: no update check and no live
 session. A form never phones home, and a response travels by whatever channel
-its sender picks (a file, or a pasted code). Password protection (`bento/enc`)
-is not wired yet: a password-protected form is refused rather than opened
-wrong.
+its sender picks (a file, or a pasted code).
+
+An **owner file can carry a password** (`bento/enc`, docs/PLATFORM.md §4):
+"Set password…" in the menu, and from the next save the file is an encrypted
+envelope that opens at a password gate. The password is held in memory only, a
+lost one cannot be recovered by anyone, and while one is set the browser keeps
+no recovery snapshot of the form. The **form copy is never encrypted** and
+never carries the password: the people answering have to be able to open it.
+"Duplicate as new form…" is another owner file and is written under the same
+password. The first response to arrive suggests setting one, once.
 
 ## The model in a few lines
 

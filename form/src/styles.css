@@ -146,6 +146,22 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .fm-json:focus { outline: none; border-color: var(--blue); }
 
+/* ————— the password: the gate, and the fields of its dialogs ————— */
+.fm-gate { min-height: 100dvh; display: grid; place-items: center; padding: 16px; background: var(--chrome); }
+.fm-gate-card {
+  width: min(380px, 100%); min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); font-size: 15px; line-height: 1.5;
+}
+.fm-gate-card h1 { margin: 0; font-size: 20px; }
+.fm-gate-card .fm-bar-btn { justify-content: center; min-height: 36px; }
+.fm-field-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.fm-field {
+  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 9px; font-weight: 400;
+  border: 1px solid var(--line); background: var(--field);
+}
+.fm-field:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 30%, transparent); }
+.fm-notice[data-password-suggestion] { flex-wrap: wrap; }
+
 /* ————— refusal ————— */
 .fm-refusal { max-width: 44rem; margin: 12vh auto; padding: 0 2rem; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 .fm-refusal h1 { font-size: 20px; }
