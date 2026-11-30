@@ -53,13 +53,16 @@
 //            malformed tokens change nothing, the real one works once
 //   P-wdev   a reset starts a new period: a browser key certified before it
 //            stops renewing once it takes effect, even when the reset's new
-//            passkey is the same key (it is a member only since the reset)
+//            passkey is the same key (it is a member only since the reset); a
+//            watt it renewed during the wait is refused by a peer holding the
+//            post-reset chain (a stale peer, at most 24 h from the renewal)
 //   P-ck     a consent key on the roster before a reset speaks for the
 //            account no longer once it takes effect: the reset's head holds
 //            the new passkey alone
 //   P-del    nothing of a deleted account survives into a new one at the same
 //            address: its browser keys and its ended void links are gone, and
-//            neither touches the new account
+//            neither touches the new account, whose own browsers still enrol
+//            and renew
 //
 // The browser halves of R6 and R10 (a real SecurityError, an injected handler
 // the CSP blocks, a framed page) are test-directory-void-page.mjs's and
@@ -362,6 +365,10 @@ async function peerAccepts(r: Renewal | undefined) {
   if (!ro.ok) return { ok: false, reason: `roster-${ro.reason}`, tier: '' }
   const v = await verifyDevice(r.proof, { roster: ro.value, directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: [...ROSTER_WEB_ORIGINS], consentRp: 'bento', now })
   return v.ok ? { ok: true, reason: '', tier: v.value.tier } : { ok: false, reason: v.reason, tier: '' }
+}
+/** The same, for a peer that holds `links` (another chain than the one the renewal handed out). */
+async function peerWith(r: Renewal | undefined, links: RosterLink[]) {
+  return peerAccepts(r && { ...r, roster: links })
 }
 const expiresOf = (r: Renewal | undefined) => { const w = r?.proof ? parseWatt(r.proof.watt) : null; return w?.ok ? w.value.expires : -1 }
 const statusOf = async (email: string, text: string) => (await api('GET', `${STATUS_ROUTE}?e=${encodeURIComponent(email)}&c=${await sha256b64u(text)}`)).j.state
@@ -870,7 +877,12 @@ for (const same of [false, true]) {
   now += HOUR
   const before = await checkin(e, B, en.text)
   const V = same ? sameKey(P) : await Authn.make()
-  const { rs, members: ms } = await resetTo(e, V)
+  // the reset, left to take effect, with the old browser renewing 2 h before it does
+  const rs = await reset(e, V, (await resetLink(e)) ?? '')
+  now += ROSTER_WAIT_MS - 2 * HOUR
+  const late = await checkin(e, B, en.text), lateAt = now
+  now += 2 * HOUR + MIN
+  const ms = (await current(e)).head?.members ?? []
   const label = same ? 'the reset\'s passkey is the same key' : 'a new passkey'
   row('P-wdev', en.status === 200 && before.status === 200 && rs.status === 202 && ms.length === 1 && ms[0].pub === V.pub,
     `${label}: the browser renewed before the reset, and the reset took effect with that passkey alone (${err(en)}, ${err(before)}, ${err(rs)})`)
@@ -878,6 +890,16 @@ for (const same of [false, true]) {
   const st = await statusOf(e, en.text)
   row('P-wdev', after.status === 403 && after.j.error === 'revoked' && st === 'revoked',
     `${label}: once the reset takes effect the browser key certified before it is revoked (${err(after)}, status ${st})`)
+  // the watt renewed during the wait is still in date. A peer holding the chain after the reset refuses
+  // it: the signer is gone from the members (new passkey), or a member only since the reset (same key).
+  // A STALE peer, holding only the pre-reset chain the renewal handed out, still accepts it until it
+  // expires: at most WATT_MAX_MS (24 h) from the renewal, so at most 24 h after the reset takes effect.
+  const fresh = await peerWith(late, await storedLinks(e))
+  row('P-wdev', late.status === 200 && expiresOf(late) > now && !fresh.ok && fresh.reason === (same ? 'signer-break' : 'signer-removed'),
+    `${label}: a watt renewed 2 h before the reset took effect, still in date, is refused by a peer holding the post-reset chain (${err(late)}, ${fresh.ok ? 'accepted' : fresh.reason})`)
+  const stale = await peerAccepts(late)
+  row('P-wdev', stale.ok && expiresOf(late) - lateAt <= WATT_MAX_MS,
+    `${label}: a stale peer with only the pre-reset chain accepts that watt for at most 24 h from its renewal (${stale.ok ? 'accepted' : stale.reason}, expires ${((expiresOf(late) - lateAt) / HOUR).toFixed(2)} h after it)`)
   // positive control: the period's own browsers work
   const B2 = await Browser.make()
   const en2 = await enrol(e, B2, V)
@@ -970,6 +992,15 @@ async function askAdd(email: string, by: Authn | CK, add: Authn | CK) {
   row('P-del', ci.status === 403 && ci.j.error === 'deleted', `the old browser key's check-in is refused as deleted, never renewed on the new account (${err(ci)})`)
   row('P-del', old.status === 400 && old.j.error === 'invalid' && pendBefore !== 'null' && pendAfter === pendBefore,
     `the old account's void link is unknown to the new one and leaves its waiting change alone (${err(old)})`)
+  // positive control: the deletion record outlives the re-setup (it answers the old keys "deleted"),
+  // and must not cut the NEW account off: its own browser enrols, renews, and a peer accepts it
+  const B3 = await Browser.make()
+  const en3 = await enrol(e, B3, N)
+  now += HOUR
+  const ci3 = await checkin(e, B3, en3.text)
+  const pa3 = await peerAccepts(ci3)
+  row('P-del', (await storeOf(e)).has('rdel') && en3.status === 200 && ci3.status === 200 && pa3.ok,
+    `with the deletion record still stored, the new account's own browser enrols, renews and a peer accepts it (${err(en3)}, ${err(ci3)}, ${pa3.ok ? 'accepted' : pa3.reason})`)
 }
 
 // ---------------------------------------------------------------------
