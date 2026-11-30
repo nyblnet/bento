@@ -32,6 +32,9 @@ What this slice does not have yet, stated plainly:
   of it after an import. Nothing else is imported: "Replace from JSON" takes
   a `bento/draw` document. The reader has only been tried on files written by
   hand in draw.io's format, never yet on one saved by draw.io itself.
+- **Connectors do not follow a turn.** A turned shape is drawn and sized
+  turned, but its connectors still meet its upright outline (router rule set
+  1 does not know about rotation). Frames cannot be turned.
 - **No translated catalogs.** Every UI string goes through `t()`, and the
   interface reads in English only.
 
