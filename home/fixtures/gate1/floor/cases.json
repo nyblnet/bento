@@ -1,0 +1,557 @@
+{
+ "note": "The security floor (B5): `unsafe` marks in a signed release history. Each row applies to the synthetic history in ../history.json (releases 1.2.0, 1.1.0, 1.0.0, 0.9.0). NOT part of the K5 conformance corpus (expected.json): a host ports these rows before it offers identity. Read by scripts/test-gate1.ts.",
+ "base": "../history.json",
+ "grammar": [
+  {
+   "name": "no-unsafe-key",
+   "ok": true,
+   "why": "a history as published today: three keys, no marks"
+  },
+  {
+   "name": "empty-list",
+   "unsafe": [],
+   "ok": true,
+   "why": "an empty list is no marks"
+  },
+  {
+   "name": "one-mark",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": true,
+   "why": "1.0.0 is fixed by 1.1.0"
+  },
+  {
+   "name": "two-marks",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-02"
+    }
+   ],
+   "ok": true,
+   "why": "newest-first, both fixed by the newest"
+  },
+  {
+   "name": "time-without-millis",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00Z",
+     "ref": "A"
+    }
+   ],
+   "ok": true,
+   "why": "the time may omit milliseconds"
+  },
+  {
+   "name": "unknown-top-level-key",
+   "ok": false,
+   "why": "strict grammar: a typo must never drop a mark",
+   "extra": {
+    "unsafes": [
+     {
+      "version": "1.0.0",
+      "fixed": "1.1.0",
+      "at": "2026-12-04T10:00:00.000Z",
+      "ref": "BSA-2026-01"
+     }
+    ]
+   },
+   "problem": "unknown top-level key"
+  },
+  {
+   "name": "not-a-list",
+   "unsafe": {
+    "version": "1.0.0"
+   },
+   "ok": false,
+   "why": "unsafe must be a list",
+   "problem": "not a list"
+  },
+  {
+   "name": "too-many",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "at most 256 marks (the one mark, repeated 257 times by the reader)",
+   "repeat": 257,
+   "problem": "more than 256"
+  },
+  {
+   "name": "mark-not-object",
+   "unsafe": [
+    "1.0.0"
+   ],
+   "ok": false,
+   "why": "a mark is an object",
+   "problem": "not an object"
+  },
+  {
+   "name": "extra-mark-key",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "A",
+     "why": "x"
+    }
+   ],
+   "ok": false,
+   "why": "exactly four keys",
+   "problem": "has keys"
+  },
+  {
+   "name": "missing-mark-key",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z"
+    }
+   ],
+   "ok": false,
+   "why": "ref is required",
+   "problem": "has keys"
+  },
+  {
+   "name": "version-not-held",
+   "unsafe": [
+    {
+     "version": "1.0.5",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "the marked release must be in the history",
+   "problem": "which is not in the history"
+  },
+  {
+   "name": "fixed-not-held",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.5",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "the fixing release must be in the history",
+   "problem": "which is not in the history"
+  },
+  {
+   "name": "fixed-not-newer",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.0.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "fixed must be newer than the marked release",
+   "problem": "not newer"
+  },
+  {
+   "name": "fixed-same",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "a release cannot fix itself",
+   "problem": "not newer"
+  },
+  {
+   "name": "fixed-is-marked",
+   "unsafe": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "the fixing release must itself be above the floor",
+   "problem": "itself marked"
+  },
+  {
+   "name": "newest-marked",
+   "unsafe": [
+    {
+     "version": "1.2.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "the newest release can never be marked: nothing newer fixes it",
+   "problem": "not newer"
+  },
+  {
+   "name": "duplicate",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "a release is marked once",
+   "problem": "marked twice"
+  },
+  {
+   "name": "not-newest-first",
+   "unsafe": [
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "marks are newest-first",
+   "problem": "not newest-first"
+  },
+  {
+   "name": "bad-version",
+   "unsafe": [
+    {
+     "version": "1.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "versions are x.y.z",
+   "problem": "malformed version"
+  },
+  {
+   "name": "bad-at",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04",
+     "ref": "A"
+    }
+   ],
+   "ok": false,
+   "why": "a full UTC time",
+   "problem": "malformed time"
+  },
+  {
+   "name": "bad-ref",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA 2026 01"
+    }
+   ],
+   "ok": false,
+   "why": "an advisory id: letters, digits, dot, dash, underscore",
+   "problem": "malformed ref"
+  },
+  {
+   "name": "long-ref",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+   ],
+   "ok": false,
+   "why": "at most 40 characters",
+   "problem": "malformed ref"
+  }
+ ],
+ "accept": [
+  {
+   "name": "unmarked-then-marked",
+   "incoming": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": true,
+   "why": "a mark may arrive with no new release"
+  },
+  {
+   "name": "same-marks-again",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": true,
+   "why": "re-fetching the same history"
+  },
+  {
+   "name": "changed-fixed",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "B"
+    }
+   ],
+   "ok": false,
+   "why": "1.0.0's mark changed (fixed and ref): a mark is never changed"
+  },
+  {
+   "name": "more-marks",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "B"
+    },
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "1.1.0 fixes 1.0.0 but is now marked itself"
+  },
+  {
+   "name": "more-marks-valid",
+   "held": [
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "B"
+    },
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": true,
+   "why": "a superset of the held marks"
+  },
+  {
+   "name": "replay-without-mark",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "the pre-mark history at the SAME newest release must not lift the mark"
+  },
+  {
+   "name": "replay-lacking-one",
+   "held": [
+    {
+     "version": "1.1.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "B"
+    },
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "0.9.0",
+     "fixed": "1.2.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "ok": false,
+   "why": "a held mark is missing"
+  },
+  {
+   "name": "changed-ref",
+   "held": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "incoming": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-09"
+    }
+   ],
+   "ok": false,
+   "why": "a mark is never changed"
+  }
+ ],
+ "verdicts": [
+  {
+   "name": "marked-release",
+   "file": "../served/genuine-1.0.0.html",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "verdict": "genuine",
+   "mark": "BSA-2026-01",
+   "why": "genuine, and the verdict carries the mark"
+  },
+  {
+   "name": "unmarked-release",
+   "file": "../served/genuine-1.2.0.html",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "verdict": "genuine",
+   "mark": null,
+   "why": "another release's mark is not this one's"
+  },
+  {
+   "name": "shared-runtime-not-marked",
+   "file": "../served/genuine-1.1.0-shared-runtime.html",
+   "unsafe": [
+    {
+     "version": "1.0.0",
+     "fixed": "1.1.0",
+     "at": "2026-12-04T10:00:00.000Z",
+     "ref": "BSA-2026-01"
+    }
+   ],
+   "verdict": "genuine",
+   "mark": null,
+   "why": "1.1.0 shares 1.0.0's runtime; the mark follows the matched release"
+  },
+  {
+   "name": "no-marks",
+   "file": "../served/genuine-1.0.0.html",
+   "verdict": "genuine",
+   "mark": null,
+   "why": "a history without marks: every genuine verdict is unmarked"
+  }
+ ]
+}
