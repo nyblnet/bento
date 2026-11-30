@@ -15,6 +15,7 @@
 
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
 import { counted, summarize, toCSV } from '../form/src/results.ts'
+import { OTHER_ID } from '../form/src/model.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -205,6 +206,87 @@ H('CSV: odd responses do not break the export')
   const rows = csv.split('\r\n')
   ok(rows.length === 5, 'a time no calendar can hold does not throw')
   ok(rows.includes('r1,,rev1,ok,') && rows.includes('r2,1969-12-31T23:59:59Z,rev1,neg,') && rows.includes('r3,2026-11-30T12:00:00Z,rev1,frac,'), 'it exports as an empty cell; other times are ISO 8601 UTC to the second')
+}
+
+// ───────────────────────────────────────────── the second batch of types
+
+const NEW: Item[] = [
+  { id: 'yn', type: 'yesno', label: 'Coming' },
+  { id: 'rt', type: 'rating', label: 'Stars', max: 4 },
+  { id: 'rk', type: 'ranking', label: 'Order', options: [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }, { id: 'c', label: 'Water' }] },
+  { id: 'g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Bad' }, { id: 'c2', label: 'Good' }] },
+  { id: 'gm', type: 'matrix', label: 'Days', multiple: true, rows: [{ id: 'r1', label: 'Week 1' }], options: [{ id: 'mo', label: 'Mon' }, { id: 'tu', label: 'Tue, late' }] },
+  { id: 'tm', type: 'time', label: 'At' },
+  { id: 'em', type: 'email', label: 'Email' },
+  { id: 'ur', type: 'url', label: 'Site' },
+  { id: 'ph', type: 'phone', label: 'Phone' },
+  { id: 'ok', type: 'consent', label: 'I agree' },
+  { id: 'c', type: 'choice', label: 'Pick', other: true, options: [{ id: 'o1', label: 'One' }, { id: 'o2', label: 'Two' }] },
+  { id: 'm', type: 'multi', label: 'Many', other: true, options: [{ id: 'o1', label: 'One' }] },
+]
+const newForm = (responses: Response[]): FormDoc => ({
+  format: FORMAT, version: 1, docId: 'doc-1', title: 'T', pages: [{ id: 'p1', items: NEW }],
+  responses: Object.fromEntries(responses.map((r) => [r.rid, r])),
+})
+const NEWR = [
+  resp('r1', 0, { yn: 'yes', rt: 4, rk: ['a', 'b', 'c'], g: { r1: 'c2', r2: 'c2' }, gm: { r1: ['mo', 'tu'] }, tm: '09:30', em: 'ada@example.org', ur: 'https://example.org', ph: '+44 20 7946 0958', ok: 'yes', c: OTHER_ID, 'c~other': 'A third, "odd" one', m: ['o1', OTHER_ID], 'm~other': '=SUM(A1)' }),
+  resp('r2', 1, { yn: 'no', rt: 2, rk: ['b', 'a', 'c'], g: { r1: 'c1' }, gm: { r1: ['tu'] }, tm: '18:00', c: 'o1', 'c~other': 'stale text', m: ['o1'] }),
+  resp('r3', 2, { yn: 'yes', rt: 3, rk: ['b', 'c', 'a'], c: OTHER_ID, 'c~other': 'Newest other', m: [OTHER_ID] }),
+  resp('rT', 3, { yn: 'no', rt: 1, rk: ['c', 'b', 'a'], g: { r1: 'c1', r2: 'c1' }, ok: 'yes', c: OTHER_ID, 'c~other': 'TESTER' }, { test: true }),
+]
+
+H('summarize: the new types')
+{
+  const d = newForm(NEWR)
+  const s = by(d)
+  ok(s.yn.answered === 3 && J(s.yn.counts) === J([{ id: 'yes', label: 'Yes', n: 2 }, { id: 'no', label: 'No', n: 1 }]), 'yesno: counts of yes and no (the test response is left out)')
+  ok(s.rt.answered === 3 && ns(s.rt) === '0,1,1,1' && s.rt.mean === 3 && s.rt.median === 3 && s.rt.min === 2 && s.rt.max === 4, 'rating: a count per step of 1..max, and statistics, like a scale')
+  ok(s.rk.answered === 3 && J(s.rk.ranks) === J([{ id: 'b', label: 'Coffee', mean: 4 / 3 }, { id: 'a', label: 'Tea', mean: 2 }, { id: 'c', label: 'Water', mean: 8 / 3 }]),
+    'ranking: average rank per option, lowest (best) first')
+  ok(s.rk.counts === undefined && s.rk.texts === undefined, 'ranking carries no counts and no texts')
+  ok(s.g.answered === 2 && J(s.g.rows) === J([
+    { id: 'r1', label: 'Food', answered: 2, counts: [{ id: 'c1', label: 'Bad', n: 1 }, { id: 'c2', label: 'Good', n: 1 }] },
+    { id: 'r2', label: 'Venue', answered: 1, counts: [{ id: 'c1', label: 'Bad', n: 0 }, { id: 'c2', label: 'Good', n: 1 }] },
+  ]), 'matrix: per row, how many answered it and a count per column')
+  ok(s.gm.answered === 2 && J(s.gm.rows![0].counts.map((c) => c.n)) === J([1, 2]) && s.gm.rows![0].answered === 2, 'matrix (multiple): each ticked column counts; answered counts respondents')
+  ok(J(s.tm.texts) === J(['18:00', '09:30']) && J(s.em.texts) === J(['ada@example.org']) && J(s.ur.texts) === J(['https://example.org']) && J(s.ph.texts) === J(['+44 20 7946 0958']),
+    'time, email, url, phone: the answers, newest first')
+  ok(s.ok.answered === 1 && J(s.ok.counts) === J([{ id: 'yes', label: 'Agreed', n: 1 }]), 'consent: how many agreed')
+  ok(s.c.answered === 3 && J(s.c.counts) === J([{ id: 'o1', label: 'One', n: 1 }, { id: 'o2', label: 'Two', n: 0 }, { id: OTHER_ID, label: 'Other', n: 2 }]), 'choice with "Other": Other is counted as a row of its own, last')
+  ok(J(s.c.otherTexts) === J(['Newest other', 'A third, "odd" one']), 'and its texts are listed newest first: not the stale text of someone who chose a real option, not the test response')
+  ok(s.m.answered === 3 && ns(s.m) === '2,2' && J(s.m.otherTexts) === J(['=SUM(A1)']), 'multi with "Other": counted beside the real options; a tick with no text lists nothing')
+  ok(by(newForm([])).rk.ranks!.length === 0 && by(newForm([])).g.rows!.every((r) => r.answered === 0), 'no answers: no ranks, zeroed rows')
+  const plain = by(form(ITEMS, RESPONSES))
+  ok(plain.pet.counts!.length === 3 && plain.pet.otherTexts === undefined && plain.pet.ranks === undefined && plain.pet.rows === undefined, 'a question without "Other" has no Other row and none of the new fields')
+
+  const tie = by(newForm([resp('a', 0, { rk: ['a', 'b', 'c'] }), resp('b', 1, { rk: ['b', 'a', 'c'] })]))
+  ok(J(tie.rk.ranks!.map((r) => r.id)) === J(['a', 'b', 'c']), 'ranking: a tie keeps the item\'s order')
+  const wrong = by(newForm([resp('a', 0, { yn: 'maybe', rt: 5, rk: ['a', 'b'], g: { r1: 'zz', gone: 'c1' }, gm: { r1: 'mo' }, tm: '  ', em: 7, ur: ['x'], ph: null, ok: 'no', c: '~Other', m: 'o1' })]))
+  ok(Object.values(wrong).every((x) => x.answered === 0), 'a stored answer of the wrong shape counts as no answer for every new type (rating 5 is off a 1..4 scale; a partial order is no order)')
+  const proto = by(newForm([{ rid: 'a', at: 1, rev: 'r', answers: { g: Object.create({ r1: 'c1' }), c: OTHER_ID, ...Object.create({ 'c~other': 'inherited' }) } } as unknown as Response]))
+  ok(proto.g.answered === 0 && proto.c.otherTexts!.length === 0, 'an inherited matrix row or "Other" text is not an answer')
+}
+
+H('CSV: the new types, exactly')
+{
+  const csv = toCSV(newForm(NEWR))
+  const want = [
+    'response,submitted,revision,Coming,Stars,Order: Tea,Order: Coffee,Order: Water,Grid: Food,Grid: Venue,Days: Week 1,At,Email,Site,Phone,I agree,Pick,Pick: Other,Many: One,Many: Other',
+    'r1,2026-11-30T12:00:00Z,rev1,TRUE,4,1,2,3,Good,Good,"Mon; Tue, late",09:30,ada@example.org,https://example.org,\'+44 20 7946 0958,TRUE,Other,"A third, ""odd"" one",TRUE,\'=SUM(A1)',
+    'r2,2026-11-30T12:01:00Z,rev1,FALSE,2,2,1,3,Bad,,"Tue, late",18:00,,,,,One,,TRUE,',
+    'r3,2026-11-30T12:02:00Z,rev1,TRUE,3,3,1,2,,,,,,,,,Other,Newest other,FALSE,',
+    '',
+  ].join('\r\n')
+  ok(csv === want, 'yesno TRUE/FALSE; rating a number; ranking a rank per option; matrix a label per row ("; " joined when multiple); consent TRUE or empty; "Other" in a column of its own')
+  if (csv !== want) console.log(J(csv), '\n', J(want))
+  const rows = csv.split('\r\n').slice(0, -1)
+  ok(rows.every((l) => l.split(',').length >= 20) && !csv.includes('TESTER') && !csv.includes('stale text'), 'the test response and a stale "Other" text are not exported')
+  ok(rows[1].includes(",'+44") && rows[1].endsWith(",'=SUM(A1)"), 'a phone number opening with + and an "Other" text opening with = are defused like any text')
+  ok(/,1,2,3,/.test(rows[1]) && /,2,1,3,/.test(rows[2]), 'rank columns hold bare numbers')
+  const plain = toCSV(form(ITEMS, RESPONSES)).split('\r\n')[0]
+  ok(plain === 'response,submitted,revision,Name,Pet,Likes: Tea,Likes: Coffee,Likes: Water,Age,Rating,When,City,Why', 'a form without "Other" gains no column')
+  const odd = toCSV(newForm([resp('a', 0, { rk: ['a', 'b'], g: { r1: 'zz' }, gm: { r1: ['zz'] }, ok: 'no', yn: 'maybe', c: 'gone', m: [] })])).split('\r\n')[1]
+  ok(odd === 'a,2026-11-30T12:00:00Z,rev1,,,,,,,,,,,,,,,,,', 'answers of the wrong shape export as empty cells, never as FALSE or 0')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

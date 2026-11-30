@@ -17,11 +17,18 @@
 //      the document, and never from a preview.
 
 import { t } from './i18n.ts'
-import { ITEM_TYPES, type Answer, type Answers, type Item, type Page } from './model.ts'
-import { cleanAnswers, scaleRange, validate, visibleIds } from './logic.ts'
+import {
+  ITEM_TYPES, MAX_TEXT_ANSWER, OTHER_ID, otherKey, readAnswer,
+  type Answer, type Answers, type Item, type MatrixAnswer, type Page,
+} from './model.ts'
+import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 
 const DRAFT_DELAY = 400
+/** The text beside "Other" is a few words, not an essay. */
+const OTHER_MAX = 500
+/** Below this the grid of a matrix becomes one group per row. */
+const NARROW = '(max-width: 559.98px)'
 
 let mounts = 0
 
@@ -39,6 +46,8 @@ interface QNode {
   setError(msg: string | null): void
   /** the id an error-summary link points at */
   anchor: string
+  /** let go of anything that outlives the node (a media-query listener) */
+  dispose?(): void
 }
 
 export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
@@ -80,12 +89,17 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     let draft: Answers | null = null
     try { draft = o.loadDraft() } catch { draft = null }
     if (!draft || typeof draft !== 'object') return
+    // a draft came out of storage: it is read like a stranger's answers
     for (const page of doc.pages) for (const item of page.items) {
-      if (!isQuestion(item) || !Object.hasOwn(draft, item.id)) continue
-      const v: unknown = draft[item.id]
-      if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ||
-          (Array.isArray(v) && v.every((x) => typeof x === 'string'))) {
-        answers[item.id] = v as Answer
+      if (!isQuestion(item)) continue
+      if (Object.hasOwn(draft, item.id)) {
+        const v = readAnswer(draft[item.id])
+        if (v !== undefined) answers[item.id] = v
+      }
+      const k = otherKey(item.id)
+      if (hasOther(item) && Object.hasOwn(draft, k)) {
+        const text: unknown = draft[k]
+        if (typeof text === 'string' && text.length <= MAX_TEXT_ANSWER) answers[k] = text
       }
     }
   }
@@ -100,7 +114,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   function setAnswer(id: string, v: Answer | undefined): void {
-    if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) delete answers[id]
+    const none = v === undefined || v === '' || (typeof v === 'object' && !(Array.isArray(v) ? v : Object.keys(v)).length)
+    if (none) delete answers[id]
     else answers[id] = v
     refresh()
     scheduleDraft()
@@ -128,8 +143,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     updateNav()
   }
 
-  function renderPage(): void {
+  /** Forget every rendered question. */
+  function dropNodes(): void {
+    for (const n of nodes.values()) n.dispose?.()
     nodes.clear()
+  }
+
+  function renderPage(): void {
+    dropNodes()
     badNumber.clear()
     itemsEl?.replaceChildren()
     syncPage()
@@ -152,6 +173,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         want.push(n)
       } else if (n) {
         n.el.remove()
+        n.dispose?.()
         nodes.delete(item.id)
         badNumber.delete(item.id)
       }
@@ -210,7 +232,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     switch (p.code) {
       case 'required':
         if (item?.type === 'multi') return t('Choose at least one option.')
-        if (item?.type === 'choice' || item?.type === 'dropdown' || item?.type === 'scale') return t('Choose an option.')
+        if (item?.type === 'matrix') return t('Answer every row.')
+        if (item?.type === 'ranking') return t('Put these in order, or tick "Keep this order".')
+        if (item?.type === 'consent') return t('Tick the box to continue.')
+        if (item?.type === 'choice' || item?.type === 'dropdown' || item?.type === 'scale' ||
+            item?.type === 'yesno' || item?.type === 'rating') return t('Choose an option.')
         return t('This question needs an answer.')
       case 'tooLong':
         return typeof item?.maxLength === 'number'
@@ -223,6 +249,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         return typeof item?.max === 'number' ? t('Enter {n} or less.', { n: item.max }) : t('This number is too large.')
       case 'badDate': return t('Enter a real date.')
       case 'badOption': return t('Choose one of the listed options.')
+      case 'badTime': return t('Enter a time, like 14:30.')
+      case 'badEmail': return t('Enter an email address, like name@example.com.')
+      case 'badUrl': return t('Enter a web address that starts with http:// or https://.')
+      case 'badPhone': return t('Enter a phone number: digits, spaces and + - ( ) only, with at least 6 digits.')
+      case 'otherEmpty': return t('Say what your other answer is.')
       default: return t('Check this answer.')
     }
   }
@@ -415,6 +446,49 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       return b
     }
 
+    /** The "Other" row of a choice or multi: one more pick, and the text
+     *  field that says what the other thing is. The text is kept under its
+     *  own key, and cleanAnswers drops it whenever "Other" is not chosen. */
+    const otherRow = (type: 'radio' | 'checkbox', i: number, checked: boolean, choose: () => void): { input: HTMLInputElement; row: HTMLElement } => {
+      const input = pick(type, i, t('Other'), checked)
+      const k = otherKey(item.id)
+      const text = h('input', 'fm-input fm-fill-other-text')
+      text.type = 'text'
+      text.dir = 'auto'
+      text.maxLength = OTHER_MAX
+      text.autocomplete = 'off'
+      text.setAttribute('aria-label', t('Other: {label}', { label: labelOf(item) }))
+      const had = answers[k]
+      text.value = typeof had === 'string' ? had : ''
+      text.addEventListener('input', () => {
+        // typing an "other" answer is choosing it
+        if (text.value && !input.checked) { input.checked = true; choose() }
+        setAnswer(k, text.value)
+      })
+      const row = h('div', 'fm-fill-other')
+      row.append(labelFor(input), text)
+      return { input, row }
+    }
+
+    /** A one-line field of a type the browser has a keyboard for. */
+    const typed = (type: string, mode: string | null, value: unknown): HTMLInputElement => {
+      const input = h('input')
+      input.type = type
+      if (mode) input.inputMode = mode
+      // an answer to a stranger's form is not something to offer from, or save to, autofill
+      input.autocomplete = 'off'
+      input.spellcheck = false
+      input.setAttribute('autocapitalize', 'none')
+      input.value = typeof value === 'string' ? value : ''
+      const read = (): void => setAnswer(item.id, input.value)
+      input.addEventListener('input', read)
+      input.addEventListener('change', read)
+      single(input)
+      return input
+    }
+
+    let dispose: (() => void) | undefined
+
     switch (item.type) {
       case 'paragraph': {
         const ta = h('textarea')
@@ -480,6 +554,13 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         })
         const list = h('div', 'fm-fill-opts')
         list.append(...inputs.map(labelFor))
+        if (hasOther(item)) {
+          const choose = (): void => setAnswer(item.id, OTHER_ID)
+          const other = otherRow('radio', inputs.length, cur === OTHER_ID, choose)
+          other.input.addEventListener('change', () => { if (other.input.checked) choose() })
+          inputs.push(other.input)
+          list.append(other.row)
+        }
         fs.append(list)
         if (!required && inputs.length) fs.append(clearButton(inputs))
         invalid = [fs]
@@ -491,23 +572,35 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         const opts = item.options ?? []
         const chosen = Array.isArray(cur) ? cur : []
         const inputs = opts.map((opt, i) => pick('checkbox', i, opt.label, chosen.includes(opt.id)))
-        for (const input of inputs) {
-          input.addEventListener('change', () => {
-            setAnswer(item.id, opts.filter((_, i) => inputs[i].checked).map((x) => x.id))
-          })
+        let otherInput: HTMLInputElement | null = null
+        const read = (): void => {
+          const ids = opts.filter((_, i) => inputs[i].checked).map((x) => x.id)
+          if (otherInput?.checked) ids.push(OTHER_ID)
+          setAnswer(item.id, ids)
         }
+        for (const input of inputs) input.addEventListener('change', read)
         const list = h('div', 'fm-fill-opts')
         list.append(...inputs.map(labelFor))
+        if (hasOther(item)) {
+          const other = otherRow('checkbox', inputs.length, chosen.includes(OTHER_ID), read)
+          otherInput = other.input
+          otherInput.addEventListener('change', read)
+          inputs.push(otherInput)
+          list.append(other.row)
+        }
         fs.append(list)
         invalid = inputs
         focusEl = () => (inputs[0] ?? fs).focus()
         break
       }
-      case 'scale': {
+      case 'scale':
+      case 'rating': {
         const fs = group('radiogroup')
         // the same ends the validator and the results use
-        const { min, max } = scaleRange(item)
+        const { min, max } = item.type === 'rating' ? { min: 1, max: ratingMax(item) } : scaleRange(item)
         const row = h('div', 'fm-fill-scale')
+        // a rating is a row of numbered boxes: the number is the label, never a star or a colour
+        if (item.type === 'rating') row.classList.add('fm-fill-rate')
         const inputs: HTMLInputElement[] = []
         const steps = h('div', 'fm-fill-steps')
         for (let v = min; v <= max; v++) {
@@ -541,6 +634,245 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
         break
       }
+      case 'yesno': {
+        const fs = group('radiogroup')
+        const inputs = (['yes', 'no'] as const).map((v, i) => {
+          const input = pick('radio', i, v === 'yes' ? t('Yes') : t('No'), cur === v)
+          input.addEventListener('change', () => { if (input.checked) setAnswer(item.id, v) })
+          return input
+        })
+        const list = h('div', 'fm-fill-opts')
+        list.append(...inputs.map(labelFor))
+        fs.append(list)
+        if (!required) fs.append(clearButton(inputs))
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0]).focus()
+        break
+      }
+      case 'consent': {
+        // one box whose label is the statement itself
+        const input = h('input')
+        input.type = 'checkbox'
+        input.id = base
+        input.checked = cur === 'yes'
+        if (required) input.setAttribute('aria-required', 'true')
+        input.addEventListener('change', () => setAnswer(item.id, input.checked ? 'yes' : undefined))
+        const label = h('label', 'fm-fill-opt fm-fill-consent')
+        label.htmlFor = base
+        const words = h('span', 'fm-fill-consent-text')
+        caption(words)
+        label.append(input, words)
+        wrap.append(label, ...heads)
+        described = input
+        invalid = [input]
+        focusEl = () => input.focus()
+        break
+      }
+      case 'time': {
+        const input = typed('time', null, cur)
+        input.removeAttribute('autocapitalize')
+        break
+      }
+      case 'email': typed('email', 'email', cur); break
+      case 'url': typed('url', 'url', cur); break
+      case 'phone': typed('tel', 'tel', cur); break
+      case 'ranking': {
+        const fs = group('group')
+        const opts = item.options ?? []
+        const total = opts.length
+        const nameOfId = (id: string): string => opts.find((x) => x.id === id)?.label.trim() || t('Untitled option')
+        const ids = new Set(opts.map((x) => x.id))
+        const ranked = Array.isArray(cur) && cur.length === ids.size && new Set(cur).size === ids.size && cur.every((x) => ids.has(x))
+        // The item's own order is only where the list starts. It is not an
+        // answer until the respondent moves something or says it stands.
+        const order: string[] = ranked ? [...(cur as string[])] : opts.map((x) => x.id)
+
+        const hint = h('p', 'fm-fill-help', t('Put these in order with the Move up and Move down buttons. Number 1 comes first.'))
+        hint.id = `${base}-rank`
+        describedBy.push(hint.id)
+        const live = h('p', 'fm-fill-sr')
+        live.setAttribute('aria-live', 'polite')
+        const keep = pick('checkbox', total, t('Keep this order'), ranked)
+        keep.addEventListener('change', () => setAnswer(item.id, keep.checked ? [...order] : undefined))
+
+        const list = h('ol', 'fm-fill-rank')
+        // list-style: none costs a list its role in some screen readers
+        list.setAttribute('role', 'list')
+        const names: HTMLElement[] = []
+        const ups: HTMLButtonElement[] = []
+        const downs: HTMLButtonElement[] = []
+        const paint = (): void => {
+          order.forEach((id, i) => {
+            const label = nameOfId(id)
+            names[i].textContent = label
+            ups[i].setAttribute('aria-label', t('Move {label} up. It is number {n} of {total}.', { label, n: i + 1, total }))
+            downs[i].setAttribute('aria-label', t('Move {label} down. It is number {n} of {total}.', { label, n: i + 1, total }))
+          })
+        }
+        const move = (i: number, by: 1 | -1): void => {
+          const j = i + by
+          if (j < 0 || j >= total) return
+          const id = order[i]
+          order[i] = order[j]
+          order[j] = id
+          // The rows stay where they are and trade their words, so nothing
+          // holding focus is taken out of the page; focus then follows the
+          // option that moved.
+          paint()
+          keep.checked = true
+          setAnswer(item.id, [...order])
+          live.textContent = t('{label} is now number {n} of {total}.', { label: nameOfId(id), n: j + 1, total })
+          const same = by < 0 ? ups[j] : downs[j]
+          const turn = by < 0 ? downs[j] : ups[j]
+          ;(same.disabled ? turn : same).focus()
+        }
+        opts.forEach((_, i) => {
+          const li = h('li', 'fm-fill-rank-row')
+          const name = h('span', 'fm-fill-rank-name')
+          name.dir = 'auto'
+          const up = h('button', 'fm-btn fm-fill-rank-btn', t('Move up'))
+          const down = h('button', 'fm-btn fm-fill-rank-btn', t('Move down'))
+          up.type = 'button'
+          down.type = 'button'
+          up.disabled = i === 0
+          down.disabled = i === total - 1
+          up.addEventListener('click', () => move(i, -1))
+          down.addEventListener('click', () => move(i, 1))
+          names.push(name)
+          ups.push(up)
+          downs.push(down)
+          li.append(h('span', 'fm-fill-rank-n', `${i + 1}.`), name, up, down)
+          list.append(li)
+        })
+        paint()
+        fs.append(hint, list)
+        if (total) fs.append(labelFor(keep))
+        fs.append(live)
+        invalid = [keep]
+        focusEl = () => (downs.find((b) => !b.disabled) ?? (total ? keep : fs)).focus()
+        break
+      }
+      case 'matrix': {
+        const fs = group('group')
+        const rows = item.rows ?? []
+        const cols = item.options ?? []
+        const multiple = item.multiple === true
+        const rowName = (i: number): string => rows[i].label.trim() || t('Row {n}', { n: i + 1 })
+        const colName = (i: number): string => cols[i].label.trim() || t('Column {n}', { n: i + 1 })
+        const state = (): MatrixAnswer => {
+          const a = answers[item.id]
+          return a && typeof a === 'object' && !Array.isArray(a) ? a : {}
+        }
+        const at = (rowId: string): string | string[] | undefined => {
+          const a = state()
+          return Object.hasOwn(a, rowId) ? a[rowId] : undefined
+        }
+        let inputs: HTMLInputElement[] = []
+        const cell = (ri: number, ci: number): HTMLInputElement => {
+          const row = rows[ri], col = cols[ci]
+          const input = h('input')
+          input.type = multiple ? 'checkbox' : 'radio'
+          // one name per row: a row of radios is one group, with its own arrow keys
+          input.name = `${base}-r${ri}`
+          input.id = `${base}-r${ri}-c${ci}`
+          const had = at(row.id)
+          input.checked = Array.isArray(had) ? had.includes(col.id) : had === col.id
+          input.addEventListener('change', () => {
+            const next: MatrixAnswer = { ...state() }
+            if (!multiple) {
+              if (input.checked) next[row.id] = col.id
+            } else {
+              const was = at(row.id)
+              const set = new Set(Array.isArray(was) ? was : [])
+              if (input.checked) set.add(col.id)
+              else set.delete(col.id)
+              // kept in column order, so the answer reads the same however it was ticked
+              const list = cols.filter((c) => set.has(c.id)).map((c) => c.id)
+              if (list.length) next[row.id] = list
+              else delete next[row.id]
+            }
+            setAnswer(item.id, next)
+          })
+          inputs.push(input)
+          return input
+        }
+        const holder = h('div', 'fm-fill-matrix')
+        const draw = (narrow: boolean): void => {
+          inputs = []
+          if (narrow) {
+            // a grid does not fit a phone: the same questions, one group per row
+            holder.replaceChildren(...rows.map((_, ri) => {
+              const sub = h('fieldset', 'fm-fill-group fm-fill-matrix-row')
+              if (!multiple) sub.setAttribute('role', 'radiogroup')
+              const legend = h('legend', 'fm-fill-matrix-legend', rowName(ri))
+              legend.dir = 'auto'
+              legend.id = `${base}-r${ri}-legend`
+              sub.setAttribute('aria-labelledby', legend.id)
+              const list = h('div', 'fm-fill-opts')
+              cols.forEach((_c, ci) => {
+                const input = cell(ri, ci)
+                const label = h('label', 'fm-fill-opt')
+                const span = h('span', undefined, colName(ci))
+                span.dir = 'auto'
+                label.htmlFor = input.id
+                label.append(input, span)
+                list.append(label)
+              })
+              sub.append(legend, list)
+              return sub
+            }))
+            return
+          }
+          const table = h('table', 'fm-fill-grid')
+          const head = h('tr')
+          head.append(h('td'))
+          cols.forEach((_c, ci) => {
+            const th = h('th', undefined, colName(ci))
+            th.scope = 'col'
+            th.dir = 'auto'
+            head.append(th)
+          })
+          const thead = h('thead')
+          thead.append(head)
+          const tbody = h('tbody')
+          rows.forEach((_r, ri) => {
+            const tr = h('tr')
+            const th = h('th', undefined, rowName(ri))
+            th.scope = 'row'
+            th.dir = 'auto'
+            tr.append(th)
+            cols.forEach((_c, ci) => {
+              const input = cell(ri, ci)
+              // the control's own name carries both headers, so it reads whole out of table mode too
+              input.setAttribute('aria-label', t('{row}: {option}', { row: rowName(ri), option: colName(ci) }))
+              const label = h('label', 'fm-fill-cell')
+              label.append(input)
+              const td = h('td')
+              td.append(label)
+              tr.append(td)
+            })
+            tbody.append(tr)
+          })
+          table.append(thead, tbody)
+          const scroller = h('div', 'fm-fill-grid-scroll')
+          scroller.append(table)
+          holder.replaceChildren(scroller)
+        }
+        const mql = window.matchMedia(NARROW)
+        const onWidth = (): void => draw(mql.matches)
+        mql.addEventListener('change', onWidth)
+        dispose = () => mql.removeEventListener('change', onWidth)
+        draw(mql.matches)
+        fs.append(holder)
+        if (!required && rows.length && cols.length) {
+          const clear = clearButton([])
+          clear.addEventListener('click', () => { for (const i of inputs) i.checked = false })
+          fs.append(clear)
+        }
+        invalid = [fs]
+        focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
+        break
+      }
       default: {
         const input = h('input')
         input.type = 'text'
@@ -562,6 +894,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       el: wrap,
       anchor: base,
       focus: () => focusEl(),
+      ...(dispose ? { dispose } : {}),
       setError(msg) {
         err.hidden = !msg
         // "Error:" in words: the red is not the only signal
@@ -579,7 +912,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   // ───────────────────────────────────────────────────────────── the form
 
   function showForm(): void {
-    nodes.clear()
+    dropNodes()
     badNumber.clear()
     const form = h('form', 'fm-fill-form')
     form.noValidate = true
@@ -749,6 +1082,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       clearTimeout(draftTimer)
       try { o.saveDraft({ ...answers }) } catch { /* nothing to show */ }
     }
+    dropNodes()
     root.replaceChildren()
   }
 }
