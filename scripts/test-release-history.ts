@@ -12,13 +12,13 @@
 
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { derivePins } from './lib/release-pins.mjs'
-import { nextHistory, acceptHistory, matchRelease, historyProblems } from './lib/release-history.mjs'
-import { verifyEnvelope } from './sign-payload.mjs'
+import { nextHistory, acceptHistory, matchRelease, historyProblems, liveHistoryProblem } from './lib/release-history.mjs'
+import { signPayload, verifyEnvelope } from './sign-payload.mjs'
 
 let failures = 0
 let checks = 0
@@ -199,6 +199,109 @@ console.log('\nsign-history.mjs, end to end with a TEST key')
   const rel = (extra: string[]) => { try { execFileSync('node', [join(dirname(script), 'release.mjs'), ...extra], { stdio: 'pipe' }); return '' } catch (e) { return String((e as { stderr?: Buffer }).stderr ?? '') } }
   ok(/--mark-unsafe needs --ref/.test(rel(['--mark-unsafe', '1.0.0'])), 'G5 release.mjs refuses --mark-unsafe without --ref, before building')
   ok(/each take a value/.test(rel(['--mark-unsafe', '--ref', 'A'])), 'G5 release.mjs refuses a flag with no value')
+
+  // a mark is never dropped quietly: a missing --held, an argument nobody reads
+  let n5 = 0
+  const run = (cli: string, extra: string[]) => {
+    const out = join(dir, `g5-${n5++}.json`)
+    try {
+      execFileSync('node', [cli, '--app', 'bento-test', '--version', '1.3.0', '--shell', shell, '--pins', pins,
+        '--key', join(dir, 'key.json'), '--public', join(dir, 'public.json'), '--out', out, ...extra], { stdio: 'pipe' })
+      return { signed: existsSync(out), err: '' }
+    } catch (e) { return { signed: existsSync(out), err: String((e as { stderr?: Buffer }).stderr ?? e) } }
+  }
+  const seed = join(dir, 'seed.json'); writeFileSync(seed, JSON.stringify(first.releases))
+  const h3file = join(dir, 'h3.json')
+  const cliRows = (cli: string): Array<[string, boolean, string]> => {
+    const control = run(cli, ['--held', h3file]), seeded = run(cli, ['--seed', seed])
+    const missing = run(cli, ['--held', join(dir, 'nope.json'), '--seed', seed])
+    const eq = run(cli, ['--held', h3file, '--mark-unsafe=1.1.0', '--ref=T-2'])
+    return [
+      ['control', control.signed && seeded.signed, `G5 positive control: --held alone, and --seed alone, each sign ${control.err}${seeded.err}`],
+      ['held-missing', !missing.signed && /does not exist/.test(missing.err), `G5 a --held file that does not exist is refused, even with --seed (${missing.err.trim().split('\n').find((l) => l.startsWith('sign-history')) ?? 'it signed'})`],
+      ['equals', !eq.signed && /after a space/.test(eq.err), `G5 --mark-unsafe=1.1.0 is refused, never signed without its mark (${eq.err.trim().split('\n').find((l) => l.startsWith('sign-history')) ?? 'it signed'})`],
+    ]
+  }
+  for (const [, c, m] of cliRows(script)) ok(c, m)
+  ok(/unknown argument --mark-unsfe/.test(run(script, ['--held', h3file, '--mark-unsfe', '1.1.0']).err), 'G5 a misspelt flag is refused')
+  ok(/unknown argument 1\.0\.0/.test(run(script, ['--held', h3file, '--mark-unsafe', '1.1.0', '1.0.0', '--ref', 'A']).err), 'G5 a second version after one --mark-unsafe is refused, never ignored')
+  ok(/after a space/.test(rel(['--mark-unsafe=1.0.0', '--ref=A'])), 'G5 release.mjs refuses the "=" form, before building')
+  ok(/unknown argument --mark-unsfe/.test(rel(['--mark-unsfe', '1.0.0'])) && /unknown argument 1\.0\.1/.test(rel(['--mark-unsafe', '1.0.0', '1.0.1', '--ref', 'A'])), 'G5 release.mjs refuses a misspelt flag and a stray word')
+
+  console.log('\n  in-rig mutants of the two scripts, each red on its own row')
+  const here = dirname(script)
+  /** A copy of a script with its edits, its relative imports made absolute. */
+  const mutantOf = (name: string, ...edits: Array<[string, string]>) => {
+    let src = readFileSync(join(here, name), 'utf8')
+    for (const [from, to] of edits) {
+      ok(src.split(from).length === 2, `the mutant's anchor in ${name} occurs exactly once (${from.slice(0, 40)})`)
+      src = src.replace(from, to)
+    }
+    const copy = join(dir, `mutant-${n5++}-${name}`)
+    writeFileSync(copy, src.replace(/from '(\.\/[^']+)'/g, (_m, p: string) => `from ${JSON.stringify(new URL(p, import.meta.url).href)}`))
+    return copy
+  }
+  const onlyRed = (rows: Array<[string, boolean, string]>) => rows.filter(([, c]) => !c).map(([k]) => k).join()
+  const m1 = onlyRed(cliRows(mutantOf('sign-history.mjs',
+    ['if (heldPath && !existsSync(heldPath)) {', 'if (false) {'], ['if (heldPath) {\n', 'if (heldPath && existsSync(heldPath)) {\n'])))
+  ok(m1 === 'held-missing', `mutant "a missing --held is not refused" is red on exactly held-missing (${m1})`)
+  const m2 = onlyRed(cliRows(mutantOf('sign-history.mjs', ['if (stray) {', 'if (false) {'])))
+  ok(m2 === 'equals', `mutant "sign-history ignores arguments it does not read" is red on exactly equals (${m2})`)
+
+  {
+    // without the refusal this call stops at the next one ("--ref needs --mark-unsafe"), so nothing is built
+    const copy = mutantOf('release.mjs', ['if (stray) {', 'if (false) {'])
+    let err = ''
+    try { execFileSync('node', [copy, '--mark-unsafe=1.0.0', '--ref', 'A'], { stdio: 'pipe' }) } catch (e) { err = String((e as { stderr?: Buffer }).stderr ?? '') }
+    ok(/after a space/.test(rel(['--mark-unsafe=1.0.0', '--ref', 'A'])) && !/after a space/.test(err) && /--mark-unsafe needs --ref/.test(err),
+      'mutant "release.mjs ignores arguments it does not read" turns the "=" row red (it stops at a later refusal instead)')
+  }
+
+  console.log('\nthe published tree\'s history must hold everything the live one does (liveHistoryProblem, G5)')
+  const text = (f: string) => readFileSync(join(dir, f), 'utf8')
+  // h2: 1.0.0 and 1.1.0, no mark. h3: adds 1.2.0 and a mark. m2: h2 plus a mark, so the SAME newest release
+  writeFileSync(join(dir, 'm2.json'), JSON.stringify(signPayload(JSON.stringify({ ...verifyEnvelope(text('h2.json'), pub),
+    unsafe: [{ version: '1.0.0', fixed: '1.1.0', at: AT, ref: 'BSA-2026-01' }] }), join(dir, 'key.json'))))
+  const liveRows = async (check: typeof liveHistoryProblem): Promise<Array<[string, boolean, string]>> => {
+    const at200 = (f: string) => ({ status: 200, text: text(f) })
+    const cases: Array<[string, string | null, { status: number; text: string } | null, boolean, string]> = [
+      ['same', 'h3.json', at200('h3.json'), true, 'the same history passes'],
+      ['ahead', 'h3.json', at200('h2.json'), true, 'a tree ahead of the live site (signed, not yet published) passes'],
+      ['first', null, { status: 404, text: '' }, true, 'no history anywhere (an app\'s first) passes'],
+      ['behind', 'h2.json', at200('h3.json'), false, 'a tree missing a live release is refused'],
+      ['mark', 'h2.json', at200('m2.json'), false, 'a tree missing only a live MARK, at the same newest release, is refused'],
+      ['none', null, at200('h3.json'), false, 'a tree with no history, while the live site has one, is refused'],
+      ['gone', 'h3.json', { status: 404, text: '' }, false, 'a held history the live site does not serve is refused'],
+      ['http', 'h3.json', { status: 503, text: '' }, false, 'a live answer of 503 is refused'],
+      ['down', 'h3.json', null, false, 'an unreachable live site is refused'],
+      ['bad', 'h3.json', at200('tampered.json'), false, 'a live history that does not verify is refused'],
+    ]
+    const rows: Array<[string, boolean, string]> = []
+    for (const [k, held, live, pass, why] of cases) {
+      const p = await check({ app: 'bento-test', heldText: held === null ? null : text(held), verify: (raw: string) => verifyEnvelope(raw, pub),
+        fetchLive: async () => { if (!live) throw new Error('offline'); return live } })
+      rows.push([k, pass === (p === null), `G5 live ${k}: ${why} (${p ?? 'no problem'})`])
+    }
+    return rows
+  }
+  for (const [, c, m] of await liveRows(liveHistoryProblem)) ok(c, m)
+  {
+    const lib = readFileSync(join(here, 'lib/release-history.mjs'), 'utf8')
+    const FROM = '  return r.ok ? null : `the published tree'
+    ok(lib.split(FROM).length === 2, "the live mutant's anchor occurs exactly once")
+    const copy = join(dir, 'live-mutant.mjs')
+    writeFileSync(copy, lib.replace(FROM, '  return true ? null : `the published tree').replace("'../../kernel/src/gate1.ts'", JSON.stringify(new URL('../kernel/src/gate1.ts', import.meta.url).href)))
+    const red = onlyRed(await liveRows((await import(copy)).liveHistoryProblem))
+    ok(red === 'behind,mark', `mutant "the live history is not compared" is red on exactly behind and mark (${red})`)
+  }
+  {
+    // the wiring, READ IN THE SOURCE (a real release never runs in a rig)
+    const src = readFileSync(join(here, 'release.mjs'), 'utf8')
+    const gate = src.indexOf('// LIVE HISTORY GATE')
+    ok(gate > src.indexOf('cpSync(published, site') && gate < src.indexOf("'scripts/sign-release.mjs'") && gate < src.indexOf("'scripts/sign-history.mjs'") &&
+      /if \(!args\.includes\('--out'\)\) \{[\s\S]*?await liveHistoryProblem\([\s\S]*?if \(problem\) \{[\s\S]*?process\.exit\(1\)/.test(src.slice(gate, gate + 1600)),
+    'G5 release.mjs, by its source (not run): it makes this check after seeding the site and before it signs, and exits on a problem')
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

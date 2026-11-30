@@ -171,9 +171,21 @@ matters. Neither needs the signing key.
    release fixes a known security problem in earlier ones, pass
    `--mark-unsafe <version> --ref <advisory id>` (repeatable; one `--ref` for
    all, or one per mark). The history then marks each as fixed by this release,
-   and hosts never run a marked release's code: its files open read-only in the
-   newest release until the person updates them. The newest release can never
-   be marked, and a mark is permanent: no later history can drop or change it.
+   and a host that enforces marks won't start a marked release's code: its
+   files open in the newest release instead. **Only bento/home in a
+   browser enforces them**, from the first build that carries its floor checks
+   and against the history it holds when a file opens, so deploy such a build
+   before signing a first mark.
+   The browser extension and the native hosts don't yet, and each must before
+   it launches; a file opened directly in a browser is never affected. The
+   newest release can never be marked, and a mark is permanent: no later
+   history can drop or change it. If the fixing release turns out to have a
+   problem too, a later release marks it the same way.
+
+   Unknown flags and `--flag=value` are refused, so a misspelt mark never
+   passes for a signed one. Before anything is signed, a release also compares
+   the `../bento-site` clone's history with the live one and stops if the clone
+   is behind (or the live one can't be fetched): update the clone first.
 
    The FIRST history is backfilled from every earlier signed release, found in
    the history of the `../bento-site` clone (`scripts/backfill-history.mjs`).
