@@ -21,8 +21,8 @@
 //   OLD_MAIN      main as this change branched from it (dash 0.3.0), the build
 //                 every current file was written by
 //
-// Either ref is fetched (depth 1) when the clone does not have it, which is
-// the CI case. A ref that cannot be had is a FAILURE, never a skip: a rig that
+// Either ref is fetched (depth 1) when a checkout CI made does not have it;
+// any other clone is never changed (scripts/lib/ci-fetch.mjs). A ref that cannot be had is a FAILURE, never a skip: a rig that
 // passes because it could not find the old code proves nothing.
 
 import { execFileSync } from 'node:child_process'
@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { shallowFetch } from './lib/ci-fetch.mjs'
 
 registerHooks({
   load(url, context, next) {
@@ -60,7 +61,10 @@ const has = (ref: string): boolean => { try { git('cat-file', '-e', `${ref}^{com
 /** Extract dash/src + kernel/src at `ref` into a fresh directory. */
 function extract(r: typeof REFS[number]): string | null {
   if (!has(r.ref)) {
-    try { git('fetch', '--depth=1', 'origin', ...r.fetch) } catch (e) {
+    try {
+      const why = shallowFetch(ROOT, ['origin', ...r.fetch])
+      if (why) console.log(`  (${r.name} is not in this clone and was not fetched: ${why}. Run: git fetch origin ${r.fetch.join(' ')})`)
+    } catch (e) {
       console.log(`  (fetch of ${r.name} failed: ${String((e as Error).message).split('\n')[0]})`)
     }
   }
