@@ -17533,6 +17533,20 @@ A first slice of bento/form (forms and surveys) lands in `form/`. Unreleased.
   response is imported once, refused as a duplicate, and rejected when sealed
   for another form).
 
+## 2026-11-30 · The People panel's identity recheck is removed
+
+The session now keeps a peer's previous identity verdict while it verifies the
+next beat (entry above), so the slides People panel no longer needs the 250 ms
+recheck it kept for a row that had shown a proven identity ("One recheck",
+2026-11-30). A row reads what the session reports when it is built: a peer
+whose identity is no longer proven reads "not verified" at once, and a peer
+who keeps proving never reads it in between.
+
+- Guarded by `scripts/test-slides-people-tiers-browser.mjs`: the last peer to
+  beat keeps its ✓ across re-beats (red when the session's transient unproven
+  is put back), and a peer whose later beats stop proving reads "not verified"
+  within 300 ms while every peer beats every 100 ms (red when the row keeps its
+  cached answer).
 
 ## 2026-11-30 — The tripwire checks the bento/id sign-in host, against a list of its own
 

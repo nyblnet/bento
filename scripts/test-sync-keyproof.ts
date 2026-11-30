@@ -653,6 +653,18 @@ H('[verdict] while a beat is verified, readers see the previous verdict');
   await ids.accept('vw', room, { idk: 'not-a-key', idh: hashA, ik: await ikFor(WA, 'vw', WA.pub, hashA, t0 + 13) });
   ok(!ids.proven('vw', WA.pub) && ids.peer('vw') === null, 'a beat naming a malformed key: unproven once judged');
 
+  // a beat swapping to another key whose ik a THIRD key signed (forged): the
+  // swapped-in key never reads proven, not while verified and not once judged,
+  // and the earlier key's verdict ends with it
+  const forger = await keypair();
+  const fx = new IdProofs();
+  await fx.accept('vf', room, { idk: WB.pub, idh: hashB, idp: proofB, ik: await ikFor(WB, 'vf', WB.pub, hashB, t0) });
+  ok(fx.peer('vf')?.pub === WB.pub, 'forged swap control: the first key is proven');
+  const fs = await during(fx.accept('vf', room, { idk: WA.pub, idh: hashA, idp: proofA, ik: await ikFor(forger, 'vf', WA.pub, hashA, t0 + 1) }),
+    () => fx.proven('vf', WA.pub) || fx.peer('vf')?.pub === WA.pub);
+  ok(fs.length >= 1 && fs.every((x) => !x), `a key swapped in with a forged ik never reads proven while it is verified (${fs.filter(Boolean).length} of ${fs.length} samples proven)`);
+  ok(fx.peer('vf') === null && !fx.proven('vf', WA.pub) && !fx.proven('vf', WB.pub), 'a key swapped in with a forged ik: once judged nobody is proven (the first key ended too)');
+
   // the symptom, through a real session: an app reading peerIdentity on every peers
   // event while a proven peer keeps beating (each beat also carries a member-key
   // proof, whose verdict emits peers while the identity verdict is in flight)
