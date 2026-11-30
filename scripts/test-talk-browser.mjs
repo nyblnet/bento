@@ -44,6 +44,10 @@
 //      no translated string; and under the pseudo-locale no chrome string is
 //      left in plain English (nothing bypasses t()).
 //
+//  15. Export as Markdown… downloads one channel or every channel, each equal
+//      to what window.bento.markdown() returns, and in English under another
+//      interface language.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -842,6 +846,41 @@ try {
       `a banner already on screen is said again in the new language (${JSON.stringify(now9.text.slice(0, 24))})`)
     ok(lerrors.length === 0, `and none of it raised a page error (${JSON.stringify(lerrors)})`)
     await lc.close()
+  }
+
+  // ---- 15. the Markdown export ---------------------------------------------------------------------------
+  {
+    const xc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await xc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await xc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await xc.addInitScript(() => { delete window.showSaveFilePicker })
+    const x = await openIn(xc, '/fresh.html')
+    await named(x, 'Ana Example')
+    const side = await x.evaluate(() => {
+      const id = window.bento.addChannel('side')
+      window.bento.post('only in side', id)
+      const g = window.bento.post('only in general', 'c-general')
+      window.bento.edit(g, 'only in general, edited')
+      window.bento.open('c-general')
+      return id
+    })
+    const exportAs = async (label, button) => {
+      const [dl] = await Promise.all([x.waitForEvent('download'), (async () => {
+        await menuItem(x, label)
+        await x.locator('.bkd-actions button', { hasText: button }).click()
+      })()])
+      return { name: dl.suggestedFilename(), text: readFileSync(await dl.path(), 'utf8') }
+    }
+    const all = await exportAs('Export as Markdown…', 'Every channel')
+    const api = await x.evaluate((id) => ({ all: window.bento.markdown(), one: window.bento.markdown({ channelId: 'c-general' }), side: window.bento.markdown({ channelId: id }) }), side)
+    ok(/\.md$/.test(all.name) && all.text === api.all && all.text.includes('## #general') && all.text.includes('## #side') && all.text.includes('only in side') && all.text.includes('(edited)'),
+      `Every channel downloads what window.bento.markdown() returns (${all.name})`)
+    const one = await exportAs('Export as Markdown…', 'This channel')
+    ok(/general\.md$/.test(one.name) && one.text === api.one && one.text.includes('only in general, edited') && !one.text.includes('only in side') && api.side.includes('only in side'),
+      `This channel downloads that channel alone (${one.name})`)
+    await x.evaluate(() => window.bento.i18n.setLocale('x-pseudo'))
+    ok(await x.evaluate(() => window.bento.markdown()) === api.all, 'the export is the same bytes under another interface language')
+    await xc.close()
   }
 } finally {
   await browser.close()

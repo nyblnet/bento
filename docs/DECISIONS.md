@@ -17731,3 +17731,19 @@ agent could contradict, so they are written down here.
   first-page preview for file managers. The model is shaped for the shared
   sync engine (flat properties, one child array per page); the shape is not
   frozen until the first shared file exists.
+
+## 2026-11-30 — bento/talk: the Markdown export (provisional, recommended; unreleased)
+
+- **An export is a document, not a view.** Times are UTC, dates are ISO, and
+  the words it adds are English, outside `t()`. Otherwise two members
+  exporting one talk would get two different files.
+- **What is literal in talk stays literal in the export.** Talk's own markdown
+  subset passes through. Whatever only a Markdown reader would act on is
+  escaped, behind any quote or list mark: a heading or its underline, a `~~~`
+  fence, `<`, `[`, `|`, an entity, and a backtick with no partner on its line.
+  A fenced block is re-fenced longer than anything inside it and always
+  closed. One-line fields (title, names, topics, quotes) escape every mark.
+- **The target is CommonMark with GitHub's extensions.** Syntax only some
+  readers add, such as `$$` maths, is not covered.
+- **The rig parses the export back** with its own stricter scanner, on fixed
+  hostile rows and 2,000 seeded talks. It replaces `toPlainText` and its row.
