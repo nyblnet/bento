@@ -1084,6 +1084,7 @@ try {
     ok(g0.words.length === 4 && g0.words.every((s) => !s.includes('⟦')) && !!g0.err && g1.words.every((s) => s.includes('⟦')) && g1.err.includes('⟦') && g1.locked === true && !g1.doc,
       `the password gate says itself again, its refusal included, and stays locked (${JSON.stringify(g1.words)})`)
     await tc.close()
+  }
 
   // ---- 15. the Markdown export ---------------------------------------------------------------------------
   {
