@@ -363,26 +363,23 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
 /**
  * Largest file a message carries.
  *
- * SMALL ON PURPOSE, and the number is the sync engine's, not a taste: an asset
- * whose data: URI is longer than the kernel's BLOB_INLINE_MAX (64 KB) is left
- * out of the op stream and has to reach peers through the relay's blob store.
- * Talk has not proved that route in a browser, so for now a file must fit
- * INSIDE an op. 45 KB of bytes is 61 440 base64 characters; with the fixed
- * `data:application/octet-stream;base64,` prefix that is under the 65 536 the
- * engine carries (scripts/test-talk-model.ts holds the two numbers together).
+ * The kernel sends an asset of more than 64 KB (BLOB_INLINE_MAX) as an
+ * encrypted blob beside the room, never in an op, and one blob holds 8 MB
+ * ENCODED. This stays under that: a file that could be attached and never
+ * reach anyone would be worse than a refusal (scripts/test-talk-model.ts
+ * holds the two numbers together). A typical bento document fits.
  */
-export const MAX_FILE_BYTES = 45 * 1024
+export const MAX_FILE_BYTES = 7 * 1024 * 1024
 /** Most files one message carries. */
 export const MAX_FILES = 4
 /**
- * Most bytes of files a talk holds.
+ * Most bytes of files a talk holds. Checked by the copy that attaches, so it
+ * bounds growth and is not a promise about what a peer wrote.
  *
- * Files that travel inside ops also travel inside the snapshot a far-behind
- * copy is caught up with, and a snapshot is ONE relay frame. Past this the
- * frame would be refused, and a refused snapshot strands every joiner, not
- * only the attachments.
+ * The files are in the document, and every save, recovery snapshot and change
+ * handles the whole document: this bounds what each of those costs.
  */
-export const MAX_POOL_BYTES = 384 * 1024
+export const MAX_POOL_BYTES = 32 * 1024 * 1024
 /** Longest file name kept. */
 export const MAX_FILE_NAME = 120
 

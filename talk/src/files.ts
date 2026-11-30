@@ -43,7 +43,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 
 /** A size, in the reader's language. */
 export function sizeText(n: number): string {
-  if (n >= 1024 * 1024) return t('{n} MB', { n: (n / 1024 / 1024).toFixed(1) })
+  if (n >= 1024 * 1024) return t('{n} MB', { n: String(Math.round(n / 1024 / 102.4) / 10) })
   if (n >= 1024) return t('{n} KB', { n: Math.round(n / 1024) })
   return t('{n} bytes', { n })
 }
@@ -123,7 +123,7 @@ export function download(name: string, bytes: Uint8Array): void {
 // One decode and one blob: URL per pool entry, for as long as the entry holds
 // the same bytes. `uri` is the pool's own string, so a peer that rewrites a
 // key gets a new decode, never the old picture.
-interface Held { uri: unknown; bytes: Uint8Array | null; image: string | null; url: string }
+interface Held { uri: unknown; bytes: Uint8Array | null; image: string | null; url: string; info?: { name: string; is: BentoInfo | null } }
 const held = new Map<string, Held>()
 
 function hold(doc: TalkDoc, key: string): Held {
@@ -180,7 +180,9 @@ export function fileList(doc: TalkDoc, files: FileRef[], zoom: (url: string, nam
       box.appendChild(b)
       continue
     }
-    const info = bentoInfo(f.name, bytes)
+    // read once per name: a document can be megabytes, and rows are redrawn
+    if (h.info?.name !== f.name) h.info = { name: f.name, is: bentoInfo(f.name, bytes) }
+    const info = h.info.is
     const row = el('div', 'tk-file' + (info ? ' tk-file-bento' : ''))
     const words = row.appendChild(el('div', 'tk-file-words'))
     if (info) {

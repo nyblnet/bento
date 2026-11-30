@@ -64,8 +64,8 @@ function talkHost(store: Store): SyncHost {
 /**
  * Does a refused op batch carry embedded media?
  *
- * A talk embeds nothing in a message today; what can be large is a doc-level
- * `assets.<key>` data URI. Structural probe only — a refused batch can be
+ * A message holds no bytes: an attachment is a doc-level `assets.<key>` data
+ * URI (the kernel sends a large one as a blob). Structural probe only — a refused batch can be
  * megabytes, so nothing here re-serialises it.
  */
 function carriesMedia(ops: Op[]): boolean {
