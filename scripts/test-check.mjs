@@ -5,7 +5,12 @@
 // (scripts/lib/test-tiers.mjs), the result cache (scripts/lib/check-cache.mjs),
 // the sweep's bookkeeping (scripts/sweep.mjs) and release.mjs's sweep gate.
 //
-//   node scripts/test-check.mjs
+//   node scripts/test-check.mjs             every row
+//   node scripts/test-check.mjs --clones    only the clone and base rows
+//   node scripts/test-check.mjs --mutants   those rows, then their mutants
+//
+// The clone rows run in clones made under BENTO_TEST_CHECK_CLONES and kept
+// there, when it is set; otherwise in this run's temporary folder.
 //
 // WHY. The quick check decides what runs on every pull request. If its plan
 // stops seeing an import, a text read, a built shell or a changed CI step, the
@@ -23,6 +28,7 @@ import { keyFiles, planFor, previousTag, setupOf, shellKeyed, treeView, buildGra
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
+import { cloneRows, cloneMutants } from './lib/check-clones.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // This rig runs inside a release check, whose job slots (BENTO_JOB_SLOTS) and mutant
@@ -37,7 +43,21 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 
+const onlyClones = process.argv.includes('--clones') || process.argv.includes('--mutants')
 const tmp = mkdtempSync(join(tmpdir(), 'bento-test-check-'))
+const clonesDir = process.env.BENTO_TEST_CHECK_CLONES ? join(process.env.BENTO_TEST_CHECK_CLONES, `run-${process.pid}`) : join(tmp, 'clones')
+console.log('a local run never changes the clone, and the base is the right one or none')
+try {
+  cloneRows(root, clonesDir, ok)
+  if (process.argv.includes('--mutants')) cloneMutants(root, clonesDir, ok)
+} catch (e) { ok(false, `the clone rows threw: ${e.stack}`) }
+if (process.env.BENTO_TEST_CHECK_CLONES) console.log(`  clones kept in ${clonesDir}`)
+if (onlyClones) {
+  rmSync(tmp, { recursive: true, force: true })
+  console.log(`\n${checks - failures}/${checks} checks passed`)
+  process.exit(failures ? 1 : 0)
+}
+console.log('')
 const git = (...a) => execFileSync('git', ['-C', tmp, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const put = (f, text) => { mkdirSync(dirname(join(tmp, f)), { recursive: true }); writeFileSync(join(tmp, f), text) }
 const commit = (msg) => { git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', msg); return git('rev-parse', 'HEAD') }

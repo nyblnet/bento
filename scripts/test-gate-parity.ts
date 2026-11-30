@@ -6,7 +6,8 @@
 // for every fixture. The collector (withDropReport) is an observation hook;
 // this is the proof it observes and never changes.
 //
-//   node scripts/test-gate-parity.ts      (needs origin/main fetched)
+//   node scripts/test-gate-parity.ts      (locally it needs origin/main in the
+//   clone and fails without it; only CI fetches, scripts/lib/ci-fetch.mjs)
 //
 // HOW. main's slides/src/untrusted.ts is taken from git at rig time
 // (`git show origin/main:…`), written beside the branch's copy so its
@@ -28,6 +29,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { mainCommit } from './lib/ci-fetch.mjs'
 
 let failures = 0
 let checks = 0
@@ -44,8 +46,8 @@ const out = join(tmpdir(), `bento-gate-parity-${process.pid}`)
 // ---- main's gate, frozen at rig time --------------------------------------
 // GIT= lets a machine whose `git` on PATH is a shim point at a real binary
 const GIT = process.env.GIT ?? 'git'
-const mainSrc = execFileSync(GIT, ['show', 'origin/main:slides/src/untrusted.ts'], { cwd: root, encoding: 'utf8' })
-const mainSha = execFileSync(GIT, ['rev-parse', '--short', 'origin/main'], { cwd: root, encoding: 'utf8' }).trim()
+const mainSha = mainCommit(root)
+const mainSrc = execFileSync(GIT, ['show', `${mainSha}:slides/src/untrusted.ts`], { cwd: root, encoding: 'utf8' })
 writeFileSync(mainCopy, mainSrc)
 const bundle = (entry: string, name: string) => {
   const file = join(out, name)

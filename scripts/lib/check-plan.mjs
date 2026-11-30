@@ -68,12 +68,26 @@ export function treeView(root, head = null) {
   return { files, read: (f) => { try { return readFileSync(join(root, f), 'utf8') } catch { return null } } }
 }
 
-/** The merge-base of HEAD with main (origin/main when there is no local main). */
-export function defaultRef(root) {
-  for (const b of ['origin/main', 'main']) {
-    try { return git(root, ['merge-base', 'HEAD', b]).trim() } catch { /* next */ }
-  }
-  throw new Error('no merge-base with main (fetch origin main, or pass a ref)')
+/**
+ * The base a diff is taken from: `ref` when one is given, else the merge-base
+ * of `head` with origin/main. Returns { sha, how, shallow }. It THROWS when
+ * there is no such commit or no common ancestor, and never tries another
+ * branch: local main can be months old, and a plan from it looks like any
+ * other (1,547 files for a change of 6, 2026-11-30). In a shallow clone, a
+ * given commit that is present is used though its history may be cut off.
+ */
+export function baseFor(root, ref = '', head = 'HEAD') {
+  const at = (r) => { try { return git(root, ['rev-parse', '--verify', '-q', `${r}^{commit}`]).trim() } catch { return null } }
+  const shallow = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true'
+  const fix = shallow ? '. This clone is SHALLOW (its history is cut off): run git fetch --unshallow origin' : ''
+  const name = ref || 'refs/remotes/origin/main'
+  const tip = at(name)
+  if (!tip) throw new Error(`no commit ${ref || 'origin/main'}${fix}${ref ? '' : ' (or git fetch origin main, or give the base: --affected <commit>)'}`)
+  if (!at(head)) throw new Error(`no commit ${head}${fix}`)
+  let common = null
+  try { common = git(root, ['merge-base', tip, head]).trim() } catch { /* none: below */ }
+  if (!common && !(ref && shallow)) throw new Error(`${ref || 'origin/main'} (${tip.slice(0, 10)}) and ${head} have no common ancestor${fix}`)
+  return ref ? { sha: tip, how: `given: ${ref}`, shallow } : { sha: common, how: `merge-base of ${head} and origin/main ${tip.slice(0, 10)}`, shallow }
 }
 
 /**

@@ -18131,3 +18131,31 @@ its leaves in the directory's write paths
   the same thing (one date never changes a series). Every stored copy must
   allow it. An event with no organiser is the person's own: no message may
   change it. One-date changes are refused, not applied, for now.
+
+## 2026-11-30 — A check run locally never changes the clone, and its base is the right commit or it stops
+
+The Gate parity step ran `git fetch --depth=1 origin main`, which CI's
+two-commit checkout needs. `check.mjs` runs CI's steps on people's machines
+too, and there that fetch marked the whole clone shallow, for every worktree
+sharing it. With main's history cut off, `check.mjs --affected` found no
+merge-base with origin/main, fell back to a stale local `main` without saying
+so, and planned from 1,547 changed files instead of 6.
+
+- **Only a checkout CI made may be fetched into** (`scripts/lib/ci-fetch.mjs`,
+  now behind test-gate-parity and test-dash-dates-oldshell). `CI=1` is not
+  enough (people set it), nor are GITHUB_WORKSPACE and RUNNER_TEMP (check.mjs
+  sets both). It takes the runner's own variables AND a clone that is already
+  shallow with no other worktree. Anywhere else a rig uses what the clone has,
+  and fails, never skips, when that is not enough.
+- **The base is never swapped for another.** With none given it is the
+  merge-base with origin/main; with no origin/main, no such commit or no
+  common ancestor, the check stops before running anything (exit 2). It never
+  tries local `main`. The full base sha and where it came from are printed.
+- **Shallow clones.** A stop says the clone is shallow and how to repair it
+  (`git fetch --unshallow origin`). A given base that is present is still used
+  when only the shallow history hides its common ancestor; locally, the run
+  says that the clone is shallow.
+- `--affected --head REV` takes its default base from REV, not from HEAD.
+- Guarded by the clone rows in `scripts/test-check.mjs`
+  (`scripts/lib/check-clones.mjs`: real clones over file:// only) and their
+  mutants (`--mutants`, full tier).
