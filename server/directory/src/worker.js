@@ -34,6 +34,7 @@ import { PAGE_HEADERS, VOID_CSS, VOID_HTML, VOID_JS, VOID_PATHS } from './voidpa
 import { ObIndex } from './obindex.js'
 import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
+import { devClock } from './devclock.js'
 
 export const LIMITS = {
   // per IP per hour. challengeAddr (an enrolment's challenge), challengeAddrHome
@@ -130,6 +131,7 @@ export default {
    * its own error page on id.bento.page without them (security's D3).
    */
   async fetch(req, env) {
+    devClock(env) // local development only (devclock.js)
     try {
       return await route(req, env)
     } catch (e) {
