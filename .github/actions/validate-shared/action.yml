@@ -235,6 +235,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-directory-deletion-mutants.ts
 
+    - name: bento/id directory roster transparency log (launch slice, write-only)
+      # The log's account index is ECVRF-P256-SHA256-TAI (RFC 9381): every
+      # Appendix B.1 vector proves and verifies byte for byte, tampered proofs,
+      # keys and inputs are refused, and an address's index is the VRF output,
+      # never a plain hash of the address. A roster-log change touches no
+      # shipped surface. Its mutants are in test-directory-mutants.ts.
+      shell: bento-step {0}
+      run: node scripts/test-directory-log.ts
+
     - name: No frame is both scripted and same-origin
       # Fails on any frame a document can cause that has allow-same-origin AND
       # allow-scripts (or no sandbox at all), across every app's source and
