@@ -61,5 +61,19 @@ The first slice: one person, one file, diagrams and a whiteboard.
   per line. Copied items paste between drawings.
 - **Scripting.** `window.bento` exposes the document, save, JSON in and out,
   `add`, `connect`, `describe` and `exportSvg`.
-- **Not in this version.** No live collaboration, no importers from other
-  formats, and the interface is in English only.
+- **Turn shapes.** Drag the handle above a shape, with Shift for steps of
+  15°, or press `.` and `,` (15°) and `>` and `<` (1°). A turned shape can
+  still be resized.
+- **Shape a connector.** Drag the small dots on a selected connector to add
+  waypoints, drag a waypoint to move it, and double-click it to remove it. By
+  keyboard: `E` goes to the next connector, `Shift+W` adds a waypoint, `W`
+  picks one, the arrow keys move it and Delete removes it.
+- **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
+  easier to catch with a finger.
+- **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG
+  exports that carry a copy of the diagram. Its pages are added to the drawing
+  in one undo step: shapes, connectors still attached, labels, colours and
+  corners. A list says what could not be brought in, such as pictures, links
+  and shapes this app does not have. Nothing in the file is run or fetched.
+- **Not in this version.** No live collaboration, no importer but draw.io's,
+  and the interface is in English only.
