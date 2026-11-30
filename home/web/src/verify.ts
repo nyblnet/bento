@@ -103,7 +103,13 @@ export class Histories {
     return this.refreshing
   }
 
-  /** Whether this visit's refresh reached the channel and took the app's history: identity is offered only then. */
+  /**
+   * Whether this visit's refresh reached the channel and took the app's history:
+   * identity is offered only then. The history taken is validly signed and not
+   * behind the one held at the time, but nothing in it proves it is CURRENT.
+   * Held histories last one visit, so on a later visit a replayed older one is
+   * caught only by what this build bundles.
+   */
   fresh(appId: string): boolean { return this.updated.has(appId) }
 }
 
@@ -176,8 +182,8 @@ export function spliceDoc(shell: string, docText: string): string | null {
 /**
  * The newest signed release of an app, as verified bytes: the signed manifest,
  * its pin over the shell, and the shell's own gate 1 verdict against the held
- * history (it must be genuine and that app's). `resolve` maps the signed
- * URL to the one fetched; trust comes from the pins, never from the URL.
+ * history (it must be genuine, that app's, unmarked, and the newest release
+ * that history holds). `resolve` maps the signed URL to the one fetched; trust comes from the pins, never from the URL.
  */
 export async function newestShell(appId: string, hs: Histories, key: Jwk, base: string, net: Net,
   resolve: (url: string) => string | null): Promise<{ html: string; version: string } | { refuse: string }> {
@@ -201,5 +207,15 @@ export async function newestShell(appId: string, hs: Histories, key: Jwk, base: 
   if (v.verdict !== 'genuine' || v.appId !== appId) return { refuse: `the signed shell does not verify against the history (${v.verdict === 'unknown' ? v.reason : v.appId})` }
   // the security floor: never "the newest" if that release is itself marked
   if (v.unsafe !== null) return { refuse: `the newest release, ${v.release.version}, is marked as having a known security problem (${v.unsafe.ref})` }
+  // and it IS the newest: an older manifest is validly signed too, and one replayed must not
+  // show (or write) a document in a release older than the newest this page holds
+  if (!isNewest(hs, appId, v.release.version)) return { refuse: `the release channel offered ${v.release.version}, which is older than the newest release, ${hs.get(appId)?.releases[0]?.version}` }
   return { html, version: v.release.version }
 }
+
+/**
+ * Is `version` the newest release in the app's held history? A mark's fix is
+ * always in that history and the newest is never marked, so the newest is
+ * at or above every mark's fix.
+ */
+export const isNewest = (hs: Histories, appId: string, version: string): boolean => hs.get(appId)?.releases[0]?.version === version

@@ -67,7 +67,13 @@
  *   [B5 W1] the security floor: a mark for the open file's release that lands
  *        after the open (the visit's history refresh answered late) makes the
  *        next save write nothing, with the reason; positive control: the same
- *        late refresh with no mark, and the save is written.
+ *        late refresh with no mark, and the save is written. The page says so
+ *        when the mark lands, and the refused save is held: Save a copy gives
+ *        the edits back, and closing asks first.
+ *   [B5 R1] a mark that lands after the verdict, while openFile finds the
+ *        file's entry: the marked code never runs; positive control: no mark.
+ *   [B5 R2] a mark that lands after the frame was made, before its handshake:
+ *        the marked code never runs; positive control: no mark.
  *   [T2] every request is on the allow-list and none carries the canary or a
  *        marker (plain, base64, URI-encoded); positive control: planted requests
  *        from the library and the frame are seen.
@@ -130,6 +136,18 @@ const MUTANTS = [
   { name: 'floor-write-marked', why: '[B5] a save is written into a release marked as having a known security problem',
     src: { file: 'writeback.ts', from: '  if (v.unsafe !== null) return { refuse:', to: '  if (false) return { refuse:' },
     only: 'b5', expect: '[B5 W1] a mark that lands after the open' },
+  { name: 'floor-edits-trapped', why: '[B5] a save refused because of a late mark is not held: the edits have no way out',
+    src: { file: 'library.ts', from: "if (r.unsafe && m.purpose === 'bento-doc') {", to: 'if (false) {' },
+    only: 'b5', expect: '[B5 W1] the refused save is held' },
+  { name: 'floor-late-mark-silent', why: '[B5] a mark that lands after the open says nothing until the next save',
+    src: { file: 'library.ts', from: '  if (s?.port && markNow(s.release)) tellSave(', to: '  if (false) tellSave(' },
+    only: 'b5', expect: '[B5 W1] the page says so as soon as the mark lands' },
+  { name: 'floor-no-recheck-before-serve', why: '[B5] the mark is judged once, not again just before serve',
+    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine') mark = markNow({ appId: v.appId, version: v.release.version })\n", to: '' },
+    only: 'b5', expect: '[B5 R1] a mark that lands after the verdict' },
+  { name: 'floor-no-recheck-at-handshake', why: '[B5] a mark that lands while the frame page loads does not stop the open',
+    src: { file: 'library.ts', from: '    if (markNow(release)) return fail(', to: '    if (false) return fail(' },
+    only: 'b5', expect: '[B5 R2] a mark that lands before the handshake' },
   { name: 'recovery-by-docid', why: '[S.1a] the reopened entry is matched without the bytes\' hash',
     src: { file: 'library.ts', from: 'const again = [...kept.values()].find((k) => k.opened === opened && mem.has(', to: 'const again = [...kept.values()].find((k) => mem.has(' },
     only: 's1a', expect: '[S.1a] NEGATIVE' },
@@ -1188,6 +1206,10 @@ if (want('b5') && CHROMIUM) {
     answer()
     await until(async () => (await page.evaluate(() => performance.getEntriesByType('resource').some((e) => e.name.endsWith('/slides/history.json') && e.responseEnd > 0))), 5000)
     await new Promise((r) => setTimeout(r, 500))
+    if (history === marked) {
+      const n = (await ui(page)).notice
+      ok(/1\.3\.0, which this file uses, now has a known security problem.*Save a copy/.test(n), `[B5 W1] the page says so as soon as the mark lands, before any save ("${n.slice(0, 100)}")`)
+    }
     const mark = await edit(fr)
     MARKS.push(mark)
     await cmdS(fr)
@@ -1196,9 +1218,91 @@ if (want('b5') && CHROMIUM) {
     if (history === marked) {
       ok(!!u && u.writes === 0 && disk === files.deck130 && /1\.3\.0, which this file uses, now has a known security problem/.test(u.notice),
         `[B5 W1] ${label}: ⌘S writes nothing (${u?.writes ?? 0} writes, file unchanged: ${disk === files.deck130}), and says why ("${(u?.notice ?? '').slice(0, 100)}")`)
+      const got = u?.saveCopy ? page.waitForEvent('download', { timeout: 10000 }).catch(() => null) : null
+      if (got) await page.click('#save-copy')
+      const d = await got
+      const copy = d ? fs.readFileSync(await d.path(), 'utf8') : ''
+      ok(u?.saveCopy === 'Save a copy' && u.chip && copy.includes(mark) && (await ui(page)).writes === 0,
+        `[B5 W1] the refused save is held: the chip is up (${u?.chip}), and "${u?.saveCopy}" gives a copy holding the edit (${copy.includes(mark)}), the file still not written`)
     } else {
       ok(!!u && u.writes > 0 && disk.includes(mark), `[B5 W1] ${label}: ⌘S writes the file (${u?.writes ?? 0} writes)`)
     }
+    await ctx.close()
+  }
+}
+
+if (want('b5') && CHROMIUM) {
+  section('[B5 R] a mark that lands between the verdict and the document starting')
+  const historyOf = async (unsafe) => sign(JSON.stringify({ ...p130, releases: [futureEntry, ...p130.releases], ...(unsafe ? { unsafe } : {}) }))
+  const withMark = await historyOf([{ version: '1.3.0', fixed: '1.3.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-04' }])
+  const noMark = await historyOf(null)
+  /** The slides history, unanswered until answer(): the open starts after the library's 4 s wait. */
+  const lateHistory = async (ctx, body) => {
+    let answer
+    const late = new Promise((r) => { answer = r })
+    await ctx.route(B.releaseBase + 'slides/history.json', async (route) => { await late; return route.fulfill({ status: 200, contentType: 'application/json', body }).catch(() => {}) })
+    return async (page) => {
+      const before = await page.evaluate(() => window.__verified)
+      answer()
+      // the history's signature verified, then taken: never a guess at how long that takes
+      const took = await until(async () => (await page.evaluate(() => window.__verified)) > before, 5000)
+      await new Promise((r) => setTimeout(r, 500))
+      return !!took
+    }
+  }
+  /** Count signature checks, and hold the first hash of exactly `size` bytes (entryFor's hash of the whole file). */
+  const instrument = (ctx, size) => ctx.addInitScript((size) => {
+    if (!/^127\.0\.0\.1:/.test(location.host)) return
+    window.__verified = 0
+    const sub = crypto.subtle, verify = sub.verify.bind(sub), digest = sub.digest.bind(sub)
+    sub.verify = async (...a) => { const r = await verify(...a); window.__verified++; return r }
+    let held = false
+    const gate = new Promise((r) => { window.__letGo = r })
+    sub.digest = async (alg, data) => {
+      if (size && !held && data.byteLength === size) { held = true; window.__atEntry = true; await gate }
+      return digest(alg, data)
+    }
+  }, size)
+
+  for (const [label, body] of [['positive control: no mark', noMark], ['a mark that lands after the verdict, while the entry is found', withMark]]) {
+    const ctx = await context()
+    await instrument(ctx, Buffer.byteLength(files.deck130))
+    const land = await lateHistory(ctx, body)
+    const page = await ctx.newPage()
+    await page.goto(B.library + '/')
+    const opening = openByHandle(page, 'deck130')
+    const at = await until(() => page.evaluate(() => window.__atEntry === true), 20000)
+    const frames0 = (await ui(page)).frames
+    const took = at && await land(page)
+    await page.evaluate(() => window.__letGo())
+    const { u } = await opening
+    const fr = u?.viewing ? await booted(page) : null
+    const forced = at && frames0 === 0 && took
+    if (body === noMark) ok(forced && !!fr && /^bento\/slides 1\.3\.0/.test(u.label), `[B5 R1] ${label}: the order was forced and the file opens in its own release (${u?.label || u?.problem})`)
+    else ok(forced && !!u && !/^bento\/slides 1\.3\.0/.test(u.label) && /known security problem \(BSA-TEST-04\)/.test(u.problem + u.notice) && !/was not opened: /.test(u.problem),
+      `[B5 R1] ${label}: its code never runs, and the open takes the marked path (order forced: ${!!forced}; ${u?.label || (u?.problem ?? '').slice(0, 100)})`)
+    await ctx.close()
+  }
+
+  for (const [label, body] of [['positive control: no mark', noMark], ['a mark that lands before the handshake', withMark]]) {
+    const ctx = await context()
+    await instrument(ctx, 0)
+    const land = await lateHistory(ctx, body)
+    // the frame page is held until the history has landed: the session exists, nothing has run
+    let letFrame, asked = false
+    const frameGate = new Promise((r) => { letFrame = r })
+    await ctx.route(B.frame + '/**', async (route) => { asked = true; await frameGate; return route.continue().catch(() => {}) })
+    const page = await ctx.newPage()
+    await page.goto(B.library + '/')
+    const { u: u0 } = await openByHandle(page, 'deck130')
+    const at = await until(async () => asked, 20000)
+    const took = at && await land(page)
+    letFrame()
+    const u = await until(async () => { const v = await ui(page); return v.problem || (docFrame(page) && await docFrame(page).evaluate(() => !!(window.bento && window.bento.doc))) ? v : null }, 20000)
+    const forced = !!u0?.viewing && at && took
+    if (body === noMark) ok(forced && !!u && !u.problem && /^bento\/slides 1\.3\.0/.test(u.label), `[B5 R2] ${label}: the order was forced and the file starts (${u?.label || u?.problem})`)
+    else ok(forced && !!u && u.frames === 0 && /was not opened: bento\/slides 1\.3\.0, which it uses, has a known security problem/.test(u.problem),
+      `[B5 R2] ${label}: its code never runs (order forced: ${!!forced}; ${u?.frames} frames; ${(u?.problem ?? '').slice(0, 100)})`)
     await ctx.close()
   }
 }
