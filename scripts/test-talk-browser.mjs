@@ -105,7 +105,8 @@
 // `this.paneRows.clear()` → the thread pane row goes red.
 
 // Mutations for 17, each alone: main.ts gate() keeps every FROM_LIVE field but
-// docId → the replacement rows go red; main.ts passwordGate() opens a
+// docId → the loadDoc and Replace rows go red (and, because the talk has
+// changed by then, the three after them that ask about it); main.ts passwordGate() opens a
 // BroadcastChannel named bento-talk-files-… → the gate row goes red.
 //
 // Mutations for 16, each applied alone and judged by its own rows (2026-11-30;
