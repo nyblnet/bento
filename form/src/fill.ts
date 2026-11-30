@@ -1116,12 +1116,15 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   restoreDraft()
-  showForm()
+  if (o.resume && !o.preview) showDone(o.resume)
+  else showForm()
 
   return () => {
     dead = true
-    if (draftTimer !== undefined) {
-      // an answer typed in the last moments still reaches the draft
+    // an answer typed in the last moments still reaches the draft. A collector
+    // has no draft, so its host is always handed the answers here: it holds
+    // them in memory across a redraw in another language, and nowhere else.
+    if (draftTimer !== undefined || o.collector) {
       clearTimeout(draftTimer)
       try { o.saveDraft({ ...answers }) } catch { /* nothing to show */ }
     }
