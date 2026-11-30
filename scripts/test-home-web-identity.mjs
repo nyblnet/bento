@@ -2826,6 +2826,25 @@ Object.assign(ROWS, {
       if (stop) out.push([!!me && r === null && s.ok === false && s.reason === 'declined' && w === null && w2 === null && st.dirHits.length === n0, `already stopped, ${when}: every answer has ended, no request to the directory (${said})`])
       else out.push([!!r && (jump ? s.reason === 'reauth' : s.ok === true) && !!w && !!w2 && w.devicePub === me.devicePub, `control: ${when}: the identity is kept (${said})`])
     }
+    // a stop that lands while a sign or a resolve is being worked out: the page's own crypto call is held until it has
+    for (const [op, method] of [['sign', 'sign'], ['resolve', 'verify']]) for (const stop of [false, true]) {
+      const { st, frame } = await consented(bare)
+      const peer = await peerProof(st)
+      await st.page.evaluate((m) => {
+        const f = SubtleCrypto.prototype[m], gate = new Promise((res) => { window.__letGo = res })
+        SubtleCrypto.prototype[m] = async function (...a) { window.__holding = true; await gate; return f.apply(this, a) }
+      }, method)
+      const p = (op === 'sign' ? signCall(frame, 'show', 'live') : resolveCall(frame, { pub: peer.pub, proof: peer.proof })).catch(() => 'gone')
+      const holding = await until(() => st.page.evaluate(() => window.__holding === true), 4000)
+      const stopped = stop ? await postStop(st) : false
+      await st.page.evaluate(() => window.__letGo())
+      const a = await Promise.race([p, sleep(4000).then(() => 'none')])
+      await close(st)
+      const given = op === 'sign' ? a?.ok === true : !!a && typeof a === 'object'
+      const said = op === 'sign' ? (a?.ok ? 'SIGNED' : a?.reason ?? a) : a === null ? 'null' : typeof a === 'object' ? 'RESOLVED' : a
+      if (stop) out.push([!!holding && !!stopped && (op === 'sign' ? a?.ok === false && a.reason === 'declined' : a === null), `a stop during ${op}: the answer is not handed out (held ${!!holding}, stopped ${!!stopped}, ${said})`])
+      else out.push([!!holding && given, `control: ${op} held the same way, with no stop, is answered (held ${!!holding}, ${said})`])
+    }
     return out
   },
 
@@ -3142,10 +3161,10 @@ const MUTANTS = {
     A('idport.ts', "      if (!(mine && mine.revoked === 'deleted' && mine.anchor === consentedFor)) withdrawn = true\n", '')]],
   'stop-not-checked': ["[L1] the port's own stop check, with the page's close taken out of the build: whoami null during the stop and after it, sign declined, resolve null; an unreachable switch keeps the identity", [
     A('identity-ui.ts', 'export function identityStopped(): boolean { return stopped }\n', 'export function identityStopped(): boolean { return false }\n')]],
-  // only before the work: a stop that lands while an answer is being worked out is missed (both places that look after it go)
+  // checked only before the work: a stop that lands while a sign or a resolve is being worked out is missed.
+  // (whoami's checks between its awaits have no mutant each, MEASURED: whoami asks current() a second time after the
+  // consent, whose first check sees a stop any of them would. stop-not-checked removes them all.)
   'stop-checked-only-first': ["[L1] the port's own stop check, with the page's close taken out of the build: whoami null during the stop and after it, sign declined, resolve null; an unreachable switch keeps the identity", [
-    A('idport.ts', '    if (identityStopped()) return null\n    const again = await agent.publicIdentity()\n    if (identityStopped()) return null\n', '    const again = await agent.publicIdentity()\n'),
-    A('idport.ts', '    return given && !withdrawn && same && !identityStopped() ? given : null\n', '    return given && !withdrawn && same ? given : null\n'),
     A('idport.ts', '    return identityStopped() ? ended : r\n', '    return r\n')]],
   // sign and resolve end only through the port's check (whoami has its own, in current())
   'stop-ends-whoami-only': ["[L1] the port's own stop check, with the page's close taken out of the build: whoami null during the stop and after it, sign declined, resolve null; an unreachable switch keeps the identity", [
