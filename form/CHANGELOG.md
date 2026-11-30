@@ -15,6 +15,13 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
+  responses for bento/dash" and "Save responses as a bento/dash data file…":
+  the counted responses as one dataset with typed columns (numbers, dates,
+  yes/no, categories in the question's option order), ready for bento/dash's
+  "Replace from JSON…". Whatever a respondent typed arrives as text and never
+  as a formula; test responses are left out, as in the CSV.
+
 - **First slice: a form that is a file.** One HTML file builds a form (text,
   paragraph, choice, multiple choice, dropdown, scale, number, date and note
   items over several pages, with show-when conditions and an optional quiz),

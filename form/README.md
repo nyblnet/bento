@@ -39,6 +39,12 @@ Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
 this when…") are plain data, never code.
 
+The responses leave as CSV or as a typed hand-off to bento/dash
+(`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
+per counted response and a typed column per question. form/ does not import
+dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
+holds it to dash's own reader and validator.
+
 The client half of **collecting online** exists and is not wired in:
 `src/box.ts` posts a sealed response to a write-only box on the relay and lets
 the owner file read it back, and `src/outbox.ts` keeps sealed responses that
