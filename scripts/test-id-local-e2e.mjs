@@ -631,6 +631,8 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       const tab = await newPage(learns, `${HOME}/`)
       const ended = await until(async () => { const x = await box(learns.page); return x?.state === 'ended' && x }, 30000)
       ok(ended?.why === 'deleted', `[${learns.name}] bento/home ended the sign-in as deleted: "${ended?.text ?? (await box(learns.page))?.text}" (${ended?.why ?? (await box(learns.page))?.state})`)
+      // (on that page's own clock, read once the end is seen: any signature it answers after this is one too many)
+      const endedAt = await learns.page.evaluate(() => Date.now())
       await tab.close()
       const inUse = await alice.page.evaluate(() => { const b = document.getElementById('id-in-use'); return b ? !b.hidden : null })
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
@@ -653,6 +655,11 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         }
         rowsB = await peopleRows(fb)
         note(`[bob] the panel after the sign-out: ${timeline.map((x) => `${(x.at / 1000).toFixed(1)} s: ${x.now}`).join('; ')}`)
+        // The row of the browser that learned can come back WITH its ✓ after its sign-in ended (the timeline):
+        // on a signature made between the jump and the end, never on one made after it.
+        const signed = (await learns.page.evaluate(() => window.__idlog)).filter((x) => x.res?.startsWith('signed:')).map((x) => x.at - endedAt)
+        const afterEnd = signed.filter((ms) => ms > 0)
+        ok(signed.length > afterEnd.length && afterEnd.length === 0, `[${learns.name}] the browser that learned signed nothing after its sign-in ended (${signed.length - afterEnd.length} before it, the last ${signed.length > afterEnd.length ? (-Math.max(...signed.filter((ms) => ms <= 0)) / 1000).toFixed(1) : '?'} s before; ${afterEnd.length} after)`)
         const late = readings.filter((x) => x.at >= OLD_PROOF_MS)
         const onlyLate = (a) => late.length >= 40 && late.every((x) => x.on.length === 1 && x.on[0] === a)
         const never = readings.filter((x) => !x.on.includes(second)).length
