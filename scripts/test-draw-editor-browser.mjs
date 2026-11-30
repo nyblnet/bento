@@ -957,7 +957,7 @@ try {
     const open = [() => p.evaluate(() => {}), () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[0].click()),
       () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[1].click()), () => p.evaluate(() => window.bento.select(['e3']))]
     const loose = new Set()
-    let heard = 0
+    let heard = 0, rows = 0
     for (const step of open) {
       await step()
       await frames(p)
@@ -965,17 +965,19 @@ try {
         const own = new Set(window.bento.doc.pages.flatMap((pg) => [pg.name, ...pg.shapes.map((s) => s.text)]).concat(window.bento.doc.title).filter(Boolean))
         const said = []
         for (const n of document.querySelectorAll('#app *')) {
-          if (n.closest('.d-world, svg')) continue
+          // a closed menu keeps its last rows, and is filled again when it opens
+          if (n.closest('.d-world, svg') || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
           for (const a of ['title', 'aria-label', 'placeholder']) if (n.getAttribute(a)) said.push(n.getAttribute(a))
           for (const c of n.childNodes) if (c.nodeType === 3 && c.data.trim()) said.push(c.data.trim())
         }
         const plain = (x) => !x.includes('⟦') && !own.has(x) && !/^(A−|A\+|↻|\+◦|[−+×]|\d+%)$/.test(x)
-        return { n: said.length, bad: said.filter(plain) }
+        return { n: said.length, rows: [...document.querySelectorAll('.bkm-item')].filter((n) => n.checkVisibility({ visibilityProperty: true, opacityProperty: true })).length, bad: said.filter(plain) }
       })
       heard += got.n
+      rows += got.rows
       for (const x of got.bad) loose.add(x)
     }
-    ok(heard > 100 && loose.size === 0, `every word in the bar, the menus and the properties goes through t() (${heard} looked at; not: ${JSON.stringify([...loose])})`)
+    ok(heard > 100 && rows > 25 && loose.size === 0, `every word in the bar, the menus and the properties goes through t() (${heard} looked at, ${rows} of them menu rows; not: ${JSON.stringify([...loose])})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
