@@ -64,15 +64,16 @@ jobs:
             dash/node_modules
             type/node_modules
             form/node_modules
+            draw/node_modules
             mail/node_modules
-          key: deps-${{ runner.os }}-node24-${{ hashFiles('slides/package-lock.json', 'spaces/package-lock.json', 'dash/package-lock.json', 'type/package-lock.json', 'form/package-lock.json', 'mail/package-lock.json') }}
+          key: deps-${{ runner.os }}-node24-${{ hashFiles('slides/package-lock.json', 'spaces/package-lock.json', 'dash/package-lock.json', 'type/package-lock.json', 'form/package-lock.json', 'draw/package-lock.json', 'mail/package-lock.json') }}
 
       - name: Install the apps' node_modules (only when the lockfiles changed)
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
           # (each install's own status: a bare `wait` returns 0 whatever failed)
           pids=()
-          for app in slides spaces dash type form mail; do npm ci --prefix "$app" --no-audit --no-fund & pids+=($!); done
+          for app in slides spaces dash type form draw mail; do npm ci --prefix "$app" --no-audit --no-fund & pids+=($!); done
           for p in "${pids[@]}"; do wait "$p"; done
 
       - name: Restore the pinned browser

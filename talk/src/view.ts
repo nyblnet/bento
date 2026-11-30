@@ -24,8 +24,10 @@ import { parse, plain, type Block, type Inline } from './md.ts'
 import {
   REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
-  splitMentions, type Channel, type Message, type Author,
+  splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
+  type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
+import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -68,6 +70,7 @@ const ICON = {
   edit: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 16l1-4 8-8 3 3-8 8-4 1z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>',
   bin: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   smile: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M7 12c1.5 2 4.5 2 6 0" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle cx="7.5" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></svg>',
+  clip: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M14.5 9.5l-5.2 5.2a3 3 0 01-4.3-4.3l6-6a2 2 0 012.9 2.9l-5.7 5.7a1 1 0 01-1.5-1.5l4.9-4.9" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   side: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
 }
 
@@ -108,6 +111,7 @@ const BAR = `
       <button class="tk-newpill" id="tkNew" type="button" hidden></button>
       <div class="tk-typing" id="tkTyping"></div>
       <div class="tk-replying" id="tkReplying" hidden></div>
+      <div class="tk-pending" id="tkPending" hidden></div>
       <form class="tk-composer" id="tkComposer">
         <textarea id="tkInput" rows="1" spellcheck="true"></textarea>
         <button class="tk-btn tk-primary tk-icon" id="tkSend" type="submit"></button>
@@ -184,6 +188,10 @@ export class View {
   /** the open @ list */
   private at: { input: HTMLTextAreaElement; box: HTMLElement; items: Author[]; on: number } | null = null
   private peopleMemo: { rev: number; map: Map<string, string[]> } | null = null
+  /** the files waiting in each composer, and where each composer lists them.
+   *  The reader's, like a draft: in the talk only once the message is sent. */
+  private pend = new Map<HTMLTextAreaElement, NewFile[]>()
+  private pendBoxes = new Map<HTMLTextAreaElement, HTMLElement>()
   private query = ''
   /** the read mark as it was when this channel was opened: where "New" is drawn */
   private newFrom: string | undefined
@@ -270,7 +278,10 @@ export class View {
     this.fillMenu()
     for (const label of this.banners) label()
     this.rows.clear()
+    // the thread pane's rows are built once too, and kept while unchanged
+    this.paneRows.clear()
     if (this.replyTo) this.setReply(this.replyTo, false)
+    for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
   }
@@ -311,6 +322,7 @@ export class View {
     searchBox.onkeydown = (e) => { if (e.key === 'Escape') { searchBox.value = ''; this.query = ''; this.paintList(false); this.focusInput() } }
 
     const scroll = this.$('tkScroll')
+    followImages(scroll)
     scroll.addEventListener('scroll', () => { if (this.atEnd()) { this.clearNewPill(); this.maybeRead() } }, { passive: true })
     this.$('tkNew').onclick = () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() }
 
@@ -335,6 +347,12 @@ export class View {
     input.onblur = () => this.atClose()
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
+    this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    // A file dropped BESIDE a composer must not replace this tab with the
+    // file: the browser's default for a drop is to navigate to it.
+    for (const ev of ['dragover', 'drop']) {
+      document.addEventListener(ev, (e) => { if ((e as DragEvent).dataTransfer?.types.includes('Files')) e.preventDefault() })
+    }
 
     this.buildThread()
 
@@ -441,6 +459,123 @@ export class View {
     send.title = t('Send (Enter)')
     send.setAttribute('aria-label', t('Send'))
     this.$('tkComposer').hidden = this.store.readOnly
+    for (const clip of this.root.querySelectorAll<HTMLElement>('.tk-clip')) {
+      clip.title = t('Attach files (up to {max} each)', { max: sizeText(MAX_FILE_BYTES) })
+      clip.setAttribute('aria-label', t('Attach files'))
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── attaching
+
+  /** Give a composer its paperclip, its paste and its drop. `box` lists what
+   *  is waiting to be sent with the next message. */
+  private wireAttach(form: HTMLFormElement, input: HTMLTextAreaElement, box: HTMLElement, id: string): void {
+    this.pendBoxes.set(input, box)
+    const pick = el('input')
+    pick.type = 'file'
+    pick.multiple = true
+    pick.hidden = true
+    pick.id = id + 'File'
+    pick.tabIndex = -1
+    const clip = el('button', 'tk-btn tk-icon tk-clip')
+    clip.type = 'button'
+    clip.id = id + 'Clip'
+    clip.innerHTML = ICON.clip // a constant
+    clip.onclick = () => pick.click()
+    pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files) }
+    form.prepend(clip, pick)
+    // a pasted picture is attached; pasted TEXT stays text, even when the
+    // clipboard also holds a picture of it (a spreadsheet's cells do)
+    input.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.files ?? [])]
+      if (!files.length || e.clipboardData?.getData('text/plain')) return
+      e.preventDefault()
+      void this.addFiles(input, files)
+    })
+    for (const zone of [form, box]) {
+      zone.addEventListener('dragover', (e) => {
+        if (!e.dataTransfer?.types.includes('Files') || this.store.readOnly) return
+        e.preventDefault()
+        form.classList.add('tk-drop')
+      })
+      zone.addEventListener('dragleave', () => form.classList.remove('tk-drop'))
+      zone.addEventListener('drop', (e) => {
+        form.classList.remove('tk-drop')
+        const files = [...(e.dataTransfer?.files ?? [])]
+        if (!files.length) return
+        e.preventDefault()
+        void this.addFiles(input, files)
+      })
+    }
+  }
+
+  /** Queue files for a composer's next message. Each refusal is one sentence. */
+  private async addFiles(input: HTMLTextAreaElement, files: File[]): Promise<void> {
+    if (this.store.readOnly) return
+    const list = this.pend.get(input) ?? []
+    this.pend.set(input, list)
+    for (const f of files) {
+      const name = shownFileName(f.name) || t('Unnamed file')
+      if (list.length >= MAX_FILES) { this.status(t('A message carries at most {n} files.', { n: MAX_FILES })); break }
+      const why = fileRefusal(f.size)
+      if (why === 'too-large') { this.status(t('“{name}” is too large: a file can be up to {max}.', { name, max: sizeText(MAX_FILE_BYTES) })); continue }
+      if (why === 'empty') { this.status(t('“{name}” is empty, so there is nothing to attach.', { name })); continue }
+      const waiting = list.reduce((n, x) => n + x.size, 0)
+      if (poolBytes(this.store.doc) + waiting + f.size > MAX_POOL_BYTES) {
+        this.status(t('No room for “{name}”: the files of one talk can add up to {max}.', { name, max: sizeText(MAX_POOL_BYTES) }))
+        continue
+      }
+      const read = await readFile(f)
+      if (!read) { this.status(t('“{name}” could not be read.', { name })); continue }
+      if (list.length < MAX_FILES && !list.some((x) => x.key === read.key && x.name === read.name)) list.push(read)
+    }
+    this.paintPending(input)
+    if (!this.store.readOnly) input.focus()
+  }
+
+  private paintPending(input: HTMLTextAreaElement): void {
+    const box = this.pendBoxes.get(input)
+    if (!box) return
+    const list = this.pend.get(input) ?? []
+    box.hidden = !list.length
+    box.replaceChildren(...list.map((f) => {
+      const chip = el('span', 'tk-pend')
+      chip.appendChild(el('span', 'tk-pend-name', f.name))
+      chip.appendChild(el('span', 'tk-pend-size', sizeText(f.size)))
+      const x = el('button', 'tk-btn tk-icon', '×')
+      x.type = 'button'
+      x.title = t('Remove {name}', { name: f.name })
+      x.setAttribute('aria-label', x.title)
+      x.onclick = () => { this.pend.set(input, list.filter((y) => y !== f)); this.paintPending(input); input.focus() }
+      chip.appendChild(x)
+      return chip
+    }))
+  }
+
+  /** The files queued in a composer, taken: they go with the message. */
+  private takeFiles(input: HTMLTextAreaElement): NewFile[] {
+    const list = this.pend.get(input) ?? []
+    this.pend.delete(input)
+    this.paintPending(input)
+    return list
+  }
+
+  /** An image, larger, IN THE PAGE: the tab never goes to the bytes. */
+  private zoom(url: string, name: string, save: () => void): void {
+    const body = el('div', 'tk-zoom')
+    const img = el('img')
+    img.src = url
+    img.alt = name
+    body.appendChild(img)
+    const dl = el('button', 'tk-btn', t('Download'))
+    dl.type = 'button'
+    dl.onclick = save
+    const close = el('button', 'tk-btn tk-primary', t('Done'))
+    close.type = 'button'
+    const d = createDialog({ title: name, content: body, actions: [dl, close] })
+    close.onclick = () => d.close()
+    d.open()
+    close.focus()
   }
 
   // ───────────────────────────────────────────────────────────── sidebar
@@ -520,6 +655,7 @@ export class View {
     const input = this.$<HTMLTextAreaElement>('tkInput')
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
+    this.takeFiles(input) // what was queued was for the channel just left
     this.rows.clear()
     this.$('tkList').replaceChildren()
     this.clearNewPill()
@@ -549,6 +685,7 @@ export class View {
 
   /** `mine`: this person made the change (follow it to the end). */
   paint(mine: boolean): void {
+    sweepFiles(this.store.doc)
     this.paintChrome()
     this.paintList(mine)
     this.paintThread(mine)
@@ -614,7 +751,7 @@ export class View {
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self)])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
         // a row being edited keeps its node, or the caret would be thrown away
@@ -687,7 +824,7 @@ export class View {
       re.type = 'button'
       if (parent) {
         re.appendChild(el('b', '', parent.name || t('Someone')))
-        re.appendChild(el('span', '', plain(parent.text, 90)))
+        re.appendChild(el('span', '', gist(parent, 90)))
         re.onclick = () => this.jumpTo(parent.id)
       } else {
         re.appendChild(el('span', '', t('a message that was deleted')))
@@ -703,6 +840,8 @@ export class View {
       if (m.edited) text.appendChild(el('span', 'tk-edited', ' ' + t('(edited)')))
       body.appendChild(text)
     }
+    const files = filesOf(m)
+    if (files.length) body.appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
 
     if (reacts.length) {
       const bar = el('div', 'tk-reacts')
@@ -814,7 +953,7 @@ export class View {
       top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
       top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + dayLabel(message.at) + ' ' + clock(message.at)))
       b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', plain(message.text, 240)))
+      b.appendChild(el('div', 'tk-text', gist(message, 240)))
       b.onclick = () => {
         this.store.openChannel(channel.id)
         this.query = ''
@@ -845,11 +984,12 @@ export class View {
   private send(): void {
     const input = this.$<HTMLTextAreaElement>('tkInput')
     const text = input.value
-    if (!text.trim() || this.store.readOnly) return
+    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly) return
     if (!authorName()) { this.askName(() => this.send()); return }
     const re = this.replyTo ?? undefined
     const mentions = this.takeMentions(input, text)
-    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re, undefined, mentions) })
+    const files = this.takeFiles(input)
+    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re, undefined, mentions, files) })
     input.value = ''
     this.grow(input)
     setDraft(this.store.doc.docId, this.store.channelId, '')
@@ -917,7 +1057,12 @@ export class View {
     }
     input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input) }
     input.onblur = () => this.atClose()
-    pane.append(head, scroll, form)
+    const pending = el('div', 'tk-pending')
+    pending.id = 'tkThreadPending'
+    pending.hidden = true
+    this.wireAttach(form, input, pending, 'tkThread')
+    followImages(scroll)
+    pane.append(head, scroll, pending, form)
   }
 
   private openThread(id: string): void {
@@ -932,6 +1077,7 @@ export class View {
     const inside = this.$('tkThread').contains(document.activeElement)
     this.threadId = null
     if (this.editingPane) { this.editing = null; this.editingPane = false }
+    this.takeFiles(this.$<HTMLTextAreaElement>('tkThreadInput'))
     this.atClose()
     this.paintThread(false)
     if (focus && inside) this.focusInput()
@@ -979,7 +1125,7 @@ export class View {
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self)])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
@@ -1004,10 +1150,11 @@ export class View {
     const input = this.$<HTMLTextAreaElement>('tkThreadInput')
     const text = input.value
     const root = this.threadId
-    if (!text.trim() || this.store.readOnly || !root) return
+    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || !root) return
     if (!authorName()) { this.askName(() => this.sendThread()); return }
     const mentions = this.takeMentions(input, text)
-    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions) })
+    const files = this.takeFiles(input)
+    this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions, files) })
     input.value = ''
     this.grow(input)
     this.noteTyping(false)
@@ -1141,7 +1288,7 @@ export class View {
     bar.hidden = !m
     if (m) {
       bar.appendChild(el('span', '', t('Replying to {name}', { name: m.name || t('Someone') })))
-      bar.appendChild(el('span', 'tk-replying-text', plain(m.text, 80)))
+      bar.appendChild(el('span', 'tk-replying-text', gist(m, 80)))
       const x = el('button', 'tk-btn tk-icon', '×')
       x.type = 'button'
       x.title = t('Cancel reply')
@@ -1244,7 +1391,7 @@ export class View {
   }
 
   private confirmDelete(_ch: Channel, m: Message): void {
-    this.confirm(t('Delete this message?'), plain(m.text, 160), t('Delete'), () => {
+    this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
       this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
     })
   }
@@ -1327,6 +1474,19 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
     }
   }
 }
+
+/** An image takes its height only once it is decoded, after the list has been
+ *  scrolled. A reader who was at the end stays at the end. `load` does not
+ *  bubble, so it is caught on the way down; growing fires no scroll event, so
+ *  `end` still says where the reader was before it. */
+function followImages(scroll: HTMLElement): void {
+  let end = true
+  scroll.addEventListener('scroll', () => { end = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48 }, { passive: true })
+  scroll.addEventListener('load', () => { if (end) scroll.scrollTop = scroll.scrollHeight }, true)
+}
+
+/** A message in a few words: its text, or the name of what it carries. */
+const gist = (m: Message, max: number): string => plain(m.text, max) || shownFileName(filesOf(m)[0]?.name).slice(0, max)
 
 const dayKey = (at: number): string => {
   const d = new Date(at)
