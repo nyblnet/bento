@@ -17621,3 +17621,72 @@ set / change / remove in the About dialog.
   title and file name.
 - Guarded by `scripts/test-talk-browser.mjs` §9 and the garbage-envelope row in
   §7, with the mutant named in its header.
+
+## 2026-11-30 · bento/talk: replies stay in the channel, and a mention is a claimed author id
+
+Both provisional (recommended); bento/talk is unreleased.
+
+- **Replies stay in the channel.** A thread is not a place messages move to.
+  A reply is an ordinary message of its channel, drawn there with a quote of
+  its parent, and the thread pane is a second view of the same messages: the
+  root and every message whose `re` chain reaches it. A reader who never opens
+  a thread misses nothing, and a talk exported or read by a tool has one order.
+- **No thread object in the format.** A thread is computed from `re`
+  (`threadRoots` in `talk/src/model.ts`), so the frozen sync shape is untouched
+  and there is no second container to merge. `re` is a peer's text: the walk
+  ends at a parent that is not in the channel (the message that named it is a
+  root) and at a cycle (its root is the member first in the channel, the same
+  on every replica).
+- **`mentions` holds claimed author ids.** An optional, additive
+  `mentions: string[]` on a message carries the `by` ids picked from the `@`
+  list; the text keeps a plain `@Name`. Ids and not names, because a name is
+  not unique and changes; a plain name in the text, because the message must
+  read the same in a build, an export or a tool that knows nothing of the
+  field. Like `by`, a mention is whatever the sending copy says: it decides
+  how a message and a badge are drawn and must never grant anything.
+- **Which thread is open, and what mentions me, are the reader's.** Neither is
+  written into the document; the mention badge is derived from the reader's
+  own author id and read mark.
+- **People here now are named through presence.** To offer someone who has
+  joined and not written yet, a copy puts the author id it writes under in
+  the presence field for a selection (`sel`), which a talk has no other use
+  for. It is a claim, shown only as a name to pick. A dedicated presence field
+  would say this more plainly and needs a kernel change.
+
+## 2026-11-30 — bento/talk: translations (provisional, recommended; unreleased)
+
+bento/talk gets its catalogs before its first release, as the first slice said
+it would. What is settled here, so the next change to `talk/` does not have to
+re-decide it:
+
+- **The language set is bento/type's, and it is derived, never restated.**
+  `LOCALES` in `scripts/build-talk-i18n.mjs` is the list. The About picker is
+  built from the generated `PACKED_LOCALES` (a packed language with no label is
+  a type error), and the browser rig reads the same table for both the
+  languages and the words it expects. No rig, facade or document holds a
+  second copy.
+- **The build script refuses what its siblings skip.** A catalog file missing
+  from `LOCALES`, a `LOCALES` entry with no file, a missing key, a dead key, a
+  changed `{placeholder}` and a `t()` call whose key is not a string literal
+  are all errors, in every mode; `--check` adds a stale `packed.ts`. Keys are
+  swept with the TypeScript parser talk already installs, so a comment that
+  mentions `t()` is not a call.
+- **`pt` is Brazilian in wording**, following bento/slides (see 2026-08-29,
+  the open question on `pt`); `pt-BR` and `pt-PT` both map to it.
+- **A translation reused from another app is reused only in the same sense.**
+  The relay refusals, Save, Cancel, Done, Theme, Dark and the like are
+  bento/slides' wording verbatim. Where the identical English key means
+  something else there, talk says its own thing: slides' "Light" is a font
+  weight, its "New" is "create", its "Edit" is a menu name.
+- **Changing language repaints in place.** `View.relabel()` re-says what is
+  set once (the ⋯ tip and its rows, banners, the reply bar, message rows);
+  banner words are passed as functions for that reason. `window.bento.i18n
+  .setLocale` repaints too, so the pseudo-locale audit exercises the same path
+  as the picker.
+- **Not translated, deliberately or for now:** what people wrote; the starter
+  talk's own messages; the name "Guest" a message is written under when its
+  author set none (it is document content; the People list shows a translated
+  "Guest"); dates and clock times (the browser's locale); and the load
+  refusals `parseDoc` words in `model.ts`, which node rigs import without the
+  i18n runtime.
+- The catalogs are machine-drafted and unreviewed by native speakers.

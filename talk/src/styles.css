@@ -262,6 +262,42 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .tk-hit:hover { background: var(--hover); }
 
+/* ————— threads and mentions ————— */
+.tk-thread-link {
+  display: inline-block; margin: 2px 0 3px; padding: 1px 6px; border: 0; border-radius: 6px;
+  background: none; cursor: pointer; color: var(--blue); font-size: 12px; font-weight: 600;
+}
+.tk-thread-link:hover { background: var(--hover); }
+.tk-thread-link:focus-visible, .tk-mention:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-thread {
+  width: 360px; flex: none; min-width: 0; display: flex; flex-direction: column;
+  background: var(--surface); border-inline-start: 1px solid var(--line);
+}
+.tk-thread .tk-chan-head { min-height: 47px; }
+.tk-thread-where { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-thread-back { display: none; }
+.tk-thread .tk-list { padding-top: 16px; }
+.tk-thread .tk-msg { padding-inline: 14px; }
+.tk-thread .tk-composer { padding-top: 8px; }
+.tk-msg.mention-me { background: var(--own); box-shadow: inset 3px 0 0 var(--accent); }
+.tk-at { padding: 0 3px; border-radius: 4px; background: rgb(63 111 209 / 0.14); color: var(--blue); font-weight: 600; }
+.tk-badge.mention { background: var(--bad); color: #fff; }
+.tk-badge.mention::before { content: '@'; }
+.tk-composer { position: relative; }
+.tk-mentions {
+  position: absolute; z-index: 20; bottom: 100%; inset-inline-start: 16px; margin-bottom: 4px;
+  display: flex; flex-direction: column; min-width: 200px; max-width: min(320px, 90%); padding: 4px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+.tk-mention {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; text-align: start;
+}
+.tk-mention span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-mention .tk-avatar { width: 20px; height: 20px; font-size: 11px; border-radius: 6px; }
+.tk-mention.on, .tk-mention:hover { background: var(--chrome-2); }
+
 /* ————— composer ————— */
 .tk-newpill {
   position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%);
@@ -333,6 +369,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-act { width: 30px; height: 30px; }
   .tk-msg .tk-acts { display: none; }
   .tk-msg:focus-within .tk-acts, .tk-msg:hover .tk-acts { display: flex; }
+  /* the thread takes the whole screen, with a way back */
+  .tk-thread { position: absolute; z-index: 30; inset: 0; width: auto; border: 0; }
+  .tk-thread-back { display: inline-flex; }
+  .tk-thread-close { display: none; }
+  .tk-mentions { inset-inline-start: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tk-side { transition: none; }
