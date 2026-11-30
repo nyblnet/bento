@@ -109,6 +109,8 @@ function longestTicks(s: string): number {
 /** Container marks a heading could hide behind: `> # x` and `- # x` are
  *  headings too. */
 const LEAD = /^((?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*)#/
+/** The same marks before a `~~~` fence, which talk does not have. */
+const TILDE = /^((?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*)~~~/
 /** A setext underline (`===`, `---`) or a table's delimiter row (`:--`). */
 const UNDERLINE = /^([ \t>]*)((?::?-+:?|=+)[ \t]*)$/
 const ENTITY = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/
@@ -153,7 +155,7 @@ function bodyLine(src: string): string {
     .replace(LEAD, '$1\\#')
     .replace(UNDERLINE, '$1\\$2')
     // a `~~~` fence: talk has none, so it is three characters
-    .replace(/^([ \t>]*)~~~/, '$1\\~~~')
+    .replace(TILDE, '$1\\~~~')
 }
 
 /**
