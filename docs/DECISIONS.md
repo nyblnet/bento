@@ -17768,6 +17768,32 @@ agent could contradict, so they are written down here.
   sync engine (flat properties, one child array per page); the shape is not
   frozen until the first shared file exists.
 
+## 2026-11-30 — bento/form: a collector is its own document, and holds only ciphertext
+
+Provisional (recommended). `copy: 'collector'` is the form copy plus `sealed`,
+a list of exact-shape response envelopes.
+
+- **It has its own `docId`; `collects` names the form.** Recovery snapshots and
+  remembered save handles are keyed by `docId`. A collector is saved repeatedly
+  with content of its own, so sharing the owner's id could overwrite the owner's
+  snapshot, or the owner file itself, in the same browser. It is a fork, the
+  sanctioned way an id changes (PLATFORM §3). Answers are sealed for
+  `sealingId()` (`collects`), so the frozen v1 seal is unchanged.
+- **Only envelopes are stored, anywhere.** No drafts, autofill off, the answers
+  dropped from the page at Submit, no response code shown. The recovery
+  snapshot holds the same ciphertext, and opening merges it back (union, never
+  replacement) without asking: there is nothing to choose between.
+- **A submit never fails after its response is stored**, because the person
+  would answer again and be counted twice. A full collector refuses first.
+- **The collector file is always written plain**, also from a password-protected
+  owner file: that password must never be needed on a collecting device.
+- **A collector file handed back is scanned as text**, never parsed as HTML or
+  run. Anything ambiguous (two blocks, a block in a comment) is refused; the
+  responses file is the alternative.
+- A later envelope version must go in a new field or behind a format-version
+  bump. A build that does not know a version drops it from `sealed` on load,
+  and a save would then lose it.
+
 ## 2026-11-30 — bento/talk: pins are the talk's, mute is the reader's (provisional, recommended; unreleased)
 
 - **`pins` is a doc-level map merged per key**, message id → `{ by, at }`, for
