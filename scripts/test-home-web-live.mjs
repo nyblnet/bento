@@ -148,9 +148,9 @@ const MUTANTS = [
     src: { file: 'frame.ts', from: "    if (window.parent !== window) window.parent.postMessage(freeze({ kind: 'bento-frame-refused', why: 'declaration' }), LIBRARY)\n", to: '' } },
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
-  { name: "notice-asks-plain-frame", row: "[Ln] the plain build asks nothing",
+  { name: "notice-asks-plain-frame", plain: true, row: "[Ln] the plain build asks nothing",
     src: { file: 'library.ts', from: "  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!s.writable || (collab as { role?: unknown }).role === 'audience') return\n" } },
-  { name: "plain-frame-claims-relay", row: "[Ln] the plain build asks nothing",
+  { name: "plain-frame-claims-relay", plain: true, row: "[Ln] the plain build asks nothing",
     src: { file: 'frame.ts', from: "relay: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "relay: true }" } },
   { name: "notice-asks-readonly", row: "[L5] a read-only open is never asked",
     src: { file: 'library.ts', from: "  if (!relay || !s.writable || (collab as { role?: unknown }).role === 'audience') return\n", to: "  if (!relay || (collab as { role?: unknown }).role === 'audience') return\n" } },
@@ -160,21 +160,23 @@ const MUTANTS = [
     src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', !d.live)" } },
   { name: "notice-any-number", row: "[Ln] a report for an older question keeps it",
     src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (s.liveTimer === null) return" } },
-  { name: "notice-unasked", row: "[Ln] a report nobody asked for keeps it",
+  { name: "notice-unasked", plain: true, row: "[Ln] a report nobody asked for keeps it",
     src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (d.n !== s.liveAsked) return" } },
   { name: "notice-any-open", row: "[Ln] a report on an earlier open",
     src: { file: 'library.ts', from: "  if (session !== s || !d || typeof d !== 'object') return\n  const kind", to: "  if (!d || typeof d !== 'object') return\n  const kind" } },
   { name: "notice-silence-is-live", row: "[Ln] silence brings it back",
     src: { file: 'library.ts', from: "    if (s.liveHeard !== s.liveAsked) show('live-notice', true)\n", to: "" } },
-  { name: "notice-asks-once", row: "[Ln] a drop brings it back",
-    src: { file: 'library.ts', from: "s.liveTimer = setInterval(ask, LIVE_POLL_MS)", to: "s.liveTimer = setTimeout(ask, 15 * LIVE_POLL_MS / 10)" } },
+  { name: "notice-asks-once", row: "[Ln] an open connection hides it",
+    src: { file: 'library.ts', from: "s.liveTimer = setInterval(ask, LIVE_POLL_MS)", to: "s.liveTimer = setTimeout(ask, LIVE_POLL_MS)" } },
+  { name: "notice-one-way", row: "[Ln] a drop brings it back",
+    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "if (d.live === true) show('live-notice', false)" } },
   { name: "notice-never-hides", row: "[Lj] the notice goes",
     src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', true)" } },
   { name: "notice-asks-forever", row: "[Ln] the asking stops",
     src: { file: 'library.ts', from: "  if (session.liveTimer !== null) clearInterval(session.liveTimer)\n", to: "" } },
   { name: "frame-says-started", row: "[Ln] started but not connected keeps it",
     src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'off'" } },
-  { name: 'notice-claims-live', row: '[Lk] the library says it is not live here',
+  { name: 'notice-claims-live', row: '[L5] the notice still names it a live document',
     src: { file: 'library.ts', from: "  show('live-notice', true)\n  if (!relay", to: "  if (!relay" } },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
@@ -188,7 +190,8 @@ if (process.argv.includes('--mutants')) {
   let killed = 0
   for (const m of list) {
     const env = { ...process.env, BENTO_LIVE_ONLY_ROW: m.row }
-    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_LIVE_DIST_MUTANT
+    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_LIVE_DIST_MUTANT; delete env.BENTO_LIVE_MUTATE_PLAIN
+    if (m.plain) env.BENTO_LIVE_MUTATE_PLAIN = '1' // its row is about the plain build
     if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
     if (m.dist) env.BENTO_LIVE_DIST_MUTANT = JSON.stringify(m.dist)
     let copy = null
@@ -363,7 +366,7 @@ const relaySrv = await wsServer(), otherSrv = await wsServer()
 const LOCAL_WS = `ws://127.0.0.1:${relaySrv.port}`, LOCAL_HTTP = `http://127.0.0.1:${relaySrv.port}`
 const LIVE = await build('live', ['--live'], { mutate: true })
 const LOCAL = await build('local', ['--live', '--sync-origin', LOCAL_WS], { mutate: true, fill: { __WS__: LOCAL_WS, __HTTP__: LOCAL_HTTP } })
-const PLAIN = await build('plain', [])
+const PLAIN = await build('plain', [], { mutate: process.env.BENTO_LIVE_MUTATE_PLAIN === '1' })
 // the two builds must differ ONLY in the frame's connect-src: rebuild PLAIN on LIVE's ports for a byte comparison
 const twin = path.join(work, 'twin')
 execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.library, '--frame-origin', LIVE.frame, '--release-base', LIVE.releaseBase,
