@@ -311,11 +311,26 @@ export class Editor {
     // an embedded view blocks every connection: no relay socket, no retry
     // loop, unless its host declared a relay (kernel net.ts hostRelay)
     if (sandboxed() && hostRelay() === null) return
-    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport()) {
+    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && this.relayReachable()) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
     this.useIdentityHere()
+  }
+
+  /**
+   * In an embedded view only the relay its host declared can be reached, so a
+   * session on any other relay starts no transport there: it would close at
+   * once, and the Share button would read "Connecting…" for good.
+   */
+  private relayReachable(): boolean {
+    if (!sandboxed()) return true
+    try {
+      const u = new URL(this.store.doc.collab?.room ?? '')
+      return `${u.protocol}//${u.host}` === hostRelay()
+    } catch {
+      return false
+    }
   }
 
   /** the document whose open carries our bento/id identity, if any */
