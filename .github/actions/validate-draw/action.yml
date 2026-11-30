@@ -1,0 +1,79 @@
+# validate, draw slice: bento/draw: install, typecheck, shell + splice gate, and the draw rigs.
+#
+# Read by scripts/check.mjs: `validate` runs the steps a diff reaches, the
+# release full check runs them all, as steps INSIDE one job, on the same
+# runner, after the slices listed before it in .github/checks/ci-full.yml, so
+# what earlier slices installed and built is on disk here. A failing step here
+# fails `validate` and blocks the merge.
+#
+# Add a new rig's step to the slice of the zone that owns the rig, at the
+# end. Every `run:` needs `shell: bento-step {0}`: GitHub refuses a composite
+# step with no shell, and bento-step (scripts/ci/) fails the step if a rig
+# reports a skip CI does not allow (scripts/lib/ci-skips.mjs). A step here
+# counts as registered for scripts/test-ci-registered.ts.
+#
+# The rigs that drive a browser are jobs in .github/checks/ci-draw.yml.
+
+name: validate-draw
+description: validate, draw slice (runs inside the required validate job)
+runs:
+  using: composite
+  steps:
+    # bento/draw: diagrams and a whiteboard. Same pipeline, same gate.
+    - name: Install (draw)
+      working-directory: draw
+      shell: bento-step {0}
+      run: npm ci
+
+    - name: Typecheck (draw)
+      working-directory: draw
+      shell: bento-step {0}
+      run: node_modules/.bin/tsc -b
+
+    - name: Build single-file shell (draw)
+      working-directory: draw
+      shell: bento-step {0}
+      run: npm run build:single
+
+    - name: Splice conformance gate (draw)
+      shell: bento-step {0}
+      run: node scripts/shell-gate.mjs draw/dist-single/Bento_Draw.bento.html
+
+    - name: Draw model rig
+      # The format and its load contract: only a truly empty block may become
+      # a new drawing, and every other unreadable file is refused. If this
+      # goes red, a damaged file could open as an empty one and the first
+      # save would make the loss permanent.
+      shell: bento-step {0}
+      run: node scripts/test-draw-model.ts
+
+    - name: Draw router rig
+      # A file does not store how its connectors are drawn: the router derives
+      # every path, so the routing rules are part of the format. Pins each end
+      # kind and each style against exact path data, and a 2,000-case seeded
+      # fuzz of hostile input must stay finite and give the same bytes twice.
+      # Red here means a saved drawing would draw differently.
+      shell: bento-step {0}
+      run: node scripts/test-draw-router.ts
+
+    - name: Draw spatial index rig
+      # Hit testing, the marquee and what is on screen all ask the grid. A
+      # wrong index fails quietly: a shape that cannot be clicked, or one left
+      # off the screen. Every query is held to a scan of every box.
+      shell: bento-step {0}
+      run: node scripts/test-draw-spatial.ts
+
+    - name: Draw SVG writer rig
+      # The one place a drawing becomes markup, for the canvas and the export
+      # alike. Hostile text, colours, kinds and ids go through every entry
+      # point and the output is parsed by a strict checker: if this goes red,
+      # a value from a file or a paste can become markup.
+      shell: bento-step {0}
+      run: node scripts/test-draw-svg.ts
+
+    - name: Draw store rig
+      # The store and change-based undo: a step records only the items that
+      # changed, so a drag is one undo press and a large drawing keeps its
+      # undo depth, and undo never moves the file's identity or mode.
+      shell: bento-step {0}
+      run: node scripts/test-draw-store.ts
