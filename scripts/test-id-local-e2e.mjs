@@ -631,7 +631,8 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
       rowsB = await peopleRows(fb)
       ok(rowsFor(rowsB, PEOPLE.alice).filter(verified).length === 1, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design): ${JSON.stringify(rowsB.map((r) => r.text))}`)
-      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsFor(rowsA, PEOPLE.alice).some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
+      // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
+      const del = await until(async () => { rowsA = await peopleRows(fa); return rowsA.some((r) => /account deleted/i.test(r.text)) && rowsA }, 40000) // past the panel's 30 s answer cache
       // the open's identity ends with the account, but its resolve stays for this one answer (idport.ts)
       ok(!!del, `[alice] her other browser's row reads "account deleted": ${JSON.stringify(rowsA.map((r) => r.text))}`)
 
