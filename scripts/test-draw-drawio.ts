@@ -19,8 +19,8 @@
 //
 // Fixtures are written here by hand in draw.io's format. Node 22+; no DOM.
 
-import { deflateRawSync, deflateSync } from 'node:zlib'
-import { ImportError, MAX_CELLS, MAX_INFLATED, MAX_LABEL, MAX_PAGES, plainText, readDrawio, type Imported, type LostCode } from '../draw/src/io/drawio.ts'
+import { constants, deflateRawSync, deflateSync } from 'node:zlib'
+import { ImportError, INFLATE_STEP, MAX_CELLS, MAX_INFLATED, MAX_LABEL, MAX_PAGES, plainText, readDrawio, type Imported, type LostCode } from '../draw/src/io/drawio.ts'
 import { MAX_DEPTH, parseXml, XmlError } from '../draw/src/io/xml.ts'
 import { FORMAT, ROUTER, VERSION, isEdge, parseDoc, type Edge, type Shape } from '../draw/src/model.ts'
 
@@ -156,6 +156,15 @@ H('4. only data comes out')
   ok(byText(r, evil), 'a label that is not HTML is kept as it was written, as text')
   ok(r.pages[0].bg === undefined && edges(r)[0].from.el === hi.id && ({} as Record<string, unknown>).x === undefined, 'a background that is not a colour is dropped; an id named __proto__ is only a name')
   eq(repairs(r), [], 'and the loader still has nothing to repair')
+  // every place the format keeps an address, each one a way to fetch or to run
+  const urls = await read(file(model([
+    `<UserObject id="w" label="wrapped" link="javascript:alert(1)" tooltip="https://example.test/t"><mxCell style="link=https://example.test/l" vertex="1" parent="1"><mxGeometry width="9" height="9" as="geometry"/></mxCell></UserObject>`,
+    box('s', 'shape=image;image=https://example.test/i.png;imageBackground=url(//example.test/b);fillColor=url(https://example.test/f);fontFamily=x;fontSource=https%3A%2F%2Fexample.test%2Ff.css', 'img'),
+    box('c', 'shape=stencil(https://example.test/s);link=javascript:alert(2);strokeColor=url(data:image/svg+xml,x)', '<a href="javascript:alert(3)">go</a><svg><image href="https://example.test/v"/></svg><iframe src="https://example.test/n"></iframe><link rel="stylesheet" href="https://example.test/c">', 'x="1" y="1" width="9" height="9"').replace('style="', 'style="html=1;'),
+    line('e', 'strokeColor=url(https://example.test/g);link=https://example.test/h;startArrow=url(https://example.test/m)', 's', 'c'),
+  ].join(''), 'backgroundImage="{&quot;src&quot;:&quot;https://example.test/bg.png&quot;}" background="url(https://example.test/bg2)"')))
+  ok(!/example\.test|javascript:|url\(|data:|href|<[a-z]/i.test(JSON.stringify(urls.pages)), 'no link, picture, stencil, font, background or address inside a label reaches an item')
+  eq([byText(urls, 'go') !== undefined, lostN(urls, 'link') >= 3, lostN(urls, 'picture') >= 1], [true, true, true], 'a link keeps its words, and links and pictures are reported')
   const long = await read(file(model(box('a', 'html=1', 'x'.repeat(MAX_LABEL + 5)))))
   eq([shapes(long)[0].text?.length, lostN(long, 'label-long')], [MAX_LABEL, 1], 'an over-long label is cut, and that is reported')
 }
@@ -177,6 +186,38 @@ H('5. hostile files are refused, quickly')
     const part = deflateRawSync(Buffer.from(encodeURIComponent(model(box('a', '', 'A'))) + ' '.repeat(MAX_INFLATED / 4))).toString('base64')
     return file(part, part, part, part, part)
   })
+  {
+    // 1 GB of spaces in about 1 MB: one flushed block, repeated. What the
+    // refusal says is not enough; this counts what was actually inflated.
+    const block = deflateRawSync(Buffer.alloc(1 << 20, 0x20), { finishFlush: constants.Z_FULL_FLUSH })
+    const bomb = Buffer.concat([...Array<Buffer>(1024).fill(block), deflateRawSync(Buffer.alloc(0))])
+    const Real = globalThis.DecompressionStream
+    let fed = 0, most = 0, made = 0
+    globalThis.DecompressionStream = class {
+      readable: ReadableStream<Uint8Array>
+      writable: WritableStream<Uint8Array>
+      constructor(how: 'deflate' | 'deflate-raw') {
+        const real = new Real(how)
+        const w = real.writable.getWriter()
+        this.writable = new WritableStream<Uint8Array>({
+          write(c) { fed += c.length; most = Math.max(most, c.length); return w.write(c as Uint8Array<ArrayBuffer>) },
+          close: () => w.close(), abort: (why) => w.abort(why),
+        })
+        const r = real.readable.getReader()
+        this.readable = new ReadableStream<Uint8Array>({
+          async pull(c) { const { done, value } = await r.read(); if (done) c.close(); else { made += value.length; c.enqueue(value) } },
+          cancel: (why) => r.cancel(why),
+        }, { highWaterMark: 0 })
+      }
+    } as unknown as typeof DecompressionStream
+    let said = ''
+    try { said = await refusal(file(bomb.toString('base64'))) } finally { globalThis.DecompressionStream = Real }
+    const step = INFLATE_STEP * 1032
+    ok(said === 'too-big' && made > MAX_INFLATED && made <= MAX_INFLATED + step,
+      `a body that would inflate to 1 GB is stopped at the budget, not after (${said}; ${(made / 2 ** 20).toFixed(1)} MB came out of ${bomb.length} bytes)`)
+    ok(INFLATE_STEP === 4096 && most === INFLATE_STEP && fed < bomb.length / 4,
+      `and it was fed a little at a time (${fed} of ${bomb.length} bytes, at most ${most} at once)`)
+  }
   await quick('nesting past the limit', 'damaged', () => `<mxfile>${'<a>'.repeat(MAX_DEPTH + 1)}${'</a>'.repeat(MAX_DEPTH + 1)}</mxfile>`)
   await quick('too many cells', 'too-big', () => file(model('<mxCell id="q"/>'.repeat(MAX_CELLS))))
   await quick('too many pages', 'too-big', () => file(...Array<string>(MAX_PAGES + 1).fill('')))

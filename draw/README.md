@@ -30,7 +30,8 @@ What this slice does not have yet, stated plainly:
   text; pictures, links, data fields, gradients and hidden layers are left
   out; a shape this app does not have becomes a rectangle. The app lists all
   of it after an import. Nothing else is imported: "Replace from JSON" takes
-  a `bento/draw` document.
+  a `bento/draw` document. The reader has only been tried on files written by
+  hand in draw.io's format, never yet on one saved by draw.io itself.
 - **No translated catalogs.** Every UI string goes through `t()`, and the
   interface reads in English only.
 

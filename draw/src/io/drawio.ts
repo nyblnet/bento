@@ -74,11 +74,25 @@ class Budget {
   }
 }
 
-/** Inflate, stopping the moment the budget runs out: a few kilobytes can
- *  inflate to gigabytes, so the size is never checked afterwards. */
+/** How much compressed data the decompressor is handed at a time. Deflate
+ *  grows its input at most 1,032 times, and a browser may inflate all of one
+ *  chunk before handing any of it back. So 4 KB bounds what can be built past
+ *  the budget to about 4 MB a chunk; a file in one piece would have no bound. */
+export const INFLATE_STEP = 4096
+
+/** Inflate, counting every piece as it comes out and stopping the moment the
+ *  budget runs out: a few kilobytes can inflate to gigabytes, so the size is
+ *  never checked afterwards. Input is handed over only as output is read. */
 async function inflate(bytes: Uint8Array, how: 'deflate' | 'deflate-raw', budget: Budget): Promise<string> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream(how))
-  const reader = stream.getReader()
+  let at = 0
+  const source = new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (at >= bytes.length) { c.close(); return }
+      c.enqueue(bytes.slice(at, at + INFLATE_STEP))
+      at += INFLATE_STEP
+    },
+  }, { highWaterMark: 0 })
+  const reader = source.pipeThrough(new DecompressionStream(how) as ReadableWritablePair<Uint8Array, Uint8Array>).getReader()
   const dec = new TextDecoder()
   let out = ''
   try {

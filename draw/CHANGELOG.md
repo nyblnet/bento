@@ -61,10 +61,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   per line. Copied items paste between drawings.
 - **Scripting.** `window.bento` exposes the document, save, JSON in and out,
   `add`, `connect`, `describe` and `exportSvg`.
-- **Not in this version.** No live collaboration, no importer but draw.io's,
-  and the interface is in English only.
 - **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG
   exports that carry a copy of the diagram. Its pages are added to the drawing
   in one undo step: shapes, connectors still attached, labels, colours and
   corners. A list says what could not be brought in, such as pictures, links
   and shapes this app does not have. Nothing in the file is run or fetched.
+- **Not in this version.** No live collaboration, no importer but draw.io's,
+  and the interface is in English only.

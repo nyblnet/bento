@@ -17804,7 +17804,9 @@ The draw.io reader (`draw/src/io/`) sets the rules for draw's later importers.
   numbers and plain text reach one, and every id is minted here. Nothing is
   fetched: pictures and links are left out.
 - **One size budget covers everything a file inflates to**, charged as it
-  inflates. A file past any limit is refused whole, never cut short.
+  inflates. The decompressor is fed 4 KB at a time, because a browser may
+  inflate a whole chunk before handing any of it back. A file past any limit
+  is refused whole, never cut short.
 - **What is lost is reported, never silent**, and an import adds pages in one
   undo step. It never replaces what is open.
 
