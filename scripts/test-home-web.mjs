@@ -384,7 +384,16 @@ if (runs('floor')) {
   u = await open(page, 'forkDeck')
   await page.click('#readonly')
   u = await until(async () => { const v = await ui(page); return /could not be verified/.test(v.problem) ? v : null }, 15000)
-  ok(!!u && u.frames === 0 && /known security problem/.test(u.problem), `[B5] a newest release that is itself marked is refused, and nothing runs (${(u?.problem ?? '').slice(0, 120)})`)
+  ok(!!u && u.frames === 0 && /1\.2\.10, is marked as having a known security problem/.test(u.problem), `[B5] a newest release that is itself marked is refused, and nothing runs (${(u?.problem ?? '').slice(0, 120)})`)
+
+  // the same older, validly signed manifest replayed against a history with no marks: 1.2.10 is not marked, only not the newest
+  B.s.files.set('/releases/slides/history.json', await sign(historyPlus))
+  await page.goto(B.library + '/')
+  u = await open(page, 'forkDeck')
+  await page.click('#readonly')
+  u = await until(async () => { const v = await ui(page); return v.viewing || /could not be verified/.test(v.problem) ? v : null }, 15000)
+  ok(!!u && !u.viewing && u.frames === 0 && /offered 1\.2\.10, which is older than the newest release, 1\.2\.99/.test(u.problem),
+    `[B5] a replayed manifest naming an older release is refused, and nothing runs (${u?.label || (u?.problem ?? '').slice(0, 170)})`)
   await ctx.close()
 }
 

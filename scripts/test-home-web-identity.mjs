@@ -3328,7 +3328,8 @@ const MUTANTS = {
     A('idport.ts', "    document.querySelector('header.bar')!.after(box)\n", "    document.getElementById('close')!.before(box)\n")]],
   // the security floor (B5)
   'floor-identity-marked': ['[B5 I1] a file whose release is marked never runs, and no identity port is made for it', [
-    A('library.ts', "  if (v.verdict === 'genuine' && v.unsafe === null) {\n", "  if (v.verdict === 'genuine') {\n"),
+    A('library.ts', "let mark = v.verdict === 'genuine' ? v.unsafe : null", 'let mark: UnsafeMark | null = null'),
+    A('library.ts', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null'),
     A('idport.ts', '  if (!h || markOf(h, release.version) !== null) { count.gated++; show(); return null }\n', '')]],
   'floor-identity-not-fresh': ['[B5 I2] the history refresh blocked: the file opens writable, with no identity port', [
     A('library.ts', 'identity: histories.fresh(v.appId) })', 'identity: true })')]],
