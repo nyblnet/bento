@@ -17,9 +17,17 @@
 //      shape and drops the rest.
 
 import {
-  FORMAT, MAX_TEXT_ANSWER, parseDoc, respondentCopy, formRev, readResponse, acceptResponse, responseList,
+  FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
+  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
+import { starterDoc } from '../form/src/starter.ts'
+
+/** The revision of the starter form as origin/main computed it BEFORE the
+ *  second batch of question types landed. Adding types is additive: a form
+ *  that uses none of them must keep its revision, or every response already
+ *  collected for it would read as answering "an earlier version". */
+const STARTER_REV = 'x9nEVOK45mgUpYy2ZViT7g'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -122,11 +130,11 @@ H('unknown fields survive; a newer version is frozen')
 {
   const p = parseDoc(text({
     future: { a: [1, 2] },
-    pages: [{ id: 'p1', mood: 'calm', items: [{ id: 'q1', type: 'text', label: 'x', sparkle: 9, options: 'kept-as-is' }, { id: 'q2', type: 'matrix', label: 'y', rows: [1] }] }],
+    pages: [{ id: 'p1', mood: 'calm', items: [{ id: 'q1', type: 'text', label: 'x', sparkle: 9, options: 'kept-as-is' }, { id: 'q2', type: 'hologram', label: 'y', rows: [1] }] }],
   }))
   ok(p.ok && J(p.doc.future) === J({ a: [1, 2] }), 'an unknown top-level field is preserved')
   ok(p.ok && p.doc.pages[0].mood === 'calm' && p.doc.pages[0].items[0].sparkle === 9, 'unknown page and item fields are preserved')
-  ok(p.ok && (p.doc.pages[0].items[1].type as string) === 'matrix' && J(p.doc.pages[0].items[1].rows) === J([1]) && p.repaired.length === 0,
+  ok(p.ok && (p.doc.pages[0].items[1].type as string) === 'hologram' && J(p.doc.pages[0].items[1].rows) === J([1]) && p.repaired.length === 0,
     'an unknown item type is kept as data, not repaired')
   const newer = parseDoc(text({ version: 2 }))
   ok(newer.ok && newer.frozen === 'version' && newer.doc.version === 2, 'a newer version loads frozen, its version untouched')
@@ -257,6 +265,106 @@ H('acceptResponse: added, updated, duplicate')
   ok(acceptResponse(d, r(300, 'newest')) === 'updated' && d.responses!.r1.test === true && d.responses!.r1.answers.q1 === 'newest', 'an update keeps the owner\'s test mark')
   ok(acceptResponse(d, { rid: 'constructor', at: 1, rev: 'rv', answers: {} }) === 'added' && Object.hasOwn(d.responses!, 'constructor'), 'a rid that names an Object.prototype member is still just a key')
   ok(J(responseList(d).map((x) => x.rid)) === J(['constructor', 'r1']), 'responseList is oldest first')
+}
+
+H('the second batch of types is additive to version 1')
+{
+  ok(VERSION === 1, 'the format version is still 1')
+  ok(await formRev(starterDoc()) === STARTER_REV, `the starter form keeps the revision it had before the new types (${await formRev(starterDoc())})`)
+  ok(J(ITEM_TYPES.slice(0, 8)) === J(['text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date']) && ITEM_TYPES.includes('note'),
+    'the first types are all still known')
+  for (const type of ['text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date', 'note'] as const) {
+    const keys = Object.keys(newItem(type)).sort().join()
+    const want = type === 'scale' ? 'id,label,max,min,type' : ['choice', 'multi', 'dropdown'].includes(type) ? 'id,label,options,type' : 'id,label,type'
+    ok(keys === want, `a new ${type} item gained no default field (${keys})`)
+  }
+  for (const type of ['yesno', 'rating', 'ranking', 'matrix', 'time', 'email', 'url', 'phone', 'consent'] as const) {
+    ok((ITEM_TYPES as readonly string[]).includes(type), `${type} is a known type`)
+  }
+  const m = newItem('matrix'), r = newItem('ranking')
+  ok(m.rows!.length >= 1 && m.options!.length >= 2 && [...m.rows!, ...m.options!].every((o) => isSafeId(o.id)), 'a new matrix has rows and columns with safe ids')
+  ok(r.options!.length >= 2 && newItem('rating').max === 5, 'a new ranking has options; a new rating tops out at 5')
+  ok(!isSafeId(OTHER_ID) && !isSafeId(otherKey('q1')), 'the reserved "Other" id and its text key are outside the safe-id alphabet, so neither can be a real id')
+
+  // an old document, with none of the new types or fields, reads back byte for byte
+  const old = J({ format: FORMAT, version: 1, docId: 'd', title: 't', pages: pages() })
+  const back = parseDoc(old)
+  ok(back.ok && back.repaired.length === 0 && J(back.doc) === old, 'a document from before this change parses unchanged, nothing repaired')
+
+  const damaged = parseDoc(J({ format: FORMAT, version: 1, docId: 'd', title: 't', pages: [{ id: 'p1', items: [
+    { id: 'm', type: 'matrix', label: 'g', rows: [{ id: 'r1', label: 'a' }, { id: 'r1' }, 'junk', { id: '__proto__', label: 'p' }], options: 'nope' },
+    { id: 'k', type: 'ranking', label: 'k' },
+    { id: 'y', type: 'yesno', label: 'y', rows: 'kept', options: 'kept' },
+  ] }] }))
+  ok(damaged.ok && J(damaged.doc.pages[0].items[0].rows!.map((x) => x.id)) === J(['r1', 'r2', 'r3']) && J(damaged.doc.pages[0].items[0].options) === '[]',
+    'matrix rows are repaired like options: unique safe ids by position, never __proto__; unusable columns become an empty list')
+  ok(damaged.ok && J(damaged.doc.pages[0].items[1].options) === '[]' && damaged.repaired.includes('page 1 item 2: options'), 'a ranking with no options gets an empty list, reported')
+  ok(damaged.ok && damaged.doc.pages[0].items[2].rows as unknown === 'kept' && damaged.doc.pages[0].items[2].options as unknown === 'kept',
+    'fields a type does not use are left exactly as they were')
+}
+
+H('readResponse: a matrix answer and the "Other" text, from a stranger')
+{
+  const d = {
+    format: FORMAT, version: 1, docId: 'doc-1', title: 'T',
+    pages: [{ id: 'p1', items: [
+      { id: 'g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'A' }, { id: 'r2', label: 'B' }], options: [{ id: 'c1', label: '1' }, { id: 'c2', label: '2' }] },
+      { id: 'c', type: 'choice', label: 'Pick', other: true, options: [{ id: 'o1', label: 'One' }] },
+      { id: 'm', type: 'multi', label: 'Many', other: true, options: [{ id: 'o1', label: 'One' }] },
+      { id: 'plain', type: 'choice', label: 'No other', options: [{ id: 'o1', label: 'One' }] },
+      { id: 'drop', type: 'dropdown', label: 'Dropdown', other: true, options: [{ id: 'o1', label: 'One' }] },
+      { id: 'rk', type: 'ranking', label: 'Rank', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
+      { id: 'n', type: 'note', label: 'note', other: true },
+    ] }],
+  } as unknown as FormDoc
+  const base = { rid: 'r9', at: 5, rev: 'rv' }
+  const read = (answers: unknown) => readResponse(d, { ...base, answers })
+  const good = read({ g: { r1: 'c1', r2: ['c1', 'c2'] }, c: OTHER_ID, 'c~other': 'A third way', m: ['o1', OTHER_ID], 'm~other': 'Else', rk: ['b', 'a'] })
+  ok(!!good && J(good.answers) === J({ g: { r1: 'c1', r2: ['c1', 'c2'] }, c: OTHER_ID, 'c~other': 'A third way', m: ['o1', OTHER_ID], 'm~other': 'Else', rk: ['b', 'a'] }),
+    'a matrix answer, a ranking and the "Other" text of a question that offers it are kept')
+
+  // matrix: bounded, safe keys, bounded values, nothing of a bad one kept
+  const proto = readResponse(d, JSON.parse('{"rid":"r9","at":5,"rev":"rv","answers":{"g":{"__proto__":{"r1":"c1"},"r1":"c1"}}}'))
+  ok(!!proto && !Object.hasOwn(proto.answers, 'g'), 'a matrix answer with a __proto__ row is dropped whole')
+  ok(({} as Record<string, unknown>).r1 === undefined, 'and nothing reached Object.prototype')
+  const kept = read(JSON.parse('{"g":{"constructor":"c1","r1":"c1"}}'))
+  ok(!!kept && Object.getPrototypeOf(kept.answers.g) === Object.prototype && J(Object.keys(kept.answers.g as object)) === J(['constructor', 'r1']),
+    'a row named like an Object.prototype member is only a key, on a plain rebuilt object')
+  const src = { r1: 'c1' }
+  ok(readAnswer(src) !== src && J(readAnswer(src)) === J(src), 'a matrix answer is rebuilt, not passed through')
+  for (const [name, v] of [
+    ['a row key that is not a safe id', { 'r 1': 'c1' }],
+    ['a row key with a "~"', { 'r1~other': 'c1' }],
+    ['an empty row key', { '': 'c1' }],
+    ['a 65-character row key', { ['r'.repeat(65)]: 'c1' }],
+    ['a number for a column', { r1: 1 }],
+    ['null for a column', { r1: null }],
+    ['a nested object', { r1: { c1: true } }],
+    ['a nested list of lists', { r1: [['c1']] }],
+    ['a 65-character column id', { r1: 'c'.repeat(65) }],
+    ['a 65-character column id in a list', { r1: ['c'.repeat(65)] }],
+    ['a column list longer than MAX_OPTIONS', { r1: Array.from({ length: MAX_OPTIONS + 1 }, () => 'c1') }],
+    ['more rows than MAX_OPTIONS', Object.fromEntries(Array.from({ length: MAX_OPTIONS + 1 }, (_, i) => [`r${i}`, 'c1']))],
+  ] as const) {
+    const r = read({ g: v, c: 'o1' })
+    ok(!!r && J(r.answers) === J({ c: 'o1' }), `matrix: ${name} drops the answer (and only it)`)
+  }
+  const edge = read({ g: Object.fromEntries(Array.from({ length: MAX_OPTIONS }, (_, i) => [`r${i}`, 'c1'])) })
+  ok(!!edge && Object.keys(edge.answers.g as object).length === MAX_OPTIONS, 'exactly MAX_OPTIONS rows are kept')
+  ok(readAnswer(null) === undefined && readAnswer(true) === undefined && readAnswer(undefined) === undefined && readAnswer([1]) === undefined,
+    'null, a boolean, undefined and a list of non-strings are no answer')
+
+  // "Other": exactly the derived key, only for a question that offers it
+  const o = read({ 'plain~other': 'x', 'drop~other': 'x', 'n~other': 'x', 'ghost~other': 'x', 'g~other': 'x', 'c~other~other': 'x', 'c~OTHER': 'x', '~other': 'x', c: 'o1' })
+  ok(!!o && J(o.answers) === J({ c: 'o1' }), 'an "Other" key for a question without it, a dropdown, a note, a matrix, a missing question, or any other "~" key is dropped')
+  const types = read({ 'c~other': ['list'], 'm~other': { deep: 1 } })
+  ok(!!types && J(types.answers) === J({}), 'an "Other" text that is not a string is dropped')
+  const big = read({ 'c~other': 'x'.repeat(MAX_TEXT_ANSWER + 1), 'm~other': 'x'.repeat(MAX_TEXT_ANSWER) })
+  ok(!!big && !Object.hasOwn(big.answers, 'c~other') && (big.answers['m~other'] as string).length === MAX_TEXT_ANSWER, 'an oversize "Other" text is dropped; one at the cap is kept')
+  const alone = read({ 'c~other': 'text with no choice' })
+  ok(!!alone && J(alone.answers) === J({ 'c~other': 'text with no choice' }), 'readResponse keeps the text as data even without the choice (cleanAnswers is what ties them)')
+  const off = readResponse({ ...d, pages: [{ id: 'p1', items: [{ id: 'c', type: 'choice', label: 'Pick', other: 'yes', options: [] }] }] } as unknown as FormDoc, { ...base, answers: { 'c~other': 'x' } })
+  ok(!!off && J(off.answers) === J({}), 'only `other: true` opens the key; a truthy string does not')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

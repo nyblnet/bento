@@ -27,11 +27,12 @@
 // link to or frame must not be able to open tabs at will.
 
 import { t } from './i18n.js'
-import { acceptServed, verifyServed, judge, judgeEarly, observed, classOf, workerRequestFailures, pageRequestFailures, navigationFailures, REFRESH_MS } from './tripwire-judge.js'
-import { KEY, LIBRARY_ORIGIN, FRAME_ORIGINS, LIST_URL } from './tripwire-config.js'
+import { acceptServed, verifyServed, SERVED_TYPE, SIGNIN_TYPE, judge, judgeEarly, observed, classOf, workerRequestFailures, pageRequestFailures, navigationFailures, REFRESH_MS } from './tripwire-judge.js'
+import { KEY, LIBRARY_ORIGIN, FRAME_ORIGINS, LIST_URL, SIGNIN_ORIGIN, SIGNIN_LIST_URL } from './tripwire-config.js'
 
 export const LOG_KEY = 'tripwireLog'
 export const LIST_KEY = 'tripwireList'
+export const SIGNIN_LIST_KEY = 'tripwireSigninList'
 const UNCHECKED_KEY = 'tripwireUncheckedSince'
 const LOG_MAX = 100
 const HEADERS_PREFIX = 'twh:'
@@ -44,8 +45,23 @@ export const NEVER_MS = 3 * 24 * 3600 * 1000
 // caps, again here: the content script is ours, but its numbers are the page's doing
 const MAX_SCRIPTS = 64, MAX_FLAGS = 64, MAX_CACHE = 200, MAX_WORKERS = 16, MAX_STR = 512, MAX_ELEMENTS = 4096, MAX_TEXT = 4 * 1024 * 1024
 
-const roleOf = (origin) => (origin === LIBRARY_ORIGIN ? 'library' : FRAME_ORIGINS.includes(origin) ? 'frame' : null)
-const patterns = () => [LIBRARY_ORIGIN, ...FRAME_ORIGINS].map((o) => `${o}/*`)
+const MAX_LOADED = 64
+
+const roleOf = (origin) => (origin === LIBRARY_ORIGIN ? 'library' : FRAME_ORIGINS.includes(origin) ? 'frame' : origin === SIGNIN_ORIGIN ? 'signin' : null)
+const patterns = () => [LIBRARY_ORIGIN, ...FRAME_ORIGINS, SIGNIN_ORIGIN].map((o) => `${o}/*`)
+
+/**
+ * The two signed lists, each with its own URL, storage and type. The sign-in
+ * host is judged ONLY against its own list (and bento/home only against its):
+ * the list is chosen by the page's role, never by what a list says it holds.
+ * The worker, page-request and navigation rules are bento/home's (its worker);
+ * the sign-in host has no worker, and its pages' files are checked as loaded.
+ */
+const LISTS = {
+  home: { name: 'home', url: LIST_URL, key: LIST_KEY, type: SERVED_TYPE, unchecked: UNCHECKED_KEY },
+  signin: { name: 'signin', url: SIGNIN_LIST_URL, key: SIGNIN_LIST_KEY, type: SIGNIN_TYPE, unchecked: `${UNCHECKED_KEY}:signin` },
+}
+const listOf = (role) => (role === 'signin' ? LISTS.signin : LISTS.home)
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const sha = async (buf) => hex(await crypto.subtle.digest('SHA-256', buf))
 const noHash = (u) => String(u).split('#')[0]
@@ -65,24 +81,24 @@ function capElements(list, flags) {
  * not used. Kept for the worker's lifetime.
  */
 const scriptTexts = new Map()
-async function listedScriptText(net, sha256) {
+async function listedScriptText(net, sha256, src = LISTS.home) {
   if (scriptTexts.has(sha256)) return scriptTexts.get(sha256)
   let text = null
   try {
-    const r = await net(new URL(`scripts/${sha256}.js`, LIST_URL).href, { cache: 'no-store', credentials: 'omit' })
+    const r = await net(new URL(`scripts/${sha256}.js`, src.url).href, { cache: 'no-store', credentials: 'omit' })
     if (r.ok) { const t = await r.text(); if (await sha(new TextEncoder().encode(t)) === sha256) text = t }
   } catch { /* unread: no partial passes */ }
   if (text != null) scriptTexts.set(sha256, text)
   return text
 }
 /** partialOk for the judge: is `partial` an exact, strictly shorter prefix of a listed script it could be? */
-async function partialChecker(net, obs, list, origin) {
+async function partialChecker(net, obs, list, origin, src = LISTS.home) {
   const ok = new Set()
   const p = obs.partial
   if (!p || typeof p.text !== 'string' || !Number.isSafeInteger(p.index)) return () => false
   const shas = new Set()
   for (const r of list.releases) for (const d of Object.values(r.origins[origin]?.files ?? {})) { const x = d.scripts?.[p.index]; if (x?.sha256) shas.add(x.sha256) }
-  for (const h of shas) { const t = await listedScriptText(net, h); if (t != null && p.text.length < t.length && t.startsWith(p.text)) ok.add(h) }
+  for (const h of shas) { const t = await listedScriptText(net, h, src); if (t != null && p.text.length < t.length && t.startsWith(p.text)) ok.add(h) }
   return (h, text) => ok.has(h) && text === p.text
 }
 
@@ -100,8 +116,9 @@ function senderRole(sender) {
   if (scheme === 'about:' || scheme === 'blob:') origin = sender.origin
   const role = roleOf(origin)
   if (!role || sender.id !== chrome.runtime.id) return null
-  // the library is a top-level page (frame-ancestors 'none'); the frame page only ever runs framed
+  // the library and the sign-in host are top-level pages (frame-ancestors 'none'); the frame page only ever runs framed
   if (role === 'library' && sender.frameId !== 0) return null
+  if (role === 'signin' && sender.frameId !== 0) return null
   if (role === 'frame' && sender.frameId === 0) return null
   return { role, origin }
 }
@@ -151,9 +168,16 @@ function onRequest(d) {
   if (d.type !== 'main_frame' && d.type !== 'sub_frame') return
   let origin
   try { origin = new URL(d.url).origin } catch { return }
-  if (roleOf(origin) !== 'library') return
+  const role = roleOf(origin)
+  if (role !== 'library' && role !== 'signin') return
   const hv = (name) => (d.requestHeaders ?? []).find((h) => h.name.toLowerCase() === name)?.value ?? null
   const site = hv('sec-fetch-site')
+  // the sign-in host: only who started its navigation (whether its bytes can be read back); the rest is
+  // about bento/home's worker
+  if (role === 'signin') {
+    if (d.type === 'main_frame') void chrome.storage.session.set({ [`${REQUEST_PREFIX}${d.tabId}:${d.frameId}`]: { url: noHash(d.url), at: d.timeStamp, site: site == null ? null : cut(site), preload: null, cookie: false } })
+    return
+  }
   // the navigation preload header a worker may have set (judged on the page), and the two browser-filled
   // headers the library worker's own requests are held to (security ruling on #983, M1)
   const preload = hv('service-worker-navigation-preload')
@@ -483,26 +507,26 @@ export async function tripwirePageRequest(req, net = (u, o) => fetch(u, o), now 
 }
 
 /** The held list (re-verified), or null. */
-async function heldList() {
-  const held = (await chrome.storage.local.get(LIST_KEY))[LIST_KEY]
+async function heldList(src = LISTS.home) {
+  const held = (await chrome.storage.local.get(src.key))[src.key]
   if (!held?.payload) return null
-  try { return { held, list: await verifyServed(JSON.stringify({ payload: held.payload, sig: held.sig }), KEY) } } catch { return null }
+  try { return { held, list: await verifyServed(JSON.stringify({ payload: held.payload, sig: held.sig }), KEY, src.type) } } catch { return null }
 }
 
 /** Fetch the list and decide what it means. Returns { status, list?, held? }. */
-async function refreshList(net, current) {
+async function refreshList(net, current, src = LISTS.home) {
   let raw
   try {
-    const res = await net(LIST_URL, { cache: 'no-store', credentials: 'omit' })
+    const res = await net(src.url, { cache: 'no-store', credentials: 'omit' })
     if (!res.ok) return { status: 'unreachable', why: `HTTP ${res.status}` }
     raw = await res.text()
   } catch (e) { return { status: 'unreachable', why: String(e?.message ?? e) } }
-  const r = await acceptServed(current?.held ?? null, raw, KEY)
+  const r = await acceptServed(current?.held ?? null, raw, KEY, src.type)
   if (r.status === 'ok') {
-    await serial(() => chrome.storage.local.set({ [LIST_KEY]: { ...r.held, fetchedAt: Date.now() } }))
+    await serial(() => chrome.storage.local.set({ [src.key]: { ...r.held, fetchedAt: Date.now() } }))
     return { status: 'ok', list: r.list, held: r.held }
   }
-  if (r.status === 'same' && current) await serial(() => chrome.storage.local.set({ [LIST_KEY]: { ...current.held, fetchedAt: Date.now() } }))
+  if (r.status === 'same' && current) await serial(() => chrome.storage.local.set({ [src.key]: { ...current.held, fetchedAt: Date.now() } }))
   return r
 }
 
@@ -563,39 +587,40 @@ async function warn(event, tab, kind, onceKey) {
 const newId = (now) => `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
 /** A list could not be had: count how long, and say so once it has been too long (R3). */
-async function noteUnchecked(event, tab, now) {
+async function noteUnchecked(event, tab, now, src = LISTS.home) {
   const since = await serial(async () => {
-    const s = (await chrome.storage.local.get(UNCHECKED_KEY))[UNCHECKED_KEY]
+    const s = (await chrome.storage.local.get(src.unchecked))[src.unchecked]
     if (s) return s
-    await chrome.storage.local.set({ [UNCHECKED_KEY]: now })
+    await chrome.storage.local.set({ [src.unchecked]: now })
     return now
   })
-  if (now - since > NEVER_MS) event.warned.push(...await warn(event, tab, 'never', 'never'))
+  if (now - since > NEVER_MS) event.warned.push(...await warn(event, tab, 'never', src === LISTS.home ? 'never' : `never:${src.name}`))
 }
 
 /** Settle the outcome of a judged event: record it, and warn as its verdict and list status ask. */
 async function settle(event, tab, refresh, v, now) {
   event.warned = []
+  const src = listOf(event.role)
   if (refresh?.status === 'invalid' || refresh?.status === 'conflict') {
-    event.warned.push(...await warn({ ...event, failures: [{ rule: `list-${refresh.status}` }] }, tab, 'invalid', 'list'))
+    event.warned.push(...await warn({ ...event, failures: [{ rule: `list-${refresh.status}` }] }, tab, 'invalid', src === LISTS.home ? 'list' : `list:${src.name}`))
   }
   // once per CLASS per origin per session (N4): a finding that only says "could not tell" never
   // silences one that says "this is not a release"
   event.class = v?.verdict === 'mismatch' ? classOf(event.failures) : null
   if (v?.verdict === 'mismatch') event.warned.push(...await warn(event, tab, 'mismatch', `loud:${event.class}:${event.origin}`))
   else if (v?.verdict === 'outdated' && v.notify) event.warned.push(...await warn(event, tab, 'outdated', `old:${event.origin}`))
-  if (!v) await noteUnchecked(event, tab, now)
-  else await serial(() => chrome.storage.local.remove(UNCHECKED_KEY))
+  if (!v) await noteUnchecked(event, tab, now, src)
+  else await serial(() => chrome.storage.local.remove(src.unchecked))
   await record(event)
 }
 
 /** The held list, refreshed when missing or older than REFRESH_MS. */
-async function listFor(net, now) {
-  let current = await heldList()
+async function listFor(net, now, src = LISTS.home) {
+  let current = await heldList(src)
   let refresh = null
   if (!current || now - (current.held.fetchedAt ?? 0) > REFRESH_MS) {
-    refresh = await refreshList(net, current)
-    if (refresh.status === 'ok') current = await heldList()
+    refresh = await refreshList(net, current, src)
+    if (refresh.status === 'ok') current = await heldList(src)
   }
   return { current, refresh }
 }
@@ -610,9 +635,10 @@ export async function sweepOrphans(net = (u, o) => fetch(u, o), now = Date.now()
     return keys.map((k) => all[k])
   })
   for (const p of due) {
-    const { current, refresh } = await listFor(net, now)
+    const src = listOf(p.role)
+    const { current, refresh } = await listFor(net, now, src)
     const obsE = { ...p.obs, partial: p.tail ? { index: p.tail.index, text: p.tail.text } : null }
-    const v = current ? judgeEarly(obsE, current.list, p.origin, await partialChecker(net, obsE, current.list, p.origin)) : null
+    const v = current ? judgeEarly(obsE, current.list, p.origin, await partialChecker(net, obsE, current.list, p.origin, src)) : null
     const event = {
       id: newId(now), at: new Date(now).toISOString(), url: p.url, origin: p.origin, role: p.role, early: true,
       verdict: v ? v.verdict : 'unchecked', release: null, failures: v?.failures ?? [],
@@ -669,7 +695,9 @@ export async function tripwireEarly(sender, obs) {
     if (!prev) noteRedirected(sender, obs)
   })
   setTimeout(() => { void sweepOrphans().catch(() => {}) }, ORPHAN_MS + 500)
-  return { ok: true }
+  // the sign-in host's pages also report the files they loaded with no <script> naming them (its modules'
+  // imports, its stylesheet): the observer asks here, so bento/home's pages read back nothing more
+  return { ok: true, loaded: who.role === 'signin' }
 }
 
 /**
@@ -706,31 +734,36 @@ export async function tripwireObserve(sender, obs, net = (u, o) => fetch(u, o)) 
   if (q) await chrome.storage.session.remove(qk)
   const flags = capFlags(obs.flags)
   const scripts = capScripts(obs.scripts, flags)
-  const cacheIn = role === 'library' && Array.isArray(obs.cache) ? obs.cache : null
+  // a page with its own origin (the library, the sign-in host): its bytes, caches and workers are readable
+  const own = role === 'library' || role === 'signin'
+  const cacheIn = own && Array.isArray(obs.cache) ? obs.cache : null
   if (cacheIn && cacheIn.length > MAX_CACHE) flags.push('over-cap:cache')
-  const workersIn = role === 'library' && Array.isArray(obs.workers) ? obs.workers : null
+  const workersIn = own && Array.isArray(obs.workers) ? obs.workers : null
   if (workersIn && workersIn.length > MAX_WORKERS) flags.push('over-cap:workers')
+  const loadedIn = role === 'signin' && Array.isArray(obs.loaded) ? obs.loaded : null
+  if (loadedIn && loadedIn.length > MAX_LOADED) flags.push('over-cap:loaded')
   const page = {
     role, url, timeOrigin: Number(obs.timeOrigin) || 0, size: Number(obs.size) || 0, scripts, flags,
     elements: capElements(obs.elements, flags), aborted: obs.aborted === true,
     partial: obs.partial && Number.isSafeInteger(obs.partial.index) && typeof obs.partial.text === 'string' && obs.partial.text.length <= MAX_TEXT ? { index: obs.partial.index, text: obs.partial.text } : null,
     // a cross-site navigation's own response is not what the content script read (an older one may be)
-    bytes: role === 'library' && !crossSite && HEX.test(obs.bytes?.sha256 ?? '') ? { sha256: obs.bytes.sha256 } : null,
-    csp: fresh ? h.csp : role === 'library' && obs.bytes && !crossSite ? (obs.bytes.csp == null ? [] : [cut(obs.bytes.csp)]) : null,
-    cspFrom: fresh ? 'navigation' : role === 'library' && obs.bytes && !crossSite ? 'cache' : null,
+    bytes: own && !crossSite && HEX.test(obs.bytes?.sha256 ?? '') ? { sha256: obs.bytes.sha256 } : null,
+    csp: fresh ? h.csp : own && obs.bytes && !crossSite ? (obs.bytes.csp == null ? [] : [cut(obs.bytes.csp)]) : null,
+    cspFrom: fresh ? 'navigation' : own && obs.bytes && !crossSite ? 'cache' : null,
     cacheControl: fresh && Array.isArray(h.cacheControl) ? h.cacheControl : null, crossSite,
     preload: matches(q, url, obs.timeOrigin) && typeof q.preload === 'string' ? q.preload : null,
     cookie: matches(q, url, obs.timeOrigin) && q.cookie === true,
     refresh: fresh && Array.isArray(h.refresh) && h.refresh.length ? h.refresh : earlyRefresh,
     workers: workersIn ? [] : null,
     cache: cacheIn ? cacheIn.slice(0, MAX_CACHE).map((c) => ({ url: cut(c.url), sha256: cut(c.sha256) })) : null,
+    ...(role === 'signin' ? { loaded: loadedIn ? loadedIn.slice(0, MAX_LOADED).map((x) => ({ url: cut(x?.url), sha256: HEX.test(x?.sha256 ?? '') ? x.sha256 : null })) : null } : {}),
     viaWorker: !!obs.viaWorker, complete: obs.complete === true, errors: Array.isArray(obs.errors) ? obs.errors.slice(0, 10).map(cut) : [],
   }
   // each worker script, as the network serves it now (the installed copy is not readable)
   for (const w of (workersIn ?? []).slice(0, MAX_WORKERS)) {
     let digest = null
     try {
-      if (new URL(w.scriptURL).origin === LIBRARY_ORIGIN) {
+      if (new URL(w.scriptURL).origin === origin) {
         const r = await net(w.scriptURL, { cache: 'no-store', credentials: 'omit' })
         if (r.ok) digest = await sha(await r.arrayBuffer())
       }
@@ -738,12 +771,13 @@ export async function tripwireObserve(sender, obs, net = (u, o) => fetch(u, o)) 
     page.workers.push({ scriptURL: cut(w.scriptURL), sha256: digest })
   }
 
-  let { current, refresh } = await listFor(net, now)
-  let v = current ? judge(page, current.list, origin, now, await partialChecker(net, page, current.list, origin)) : null
+  const src = listOf(role)
+  let { current, refresh } = await listFor(net, now, src)
+  let v = current ? judge(page, current.list, origin, now, await partialChecker(net, page, current.list, origin, src)) : null
   // a mismatch, or an older release, is checked against a fresh list before anyone is told
   if (current && v.verdict !== 'ok' && v.verdict !== 'unlisted' && !refresh) {
-    refresh = await refreshList(net, current)
-    if (refresh.status === 'ok') { current = await heldList(); v = judge(page, current.list, origin, now, await partialChecker(net, page, current.list, origin)) }
+    refresh = await refreshList(net, current, src)
+    if (refresh.status === 'ok') { current = await heldList(src); v = judge(page, current.list, origin, now, await partialChecker(net, page, current.list, origin, src)) }
   }
 
   const event = {

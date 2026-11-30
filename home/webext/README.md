@@ -522,6 +522,25 @@ home.bento.page has never been checked.
   page is not checked;
 - Firefox and Safari: the extension is Chromium-only.
 
+### The sign-in host
+
+The tripwire also watches the bento/id sign-in host
+(`https://signin.id.bento.page`), against a list of its own:
+`https://bento.page/releases/id-signin/served.json`, typed
+`bento/id-signin/served`, signed with the same release key
+(`scripts/lib/signin-served.mjs` writes it from `server/signin`, whose worker's
+file map is the whole site; `scripts/sign-signin-served.mjs` signs it). The
+host deploys on its own cadence, so it is never an entry in bento/home's list,
+and neither list is accepted in place of the other. It is judged as a top-level
+page, with the same parse, element-sequence, bytes, size, CSP and Cache-Control
+rules as the library; it has no worker (`worker-src 'none'`), so any worker
+registered there is a mismatch, and its bytes come from the navigation. Most of
+its code is in modules its pages import, which no `<script>` names, so on this
+host the content script also reads back every file the page loaded from its own
+origin (resource timing, observed from `document_start`) and each must be a
+file the release serves, byte for byte. A file fetched after the report (a
+later dynamic import) is not seen.
+
 The rigs: `scripts/test-webext-tripwire.ts` (no browser),
 `scripts/test-webext-tripwire-browser.mjs` (the unpacked extension in
 Chromium, with the build's own worker and fixture workers) and `scripts/test-webext-tripwire-mutants.mjs`

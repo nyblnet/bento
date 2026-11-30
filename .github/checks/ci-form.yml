@@ -47,6 +47,23 @@ jobs:
         # it was sealed for another form.
         run: node scripts/test-form-browser.mjs
 
+  form-box:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Form collection-box client against a mock of the proposed relay route
+        # The client for collecting responses online (form/src/box.ts) and its
+        # outbox, which the app does not import yet, against an in-process mock
+        # (the relay has no such route): the whole loop from a sealed post to
+        # the owner opening it, every refusal beside its positive control, a
+        # hostile relay that gets a refusal and never a throw or a loop, and an
+        # outbox that holds ciphertext only. No browser, no sockets.
+        run: node scripts/test-form-box.ts
+
   form-password-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
