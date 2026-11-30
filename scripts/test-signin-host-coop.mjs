@@ -26,6 +26,7 @@
 // Safari on a device is still to be checked. No passkey is used, so WebKit
 // (which has no virtual authenticator) runs too.
 import { siteHandler } from '../server/signin/local.mjs'
+import { offboxGuard } from './lib/offbox-guard.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const HOME = 'https://home.bento.page', S = 'https://signin.id.bento.page'
@@ -50,8 +51,9 @@ const engines = [['chromium headless shell', pw.chromium, {}], ['webkit', pw.web
 if (process.argv.includes('--chrome')) engines.push(['google chrome', pw.chromium, { channel: 'chrome' }])
 
 const results = {}
+const guard = await offboxGuard()
 for (const [name, type, opts] of engines) {
-  const browser = await type.launch({ headless: true, ...opts })
+  const browser = await guard.launch(type, { headless: true, ...opts })
   console.log(`\n${name} ${browser.version()}`)
   for (const [sCoop, hCoop, should] of MATRIX) {
     const ctx = await browser.newContext()
@@ -108,8 +110,9 @@ for (const [name, type, opts] of engines) {
   const p = await ctx.newPage(); await p.goto(HOME + '/isolated')
   ok(await p.evaluate(() => self.crossOriginIsolated), 'the engine applies routed COOP headers (a COOP+COEP page is crossOriginIsolated)')
   await ctx.close()
-  await browser.close()
+  await guard.check(browser, ok)
 }
+guard.close()
 
 console.log('\nthe rule against the measurements')
 for (const [sCoop, hCoop, should] of MATRIX) {
