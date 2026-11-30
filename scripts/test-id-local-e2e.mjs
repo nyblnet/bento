@@ -390,7 +390,7 @@ async function peopleRows(frame) {
   return frame.evaluate(() => {
     if (!document.querySelector('.ed-dropdown.open .ed-share-pop')) document.querySelector('.ed-btn-share')?.click()
     const rows = [...document.querySelectorAll('.ed-share-peers .ed-share-peer')], peers = window.bento.sync.peers()
-    return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', actor: rows.length === peers.length ? peers[i].actor : null }))
+    return rows.map((r, i) => ({ text: r.textContent.replace(/\s+/g, ' ').trim(), title: r.querySelector('.who')?.title || '', kind: r.querySelector('.vouch')?.dataset.vouch || 'none', actor: rows.length === peers.length ? peers[i].actor : null }))
   })
 }
 const rowsFor = (rows, email) => rows.filter((r) => r.text.includes(email))
@@ -634,28 +634,34 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       await tab.close()
       const inUse = await alice.page.evaluate(() => { const b = document.getElementById('id-in-use'); return b ? !b.hidden : null })
       note(`[alice] the bar's "Your bento/id here" chip after the deletion: ${inUse ? 'shown' : 'hidden (the open was withdrawn)'}`)
-      // The ✓ of the browser that learned goes once its last proof and the panel's answer run out; read
-      // too early, both still stand (seen once; that this timing is the cause is inferred, not proven).
-      // Waiting for ONE ✓ would not be enough: the one left could be the wrong browser's, or about to go.
-      // So: exactly one, still one past every old proof, and the second browser's in every reading.
+      // The ✓ of the browser that learned goes once its last proof and the panel's answer run out. The
+      // number of ✓s is no guide to when that is: right after the jump a row can be without its ✓ for a
+      // moment, so "exactly one" is read BEFORE the old ✓ has gone, then both, then one again (the
+      // timeline printed below). So the wait is the bound itself (OLD_PROOF_MS), and then as long again:
+      // the second browser's ✓ in every reading, and after the bound no other.
       {
-        const read = async () => verifiedActors(rowsB = await peopleRows(fb), PEOPLE.alice)
-        const name = (a) => (a === first ? 'first' : a === second ? 'second' : String(a))
+        const name = (a) => (a === first ? 'first' : a === second ? 'second' : 'other')
         const t0 = Date.now()
-        const waiting = [], after = []
-        while (Date.now() - t0 < 90_000) { const a = await read(); waiting.push(a); if (a.length === 1) break; await sleep(1000) }
-        const one = waiting.at(-1).length === 1
-        const oneMs = Date.now() - t0
-        for (const t1 = Date.now(); one && Date.now() - t1 < OLD_PROOF_MS;) { await sleep(2000); after.push(await read()) }
-        const stays = one && after.length > 0 && after.every((a) => a.length === 1)
-        const right = [...waiting, ...after].every((a) => a.includes(second)) && after.every((a) => a[0] === second)
-        const seen = [...new Set([...waiting, ...after].map((a) => a.map(name).join('+') || 'none'))].join(', then ')
+        const readings = [], timeline = []
+        while (Date.now() - t0 < 2 * OLD_PROOF_MS) {
+          const rows = await peopleRows(fb)
+          const at = Date.now() - t0
+          readings.push({ at, on: verifiedActors(rows, PEOPLE.alice) })
+          const now = rows.map((x) => `${name(x.actor)} ${x.kind}`).sort().join(', ')
+          if (timeline.at(-1)?.now !== now) timeline.push({ at, now })
+          await sleep(1000)
+        }
+        rowsB = await peopleRows(fb)
+        note(`[bob] the panel after the sign-out: ${timeline.map((x) => `${(x.at / 1000).toFixed(1)} s: ${x.now}`).join('; ')}`)
+        const late = readings.filter((x) => x.at >= OLD_PROOF_MS)
+        const onlyLate = (a) => late.length >= 40 && late.every((x) => x.on.length === 1 && x.on[0] === a)
+        const never = readings.filter((x) => !x.on.includes(second)).length
         const b2 = await box(alice2.page)
-        const held = stays && right && b2?.state === 'signed-in'
-        const said = `one ✓ after ${(oneMs / 1000).toFixed(1)} s, ${after.length} readings over ${OLD_PROOF_MS / 1000} s more; verified: ${seen}; second browser ${b2?.state}`
+        const held = onlyLate(second) && never === 0 && b2?.state === 'signed-in'
+        const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; second browser ${b2?.state}`
         if (MUTANTS_RUN) {
-          // red for the right reason: a steady single ✓ (a count alone would pass), on the wrong browser
-          ok(!held && stays && after.every((a) => a[0] === first), `MUTANT wrong-browser: the row is red because the one steady ✓ is the first browser's (${said})`)
+          // red for the right reason: past the bound there is one steady ✓ (a count would pass), on the wrong browser
+          ok(!held && onlyLate(first), `MUTANT wrong-browser: the row is red because the one steady ✓ is the first browser's (${said})`)
           throw new MutantDone()
         }
         ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
