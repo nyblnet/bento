@@ -41,6 +41,9 @@ const MUTANTS = [
   { name: 'tryJoin joins with nothing declared', row: '[none] the editor starts no relay transport',
     file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && hostRelay() === null && false) return\n' },
 ]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-slides-host-relay.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: m.file, from: m.from, to: m.to }] })))
 if (process.argv.includes('--mutants')) {
   // Each mutant edits the source, rebuilds the shell, runs this rig, and puts
   // the file back (also on a crash). Never run two of these at once.
