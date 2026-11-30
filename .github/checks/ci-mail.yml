@@ -145,7 +145,7 @@ jobs:
         run: node scripts/test-mail-cache-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-cache-browser.mjs
-      - name: No way out of the app writes a sign-in token (Chromium)
+      - name: Every way out of the app is checked for a held sign-in token (Chromium)
         # Every save, serialize() and .ics export, through the app's own code.
         run: node scripts/test-mail-outgoing-browser.mjs
       - name: The same rows on WebKit (ways out)

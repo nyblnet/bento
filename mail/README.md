@@ -86,7 +86,9 @@ catalogs, and no starter content beyond the empty mailbox.
 
 ## What is stored on the device
 
-- **Sign-ins** are never in the file. On `file://` they are in memory only. On
+- **Sign-ins** are kept on the device, and the app never puts one in the
+  file. The check on what is written (below) has limits, so this is not a
+  promise that a saved file cannot contain a token. On `file://` they are in memory only. On
   https they are encrypted in IndexedDB, under a key that cannot be exported.
   Script running on that origin can still ask for them to be decrypted.
 - **The mail cache** is in memory only on `file://` and opaque origins. **On
@@ -99,5 +101,6 @@ catalogs, and no starter content beyond the empty mailbox.
 - **Everything the app writes goes through `outgoing()`** (`src/outgoing.ts`).
   It removes credential fields from accounts, and stops if a token this page
   holds is anywhere in the text. It cannot see a token that is encoded (base64
-  in a MIME part) or split across two values. Scripts that read `bento.doc`
+  in a MIME part; message and draft exports check decoded parts, a document
+  save does not) or split across two values. Scripts that read `bento.doc`
   directly are not covered.
