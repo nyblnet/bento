@@ -19,8 +19,7 @@
 //      return finite numbers, orthogonal elbows, and the same bytes twice.
 //
 // Mutations of the kinds sections: give `triangle` a hull, or ignore hulls in
-// endAnchor's side or outline branch, or shift one point of `cloud`'s hull:
-// each goes red.
+// endAnchor's side or outline branch, or set CUBIC_STEPS to 1: each goes red.
 //
 // No Math.random: the fuzz is a seeded mulberry32, so a failure reproduces.
 

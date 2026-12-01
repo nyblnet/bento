@@ -101,7 +101,7 @@
 //   M. show the English without t() for: a toast in importRefused(), the
 //      password dialog's hint, the empty outline, or the password screen's
 //      wrong-password message -> M goes red.
-//   O. match only the shown name, or only whole words, in the shapes menu;
+//   O. do not search the English names in the shapes menu;
 //      ignore Enter while a shape is in hand; leave a new kind out of
 //      kinds.ts -> O goes red.
 import { execFileSync } from 'node:child_process'
@@ -1321,9 +1321,10 @@ try {
     const no = await rows()
     await p.locator('.d-find').fill('wolke')
     const de = await rows()
-    await p.locator('.d-find').fill('cloud netz')
+    // only the English name says this: Sprechblase, under Grundformen
+    await p.locator('.d-find').fill('speech')
     const both = await rows()
-    ok(no.length === 0 && isDeepStrictEqual(de, ['Wolke']) && both.includes('Wolke'), `it finds in the reader's language, and still in English (${JSON.stringify([de, both.length])})`)
+    ok(no.length === 0 && isDeepStrictEqual(de, ['Wolke']) && isDeepStrictEqual(both, ['Sprechblase']), `it finds in the reader's language, and still in English (${JSON.stringify([de, both])})`)
     await p.keyboard.press('Escape')
     await p.evaluate(() => window.bento.i18n.setLocale('en'))
 
