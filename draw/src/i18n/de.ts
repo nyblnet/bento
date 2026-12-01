@@ -240,4 +240,10 @@ export const de: Catalog = {
   "Trapezoid": "Trapez",
   "UML": "UML",
   "Use case": "Anwendungsfall",
+  "Re-route": "Neu verlegen",
+  "Re-route the connectors": "Verbinder neu verlegen",
+  "Re-route the connectors…": "Verbinder neu verlegen…",
+  "Connectors will go around shapes and meet turned shapes where they are drawn. Lines on every page may move. Your corners stay where you put them, and Undo puts it all back.": "Verbinder führen um Formen herum und treffen gedrehte Formen dort, wo sie gezeichnet sind. Linien auf allen Seiten können sich verschieben. Ihre Eckpunkte bleiben, wo Sie sie gesetzt haben, und „Rückgängig“ stellt alles wieder her.",
+  "Once saved, older versions of bento/draw open this drawing read-only and may draw its connectors differently.": "Nach dem Speichern öffnen ältere Versionen von bento/draw diese Zeichnung schreibgeschützt und zeichnen ihre Verbinder möglicherweise anders.",
+  "That drawing was made by a newer bento/draw, so it cannot replace this one here. Nothing was changed. Opened as its own file, it can be viewed.": "Diese Zeichnung wurde mit einer neueren Version von bento/draw erstellt und kann diese hier nicht ersetzen. Es wurde nichts geändert. Als eigene Datei geöffnet lässt sie sich ansehen.",
 }

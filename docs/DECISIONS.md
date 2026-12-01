@@ -18264,3 +18264,39 @@ Provisional (recommended).
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-svg.ts` and
 section O of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-01 — bento/draw: connector rule set 2
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Both turned shapes and going around shapes are rule set 2.** They were
+  planned as 2 and 3. Together, a drawing is re-routed once, and an older
+  build meets one new number, not two. The price is that the whole search is
+  frozen at the same time, so golden routes hold it to exact points in node,
+  Chromium and WebKit.
+- **New drawings get 2. Existing ones keep 1** until the person re-routes
+  them, as one undo step. A file that names no rules gets 1, never the newest.
+- **Rule set 1's line is kept unless it runs through something**, and is also
+  the fallback. With nothing in the way and nothing turned, the two agree
+  byte for byte.
+- **Limits are counts and distances, never time**: 40 shapes near a stretch,
+  4,000 steps for a connector, 600 px out. A time limit would draw different
+  lines on a slower machine. The search is on whole hundredths of a px, equal
+  costs are decided by position, and storage order cannot matter. Turning
+  uses a fixed polynomial, because engines may round sine and cosine
+  differently.
+- **The router number and the shapes nearby are required arguments**, so a
+  caller cannot forget them. A shape that moves wakes every line whose
+  recorded area it leaves or enters; the document is never changed.
+- **An older build draws rule set 2 wrong, and keeps it safe.** The build
+  before this one opened such a file read-only with a notice, drew rule set
+  1's lines, and kept every field, also through "Save a copy". Its Replace
+  from JSON did not check, so there it could be edited. That build cannot be
+  changed. Nothing was lost in a try, and the saved file opened read-only.
+- **One check for every way a whole drawing comes in** (`frozenBy`, asked by
+  `Store`). Opening locks a newer drawing. Replacing with one is refused:
+  letting it in would put it under rules this build does not know, and
+  locking the open drawing would take the person's own file away from them.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
+section P of `scripts/test-draw-editor-browser.mjs`.

@@ -28,6 +28,7 @@ import {
   FORMAT, addPage, describe, isEdge, isShape, itemCount, keepIdentity, parseDoc, removePage, shapeOf, uid,
   type DrawDoc, type Edge, type End, type Item, type RouteKind, type Shape, type Side, type Tip,
 } from './model.ts'
+import { NEW_ROUTER } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
@@ -173,8 +174,8 @@ function gate(env: EncEnvelope): void {
 
 function open(text: string): void {
   const parsed = parseDoc(text)
-  if (parsed.ok) { mount(parsed.doc, parsed.frozen, parsed.repaired); return }
-  if (parsed.err === 'empty') { mount(starterDoc(), undefined, []); return }
+  if (parsed.ok) { mount(parsed.doc, parsed.repaired); return }
+  if (parsed.err === 'empty') { mount(starterDoc(), []); return }
   // NEVER start a new drawing over a file that could not be read: the first
   // save would make the loss permanent. Say what happened and stop.
   app.replaceChildren(card(t('This file could not be opened'), [
@@ -187,9 +188,9 @@ function open(text: string): void {
 
 // ─────────────────────────────────────────────────────────────── the app
 
-function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired: string[]): void {
-  const store = new Store(doc)
-  store.readOnly = !!frozen || doc.readonly === true
+function mount(doc: DrawDoc, repaired: string[]): void {
+  const store = new Store(doc) // locked, if it is a reading copy or from a newer build
+  const frozen = store.frozen
 
   const bar = el('header', 'd-bar')
   const main = el('div', 'd-main')
@@ -384,6 +385,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()
+      // only for a drawing that still has older rules: it keeps them until asked
+      if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
       more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
       more.item(isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…'), passwordDialog, { off: store.readOnly })
       const names: Record<ThemeChoice, string> = { auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') }
@@ -797,7 +800,11 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     }
     // A replaced drawing keeps the open FILE's identity and mode: replacing
     // the content must not turn this file into another one.
-    store.replaceDoc(keepIdentity(parsed.doc, store.doc))
+    if (!store.replaceDoc(keepIdentity(parsed.doc, store.doc))) {
+      throw Object.assign(new Error('bento/draw: the document is from a newer version (newer)'), {
+        detail: t('That drawing was made by a newer bento/draw, so it cannot replace this one here. Nothing was changed. Opened as its own file, it can be viewed.'),
+      })
+    }
     requestAnimationFrame(openingView)
     return true
   }
@@ -892,6 +899,25 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     dlg.open()
     name.focus()
     name.select()
+  }
+
+  /** Newer connector rules for a drawing that has older ones: the person's
+   *  choice, and one undo step. */
+  function rerouteDialog(): void {
+    const body = el('div', 'd-form')
+    body.append(
+      el('p', 'd-hint', t('Connectors will go around shapes and meet turned shapes where they are drawn. Lines on every page may move. Your corners stay where you put them, and Undo puts it all back.')),
+      el('p', 'd-hint', t('Once saved, older versions of bento/draw open this drawing read-only and may draw its connectors differently.')),
+    )
+    const go = el('button', 'd-btn d-primary', t('Re-route'))
+    go.type = 'button'
+    const dlg = createDialog({ title: t('Re-route the connectors'), content: body, actions: [go] })
+    go.addEventListener('click', () => {
+      store.changeDoc(() => { store.doc.router = NEW_ROUTER })
+      dlg.close()
+      canvas.root.focus()
+    })
+    dlg.open()
   }
 
   function passwordDialog(): void {

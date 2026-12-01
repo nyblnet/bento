@@ -240,4 +240,10 @@ export const zhHans: Catalog = {
   "Trapezoid": "梯形",
   "UML": "UML",
   "Use case": "用例",
+  "Re-route": "重新布线",
+  "Re-route the connectors": "重新布置连接符",
+  "Re-route the connectors…": "重新布置连接符…",
+  "Connectors will go around shapes and meet turned shapes where they are drawn. Lines on every page may move. Your corners stay where you put them, and Undo puts it all back.": "连接符将绕过形状，并在旋转后的形状的实际边缘处相连。所有页面上的线条都可能移动。您放置的拐角保持不变，撤销即可全部还原。",
+  "Once saved, older versions of bento/draw open this drawing read-only and may draw its connectors differently.": "保存后，旧版本的 bento/draw 会以只读方式打开此绘图，其连接符的画法可能不同。",
+  "That drawing was made by a newer bento/draw, so it cannot replace this one here. Nothing was changed. Opened as its own file, it can be viewed.": "该绘图由较新版本的 bento/draw 创建，因此无法在此替换当前绘图。未做任何更改。将其作为单独的文件打开即可查看。",
 }

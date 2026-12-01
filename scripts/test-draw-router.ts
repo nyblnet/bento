@@ -18,6 +18,13 @@
 //      (zero-size shapes, NaN, missing shapes, ends on one spot) must always
 //      return finite numbers, orthogonal elbows, and the same bytes twice.
 //
+// Mutations of the rule set 2 sections, all in router2.ts: turn the heap's
+// tie round; treat the first block differently; read a clock; take away the
+// step, shape or distance limit, or the engine's sine for ours; ignore turns;
+// never shorten the run out of a shape; make TIGHT 1; drop a waypoint; leave
+// the searched area out of `reach`. And change STUB in router.ts. Each goes
+// red.
+//
 // Mutations of the kinds sections: give `triangle` a hull, or ignore hulls in
 // endAnchor's side or outline branch, or set CUBIC_STEPS to 1: each goes red.
 //
@@ -27,6 +34,11 @@ import { routeEdge, endAnchor, distToRoute, pointAlong, STUB } from '../draw/src
 import type { Edge, End, Shape, Routed, Pt, Side } from '../draw/src/model.ts';
 import { KINDS } from '../draw/src/kinds.ts';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { FAR, MARGIN, MAX_NEAR, MAX_STEPS, REACH, boundsOf, routeEdge2, sinCos } from '../draw/src/router2.ts';
+import { routerFor } from '../draw/src/scene.ts';
+import { parseDoc, isEdge, isShape, type Item } from '../draw/src/model.ts';
+import { GOLDEN } from './lib/draw-golden.mjs';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -49,6 +61,7 @@ const shapes: Record<string, Shape> = {
   E: { id: 'E', kind: 'ellipse', x: 300, y: 200, w: 140, h: 90 },
   D: { id: 'D', kind: 'diamond', x: 300, y: 200, w: 140, h: 100 },
 };
+const none = (): Shape[] => [];
 const get = (id: string): Shape | undefined => (Object.hasOwn(shapes, id) ? shapes[id] : undefined);
 const edge = (e: Partial<Edge> & { from: End; to: End }): Edge => ({ id: 'e', kind: 'edge', ...e });
 const route = (e: Partial<Edge> & { from: End; to: End }): Routed => routeEdge(edge(e), get);
@@ -266,10 +279,11 @@ H('moving a shape moves its glued end; the router number does not change the rul
     for (const pts of [undefined, [200, 150, 260, 90]]) {
       const e = edge({ route: kind, from: { el: 'A' }, to: { el: 'E' }, pts });
       const one = J(routeEdge(e, get, 1));
-      if (J(routeEdge(e, get, 99)) !== one || J(routeEdge(e, get)) !== one || J(routeEdge(e, get, NaN)) !== one) sameRules = false;
+      const two = J(routeEdge(e, get, 2, none));
+      if (J(routeEdge(e, get, 99, none)) !== two || J(routeEdge(e, get, undefined as unknown as number, none)) !== one || J(routeEdge(e, get, NaN, none)) !== one) sameRules = false;
     }
   }
-  ok(sameRules, 'router = 99, NaN and absent all draw with rule set 1, for every style');
+  ok(sameRules, 'router = NaN and absent draw with rule set 1, and one newer than this build with its newest, for every style');
 }
 
 H('fuzz: 4,000 seeded configurations');
@@ -328,7 +342,7 @@ H('fuzz: 4,000 seeded configurations');
     const again = routeEdge(JSON.parse(J(e)) as Edge, lookup);
     const nanSafe = !/null/.test(J(e));   // JSON turns NaN into null, so only compare copies of clean edges
     if (J(routeEdge(e, lookup)) !== J(r) || (nanSafe && J(again) !== J(r)) || J(e) + J(pool) !== frozen) fail('twice');
-    if (J(routeEdge(e, lookup, 99)) !== J(r)) fail('router');
+    if (J(routeEdge(e, lookup, 99, () => Object.values(pool))) !== J(routeEdge(e, lookup, 2, () => Object.values(pool)))) fail('router');
   }
   console.log(`  mix   ${J(counts)}`);
   if (first) console.log(`  first failure  ${first}`);
@@ -339,7 +353,7 @@ H('fuzz: 4,000 seeded configurations');
   ok(bad.label === 0, `the label is inside the box (${bad.label} bad)`);
   ok(bad.rounded === 0, `every point is rounded to 2 decimals (${bad.rounded} bad)`);
   ok(bad.twice === 0, `routing twice gives identical JSON and leaves the inputs alone (${bad.twice} bad)`);
-  ok(bad.router === 0, `router = 99 routes the same as router = 1 (${bad.router} bad)`);
+  ok(bad.router === 0, `router = 99 routes the same as router = 2 (${bad.router} bad)`);
   ok(counts.self > 100 && counts.waypoints > 1000 && counts.missing > 100 && counts.curve > 500 && counts.straight > 500,
      'the fuzz reached self-edges, waypoints, missing shapes and every style');
 }
@@ -416,6 +430,140 @@ H('kinds: an end sits on the outline that is drawn');
     if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) odd++;
   }
   ok(odd === 0, `every kind gives a finite end at any size (${odd} bad)`);
+}
+
+/** The answers of rule set 2 that do not say what they depend on. */
+const bare = (q: Routed): Routed => { const { reach: _, ...rest } = q; return rest; };
+const spanBox = (f: Pt[]) => ({ x0: Math.min(...f.map((q) => q.x)), y0: Math.min(...f.map((q) => q.y)), x1: Math.max(...f.map((q) => q.x)), y1: Math.max(...f.map((q) => q.y)) });
+
+H('rule set 2: golden routes');
+{
+  const FILE = new URL('./lib/draw-golden-routes.json', import.meta.url);
+  const made: Record<string, unknown> = {};
+  for (const g of GOLDEN) {
+    const route2 = routerFor(g.shapes as Item[], 2);
+    for (const e of (g.shapes as Item[]).filter(isEdge)) { const q = route2(e); made[`${g.name} / ${e.id}`] = { d: q.d, flat: q.flat, da: q.da, db: q.db, label: q.label }; }
+  }
+  if (process.argv.includes('--write-golden')) writeFileSync(FILE, `{\n${Object.entries(made).map(([k, v]) => `${J(k)}: ${J(v)}`).join(',\n')}\n}\n`);
+  const kept = existsSync(FILE) ? JSON.parse(readFileSync(FILE, 'utf8')) : {};
+  const moved = [...new Set([...Object.keys(made), ...Object.keys(kept)])].filter((k) => J(made[k]) !== J(kept[k]));
+  ok(Object.keys(kept).length >= 35 && moved.length === 0, `${Object.keys(kept).length} connectors in ${GOLDEN.length} drawings have exactly the points they had (moved: ${moved.slice(0, 5).join('; ')})`);
+}
+
+{
+  // the names of the fallback drawings are claims, so they are checked
+  const at = (name: string): { e: Edge; list: Shape[]; q: Routed } => {
+    const items = GOLDEN.find((g) => g.name === name)!.shapes as Item[];
+    const e = items.find(isEdge)!;
+    return { e, list: items.filter(isShape), q: routerFor(items, 2)(e) };
+  };
+  for (const name of ['fallback: no way round', 'fallback: too many shapes', 'fallback: out of steps']) {
+    const { e, list, q } = at(name);
+    ok(J(bare(q)) === J(routeEdge(e, (id) => list.find((v) => v.id === id), 1, none)), `${name}: it is rule set 1's line`);
+  }
+  const { q } = at('fallback for one stretch only');
+  ok(q.flat.some((v) => v.x === 250 && v.y === 200) && q.flat.every((v) => v.y > -700 && v.y < 900) && q.flat.some((v, i) => i > 0 && v.y === q.flat[i - 1].y && q.flat[i - 1].x < 300 && v.x > 380),
+     'fallback for one stretch only: that stretch goes straight through, and the waypoint is kept');
+  {
+    // the same drawing with only the limit moved: it is the count that decides
+    const { e, list, q: kept } = at('fallback: out of steps');
+    const withSteps = (left: number) => { const work = { left, reach: { x0: 0, y0: 0, x1: 0, y1: 0 } }; const r = routeEdge2(e, (id) => list.find((v) => v.id === id), () => list, work); return { d: r.d, used: left - work.left }; };
+    const all = withSteps(1e6);
+    ok(all.used > MAX_STEPS && all.d !== kept.d && withSteps(all.used).d === all.d && withSteps(all.used - 1).d === kept.d && withSteps(MAX_STEPS).d === kept.d,
+       `a way that takes ${all.used} steps is found with ${all.used} and not with ${all.used - 1}`);
+  }
+  const tall = (h: number): boolean => {
+    const list: Shape[] = [{ id: 'a', kind: 'rect', x: 0, y: 0, w: 120, h: 80 }, { id: 'b', kind: 'rect', x: 600, y: 0, w: 120, h: 80 }, { id: 'w', kind: 'rect', x: 300, y: 40 - h, w: 80, h: h * 2 }];
+    return routerFor(list, 2)(edge({ from: { el: 'a' }, to: { el: 'b' } })).flat.length > 2;
+  };
+  ok(tall(FAR - MARGIN) && !tall(FAR - MARGIN + 1), `a way round ${FAR} px out is taken, and one 1 px further is not`);
+}
+
+H('rule set 2: what it keeps, and what it does not cross');
+{
+  const rand = mulberry32(20261201);
+  const num = (lo: number, hi: number) => Math.round((lo + rand() * (hi - lo)) * 100) / 100;
+  const some = (n: number, turned: boolean): Shape[] => Array.from({ length: n }, (_, i) => ({
+    id: `s${i}`, kind: ['rect', 'ellipse', 'diamond', 'cloud', 'star'][i % 5], x: num(0, 1100), y: num(0, 700), w: num(30, 130), h: num(30, 110),
+    ...(turned && rand() < 0.5 ? { rot: num(-400, 400) } : {}),
+  }));
+  let kept = 0, plain = 0, order = 0, orderOf = 0, cut = 0, searched = 0, odd = 0, wayMissed = 0, ways = 0, offBy = 0, reach = 0, reachOf = 0, firstOrder = '';
+  for (let t = 0; t < 400; t++) {
+    const items: Item[] = some(2 + Math.floor(rand() * 18), t % 2 === 1);
+    const e: Edge = edge({ from: { el: 's0' }, to: { el: 's1' }, ...(t % 3 === 0 ? { pts: [num(0, 1100), num(0, 700)] } : {}), ...(t % 5 === 0 ? { from: { el: 's0', side: (['top', 'right', 'bottom', 'left'] as const)[t % 4] } } : {}) });
+    const list = items.filter(isShape);
+    const q = routerFor(list, 2)(e);
+    if (!finite(q) || !orthogonal(q.flat) || q.flat.some((v) => Math.abs(v.x * 100 - Math.round(v.x * 100)) > 1e-6)) odd++;
+    if (e.pts) { ways++; if (distToRoute(q, { x: e.pts[0], y: e.pts[1] }) > 0.001) wayMissed++; }
+
+    // with nothing else about and nothing turned, it is rule set 1's answer
+    const two = list.slice(0, 2).map((v) => { const { rot: _, ...up } = v; return up as Shape; });
+    const apart = two[0].x + two[0].w + 60 < two[1].x || two[1].x + two[1].w + 60 < two[0].x;
+    if (apart && !e.pts) { plain++; if (J(bare(routerFor(two, 2)(e))) === J(routeEdge(e, (id) => two.find((v) => v.id === id), 1, none))) kept++; }
+
+    // the same shapes in other orders, with and without the index
+    for (let k = 0; k < 2; k++) {
+      const mixed = [...list];
+      for (let i = mixed.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [mixed[i], mixed[j]] = [mixed[j], mixed[i]]; }
+      orderOf++;
+      const other = k ? routeEdge(e, (id) => mixed.find((v) => v.id === id), 2, () => [...mixed, ...mixed]) : routerFor(mixed, 2)(e);
+      if (J(other) !== J(q)) { order++; firstOrder ||= `case ${t}`; }
+    }
+
+    // a shape that moves outside `reach` cannot change the answer
+    const b = q.reach!;
+    const out: Shape = { id: 'late', kind: 'rect', x: b.x + b.w + 1, y: b.y - 40, w: 90, h: b.h + 80 };
+    reachOf++;
+    if (J(routerFor([...list, out], 2)(e)) !== J(q)) reach++;
+
+    // where a line had to be looked for and was found, it crosses nothing
+    if (!e.pts && J(q.flat) !== J(routeEdge(e, (id) => list.find((v) => v.id === id), 2, none).flat)) {
+      searched++;
+      const inner = q.flat;
+      for (const v of list.slice(2)) {
+        const w = boundsOf(v);
+        const inside = (z: Pt) => z.x > w.x && z.x < w.x + w.w && z.y > w.y && z.y < w.y + w.h;
+        // a line may only run through what one of its two shapes' edges is in
+        if (inside(inner[0]) || inside(inner[inner.length - 1]) || list.slice(0, 2).some((v2) => { const m = boundsOf(v2); return m.x < w.x + w.w && w.x < m.x + m.w && m.y < w.y + w.h && w.y < m.y + m.h; })) continue;
+        for (let i = 1; i < inner.length; i++) {
+          const a = inner[i - 1], z = inner[i];
+          if (Math.max(a.x, z.x) > w.x + 0.02 && Math.min(a.x, z.x) < w.x + w.w - 0.02 && Math.max(a.y, z.y) > w.y + 0.02 && Math.min(a.y, z.y) < w.y + w.h - 0.02) cut++;
+        }
+      }
+    }
+    const sp = spanBox(q.flat);
+    if (Math.max(sp.x1 - sp.x0, sp.y1 - sp.y0) > 1e5) offBy++;
+  }
+  ok(odd === 0 && offBy === 0, `400 boards: every line is finite, level or upright, and in hundredths of a px (${odd} odd, ${offBy} far off)`);
+  ok(plain > 60 && kept === plain, `with nothing in the way and nothing turned, it is rule set 1's answer byte for byte (${kept} of ${plain})`);
+  ok(order === 0 && orderOf === 800, `the order shapes are stored in, a superset or a repeat changes nothing (${order} of ${orderOf}; ${firstOrder})`);
+  ok(searched > 60 && cut === 0, `${searched} lines went round something, and none of them runs through a shape (${cut})`);
+  ok(ways > 100 && wayMissed === 0, `every waypoint stays on its line (${ways - wayMissed} of ${ways})`);
+  ok(reachOf === 400 && reach === 0, `nothing outside the area a line depends on changes it (${reach} of ${reachOf})`);
+}
+
+H('rule set 2: limits are counts, and turning needs no sine from the engine');
+{
+  const ends = (): Shape[] => [{ id: 'a', kind: 'rect', x: 0, y: 0, w: 120, h: 80 }, { id: 'b', kind: 'rect', x: 600, y: 0, w: 120, h: 80 }];
+  const wall: Shape = { id: 'x', kind: 'rect', x: 300, y: -60, w: 100, h: 200 };
+  const e = edge({ from: { el: 'a' }, to: { el: 'b' } });
+  const filler = (n: number): Shape[] => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, kind: 'rect', x: 10 + i * 12, y: 190, w: 8, h: 8 }));
+  const at = (n: number): boolean => routerFor([...ends(), wall, ...filler(n)], 2)(e).flat.length > 2;
+  const most = MAX_NEAR - 3; // the two ends and the wall count too
+  ok(at(most) && !at(most + 1), `${MAX_NEAR} shapes near a stretch are searched and ${MAX_NEAR + 1} are not`);
+  const src = ['router.ts', 'router2.ts'].map((f) => readFileSync(new URL(`../draw/src/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')).join('\n');
+  const banned = src.match(/Math\.(sin|cos|tan|asin|acos|atan|atan2|hypot|pow|exp|log|random|cbrt|sinh|cosh|tanh)\b|\*\*|Date\b|performance|localeCompare|setTimeout/g) ?? [];
+  ok(banned.length === 0 && /Math\.sqrt/.test(src), `neither rule set reads a clock or calls a function engines may round differently (${banned.join(', ')})`);
+  let worst = 0;
+  for (let d = -720; d <= 720; d += 0.37) { const { s, c } = sinCos(d); worst = Math.max(worst, Math.abs(s - Math.sin((d * Math.PI) / 180)), Math.abs(c - Math.cos((d * Math.PI) / 180))); }
+  ok(worst < 1e-10, `its own sine and cosine are right to ${worst.toExponential(1)}`);
+  ok(J([0, 90, 180, 270, 360, -90].map((d) => { const { s, c } = sinCos(d); return [s + 0, c + 0]; })) === J([[0, 1], [1, 0], [0, -1], [-1, 0], [0, 1], [-1, 0]]), 'and exact at each quarter turn');
+  const bits = createHash('sha256');
+  const view = new DataView(new ArrayBuffer(16));
+  for (let d = -400; d <= 400; d += 0.13) { const { s, c } = sinCos(d); view.setFloat64(0, s + 0); view.setFloat64(8, c + 0); bits.update(new Uint8Array(view.buffer)); }
+  const got = bits.digest('hex').slice(0, 16);
+  ok(got === '7e9e7fbf9be3b15d', `to the last bit (${got})`);
+  ok(MAX_STEPS === 4000 && MARGIN === 10 && REACH === 160 && FAR === 600 && MAX_NEAR === 40, 'the numbers the rules are made of are the ones that are frozen');
 }
 
 console.log(`\n${failures ? 'FAILED' : 'ok'}: ${checks - failures}/${checks} draw router checks passed`);
