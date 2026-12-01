@@ -202,4 +202,8 @@ export const pt: Catalog = {
   "{n} swimlane(s) made into frames": "Raias transformadas em quadros: {n}",
   "{n} turned or flipped shape(s) drawn the usual way round": "Formas giradas ou invertidas, desenhadas na orientação usual: {n}",
   "{pages} page(s), {items} items. The drawing, the viewer and the editor are all in this one file.": "Páginas: {pages}; itens: {items}. O desenho, o visualizador e o editor estão todos neste único arquivo.",
+  "Tools": "Ferramentas",
+  "Style": "Estilo",
+  "Rename": "Renomear",
+  "Rename this page\u2026": "Renomear esta página…",
 }

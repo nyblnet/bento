@@ -202,4 +202,8 @@ export const zhHans: Catalog = {
   "{n} swimlane(s) made into frames": "{n} 个泳道已改为框架",
   "{n} turned or flipped shape(s) drawn the usual way round": "{n} 个旋转或翻转的形状已按通常方向绘制",
   "{pages} page(s), {items} items. The drawing, the viewer and the editor are all in this one file.": "{pages} 个页面，{items} 个项目。绘图、查看器和编辑器都在这一个文件中。",
+  "Tools": "工具",
+  "Style": "样式",
+  "Rename": "重命名",
+  "Rename this page\u2026": "重命名此页面…",
 }
