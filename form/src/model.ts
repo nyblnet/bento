@@ -601,6 +601,26 @@ export function appendSealed(doc: FormDoc, more: Envelope[]): number {
   return next.length - had.length
 }
 
+/**
+ * Take in envelopes kept somewhere else (the file, the browser) BEFORE that
+ * place is written over. ALL OR NOTHING: when one of them does not fit this
+ * returns false and changes nothing, and writing would lose it. Never drops
+ * one already held, so the union is never smaller than either side.
+ */
+export function absorbSealed(doc: FormDoc, list: unknown): boolean {
+  const theirs = readSealed(list, sealingId(doc)).kept
+  const next = readSealed([...(doc.sealed ?? []), ...theirs], sealingId(doc)).kept
+  if (!holdsSealed(next, theirs)) return false
+  doc.sealed = next
+  return true
+}
+
+/** Whether every one of `all` is in `held`. */
+export function holdsSealed(held: Envelope[], all: Envelope[]): boolean {
+  const cts = new Set(held.map((e) => e.ct))
+  return all.every((e) => cts.has(e.ct))
+}
+
 /** Whether a collector can take one more response of any size. */
 export function sealedFull(doc: FormDoc): boolean {
   const { kept, bytes } = readSealed(doc.sealed ?? [], sealingId(doc))
