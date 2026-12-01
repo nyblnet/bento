@@ -15,7 +15,7 @@
 // inside a comment, a body holding `<`) is "could not be read", never a guess:
 // the owner can always ask for the `.bento-response` file instead.
 
-import { FORMAT, MAX_SEALED_BYTES, readSealed } from './model.ts'
+import { FORMAT, VERSION, MAX_SEALED_BYTES, readSealed } from './model.ts'
 import type { Envelope } from './contract.ts'
 
 /** The most text a collector file can be: its envelopes, and room for the
@@ -31,7 +31,7 @@ const OPEN = ['<scr', 'ipt type="application/bento+json" id="bento', '-doc">'].j
 const CLOSE = ['</scr', 'ipt>'].join('')
 
 export type CollectorFile =
-  | { ok: true; envelopes: Envelope[]; /** entries of `sealed` that were not kept */ dropped: number }
+  | { ok: true; /** which collector it is */ docId: unknown; envelopes: Envelope[]; /** entries of `sealed` that were not kept */ dropped: number; /** written by a newer build: never write over it */ newer: boolean }
   | { ok: false }
 
 const NO: CollectorFile = { ok: false }
@@ -78,7 +78,8 @@ export function readCollectorFile(text: string, formId: string): CollectorFile {
   const sealed = own('sealed')
   if (!Array.isArray(sealed)) return NO
   const { kept, dropped } = readSealed(sealed, formId)
-  return { ok: true, envelopes: kept, dropped }
+  const version = own('version')
+  return { ok: true, docId: own('docId'), envelopes: kept, dropped, newer: typeof version !== 'number' || version > VERSION }
 }
 
 /** The envelopes alone; an unreadable file is an empty list. */

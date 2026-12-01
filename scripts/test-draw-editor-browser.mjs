@@ -56,7 +56,13 @@
 //      alone; every new kind is drawn as itself, turns, and is in the saved
 //      file, its still, and an SVG that becomes a PNG.
 //
-// BENTO_BROWSER=webkit runs section J in WebKit, and DRAW_SECTIONS=JL only
+//   N. PHONE WIDTH (360, 390 and 430 px). A drawing opens at a size its words
+//      can be read at, and that view is not kept; "Fit the page" shows all of
+//      it, clear of the bottom bar. The bar is one row, what can be pressed is
+//      44 px and on screen, nothing scrolls sideways, and every tool and page
+//      command is reached and named by keyboard. A wide window is as it was.
+//
+// BENTO_BROWSER=webkit runs sections J and N in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
@@ -101,6 +107,10 @@
 //   M. show the English without t() for: a toast in importRefused(), the
 //      password dialog's hint, the empty outline, or the password screen's
 //      wrong-password message -> M goes red.
+//   N. start with fit(); keep the starting view; leave the corner empty when
+//      nothing is in it; put the 76 px for the bottom bar back to 16; use the
+//      native dropdown (WebKit only); drop the focus in paintProps; remove
+//      the 44 px rule; show the page tabs on a phone -> N goes red.
 //   O. do not search the English names in the shapes menu;
 //      ignore Enter while a shape is in hand; leave a new kind out of
 //      kinds.ts -> O goes red.
@@ -180,9 +190,10 @@ const drag = async (p, from, to, steps = 6) => {
 }
 const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? null
 /** Start a section; false when this engine does not run it, which is said. */
+const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || name[0] === 'J')
-  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J' : `DRAW_SECTIONS=${ONLY}`})`}`)
+  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JN'.includes(name[0]))
+  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J and N' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
 
@@ -754,7 +765,6 @@ try {
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
   }, [sel, n])
   const undo = async (p) => { await p.keyboard.press('ControlOrMeta+z'); await frames(p) }
-  const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
   if (J) {
     const { ctx, p, errors } = await fresh()
     await board(p)
@@ -1053,7 +1063,7 @@ try {
     await p.evaluate(() => { window.bento.i18n.setLocale('x-pseudo'); window.bento.select(['check']) })
     await frames(p)
     const open = [() => p.evaluate(() => {}), () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[0].click()),
-      () => p.evaluate(() => document.querySelectorAll('.d-bar .bkm-trigger')[1].click()), () => p.evaluate(() => window.bento.select(['e3']))]
+      () => p.evaluate(() => [...document.querySelectorAll('.d-bar .bkm-trigger')].at(-1).click()), () => p.evaluate(() => window.bento.select(['e3']))]
     const loose = new Set()
     let heard = 0, rows = 0
     for (const step of open) {
@@ -1283,6 +1293,207 @@ try {
     ok(clean(ask, 4) && clean(wrong, ask.n + 1), `so does the password screen, and its wrong-password message (${JSON.stringify([ask, wrong])})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+
+  // ──────────────────────────────────────────────────────── N. phone width
+  if (section('N. phone width')) {
+    const small = async (w = 390, h = 844, url = SHELL_URL) => {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true })
+      const errors = []
+      await ctx.route(/^https?:/, (r) => r.abort())
+      await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+      const p = await ctx.newPage()
+      p.on('pageerror', (e) => errors.push(e.message))
+      await p.goto(url)
+      await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(p)
+      await frames(p)
+      return { ctx, p, errors }
+    }
+    const shapesOf = async (p, shapes) => {
+      await p.evaluate((shapes) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.pages = [{ id: 'p-1', name: 'N', shapes }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, shapes)
+      await frames(p)
+      await frames(p)
+    }
+    const cam = (p) => p.evaluate(() => ({ ...window.bento.canvas.cam }))
+    const kept = async (p) => {
+      await p.waitForTimeout(600) // the view is kept 400 ms after it moves
+      return p.evaluate(() => JSON.parse(localStorage.getItem(`bento-draw-view-${window.bento.doc.docId}`) ?? '{}').cams ?? {})
+    }
+    /** What is wrong with the layout now: too small, off screen, or a thing that scrolls sideways. */
+    const layout = (p) => p.evaluate(() => {
+      const bad = []
+      const shown = (n) => n.checkVisibility({ visibilityProperty: true })
+      const name = (n) => n.getAttribute('aria-label') || n.textContent.trim() || n.className
+      let n44 = 0
+      for (const n of document.querySelectorAll('button, select, input, textarea')) {
+        if (!shown(n)) continue
+        const r = n.getBoundingClientRect()
+        const scroller = n.closest('.bkm-menu, .d-props')
+        if (r.left < 0 || r.right > innerWidth + 0.5) bad.push(`off screen: ${name(n)}`)
+        if (!name(n)) bad.push('a control with no name')
+        n44++
+        if (n.classList.contains('d-swatch')) {
+          n.scrollIntoView({ block: 'nearest' })
+          const s = n.getBoundingClientRect(), cx = s.x + s.width / 2, cy = s.y + s.height / 2
+          // what a finger anywhere in its 44 px would press
+          for (const [dx, dy] of [[0, 0], [-21, 0], [21, 0], [0, -21], [0, 21]]) if (scroller && document.elementFromPoint(cx + dx, cy + dy) !== n) bad.push(`smaller than 44: ${name(n)} at ${dx},${dy}`)
+        } else if (r.width < 43.5 || r.height < 43.5) bad.push(`smaller than 44: ${name(n)} ${Math.round(r.width)}x${Math.round(r.height)}`)
+      }
+      for (const n of document.querySelectorAll('html, body, body *')) {
+        if (!shown(n) || n.closest('svg') || n.closest('.d-canvas') || n.matches('input, select, textarea, .d-sr, .d-status')) continue
+        if (n.scrollWidth > n.clientWidth + 1 && n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) bad.push(`scrolls sideways: ${n.className || n.localName}`)
+      }
+      if (document.documentElement.scrollWidth > innerWidth) bad.push('the page is wider than the screen')
+      return { bar: document.querySelector('.d-bar').offsetHeight, n: n44, bad }
+    })
+
+    // the starting view
+    for (const w of [360, 390, 430]) {
+      const { ctx, p, errors } = await small(w)
+      const got = await p.evaluate(() => {
+        const root = window.bento.canvas.root.getBoundingClientRect()
+        const at = (id) => { const r = [...document.querySelectorAll('.d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect(); return r && { x: r.x - root.x, y: r.y - root.y, w: r.width } }
+        return { frame: at('frame'), check: at('check'), size: document.querySelector('.d-item[data-id="check"] text').getBoundingClientRect().height, depth: window.bento.store.undoDepth, dirty: window.bento.store.dirty }
+      })
+      const views = await kept(p)
+      ok(got.frame.x >= 0 && got.frame.x < 40 && got.frame.y >= 0 && got.frame.y < 60 && near(got.check.w, 152 * 0.8, 1) && got.size >= 9,
+        `at ${w} px it opens at the top left, at a size its words can be read (${JSON.stringify(got)})`)
+      ok(Object.keys(views).length === 0 && got.depth === 0 && !got.dirty && errors.length === 0, `at ${w} px that view is not kept, and the drawing is not edited (${JSON.stringify(views)})`)
+      await ctx.close()
+    }
+    {
+      const { ctx, p, errors } = await small()
+      const box = (id, x, y, w = 160, h = 80) => ({ id, kind: 'rect', x, y, w, h, text: id })
+      const inView = (p) => p.evaluate(() => {
+        const root = window.bento.canvas.root.getBoundingClientRect(), foot = document.querySelector('.d-foot').getBoundingClientRect()
+        const b = window.bento.canvas.contentBounds(), c = window.bento.canvas
+        const a = c.toScreen({ x: b.x, y: b.y }), z = c.toScreen({ x: b.x + b.w, y: b.y + b.h })
+        return { whole: a.x >= 0 && a.y >= 0 && z.x <= root.width && z.y + root.top <= foot.top, z: c.cam.z }
+      })
+      await shapesOf(p, [box('a', 0, 0), box('b', 40, 200)])
+      const little = await inView(p)
+      ok(little.whole && little.z === 1, `a drawing that fits is shown whole, at its own size (${JSON.stringify(little)})`)
+      await shapesOf(p, [box('far', 3000, 0), box('low', 0, 3000)])
+      const first = await rectOf(p, 'far')
+      ok(first && first.x >= 0 && first.x + first.w <= 390, `a drawing with nothing in its top left corner opens at its first shape, not on blank paper (${JSON.stringify(first)})`)
+      await shapesOf(p, [box('a', 0, 0), box('b', 24_000, 3000)])
+      const opened = (await cam(p)).z
+      await p.getByRole('button', { name: 'Fit the page (1)' }).click()
+      const all = await inView(p)
+      await p.getByRole('button', { name: 'Zoom out' }).click()
+      const out = (await cam(p)).z
+      ok(opened === 0.8 && all.whole && all.z < 0.05 && out <= all.z, `"Fit the page" shows all of a 24,000 px drawing, clear of the bottom bar, and zooming out from there never zooms in (${JSON.stringify([opened, all, out])})`)
+      const moved = await kept(p)
+      // a tall one, where it is the height that decides
+      await shapesOf(p, [box('a', 0, 0), box('b', 0, 3000)])
+      await p.getByRole('button', { name: 'Fit the page (1)' }).click()
+      const tall = await inView(p)
+      ok(tall.whole && tall.z > 0.2, `nor does a tall drawing end up under that bar (${JSON.stringify(tall)})`)
+      ok(near(moved['p-1']?.z ?? 0, out, 0.001), `a view the reader chose is kept, as before (${JSON.stringify(moved)})`)
+      ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+      await ctx.close()
+    }
+
+    // the layout: every width, the longest languages, everything opened
+    for (const [w, lang] of [[360, 'en'], [360, 'de'], [360, 'fr'], [360, 'ja'], [390, 'en'], [430, 'pt']]) {
+      const { ctx, p, errors } = await small(w, 740)
+      await p.evaluate((lang) => window.bento.i18n.setLocale(lang), lang)
+      const found = []
+      let n = 0
+      const look = async (what) => { await frames(p); const l = await layout(p); n += l.n; if (l.bar > 60) l.bad.push(`the bar is ${l.bar} px`); found.push(...l.bad.map((x) => `${what}: ${x}`)) }
+      await look('open')
+      const menus = await p.locator('.bkm-trigger:visible').count()
+      for (let i = 0; i < menus; i++) { await p.locator('.bkm-trigger:visible').nth(i).click(); await look(`menu ${i}`); await p.keyboard.press('Escape') }
+      for (const id of ['check', 'e3', 'n1']) {
+        await p.evaluate((id) => window.bento.select([id]), id)
+        await frames(p)
+        if (id === 'check') { await look('selected'); await p.locator('.d-props .d-narrow').click() }
+        await look(`style of ${id}`)
+      }
+      const covers = await p.evaluate(() => document.querySelector('.d-props').offsetHeight / document.querySelector('.d-stage').offsetHeight)
+      ok(menus === 4 && n > 60 && found.length === 0 && covers < 0.5, `${w} px, ${lang}: one row, 44 px, on screen, named, nothing sideways, and styling covers under half (${n} controls, ${Math.round(covers * 100)}%; ${JSON.stringify(found.slice(0, 6))})`)
+      if (errors.length) ok(false, `no page error (${JSON.stringify(errors)})`)
+      await ctx.close()
+    }
+
+    // by keyboard alone
+    {
+      const { ctx, p, errors } = await small()
+      p.on('dialog', (d) => void d.accept())
+      const focus = () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
+      const walk = []
+      await p.locator('.d-title').focus()
+      for (let i = 0; i < 5; i++) { walk.push(await focus()); await p.keyboard.press(WEBKIT ? 'Alt+Tab' : 'Tab') }
+      // Undo is disabled in a new drawing, so it is not a stop
+      ok(isDeepStrictEqual(walk, ['Title', 'Shapes', 'Tools', 'Save', 'More']), `Tab walks the bar in the order it is seen (${JSON.stringify(walk)})`)
+      const choose = async (menu, row) => {
+        await p.locator(`.bkm-trigger[aria-label^="${menu}"]`).focus()
+        await p.keyboard.press('ArrowDown')
+        const rows = await p.locator('.bkm-open .bkm-item').allTextContents()
+        // whichever row the menu opens on, the arrows reach every one
+        for (let i = 0; i < rows.length && await p.evaluate(() => document.activeElement.textContent) !== row; i++) await p.keyboard.press('ArrowDown')
+        await p.keyboard.press('Enter')
+        await frames(p)
+        return rows
+      }
+      const rows = await choose('Tools', 'Pan (H, or hold Space)')
+      const pan = await p.evaluate(() => [window.bento.canvas.tool.t, document.querySelector('.bkm-trigger[aria-label="Tools"]').classList.contains('on'), getComputedStyle(document.querySelector('.bkm-trigger[aria-label="Tools"]')).backgroundColor, getComputedStyle(document.querySelector('.bkm-trigger[aria-label="More"]')).backgroundColor])
+      ok(rows.length === 8 && pan[0] === 'pan' && pan[1] && pan[2] !== pan[3], `the tools menu holds the other tools, and shows when one of them is in hand (${JSON.stringify([rows, pan])})`)
+      await choose('Tools', 'Outline: the page as a list')
+      ok(await p.locator('.d-outline').isVisible(), 'the outline opens from there')
+      await choose('Tools', 'Outline: the page as a list')
+      const tell = () => p.evaluate(() => [window.bento.doc.pages.map((x) => x.name), window.bento.store.page.name, document.querySelector('.d-pagesel .bkm-trigger').getAttribute('aria-label')])
+      await choose('Pages', 'Add a page')
+      const added = await tell()
+      await choose('Pages', 'Rename this page…')
+      await p.keyboard.type('Second')
+      await p.keyboard.press('Enter')
+      await frames(p)
+      const named = await tell()
+      await choose('Pages', 'Welcome')
+      const went = await tell()
+      await choose('Pages', 'Second')
+      await choose('Pages', 'Delete this page')
+      const gone = await tell()
+      ok(added[0].length === 2 && named[0][1] === 'Second' && named[2] === 'Pages: Second' && went[1] === 'Welcome' && gone[0].length === 1 && gone[2] === 'Pages: Welcome',
+        `pages are added, renamed, switched and deleted from the pages menu (${JSON.stringify([added, named, went, gone])})`)
+      await p.evaluate(() => window.bento.select(['check']))
+      await frames(p)
+      await p.locator('.d-props .d-narrow').focus()
+      const shut = await p.locator('.d-props .d-narrow').getAttribute('aria-expanded')
+      await p.keyboard.press('Enter')
+      const open = await p.locator('.d-props .d-narrow').getAttribute('aria-expanded')
+      await p.locator('.d-swatch[aria-label="Fill: Pink"]').focus()
+      await p.keyboard.press('Enter')
+      await frames(p)
+      const after = await focus()
+      ok(shut === 'false' && open === 'true' && after === 'Fill: Pink' && (await item(p, 'check')).fill === '#FFC2D9' && await p.locator('.d-props.open').count() === 1,
+        `styling opens by keyboard, says so, and stays open with the focus where it was after a change (${JSON.stringify([shut, open, after])})`)
+      ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+      await ctx.close()
+    }
+
+    // a wide window is as it was
+    {
+      const { ctx, p } = await fresh()
+      const wide = await p.evaluate(() => {
+        const seen = (sel) => [...document.querySelectorAll(sel)].filter((n) => n.checkVisibility()).length
+        const c = { ...window.bento.canvas.cam }
+        window.bento.select(['check'])
+        const props = document.querySelector('.d-props').offsetHeight
+        window.bento.fit()
+        return { narrow: seen('.d-narrow'), wide: seen('.d-wide'), all: document.querySelectorAll('.d-wide').length, save: document.querySelector('.d-primary').innerText, fit: JSON.stringify(c) === JSON.stringify(window.bento.canvas.cam), bar: document.querySelector('.d-bar').offsetHeight, props }
+      })
+      const views = await kept(p)
+      ok(wide.narrow === 0 && wide.wide === wide.all && wide.all === 9 && wide.save === 'Save' && wide.fit && wide.bar === 45 && wide.props < 110 && Object.keys(views).length === 1,
+        `at 1440 px there is no phone control, every button is back, and a drawing opens fitted (${JSON.stringify([wide, views])})`)
+      await ctx.close()
+    }
   }
 
   // ─────────────────────────────────────────────────────────── O. shapes

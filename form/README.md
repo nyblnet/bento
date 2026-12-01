@@ -41,7 +41,29 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
   are no drafts, and nothing typed is stored unsealed. It has its own `docId`
   (`collects` names the form), so it never shares a recovery snapshot or a
   remembered file with the owner file. The owner imports the collector file
-  itself or the responses file it saves. This protects what was already
+  itself or the responses file it saves. Several windows can have one collector
+  open: before writing, a collector reads its file and the browser's copy and
+  keeps everything from both sides, under a lock the windows share. It never
+  writes over a file that is not the same collector, cannot be read, or would
+  not all fit, and it reads a file back before it counts as saved. **What no
+  lock here can close:** another device using the same file (a synced folder),
+  an older build open in another window, a program that ignores the lock, or
+  a browser without Web Locks can still write between the read and the write.
+  A response lost that way is noticed only if a window that still holds it is
+  open and somebody comes back to it or saves. So give each device its own
+  collector, and collect from each.
+  **A save that never finishes keeps the lock until its window closes.** Nothing
+  steals the lock or writes without it, because that save could still land.
+  Another window waits up to 8 seconds, writes nothing, and says "Not saved
+  yet". The response is then sealed, in that window only. "Try again" never
+  seals it twice, "Save responses…" downloads a file the owner file can import,
+  and the next person can start only once the response is kept or somebody has
+  checked that file. The warning and the question on closing stay until the
+  response is kept: if that window is closed or crashes first, only a
+  downloaded file still has it. A window whose own save passes 8 seconds says
+  so too, and cancels nothing. The 8 seconds come from saves measured on local
+  storage (up to 1.6), not on network or cloud drives. **In a browser without
+  Web Locks none of this applies: use one window only.** This protects what was already
   collected. It cannot protect against somebody who alters the collector file
   or watches a person typing.
 

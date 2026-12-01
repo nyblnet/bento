@@ -84,6 +84,11 @@ The first slice: one person, one file, diagrams and a whiteboard.
   and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
   Pick one in About. The choice belongs to the reader and is never written
   into the file.
+- **Made for a phone.** A drawing opens at a size its words can be read at,
+  from its top left corner, and "Fit the page" still shows all of it. The bar
+  is one row, with the other tools in a menu; pages are a menu, and the
+  selection's styling waits behind one button. Everything can be pressed with
+  a finger, and nothing scrolls sideways.
 - **Thirty more shapes,** for flowcharts, UML, and network and cloud
   diagrams, all drawn for this app. The Shapes menu has four groups and a
   field that finds a shape by its name, its English name or its group.

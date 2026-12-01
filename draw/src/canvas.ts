@@ -55,6 +55,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 export const GRID = 8
 export const Z_MIN = 0.05
 export const Z_MAX = 8
+/** The least zoom a drawing opens at on a phone: a 14 px label is 11 px. */
+export const Z_READ = 0.8
 /** Paper colour when a page names none. */
 export const PAPER = '#F7F8FA'
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
@@ -135,6 +137,8 @@ export class Canvas {
   readonly measure: Measure = makeMeasure()
   cam: Camera = { x: -80, y: -80, z: 1 }
   tool: Tool = { t: 'select' }
+  /** the app is at phone width (main.ts): the bars cover more of the canvas */
+  small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
 
@@ -216,14 +220,18 @@ export class Canvas {
     return { x: this.cam.x, y: this.cam.y, w: this.root.clientWidth / this.cam.z, h: this.root.clientHeight / this.cam.z }
   }
 
+  /** "Fit the page" on a phone may need to go further out than zooming does. */
+  private least(): number { return this.small ? 0.001 : Z_MIN }
+
   setCamera(cam: Camera): void {
-    this.cam = { x: cam.x, y: cam.y, z: clamp(cam.z, Z_MIN, Z_MAX) }
+    this.cam = { x: cam.x, y: cam.y, z: clamp(cam.z, this.least(), Z_MAX) }
     this.applyCamera()
   }
 
   /** Zoom to `z`, keeping the page point under (cx, cy) screen px where it is. */
   zoomAt(z: number, cx = this.root.clientWidth / 2, cy = this.root.clientHeight / 2): void {
-    const nz = clamp(z, Z_MIN, Z_MAX)
+    // from a page fitted below the least zoom, zooming out stays where it is
+    const nz = clamp(z, Math.min(Z_MIN, this.cam.z), Z_MAX)
     const px = this.cam.x + cx / this.cam.z
     const py = this.cam.y + cy / this.cam.z
     this.setCamera({ x: px - cx / nz, y: py - cy / nz, z: nz })
@@ -234,9 +242,36 @@ export class Canvas {
     const W = this.root.clientWidth || 800
     const H = this.root.clientHeight || 600
     if (!box || !(box.w > 0 || box.h > 0)) { this.setCamera({ x: -W / 2, y: -H / 2, z: 1 }); return }
-    const pad = 56
-    const z = clamp(Math.min((W - pad * 2) / Math.max(box.w, 1), (H - pad * 2) / Math.max(box.h, 1)), Z_MIN, maxZ)
-    this.setCamera({ x: box.x + box.w / 2 - W / 2 / z, y: box.y + box.h / 2 - H / 2 / z, z })
+    // on a phone the page must clear the bar at the bottom, and a page too
+    // wide for the least zoom is still shown whole
+    const side = this.small ? 16 : 56
+    const foot = this.small ? 76 : 56
+    const z = clamp(Math.min((W - side * 2) / Math.max(box.w, 1), (H - side - foot) / Math.max(box.h, 1)), this.least(), maxZ)
+    this.setCamera({ x: box.x + box.w / 2 - W / 2 / z, y: box.y + box.h / 2 - (side + (H - side - foot) / 2) / z, z })
+  }
+
+  /**
+   * How a drawing opens on a phone: as wide as the screen if its words can be
+   * read at that size, else at the least readable zoom, from its top left
+   * corner. A drawing that is readable when shown whole is shown whole.
+   */
+  start(): void {
+    const box = this.contentBounds()
+    const W = this.root.clientWidth || 800
+    const H = this.root.clientHeight || 600
+    const side = 16
+    if (!box || !(box.w > 0 || box.h > 0)) { this.fit(box); return }
+    const z = clamp((W - side * 2) / Math.max(box.w, 1), Z_READ, 1)
+    if (box.w * z <= W - side * 2 && box.h * z <= H - side - 76) { this.fit(box, 1); return }
+    const at = (p: Pt): Camera => ({ x: p.x - side / z, y: p.y - side / z, z })
+    // a drawing that starts somewhere else has nothing in that corner: begin
+    // at the first shape a reader would come to
+    const corner = at(box)
+    const v: Box = { x: corner.x, y: corner.y, w: W / z, h: H / z }
+    const seen = (s: Shape): boolean => { const b = shapeBounds(s); return b.x < v.x + v.w && b.x + b.w > v.x && b.y < v.y + v.h && b.y + b.h > v.y }
+    const order = this.readingOrder()
+    const first = order.length && !order.some(seen) ? shapeBounds(order[0]) : null
+    this.setCamera(first ? at(first) : corner)
   }
 
   contentBounds(ids?: ReadonlySet<string>): Box | null {
@@ -841,7 +876,7 @@ export class Canvas {
       // the page point that was between the fingers stays between them
       const a = this.touches.get(d.ids[0]), b = this.touches.get(d.ids[1])
       if (!a || !b) return
-      const z = clamp((d.z * Math.hypot(a.x - b.x, a.y - b.y)) / d.gap, Z_MIN, Z_MAX)
+      const z = clamp((d.z * Math.hypot(a.x - b.x, a.y - b.y)) / d.gap, Math.min(Z_MIN, d.z), Z_MAX)
       this.setCamera({ x: d.at.x - (a.x + b.x) / 2 / z, y: d.at.y - (a.y + b.y) / 2 / z, z })
       return
     }

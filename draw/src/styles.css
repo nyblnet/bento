@@ -103,10 +103,6 @@ html, body {
 @media (max-width: 900px) { .d-bar .d-label, .d-bar .bkm-label, .d-bar .d-status { display: none; } }
 @media (max-width: 700px) {
   .d-bar .d-sep { display: none; }
-  .d-title { flex-basis: 120px; }
-  /* on a phone the selection's properties sit above the page tabs, where a
-     thumb is, and leave the drawing visible */
-  .d-props { top: auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 52px); }
 }
 @media (pointer: coarse) { .d-btn, .bkm-trigger { min-width: 44px; min-height: 44px; } }
 
@@ -158,6 +154,11 @@ html, body {
   background: transparent; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
   color: #1E2A3A;
 }
+
+/* shown at phone width only; `d-wide` is the other way round (see the end) */
+.d-narrow, .d-bar .bkm.d-narrow, .d-foot .bkm.d-narrow { display: none; }
+.d-primary > svg { display: none; }
+.d-style { display: contents; }
 
 /* ————— what floats over the stage ————— */
 .d-props {
@@ -257,3 +258,76 @@ html, body {
 
 /* what an import could not bring in */
 .d-lost { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+
+/* ————— phone width ————— LAST, because these answer rules all over the sheet
+   and a media query does not outrank a later rule of the same weight. That is
+   how the properties once stretched over the whole drawing. Everything a
+   finger can press is at least 44 px, and nothing scrolls sideways: what does
+   not fit is in a menu. */
+@media (max-width: 700px) {
+  .d-wide, .d-bar .d-wide, .d-foot .d-wide, .d-mark { display: none; }
+  .d-narrow, .d-bar .bkm.d-narrow, .d-foot .bkm.d-narrow { display: inline-flex; }
+
+  .d-btn, .bkm-trigger, .d-zoom .d-btn { min-width: 44px; min-height: 44px; }
+  .bkm-item { min-height: 44px; overflow-wrap: anywhere; }
+  .d-select, .d-title, .d-tab-edit, .d-row { min-height: 44px; }
+  /* WebKit draws its own control at 23 px whatever the sheet says, so the
+     control is ours and so is its arrow */
+  .d-select {
+    -webkit-appearance: none; appearance: none; padding-inline-end: 24px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+    background-size: 5px 5px; background-repeat: no-repeat; background-position: right 13px center, right 8px center;
+  }
+  /* a phone zooms the whole page into a field whose words are smaller */
+  .d-select, .d-title, .d-form input, .d-form textarea { font-size: 16px !important; }
+
+  /* the tool in hand, when its own button is in this menu */
+  .d-bar .bkm-trigger.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .d-bar { flex-wrap: nowrap; gap: 2px; }
+  .d-title { flex: 1 1 60px; min-width: 60px; }
+  .d-bar .d-grow { display: none; }
+  .d-primary > svg { display: block; }
+  .d-bar .d-save-word { display: none; }
+  .d-bar .d-primary { padding: 5px; }
+  /* no room to show it, but it is still announced */
+  .d-bar .d-status { display: block; position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+
+  /* the bar's menus use the screen, and scroll up and down when they must */
+  .d-bar .bkm.bkm > .bkm-menu {
+    position: fixed; top: 60px; inset-inline: 8px; max-width: none;
+    max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow: hidden auto;
+  }
+  .d-bar .bkm.bkm > .bkm-menu.d-shapes { width: auto; }
+  .d-find { min-height: 44px; font-size: 16px; }
+  .d-foot .bkm.bkm > .bkm-menu {
+    top: auto; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 20px));
+    max-height: 50vh; overflow: hidden auto;
+  }
+  .d-pagesel { pointer-events: auto; min-width: 0; flex: 0 1 auto; }
+  .d-pagesel .bkm-trigger {
+    min-width: 0; max-width: 100%; flex: 0 1 auto; padding: 5px 12px; font-weight: 600; color: var(--ink);
+    background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pop-shadow);
+  }
+  .d-pagesel .bkm-label { overflow: hidden; text-overflow: ellipsis; }
+  .d-foot { gap: 8px; }
+  .d-zoom { flex: 0 0 auto; padding: 0; gap: 0; }
+
+  .d-props {
+    top: auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 54px);
+    left: 10px; right: 10px; width: fit-content; max-width: none; margin-inline: auto; transform: none;
+    max-height: 46%; overflow: hidden auto; padding: 3px 6px;
+  }
+  .d-style { display: none; }
+  .d-props.open .d-style { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 0 100%; order: -1; }
+  .d-props .d-sep { display: none; }
+  .d-group { flex: 1 0 100%; flex-wrap: wrap; gap: 0; }
+  .d-group .d-caption { flex: 1 0 100%; }
+  /* the dot stays small; what can be pressed around it does not */
+  .d-swatch { position: relative; margin: 10px; width: 24px; height: 24px; }
+  .d-swatch::after { content: ''; position: absolute; inset: -11px; }
+  .d-swatch.ring::after { inset: -15px; }
+  :root[data-theme="dark"] .d-swatch.ring:not(:focus-visible) { outline: 1px solid var(--muted); }
+
+  .d-toast { bottom: 72px; width: max-content; }
+  .d-note { flex-wrap: wrap; width: max-content; }
+}
