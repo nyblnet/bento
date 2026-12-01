@@ -196,13 +196,38 @@ export interface FillOpts {
    *  back, not on an empty form. Set when fill mode is drawn again in another
    *  language after Submit. */
   resume?: Submitted
-  /** Set on a collector copy: one device, many people. After Submit there is
-   *  nothing to hand back (the host has kept the envelope): the confirmation
-   *  offers "Next person" only, which blanks the form and then calls onNext.
-   *  The host stores no drafts in this mode. Unmounting always hands it the
-   *  answers through saveDraft, so it can redraw the form in another language
-   *  with them, from memory. */
-  collector?: { onNext(): void }
+  /** Set on a collector copy: one device, many people. submit() resolves as
+   *  soon as the response is sealed and held; where it is kept is the host's
+   *  business, reported through `state`. The answers are gone from the page by
+   *  then, and the screen that follows never leads back to them. The host
+   *  stores no drafts in this mode. Unmounting always hands it the answers
+   *  through saveDraft, so it can redraw the form in another language with
+   *  them, from memory. */
+  collector?: CollectorHost
+}
+
+/** Where the responses this window holds are. */
+export interface CollectState {
+  /** kept: a read back showed them in the file or the browser's copy.
+   *  saving: a save is under way, within its time limit. unsaved: neither. */
+  phase: 'saving' | 'kept' | 'unsaved'
+  /** every one of them is in a file that was downloaded: not proof it arrived */
+  exported: boolean
+  /** the next person may start */
+  next: boolean
+}
+
+export interface CollectorHost {
+  onNext(): void
+  state(): CollectState
+  /** Called whenever state() may have changed. Returns the unsubscribe. */
+  watch(fn: () => void): () => void
+  /** Try again to keep what is already sealed. Never seals anything. */
+  retry(): void
+  /** Download every sealed response this window holds. */
+  exportAll(): void
+  /** Somebody looked, and the downloaded file is there. */
+  confirmExport(): void
 }
 
 export interface BuilderOpts {
