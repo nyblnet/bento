@@ -73,8 +73,8 @@ jobs:
         # shapes, and the files the app must refuse to open. None of it is
         # visible to a node rig.
         run: node scripts/test-draw-editor-browser.mjs
-      - name: Turning, waypoints, touch and the phone layout in WebKit
-        # Sections J and N only. The mouse, the keyboard and one tap are real input.
+      - name: Turning, waypoints, touch, the phone layout and the shapes in WebKit
+        # Sections J, N and O only. The mouse, the keyboard and one tap are real input.
         # The other finger gestures are synthetic pointer events here, so this
         # says nothing about WebKit's own touch handling.
         run: BENTO_BROWSER=webkit node scripts/test-draw-editor-browser.mjs

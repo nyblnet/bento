@@ -76,6 +76,14 @@ follows. In short:
 - A frame's members are computed from positions, never stored.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
+- New kinds are added to `src/kinds.ts` without a new document version. An
+  older build shows one as a rectangle, with its connectors meeting that
+  rectangle, and keeps it. A kind with sides of its own is made from one list
+  of steps that gives both its path and its `hull`, the polygon connectors
+  meet. **Never give a hull to a kind that has shipped:** it would move the
+  connectors of drawings that exist (`test-draw-router.ts` holds the first 21).
+- There is no PNG export. An exported SVG has no outside references, so a
+  browser can turn it into one.
 
 A small drawing, cut down from the welcome drawing (`src/starter.ts`):
 

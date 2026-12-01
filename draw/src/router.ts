@@ -140,6 +140,32 @@ function outlinePoint(outline: Outline, b: Box, dx: number, dy: number): Pt {
   return borderPoint(b, { x: c.x + dx * k, y: c.y + dy * k })
 }
 
+/** Where the ray from `c` along (dx, dy) last leaves the polygon, or null when
+ *  it never meets it. Only adds, multiplies and divides, so every machine
+ *  gets the same point. */
+function leaves(hull: readonly Pt[], c: Pt, dx: number, dy: number): Pt | null {
+  let far = -1
+  for (let i = 0; i < hull.length; i++) {
+    const p = hull[i]
+    const q = hull[(i + 1) % hull.length]
+    const ex = q.x - p.x
+    const ey = q.y - p.y
+    const den = dx * ey - dy * ex
+    if (den === 0) continue
+    const t = ((p.x - c.x) * ey - (p.y - c.y) * ex) / den
+    const u = ((p.x - c.x) * dy - (p.y - c.y) * dx) / den
+    if (u >= 0 && u <= 1 && t >= 0 && t > far) far = t
+  }
+  return far >= 0 && Number.isFinite(far) ? { x: c.x + dx * far, y: c.y + dy * far } : null
+}
+
+/** A kind's own outline (kinds.ts `hull`) in page coordinates. No kind from
+ *  the first set has one, so nothing about how those are met depends on it. */
+function hullOf(s: Shape, b: Box): Pt[] | null {
+  const hull = kindOf(s.kind).hull
+  return hull && b.w > 0 && b.h > 0 ? hull(b.w, b.h).map((p) => ({ x: b.x + p.x, y: b.y + p.y })) : null
+}
+
 /**
  * Where one end of a connector sits, and which side of its shape it leaves by
  * (null for a free point).
@@ -157,7 +183,8 @@ export function endAnchor(end: End, shape: Shape | undefined, toward: Pt): { pt:
     return { pt: P(b.x + u * b.w, b.y + v * b.h), side: nearestSide(u, v, b) }
   }
   if (mode === 'side') {
-    const m = sideMidpoint(b, end.side!)
+    const hull = hullOf(shape, b)
+    const m = (hull && leaves(hull, boxCenter(b), NORMAL[end.side!].x, NORMAL[end.side!].y)) ?? sideMidpoint(b, end.side!)
     return { pt: P(m.x, m.y), side: end.side! }
   }
   const c = boxCenter(b)
@@ -166,7 +193,8 @@ export function endAnchor(end: End, shape: Shape | undefined, toward: Pt): { pt:
   const m = Math.max(Math.abs(dx), Math.abs(dy))
   // Facing its own centre there is no ray to follow: leave by the right.
   if (!(m > 0)) { dx = 1; dy = 0 } else { dx /= m; dy /= m }
-  const p = outlinePoint(kindOf(shape.kind).outline, b, dx, dy)
+  const hull = hullOf(shape, b)
+  const p = (hull && leaves(hull, c, dx, dy)) ?? outlinePoint(kindOf(shape.kind).outline, b, dx, dy)
   return { pt: P(p.x, p.y), side: sideOfRay(b, dx, dy) }
 }
 

@@ -18246,3 +18246,21 @@ Provisional (recommended).
 
 Guarded by section N of `scripts/test-draw-editor-browser.mjs`, in Chromium
 and WebKit.
+
+## 2026-12-01 — bento/draw: adding shape kinds
+
+Provisional (recommended).
+
+- **A new kind is not a new version.** The build before these kinds was tried
+  on a file that used them, with fields of their own: it drew rectangles, and
+  after edits, copies, undo and a save every kind and field was still there.
+- **A kind's outline is said once.** `kinds.ts` makes the drawn path and the
+  `hull` connectors meet from the same steps. A hull is for new kinds only:
+  one on an older kind would move existing connectors under router rule set
+  1. A hash of the first 21 kinds' routes, made with the code before hulls,
+  holds that.
+- **All of them are our own drawings.** No vendor's marks or icon sets.
+  Network kinds are a card with a small picture over the label.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-svg.ts` and
+section O of `scripts/test-draw-editor-browser.mjs`.

@@ -106,6 +106,18 @@ html, body {
 }
 @media (pointer: coarse) { .d-btn, .bkm-trigger { min-width: 44px; min-height: 44px; } }
 
+/* the shapes: a field to find one by name, over the groups */
+.bkm > .bkm-menu.d-shapes { width: 420px; max-height: min(600px, calc(100vh - 70px)); overflow: hidden auto; }
+.d-find {
+  position: sticky; top: -5px; z-index: 1; width: 100%; font: inherit; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin-bottom: 4px;
+}
+.d-set { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 4px; }
+.d-set .bkm-ico { width: 24px; justify-content: center; }
+.d-set .bkm-text { overflow-wrap: anywhere; }
+.d-shapes .d-empty { margin: 0; }
+.d-shapes .d-empty:empty { padding: 0; }
+
 /* ————— the stage ————— */
 .d-main { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
 .d-stage { flex: 1 1 auto; min-width: 0; position: relative; }
@@ -285,6 +297,8 @@ html, body {
     position: fixed; top: 60px; inset-inline: 8px; max-width: none;
     max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow: hidden auto;
   }
+  .d-bar .bkm.bkm > .bkm-menu.d-shapes { width: auto; }
+  .d-find { min-height: 44px; font-size: 16px; }
   .d-foot .bkm.bkm > .bkm-menu {
     top: auto; bottom: calc(100% + 8px); width: min(300px, calc(100vw - 20px));
     max-height: 50vh; overflow: hidden auto;
