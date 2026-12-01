@@ -202,4 +202,8 @@ export const de: Catalog = {
   "{n} swimlane(s) made into frames": "In Rahmen umgewandelte Schwimmbahnen: {n}",
   "{n} turned or flipped shape(s) drawn the usual way round": "Gedrehte oder gespiegelte Formen, in üblicher Ausrichtung gezeichnet: {n}",
   "{pages} page(s), {items} items. The drawing, the viewer and the editor are all in this one file.": "{pages} Seite(n), {items} Elemente. Zeichnung, Betrachter und Editor sind alle in dieser einen Datei.",
+  "Tools": "Werkzeuge",
+  "Style": "Stil",
+  "Rename": "Umbenennen",
+  "Rename this page\u2026": "Diese Seite umbenennen…",
 }

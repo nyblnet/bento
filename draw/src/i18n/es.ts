@@ -202,4 +202,8 @@ export const es: Catalog = {
   "{n} swimlane(s) made into frames": "Carriles convertidos en marcos: {n}",
   "{n} turned or flipped shape(s) drawn the usual way round": "Formas giradas o volteadas, dibujadas en su orientación habitual: {n}",
   "{pages} page(s), {items} items. The drawing, the viewer and the editor are all in this one file.": "Páginas: {pages}; elementos: {items}. El dibujo, el visor y el editor están en este único archivo.",
+  "Tools": "Herramientas",
+  "Style": "Estilo",
+  "Rename": "Cambiar nombre",
+  "Rename this page\u2026": "Cambiar el nombre de esta página…",
 }

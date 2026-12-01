@@ -18226,3 +18226,23 @@ behind it, and a save in progress hid the warning.
   confirmation never counts as saved. The download is the existing responses
   file, which the owner imports by response id, and it never touches the save
   file. Where there are no locks, nothing waits: as before, one window only.
+
+## 2026-12-01 — bento/draw: how a drawing opens on a phone
+
+Provisional (recommended).
+
+- **Readable before whole.** At phone width (700 px and under) a drawing opens
+  as wide as the screen but never below 80%, from its top left corner, or from
+  its first shape when that corner is empty. One that is readable whole is
+  shown whole. "Fit the page" always shows everything, and may zoom further
+  out than the zoom controls do.
+- **The starting view is worked out, never kept.** Only a move the reader
+  makes is remembered, in the browser. The file holds no view at any width.
+- **Nothing scrolls sideways.** What does not fit goes into a menu, so each
+  command still has a name and a place in the tab order. Page tabs become a
+  menu, which also makes renaming a page possible without a double-click.
+- **Dropdowns draw their own control there.** WebKit ignores `min-height` on
+  a native one and draws it 23 px tall.
+
+Guarded by section N of `scripts/test-draw-editor-browser.mjs`, in Chromium
+and WebKit.

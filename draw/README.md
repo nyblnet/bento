@@ -156,6 +156,17 @@ All of them are registered in `.github/actions/validate-draw/action.yml` and
 `.github/checks/ci-draw.yml`. `node scripts/check.mjs --affected` runs the
 ones a change reaches.
 
+## Phone width
+
+At 700 px and narrower the chrome changes; wider, it does not. `styles.css`
+does it with `d-wide` and `d-narrow`, in a block that has to stay last in the
+file. A drawing opens with `Canvas.start()`: as wide as the screen, but never
+below 80% (a 14 px label is then 11 px), and shown whole when it fits. That
+view is worked out at each opening and never kept. Where the reader moves to
+is kept by the browser, as at any width.
+
+It has been checked in Chromium and WebKit at phone sizes, not on a phone.
+
 ## Languages
 
 The interface follows the reader, never the file. It is chosen in About and
