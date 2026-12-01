@@ -18,6 +18,13 @@
 //      (zero-size shapes, NaN, missing shapes, ends on one spot) must always
 //      return finite numbers, orthogonal elbows, and the same bytes twice.
 //
+// Mutations of the rule set 2 sections, all in router2.ts: turn the heap's
+// tie round; treat the first block differently; read a clock; take away the
+// step, shape or distance limit, or the engine's sine for ours; ignore turns;
+// never shorten the run out of a shape; make TIGHT 1; drop a waypoint; leave
+// the searched area out of `reach`. And change STUB in router.ts. Each goes
+// red.
+//
 // Mutations of the kinds sections: give `triangle` a hull, or ignore hulls in
 // endAnchor's side or outline branch, or set CUBIC_STEPS to 1: each goes red.
 //

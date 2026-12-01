@@ -120,10 +120,9 @@
 //   O. do not search the English names in the shapes menu;
 //      ignore Enter while a shape is in hand; leave a new kind out of
 //      kinds.ts -> O goes red.
-//   P. in canvas.ts: do not wake the lines near a moved shape, or pass
-//      router 1; in store.ts: skip frozenBy in replaceDoc, or leave `router`
-//      out of undo; in autosave.ts: skip frozenBy; in model.ts: let frozenBy
-//      answer for nothing -> P goes red.
+//   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
+//      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
+//      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1733,7 +1732,8 @@ try {
     await p.getByRole('menuitem', { name: 'Replace from JSON…' }).click()
     await p.locator('[role="dialog"] textarea').fill(newer)
     await p.locator('[role="dialog"]').getByRole('button', { name: 'Replace', exact: true }).click()
-    const told = await p.locator('[role="dialog"] .d-err').textContent()
+    // a dialog that took it has closed, and says nothing
+    const told = await p.evaluate(() => document.querySelector('[role="dialog"] .d-err')?.textContent ?? '')
     await p.keyboard.press('Escape')
     const threw = await p.evaluate((j) => { try { window.bento.loadDoc(j); return 'took it' } catch (e) { return e.message } }, newer)
     const s1 = await state(p)
