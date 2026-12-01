@@ -1383,6 +1383,11 @@ try {
       const out = (await cam(p)).z
       ok(opened === 0.8 && all.whole && all.z < 0.05 && out <= all.z, `"Fit the page" shows all of a 24,000 px drawing, clear of the bottom bar, and zooming out from there never zooms in (${JSON.stringify([opened, all, out])})`)
       const moved = await kept(p)
+      // a tall one, where it is the height that decides
+      await shapesOf(p, [box('a', 0, 0), box('b', 0, 3000)])
+      await p.getByRole('button', { name: 'Fit the page (1)' }).click()
+      const tall = await inView(p)
+      ok(tall.whole && tall.z > 0.2, `nor does a tall drawing end up under that bar (${JSON.stringify(tall)})`)
       ok(near(moved['p-1']?.z ?? 0, out, 0.001), `a view the reader chose is kept, as before (${JSON.stringify(moved)})`)
       ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
       await ctx.close()
