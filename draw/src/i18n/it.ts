@@ -240,4 +240,10 @@ export const it: Catalog = {
   "Trapezoid": "Trapezio",
   "UML": "UML",
   "Use case": "Caso d’uso",
+  "Re-route": "Ritraccia",
+  "Re-route the connectors": "Ritraccia i connettori",
+  "Re-route the connectors…": "Ritraccia i connettori…",
+  "Connectors will go around shapes and meet turned shapes where they are drawn. Lines on every page may move. Your corners stay where you put them, and Undo puts it all back.": "I connettori gireranno intorno alle forme e raggiungeranno le forme ruotate dove sono disegnate. Le linee di tutte le pagine possono spostarsi. Gli angoli inseriti manualmente restano al loro posto e Annulla ripristina tutto.",
+  "Once saved, older versions of bento/draw open this drawing read-only and may draw its connectors differently.": "Dopo il salvataggio, le versioni precedenti di bento/draw aprono questo disegno in sola lettura e possono tracciare i connettori in modo diverso.",
+  "That drawing was made by a newer bento/draw, so it cannot replace this one here. Nothing was changed. Opened as its own file, it can be viewed.": "Quel disegno è stato creato con una versione più recente di bento/draw, quindi qui non può sostituire questo. Non è stato modificato nulla. Aperto come file a sé, può essere visualizzato.",
 }

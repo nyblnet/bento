@@ -23,10 +23,11 @@
 // WHAT UNDO NEVER MOVES: identity and mode. `docId`, `readonly`, `template`
 // and any capability a later build adds are the open file's. ⌘Z means "undo
 // what I drew", not "undo who this file is". Steps only ever touch `title`,
-// the page list and the items, so that holds by construction.
+// `router` (re-routing is an edit), the page list and the items, so that holds
+// by construction.
 
 import type { DrawDoc, Item, Page } from './model.ts'
-import { FIRST_PAGE } from './model.ts'
+import { FIRST_PAGE, frozenBy } from './model.ts'
 
 type Fn = () => void
 
@@ -55,9 +56,9 @@ interface ItemStep {
   bytes: number
 }
 
-/** The page list and title, without any page's items. */
+/** The title, the routing rules and the page list, without any page's items. */
 interface PageMeta { id: string; name: string; [extra: string]: unknown }
-interface Skeleton { title: string; pages: PageMeta[] }
+interface Skeleton { title: string; router: number; pages: PageMeta[] }
 
 interface DocStep {
   t: 'doc'
@@ -79,11 +80,14 @@ const COALESCE_MS = 700
 
 const skeletonOf = (doc: DrawDoc): Skeleton => ({
   title: doc.title,
+  router: doc.router,
   pages: doc.pages.map((p) => { const { shapes: _s, ...rest } = p; return JSON.parse(JSON.stringify(rest)) as PageMeta }),
 })
 
 export class Store {
   doc: DrawDoc
+  /** What in the drawing is newer than this build (model.ts frozenBy). */
+  readonly frozen: 'version' | 'router' | undefined
   /** No local edits: a reading copy, or a newer build's file. */
   readOnly = false
   /** Advances on EVERY change to the drawing. The save path compares it to know
@@ -113,6 +117,8 @@ export class Store {
 
   constructor(doc: DrawDoc) {
     this.doc = doc
+    this.frozen = frozenBy(doc)
+    this.readOnly = !!this.frozen || doc.readonly === true
     this.pageId = doc.pages[0]?.id ?? FIRST_PAGE
     this.reshadow()
   }
@@ -276,6 +282,7 @@ export class Store {
       // a page leaving on this side is kept, so the opposite direction finds it
       for (const [id, p] of live) if (!sk.pages.some((x) => x.id === id)) step.stash.set(id, p)
       this.doc.title = sk.title
+      this.doc.router = sk.router
       this.doc.pages = sk.pages.map((meta) => {
         const src = live.get(meta.id) ?? step.stash.get(meta.id)
         return { ...JSON.parse(JSON.stringify(meta)), shapes: src?.shapes ?? [] } as Page
@@ -326,8 +333,14 @@ export class Store {
   }
 
   /** Swap in another drawing (Replace from JSON, a recovered snapshot). The
-   *  undo history belongs to the drawing it was made on, so it is dropped. */
-  replaceDoc(doc: DrawDoc): void {
+   *  undo history belongs to the drawing it was made on, so it is dropped.
+   *
+   *  THE ONLY WAY a whole drawing replaces another, so the lock is here: one
+   *  from a newer build is refused, and nothing changes. Let in, it could be
+   *  edited by a build that draws it wrong. Opening it as a file is the way to
+   *  look at it. False when refused. */
+  replaceDoc(doc: DrawDoc): boolean {
+    if (frozenBy(doc)) return false
     this.doc = doc
     this.reshadow()
     this.undoStack = []
@@ -337,6 +350,7 @@ export class Store {
     this.clampPage()
     this.announce({ pageId: null, ids: new Set(), order: false, full: true })
     this.emit('view')
+    return true
   }
 
   /** Keep `pageId` on a page that exists. True if it had to move. */
