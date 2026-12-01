@@ -62,7 +62,7 @@
 //      44 px and on screen, nothing scrolls sideways, and every tool and page
 //      command is reached and named by keyboard. A wide window is as it was.
 //
-// BENTO_BROWSER=webkit runs sections J and N in WebKit, and DRAW_SECTIONS=JL only
+// BENTO_BROWSER=webkit runs sections J, N and O in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
@@ -192,8 +192,8 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JN'.includes(name[0]))
-  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J and N' : `DRAW_SECTIONS=${ONLY}`})`}`)
+  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNO'.includes(name[0]))
+  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N and O' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
 
