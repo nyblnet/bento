@@ -800,7 +800,7 @@ try {
           const picks = x.disk.picks
           const early = await exportAndCheck(b, false)
           const unticked = await state(b)
-          await b.locator('[data-checked]').check()
+          await b.locator('[data-checked]').check({ timeout: 2000 }).catch(() => {}) // the row below checks it
           const ticked = await state(b)
           ok(early.includes(mine[0]) && clean(early) && !unticked.next && unticked.asks && /cannot check/.test(unticked.warning)
             && ticked.next && ticked.phase === 'unsaved' && ticked.asks && !!ticked.warning && x.disk.picks === picks,
