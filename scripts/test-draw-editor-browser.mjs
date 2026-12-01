@@ -61,8 +61,14 @@
 //      it, clear of the bottom bar. The bar is one row, what can be pressed is
 //      44 px and on screen, nothing scrolls sideways, and every tool and page
 //      command is reached and named by keyboard. A wide window is as it was.
+//   P. ROUTER. The golden routes, in this browser. A drawing with rule set 1
+//      keeps it and its lines through a save; re-routing is asked for, by
+//      keyboard, and is one undo step. A shape dragged into a line's way moves
+//      the line while it is dragged, never the document. Turned shapes have
+//      their dots. A newer build's drawing cannot get in by Replace from JSON,
+//      bento.loadDoc or a kept copy, and opens read-only.
 //
-// BENTO_BROWSER=webkit runs sections J, N and O in WebKit, and DRAW_SECTIONS=JL only
+// BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
@@ -114,7 +120,12 @@
 //   O. do not search the English names in the shapes menu;
 //      ignore Enter while a shape is in hand; leave a new kind out of
 //      kinds.ts -> O goes red.
+//   P. in canvas.ts: do not wake the lines near a moved shape, or pass
+//      router 1; in store.ts: skip frozenBy in replaceDoc, or leave `router`
+//      out of undo; in autosave.ts: skip frozenBy; in model.ts: let frozenBy
+//      answer for nothing -> P goes red.
 import { execFileSync } from 'node:child_process'
+import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
@@ -192,8 +203,8 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNO'.includes(name[0]))
-  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N and O' : `DRAW_SECTIONS=${ONLY}`})`}`)
+  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
 
@@ -1581,6 +1592,203 @@ try {
     ok(png.type === 'data:image/png' && png.covered > 0.2 && png.covered < 0.7, `the SVG becomes a PNG in the browser (${JSON.stringify(png)})`)
     ok([...requests, ...q.requests].length === 0 && [...errors, ...q.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors])})`)
     await q.ctx.close()
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────── P. router
+  if (section('P. router')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const put = async (q, router, shapes) => {
+      await q.evaluate(([router, shapes]) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.router = router
+        d.pages = [{ id: 'p-1', name: 'P', shapes }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, [router, shapes])
+      await frames(q)
+      await frames(q)
+    }
+    const line = (q, id) => q.evaluate((id) => window.bento.canvas.routeOf(window.bento.store.page.shapes.find((e) => e.id === id)).d, id)
+    /** The path on screen, which is what a person sees. */
+    const seen = (q, id) => q.evaluate((id) => [...document.querySelectorAll('.d-item')].find((n) => n.dataset.id === id)?.querySelector('path').getAttribute('d'), id)
+    const state = (q) => q.evaluate(() => ({ router: window.bento.doc.router, depth: window.bento.store.undoDepth, ro: window.bento.store.readOnly }))
+
+    const kept = JSON.parse(readFileSync(new URL('./lib/draw-golden-routes.json', import.meta.url), 'utf8'))
+    const moved = []
+    let n = 0
+    for (const g of GOLDEN) {
+      await put(p, 2, g.shapes)
+      const got = await p.evaluate(() => window.bento.store.page.shapes.filter((e) => e.kind === 'edge').map((e) => { const { d, flat, da, db, label } = window.bento.canvas.routeOf(e); return [e.id, { d, flat, da, db, label }] }))
+      for (const [id, q] of got) { n++; if (!isDeepStrictEqual(q, kept[`${g.name} / ${id}`])) moved.push(`${g.name} / ${id}`) }
+    }
+    ok(n === Object.keys(kept).length && n >= 40 && moved.length === 0, `${n} golden routes are exactly the same in ${ENGINE} ${browser.version()} (moved: ${JSON.stringify(moved.slice(0, 4))})`)
+
+    const box = (id, x, y, more = {}) => ({ id, kind: 'rect', x, y, w: 120, h: 80, text: id, ...more })
+    const board = [box('a', 0, 0), box('b', 600, 0), box('x', 300, -60, { h: 200 }), { id: 'e', kind: 'edge', from: { el: 'a', x: 0, y: 0 }, to: { el: 'b', x: 0, y: 0 } }]
+    const STRAIGHT = 'M 120 40 L 600 40'
+
+    // a drawing that has rule set 1
+    const starter = await (async () => { const a = await fresh(); const r = (await state(a.p)).router; await a.ctx.close(); return r })()
+    await put(p, 1, board)
+    const menu = async (q) => { await q.locator('.d-bar .bkm-trigger').last().click(); const rows = await q.locator('.bkm-open .bkm-item').allTextContents(); return rows }
+    const file1 = join(dir, 'rules1.bento.html')
+    writeFileSync(file1, await p.evaluate(() => window.bento.file()))
+    const o = await fresh(pathToFileURL(file1).href)
+    const first = [await seen(o.p, 'e'), (await state(o.p)).router]
+    await o.p.evaluate(() => { window.bento.select(['b']); window.bento.canvas.nudge(8, 0); window.bento.store.undo() })
+    const back = JSON.parse(blockOf(await o.p.evaluate(() => window.bento.file())))
+    ok(starter === 2 && first[0] === STRAIGHT && first[1] === 1 && back.router === 1 && await seen(o.p, 'e') === STRAIGHT && back.pages[0].shapes.length === 4,
+      `a new drawing has rule set 2; one with rule set 1 keeps it and its line, opened, edited and saved (${JSON.stringify([starter, first, back.router])})`)
+
+    // asked for, by keyboard
+    const before = await o.p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+    const d0 = (await state(o.p)).depth
+    const choose = async () => {
+      await o.p.locator('.d-bar .bkm-trigger').last().focus()
+      await o.p.keyboard.press('ArrowDown')
+      for (let i = 0; i < 20 && await o.p.evaluate(() => document.activeElement.textContent) !== 'Re-route the connectors…'; i++) await o.p.keyboard.press('ArrowDown')
+      await o.p.keyboard.press('Enter')
+      await o.p.waitForSelector('[role="dialog"]')
+    }
+    await choose()
+    const says = await o.p.locator('[role="dialog"]').innerText()
+    await o.p.keyboard.press('Escape')
+    const no = await state(o.p)
+    await choose()
+    await o.p.locator('[role="dialog"]').getByRole('button', { name: 'Re-route', exact: true }).focus()
+    await o.p.keyboard.press('Enter')
+    await frames(o.p)
+    const yes = await state(o.p)
+    const round = await seen(o.p, 'e')
+    const gone = (await menu(o.p)).includes('Re-route the connectors…')
+    await o.p.keyboard.press('Escape')
+    await o.p.evaluate(() => window.bento.canvas.root.focus())
+    await o.p.keyboard.press('ControlOrMeta+z')
+    await frames(o.p)
+    const un = [await state(o.p), await seen(o.p, 'e')]
+    await o.p.keyboard.press('ControlOrMeta+Shift+z')
+    await frames(o.p)
+    const re = [await state(o.p), await seen(o.p, 'e')]
+    ok(/read-only/.test(says) && no.router === 1 && no.depth === d0 && yes.router === 2 && yes.depth === d0 + 1 && round !== STRAIGHT && !gone
+      && un[0].router === 1 && un[1] === STRAIGHT && re[0].router === 2 && re[1] === round && await o.p.evaluate(() => JSON.stringify(window.bento.doc.pages)) === before,
+      `re-routing says what older versions do, does nothing until agreed to, is one step that undo and redo carry, and changes no shape or connector (${JSON.stringify([no, yes, round, un, re[0]])})`)
+    const html = await o.p.evaluate(() => window.bento.file())
+    const still = /<div data-bento-preview[\s\S]*?<script data-bento-preview/.exec(html)?.[0] ?? ''
+    ok(still.includes(round) && (await o.p.evaluate(() => window.bento.exportSvg())).includes(round) && JSON.parse(blockOf(html)).router === 2, 'the still and the SVG draw the same line as the canvas, and it is saved')
+    await o.ctx.close()
+
+    // dragged into the way: the line gives way during the drag, the document does not
+    await put(p, 2, [box('a', 0, 0), box('b', 600, 0), box('x', 300, 260), { id: 'e', kind: 'edge', from: { el: 'a', x: 0, y: 0 }, to: { el: 'b', x: 0, y: 0 } }])
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -200, y: -300, z: 1 }))
+    await frames(p)
+    const edge0 = await p.evaluate(() => JSON.stringify(window.bento.store.page.shapes.find((e) => e.id === 'e')))
+    const at0 = await line(p, 'e')
+    const m = await midOf(p, 'x')
+    const dd = (await state(p)).depth
+    await p.mouse.move(m.x, m.y)
+    await p.mouse.down()
+    await p.mouse.move(m.x, m.y - 250, { steps: 5 })
+    const during = [await seen(p, 'e'), (await state(p)).depth, await p.evaluate(() => JSON.stringify(window.bento.store.page.shapes.find((e) => e.id === 'e')))]
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const put0 = await seen(p, 'e')
+    await p.mouse.up()
+    await p.mouse.move(m.x, m.y)
+    await p.mouse.down()
+    await p.mouse.move(m.x, m.y - 250, { steps: 5 })
+    await p.mouse.up()
+    await frames(p)
+    const after = [await seen(p, 'e'), (await state(p)).depth]
+    await p.evaluate(() => { window.bento.select(['x']); window.bento.canvas.deleteSelection() })
+    await frames(p)
+    const deleted = await seen(p, 'e')
+    ok(at0 === STRAIGHT && during[0] !== STRAIGHT && during[1] === dd && during[2] === edge0 && put0 === STRAIGHT && after[0] === during[0] && after[1] === dd + 1 && deleted === STRAIGHT,
+      `a shape dragged across a line it is not joined to moves the line at once; Escape and deleting it put the line back; the connector itself never changes (${JSON.stringify([at0, during[0], put0, after, deleted])})`)
+
+    // turned shapes have their dots, and a connector made from one is glued
+    const turned = [box('a', 0, 0, { rot: 30 }), box('b', 400, 0)]
+    const dots = () => p.evaluate(() => [...document.querySelectorAll('.d-h-connect')].map((c) => [+c.getAttribute('cx'), +c.getAttribute('cy')]))
+    await put(p, 1, turned)
+    await p.evaluate(() => window.bento.select(['a']))
+    await frames(p)
+    const none = await dots()
+    await put(p, 2, turned)
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: -300, y: -300, z: 1 }); window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const four = await dots()
+    const right = await p.evaluate(() => { const c = document.querySelectorAll('.d-h-connect')[1].getBoundingClientRect(); return { x: c.x + c.width / 2, y: c.y + c.height / 2 } })
+    await drag(p, right, await midOf(p, 'b'), 8)
+    const made = (await items(p)).find((e) => e.kind === 'edge')
+    // the middle of its right side, turned by 30 degrees about (60, 40)
+    const start = made && (await line(p, made.id)).split(' ').slice(1, 3).map(Number)
+    ok(none.length === 0 && four.length === 4 && near(four[1][0], 300 + 60 + 76 * Math.cos(Math.PI / 6), 0.6) && near(four[1][1], 300 + 40 + 76 * Math.sin(Math.PI / 6), 0.6)
+      && made?.from.el === 'a' && made.from.side === 'right' && made.to.el === 'b' && near(start[0], 60 + 60 * Math.cos(Math.PI / 6), 0.02) && near(start[1], 40 + 60 * Math.sin(Math.PI / 6), 0.02),
+      `a turned shape has its four dots under rule set 2, where its sides are, and a line from one starts on that side (${JSON.stringify([none.length, four, made?.from, start])})`)
+
+    // the lock: every way a newer build's drawing could come in
+    const newer = await p.evaluate(() => { const d = JSON.parse(window.bento.serialize()); d.router = 3; d.title = 'From later'; return JSON.stringify(d) })
+    const open = await p.evaluate(() => JSON.stringify(window.bento.doc))
+    const depth0 = (await state(p)).depth
+    await p.locator('.d-bar .bkm-trigger').last().click()
+    await p.getByRole('menuitem', { name: 'Replace from JSON…' }).click()
+    await p.locator('[role="dialog"] textarea').fill(newer)
+    await p.locator('[role="dialog"]').getByRole('button', { name: 'Replace', exact: true }).click()
+    const told = await p.locator('[role="dialog"] .d-err').textContent()
+    await p.keyboard.press('Escape')
+    const threw = await p.evaluate((j) => { try { window.bento.loadDoc(j); return 'took it' } catch (e) { return e.message } }, newer)
+    const s1 = await state(p)
+    ok(/newer bento\/draw/.test(told) && /newer/.test(threw) && await p.evaluate(() => JSON.stringify(window.bento.doc)) === open && s1.depth === depth0 && !s1.ro,
+      `Replace from JSON and bento.loadDoc refuse it, say why, and change nothing (${JSON.stringify([told, threw, s1])})`)
+    const file3 = join(dir, 'rules3.bento.html')
+    const own = await p.evaluate(() => window.bento.file())
+    writeFileSync(file3, own.replace(blockOf(own), () => `\n${newer.replace(/</g, '\\u003c')}\n`))
+    const l = await fresh(pathToFileURL(file3).href)
+    const locked = await state(l.p)
+    await l.p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.nudge(40, 0) })
+    const same = JSON.parse(blockOf(await l.p.evaluate(() => window.bento.file())))
+    ok(locked.ro && locked.router === 3 && same.router === 3 && same.pages[0].shapes[0].x === 0 && /newer/.test(await l.p.locator('.d-status').textContent()), `opened as a file it is shown, locked (${JSON.stringify(locked)})`)
+    await l.ctx.close()
+
+    // a copy this browser kept: ours is offered, a newer build's is not, and opening the file does not delete it
+    const file0 = join(dir, 'kept.bento.html')
+    writeFileSync(file0, own)
+    const k = await fresh(pathToFileURL(file0).href)
+    await k.p.evaluate(() => { window.bento.store.changeDoc(() => { window.bento.doc.title = 'Kept title' }) })
+    const record = async (q, set) => q.evaluate(async ([id, set]) => {
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise((r, j) => { const o = indexedDB.open(name); o.onsuccess = () => r(o.result); o.onerror = () => j(o.error) })
+        try {
+          if (!db.objectStoreNames.contains('recovery')) continue
+          const st = db.transaction('recovery', set ? 'readwrite' : 'readonly').objectStore('recovery')
+          const ask = (r) => new Promise((y, z) => { r.onsuccess = () => y(r.result); r.onerror = () => z(r.error) })
+          const row = await ask(st.get(id))
+          if (!row) continue
+          if (set) { const d = JSON.parse(row.json); d.router = set; row.json = JSON.stringify(d); await ask(st.put(row)) }
+          return JSON.parse(row.json).router
+        } finally { db.close() }
+      }
+      return null
+    }, [await q.evaluate(() => window.bento.doc.docId), set])
+    let wrote = null
+    for (let i = 0; i < 40 && wrote === null; i++) { await k.p.waitForTimeout(200); wrote = await record(k.p) }
+    const offered = async () => {
+      const q = await k.ctx.newPage()
+      await q.goto(pathToFileURL(file0).href)
+      await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      const shown = await q.waitForSelector('.d-note', { timeout: 1500 }).then(() => true, () => false)
+      if (shown) { await q.locator('.d-note').getByRole('button', { name: 'Restore' }).click(); await frames(q) }
+      const t = await q.evaluate(() => [window.bento.doc.title, window.bento.doc.router])
+      const there = await record(q)
+      await q.close({ runBeforeUnload: false })
+      return [shown, ...t, there]
+    }
+    const ours = await offered()
+    const changed = await record(k.p, 3)
+    const theirs = await offered()
+    ok(wrote === 2 && ours[0] && ours[1] === 'Kept title' && changed === 3 && !theirs[0] && theirs[1] !== 'Kept title' && theirs[2] === 2 && theirs[3] === 3,
+      `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
+    ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
+    await k.ctx.close()
     await ctx.close()
   }
 } finally {

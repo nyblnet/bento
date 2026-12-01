@@ -30,7 +30,8 @@ export function contentKey(doc: DrawDoc): string {
 
 /** A browser-kept snapshot made safe to restore over `live`, or null when it
  *  is not a drawing at all, or is a newer build's, which Store would refuse.
- *  Then nothing is offered, and it stays where it is for that build. */
+ *  Then nothing is offered. It is not thrown away either, but the next edit
+ *  here writes this build's copy over it: there is one per drawing. */
 export function gateRestored(json: string, live: DrawDoc): DrawDoc | null {
   const parsed = parseDoc(json)
   if (!parsed.ok || frozenBy(parsed.doc)) return null
