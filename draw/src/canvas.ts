@@ -35,7 +35,7 @@ import {
   type Box, type Edge, type End, type Item, type Page, type Pt, type Routed, type Shape, type Side,
 } from './model.ts'
 import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
-import { distToRoute, pointAlong, routeEdge } from './router.ts'
+import { distToRoute, endAnchor, pointAlong, routeEdge } from './router.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
@@ -823,12 +823,9 @@ export class Canvas {
     if (!s) { this.target = null; return free }
     this.target = s.id
     const tol = 14 / this.cam.z
-    const mids: Record<Side, Pt> = {
-      top: { x: s.x + s.w / 2, y: s.y }, right: { x: s.x + s.w, y: s.y + s.h / 2 },
-      bottom: { x: s.x + s.w / 2, y: s.y + s.h }, left: { x: s.x, y: s.y + s.h / 2 },
-    }
     for (const side of SIDES) {
-      if (!s.rot && Math.hypot(mids[side].x - p.x, mids[side].y - p.y) <= tol) return { el: s.id, side, x: free.x, y: free.y }
+      const m = endAnchor({ el: s.id, side }, s, p).pt
+      if (!s.rot && Math.hypot(m.x - p.x, m.y - p.y) <= tol) return { el: s.id, side, x: free.x, y: free.y }
     }
     return { el: s.id, x: free.x, y: free.y }
   }
@@ -1388,6 +1385,12 @@ export class Canvas {
     if (key.toLowerCase() === 'e') { this.walkConnectors(e.shiftKey); done(); return }
     if (key.toLowerCase() === 'w') { if (e.shiftKey) this.addWaypoint(); else this.walkWaypoints(); done(); return }
     if (key === 'Delete' || key === 'Backspace') { this.deleteSelection(); done(); return }
+    if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
+      // a shape chosen by keyboard has no pointer to say where
+      const v = this.viewBox()
+      this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
+      done(); return
+    }
     if (key === 'Enter' || key === 'F2') {
       const one = this.single()
       if (one) { this.editText(one.id); done() }

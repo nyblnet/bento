@@ -52,6 +52,9 @@
 //      encrypted drawing has none, before or after it is opened again.
 //   M. THE AUDIT LANGUAGE ELSEWHERE. The same for the dialogs, the import and
 //      password toasts, the outline and the password screen.
+//   O. SHAPES. Found by name, group or English name and placed by keyboard
+//      alone; every new kind is drawn as itself, turns, and is in the saved
+//      file, its still, and an SVG that becomes a PNG.
 //
 // BENTO_BROWSER=webkit runs section J in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -98,6 +101,9 @@
 //   M. show the English without t() for: a toast in importRefused(), the
 //      password dialog's hint, the empty outline, or the password screen's
 //      wrong-password message -> M goes red.
+//   O. match only the shown name, or only whole words, in the shapes menu;
+//      ignore Enter while a shape is in hand; leave a new kind out of
+//      kinds.ts -> O goes red.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
@@ -1224,7 +1230,7 @@ try {
     await shut()
     const read = (xml) => p.evaluate((xml) => window.bento.importDrawio(new Blob([xml])).then((x) => !!x), xml)
     const file = (style, v = 'x') => `<mxfile><diagram name="D"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="${v}" style="${style}" vertex="1" parent="1"><mxGeometry width="90" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>`
-    await read(file('shape=cloud;gradientColor=#ff0000;link=x'))
+    await read(file('shape=tape;gradientColor=#ff0000;link=x'))
     await p.waitForSelector(`${card} .d-lost`)
     seen.lost = await words(p, card)
     await shut()
@@ -1276,6 +1282,93 @@ try {
     const wrong = await words(g, '#app')
     ok(clean(ask, 4) && clean(wrong, ask.n + 1), `so does the password screen, and its wrong-password message (${JSON.stringify([ask, wrong])})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────── O. shapes
+  if (section('O. shapes')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const rows = () => p.locator('.d-shapes .bkm-item').allTextContents()
+    const groups = () => p.locator('.d-shapes [role="group"]').evaluateAll((g) => g.map((x) => [x.getAttribute('aria-label'), x.childElementCount]))
+    const shapes = p.locator('.d-bar .bkm-trigger').first()
+    await shapes.click()
+    await p.waitForFunction(() => document.activeElement?.classList.contains('d-find'))
+    const all = await groups()
+    ok(isDeepStrictEqual(all, [['Basic', 12], ['Flowchart', 17], ['UML', 9], ['Network and cloud', 10]]), `48 shapes in four named groups, and the field has the focus (${JSON.stringify(all)})`)
+    await p.keyboard.type('FIRE')
+    const one = await rows()
+    await p.locator('.d-find').fill('uml')
+    const byGroup = await rows()
+    await p.locator('.d-find').fill('zzz')
+    const none = await p.locator('.d-shapes [role="status"]').textContent()
+    ok(isDeepStrictEqual(one, ['Firewall']) && byGroup.length === 9 && none === 'No shape matches.', `it finds by name in any case and by group, and says when nothing matches (${JSON.stringify([one, byGroup.length, none])})`)
+    await p.locator('.d-find').fill('cloud')
+    await p.keyboard.press('ArrowDown')
+    const first = await p.evaluate(() => document.activeElement.textContent)
+    await p.keyboard.press('Enter')
+    const before = (await items(p)).length
+    const d0 = await p.evaluate(() => [window.bento.canvas.tool.kind, document.activeElement === window.bento.canvas.root, window.bento.store.undoDepth])
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const now = await items(p)
+    const put = now.at(-1)
+    const mid = await p.evaluate((id) => { const n = [...document.querySelectorAll('.d-item')].find((x) => x.dataset.id === id).getBoundingClientRect(), r = window.bento.canvas.root.getBoundingClientRect(); return [n.x + n.width / 2 - r.x - r.width / 2, n.y + n.height / 2 - r.y - r.height / 2] }, put.id)
+    ok(first === 'Cloud' && d0[0] === 'cloud' && d0[1] && now.length === before + 1 && put.kind === 'cloud' && mid.every((v) => Math.abs(v) < 12) && await p.evaluate(() => window.bento.store.undoDepth) === d0[2] + 1,
+      `by keyboard alone: found, chosen, and placed in the middle of the view in one step (${JSON.stringify([first, d0, put.kind, mid])})`)
+    await p.evaluate(() => window.bento.i18n.setLocale('de'))
+    await shapes.click()
+    await p.locator('.d-find').fill('schluss wolke')
+    const no = await rows()
+    await p.locator('.d-find').fill('wolke')
+    const de = await rows()
+    await p.locator('.d-find').fill('cloud netz')
+    const both = await rows()
+    ok(no.length === 0 && isDeepStrictEqual(de, ['Wolke']) && both.includes('Wolke'), `it finds in the reader's language, and still in English (${JSON.stringify([de, both.length])})`)
+    await p.keyboard.press('Escape')
+    await p.evaluate(() => window.bento.i18n.setLocale('en'))
+
+    // every new kind: drawn, saved, opened again, in the still and in the export
+    const NEW = ['trapezoid', 'star', 'callout', 'blockarrow', 'documents', 'offpage', 'preparation', 'manualop', 'display', 'storeddata', 'internal', 'umlclass', 'entity', 'package',
+      'component', 'node', 'actor', 'usecase', 'note', 'endstate', 'cloud', 'internet', 'server', 'computer', 'phone', 'netrouter', 'firewall', 'balancer', 'queue', 'bucket']
+    await p.evaluate((kinds) => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p-1', name: 'O', shapes: [...kinds.map((kind, i) => ({ id: kind, kind, x: (i % 6) * 240, y: Math.floor(i / 6) * 200, w: 160, h: 120, text: `t${i}`, ...(i % 2 ? {} : { rot: 30 }) })),
+        { id: 'e', kind: 'edge', from: { el: 'star', side: 'bottom' }, to: { el: 'cloud' } }] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    }, NEW)
+    await frames(p)
+    await frames(p)
+    const drawn = await p.evaluate(() => [...document.querySelectorAll('.d-world .d-item')].filter((n) => n.dataset.id !== 'e').map((n) => [n.dataset.id, n.querySelector('path').getAttribute('d'), n.querySelector('path').getBoundingClientRect().width]))
+    const plain = drawn.filter(([, d]) => d === 'M0 0H160V120H0Z').map(([id]) => id)
+    const turned = await rectOf(p, 'trapezoid'), upright = await rectOf(p, 'star')
+    ok(drawn.length === 30 && plain.length === 0 && drawn.every((x) => x[2] > 20) && turned.h > upright.h * 1.2, `all 30 are drawn as themselves, and turn (${JSON.stringify([plain, turned, upright])})`)
+    const saved = await p.evaluate(() => window.bento.file())
+    const want = await p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+    const file = join(dir, 'shapes.bento.html')
+    writeFileSync(file, saved)
+    const q = await fresh(pathToFileURL(file).href)
+    const still = /<div data-bento-preview[\s\S]*?<script data-bento-preview/.exec(saved)?.[0] ?? ''
+    const svg = await p.evaluate(() => window.bento.exportSvg())
+    const inBoth = drawn.filter(([, d]) => still.includes(d) && svg.includes(d)).length
+    ok(await q.p.evaluate(() => JSON.stringify(window.bento.doc.pages)) === want && inBoth === 30, `they are saved and opened unchanged, and all 30 are in the still and the SVG (${inBoth})`)
+    const png = await p.evaluate(async (svg) => {
+      const img = new Image()
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = 600
+      c.height = Math.round((600 * img.naturalHeight) / img.naturalWidth)
+      const g = c.getContext('2d')
+      g.drawImage(img, 0, 0, c.width, c.height)
+      const px = g.getImageData(0, 0, c.width, c.height).data
+      // nothing is behind the shapes, so what is solid is the shapes
+      let solid = 0
+      for (let i = 3; i < px.length; i += 4) if (px[i] > 200) solid++
+      return { type: c.toDataURL('image/png').slice(0, 14), covered: solid / (px.length / 4) }
+    }, svg)
+    ok(png.type === 'data:image/png' && png.covered > 0.2 && png.covered < 0.7, `the SVG becomes a PNG in the browser (${JSON.stringify(png)})`)
+    ok([...requests, ...q.requests].length === 0 && [...errors, ...q.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors])})`)
+    await q.ctx.close()
     await ctx.close()
   }
 } finally {

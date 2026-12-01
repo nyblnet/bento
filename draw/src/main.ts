@@ -250,24 +250,60 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
   bSelect.classList.add('on')
 
+  const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
+    ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
+  ]
   const shapesMenu = createMenu(t('Shapes'), t('Shapes'), {
+    menuClass: 'd-shapes',
     fill: (menu) => {
-      const group = (set: 'basic' | 'flow', heading: string): void => {
-        const h = el('div', 'd-caption', heading)
-        menu.append(h)
-        for (const [kind, k] of Object.entries(KINDS)) {
-          if (k.set !== set) continue
-          const s = 20 / Math.max(k.w, k.h)
-          const d = k.path(k.w, k.h)
-          const ico = `<svg viewBox="-2 -2 ${k.w + 4} ${k.h + 4}" width="${Math.round(k.w * s) + 2}" height="${Math.round(k.h * s) + 2}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${2 / s}" stroke-linejoin="round"/></svg>`
-          shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico })
+      const find = el('input', 'd-find')
+      find.type = 'search'
+      find.placeholder = t('Find a shape')
+      find.setAttribute('aria-label', t('Find a shape'))
+      const list = el('div')
+      list.setAttribute('role', 'menu')
+      list.setAttribute('aria-label', t('Shapes'))
+      const none = el('p', 'd-empty', '')
+      none.setAttribute('role', 'status')
+      const plain = (v: string): string => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+      const paint = (): void => {
+        // by its name here or in English, or by its group's
+        const want = plain(find.value).split(/\s+/).filter(Boolean)
+        list.replaceChildren()
+        for (const [set, title] of SETS) {
+          const g = el('div', 'd-set')
+          g.setAttribute('role', 'group')
+          g.setAttribute('aria-label', t(title))
+          for (const [kind, k] of Object.entries(KINDS)) {
+            if (k.set !== set) continue
+            const words = plain([t(k.name), k.name, t(title), title].join(' '))
+            if (!want.every((w) => words.includes(w))) continue
+            const at = k.pic?.(k.w, k.h) ?? { x: 0, y: 0, w: k.w, h: k.h }
+            const z = 20 / Math.max(at.w, at.h)
+            const pad = 2 / z
+            const ico = `<svg viewBox="${at.x - pad} ${at.y - pad} ${at.w + pad * 2} ${at.h + pad * 2}" width="${Math.round(at.w * z) + 4}" height="${Math.round(at.h * z) + 4}" aria-hidden="true"><path d="${k.path(k.w, k.h)}" fill="none" stroke="currentColor" stroke-width="${1.6 / z}" stroke-linejoin="round"/></svg>`
+            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico }))
+          }
+          if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
+        none.textContent = list.childElementCount ? '' : t('No shape matches.')
       }
-      group('basic', t('Basic'))
-      shapesMenu.separator()
-      group('flow', t('Flowchart'))
+      find.addEventListener('input', paint)
+      find.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); list.querySelector<HTMLElement>('.bkm-item')?.click() }
+        // these move the caret here, and the menu must not take them
+        if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
+      })
+      menu.append(find, list, none)
+      paint()
+      // a touch screen would answer with its keyboard, over the shapes
+      if (matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => { if (shapesMenu.isOpen && !menu.contains(document.activeElement)) find.focus() })
     },
   })
+  // it holds a field as well as rows, so the popup itself is not the menu
+  shapesMenu.menu.setAttribute('role', 'dialog')
+  shapesMenu.trigger.setAttribute('aria-haspopup', 'dialog')
+  say(() => shapesMenu.menu.setAttribute('aria-label', t('Shapes')))
   shapesMenu.trigger.insertAdjacentHTML('afterbegin', ICON.shapes)
   const menuTip = (b: HTMLElement, text: string): void => { b.title = text; b.setAttribute('aria-label', text) }
   say(() => {

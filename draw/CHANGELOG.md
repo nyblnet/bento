@@ -84,5 +84,11 @@ The first slice: one person, one file, diagrams and a whiteboard.
   and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
   Pick one in About. The choice belongs to the reader and is never written
   into the file.
+- **Thirty more shapes,** for flowcharts, UML, and network and cloud
+  diagrams, all drawn for this app. The Shapes menu has four groups and a
+  field that finds a shape by its name, its English name or its group.
+  Connectors meet their true outlines. By keyboard, choose one and press
+  Enter to place it in the middle of the view. Where draw.io has a clear
+  match, importing it brings in the shape itself.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

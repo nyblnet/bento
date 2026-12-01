@@ -18,10 +18,16 @@
 //      (zero-size shapes, NaN, missing shapes, ends on one spot) must always
 //      return finite numbers, orthogonal elbows, and the same bytes twice.
 //
+// Mutations of the kinds sections: give `triangle` a hull, or ignore hulls in
+// endAnchor's side or outline branch, or shift one point of `cloud`'s hull:
+// each goes red.
+//
 // No Math.random: the fuzz is a seeded mulberry32, so a failure reproduces.
 
 import { routeEdge, endAnchor, distToRoute, pointAlong, STUB } from '../draw/src/router.ts';
-import type { Edge, End, Shape, Routed, Pt } from '../draw/src/model.ts';
+import type { Edge, End, Shape, Routed, Pt, Side } from '../draw/src/model.ts';
+import { KINDS } from '../draw/src/kinds.ts';
+import { createHash } from 'node:crypto';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -337,6 +343,80 @@ H('fuzz: 4,000 seeded configurations');
   ok(bad.router === 0, `router = 99 routes the same as router = 1 (${bad.router} bad)`);
   ok(counts.self > 100 && counts.waypoints > 1000 && counts.missing > 100 && counts.curve > 500 && counts.straight > 500,
      'the fuzz reached self-edges, waypoints, missing shapes and every style');
+}
+
+H('kinds: the first ones are met as they always were');
+{
+  // Every one of them, at two sizes, with each kind of end and style. The hash
+  // was made with the code from BEFORE any kind had a hull: if it changes, the
+  // connectors of drawings that exist have moved.
+  const FIRST = ['rect', 'round', 'ellipse', 'diamond', 'triangle', 'hexagon', 'parallelogram', 'cylinder', 'process', 'decision', 'terminator',
+    'data', 'document', 'predefined', 'manual', 'delay', 'database', 'onpage', 'sticky', 'text', 'frame'];
+  const hash = createHash('sha256');
+  for (const kind of FIRST) for (const [w, h] of [[150, 90], [37, 211]]) for (const rot of [undefined, 33]) {
+    const s: Shape = { id: 's', kind, x: -40, y: 70, w, h, ...(rot ? { rot } : {}) };
+    for (const from of [{ el: 's' }, { el: 's', side: 'left' as Side }, { el: 's', at: [0.2, 0.9] as [number, number] }]) {
+      for (const r of ['straight', 'elbow', 'curve'] as const) for (const [x, y] of [[400, 90], [-300, -211], [35, 640], [-41, 71]]) {
+        hash.update(J(routeEdge(edge({ from, to: { x, y }, route: r }), (id) => (id === 's' ? s : undefined), 1)));
+      }
+    }
+  }
+  const got = hash.digest('hex').slice(0, 16);
+  ok(got === '0d677a35999444d1', `the routes of the first 21 kinds are unchanged (${got})`);
+  ok(FIRST.every((k) => Object.hasOwn(KINDS, k) && !KINDS[k].hull), 'and none of them has a hull');
+}
+
+H('kinds: an end sits on the outline that is drawn');
+{
+  // The outline is read back from the path DATA, not from the hull, and cut
+  // far finer, so the two can disagree.
+  const drawn = (kind: string, w: number, h: number): Pt[] => {
+    const first = /^[^Z]*Z/.exec(KINDS[kind].path(w, h))![0];
+    const out: Pt[] = [];
+    for (const m of first.matchAll(/([MLC])([^MLCZ]*)/g)) {
+      const v = m[2].trim().split(/[ ,]+/).map(Number);
+      const a = out[out.length - 1];
+      if (m[1] !== 'C') { out.push({ x: v[0], y: v[1] }); continue; }
+      for (let i = 1; i <= 200; i++) {
+        const t = i / 200, u = 1 - t;
+        out.push({ x: u * u * u * a.x + 3 * u * u * t * v[0] + 3 * u * t * t * v[2] + t * t * t * v[4], y: u * u * u * a.y + 3 * u * u * t * v[1] + 3 * u * t * t * v[3] + t * t * t * v[5] });
+      }
+    }
+    return [...out, out[0]];
+  };
+  const off = (poly: Pt[], q: Pt): number => {
+    let best = Infinity;
+    for (let i = 1; i < poly.length; i++) {
+      const a = poly[i - 1], b = poly[i], dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+      const k = len ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / len)) : 0;
+      best = Math.min(best, Math.hypot(a.x + dx * k - q.x, a.y + dy * k - q.y));
+    }
+    return best;
+  };
+  const hulled = Object.keys(KINDS).filter((k) => KINDS[k].hull && k !== 'actor');
+  let worst = 0, where = '', ends = 0;
+  for (const kind of hulled) for (const [w, h] of [[KINDS[kind].w, KINDS[kind].h], [300, 80], [60, 220]]) {
+    const s: Shape = { id: 's', kind, x: 500, y: -200, w, h };
+    const poly = drawn(kind, w, h);
+    const check = (end: End, to: Pt, what: string): void => {
+      const q = endAnchor(end, s, to).pt;
+      const d = off(poly, { x: q.x - s.x, y: q.y - s.y });
+      ends++;
+      if (d > worst) { worst = d; where = `${kind} ${w}x${h} ${what}`; }
+    };
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) check({ el: 's', side }, { x: 0, y: 0 }, side);
+    for (let i = 0; i < 40; i++) check({ el: 's' }, { x: s.x + w / 2 + (i < 20 ? 1000 : -1000), y: s.y + h / 2 + ((i % 20) - 9.5) * 230 }, `way ${i}`);
+  }
+  ok(hulled.length === 15 && ends > 1500 && worst < 0.75, `${ends} ends on ${hulled.length} kinds are within 0.75 px of the drawn line (worst ${worst.toFixed(2)}, ${where})`);
+  const actor: Shape = { id: 's', kind: 'actor', x: 0, y: 0, w: 90, h: 140 };
+  ok(J((['left', 'right'] as const).map((side) => endAnchor({ el: 's', side }, actor, { x: 0, y: 0 }).pt)) === J([{ x: 0, y: 70 }, { x: 90, y: 70 }]) && /L0 70/.test(KINDS.actor.path(90, 140)) && /L90 70/.test(KINDS.actor.path(90, 140)),
+     'an actor is met at its hands');
+  let odd = 0;
+  for (const kind of Object.keys(KINDS)) for (const [w, h] of [[0, 0], [0, 50], [1, 1], [1e7, 1e7]]) for (const end of [{ el: 's' }, { el: 's', side: 'top' as Side }]) {
+    const q = endAnchor(end, { id: 's', kind, x: 0, y: 0, w, h }, { x: 5, y: 9 }).pt;
+    if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) odd++;
+  }
+  ok(odd === 0, `every kind gives a finite end at any size (${odd} bad)`);
 }
 
 console.log(`\n${failures ? 'FAILED' : 'ok'}: ${checks - failures}/${checks} draw router checks passed`);
