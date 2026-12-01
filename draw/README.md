@@ -267,5 +267,6 @@ console.log(bento.describe())
 `draw/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone. Two
 things in this app are part of the format and are treated that way: the JSON
-shape in `src/model.ts`, and the routing rules in `src/router.ts`. Once a
+shape in `src/model.ts`, and the routing rules in `src/router.ts` and
+`src/router2.ts`. Once a
 rule set is released it is never changed, only added to.
