@@ -446,7 +446,8 @@ try {
     }
     /** One person, start to finish; the new ciphertext. */
     const submit = async (p) => {
-      if (await p.locator('[data-next-person]').count()) await p.locator('[data-next-person]').click({ timeout: 5000 })
+      // no next person: the row that needs this response fails, not the whole rig
+      if (await p.locator('[data-next-person]').count() && !await p.locator('[data-next-person]').click({ timeout: 5000 }).then(() => true, () => false)) return '(no next person)'
       const had = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
       await fill(p)
       await send(p)
@@ -766,7 +767,7 @@ try {
           }
           const before = x.disk.text
           await start(a)
-          await a.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 })
+          await a.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
           const sa = await state(a)
           if (kind === 'file') {
             ok(sa.phase === 'kept' && /kept in this browser, but not in the file/.test(sa.warning) && !sa.asks && sa.status === '',
@@ -777,7 +778,7 @@ try {
           }
 
           await start(b)
-          await phase(b, 'unsaved')
+          await phase(b, 'unsaved').catch(() => {}) // the row below checks it
           const sb = await state(b)
           const mine = await cts(b)
           ok(!!sb.warning && sb.asks && !sb.next && sb.retry && sb.fields === 0 && sb.seals === 1 && mine.length === 1 && /another window/.test(sb.warning),
@@ -898,7 +899,7 @@ try {
         await save(p)
         x.disk.stick()
         await start(p)
-        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 })
+        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
         const s = await state(p)
         const aborted = await p.evaluate(() => window.__aborted)
         x.disk.release()
@@ -938,7 +939,7 @@ try {
         const n = x.disk.writes
         x.disk.ask()
         await start(p)
-        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 })
+        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
         await new Promise((r) => setTimeout(r, LIMIT * 2))
         const s = await state(p)
         const held = await locks(p)
