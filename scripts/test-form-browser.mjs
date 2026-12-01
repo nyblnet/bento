@@ -475,6 +475,7 @@ try {
     ok(s1.join() === 'Saved,Saved' && inFile(off.disk, [a1, b1]),
       `path 1: window B picks the file window A saved, and both responses are in it (${s1.join()}; A's ${inFile(off.disk, [a1])}, B's ${inFile(off.disk, [b1])})`)
     if (COLLECTOR) {
+    try { // a step that cannot go on fails here, and section 11 still runs
     const a2 = await submit(a)
     const s2 = await save(a)
     ok(s2 === 'Saved' && inFile(off.disk, [a1, b1, a2]), `path 2: window A can still save after that, and loses nothing ("${s2}")`)
@@ -686,8 +687,13 @@ try {
       await x.c.close()
     }
 
+    } catch (e) {
+      ok(false, `the collector rows above did not finish (${String(e.message ?? e).split('\n')[0]})`)
+    }
+
     // ---- 11. a save that does not finish, in one window, and what the others do
     {
+      const ownerHtml = await owner.evaluate(() => window.bento.serialize())
       const LIMIT = 600
       const PLAIN = 'Two Windows' // what fill() types
       /** One scenario with its own time limit and its own windows. */
