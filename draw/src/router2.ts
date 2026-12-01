@@ -246,7 +246,21 @@ function find(s: Pt, sd: number, t: Pt, td: number, near: Near, work: Work): Pt[
   const Y = sorted(ys)
   const nx = X.length
   const at = (i: number, j: number, k: number): number => (j * nx + i) * 4 + k
-  const size = nx * Y.length * 4
+  const ny = Y.length
+  const size = nx * ny * 4
+  // what each piece of the grid runs through, worked out once: level pieces
+  // (to the next x), then upright ones (to the next y)
+  const SHUT = 1, NEARBY = 2
+  const level = new Uint8Array(nx * ny)
+  const upright = new Uint8Array(nx * ny)
+  const mark = (b: Rect, as: number): void => {
+    for (let j = 0; j < ny && Y[j] < b.y1; j++) {
+      if (j + 1 < ny && Y[j + 1] > b.y0) for (let i = 0; i < nx && X[i] < b.x1; i++) if (X[i] > b.x0) upright[j * nx + i] |= as
+      if (Y[j] > b.y0) for (let i = 0; i + 1 < nx && X[i] < b.x1; i++) if (X[i + 1] > b.x0) level[j * nx + i] |= as
+    }
+  }
+  for (const b of blocks) mark(b, SHUT)
+  for (const b of tight) mark(b, NEARBY)
   const cost = new Float64Array(size).fill(Infinity)
   const from = new Int32Array(size).fill(-1)
   const done = new Uint8Array(size)
@@ -257,6 +271,7 @@ function find(s: Pt, sd: number, t: Pt, td: number, near: Near, work: Work): Pt[
   // and then by position, so equal ones always come out the same way
   const heap: number[] = []
   const rank = new Float64Array(size)
+  const place = new Int32Array(size).fill(-1)
   const less = (a: number, b: number): boolean => rank[a] < rank[b] || (rank[a] === rank[b] && a < b)
   const up = (at0: number): void => {
     let i = at0
@@ -265,9 +280,11 @@ function find(s: Pt, sd: number, t: Pt, td: number, near: Near, work: Work): Pt[
       const p = (i - 1) >> 1
       if (!less(v, heap[p])) break
       heap[i] = heap[p]
+      place[heap[i]] = i
       i = p
     }
     heap[i] = v
+    place[v] = i
   }
   const pop = (): number => {
     const top = heap[0]
@@ -280,9 +297,11 @@ function find(s: Pt, sd: number, t: Pt, td: number, near: Near, work: Work): Pt[
         if (k + 1 < heap.length && less(heap[k + 1], heap[k])) k++
         if (!less(heap[k], v)) break
         heap[i] = heap[k]
+        place[heap[i]] = i
         i = k
       }
       heap[i] = v
+      place[v] = i
     }
     return top
   }
@@ -292,25 +311,23 @@ function find(s: Pt, sd: number, t: Pt, td: number, near: Near, work: Work): Pt[
     if (dir >= 0 && k === (dir + 2) % 4) return
     const ni = i + DX[k]
     const nj = j + DY[k]
-    if (ni < 0 || nj < 0 || ni >= nx || nj >= Y.length) return
+    if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) return
     const goal = ni === gi && nj === gj
     if (goal && td >= 0 && k === (td + 2) % 4) return
     const id = at(ni, nj, k)
     if (done[id]) return
+    const piece = k % 2 === 0 ? level[j * nx + Math.min(i, ni)] : upright[Math.min(j, nj) * nx + i]
+    if (piece & SHUT) return
     const len = Math.abs(X[ni] - X[i]) + Math.abs(Y[nj] - Y[j])
-    let price = len
-    for (const b of tight) if (through(X[i], Y[j], X[ni], Y[nj], b)) { price = len * TIGHT; break }
-    const c = base + price
+    const c = base + (piece & NEARBY ? len * TIGHT : len)
       + (dir >= 0 && k !== dir ? BEND : 0) + (goal && td >= 0 && k !== td ? BEND : 0)
     if (c > cost[id] || (c === cost[id] && was >= from[id])) return
-    for (const b of blocks) if (through(X[i], Y[j], X[ni], Y[nj], b)) return
-    const seen = cost[id] !== Infinity
     const better = c < cost[id]
     cost[id] = c
     from[id] = was
     if (!better) return
     rank[id] = c + Math.abs(tx - X[ni]) + Math.abs(ty - Y[nj])
-    if (seen) up(heap.indexOf(id))
+    if (place[id] >= 0) up(place[id])
     else { heap.push(id); up(heap.length - 1) }
   }
 
