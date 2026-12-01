@@ -77,3 +77,29 @@ runs:
       # "this event" or "all events" edit lands.
       shell: bento-step {0}
       run: node scripts/test-mail-callayout.ts
+
+    - name: Mail conversations and search rig
+      # Which messages are one conversation (by reference chain, never by
+      # subject; the same in every folder; Trash and Spam kept apart), and
+      # what a search matches: every operator, negation, phrases, day edges
+      # in a stated zone, the body index. Also the starter mail's shape.
+      shell: bento-step {0}
+      run: node scripts/test-mail-thread.ts
+
+    - name: Mail sign-in custody rig
+      # The exact check on everything the app writes: a held token stops it, a
+      # token-like string in ordinary mail does not, and every way out of the
+      # app is known. Where a sign-in is kept, by where the page runs. The
+      # AES-GCM wrap: a moved or altered ciphertext does not open, and the IV
+      # never repeats.
+      shell: bento-step {0}
+      run: node scripts/test-mail-grants.ts
+
+    - name: Mail invitation rig
+      # An invitation is mail from anyone. An update or a cancellation may
+      # change a stored event only from the stored organiser (who cannot be
+      # changed), same UID, sequence not lower, for every stored copy, and
+      # never a whole series for one date. Every field it would change is
+      # listed. Reading one changes nothing. Also the day shown beside it.
+      shell: bento-step {0}
+      run: node scripts/test-mail-invite.ts

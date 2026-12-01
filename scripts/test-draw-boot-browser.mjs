@@ -25,9 +25,10 @@
 //   6. DRAG. A pointer drag moves the node on screen (measured rectangles,
 //      never a style read back), moves the model, carries the glued connector,
 //      costs exactly one undo step, and Meta+Z / Control+Z put it back.
-//   7. STILL. Every save carries one still of the first page, drawn with no
-//      script running. An encrypted drawing carries none, and one that is
-//      given a password loses the still it had.
+//   7. STILL. Every save carries one still of the first page, before the app.
+//      A drawing that is given a password loses it on the next save. The rest
+//      (no script, its contents, its size, repeated saves) is section L of
+//      test-draw-editor-browser.mjs.
 //
 // Mutations, each judged by exit code:
 //   1. call `console.error('x')` at the top of mount() in draw/src/main.ts
@@ -187,14 +188,6 @@ try {
   ok(previews(html1) === 1 && previews(html2) === 1 && /Validate cart|Validate.*cart/.test(plain), `every save carries one still of the page (${previews(html1)}, then ${previews(html2)})`)
   const still0 = html1.indexOf('<div data-bento-preview'), remover = html1.indexOf('<script data-bento-preview')
   ok(still0 > 0 && still0 < remover && remover < html1.indexOf('<div id="app"'), `it and the script that deletes it come before the app, so no reader sees it and no save copies it (at ${still0}, ${remover})`)
-  const noJs = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: false })
-  const n = await noJs.newPage()
-  await n.goto(pathToFileURL(file1).href)
-  const seen = await n.locator('[data-bento-preview] svg').boundingBox()
-  const label = await n.locator('[data-bento-preview] svg text').first().boundingBox()
-  ok(seen?.width === 800 && seen.height === 600 && label?.width > 5 && label.x >= 0 && label.y >= 0 && label.x < 800 && label.y < 600,
-    `with no script, the still fills the window and its words are in it (${JSON.stringify(seen)}; ${JSON.stringify(label)})`)
-  await noJs.close()
 
   // A copy whose still is NOT removed while it loads, so the copy of the page
   // that a save is made from holds it. That is the file a new password must
@@ -221,16 +214,6 @@ try {
   ok(/"format":\s*"bento\/enc"/.test(sealed) && !/data-bento-preview="1"/.test(sealed) && told.length === 0,
     `a drawing that is given a password loses its old still and gets no new one (${previews(sealed)} stills; words found ${JSON.stringify(told)})`)
   await k.close()
-  const file3 = join(dir, 'sealed.bento.html')
-  writeFileSync(file3, sealed)
-  const l = await open(pathToFileURL(file3).href)
-  await l.waitForFunction(() => window.bento?.locked, null, { timeout: 15000 })
-  await l.fill('input[type="password"]', 'correct horse 42')
-  await l.keyboard.press('Enter')
-  await l.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
-  const again = await l.evaluate(() => window.bento.file())
-  ok(/"format":\s*"bento\/enc"/.test(again) && !/data-bento-preview="1"/.test(again) && !words.some((w) => again.includes(w)), 'an encrypted drawing, opened and saved again, still has none')
-  await l.close()
 
   // 2. nothing left the page, through all of the above
   ok(requests.length === 0, `no network request of any kind left the page (${requests.length}: ${JSON.stringify(requests.slice(0, 5))})`)

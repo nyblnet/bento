@@ -68,12 +68,35 @@ export function treeView(root, head = null) {
   return { files, read: (f) => { try { return readFileSync(join(root, f), 'utf8') } catch { return null } } }
 }
 
-/** The merge-base of HEAD with main (origin/main when there is no local main). */
-export function defaultRef(root) {
-  for (const b of ['origin/main', 'main']) {
-    try { return git(root, ['merge-base', 'HEAD', b]).trim() } catch { /* next */ }
-  }
-  throw new Error('no merge-base with main (fetch origin main, or pass a ref)')
+/**
+ * The base a diff is taken from: `ref` when one is given, else the merge-base
+ * of `head` with origin/main. Returns { sha, how, shallow }. It THROWS when
+ * there is no such commit or no common ancestor, and never tries another
+ * branch: local main can be months old, and a plan from it looks like any
+ * other (1,547 files for a change of 6, 2026-11-30). In a shallow clone it
+ * computes no base at all, since a merge-base found in cut history can be the
+ * wrong one; a given commit that is present is still used.
+ */
+export const REPAIR = [
+  'This clone is SHALLOW: its history is cut off. To repair it, run:',
+  '    git fetch --unshallow origin main',
+  'WARNING: that downloads the missing history and changes this clone for EVERY',
+  'worktree that shares it. Check with whoever uses them first. It is not run for you.',
+].join('\n')
+
+export function baseFor(root, ref = '', head = 'HEAD') {
+  const at = (r) => { try { return git(root, ['rev-parse', '--verify', '-q', `${r}^{commit}`]).trim() } catch { return null } }
+  const shallow = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true'
+  const fix = shallow ? `\n${REPAIR}` : ''
+  const name = ref || 'refs/remotes/origin/main'
+  const tip = at(name)
+  if (!tip) throw new Error(`no commit ${ref || 'origin/main'}${ref || shallow ? '' : ': run git fetch origin main, or give the base: --affected <commit>'}${fix}`)
+  if (!at(head)) throw new Error(`no commit ${head}${fix}`)
+  let common = null
+  try { common = git(root, ['merge-base', tip, head]).trim() } catch { /* none: below */ }
+  if (!common && !(ref && shallow)) throw new Error(`${ref || 'origin/main'} (${tip.slice(0, 10)}) and ${head} have no common ancestor${fix}`)
+  if (!ref && shallow) throw new Error(`the merge-base with origin/main (${common.slice(0, 10)}) cannot be trusted${fix}`)
+  return ref ? { sha: tip, how: `given: ${ref}`, shallow } : { sha: common, how: `merge-base of ${head} and origin/main ${tip.slice(0, 10)}`, shallow }
 }
 
 /**

@@ -59,7 +59,7 @@
 //       F2 end, an id in both stores, a future t0, an early run, signIncident's
 //       to <= issuedAt; N4 a void owed to a failed mail; N5 the script's exit
 
-import worker, { Roster, Ledger, ObIndex } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import * as workerModule from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
@@ -80,6 +80,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { stripTypeScriptTypes } from 'node:module'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
+import { parseLeaf, commitOf, leafSalt } from '../server/directory/src/rosterlog.js'
 // home/web's covers() as shipped: its source is lifted out of home/web/src/identity.ts (the module as a whole
 // needs a TypeScript build) and run unchanged, so a record shape it cannot read turns these rows red
 const covers = await (async () => {
@@ -136,6 +139,8 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj, nsEnv: Reco
         allStores.push(store)
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
+          // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
             async put(k: string, v: unknown) { store.set(k, structuredClone(v)) },
@@ -173,7 +178,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog, outgoing), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)
@@ -676,7 +681,28 @@ row('L7', !!(await current(hana)).pending, 'hana\'s change is untouched while th
   const wrong: number[] = []
   for (let i = 0; i < 5; i++) wrong.push((await press(paul, b64uEnc(crypto.getRandomValues(new Uint8Array(32))), 'revert', freshIp())).status)
   row('L6', wrong.every((s) => s === 400) && await linkCount(paul) === links0, `five wrong guesses from five IPs → 400 each, nothing written (${wrong})`)
+  // the removal a revert queues is a request like any other (#1046 review): its q leaf goes into the roster log before
+  // the notice, and with the log down nothing changes and nothing is mailed
+  const LOG = env.ROSTER_LOG as { leaves: () => string[]; down: boolean }
+  LOG.down = true
+  const m0 = mailbox.length
+  const rd = await press(paul, link?.token ?? '', 'revert')
+  LOG.down = false
+  row('L5', rd.status === 503 && rd.j.error === 'mail' && mailbox.length === m0 && await linkCount(paul) === links0 && !(await current(paul)).pending && !(await storeOf(paul)).has('hold'),
+    `log down: a revert changes nothing and mails nothing (503 mail), and drops its hold (${err(rd)})`)
+  const n0 = LOG.leaves().length
+  let atMail = -1
+  mailHook = (m) => { mailHook = null; atMail = LOG.leaves().length; mailbox.push(m) }
   const r = await press(paul, link?.token ?? '', 'revert')
+  {
+    const p = (await current(paul)).pending
+    const q = parseLeaf(LOG.leaves()[n0] ?? '')
+    const ls = (await storeOf(paul)).get('logSalt') as string
+    const payload = `revert.${await sha256b64u(String((await storeOf(paul)).get('pend')?.ros))}`
+    row('L5', r.status === 200 && atMail === n0 + 1 && !!q && q.T === 'q' && q.t1 === now && q.t2 === p?.ripensAt && q.commit === (await commitOf(await leafSalt(b64uDec(ls)!, payload), payload)) &&
+      parseLeaf(LOG.leaves()[n0 + 1] ?? '')?.T === 'r' && LOG.leaves().length === n0 + 2,
+      `a revert appends exactly one q leaf (revert.<hash of the queued removal>, now, its ripening time) before its notice, then the l link's r leaf (${atMail} vs ${n0 + 1})`)
+  }
   row('L6', r.status === 200 && r.j.done === 'reverted', `then the real token still works (${err(r)})`)
   const h = (await current(paul)).head
   row('L5', h?.members.find((m) => m.pub === PX.pub)?.quarantined === true, 'the passkey the change ADDED is suspended')
@@ -937,8 +963,10 @@ row('L9', run3.done && run3.totals.mails === 0 && run3.totals.certificates === 0
   }
   // S17: the directory never signs a record whose end follows its issue
   {
-    const late = await signIncident(env, { id: 'x-late', from: 1000, to: 3000, issuedAt: 2999 }).then(() => 'signed', (e: Error) => e.message)
-    const fine = await signIncident(env, { id: 'x-fine', from: 1000, to: 3000, issuedAt: 3000 }).then((r) => r.inc, () => 'threw')
+    // times after the rig's minimum countersign date (scripts/lib/directory-log-env.mjs)
+    const b = now
+    const late = await signIncident(env, { id: 'x-late', from: b, to: b + 2000, issuedAt: b + 1999 }).then(() => 'signed', (e: Error) => e.message)
+    const fine = await signIncident(env, { id: 'x-fine', from: b, to: b + 2000, issuedAt: b + 2000 }).then((r) => r.inc, () => 'threw')
     row('L16', late !== 'signed' && /^inc\.x-fine\./.test(fine), `signIncident refuses to > issuedAt (${late}), and signs to = issuedAt (positive control)`)
   }
   // S4: the 30-day life (last: it moves the clock)

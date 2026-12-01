@@ -10,7 +10,7 @@
 //                                            diff since slides' previous tag reaches
 //
 // --affected [REF]   only what the diff since REF reaches (default REF: the
-//                    merge-base with main; committed REF...HEAD plus staged,
+//                    merge-base with origin/main, or it stops; committed REF...HEAD plus staged,
 //                    unstaged and untracked files). scripts/lib/check-plan.mjs
 //                    makes the plan; then, all at once:
 //                    - every fast-tier step (scripts/lib/test-tiers.mjs) the diff
@@ -74,13 +74,13 @@
 // parallel); a step for another platform (Linux desktop, Windows, Android) is
 // reported as "not here" with the workflow to dispatch.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, defaultRef, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
+import { APPS, REPAIR, baseFor, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
 import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
 import { acquireMemory, defaultBudgetMb, makeMemory, measured, recordsWeight, sampler, weightOf } from './lib/job-memory.mjs'
 import { acquireSlot, makeSlots } from './lib/job-slots.mjs'
@@ -135,15 +135,18 @@ const since = () => secs(Date.now() - T0)
 
 // ---------------------------------------------------------------- the plan
 
-let ref
+let ref = 'HEAD'
+let base = null
 try {
   if (opts.release) {
     if (!APPS.includes(opts.release)) usage(`--release: no app ${opts.release} (${APPS.join(', ')})`)
     opts.ref = opts.since || previousTag(ROOT, opts.release, opts.head || 'HEAD') || usage(`--release ${opts.release}: no earlier release tag of it below HEAD (pass --since <tag>; a shallow clone hides older tags: git fetch --unshallow)`)
   }
-  ref = opts.affected ? (opts.ref ? execFileSync('git', ['-C', ROOT, 'rev-parse', '--verify', `${opts.ref}^{commit}`], { encoding: 'utf8' }).trim() : defaultRef(ROOT)) : 'HEAD'
+  if (opts.affected) { base = baseFor(ROOT, opts.ref, opts.head || 'HEAD'); ref = base.sha }
 } catch (e) {
-  usage(`--affected: no commit ${opts.ref} (${e.message.split('\n')[0]})`)
+  // never another base instead: a plan from the wrong one looks like any other
+  console.error(`check: STOPPED, nothing was run: ${e.message}`.replace(/\n/g, '\n  '))
+  process.exit(2)
 }
 const plan = planFor(ROOT, ref, opts.head || null)
 // A Linux job's steps run on macOS too (node is node), unless the job installs
@@ -228,6 +231,8 @@ const header = opts.release
   ? `check --affected: ${plan.changed.length} file${plan.changed.length === 1 ? '' : 's'} changed since ${ref.slice(0, 10)}${opts.head ? ` (to ${opts.head})` : ' (with the working tree)'}; planned in ${since()}`
   : `check (${RUN_TIER} tier): ${chosen.length} steps; planned in ${since()}`
 console.log(header)
+if (base) console.log(`  base ${base.sha} (${base.how}): ${plan.changed.length} changed file${plan.changed.length === 1 ? '' : 's'}`)
+if (base?.shallow && !ON_CI) console.log(REPAIR.replace(/^/gm, '  '))
 if (opts.affected) {
   console.log(`  runs ${chosen.length} step${chosen.length === 1 ? '' : 's'}${builds.size ? `, builds ${[...builds].join(', ')}` : ''}; ${opts.release ? `NOT RUN ${left.length} (another platform's toolchain)` : `leaves ${left.length} to the release check`}`)
   const ignored = unread(plan)

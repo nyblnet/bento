@@ -118,9 +118,10 @@ import { issueChallenge, openChallenge } from './challenge.js'
 import { addressKey, normalize } from './address.js'
 import { chainOpts, linkOut } from './consent.js'
 import { HOME_ROUTES, WEB_ROUTES } from './seam.js'
-import { indexOb, obDayKey, signIncident, storedIncidents } from './obindex.js'
+import { incidentRecords, indexOb, obDayKey, putVarIncident, signIncident } from './obindex.js'
 import { retiredAt, retireOp, retireRoute } from './retire.js'
 import { deletionRecord } from './deletion.js'
+import { floor } from './floor.js'
 
 /**
  * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
@@ -186,28 +187,35 @@ function varIncidents(env) {
     return { id: x.id, from: x.from, to: x.to }
   })
 }
-/** A variable record signed once per text: issued at its end, or at its start while open (never `to` after issuedAt). */
-const varSigned = new Map()
-async function signVar(env, x) {
-  const k = `${env.DIR_KID}\n${x.id}.${x.from}.${x.to}`
-  if (!varSigned.has(k)) {
-    if (varSigned.size > 4 * BROWSER_LIMITS.incidentsMax) varSigned.clear()
-    varSigned.set(k, await signIncident(env, { ...x, issuedAt: x.to ?? x.from }))
-  }
-  return varSigned.get(k)
+/**
+ * A variable record is countersigned like the lever's (#1046 review: no
+ * countersigned inc. the roster log lacks): issued NOW, the first time the
+ * directory signs that window, its i leaf in the log before it is signed, and
+ * the signed copy kept in the incidents object (var:<id>), so every later
+ * answer serves the same text and the log takes it once. An edited window, or
+ * another directory key, is a new record: issued, logged and signed again.
+ * A window that ends in the future cannot be issued (its end would follow its
+ * issue) and throws, like any record that does not read.
+ */
+async function signVar(env, x, vars, now) {
+  const kept = vars.find((r) => r.id === x.id)
+  if (kept && kept.from === x.from && kept.to === x.to && kept.kid === env.DIR_KID) return kept
+  const rec = await signIncident(env, { ...x, issuedAt: now })
+  return putVarIncident(env, rec)
 }
 /**
  * The published incident records: the lever's stored ones and the
  * variable's, each with its signed inc. text. Throws on anything that does not
- * read (the store unreachable included, and an id in both): an answer is never
- * built on half a list.
+ * read (the store unreachable included, an id in both, and the log refusing a
+ * variable record's leaf): an answer is never built on half a list.
  */
 export async function incidentsOf(env) {
   const vars = varIncidents(env)
-  const all = await storedIncidents(env)
+  const { records: all, vars: signed } = await incidentRecords(env)
+  const now = Date.now()
   for (const v of vars) {
     if (all.some((r) => r.id === v.id)) throw new Error('an incident id is published twice')
-    all.push(await signVar(env, v))
+    all.push(await signVar(env, v, signed, now))
   }
   if (all.length > BROWSER_LIMITS.incidentsMax) throw new Error('too many incident records')
   return all.map((r) => ({ id: r.id, from: r.from, to: r.to, inc: r.inc, sig: r.sig }))
@@ -394,7 +402,9 @@ async function countersign(env, { certHash, ob, mb, ceremonyAt, now }) {
     signer = { jwk: env.DIR_KEY_JWK, key: await crypto.subtle.importKey('jwk', JSON.parse(env.DIR_KEY_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) }
   }
   const expires = Math.min(now + WATT_MAX_MS, ceremonyAt + CEREMONY_CAP_MS)
-  const text = buildWatt({ certHash, ob, mb: Math.min(mb, now), loggedAt: now, expires, kid: env.DIR_KID })
+  const m = Math.min(mb, now)
+  floor(env, now, expires, ...(m === 0 ? [] : [m]))
+  const text = buildWatt({ certHash, ob, mb: m, loggedAt: now, expires, kid: env.DIR_KID })
   return { text, sig: await signStatement(signer.key, text) }
 }
 

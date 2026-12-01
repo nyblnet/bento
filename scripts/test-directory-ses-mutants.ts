@@ -104,6 +104,8 @@ function tree(): string {
   for (const p of TREE) cpSync(join(root, p), join(d, p), { recursive: true })
   mkdirSync(join(d, 'scripts'), { recursive: true })
   cpSync(join(root, 'scripts', RIG), join(d, 'scripts', RIG))
+  // the roster-log env every directory rig spreads in (scripts/lib/directory-log-env.mjs)
+  mkdirSync(join(d, 'scripts', 'lib'), { recursive: true }); cpSync(join(root, 'scripts/lib/directory-log-env.mjs'), join(d, 'scripts/lib/directory-log-env.mjs'))
   return d
 }
 /** The rig in a tree, to its end or 120 s (then killed: no count line, so a crash). */
@@ -125,6 +127,8 @@ function run(d: string): Promise<{ passed: number; failed: number; err?: string 
 }
 
 const filter = process.argv[2]
+// a name that came out empty (an unset variable) must not select every mutant
+if (filter !== undefined && !filter.trim()) { console.log('an empty mutant name: give a name, or no argument at all for every mutant'); process.exit(1) }
 const chosen = filter ? MUTANTS.filter((x) => x.name.includes(filter)) : MUTANTS
 if (filter && !chosen.length) { console.log(`no mutant matches "${filter}"`); process.exit(1) }
 ok(new Set(MUTANTS.map((x) => x.name)).size === MUTANTS.length, `mutant names are unique (${MUTANTS.length})`)

@@ -190,7 +190,8 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       const r = await agent.signRoutine(payload)
       // "Stop using it" pressed while this was being signed: the signature is never handed out after it
       if (withdrawn) return { ok: false, reason: 'declined' }
-      if (!r.ok && r.reason === 'reauth') reauthButton().hidden = false
+      // (the button is shared by every open, as the chip is: a closed open's late answer never shows it for the next)
+      if (!closed && !r.ok && r.reason === 'reauth') reauthButton().hidden = false
       return r
     },
     async resolve(_ctx, query) {

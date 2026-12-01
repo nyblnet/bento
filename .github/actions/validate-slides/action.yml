@@ -436,9 +436,9 @@ runs:
       # through both with the collector OFF and the outputs must be
       # byte-identical. Security-reviewed hunk (#486).
       shell: bento-step {0}
-      run: |
-        git fetch --no-tags --depth=1 origin main
-        node scripts/test-gate-parity.ts
+      # The rig fetches main itself, and only in a checkout CI made
+      # (scripts/lib/ci-fetch.mjs): check.mjs runs this step locally too.
+      run: node scripts/test-gate-parity.ts
 
     - name: Layers panel rig
       # editor/layerrows.ts, DOM-free: rows top-first, labels per type,
