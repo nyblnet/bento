@@ -3560,6 +3560,27 @@
           "maxLength": 64,
           "description": "slide background"
         },
+        "brand": {
+          "type": "object",
+          "properties": {
+            "logo": {
+              "type": "string",
+              "maxLength": 4194304,
+              "description": "topbar logo mark: \"asset:<key>\", raw \"<svg…>\" markup, or \"data:image/…\" URI"
+            },
+            "logoDark": {
+              "type": "string",
+              "maxLength": 4194304,
+              "description": "dark-chrome variant of logo; falls back to logo"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "topbar wordmark label; omit for default \"bento/slides\", empty string for mark only"
+            }
+          },
+          "additionalProperties": false
+        },
         "chartPalette": {
           "type": "array",
           "maxItems": 64,

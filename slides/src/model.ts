@@ -701,6 +701,25 @@ export interface Slide {
   comments?: Comment[]
 }
 
+/**
+ * Optional editor-topbar branding for a deck (`doc.theme.brand`).
+ *
+ * Every field is optional and falls back independently to the built-in
+ * `bento/slides` mark and wordmark, so existing documents remain unchanged.
+ * `logo` / `logoDark` accept an embedded `data:image/…` URI, raw `<svg…>`
+ * markup, or an `asset:<key>` reference into `doc.assets` (kept alive by
+ * save-time pruning in `assets.ts`). Remote URLs are refused so opening a
+ * file stays offline-first.
+ */
+export interface Brand {
+  /** Topbar logo mark: "asset:<key>", raw "<svg…>" markup, or "data:image/…" URI. */
+  logo?: string
+  /** Optional dark-chrome variant of `logo`. Falls back to `logo`, then the default mark. */
+  logoDark?: string
+  /** Topbar wordmark label. Absent = default "bento/slides"; "" = mark only. */
+  name?: string
+}
+
 export interface BentoDoc {
   format: typeof FORMAT
   version: number
@@ -785,6 +804,8 @@ export interface BentoDoc {
      * reader that knows nothing of tokens sees ordinary literals. See tokens.ts.
      */
     tokens?: DesignTokens
+    /** Optional editor-topbar branding (logo mark, dark variant, wordmark). */
+    brand?: Brand
   }
   /** present-mode chrome; decks with built-in chrome can turn Reveal's off */
   present?: {
@@ -1194,7 +1215,10 @@ export function defaultImage(src: string, partial: Partial<ImageElement> = {}): 
   }
 }
 
-/** Park an embedded data URI in `doc.assets` and return an `asset:` ref.
+const INLINE_SVG = /^\s*(?:<\?xml[\s\S]*?\?>\s*)?<svg(?=[\s>])/i
+
+/** Park an embedded data URI or raw `<svg…>` markup in `doc.assets` and return
+ *  an `asset:` ref.
  *
  *  Every embed goes through here so there is exactly ONE place binary content
  *  lives. That matters beyond tidiness: live collab offloads large `assets`
@@ -1205,10 +1229,11 @@ export function defaultImage(src: string, partial: Partial<ImageElement> = {}): 
  *  Identical bytes reuse the same key, so duplicating an image (or pasting the
  *  same photo twice) costs one copy in the file and one upload on the wire.
  *  A URL or an existing `asset:` ref passes straight through — only `data:`
- *  is interned. Callers MUST run this inside a `store.commit` so the assets
- *  write is part of the same undo step and the same sync batch. */
+ *  URIs and inline `<svg…>` markup are interned. Callers MUST run this inside
+ *  a `store.commit` so the assets write is part of the same undo step and the
+ *  same sync batch. */
 export function internAsset(doc: BentoDoc, src: string): string {
-  if (!src.startsWith('data:')) return src
+  if (!src.startsWith('data:') && !INLINE_SVG.test(src)) return src
   const assets = (doc.assets ??= {})
   for (const k in assets) if (assets[k] === src) return `asset:${k}`
   const key = uid('a')

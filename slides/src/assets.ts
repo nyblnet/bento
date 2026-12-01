@@ -45,6 +45,8 @@ export function referencedAssetKeys(doc: BentoDoc): Set<string> {
   doc.slides.forEach(walk)
   doc.layouts?.forEach(walk)
   doc.fonts?.forEach((f) => bare(f.asset))
+  prefixed(doc.theme?.brand?.logo)
+  prefixed(doc.theme?.brand?.logoDark)
   return used
 }
 

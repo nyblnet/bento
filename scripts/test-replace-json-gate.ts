@@ -80,6 +80,41 @@ const compact = parseDocInputReport(JSON.stringify({ compact: true, slides: [{ e
 ok(!!compact && !('evilUnknownDocKey' in (compact.doc as any)), 'a compact document passes the same gate (unknown key dropped)')
 ok(!!compact && (compact.doc as any).docId === 'LIVE-DOCID-123', 'a compact document keeps the open deck’s identity too')
 
+// theme.brand: embedded SVG (>1 KB), asset ref, data:image/* and name survive; remote URLs & unknown keys drop
+{
+  const bigSvg = `<svg viewBox="0 0 32 32">${'<rect width="1" height="1"/>'.repeat(60)}</svg>`
+  const d = newDoc() as any
+  d.assets = { darkMark: 'data:image/png;base64,iVBORw0KGgo=' }
+  d.theme.brand = { logo: bigSvg, logoDark: 'asset:darkMark', name: 'acme/decks' }
+  const res = parseDocInputReport(JSON.stringify(d), { live, fit: false })
+  const internedRef = res?.doc.theme.brand?.logo ?? ''
+  ok(!!res && internedRef.startsWith('asset:') && res.doc.assets?.[internedRef.slice(6)] === bigSvg,
+    'theme.brand.logo inline SVG >1 KB survives the gate and is interned into doc.assets')
+  ok(!!res && res.doc.theme.brand?.logoDark === 'asset:darkMark', 'theme.brand.logoDark asset:<key> survives the document gate')
+  ok(!!res && res.doc.theme.brand?.name === 'acme/decks', 'theme.brand.name survives the document gate')
+  ok(!!res && res.report.dropped.length === 0, 'valid theme.brand reports zero drops')
+
+  const bad = newDoc() as any
+  bad.theme.brand = {
+    logo: 'https://evil.example/beacon.png',
+    logoDark: 'javascript:alert(1)',
+    name: '',
+    extraKey: 'nope',
+  }
+  const badRes = parseDocInputReport(JSON.stringify(bad), { live, fit: false })
+  ok(!!badRes && badRes.doc.theme.brand?.logo === undefined, 'remote URL in theme.brand.logo is dropped')
+  ok(!!badRes && badRes.doc.theme.brand?.logoDark === undefined, 'javascript: URL in theme.brand.logoDark is dropped')
+  ok(!!badRes && badRes.doc.theme.brand?.name === '', 'empty theme.brand.name (mark-only mode) is kept')
+  ok(!!badRes && !('extraKey' in (badRes.doc.theme.brand as any)), 'unknown key under theme.brand is dropped')
+  ok(!!badRes && badRes.report.dropped.some((x: any) => x.path === '/theme/brand/logo'), 'dropped theme.brand.logo is reported')
+
+  const missingAsset = newDoc() as any
+  missingAsset.theme.brand = { logo: 'asset:does-not-exist' }
+  const missRes = parseDocInputReport(JSON.stringify(missingAsset), { live, fit: false })
+  ok(!!missRes && missRes.report.findings.findings.some((f: any) => f.code === 'missing-asset' && f.path === 'theme.brand.logo'),
+    'missing asset in theme.brand.logo is reported by validate()')
+}
+
 // --- 2. the render + font walk, in a browser --------------------------------
 const CHROME = [
   process.env.BENTO_CHROME,
