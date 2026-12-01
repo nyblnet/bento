@@ -300,9 +300,11 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       if (matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => { if (shapesMenu.isOpen && !menu.contains(document.activeElement)) find.focus() })
     },
   })
-  // it holds a field as well as rows, so the popup itself is not the menu
-  shapesMenu.menu.setAttribute('role', 'dialog')
-  shapesMenu.trigger.setAttribute('aria-haspopup', 'dialog')
+  // It holds a field as well as rows, so the popup itself is not the menu: it
+  // is a group the button shows and hides (its aria-expanded says which). Not
+  // a dialog, which it would go on being while it is closed.
+  shapesMenu.menu.setAttribute('role', 'group')
+  shapesMenu.trigger.removeAttribute('aria-haspopup')
   say(() => shapesMenu.menu.setAttribute('aria-label', t('Shapes')))
   shapesMenu.trigger.insertAdjacentHTML('afterbegin', ICON.shapes)
   const menuTip = (b: HTMLElement, text: string): void => { b.title = text; b.setAttribute('aria-label', text) }
