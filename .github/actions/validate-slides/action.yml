@@ -751,3 +751,13 @@ runs:
       # and every intake from file open to live sync. Four mutants turn it red.
       shell: bento-step {0}
       run: node scripts/test-slides-alpha-refs.ts
+    - name: Morph configuration and blueprint rig
+      # Per-element morph settings (TextElement.morph and CodeElement.morph:
+      # duration [0.1, 30], animatePath, infinite), theme.morphPathColor and
+      # theme.morphExitColor defaults, reading-order stagger, Bézier curve
+      # geometry, removed-tray layout, tight untrusted gate bounds, schema and
+      # modelkeys parity, compact round-trip, and CRDT sync.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-morph-config.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-morph-config.mjs"
+        node "$RUNNER_TEMP/test-slides-morph-config.mjs"
