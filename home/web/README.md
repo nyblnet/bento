@@ -691,12 +691,12 @@ unreachable from the opaque frame.
 A production build refuses `--live`: whether bento/home ships with live
 sessions on is the maintainer's decision.
 
-**No released shell joins from the frame yet.** The kernel keeps a document
-off the network when it is framed, opaque and storage-less (`sandboxed()` in
-kernel/src/net.ts: that is how Microsoft Teams previews an attachment, and the
-rule is what keeps a Teams pane quiet). The library's frame is all three, so
-slides 1.2.10 opens a live document there and opens no socket; the rig
-measures exactly that, and the page still says the document is not live here.
+**A shell that has not opted in does not join from the frame.** The kernel
+keeps a document off the network when it is framed, opaque and storage-less
+(`sandboxed()` in kernel/src/net.ts: that is how Microsoft Teams previews an
+attachment, and the rule is what keeps a Teams pane quiet). The library's frame
+is all three, so slides 1.2.10 opens a live document there and opens no socket;
+the rig measures exactly that, and the page says the document is not live here.
 
 The kernel half of joining is in place. Before any document can run, the frame
 script installs a declaration, `window.__bentoHostNet = {v: 1, relay}`, frozen,
@@ -711,8 +711,25 @@ with `allowHostRelay()`. `sandboxed()` still says true, so update checks and
 language packs stay refused, and a Teams pane, where nobody declares anything,
 is unchanged. Slides on main opts in (#1052); a released slides does so only
 once its release includes that change. spaces and type do not opt in, and dash
-stays out. The page's notice does not tell a document that joined from one
-that did not.
+stays out.
+
+The frame tells the library, in its ready message, whether it lets a relay
+through (its own declaration, read back). The page says a live document is not
+live here unless the document is connected, and it knows no release numbers:
+every 2 seconds it asks, over that open's own port, and the frame answers
+whether `window.bento.sync.online()` is `'open'`. Only the boolean `true`, for
+the newest question of this open, hides the line. Any other answer, no answer
+by the next question, a dropped connection, Stop sharing or Offline mode
+brings it back.
+
+Live means the relay accepted the connection. It does not mean the room has
+caught up or that edits have been saved. A change shows up to one poll late
+(2 seconds), and a connection that drops silently only once the document's own
+heartbeat notices. The answer comes from the document, so it decides nothing
+else. A frame with no relay, a read-only open and an audience copy are never
+asked and keep the line, and so does an app that does not report. A copy is an
+audience copy if its own role or its invite's says so. A document whose
+saved session is off, or that has none, gets no line and opens no socket.
 
 A read-only open (an unverifiable file shown in the newest release) is given no
 session: its `collab` is removed before the splice, because its credentials

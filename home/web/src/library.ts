@@ -122,6 +122,8 @@ interface Session extends Serving {
   identity: { close(): void } | null
   /** the frame said it took the handshake (its 'booting'): a frame that never does refused it */
   booted: boolean
+  /** the live notice's poll (liveNotice): its timer, the newest question, the newest one answered */
+  liveTimer: ReturnType<typeof setInterval> | null; liveAsked: number; liveHeard: number
   served: string; name: string; lastN: number; busy: boolean; window: number; inWindow: number; drops: number
   /** The hash of what the handle's file holds as far as this open knows: the opened bytes, then each write. */
   onDisk: string
@@ -195,11 +197,13 @@ function closeDocument(ask = false): boolean {
   // a recovery copy outlives the open, in memory, unless the document became encrypted
   if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)
   while (kept.size > KEEP_ENTRIES) memory.dropEntry(kept.keys().next().value!)
+  if (session.liveTimer !== null) clearInterval(session.liveTimer)
   session.port?.close()
   session.frame.remove()
   session = null
   document.body.classList.remove('viewing')
   show('notice', false)
+  show('live-notice', false)
   chip()
   return true
 }
@@ -209,7 +213,7 @@ function closeDocument(ask = false): boolean {
  * reused; the session is the MessagePort handed over at boot, not the frame's
  * WindowProxy. Window messages are listened to only until that handshake.
  */
-function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean } & Serving) {
+function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null } & Serving) {
   closeDocument()
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-modals')
@@ -218,7 +222,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   frame.title = shownName(name)
   frame.className = 'doc'
   const { release, writable, handle, kept: k } = opts
-  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, release, writable, handle, kept: k,
+  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, liveTimer: null, liveAsked: 0, liveHeard: 0, release, writable, handle, kept: k,
     served: html, name, lastN: 0, busy: false, window: 0, inWindow: 0, drops: 0, held: null, onDisk: k.opened }
   document.documentElement.setAttribute('data-bento-save-drops', '0')
   s.onReady = (ev: MessageEvent) => {
@@ -233,6 +237,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
+    // the frame says whether it lets a relay through (before any document runs in it)
+    liveNotice(s, opts.liveText, ev.data.liveFrame === true)
     const { port1, port2 } = new MessageChannel()
     s.port = port1
     port1.onmessage = (e) => fromFrame(s, e.data)
@@ -293,6 +299,8 @@ function fromFrame(s: Session, d: unknown) {
   if (kind === 'pong') {
     const n = (d as { n?: unknown }).n
     if (typeof n === 'number' && n > s.pong) s.pong = n
+  } else if (kind === 'live') {
+    onLive(s, d)
   } else if (kind === 'save') {
     void onSave(s, d)
   } else if (kind === 'booting') {
@@ -423,19 +431,47 @@ function fail(text: string) {
 }
 
 /**
- * A document that carries a live session is shown as it was last saved. A
- * --live build's frame policy lets the relay through (build.mjs), but every
- * released shell so far keeps itself off the network inside an opaque,
- * storage-less frame (kernel/src/net.ts sandboxed()), so none joins here yet.
- * This line changes only with a release that does, and a way to tell.
+ * THE LIVE NOTICE. A document that carries a live session is shown as it was
+ * last saved, and this page says so, unless the document is CONNECTED here.
+ * Which release joins is not a version this page knows. It asks the document,
+ * over this open's own port, every LIVE_POLL_MS, and the frame answers whether
+ * the document says its relay connection is open.
+ *
+ * The answer comes from the document's realm, so it is untrusted: it only
+ * shows or hides this line, and decides nothing else. The line hides only for
+ * the boolean true, answering this open's newest question. No answer by the
+ * next question, or any other answer, and it is back.
+ *
+ * Nothing is asked unless the frame lets a relay through (a --live build;
+ * production frames let none) and the open is writable. An AUDIENCE copy is
+ * never asked: the relay refuses one by opening its socket and closing it, so
+ * for that copy an open socket is not an accepted join. (A copy joins as one
+ * by its invite's role, so both roles are read.) For any other copy the relay
+ * checks any credentials it presents before the socket can open. Open means
+ * the relay accepted the connection, not that the room has caught up or that
+ * an edit has been saved.
  */
-function liveNotice(docText: string | null) {
+const LIVE_POLL_MS = 2000
+function liveNotice(s: Session, docText: string | null, liveFrame: boolean) {
   if (docText === null) return
   let collab: unknown
   try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
   if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
-  say('notice', 'This is a live document. You are seeing it as it was last saved: it is not live here.')
-  show('notice', true)
+  show('live-notice', true)
+  const c = collab as { role?: unknown; invite?: { role?: unknown } | null }
+  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return
+  const ask = () => {
+    if (s.liveHeard !== s.liveAsked) show('live-notice', true)
+    s.port?.postMessage({ kind: 'live?', n: ++s.liveAsked })
+  }
+  s.liveTimer = setInterval(ask, LIVE_POLL_MS)
+}
+
+/** The frame's answer to the newest `live?` (see liveNotice): it moves the notice, nothing else. */
+function onLive(s: Session, d: { n?: unknown; live?: unknown }) {
+  if (s.liveTimer === null || d.n !== s.liveAsked) return
+  s.liveHeard = s.liveAsked
+  show('live-notice', d.live !== true)
 }
 
 /**
@@ -454,6 +490,8 @@ function withoutSession(text: string): string {
   return JSON.stringify(d).replace(/</g, '\\' + 'u003c')
 }
 
+/** The document text of a file's data block, or null. */
+const docTextOf = (html: string): string | null => { const d = extractDoc(html); return 'text' in d ? d.text : null }
 const appName = (appId: string) => APPS.find((a) => a.appId === appId)?.name ?? appId
 
 /**
@@ -490,9 +528,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   if (v.verdict === 'genuine') {
     const k = await entryFor(bytes)
     serve(html, v.plan, file.name, `${appName(v.appId)} ${v.release.version}${handle ? ' · saves to this file' : ''}`,
-      { download: true, release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k })
-    const d = extractDoc(html)
-    liveNotice('text' in d ? d.text : null)
+      { download: true, liveText: docTextOf(html), release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k })
     return
   }
   // Unverifiable: its code never runs. Offer the document read-only in the
@@ -517,8 +553,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
     show('problem-box', false)
     // read-only: no handle, ever; a save is kept only as a new file, in that newest release
     serve(spliced, v2.plan, file.name, `Read-only in ${app.name} ${shell.version}`,
-      { download: false, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes) })
-    liveNotice(doc.text)
+      { download: false, liveText: doc.text, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes) })
   }
 }
 

@@ -167,6 +167,13 @@ declare const __HOST_RELAY__: string | null
     listen(port, 'message', (e: MessageEvent) => {
       const m = evData(e)
       if (m && m.kind === 'ping' && typeof m.n === 'number') portPost(port!, { kind: 'pong', n: m.n })
+      // the live notice's question (library.ts): is the document connected to its
+      // relay? Its own status, read afresh; anything but 'open', or no answer, is no
+      if (m && m.kind === 'live?' && typeof m.n === 'number') {
+        let live = false
+        try { live = (win as unknown as { bento: { sync: { online(): unknown } } }).bento.sync.online() === 'open' } catch { /* it does not say */ }
+        portPost(port!, { kind: 'live', n: m.n, live })
+      }
       if (m && m.kind === 'saved' && waiting && m.n === waiting.n) {
         const w = waiting
         waiting = null
@@ -241,5 +248,8 @@ declare const __HOST_RELAY__: string | null
   }
   listen(win, 'message', onHandshake)
   mark('waiting')
-  PARENT.postMessage(freeze({ kind: 'bento-frame-ready' }), LIBRARY)
+  // whether this frame lets a relay through (its own declaration, read back:
+  // no second literal, so a live and a plain frame still differ in one place).
+  // The library only uses it to decide whether to ask if a live document is live here.
+  PARENT.postMessage(freeze({ kind: 'bento-frame-ready', liveFrame: gp(win, '__bentoHostNet')!.value.relay !== null }), LIBRARY)
 })()
