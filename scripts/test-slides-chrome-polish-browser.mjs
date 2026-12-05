@@ -22,6 +22,7 @@
 //      Accent 3 re-colours the shape, one undo step each.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { cases } = await import('./lib/rig-parallel.mjs')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
 
 let checks = 0
@@ -104,8 +105,9 @@ await run(async () => {
 
 // ---------------------------------------------------------------- 2
 console.log('\n2. tabs in the narrowest sidebars\n')
-for (const locale of ['en-US', 'pt-BR', 'de-DE']) {
-  await run(async () => {
+// the locales are separate contexts, side by side (lib/rig-parallel.mjs)
+await cases(['en-US', 'pt-BR', 'de-DE'], async (locale, ok) => {
+  {
     const { p, ctx } = await open({ locale, width: 1280 })
     await p.evaluate(() => document.querySelector('.ed-stage-scale [data-el-id]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
     await p.waitForTimeout(300)
@@ -142,8 +144,8 @@ for (const locale of ['en-US', 'pt-BR', 'de-DE']) {
       ok(bar.tabs.every((t) => t.named), `${where}: every tab keeps its full name for the hint and screen readers`)
     }
     await ctx.close()
-  })
-}
+  }
+}, { jobs: 3, ok })
 
 await run(async () => {
   const { p, ctx } = await open({ locale: 'pt-BR' })
@@ -176,9 +178,9 @@ const pillOff = (p) => p.evaluate(() => [...document.querySelectorAll('.ed-sideb
   const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect()
   return { side: bar.closest('.ed-sidebar') ? 'side' : 'inspector', dx: Math.abs(b.left + bar.clientLeft + x - r.left), dw: Math.abs(parseFloat(ps.width) - r.width) }
 }))
-for (const locale of ['en-US', 'pt-BR', 'de-DE']) {
-  for (const [w, panels] of [['narrow', { left: 110, right: 190 }], ['default', { left: 232, right: 264 }], ['wide', { left: 330, right: 440 }]]) {
-    await run(async () => {
+await cases(['en-US', 'pt-BR', 'de-DE'].flatMap((locale) => [['narrow', { left: 110, right: 190 }], ['default', { left: 232, right: 264 }], ['wide', { left: 330, right: 440 }]].map((wp) => [locale, ...wp])), async ([locale, w, panels], ok) => {
+  {
+    {
       const { p, ctx } = await open({ locale, width: 1440, storage: { 'bento-ed-panels': JSON.stringify(panels) } })
       await p.evaluate(() => document.querySelector('.ed-stage-scale [data-el-id]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
       await p.waitForTimeout(500)
@@ -208,14 +210,14 @@ for (const locale of ['en-US', 'pt-BR', 'de-DE']) {
       rs = await pillOff(p)
       ok(fine(rs), `${where}: after switching tabs (${say(rs)})`)
       await ctx.close()
-    })
+    }
   }
-}
+}, { jobs: 3, ok })
 
 // the inspector rebuilds its tab bar on every selection change: the pill must
 // land on the new bar's chosen tab without anyone touching a resizer
-for (const locale of ['en-US', 'pt-BR']) {
-  await run(async () => {
+await cases(['en-US', 'pt-BR'], async (locale, ok) => {
+  {
     const { p, ctx } = await open({ locale, slides: [slide('s1', [rect('r', 100), { id: 't', type: 'text', x: 500, y: 100, w: 300, h: 80, rotation: 0, opacity: 1, html: 'Hello', fontSize: 32, fontFamily: 'system-ui', fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.2 }])] })
     const fine = (rs) => rs.length === 2 && rs.every((r) => r.dx <= 0.5 && r.dw <= 0.5)
     const say = (rs) => rs.map((r) => `${r.side} ±${r.dx.toFixed(1)}/${r.dw.toFixed(1)}`).join(', ')
@@ -234,8 +236,8 @@ for (const locale of ['en-US', 'pt-BR']) {
       ok(fine(rs), `${locale}: after ${what}, with no resizing, the pill sits on the chosen tab (${say(rs)})`)
     }
     await ctx.close()
-  })
-}
+  }
+}, { jobs: 2, ok })
 
 // ---------------------------------------------------------------- 3
 console.log('\n3. the speaker view explains itself with the app hint\n')

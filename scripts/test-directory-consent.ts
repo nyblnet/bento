@@ -41,7 +41,7 @@
 //     browser routes serve), verifies through the kernel and reproduces every
 //     skipped wait; the log names the asker's kind, the co-signer and the wait.
 
-import worker, { Roster, Ledger } from '../server/directory/src/worker.js'
+import worker, { Roster, Ledger, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
 import { parseResetLink, parseSetupLink, parseVoidLink } from '../server/directory/src/links.js'
 import { WEB_ROUTES } from '../server/directory/src/seam.js'
@@ -51,6 +51,8 @@ import { issueChallenge } from '../server/directory/src/challenge.js'
 import { b64uDec, b64uEnc, buildConsent, consentTranscript, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildRos, buildVrs, buildWout, parseRip, parseRos, verifyRosterChain, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, ROSTER_WAIT_MS, type Member, type RosterLink } from '../kernel/src/roster.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
+// @ts-ignore: a .mjs helper
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 let fails = 0, passes = 0
 const ok = (c: unknown, n: string) => { if (c) { passes++; if (process.env.ROWS) console.log('ok   ' + n) } else { fails++; console.log('FAIL ' + n) } }
@@ -96,6 +98,8 @@ function namespace(Klass: new (state: unknown, env: unknown) => Obj) {
         allStores.push(store)
         const rec = { obj: null as unknown as Obj, store, alarm: null as number | null, gate: new Gate() }
         const state = {
+          // the gate stays closed: I/O inside `f` does not open it (rig: no current gate)
+          blockConcurrencyWhile: <T>(f: () => Promise<T>) => inObject.run(undefined as never, f),
           storage: {
             async get(k: string) { return structuredClone(store.get(k)) },
             async put(k: string, v: unknown) { store.set(k, structuredClone(v)) },
@@ -132,7 +136,7 @@ let mailHook: ((m: Mail) => Promise<void> | void) | null = null
 const dirKp = (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])) as CryptoKeyPair
 const DIR_PUB = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', dirKp.publicKey)))
 const env: Record<string, unknown> = {
-  DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
+  ...directoryLogEnv(RosterLog, outgoing), DIR_KID: 'dir-1', CHALLENGE_KEY: 'k'.repeat(48), DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey)),
   MAILER: { send: (m: Mail) => outgoing(() => { if (mailHook) return mailHook(m); if (mailDown) throw new Error('mailer down'); mailbox.push(m) }) },
 }
 const ROSTER = namespace(Roster as never)

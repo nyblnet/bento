@@ -45,3 +45,134 @@ jobs:
         # images are on, and then only the ordinary image. The same attacks
         # unsanitized are the controls. Also link schemes and link warnings.
         run: node scripts/test-mail-sanitize-browser.mjs
+
+  mail-calendar-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The calendar with a mouse and a keyboard, and an .ics from a stranger
+        # The built shell: create, edit, move and resize (in another zone), one
+        # date of a series, and a round trip through .ics. Markup in an .ics is
+        # shown as text and requests nothing. Phone width and both themes.
+        run: node scripts/test-mail-calendar-browser.mjs
+
+  mail-boot-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mail starts and shows a hostile message safely
+        # The quick check's one headless load for mail: an empty sandbox, no
+        # href, the message really drawn, and no request.
+        run: node scripts/test-mail-boot-browser.mjs
+
+  mail-reader-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A hostile message is shown without running it, fetching for it, or entering the app's document (Chromium)
+        # The sealed frame, links, keyboard, pixels, images allowed for one
+        # drawing of one message, reply, forward and import, and 5,000 messages
+        # to a drawn list within a bound.
+        run: node scripts/test-mail-reader-browser.mjs
+      - name: The same rows on WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-mail-reader-browser.mjs
+
+  mail-cache-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Sign-ins stay on the device, and the mail cache never outlives a password (Chromium)
+        # The built shell from a local http origin and from file://. Sign-ins
+        # wrapped in IndexedDB, or in memory only on file://, where the cache
+        # writes nothing either. A password's clear is waited for, and a
+        # failed or held-up one is reported; another tab cannot write back.
+        run: node scripts/test-mail-cache-browser.mjs
+      - name: The same rows on WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-mail-cache-browser.mjs
+      - name: Every way out of the app is checked for a held sign-in token (Chromium)
+        # Every save, serialize() and .ics export, through the app's own code.
+        run: node scripts/test-mail-outgoing-browser.mjs
+      - name: The same rows on WebKit (ways out)
+        run: BENTO_BROWSER=webkit node scripts/test-mail-outgoing-browser.mjs
+
+  mail-invite-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: An invitation changes the calendar only on a click, after showing what changes (Chromium)
+        # Accept, Maybe, Decline, an update and a cancellation, with the list
+        # shown first and checked again on the second click. The sender is
+        # never called verified. Markup is text and requests nothing.
+        run: node scripts/test-mail-invite-browser.mjs
+      - name: The same rows on WebKit
+        run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs

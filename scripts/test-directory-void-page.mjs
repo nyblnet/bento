@@ -35,6 +35,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildAdel, buildRos } from '../kernel/src/roster.ts'
 import { sha256b64u } from '../kernel/src/statements.ts'
+import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const CHROME = process.argv.includes('--chrome')
@@ -119,7 +120,7 @@ function namespace(Klass, env) {
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()
-        const state = { storage: {
+        const state = { blockConcurrencyWhile: (f) => f(), storage: {
           async get(k) { return structuredClone(store.get(k)) },
           async put(k, v) { store.set(k, structuredClone(v)) },
           async delete(k) { for (const x of [].concat(k)) store.delete(x) },
@@ -140,7 +141,7 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify(await crypto.subtle.exportKey('jwk', dirKp.privateKey))
 async function world(mod) {
   const mails = []
-  const env = { DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
+  const env = { ...directoryLogEnv(mod.RosterLog), DIR_KID: 'dir-1', DIR_KEY_JWK, CHALLENGE_KEY: 'k'.repeat(48), MAILER: { send: (m) => { mails.push(m) } } }
   env.ROSTER = namespace(mod.Roster, env)
   env.LEDGER = namespace(mod.Ledger, env)
   env.OBINDEX = namespace(mod.ObIndex, env)
@@ -180,6 +181,7 @@ async function plant(w, kind) {
   const { addressKey } = await import('../server/directory/src/address.js')
   w.env.ROSTER.get(await addressKey(email))
   const store = w.env.ROSTER.objs.get(await addressKey(email)).store
+  store.set('link:00000000', { ros, kind: 'setup', requestedAt: now, ripenedAt: now }) // the roster log names the account by its first link
   store.set('head', { ros, hash, seq: 0, members, ripenedAt: now, createdAt: now })
   for (const m of members) store.set(`pk:${m.pub}`, { credId: b64u(new TextEncoder().encode(m.pub.slice(0, 8))), signCount: 0, addedAt: now, how: 'setup' })
   const undo = b64u(crypto.getRandomValues(new Uint8Array(32)))

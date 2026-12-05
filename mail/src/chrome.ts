@@ -22,6 +22,8 @@ export interface Chrome {
   tools: HTMLElement;
   /** the empty view area, `<main id="m-main">` */
   main: HTMLElement;
+  /** a message that stays until dismissed; '' clears it */
+  alert(text: string): void;
   /** repaint the document title (bar and window title) from the store */
   setTitle(): void;
   /** repaint the Save button (label, emphasis, tooltip) from the store's dirty flag */
@@ -77,6 +79,18 @@ export function mountChrome(store: Store, save: (forcePicker?: boolean) => void 
 
   app.replaceChildren(bar, main);
 
+  // Something the person must read: it stays until dismissed or put right.
+  const alertBox = el('div', 'm-alert');
+  alertBox.setAttribute('role', 'alert');
+  alertBox.hidden = true;
+  const alertText = el('span', 'm-alert-text');
+  const dismiss = button('m-alert-x', () => { alertBox.hidden = true; });
+  dismiss.textContent = t('Dismiss');
+  alertBox.append(alertText, dismiss);
+  document.body.append(alertBox);
+  /** Show a message, or clear it with ''. */
+  function alert(text: string) { alertText.textContent = text; alertBox.hidden = text === ''; }
+
   function setTitle() {
     const name = store.doc.title || t('Untitled');
     title.textContent = name;
@@ -102,5 +116,5 @@ export function mountChrome(store: Store, save: (forcePicker?: boolean) => void 
   store.on(() => { setTitle(); paintSave(); });
   setTitle(); paintSave(); paintTheme();
 
-  return { bar, tools, main, setTitle, paintSave, paintTheme };
+  return { bar, tools, main, alert, setTitle, paintSave, paintTheme };
 }

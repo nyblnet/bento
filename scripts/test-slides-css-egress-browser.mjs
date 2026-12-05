@@ -50,13 +50,15 @@ import { readFileSync, writeFileSync, mkdtempSync, readdirSync, existsSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { cases, visible } = await import('./lib/rig-parallel.mjs')
 
 let checks = 0
 let failures = 0
-function ok(cond, msg) {
+function okAll(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
+const ok = okAll
 const root = new URL('..', import.meta.url).pathname
 const schemaFile = readdirSync(join(root, 'schema')).filter((f) => /^slides-[\d.]+\.json$/.test(f))
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop()
@@ -123,13 +125,14 @@ function payloads(spell) {
 }
 const geo = (i) => ({ x: 60 + (i % 4) * 290, y: 60 + Math.floor(i / 4) * 200, w: 260, h: 160, rotation: 0, opacity: 1 })
 const DECK = 'https://deck.test/'
-const write = (name, doc) => {
+const writeDeck = (name, doc) => {
   const open = '<script type="application/bento+json" id="bento-doc">', close = '</' + 'script>'
   const at = shell.indexOf(open) + open.length
   const file = join(dir, name)
   writeFileSync(file, shell.slice(0, at) + JSON.stringify(doc).replace(/</g, '\\u003c') + shell.slice(shell.indexOf(close, at)))
   return DECK + name
 }
+const write = writeDeck
 
 // The svg element's markup, every row of which FETCHES when it is not
 // sanitized — the raw-markup control below proves that, so a row that cannot
@@ -235,7 +238,7 @@ async function thumbnail(saved, log) {
   const p = await ctx.newPage(); await p.goto(DECK + name); await p.waitForTimeout(700)
   await ctx.close()
 }
-const report = (label, hits, tags) => {
+const report = (label, hits, tags, ok = okAll) => {
   const leaked = [...hits].filter((t) => t !== 'CONTROL').map((t) => `${tags.get(t) ?? '?'}`)
   ok(hits.has('CONTROL'), `${label}: positive control — a raw url() on this page IS fetched`)
   ok(leaked.length === 0, `${label}: no document string fetched anything${leaked.length ? ' — ' + [...new Set(leaked)].join(', ') : ''}`)
@@ -260,8 +263,12 @@ try {
     for (const [t, path] of P.tags) ok(hits.has(t), `${path}: fetches when unsanitized, so the row can see the sanitizer`)
   }
 
-  for (const [name, spell] of Object.entries(SPELLINGS)) {
-    console.log(`\n${name}\n`)
+  // each spelling is its own set of contexts with its own request log, and its
+  // time is spent waiting (for a fetch that must not come, for present mode), so
+  // spellings run side by side (lib/rig-parallel.mjs; BENTO_RIG_JOBS=1 for one at a time)
+  await cases(Object.entries(SPELLINGS), async ([name, spell], ok, log, i) => {
+    log(`\n${name}\n`)
+    const write = (file, doc) => writeDeck(`s${i}-${file}`, doc)
     // --- every field, every surface ------------------------------------------
     {
       const P = payloads(spell)
@@ -273,6 +280,7 @@ try {
       p.on('dialog', (d) => d.dismiss())
       await p.goto(write('fields.bento.html', fieldsDeck(P)))
       await booted(p)
+      ok(await visible(p), 'the page is visible: its animation frames run beside the other spellings')
       await p.waitForTimeout(600)
       await control(p)
       for (const i of [1, 0]) { await p.evaluate((i) => document.querySelectorAll('.ed-sidebar .ed-thumb')[i]?.click(), i); await p.waitForTimeout(300) }
@@ -297,7 +305,7 @@ try {
       ok(errors.length === 0, `no page error${errors.length ? ' — ' + errors[0].slice(0, 100) : ''}`)
       await ctx.close()
       await thumbnail(saved, (t) => hits.add(t))
-      report(`every field (${P.tags.size} payloads), every surface`, hits, P.tags)
+      report(`every field (${P.tags.size} payloads), every surface`, hits, P.tags, ok)
     }
     // --- a shape morphing into payload paint -------------------------------------
     {
@@ -308,6 +316,7 @@ try {
       p.on('dialog', (d) => d.dismiss())
       await p.goto(write('morph.bento.html', morphDeck(P)))
       await booted(p); await p.waitForTimeout(400)
+      ok(await visible(p), 'the morph page is visible: present mode animates')
       await control(p)
       await p.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[0]?.click())
       await menu(p, 'Present in this tab')
@@ -315,7 +324,7 @@ try {
       for (let i = 0; i < 2; i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1600) }
       await p.keyboard.press('Escape'); await p.waitForTimeout(300)
       await ctx.close()
-      report('present morph into payload paint', hits, P.tags)
+      report('present morph into payload paint', hits, P.tags, ok)
     }
     // --- the preview's lower tiers --------------------------------------------------
     for (const which of ['tinted', 'title']) {
@@ -330,9 +339,9 @@ try {
       const tier = /linear-gradient\(135deg/.test(saved) ? 'tinted boxes' : /data-bento-preview/.test(saved) ? 'written' : 'none'
       await ctx.close()
       await thumbnail(saved, (t) => hits.add(t))
-      report(`saved preview, ${which === 'tinted' ? 'tinted-box' : 'title-card'} tier (${tier})`, hits, P.tags)
+      report(`saved preview, ${which === 'tinted' ? 'tinted-box' : 'title-card'} tier (${tier})`, hits, P.tags, ok)
     }
-  }
+  }, { jobs: 4, ok })
 
   // --- 4. a collaborator's presence colour, sent as a real presence frame -----------
   // Each peer computes its own colour and sends it in its presence frame; the
@@ -342,7 +351,8 @@ try {
   // the selection outline and name tag on the canvas, the top-bar chip, and the
   // row in the Share panel.
   console.log('\na collaborator\'s presence colour\n')
-  for (const [name, spell] of Object.entries(SPELLINGS)) {
+  await cases(Object.entries(SPELLINGS), async ([name, spell], ok, _log, i) => {
+    const write = (file, doc) => writeDeck(`s${i}-${file}`, doc)
     const P = payloads(spell)
     const hits = new Set()
     const ctx = await context((t) => hits.add(t))
@@ -366,8 +376,8 @@ try {
     await p.waitForTimeout(700)
     await send(); await p.waitForTimeout(500)
     await ctx.close()
-    report(`${name}: a peer's presence colour, all four places it is painted`, hits, P.tags)
-  }
+    report(`${name}: a peer's presence colour, all four places it is painted`, hits, P.tags, ok)
+  }, { jobs: 4, ok })
 } finally {
   await browser.close()
 }

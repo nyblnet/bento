@@ -109,7 +109,8 @@ setIdentityHook(({ entry, docId, name, frame }) => {
   let withdrawn = false
   // the identity this open was last told (whoami), for a countersign that ran out (see current())
   let given: PublicIdentity | null = null
-  // this open was closed: an answer still being worked out (a check-in takes a while) never shows the chip again
+  // this open was closed. The chip is one element, shared by every open in this page: an answer still being
+  // worked out (a check-in takes a while) neither shows it again nor hides the NEXT open's, with its Stop
   let closed = false
   const chip = inUse()
   const showInUse = () => {
@@ -118,7 +119,7 @@ setIdentityHook(({ entry, docId, name, frame }) => {
     chip.stop.onclick = () => { withdrawn = true; hideInUse() }
     chip.box.hidden = false
   }
-  const hideInUse = () => { chip.box.hidden = true; chip.stop.onclick = null }
+  const hideInUse = () => { if (closed) return; chip.box.hidden = true; chip.stop.onclick = null }
   // The held sign-in changed (another tab signed out or in as someone else, this tab signed out):
   // a consent for an account no longer held ends for good, without waiting for the document to ask.
   // (A sign-out followed by the same account's sign-in does not bring it back: the person signed out.)
@@ -189,7 +190,8 @@ setIdentityHook(({ entry, docId, name, frame }) => {
       const r = await agent.signRoutine(payload)
       // "Stop using it" pressed while this was being signed: the signature is never handed out after it
       if (withdrawn) return { ok: false, reason: 'declined' }
-      if (!r.ok && r.reason === 'reauth') reauthButton().hidden = false
+      // (the button is shared by every open, as the chip is: a closed open's late answer never shows it for the next)
+      if (!closed && !r.ok && r.reason === 'reauth') reauthButton().hidden = false
       return r
     },
     async resolve(_ctx, query) {

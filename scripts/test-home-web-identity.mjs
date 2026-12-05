@@ -218,6 +218,8 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
     st.dirHits.push(new URL(r.url()).pathname)
     st.dirFrom ??= []
     st.dirFrom.push((() => { try { return r.frame().page() } catch { return null } })())
+    // a row may hold the NEXT directory call (st.holdDir = { p, reached: false }): answered once p resolves
+    if (st.holdDir && !st.holdDir.reached) { st.holdDir.reached = true; await st.holdDir.p }
     const a = await st.dir.handle({ method: r.method(), path: new URL(r.url()).pathname, origin: r.headers().origin, body: r.postData() })
     return route.fulfill({ status: a.status, headers: a.headers, body: a.body })
   })
@@ -1572,6 +1574,24 @@ async function reauthFromBar(st) {
   await until(async () => (await box(st)).state === 'signed-in')
   return ps
 }
+/**
+ * Another tab's write transaction on the sign-in store, kept open until the function this answers is
+ * called: until then this page's reads of the store wait, as they do behind any other tab's write.
+ */
+async function holdStore(page) {
+  await page.evaluate(() => new Promise((started, failed) => {
+    const r = indexedDB.open('bento-id')
+    r.onerror = () => failed(new Error('could not open the store'))
+    r.onsuccess = () => {
+      const db = r.result, t = db.transaction('agent', 'readwrite'), s = t.objectStore('agent')
+      window.__storeHeld = true
+      const again = () => { if (window.__storeHeld) s.get('clock').onsuccess = again }
+      t.oncomplete = () => db.close()
+      s.get('clock').onsuccess = () => { started(); again() }
+    }
+  }))
+  return () => page.evaluate(() => { window.__storeHeld = false })
+}
 /** Another tab's stop for this build, exactly as offline.ts posts it; waits until this page has stopped. */
 async function postStop(st) {
   await st.page.evaluate(() => { const c = new BroadcastChannel('bento-home-stop'); c.postMessage({ t: 'stop', build: document.documentElement.getAttribute('data-bento-build'), status: 'refused' }); c.close() })
@@ -2870,6 +2890,86 @@ Object.assign(ROWS, {
       [!chip, `no document is open, and the bar shows no identity in use (${chip ? 'SHOWN' : 'hidden'})`],
     ]
   },
+
+  async "[N3] a closed open's late answer does not hide the next open's \"in use\", or take its Stop away"(dist) {
+    // A (given alice) is closed while its whoami waits on the directory; another tab switches to bob; B is
+    // given bob; only then does A's whoami finish, find another account, and end A's (long gone) identity.
+    const { st, frame, me } = await consented(dist)
+    const pb = await st.ctx.newPage()
+    await pb.goto(HOME + '/')
+    const sb = { ...st, page: pb }
+    await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+    await st.setTime(st.now() + 25 * HOUR)
+    let letGo
+    const hold = st.holdDir = { p: new Promise((res) => { letGo = res }), reached: false }
+    const pa = whoamiCall(frame).catch(() => 'gone')
+    const waiting = await until(async () => hold.reached)
+    await st.page.click('#close')
+    await until(() => st.page.evaluate(() => document.querySelectorAll('iframe').length === 0))
+    await pb.click('#id-out')
+    await until(async () => (await box(sb)).state === 'none')
+    await setAccount(st, BOB)
+    await ceremony(sb)
+    const isBob = await until(async () => (await box(st)).text.includes(BOB))
+    const fb = await openDoc(st, { name: 'Second.bento.html' })
+    const p = whoamiCall(fb)
+    await answer(st, true)
+    const given = await Promise.race([p, sleep(5000).then(() => null)])
+    const chip = () => st.page.evaluate(() => ({ shown: !document.getElementById('id-in-use').hidden, text: document.getElementById('id-in-use-text').textContent }))
+    const before = await chip()
+    letGo()
+    await Promise.race([pa, sleep(1000)])
+    await sleep(1500)
+    const after = await chip()
+    const s1 = await signCall(fb, 'show', 'live')
+    const pressed = await st.page.click('#id-withdraw', { timeout: 2000 }).then(() => true, () => false)
+    const s2 = await signCall(fb, 'show', 'live')
+    await close(st)
+    return [
+      [me?.email === ADDRESS && !!waiting && !!isBob && given?.email === BOB && before.shown && before.text.includes(BOB),
+        `control: the first open was waiting when it closed, and the second was given ${BOB}, with the bar saying so (${!!waiting}, ${given?.email ?? 'null'}, ${before.shown ? before.text : 'hidden'})`],
+      [s1.ok === true, `control: the second open still has the identity after the late answer: it signs (${s1.ok ? 'signed' : s1.reason})`],
+      [after.shown && after.text.includes(BOB), `the bar still says so (${after.shown ? after.text : 'HIDDEN'})`],
+      [pressed && s2.ok === false, `and "Stop using it" still takes it back (${pressed ? 'pressed' : 'NO BUTTON'}, then ${s2.ok ? 'SIGNED' : s2.reason})`],
+    ]
+  },
+
+  async "[N3] a closed open's late 'reauth' does not show \"Confirm it's you\" for the next open"(dist) {
+    const out = {}
+    for (const closeIt of [false, true]) {
+      const { st, frame, me } = await consented(dist)
+      const pb = await st.ctx.newPage()
+      await pb.goto(HOME + '/')
+      await until(() => pb.evaluate(() => document.getElementById('id-box')?.dataset.ready === '1'))
+      await st.page.bringToFront()
+      // past the routine session's idle limit (the countersign still stands): the next sign needs the person
+      await st.setTime(st.now() + SIGN_IDLE_MS + 60_000)
+      const letGo = await holdStore(pb)
+      const p = signCall(frame, 'show', 'live').catch(() => 'gone')
+      const waiting = !(await settledWithin(p, 1000))
+      const early = await st.page.evaluate(() => { const b = document.getElementById('id-reauth'); return !!b && !b.hidden })
+      let second = null
+      if (closeIt) {
+        await st.page.click('#close')
+        await until(() => st.page.evaluate(() => document.querySelectorAll('iframe').length === 0))
+        // the next document: it never asks who this is
+        second = await openDoc(st, { name: 'Second.bento.html' })
+      }
+      await letGo()
+      const a = await Promise.race([p, sleep(2000).then(() => 'none')])
+      await sleep(1500)
+      const open = await st.page.evaluate(() => document.querySelectorAll('iframe').length)
+      const shown = await st.page.evaluate(() => { const b = document.getElementById('id-reauth'); return !!b && !b.hidden }) && await st.page.locator('#id-reauth').isVisible()
+      await close(st)
+      out[closeIt ? 'closed' : 'open'] = { me: !!me, waiting, early, second: !!second, open, shown, a: a?.reason ?? (a?.ok ? 'SIGNED' : a) }
+    }
+    const o = out.open, c = out.closed
+    return [
+      [o.me && o.waiting && !o.early && o.a === 'reauth' && o.shown, `control: the document left open gets 'reauth' once its wait ends, and the bar shows the button (waiting ${o.waiting}, ${o.a}, ${o.shown ? 'shown' : 'hidden'})`],
+      [c.me && c.waiting && !c.early && c.second && c.open === 1, `control: the first document was waiting in the same way when it closed, and the second one is open (${c.waiting}, ${c.second}, ${c.open} frame)`],
+      [!c.shown, `the second document, which never asked, has no "Confirm it's you" in its bar (${c.shown ? 'SHOWN' : 'hidden'})`],
+    ]
+  },
 })
 
 // ---- mutants: [the row that must go red, the edits (home/web/src) or a dist edit] -------------------
@@ -3174,6 +3274,10 @@ const MUTANTS = {
     A('identity-ui.ts', '      if (!(await gate.hourly()) || stopped || working) return\n', '      if (!(await gate.hourly())) stopped = true\n      if (stopped || working) return\n')]],
   'stop-keeps-open': ["[L1] lapsed, then the kill switch stops the page during the check-in whoami asked for: the open is closed, nothing is told, and no check-in is made", [
     A('library.ts', "    closeDocument()\n    say('withdrawn-text'", "    say('withdrawn-text'")]],
+  'reauth-shown-by-closed-open': ["[N3] a closed open's late 'reauth' does not show \"Confirm it's you\" for the next open", [
+    A('idport.ts', "      if (!closed && !r.ok && r.reason === 'reauth')", "      if (!r.ok && r.reason === 'reauth')")]],
+  'in-use-hidden-by-closed-open': ["[N3] a closed open's late answer does not hide the next open's \"in use\", or take its Stop away", [
+    A('idport.ts', '  const hideInUse = () => { if (closed) return; chip.box.hidden', '  const hideInUse = () => { chip.box.hidden')]],
   'in-use-after-close': ["[L1] a document closed while whoami waits for its check-in: the late answer does not bring the bar's \"in use\" back", [
     A('idport.ts', '    if (closed) return\n', '')]],
   'lapse-no-checkin': ["[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open", [
