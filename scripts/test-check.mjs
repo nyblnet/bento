@@ -80,7 +80,14 @@ try {
   put('scripts/test-thing-mutants.ts', "import './test-imports.ts'\n")
   put('scripts/test-ui-browser.mjs', "const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')\nconst s = '../slides/dist-single/Bento_Slides.bento.html'\n")
   put('scripts/shell-gate.mjs', "export const gate = 1\n")
-  put('.github/actions/validate-x/action.yml', `name: validate-x
+  // another app, and another product, that use the same kernel file as slides
+  put('dash/src/main.ts', "import { a } from '../../kernel/src/a.ts'\nconsole.log(a)\n")
+  put('dash/package-lock.json', '{}\n')
+  put('home/web/app.mjs', "export const home = 1\n")
+  put('scripts/test-dash-x.ts', "import '../dash/src/main.ts'\n")
+  put('scripts/test-home-x.mjs', "import '../home/web/app.mjs'\nimport { a } from '../kernel/src/a.ts'\nconsole.log(a)\n")
+  put('scripts/test-gate-user.mjs', "import { gate } from './shell-gate.mjs'\nconst s = '../dash/dist-single/Bento_Dash.bento.html'\n")
+  put('.github/actions/validate-shared/action.yml', `name: validate-shared
 runs:
   using: composite
   steps:
@@ -121,6 +128,15 @@ runs:
     - name: gate
       shell: bento-step {0}
       run: node scripts/shell-gate.mjs slides/dist-single/Bento_Slides.bento.html
+    - name: dash-x
+      shell: bento-step {0}
+      run: node scripts/test-dash-x.ts
+    - name: home-x
+      shell: bento-step {0}
+      run: node scripts/test-home-x.mjs
+    - name: gate-user
+      shell: bento-step {0}
+      run: node scripts/test-gate-user.mjs
 `)
   put('.github/workflows/ci-full.yml', `name: CI (full)
 on:
@@ -130,7 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/validate-x
+      - uses: ./.github/actions/validate-shared
   x-browser:
     runs-on: ubuntu-latest
     steps:
@@ -140,6 +156,25 @@ jobs:
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - run: node scripts/test-ui-browser.mjs
+`)
+  put('scripts/test-zone-x.mjs', "import { a } from '../kernel/src/a.ts'\nconsole.log(a)\n")
+  put('.github/actions/validate-home/action.yml', `name: validate-home
+runs:
+  using: composite
+  steps:
+    - name: zone-x
+      shell: bento-step {0}
+      run: node scripts/test-zone-x.mjs
+`)
+  put('.github/workflows/ci-home.yml', `name: CI (home)
+on:
+  workflow_dispatch:
+jobs:
+  validate-home:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/validate-home
 `)
   git('init', '-q', '-b', 'main')
   const base = commit('base')
@@ -189,7 +224,7 @@ jobs:
   }
   {
     const { by } = planOf(() => {
-      const f = join(tmp, '.github/actions/validate-x/action.yml')
+      const f = join(tmp, '.github/actions/validate-shared/action.yml')
       writeFileSync(f, readFileSync(f, 'utf8').replace('run: node scripts/test-lonely.ts', 'run: node --no-warnings scripts/test-lonely.ts'))
     })
     ok(by('lonely').distance === 0, 'a step whose CI definition changed is at distance 0')
@@ -220,6 +255,76 @@ jobs:
     ok(previousTag(tmp, 'spaces', rel) === 'spaces-v0.1.0', 'an app\'s tags carry its prefix (spaces-v…), and slides\' bare v… are not its')
     ok(previousTag(tmp, 'dash', rel) === null, 'no earlier tag: null, so the release check refuses rather than guessing')
     git('checkout', '-q', '--detach', base)
+  }
+
+  console.log('\nthe release check covers only what the app ships (maintainer, 2026-12-05)')
+  {
+    git('checkout', '-q', '--detach', base)
+    put('kernel/src/a.ts', 'export const a = 6\n')
+    const head = commit('a kernel change slides bundles')
+    const all = planFor(tmp, base, head)
+    const rel = planFor(tmp, base, head, { release: 'slides' })
+    git('checkout', '-q', '--detach', base)
+    const at = (p, name) => p.rigs.find((x) => x.name === name)
+    ok(rel.scope.files.has('kernel/src/a.ts') && rel.scope.files.has('slides/src/main.ts') && !rel.scope.files.has('dash/src/main.ts'), 'what slides ships: its build\'s inputs (kernel/src it bundles), not another app\'s source')
+    ok(rel.scope.files.has('scripts/shell-gate.mjs'), 'and the release machinery (the shell gate)')
+    ok(at(rel, 'imports').distance === 1 && at(rel, 'shell').distance !== Infinity, 'a kernel rig and a slides shell rig the change reaches still run')
+    ok(at(all, 'dash-x').distance !== Infinity && at(rel, 'dash-x').distance === Infinity, 'a dash rig reaching the same kernel file through dash/src runs in the full plan (control) but not in slides\' release')
+    ok(at(all, 'home-x').distance !== Infinity && at(rel, 'home-x').distance === Infinity, 'a rig of another product (home/web) importing that kernel file directly is that product\'s: not in slides\' release')
+    ok(at(rel, 'gate-user').distance === Infinity, 'a rig running the shell gate on another app\'s shell is that app\'s, though the gate is release machinery')
+    ok(at(all, 'zone-x').distance !== Infinity && at(rel, 'zone-x').distance === Infinity, 'a rig registered in another product\'s CI file (validate-home), reading only shared kernel code, is that product\'s')
+    ok(rel.scope.out.some((x) => x.name === 'dash-x') && rel.scope.out.some((x) => x.name === 'home-x'), 'and the plan says what it left to the other releases')
+  }
+
+  console.log('\nprerequisites are checked before the run: NOT RUN, with what is missing')
+  {
+    const { enginesOf, missingFor } = await import('./lib/prereqs.mjs')
+    // (tool names spelt apart: this file's own text must not read as calling them, or the
+    // release check would hold test-check.mjs to Xcode, a JDK and an Android device)
+    const [XB, GW, AD] = ['xcode|build', './grad|lew', 'ad|b'].map((t) => t.replace('|', ''))
+    const texts = { 'scripts/test-w.mjs': "for (const e of ['chromium', 'webkit']) await pw[e].launch()\n", 'scripts/test-c.mjs': 'await pw.chromium.launch()\n', 'scripts/test-sw.mjs': `execFileSync('${XB}', ['test'])\n`, 'scripts/test-dev.mjs': `// needs the debug build (${GW} installDebug in home/android)\nconst adb = (...a) => execFileSync('${AD}', a)\n` }
+    const graph = { has: (f) => f in texts, imports: new Map(), read: (f) => texts[f] ?? null }
+    const catalog = { jobs: [{ id: 'j', steps: [{ run: '"$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit' }] }] }
+    const step = (id, script, extra = {}) => ({ id, run: `node ${script}`, env: {}, job: 'j', needs: ['browser'], scripts: [script], ...extra })
+    const w = step('w', 'scripts/test-w.mjs'), c = step('c', 'scripts/test-c.mjs'), e = step('e', 'scripts/test-c.mjs', { env: { BENTO_BROWSER: 'webkit' }, run: 'BENTO_BROWSER=webkit node scripts/test-c.mjs' })
+    const sw = { ...step('sw', 'scripts/test-sw.mjs'), needs: [] }
+    ok(enginesOf(w, catalog, graph).join() === 'chromium,webkit' && enginesOf(c, catalog, graph).join() === 'chromium', 'a rig drives the engines its job installs and its own code names (only chromium for one that names no other)')
+    const engines = new Map([['chromium', '/x'], ['webkit', null], ['firefox', null]])
+    const miss = missingFor([w, c, e, sw], { catalog, graph, engines, version: '1.0.0', probe: (cmd) => ({ status: cmd === XB ? 1 : 0 }) })
+    ok(/webkit is not installed/.test(miss.get('w') ?? '') && /webkit/.test(miss.get('e') ?? ''), 'webkit missing: its rigs are NOT RUN, named, with the install command')
+    ok(!miss.has('c'), 'control: a chromium-only rig in the same job runs')
+    ok(/Xcode is missing/.test(miss.get('sw') ?? ''), 'a toolchain whose check command fails: NOT RUN')
+    const dev = { ...step('dev', 'scripts/test-dev.mjs'), needs: [] }
+    const noDevice = missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === AD ? { status: 0, stdout: 'List of devices attached\n\n' } : { status: 1 }) })
+    ok(/Android device or emulator/.test(noDevice.get('dev') ?? '') && !/JDK/.test(noDevice.get('dev') ?? ''), 'a device rig: adb with no device attached is its missing need; the gradle wrapper named in a comment is not a JDK need')
+    ok(!missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === AD ? { status: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' } : { status: 1 }) }).has('dev'), 'control: with a device attached it runs')
+    ok(missingFor([w], { catalog, graph, engines: null, probe: () => ({ status: 0 }) }).size === 0, 'engines not known yet (Playwright not installed): not judged now (check.mjs judges them once it is, before any step)')
+    ok(/NOT RUN 1 for a prerequisite missing here/.test(summaryLine({ sha: 'c7', ok: false, failures: [], counts: {}, notRun: [{ id: 'w', prereq: true }] })), 'a release result with a missing prerequisite is red and says so')
+  }
+
+  console.log('\na step\'s time limit is hard: a hang is a named FAIL, never a stall')
+  {
+    const { run } = await import('./lib/run-step.mjs')
+    const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('still waiting'), ms))])
+    const deaf = ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]
+    const t0 = Date.now()
+    const r = await within(run(process.execPath, deaf, { cwd: tmp, timeout: 300, group: true, killGrace: 700 }), 8000)
+    ok(r !== 'still waiting' && r.timedOut && r.code === 124 && /timed out/.test(r.out), `a step that ignores SIGTERM (as Playwright's handler makes a rig) is stopped and named a timeout (${r === 'still waiting' ? r : `${r.code}, ${Date.now() - t0} ms`})`)
+    ok(r !== 'still waiting' && r.ms >= 950, 'and it outlived the SIGTERM: the SIGKILL ended it (positive control for the escalation)')
+    // control: the same step with SIGTERM alone is still running well after its limit
+    const soft = run(process.execPath, deaf, { cwd: tmp, timeout: 300, group: true, killGrace: 60_000 })
+    ok(await within(soft, 2000) === 'still waiting', 'control: without the SIGKILL it is still running 2 s on (the stall the limit exists for)')
+    const pid = [...(await import('./lib/run-step.mjs')).running].at(-1)
+    try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ }
+    await soft
+    // a process outside the step's group holding its output open
+    const holder = ['-e', "const c = require('child_process').spawn('sleep', ['30'], { detached: true, stdio: ['ignore', 1, 2] }); console.log('holder ' + c.pid); c.unref()"]
+    const h = await within(run(process.execPath, holder, { cwd: tmp, timeout: 60_000, group: true, pipeGrace: 500 }), 6000)
+    const held = Number(/holder (\d+)/.exec(h === 'still waiting' ? '' : h.out)?.[1] ?? 0)
+    ok(h !== 'still waiting' && h.code === 0 && held > 0, 'a step that exits while a process outside its group holds its output ends once it has exited, not when that process does')
+    if (held) try { process.kill(held, 'SIGKILL') } catch { /* gone */ }
+    // (red, a step may still be running: stop its group, ours by id)
+    for (const g of (await import('./lib/run-step.mjs')).running) try { process.kill(-g, 'SIGKILL') } catch { /* gone */ }
   }
 
   console.log('\nonly a step that boots a shell in a browser is keyed on the shell\'s bytes')

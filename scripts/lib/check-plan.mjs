@@ -508,7 +508,7 @@ export function annotate(catalog, graph) {
  * diff reaches it. `ref` is the base commit; `head` a commit, or null for the
  * working tree.
  */
-export function planFor(root, ref, head = null) {
+export function planFor(root, ref, head = null, { release = '' } = {}) {
   const view = treeView(root, head)
   const graph = buildGraph(view)
   const catalog = loadCatalog(view)
@@ -532,12 +532,106 @@ export function planFor(root, ref, head = null) {
     s.distance = d
     s.via = via
   }
+  const scope = release ? scopeToRelease({ view, graph, builds, rigs, changed, ciChanged, baseSigs, app: release }) : null
   // the apps whose OWN source changed: their builds are wanted; shared code wants the representative's
   const ownApps = APPS.filter((a) => changed.some((f) => f.startsWith(`${a}/`) && builds.get(a).has(f)))
   const sharedHit = APPS.some((a) => changed.some((f) => !f.startsWith(`${a}/`) && builds.get(a).has(f)))
   const wantBuilds = new Set(ownApps)
   if (!ownApps.length && sharedHit) wantBuilds.add(REPRESENTATIVE)
-  return { root, ref, head, changed, graph, catalog, rigs, builds, wantBuilds: [...wantBuilds] }
+  return { root, ref, head, changed, graph, catalog, rigs, builds, wantBuilds: [...wantBuilds], scope }
+}
+
+// ---------------------------------------------------------------- a release's scope
+
+/**
+ * The machinery every release runs through: release.mjs and the gate, signing
+ * and check scripts it uses, with everything they import.
+ */
+export const RELEASE_MACHINERY = ['scripts/release.mjs', 'scripts/shell-gate.mjs', 'scripts/sign-release.mjs', 'scripts/sign-payload.mjs', 'scripts/sign-history.mjs', 'scripts/sign-packs.mjs', 'scripts/sweep.mjs', 'scripts/check.mjs', 'scripts/apps.mjs']
+/** CI files whose steps belong to no one product: the kernel's, the shared tooling's, the old full workflow. */
+export const NEUTRAL_ZONES = ['kernel', 'shared', 'full']
+/** Servers an app's files talk to, released with it: slides' live sync runs through the relay. */
+export const RELEASE_SERVERS = { slides: ['server/sync-worker/'] }
+
+/**
+ * What a release of `app` ships, as files: what its build reads (its folder and
+ * everything its code imports, the kernel/src it bundles included), the servers
+ * it is released with, and the release machinery. Other apps' code is not in it:
+ * each app is checked at its own release (maintainer, 2026-12-05).
+ */
+export function releaseFiles(graph, builds, app) {
+  const out = new Set(builds.get(app).keys())
+  for (const dir of RELEASE_SERVERS[app] ?? []) {
+    const own = graph.dirFiles(dir)
+    for (const f of own) out.add(f)
+    for (const f of importClosure(graph, own.filter((f) => CODE.test(f)))) out.add(f)
+  }
+  for (const f of importClosure(graph, RELEASE_MACHINERY)) out.add(f)
+  return out
+}
+
+/**
+ * Narrow a plan's distances to one app's release. A step is in the release
+ * when it tests what the app ships: it boots the app's shell, or (booting no
+ * other app's shell) it reads a shipped file WITHOUT going through another
+ * app, another product or the release machinery, or it imports the machinery
+ * itself. Its reads are taken again over a graph in which only the shipped
+ * files, scripts/ and the steps' own scripts lead anywhere: a dash rig that
+ * reaches kernel/src through dash/src is dash's, a home/web rig is home's, and
+ * a draw rig that runs the shell gate on draw's shell is draw's. Of the steps
+ * in the release, those the diff reaches through that graph run. Sets
+ * step.distance (Infinity when out of scope) and step.via; returns { app,
+ * files, out } (the shipped files; steps the diff reached that it dropped).
+ */
+export function scopeToRelease({ view, graph, builds, rigs, changed, ciChanged, baseSigs, app }) {
+  const files = releaseFiles(graph, builds, app)
+  const machinery = new Set([...files].filter((f) => f.startsWith('scripts/')))
+  const product = [...files].filter((f) => !machinery.has(f))
+  const roots = new Set(rigs.flatMap((s) => s.scripts))
+  const readsOver = (leads) => {
+    const cut = (m) => new Map([...m].map(([f, e]) => [f, leads(f) ? e : new Set()]))
+    const again = loadCatalog(view)
+    annotate(again, { ...graph, edges: cut(graph.edges), imports: cut(graph.imports), reachMemo: new Map() })
+    return new Map(again.steps.map((s) => [s.id, s.reads]))
+  }
+  // what the diff reaches: through shipped files, scripts/ (the machinery included) and the rigs
+  const wide = readsOver((f) => files.has(f) || f.startsWith('scripts/') || roots.has(f))
+  // what the step tests: the same, but not through the machinery (every app's rigs run the gate)
+  const tested = readsOver((f) => roots.has(f) || (f.startsWith('scripts/') ? !machinery.has(f) : files.has(f)))
+  const own = new Set(product.filter((f) => f.startsWith(`${app}/`) || (RELEASE_SERVERS[app] ?? []).some((d) => f.startsWith(d))))
+  const isForeign = (f) => CODE.test(f) && !files.has(f) && !/^(?:scripts|kernel)\//.test(f)
+  const out = []
+  for (const s of rigs) {
+    const reads = wide.get(s.id) ?? new Map()
+    const mine = tested.get(s.id) ?? new Map()
+    // it reads another product's code itself (home/web, the directory, another app), or runs a rig
+    // that does (a mutant suite around it): that product's rig
+    // (a scan across every app that reads this app's own files too is this app's as well)
+    const ownDirect = [...s.ownReads].some(([f, x]) => x <= 1 && own.has(f))
+    const direct = [...s.ownReads].some(([f, x]) => x <= 1 && isForeign(f)) && !ownDirect
+    const foreign = direct || [...s.ownReads].some(([f, x]) => x === 1 && /^scripts\/test-/.test(f) && [...graph.edges.get(f) ?? []].some(isForeign))
+    // (a rig of the release machinery, which reads every other rig as data)
+    const machine = !direct && !s.builds.length && [...machinery].some((f) => reads.get(f) <= 1)
+    // registered in another product's CI file (validate-home, ci-share...): that product's
+    // subject, which the graph may not see (a device, a host's own gate), unless it reads
+    // this app's own files itself or boots its shell
+    const zone = /actions\/validate-([\w-]+)\/|checks\/ci-([\w-]+)\.ya?ml$/.exec(s.file)
+    const elsewhere = !!zone && !NEUTRAL_ZONES.includes(zone[1] ?? zone[2]) && (zone[1] ?? zone[2]) !== app && !ownDirect && !s.builds.includes(app)
+    const ships = machine || (!foreign && !elsewhere && (s.builds.includes(app) || (!s.builds.length && product.some((f) => mine.has(f)))))
+    let d = Infinity
+    let via = null
+    if (ships) {
+      for (const f of changed) {
+        const x = reads.get(f)
+        if (x != null && x < d) { d = x; via = f }
+      }
+      if (ciChanged && !baseSigs.has(s.signature)) { d = 0; via = s.file }
+    }
+    if (d === Infinity && s.distance !== Infinity) out.push(s)
+    s.distance = d
+    s.via = via
+  }
+  return { app, files, out }
 }
 
 /**

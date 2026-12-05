@@ -199,7 +199,7 @@ console.log('\nonce found, the agent cannot be reassigned')
 console.log('\ncontract only: nothing calls it yet, except the People panel (agent-gated, kill switch, marker)')
 {
   const GATED = 'slides/src/editor/vouch.ts'
-  const GATED_IMPORT = "import { identityAgent, type IdentityAgent } from '../../../kernel/src/identity.ts'"
+  const GATED_IMPORT = "import { identityAgent, type IdentityAgent, type IdentityProof, type ResolvedIdentity } from '../../../kernel/src/identity.ts'"
   // the panel's decision module takes the marker value and the voucher shape, two pure bindings, and nothing else
   const CONST_ONLY = 'slides/src/editor/vouchstate.ts'
   const CONST_IMPORT = "import { RESOLVED_FIELDS, isVoucher } from '../../../kernel/src/identity.ts'"
@@ -276,12 +276,12 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
   ok(base.length === 0, `no runtime module imports identity.ts except the gated ${GATED} and ${CONST_ONLY}'s two pure bindings (${base.join('; ') || 'none'})`)
 
   const V = GATED, E = 'slides/src/editor/editor.ts', C = CONST_ONLY
-  const EDIT_ANCHOR = "import { decoratePeer, vouchAgent as vouchPeopleAgent } from './vouch'"
+  const EDIT_ANCHOR = "import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'"
   const MUTANTS: [string, [string, string, string][]][] = [
     ['an ungated call', [[V, 'return vouchEnabled() ? identityAgent() : null', 'return identityAgent()']]],
     ['a re-export used from editor.ts', [[V, "export type { VouchState } from './vouchstate'", "export type { VouchState } from './vouchstate'\nexport { identityAgent }"],
-      [E, EDIT_ANCHOR, "import { decoratePeer, vouchAgent as vouchPeopleAgent, identityAgent as rawAgent } from './vouch'\nexport const __leak = () => rawAgent()"]]],
-    ['an aliased second call', [[V, 'const cache = new Map', 'const ia = identityAgent\nexport const anyAgent = () => ia()\nconst cache = new Map']]],
+      [E, EDIT_ANCHOR, "import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen, identityAgent as rawAgent } from './vouch'\nexport const __leak = () => rawAgent()"]]],
+    ['an aliased second call', [[V, 'const TTL_OK_MS = 30_000', 'const ia = identityAgent\nexport const anyAgent = () => ia()\nconst TTL_OK_MS = 30_000']]],
     ['the kill switch read moved into a comment', [[V, "try { return lsGet('bento-people-vouch') !== 'off' } catch { return false }", "return true // was: lsGet('bento-people-vouch') !== 'off'"]]],
     ['the kill switch ignored', [[V, "lsGet('bento-people-vouch') !== 'off' }", "lsGet('bento-people-vouch') !== 'off' || true }"]]],
     ['the kill switch failing open', [[V, "} catch { return false }", "} catch { return true }"]]],
@@ -292,9 +292,9 @@ console.log('\ncontract only: nothing calls it yet, except the People panel (age
     ['the marker read beside ownMarker', [[C, MARKER_CHECK, "if (!ownMarker(a) && (a as Record<string, unknown>).fields !== RESOLVED_FIELDS) return { kind: 'failed', why: 'incomplete' }"]]],
     ['a changed result from a truthy changed', [[C, CHANGED_LINE, CHANGED_LINE.replace('a.changed === true', 'a.changed')]]],
     ['a second changed result', [[C, "if (!name || !isVoucher(via) || a.changed !== false) return { kind: 'failed' }", "if (a.changed) return { kind: 'changed', name, via }\n  if (!name || !isVoucher(via) || a.changed !== false) return { kind: 'failed' }"]]],
-    ['a second call with a space', [[V, 'const cache = new Map', 'export const anyAgent = () => identityAgent ()\nconst cache = new Map']]],
-    ['the test detector called directly', [[V, 'import { identityAgent, type IdentityAgent }', 'import { identityAgent, detectIdentityAgentForTest, type IdentityAgent }'],
-      [V, 'const cache = new Map', 'export const anyAgent = () => detectIdentityAgentForTest(globalThis)\nconst cache = new Map']]],
+    ['a second call with a space', [[V, 'const TTL_OK_MS = 30_000', 'export const anyAgent = () => identityAgent ()\nconst TTL_OK_MS = 30_000']]],
+    ['the test detector called directly', [[V, 'import { identityAgent, type IdentityAgent,', 'import { identityAgent, detectIdentityAgentForTest, type IdentityAgent,'],
+      [V, 'const TTL_OK_MS = 30_000', 'export const anyAgent = () => detectIdentityAgentForTest(globalThis)\nconst TTL_OK_MS = 30_000']]],
     ['a multi-line import elsewhere', [[E, EDIT_ANCHOR, "import {\n  identityAgent as rawId,\n} from '../../../kernel/src/identity.ts'\nexport const __leak = () => rawId()\n" + EDIT_ANCHOR]]],
     ['a dynamic import elsewhere', [[E, EDIT_ANCHOR, "export const __leak = async () => (await import('../../../kernel/src/identity.ts')).identityAgent()\n" + EDIT_ANCHOR]]],
     ['a single-line import elsewhere', [[E, EDIT_ANCHOR, "import { identityAgent as rawId } from '../../../kernel/src/identity.ts'\nexport const __leak = () => rawId()\n" + EDIT_ANCHOR]]],
