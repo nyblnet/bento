@@ -375,6 +375,30 @@ export const elKey = (sl: string, el: string): string => sl + SEP + el
 export const keySlide = (key: string): string => key.slice(0, key.indexOf(SEP))
 export const keyEl = (key: string): string => key.slice(key.indexOf(SEP) + 1)
 
+// Shape tests for what peers send. They look only at the incoming item, so
+// every copy decides alike.
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
+const isStr = (x: unknown): x is string => typeof x === 'string'
+/** Has this entry a place in its sender's sequence? If not, nothing is used up. */
+export const isOp = (op: unknown): op is Op => isObj(op) && isStr(op.a) && Number.isSafeInteger(op.s) && (op.s as number) > 0
+/** A clock value: any number from 0 to 2^53. Fractions and null stay accepted, as
+ *  before: an older copy whose clock was changed sends them for its real edits. */
+const isClock = (l: unknown): boolean => l === null || (Number.isFinite(l) && (l as number) >= 0 && (l as number) <= 2 ** 53)
+const isStamp = (r: unknown): r is Reg => Array.isArray(r) && isClock(r[0]) && isStr(r[1])
+/** Peers move our clock freely to 2^52 (142,000 years at 1,000 edits a second). Past it
+ *  we follow a value within REACH, and anything further moves us only by STEP, so it
+ *  cannot jump to 2^53 (+ 1 stops counting). A joiner can follow one jump, not many steps. */
+const CLOCK_FREE = 2 ** 52, CLOCK_REACH = 2 ** 24, CLOCK_STEP = 2 ** 20
+const strs = (x: unknown): boolean => x == null || (Array.isArray(x) && x.every(isStr))
+/** Can `id` go into an element key? A missing or numeric one can: a file may hold those. */
+const keyable = (e: unknown): boolean => isObj(e) && (e.id === null || typeof e.id !== 'object')
+/** Is `key` a key of this kind, with `p` (if given) the parent it names? */
+const keyOf = (kind: unknown, key: unknown, p?: unknown): key is string =>
+  isStr(key) && (kind === 'slide' ? key !== DOC_NODE && !key.includes(SEP)
+    : kind === 'element' && key.includes(SEP) && (p === undefined || p === keySlide(key)))
+const pick = <T>(m: Record<string, T> | undefined, ok: (k: string, v: T) => boolean): Record<string, T> =>
+  Object.fromEntries(Object.entries(m ?? {}).filter(([k, v]) => ok(k, v)))
+
 /* eslint-disable no-console */
 const dbg = (id: string, msg: string) => {
   const g = globalThis as unknown as { __dbgEl?: string; __dbgTag?: string }
@@ -707,6 +731,9 @@ export class SyncEngine {
     return Object.keys(this.gap).filter((a) => this.gap[a].length)
   }
 
+  /** what is missing, as text: it changes whenever a gap opens, grows, moves or closes */
+  get gapKey(): string { return this.gappedActors.map((a) => `${a} ${this.vv[a] ?? 0} ${this.gap[a].length}`).join() }
+
   /** dead iff the latest delete out-stamps the latest insert */
   dead(id: string): boolean {
     const t = this.tombs[id]
@@ -825,6 +852,12 @@ export class SyncEngine {
    * registers as it mints (own ops are "pre-applied"; apply() skips them).
    */
   diff(before: BentoDoc, after: BentoDoc, opts: { text?: boolean } = {}): Op[] {
+    const from = this.seq
+    // a throw means none of these ops is sent, so none may keep its number
+    try { return this.mint(before, after, opts) } catch (err) { this.vv[this.actor] = this.seq = from; throw err }
+  }
+
+  private mint(before: BentoDoc, after: BentoDoc, opts: { text?: boolean }): Op[] {
     const ops: Op[] = []
     this.seededInDiff.length = 0
     const push = <T extends Op>(o: T): T => {
@@ -1103,7 +1136,7 @@ export class SyncEngine {
     const del = vis.slice(p, sOld).map((t) => t.id)
     const insToks = newT.slice(p, sNew)
     const op: TxtOp = {
-      ...this.stamp(),
+      a: this.actor, s: this.seq + 1, l: ++this.lamport, // its tokens use the clock, so it moves now
       op: 'txt',
       el,
       sd: st.sd,
@@ -1116,6 +1149,7 @@ export class SyncEngine {
       delete this.txt[el]
       return null // self-heal: fall back to whole-value set
     }
+    this.vv[this.actor] = ++this.seq // only now is it sure to be sent
     return op
   }
 
@@ -1128,7 +1162,85 @@ export class SyncEngine {
     return res
   }
 
+  /** A value the engine itself reads: a node's identity, a parent's child
+   *  list, or a per-key map that is not an object. No honest peer sets one. */
+  private structural(node: string, k: string, v: unknown): boolean {
+    if (node === DOC_NODE) return this.S.maps.has(k) && v != null && typeof v !== 'object'
+    return k === 'id' || (k === this.S.children && !node.includes(SEP))
+  }
+
+  private goodNode(kind: unknown, key: unknown, node: unknown): boolean {
+    if (!keyOf(kind, key) || !keyable(node)) return false
+    const n = node as Slide
+    if (kind === 'element') return this.S.children !== null && key === elKey(keySlide(key), n.id)
+    return key === n.id && Array.isArray(C(this.S, n)) && C(this.S, n).every(keyable)
+  }
+
+  /** Is this op shaped so that applying it cannot break sync? Ordinary
+   *  property values and stamp contents are not judged. */
+  private goodOp(op: Op): boolean {
+    switch (op.op) {
+      case 'set': {
+        const node: unknown = op.el ?? op.sl ?? DOC_NODE
+        return isStr(node) && isStr(op.k) && !this.structural(node, op.k, op.v)
+      }
+      case 'ins':
+        return isStr(op.ord) && this.goodNode(op.kind, op.id, op.node) &&
+          (op.kind === 'slide' || keyOf(op.kind, op.id, op.sl ?? null))
+      case 'del':
+        return keyOf(op.kind, op.id) && strs(op.cas) && (op.cas ?? []).every((k) => k.startsWith(op.id + SEP))
+      case 'ord':
+        return isStr(op.ord) && keyOf(op.kind, op.id, op.sl)
+      case 'txt':
+        return isStr(op.el) && isStamp(op.sd) && (op.base === undefined || isStr(op.base)) && strs(op.del) &&
+          (op.ins == null || (Array.isArray(op.ins) && op.ins.every((g) => isObj(g) && Array.isArray(g.toks) && strs(g.toks))))
+    }
+    return true
+  }
+
+  /** A snapshot without the items that would break sync: a refused node takes
+   *  its own records with it. Null when there is no parent list to read. */
+  private goodSnapshot(rdoc: BentoDoc, st: SyncStateJSON): [BentoDoc, SyncStateJSON] | null {
+    const all: unknown = isObj(rdoc) && P(this.S, rdoc)
+    if (!Array.isArray(all)) return null
+    const slides: Slide[] = []
+    const held = new Set<string>()
+    for (const s of all) {
+      const kids: unknown = isObj(s) && C(this.S, s as Slide)
+      if (!Array.isArray(kids)) continue
+      const copy = { ...s }
+      setC(this.S, copy, kids.filter(keyable))
+      if (!this.goodNode('slide', s.id, copy)) continue
+      slides.push(copy)
+      held.add(s.id)
+      for (const e of C(this.S, copy)) held.add(elKey(s.id, e.id))
+    }
+    const bad = new Set<unknown>()
+    for (const s of all) if (isObj(s) && !held.has(s.id as string)) bad.add(s.id)
+    const limbo = pick(st.limbo, (k, el) => (this.goodNode('element', k, el) && !bad.has(keySlide(k))) || (!held.has(k) && bad.add(k), false))
+    bad.delete(DOC_NODE) // a junk node with that name must not refuse the document's own fields
+    const ok = (id: string) => !bad.has(id) && !(id.includes(SEP) && bad.has(keySlide(id)))
+    return [{ ...rdoc, [this.S.parents]: slides }, {
+      ...st,
+      limbo,
+      // leaves our own sequence room to go on from a claimed one
+      vv: pick(st.vv, (_, s) => Number.isSafeInteger(s) && s >= 0 && s <= 2 ** 52),
+      // the document is not a node: it is never reborn
+      births: pick(st.births, (id, r) => isStamp(r) && id !== DOC_NODE && ok(id)),
+      tombs: pick(st.tombs, (id, r) => isStamp(r) && ok(id)),
+      pos: pick(st.pos, (id, e) => isObj(e) && isStamp(e.r) && isStr(e.o) && ok(id) &&
+        (id.includes(SEP) ? e.p === keySlide(id) : e.p === DOC_NODE)),
+      regs: pick(st.regs, (rk, r) => {
+        const [node, k] = [rk.slice(0, rk.indexOf(' ')), rk.slice(rk.indexOf(' ') + 1)]
+        return isStamp(r) && ok(node) && !this.structural(node, k, (rdoc as Record<string, unknown>)[k])
+      }),
+      txt: pick(st.txt, (id, t) => ok(id) && isObj(t) && isStamp(t.sd) && strs(t.pd) &&
+        Array.isArray(t.toks) && t.toks.every((x: unknown) => isObj(x) && isStr(x.id) && isStr(x.t))),
+    }]
+  }
+
   private applyOne(doc: BentoDoc, op: Op, res: ApplyResult) {
+    if (!isOp(op)) return
     if (op.a === this.actor) return // own ops are pre-applied at diff time
     // An actor id is used as a key in vv / gap; a prototype-shaped one is no real
     // peer, so it is dropped before it can touch either table.
@@ -1145,15 +1257,19 @@ export class SyncEngine {
       return
     }
     this.vv[op.a] = op.s
-    this.lamport = Math.max(this.lamport, op.l)
     this.applyEffect(doc, op, res)
     const g = this.gap[op.a]
     while (g && g.length && g[0].s === this.vv[op.a] + 1) {
       const next = g.shift()!
       this.vv[op.a] = next.s
-      this.lamport = Math.max(this.lamport, next.l)
       this.applyEffect(doc, next, res)
     }
+  }
+
+  /** Move our clock up to a peer's accepted stamp (see CLOCK_FREE). */
+  private witness(l: number) {
+    const from = Math.max(this.lamport, CLOCK_FREE)
+    if (l > this.lamport) this.lamport = l <= from + CLOCK_REACH ? l : from + CLOCK_STEP
   }
 
   private applyEffect(doc: BentoDoc, op: Op, res: ApplyResult) {
@@ -1164,6 +1280,7 @@ export class SyncEngine {
       dbg(String((op as { el?: string }).el ?? '?'), `${op.op} DROP prototype-shaped name`)
       return
     }
+    if (!isClock(op.l) || !this.goodOp(op)) return // refused the same way: consumed, never applied
     // A FLAT document has no element layer, so an element-scoped op has
     // nowhere to land. It should never arrive — peers in a room share a shape
     // — but the frame came off the wire, and materializing it would either
@@ -1182,6 +1299,7 @@ export class SyncEngine {
       dbg(scope.el ?? scope.id ?? '?', `${op.op} DROP no element layer in this shape`)
       return
     }
+    this.witness(op.l) // only an accepted op moves our clock
     switch (op.op) {
       case 'set':
         this.applySet(doc, op, res)
@@ -1565,6 +1683,9 @@ export class SyncEngine {
       dbg(op.el, `txt@${op.l},${op.a} DROP reg ${JSON.stringify(rr)}`)
       return
     }
+    // No tokens to add or ids to delete: it can still seed this text (a base, or html it matches), so it
+    // waits like any other op. It just never counts as progress (applyTxtToState) or needs an anchor.
+    const edits = !!op.del?.length || !!op.ins?.some((g) => g.toks.length)
     if (this.dead(op.el)) {
       // dead is a TRANSIENT local view (a resurrect may be in flight) — pend
       // rather than drop, so survival depends only on converged state
@@ -1581,7 +1702,7 @@ export class SyncEngine {
         // html IS the seed's base we can rebuild it without the base op
         const node = this.findNode(doc, op.el)
         const html = node && this.S.text in node ? ((node as unknown as Record<string, string>)[this.S.text] as string) : undefined
-        if (html !== undefined && contentHash(html) === op.sd[1]) {
+        if (isStr(html) && contentHash(html) === op.sd[1]) {
           dbg(op.el, `txt@${op.l},${op.a} RECONSTRUCT from html`)
           st = this.txt[op.el] = { sd: clone(op.sd), toks: seedTokens(op.sd, html) }
         } else {
@@ -1599,7 +1720,7 @@ export class SyncEngine {
     }
     // same-seed unknown anchor = the anchor's insert is still in flight
     // (cross-actor delivery race) — pend until it lands
-    if (op.ins && op.ins.some((g) => g.at !== '^' && !st!.toks.some((t) => t.id === g.at))) {
+    if (edits && op.ins && op.ins.some((g) => g.at !== '^' && !st!.toks.some((t) => t.id === g.at))) {
       dbg(op.el, `txt@${op.l},${op.a} PEND anchor`)
       ;(this.pending[op.el] ??= []).push(op)
       return
@@ -1609,7 +1730,7 @@ export class SyncEngine {
     if (el && this.S.text in el) {
       ;(el as unknown as Record<string, string>)[this.S.text] = materialize(st!)
       res.changed = true
-    } else if (!el) {
+    } else if (!el && edits) {
       ;(this.pending[op.el] ??= []).push(op)
     }
     // this op's tokens may be the anchor a pended op was waiting for —
@@ -1664,8 +1785,24 @@ export class SyncEngine {
     // A snapshot whose state or doc carries a prototype-shaped key anywhere is
     // refused whole: its ids/keys feed pos, births, regs, stash and doc writes,
     // and no honest peer ever produces one. Catch-up still arrives via ops.
-    if (hasProtoKey(rstate) || hasProtoKey(rdoc)) return res
-    this.lamport = Math.max(this.lamport, rstate.lamport)
+    // Each part counts depth so that a value sits one level down, as in a `set`: one an
+    // op may carry passes here too, and still does once it moves (stash, limbo, a slide).
+    const all: unknown = isObj(rdoc) && P(this.S, rdoc)
+    if (!Array.isArray(all)) return res
+    const own = all.map((s) => (isObj(s) && this.S.children ? { ...s, [this.S.children]: 0 } : s))
+    const kids = all.map((s) => isObj(s) && C(this.S, s as Slide))
+    if (hasProtoKey({ ...rstate, stash: 0, limbo: 0, txt: 0 }) || hasProtoKey({ ...rdoc, [this.S.parents]: 0 }, -1) ||
+      hasProtoKey([rstate.limbo, rstate.txt, own], -2) || hasProtoKey([rstate.stash, kids], -3)) return res
+    const good = this.goodSnapshot(rdoc, rstate)
+    if (!good) return res // before vv moves, so nothing counts as seen
+    ;[rdoc, rstate] = good
+    // Our clock also passes every accepted stamp up to CLOCK_FREE, so our next edit
+    // is newer. (An honest snapshot's clock covers them.) One further ahead must
+    // not: it stays in every later snapshot and would push us on at each merge.
+    if (isClock(rstate.lamport)) this.witness(rstate.lamport)
+    for (const r of [...[rstate.births, rstate.tombs, rstate.regs].flatMap((m) => Object.values(m)),
+      ...Object.values(rstate.pos).map((e) => e.r), ...Object.values(rstate.txt ?? {}).map((t) => t.sd)])
+      if (r[0] <= CLOCK_FREE) this.witness(r[0])
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
         this.vv[a] = s
@@ -1782,7 +1919,7 @@ export class SyncEngine {
     // whole-node assignments the remote saw and we didn't: their node value
     // supersedes our properties whose registers are older than the birth
     for (const id of rebirths) {
-      if (this.dead(id)) continue
+      if (id === DOC_NODE || this.dead(id)) continue
       const src = rNode(id)
       const dst = lNode(id)
       if (!src || !dst) continue
@@ -1810,7 +1947,7 @@ export class SyncEngine {
         const rstash = rstate.stash?.[nodeId]?.[key]
         if (src && src[key] !== undefined)
           (this.stash[nodeId] ??= {})[key] = { v: clone(src[key]), r: clone(rr) }
-        else if (rstash) (this.stash[nodeId] ??= {})[key] = clone(rstash)
+        else if (isStamp(rstash?.r)) (this.stash[nodeId] ??= {})[key] = clone(rstash)
         continue
       }
       const src = rNode(nodeId)
@@ -1949,6 +2086,7 @@ function applyTxtToState(st: TxtState, op: TxtOp): boolean {
   }
   for (const grp of op.ins ?? []) {
     let idx = 0
+    if (!grp.toks.length) continue // adds nothing: never progress
     if (grp.at !== '^') {
       idx = st.toks.findIndex((t) => t.id === grp.at) + 1
       if (idx === 0) continue // anchor unknown (older-seed remnant) — drop

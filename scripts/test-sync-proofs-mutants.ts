@@ -65,7 +65,7 @@ const MUTANTS: Array<{ name: string; row: string; edits: Edit[] }> = [
     from: "      case 'p':\n        this.notePresence(f.a, f.p, f.kp, f)",
     to: "      case 'p':\n        this.notePresence(f.a, f.p, f.kp ?? (f.p as { kp?: unknown }).kp, f)" }] },
   { name: 'the peer record keeps a nested proof field', row: 'rx: no peer record carries a proof field', edits: [{ file: SS,
-    from: '    this.peersMap.set(actor, { ...rest, actor, at: Date.now() })', to: '    this.peersMap.set(actor, { ...p, actor, at: Date.now() })' }] },
+    from: '    this.peersMap.set(actor, { ...rest, name:', to: '    this.peersMap.set(actor, { ...p, name:' }] },
   { name: 'the relay revoked note is not passed on', row: 'rx: the relay\'s revoked note reaches the transport\'s onRevoked', edits: [{ file: 'kernel/src/sync/online.ts',
     from: "      if (typeof env.p === 'string' && env.p) this.hooks.onRevoked?.(env.p)\n", to: '' }] },
   { name: 'joinFromDoc does not wire revocations to the session', row: 'rx: the joined transport\'s revoked note reaches the session', edits: [{ file: 'kernel/src/sync/online.ts',

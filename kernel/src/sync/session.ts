@@ -23,6 +23,7 @@
 import {
   SyncEngine,
   SYNC_V,
+  isOp,
   BLOB_INLINE_MAX,
   DOC_NODE,
   type BlobRef,
@@ -280,7 +281,7 @@ export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-l
  */
 export interface SyncNotice {
   code: RefusalCode
-  /** true = the change will never reach collaborators; false = retrying */
+  /** true = the change will never reach collaborators (too large); false = kept, and sent again */
   permanent: boolean
   /** how many ops were abandoned (0 when the refused frame wasn't ours to name) */
   ops: number
@@ -326,6 +327,12 @@ function tabActor(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
+/** The same catch-up is neither asked for nor answered again this soon. Without
+ *  this, one op whose gap never closes kept two copies answering each other. */
+const NEED_REPEAT_MS = 30_000
+/** A refusal that keeps the edit is told at most this often (as the transport
+ *  does for a rate limit). */
+const KEPT_NOTICE_MS = 60_000
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
@@ -389,6 +396,7 @@ export class SyncSession {
   private shadow = ''
   private docId = ''
   private log: Op[] = []
+  private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
   /** presence key proof: per-actor verification state (keyproof.ts) */
@@ -513,6 +521,7 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.logChanges++
     this.peersMap.clear()
     this.proofs.reset()
     this.proofGen++
@@ -711,6 +720,7 @@ export class SyncSession {
     const refs = doc.blobs ?? {}
     const creds = this.blobCreds()
     for (const [k, ref] of Object.entries(refs)) {
+      if (typeof ref?.key !== 'string' || typeof ref.mime !== 'string') continue // and try the rest
       if (doc.assets?.[k]) continue // already have the bytes
       if (this.fetching.has(ref.key)) continue
       this.fetching.add(ref.key)
@@ -781,6 +791,7 @@ export class SyncSession {
     void this.offloadAssets()
     if (!ops.length) return
     this.log.push(...ops)
+    this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
     if (this.showCfg) this.projectToAudience(ops)
   }
@@ -825,7 +836,7 @@ export class SyncSession {
   // --- remote frames --------------------------------------------------------
 
   private onFrame(f: Frame) {
-    if (f.pv !== SYNC_V) return // old-protocol frame (bare-id keys) — ignore
+    if (f.pv !== SYNC_V || typeof f.a !== 'string') return // old-protocol frame (bare-id keys) — ignore
     if (f.a === this.actor) return
     switch (f.t) {
       case 'hello': {
@@ -836,8 +847,9 @@ export class SyncSession {
         // nothing else would push) flow back to us — need→ops terminates
         this.pushPresence()
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+        // answered like a `need`: the same request is not answered again soon
         const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         // A fork's offline contributions aren't in the log — the log catch-up
         // above can't convey them. We snapshot them ONCE at our own hello, which
         // a peer that joins LATER misses; re-send to each genuinely new peer so
@@ -855,7 +867,7 @@ export class SyncSession {
         break
       case 'need': {
         const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         break
       }
       case 'p':
@@ -882,11 +894,22 @@ export class SyncSession {
     }
   }
 
+  private recent = new Map<string, number>()
+  private isNew(key: string): boolean {
+    const now = Date.now(), last = this.recent.get(key)
+    if (last !== undefined && Math.abs(now - last) < NEED_REPEAT_MS) return false
+    if (this.recent.size > 20) this.recent.clear() // a key holds a whole vv
+    this.recent.set(key, now)
+    return true
+  }
+
   applyRemote(ops: Op[]) {
+    // nothing else may be logged: every later batch and catch-up reads the log
+    ops = ops.filter(isOp)
     // make sure our own pending edits are diffed first (they pre-date the
     // remote batch locally; LWW settles the rest)
     this.flush()
-    for (const op of ops) if (!this.log.some((o) => o.a === op.a && o.s === op.s)) this.log.push(op)
+    for (const op of ops) if (!this.log.some((o) => o.a === op.a && o.s === op.s)) this.logChanges += this.log.push(op)
     this.applying = true
     // Before the document moves, not after: see captureView on the host shape.
     const view = this.host.captureView?.()
@@ -903,7 +926,7 @@ export class SyncSession {
     // (which reaches applyRemote via applyShowOps) has none and re-projects
     // nothing.
     if (this.showCfg) this.projectToAudience(ops)
-    if (this.state.gappedActors.length) {
+    if (this.state.gapKey && this.isNew(this.state.gapKey)) {
       this.send({ t: 'need', a: this.actor, vv: this.state.vv })
     }
   }
@@ -921,13 +944,19 @@ export class SyncSession {
       this.flush()
       this.applying = true
     }
-    const selChanged = this.host.clampView(view)
+    let selChanged = false
+    this.quietly(() => { selChanged = this.host.clampView(view) })
     this.shadow = JSON.stringify(store.doc)
     store.doc.modified = new Date().toISOString()
     store.setDirty(true)
-    for (const ev of this.host.changeEvents) store.emit(ev)
-    if (structure) for (const ev of this.host.structureEvents) store.emit(ev)
-    if (selChanged) store.emit('selection')
+    for (const ev of this.host.changeEvents) this.quietly(() => store.emit(ev))
+    if (structure) for (const ev of this.host.structureEvents) this.quietly(() => store.emit(ev))
+    if (selChanged) this.quietly(() => store.emit('selection'))
+  }
+
+  /** A view that throws while redrawing must not stop sync. */
+  private quietly(fn: () => void) {
+    try { fn() } catch (err) { console.error('[bento-sync] a view failed', err) }
   }
 
   // --- presence -------------------------------------------------------------
@@ -1237,7 +1266,11 @@ export class SyncSession {
   private touchPeer(actor: string, p: PresenceInfo) {
     // a key proof belongs on the frame, never in the peer record an app reads
     const { kp: _kp, idk: _k, idh: _h, ik: _i, idp: _p, ...rest } = p as PresenceInfo & { kp?: unknown; idk?: unknown; idh?: unknown; ik?: unknown; idp?: unknown }
-    this.peersMap.set(actor, { ...rest, actor, at: Date.now() })
+    // the views read these as they are: one wrong-typed field must not make them throw
+    const { name, color, slide, sel, editing, pub, role } = rest
+    const str = <T>(x: T) => (typeof x === 'string' ? x : undefined)
+    this.peersMap.set(actor, { ...rest, name: str(name) ?? '', color: str(color) ?? '', slide: str(slide) ?? '',
+      sel: Array.isArray(sel) ? sel : [], editing: str(editing), pub: str(pub), role: str(role), actor, at: Date.now() })
     this.emitPeers()
   }
 
@@ -1265,7 +1298,7 @@ export class SyncSession {
   }
 
   private emitPeers() {
-    this.peerListeners.forEach((fn) => fn())
+    this.peerListeners.forEach((fn) => this.quietly(fn))
   }
 
   // --- relay refusals -------------------------------------------------------
@@ -1368,11 +1401,16 @@ export class SyncSession {
     this.noticeListeners.forEach((fn) => fn(n))
   }
 
+  /** when each kind of kept-edit refusal was last told (see refused) */
+  private lastKeptNotice = new Map<RefusalCode, number>()
+
   /**
-   * A transport reports that the relay refused a frame. For the PERMANENT
-   * codes the named ops can never be delivered, so they leave the resend log.
+   * A transport reports that the relay refused a frame. Only 'too-large' is
+   * permanent: the named ops can never be delivered, so they leave the resend
+   * log. 'room-full' and 'storage-failed' are not the edit's fault: those ops
+   * stay in the log, and the next reconnect sends them again.
    *
-   * Why dropping is the right call, and why it is narrow: `missingFor` answers
+   * Why dropping a too-large edit is the right call, and why it is narrow: `missingFor` answers
    * every peer `need` (and `onRelayReady`) out of `log`, so an op the relay
    * will always refuse would be re-offered, re-sent, re-refused — forever.
    * That loop is the bug this exists to break. The price is real and cannot be
@@ -1384,13 +1422,24 @@ export class SyncSession {
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
-    if (doomed.length) {
+    // Only size is the edit's own fault. A full room or failed storage is not: the
+    // edits stay in the log, and the next reconnect sends them.
+    if (doomed.length && code === 'too-large') {
       const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
       this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      this.logChanges++
+    }
+    // A kept edit is sent again at the next reconnect, and every refusal of it
+    // would say the same thing again: one notice a minute for each code.
+    if (code !== 'too-large') {
+      const now = Date.now(), last = this.lastKeptNotice.get(code)
+      if (last !== undefined && Math.abs(now - last) < KEPT_NOTICE_MS) return
+      this.lastKeptNotice.set(code, now)
     }
     this.emitNotice({
       code,
-      permanent: code !== 'rate-limited',
+      // only a change too large on its own is gone for good; the others stay in the log
+      permanent: code === 'too-large',
       ops: doomed.length,
       ...(this.host.carriesMedia(doomed) ? { media: true } : {}),
       ...(opts?.snapshot ? { snapshot: true } : {}),
