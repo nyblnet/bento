@@ -281,12 +281,12 @@ jobs:
     const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('still waiting'), ms))])
     const deaf = ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]
     const t0 = Date.now()
-    const r = await within(run(process.execPath, deaf, { cwd: tmp, timeout: 500, group: true, killGrace: 1000 }), 8000)
+    const r = await within(run(process.execPath, deaf, { cwd: tmp, timeout: 300, group: true, killGrace: 700 }), 8000)
     ok(r !== 'still waiting' && r.timedOut && r.code === 124 && /timed out/.test(r.out), `a step that ignores SIGTERM (as Playwright's handler makes a rig) is stopped and named a timeout (${r === 'still waiting' ? r : `${r.code}, ${Date.now() - t0} ms`})`)
-    ok(r !== 'still waiting' && r.ms >= 1400, 'and it outlived the SIGTERM: the SIGKILL ended it (positive control for the escalation)')
+    ok(r !== 'still waiting' && r.ms >= 950, 'and it outlived the SIGTERM: the SIGKILL ended it (positive control for the escalation)')
     // control: the same step with SIGTERM alone is still running well after its limit
-    const soft = run(process.execPath, deaf, { cwd: tmp, timeout: 500, group: true, killGrace: 60_000 })
-    ok(await within(soft, 3000) === 'still waiting', 'control: without the SIGKILL it is still running 3 s on (the stall the limit exists for)')
+    const soft = run(process.execPath, deaf, { cwd: tmp, timeout: 300, group: true, killGrace: 60_000 })
+    ok(await within(soft, 2000) === 'still waiting', 'control: without the SIGKILL it is still running 2 s on (the stall the limit exists for)')
     const pid = [...(await import('./lib/run-step.mjs')).running].at(-1)
     try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ }
     await soft
