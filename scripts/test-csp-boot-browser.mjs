@@ -38,6 +38,7 @@ try {
   const doctored = (name, text) => { const p = join(dir, `${name}.html`); writeFileSync(p, text); return p }
 
   const base = await bootUnderPins(browser, shellPath, pins)
+  const boots = [base.bootMs]
   ok(base.expected.length === 2 && base.unexpected.length === 0, `genuine: exactly the loader's two fallbacks (${base.expected.length} expected, ${base.unexpected.length} unexpected)`)
 
   for (const [name, text] of [
@@ -46,6 +47,7 @@ try {
     ["a <script> on the loader's closing line, after it", html.slice(0, closeAt) + evil + html.slice(closeAt)],
   ]) {
     const r = await bootUnderPins(browser, doctored(name.replace(/\W+/g, '-'), text), pins)
+    boots.push(r.bootMs)
     // Not just "something was unexpected": the EXCUSED refusals must be the
     // loader's own (inside its text) and the injected one must be among the
     // UNEXPECTED. A count alone passes when a defence excuses the WRONG refusal
@@ -78,11 +80,17 @@ try {
   }
 
   const wrong = { ...pins, scriptSrc: ['sha256-' + 'A'.repeat(43) + '=', pins.scriptSrc[1]] }
-  // the genuine shell boots in well under a second here; a refused loader can
-  // never run later (nothing else may execute to start it), so 5 s, not 30, is
-  // the window. Control: the same window with the right pins boots.
-  ok(await bootUnderPins(browser, shellPath, pins, async () => {}, { bootTimeout: 5000 }).then(() => true, () => false), 'control: the right pins boot within the 5 s window')
-  ok(await bootUnderPins(browser, shellPath, wrong, async () => {}, { bootTimeout: 5000 }).then(() => false, () => true), 'a wrong loader pin: the app never boots (5 s)')
+  // A wrong pin is judged over a window sized from THIS run's own boots, not a
+  // fixed 30 s: ten times the slowest boot above, and never under 5 s. A refused
+  // loader can never run later (nothing else may execute to start it), so the
+  // window only has to outlast a slow boot; tied to the boots just measured, it
+  // grows with the machine's load, and a boot that has slowed down widens it
+  // instead of passing as "never booted".
+  const slowest = Math.max(...boots)
+  const wait = Math.max(5000, Math.ceil(10 * slowest))
+  const { loadavg } = await import('node:os')
+  ok(boots.length === 4 && boots.every((ms) => ms > 0) && wait >= 10 * slowest, `the wrong-pin window is ${(wait / 1000).toFixed(1)} s: ten times the slowest of ${boots.length} boots (${boots.map((ms) => Math.round(ms)).join(', ')} ms; load ${loadavg()[0].toFixed(1)})`)
+  ok(await bootUnderPins(browser, shellPath, wrong, async () => {}, { bootTimeout: wait }).then(() => false, () => true), `a wrong loader pin: the app never boots (${(wait / 1000).toFixed(1)} s)`)
 } finally {
   await browser.close()
 }

@@ -58,15 +58,16 @@ async function servedPage(browser, shellPath, policy, bootTimeout = 30000) {
   })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
+  const t0 = performance.now()
   await page.goto(DOC_URL)
   await page.waitForFunction(() => window.bento?.doc, null, { timeout: bootTimeout })
-  return { context, page, log, violations, errors }
+  return { context, page, log, violations, errors, bootMs: performance.now() - t0 }
 }
 
 /**
  * Boot `shellPath` under its pins and run `drive(page)`. Returns the loader's
  * expected refusals, every OTHER refusal (`unexpected`; [] = pass) and page
- * errors. `bootTimeout` (30 s) bounds the wait for the app to boot. Throws if the browser's log and its violation events disagree, since
+ * errors, and how long the boot took (`bootMs`, from navigation to window.bento). `bootTimeout` (30 s) bounds the wait for the app to boot. Throws if the browser's log and its violation events disagree, since
  * then neither can be trusted to have seen everything.
  */
 export async function bootUnderPins(browser, shellPath, pins, drive = async (p) => { await p.waitForTimeout(2000) }, { bootTimeout } = {}) {
@@ -102,7 +103,7 @@ export async function bootUnderPins(browser, shellPath, pins, drive = async (p) 
   const logged = s.log.filter((m) => m.level === 'error' && /Content Security Policy/.test(m.text)).length
   const loggable = enforced.filter((v) => v.blockedURI !== 'eval').length
   if (logged !== loggable) throw new Error(`csp-boot: ${loggable} non-eval refusals fired but the browser logged ${logged}: cannot judge them`)
-  return { expected, unexpected, errors: s.errors }
+  return { expected, unexpected, errors: s.errors, bootMs: s.bootMs }
 }
 
 /**
