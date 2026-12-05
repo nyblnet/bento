@@ -81,9 +81,12 @@ async function run(refuse) {
   } finally { await browser.close() }
 }
 
+// the two hosts are separate browsers whose time is the autosave debounce:
+// both run at once, and their rows print in the same order as before
+const [refused, kept] = await Promise.all([run(true), run(false)])
 console.log('\na host that refuses the recovery copy\n')
 {
-  const r = await run(true)
+  const r = refused
   ok(r.first.sets >= 1, `the editor asked the host to keep a recovery copy (${r.first.sets})`)
   ok(r.first.shown && r.first.text === NOTICE, `the save status says recovery is off ("${r.first.text}")`)
   ok(r.held, 'and holds it long enough to read')
@@ -95,7 +98,7 @@ console.log('\na host that refuses the recovery copy\n')
 
 console.log('\na host that keeps it (the control)\n')
 {
-  const r = await run(false)
+  const r = kept
   ok(r.first.sets >= 1 && r.second.notices === 0 && r.first.text !== NOTICE, `no recovery-off message (${r.second.notices})`)
 }
 

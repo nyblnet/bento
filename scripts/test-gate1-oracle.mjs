@@ -192,10 +192,9 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const engines = (process.env.ORACLE_ENGINES || 'chromium,webkit').split(',').map((e) => e.trim()).filter(Boolean)
 const browsers = []
 for (const e of engines) browsers.push({ engine: e, b: await pw[e].launch(e === 'chromium' ? { executablePath: process.env.CHROME_PATH, headless: true } : { headless: true }) })
-let browser = browsers[0].b
 const URL_ = 'https://bento-oracle.test/doc.html'
 const AWAY = 'https://bento-oracle.test/away'
-async function whatRan(html) {
+async function whatRan(html, browser) {
   const context = await browser.newContext()
   let beacons = 0, allowed = 0
   // the refresh target is served (an aborted one leaves WebKit where it was, so a
@@ -227,9 +226,8 @@ let failures = 0, checks = 0
 const ok = (cond, what) => { checks++; if (cond) console.log('  ok    ' + what); else { failures++; console.log('  FAIL  ' + what) } }
 /** What ran in EVERY engine; a mutant is clean only if it's clean in all of them. */
 async function whatRanEverywhere(html) {
-  const out = []
-  for (const { engine, b } of browsers) { browser = b; out.push({ engine, ...(await whatRan(html)) }) }
-  return out
+  // the engines are separate browsers: they look at the same file at the same time
+  return Promise.all(browsers.map(async ({ engine, b }) => ({ engine, ...(await whatRan(html, b)) })))
 }
 const onlyPinned = (r) => r.errors === 0 && r.ran.length === 2 && r.ran.includes('loader') && r.ran.includes('remover') &&
   !r.away && r.ids[0] === 'SCRIPT:RT1' && r.ids[1] === 'SCRIPT:CSS1' && r.beacons === 0
@@ -257,12 +255,25 @@ try {
     console.log(`\n${label} ${seed}: ${cases} mutants`)
     const r = rng(seed)
     let genuineCount = 0, bad = 0, allowedFetches = 0
+    // every mutant from the seed first, in order (the same set as one at a time),
+    // then each is judged; up to 4 at once, since most of a case is the 400 ms
+    // look at what ran. Failures print in case order.
+    const all = Array.from({ length: cases }, (_, n) => ({ n, html: mutant(r, n).html }))
+    const found = new Array(cases)
+    let next = 0
+    await Promise.all(Array.from({ length: Math.max(1, Number(process.env.BENTO_RIG_JOBS) || 4) }, async () => {
+      while (next < all.length) {
+        const { n, html } = all[next++]
+        const v = await verifyServed(html, history)
+        if (v.verdict !== 'genuine') { found[n] = { genuine: false }; continue }
+        found[n] = { genuine: true, html, seen: await whatRanEverywhere(html) }
+      }
+    }))
     for (let n = 0; n < cases; n++) {
-      const { html } = mutant(r, n)
-      const v = await verifyServed(html, history)
-      if (v.verdict !== 'genuine') continue
+      const f = found[n]
+      if (!f.genuine) continue
       genuineCount++
-      const seen = await whatRanEverywhere(html)
+      const { html, seen } = f
       if (seen.some((r) => r.allowed > 0)) allowedFetches++
       const dirty = seen.filter((r) => !onlyPinned(r))
       if (dirty.length) {

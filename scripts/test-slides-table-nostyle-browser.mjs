@@ -23,10 +23,11 @@ import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { queue, routed, say } = await import('./lib/rig-parallel.mjs')
 
 let checks = 0
 let failures = 0
-function ok(cond, msg) {
+function okDirect(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
@@ -57,6 +58,10 @@ const CASES = {
 }
 const GIVEN = { borderWidth: 3, borderColor: '#ff0000', fontSize: 22 }
 
+// each case is its own page (its own context), and most of a case is the boot
+// splash's hold: cases run side by side (lib/rig-parallel.mjs)
+const ok = routed(okDirect)
+const q = queue()
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 async function page(doc) {
   const file = join(dir, `d${Math.random().toString(36).slice(2)}.bento.html`)
@@ -96,8 +101,8 @@ const verdict = (name, r, errors) => {
 }
 
 try {
-  for (const [name, el] of Object.entries(CASES)) {
-    console.log(`\n${name}\n`)
+  for (const [name, el] of Object.entries(CASES)) q.run(async () => {
+    say(`\n${name}\n`)
     // 1. boot
     {
       const { p, errors } = await page(deck(el))
@@ -124,7 +129,8 @@ try {
       verdict('Replace from JSON', await selectTable(p), errors)
       await p.close()
     }
-  }
+  })
+  await q.drain(okDirect, 4)
 
   console.log('\na style that was given is kept\n')
   const { p, errors } = await page(deck(table({ style: GIVEN })))
