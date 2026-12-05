@@ -495,6 +495,9 @@ async function runStepOnce(c, key) {
     ...slotEnv, ...memEnv,
     ...(memEnv.BENTO_JOB_MEMORY ? { BENTO_JOB_RUN_MB: String(Math.ceil(stepMb(s))) } : {}),
     BENTO_JOB_RUNS_FILE: join(tmp, 'runs'),
+    // the app a release check is for: a rig's --require-built then demands that
+    // app's shell, the only one the release builds for it (lib/required-shells.mjs)
+    ...(opts.release ? { BENTO_RELEASE_APP: opts.release } : {}),
     GITHUB_WORKSPACE: ROOT, RUNNER_TEMP: tmp,
     PATH: `${join(ROOT, 'scripts', 'ci')}:${process.env.PATH}`,
   }
