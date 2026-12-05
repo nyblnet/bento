@@ -25,6 +25,7 @@ import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { cases } = await import('./lib/rig-parallel.mjs')
 
 let checks = 0
 let failures = 0
@@ -69,7 +70,8 @@ const LONG = 'Maximiliana Alexandrovna Featherstonehaugh-Wolfeschlegelsteinhause
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let sockets = 0
 try {
-  for (const width of [390, 320]) {
+  // the two widths are separate contexts, side by side (lib/rig-parallel.mjs)
+  await cases([390, 320], async (width, ok) => {
     const ctx = await browser.newContext({ viewport: { width, height: 760 }, locale: 'en-US', hasTouch: true })
     await ctx.route(/^https?:/, (r) => r.abort())
     await ctx.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
@@ -92,10 +94,9 @@ try {
     })
     const folded = await openShare()
     ok(folded, `${width}px: Share is folded into ⋯ (the case under test)`)
-    await p.evaluate(() => [...document.querySelectorAll('.ed-share-pop button')].find((b) => /Go live/.test(b.getAttribute('aria-label') || b.textContent))?.click())
-    await p.waitForTimeout(500)
-
-    // one collaborator with a long name, on the same-machine channel
+    // one collaborator with a long name, on the same-machine channel: listening
+    // BEFORE going live, so the editor's hello is answered at once rather than
+    // its next beat, seconds later
     await p.evaluate(({ docId, LONG }) => {
       const ch = new BroadcastChannel(`bento-sync-${docId}`)
       ch.onmessage = (e) => {
@@ -104,6 +105,9 @@ try {
         ch.postMessage({ pv: e.data.pv, t: 'p', a: 'rig-long', p: { name: LONG, color: '#8FA3BF', slide: window.bento.doc.slides[0].id, sel: [], role: 'editor' } })
       }
     }, { ...info, LONG })
+    await p.evaluate(() => [...document.querySelectorAll('.ed-share-pop button')].find((b) => /Go live/.test(b.getAttribute('aria-label') || b.textContent))?.click())
+    await p.waitForTimeout(500)
+
     await p.waitForFunction(() => document.querySelectorAll('.ed-share-peers .ed-share-peer').length >= 1, null, { timeout: 10000 })
     // the "joined" toast is transient and floats over the bottom of the screen;
     // wait it out so the tap test measures the popover, not the toast
@@ -139,7 +143,7 @@ try {
     ok(errors.length === 0, `${width}px: no page errors${errors.length ? ': ' + errors[0] : ''}`)
     if (process.env.RIG_SHOT) await p.screenshot({ path: process.env.RIG_SHOT.replace('.png', `-${width}.png`) })
     await ctx.close()
-  }
+  }, { jobs: 2, ok })
   console.log(`  (WebSockets closed by the rig: ${sockets})`)
 } finally {
   await browser.close()

@@ -25,6 +25,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import { refusePointerLock } from './lib/rig-no-pointer-lock.mjs'
+import { cases, visible } from './lib/rig-parallel.mjs'
 // every catalog's word for Custom, as the tile shows it (no ellipsis)
 const I18N = new URL('../slides/src/i18n/', import.meta.url)
 const CUSTOM_WORDS = [...readdirSync(I18N).filter((f) => f.endsWith('.ts') && f !== 'packed.ts').map((f) => new URL(f, I18N)), ...readdirSync(new URL('packs/', I18N)).map((f) => new URL(`packs/${f}`, I18N))]
@@ -39,7 +40,9 @@ function ok(cond, msg) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  for (const locale of ['en-US', 'pt-BR', 'de-DE']) {
+  // each locale is its own context, and most of its time is waiting on frames,
+  // so the locales run side by side (lib/rig-parallel.mjs)
+  await cases(['en-US', 'pt-BR', 'de-DE'], async (locale, ok) => {
     const tag = `[${locale}]`
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale })
     await ctx.route(/^https?:/, (r) => r.abort())
@@ -52,40 +55,61 @@ try {
     const width = await p.evaluate(() => Math.round(document.querySelector('.ed-props').getBoundingClientRect().width))
 
     const over = new Set(), cut = new Set(), lap = new Set()
-    const measure = () => p.evaluate(() => {
-      const h = document.querySelector('.ed-props'), pr = h.getBoundingClientRect()
-      const name = (c) => (c.closest('.ed-row')?.firstElementChild?.textContent || c.textContent || c.tagName).trim().slice(0, 32)
-      const o = [...h.querySelectorAll('button, select, input, span, label, p')].filter((c) => c.offsetParent && c.getBoundingClientRect().right > pr.right - 1).map(name)
-      const m = document.createElement('canvas').getContext('2d')
-      // a value longer than the whole panel may ellipsise — once it HAS the full width
-      const t = [...h.querySelectorAll('select')].filter((s) => s.offsetParent && !s.parentElement.classList.contains('ed-row-stack')).filter((s) => {
-        m.font = getComputedStyle(s).font
-        return m.measureText(s.options[s.selectedIndex]?.text ?? '').width > s.clientWidth - 20
-      }).map((s) => `${name(s)}: ${s.options[s.selectedIndex]?.text}`)
-      // an in-field label must end before its value starts (pt 'Desfoque atrás' once ran into its 0)
-      const lap = [...h.querySelectorAll('.ed-mini')].filter((x) => x.offsetParent).filter((x) => {
-        const sp = x.querySelector(':scope > span'), inp = x.querySelector('input')
-        if (!sp || !inp) return false
-        const l = sp.getBoundingClientRect(), f = inp.getBoundingClientRect()
-        return l.right > f.left + parseFloat(getComputedStyle(inp).paddingLeft) + 0.5
-      }).map((x) => x.querySelector(':scope > span').textContent)
-      return { o, t, lap }
-    })
+    // the walk runs inside the page: a click on a layer row or a tab rebuilds the
+    // inspector synchronously (store events, panels.ts rebuild); two animation
+    // frames then let what settles after layout (ResizeObserver, fitTabNames) run
+    // before each measurement
+    ok(await visible(p), `${tag} the page is visible: its animation frames run`)
+    const walk = (ids) => p.evaluate(async (ids) => {
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      const measure = () => {
+        const h = document.querySelector('.ed-props'), pr = h.getBoundingClientRect()
+        const name = (c) => (c.closest('.ed-row')?.firstElementChild?.textContent || c.textContent || c.tagName).trim().slice(0, 32)
+        const o = [...h.querySelectorAll('button, select, input, span, label, p')].filter((c) => c.offsetParent && c.getBoundingClientRect().right > pr.right - 1).map(name)
+        const m = document.createElement('canvas').getContext('2d')
+        // a value longer than the whole panel may ellipsise — once it HAS the full width
+        const t = [...h.querySelectorAll('select')].filter((s) => s.offsetParent && !s.parentElement.classList.contains('ed-row-stack')).filter((s) => {
+          m.font = getComputedStyle(s).font
+          return m.measureText(s.options[s.selectedIndex]?.text ?? '').width > s.clientWidth - 20
+        }).map((s) => `${name(s)}: ${s.options[s.selectedIndex]?.text}`)
+        // an in-field label must end before its value starts (pt 'Desfoque atrás' once ran into its 0)
+        const lap = [...h.querySelectorAll('.ed-mini')].filter((x) => x.offsetParent).filter((x) => {
+          const sp = x.querySelector(':scope > span'), inp = x.querySelector('input')
+          if (!sp || !inp) return false
+          const l = sp.getBoundingClientRect(), f = inp.getBoundingClientRect()
+          return l.right > f.left + parseFloat(getComputedStyle(inp).paddingLeft) + 0.5
+        }).map((x) => x.querySelector(':scope > span').textContent)
+        return { o, t, lap }
+      }
+      const out = { o: [], t: [], lap: [], missing: 0, measured: 0 }
+      for (const id of ids) {
+        if (id) {
+          const row = document.querySelector(`.ed-layer[data-id="${id}"]`)
+          if (!row) { out.missing++; continue }
+          row.click()
+        }
+        await frames()
+        for (const tab of document.querySelectorAll('.ed-props .ed-tabs [role=tab]')) {
+          tab.click()
+          await frames()
+          const r = measure()
+          out.o.push(...r.o); out.t.push(...r.t); out.lap.push(...r.lap); out.measured++
+        }
+      }
+      return out
+    }, ids)
     const n = await p.evaluate(() => window.bento.doc.slides.length)
+    let missing = 0, measured = 0
     for (let s = 0; s < n; s++) {
       await p.locator('.ed-sidebar .ed-thumb').nth(s).evaluate((x) => x.click()); await p.waitForTimeout(120)
       const ids = await p.evaluate((s) => window.bento.doc.slides[s].elements.map((e) => e.id), s)
-      for (const id of [null, ...ids]) {
-        if (id) await p.evaluate((id) => document.querySelector(`.ed-layer[data-id="${id}"]`)?.click(), id)
-        else await p.keyboard.press('Escape')
-        await p.waitForTimeout(60)
-        for (const t of await p.locator('.ed-props .ed-tabs [role=tab]').all()) {
-          await t.click()
-          const r = await measure()
-          r.o.forEach((x) => over.add(x)); r.t.forEach((x) => cut.add(x)); r.lap.forEach((x) => lap.add(x))
-        }
-      }
+      // the slide itself (Escape: nothing selected), then each element
+      await p.keyboard.press('Escape')
+      const r = await walk([null, ...ids])
+      r.o.forEach((x) => over.add(x)); r.t.forEach((x) => cut.add(x)); r.lap.forEach((x) => lap.add(x))
+      missing += r.missing; measured += r.measured
     }
+    ok(missing === 0 && measured > 300, `${tag} every element's layer row was there to click, every tab measured (${measured} measurements)`)
     ok(width <= 270, `${tag} measured at the default width (${width}px)`)
     ok(over.size === 0, `${tag} nothing reaches past the panel's edge${over.size ? ': ' + [...over].join(' | ') : ''}`)
     ok(cut.size === 0, `${tag} no dropdown cuts off its value${cut.size ? ': ' + [...cut].join(' | ') : ''}`)
@@ -223,7 +247,7 @@ try {
     }
     ok(errors.length === 0, `${tag} no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
     await ctx.close()
-  }
+  }, { jobs: 3, ok })
 } finally {
   await browser.close()
 }

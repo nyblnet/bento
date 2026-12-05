@@ -18,16 +18,18 @@
 //   7. At 1280, 768 and 390 no bar control overlaps another.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { queue, routed } = await import('./lib/rig-parallel.mjs')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
 
 let checks = 0
 let failures = 0
-function ok(cond, msg) {
+function okDirect(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 const run = async (fn) => { try { await fn() } catch (e) { ok(false, `threw: ${String(e.message).split('\n')[0]}`) } }
 
+const ok = routed(okDirect)
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const open = async (width) => {
@@ -124,9 +126,11 @@ try {
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
   await ctx.close()
 
-  console.log('\n8. Menus fit their rows, in every language\n')
+  // 8 and 7 open their own contexts: queued and run side by side (lib/rig-parallel.mjs)
+  const q = queue()
+  q.head('\n8. Menus fit their rows, in every language\n')
   for (const [w, h] of [[1440, 900], [1280, 800]]) for (const lang of ['en', 'pt', 'de']) {
-    await run(async () => {
+    q.run(async () => {
       const c = await browser.newContext({ viewport: { width: w, height: h } })
       await c.addInitScript((l) => { try { localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-lang', l) } catch {} }, lang)
       await c.route(/^https?:/, (r) => r.abort())
@@ -169,9 +173,9 @@ try {
     })
   }
 
-  console.log('\n7. Nothing overlaps on the bar\n')
+  q.head('\n7. Nothing overlaps on the bar\n')
   for (const w of [1280, 768, 390]) {
-    await run(async () => {
+    q.run(async () => {
       const s = await open(w)
       const n = await s.p.evaluate(() => {
         const rs = [...document.querySelectorAll('.ed-topbar .ed-btn, .ed-topbar .ed-logo, .ed-topbar .ed-title')]
@@ -188,6 +192,7 @@ try {
       await s.ctx.close()
     })
   }
+  await q.drain(okDirect, 4)
 } finally {
   await browser.close()
 }
