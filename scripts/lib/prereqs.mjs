@@ -23,7 +23,12 @@ export const TOOLCHAINS = [
   { re: /\bcargo\b/, name: 'Rust (cargo)', probe: ['cargo', ['--version']] },
   { re: /(?:^|\s)\.\/gradlew\b|\bgradle\b/, name: 'a JDK', probe: ['java', ['-version']] },
   { re: /\bpython3\b/, name: 'python3', probe: ['python3', ['--version']] },
+  // (a rig that drives a device needs adb AND a device or emulator that answers it)
+  { re: /\bexecFileSync\(\s*['"]adb['"]|(?:^|\s)adb\s/, name: 'a connected Android device or emulator (adb)', probe: ['adb', ['devices']], ok: (out) => /\tdevice$/m.test(out) },
 ]
+
+/** Code without its comments: a comment naming ./gradlew is not a call to it. */
+const uncommented = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1').replace(/^\s*#[^\n]*/gm, '')
 
 /**
  * The browser engines a step drives: one its run text or env names
@@ -68,8 +73,8 @@ export function missingFor(steps, { catalog, graph, engines, version = '', probe
   const tools = new Map()
   const toolOk = (t) => {
     if (!tools.has(t.name)) {
-      const r = probe(t.probe[0], t.probe[1], { stdio: 'ignore', timeout: 30_000 })
-      tools.set(t.name, r.status === 0)
+      const r = probe(t.probe[0], t.probe[1], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 })
+      tools.set(t.name, r.status === 0 && (!t.ok || t.ok(String(r.stdout ?? ''))))
     }
     return tools.get(t.name)
   }
@@ -80,8 +85,8 @@ export function missingFor(steps, { catalog, graph, engines, version = '', probe
       const lack = enginesOf(s, catalog, graph).filter((e) => !engines.get(e))
       if (lack.length) why.push(`Playwright's ${lack.join(' and ')} is not installed here (npx playwright@${version} install ${lack.join(' ')})`)
     }
-    const text = [s.run, ...s.scripts.map((f) => graph.read(f) ?? '')].join('\n')
-    for (const t of TOOLCHAINS) if (t.re.test(text) && !toolOk(t)) why.push(`${t.name} is missing here (${t.probe.flat().join(' ')} failed)`)
+    const text = uncommented([s.run, ...s.scripts.map((f) => graph.read(f) ?? '')].join('\n'))
+    for (const t of TOOLCHAINS) if (t.re.test(text) && !toolOk(t)) why.push(`${t.name} is missing here (${t.probe.flat().join(' ')} ${t.ok ? 'found none' : 'failed'})`)
     if (why.length) out.set(s.id, why.join('; '))
   }
   return out

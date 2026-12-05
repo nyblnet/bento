@@ -87,7 +87,7 @@ try {
   put('scripts/test-dash-x.ts', "import '../dash/src/main.ts'\n")
   put('scripts/test-home-x.mjs', "import '../home/web/app.mjs'\nimport { a } from '../kernel/src/a.ts'\nconsole.log(a)\n")
   put('scripts/test-gate-user.mjs', "import { gate } from './shell-gate.mjs'\nconst s = '../dash/dist-single/Bento_Dash.bento.html'\n")
-  put('.github/actions/validate-x/action.yml', `name: validate-x
+  put('.github/actions/validate-shared/action.yml', `name: validate-shared
 runs:
   using: composite
   steps:
@@ -146,7 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/validate-x
+      - uses: ./.github/actions/validate-shared
   x-browser:
     runs-on: ubuntu-latest
     steps:
@@ -156,6 +156,25 @@ jobs:
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - run: node scripts/test-ui-browser.mjs
+`)
+  put('scripts/test-zone-x.mjs', "import { a } from '../kernel/src/a.ts'\nconsole.log(a)\n")
+  put('.github/actions/validate-home/action.yml', `name: validate-home
+runs:
+  using: composite
+  steps:
+    - name: zone-x
+      shell: bento-step {0}
+      run: node scripts/test-zone-x.mjs
+`)
+  put('.github/workflows/ci-home.yml', `name: CI (home)
+on:
+  workflow_dispatch:
+jobs:
+  validate-home:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/validate-home
 `)
   git('init', '-q', '-b', 'main')
   const base = commit('base')
@@ -205,7 +224,7 @@ jobs:
   }
   {
     const { by } = planOf(() => {
-      const f = join(tmp, '.github/actions/validate-x/action.yml')
+      const f = join(tmp, '.github/actions/validate-shared/action.yml')
       writeFileSync(f, readFileSync(f, 'utf8').replace('run: node scripts/test-lonely.ts', 'run: node --no-warnings scripts/test-lonely.ts'))
     })
     ok(by('lonely').distance === 0, 'a step whose CI definition changed is at distance 0')
@@ -253,13 +272,14 @@ jobs:
     ok(at(all, 'dash-x').distance !== Infinity && at(rel, 'dash-x').distance === Infinity, 'a dash rig reaching the same kernel file through dash/src runs in the full plan (control) but not in slides\' release')
     ok(at(all, 'home-x').distance !== Infinity && at(rel, 'home-x').distance === Infinity, 'a rig of another product (home/web) importing that kernel file directly is that product\'s: not in slides\' release')
     ok(at(rel, 'gate-user').distance === Infinity, 'a rig running the shell gate on another app\'s shell is that app\'s, though the gate is release machinery')
+    ok(at(all, 'zone-x').distance !== Infinity && at(rel, 'zone-x').distance === Infinity, 'a rig registered in another product\'s CI file (validate-home), reading only shared kernel code, is that product\'s')
     ok(rel.scope.out.some((x) => x.name === 'dash-x') && rel.scope.out.some((x) => x.name === 'home-x'), 'and the plan says what it left to the other releases')
   }
 
   console.log('\nprerequisites are checked before the run: NOT RUN, with what is missing')
   {
     const { enginesOf, missingFor } = await import('./lib/prereqs.mjs')
-    const texts = { 'scripts/test-w.mjs': "for (const e of ['chromium', 'webkit']) await pw[e].launch()\n", 'scripts/test-c.mjs': 'await pw.chromium.launch()\n', 'scripts/test-sw.mjs': "execFileSync('xcodebuild', ['test'])\n" }
+    const texts = { 'scripts/test-w.mjs': "for (const e of ['chromium', 'webkit']) await pw[e].launch()\n", 'scripts/test-c.mjs': 'await pw.chromium.launch()\n', 'scripts/test-sw.mjs': "execFileSync('xcodebuild', ['test'])\n", 'scripts/test-dev.mjs': "// needs the debug build (./gradlew installDebug in home/android)\nconst adb = (...a) => execFileSync('adb', a)\n" }
     const graph = { has: (f) => f in texts, imports: new Map(), read: (f) => texts[f] ?? null }
     const catalog = { jobs: [{ id: 'j', steps: [{ run: '"$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit' }] }] }
     const step = (id, script, extra = {}) => ({ id, run: `node ${script}`, env: {}, job: 'j', needs: ['browser'], scripts: [script], ...extra })
@@ -271,6 +291,10 @@ jobs:
     ok(/webkit is not installed/.test(miss.get('w') ?? '') && /webkit/.test(miss.get('e') ?? ''), 'webkit missing: its rigs are NOT RUN, named, with the install command')
     ok(!miss.has('c'), 'control: a chromium-only rig in the same job runs')
     ok(/Xcode is missing/.test(miss.get('sw') ?? ''), 'a toolchain whose check command fails: NOT RUN')
+    const dev = { ...step('dev', 'scripts/test-dev.mjs'), needs: [] }
+    const noDevice = missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === 'adb' ? { status: 0, stdout: 'List of devices attached\n\n' } : { status: 1 }) })
+    ok(/Android device or emulator/.test(noDevice.get('dev') ?? '') && !/JDK/.test(noDevice.get('dev') ?? ''), 'a device rig: adb with no device attached is its missing need; ./gradlew in a comment is not a JDK need')
+    ok(!missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === 'adb' ? { status: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' } : { status: 1 }) }).has('dev'), 'control: with a device attached it runs')
     ok(missingFor([w], { catalog, graph, engines: null, probe: () => ({ status: 0 }) }).size === 0, 'engines not known yet (Playwright not installed): not judged now (check.mjs judges them once it is, before any step)')
     ok(/NOT RUN 1 for a prerequisite missing here/.test(summaryLine({ sha: 'c7', ok: false, failures: [], counts: {}, notRun: [{ id: 'w', prereq: true }] })), 'a release result with a missing prerequisite is red and says so')
   }
