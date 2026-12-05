@@ -296,6 +296,8 @@ jobs:
     const held = Number(/holder (\d+)/.exec(h === 'still waiting' ? '' : h.out)?.[1] ?? 0)
     ok(h !== 'still waiting' && h.code === 0 && held > 0, 'a step that exits while a process outside its group holds its output ends once it has exited, not when that process does')
     if (held) try { process.kill(held, 'SIGKILL') } catch { /* gone */ }
+    // (red, a step may still be running: stop its group, ours by id)
+    for (const g of (await import('./lib/run-step.mjs')).running) try { process.kill(-g, 'SIGKILL') } catch { /* gone */ }
   }
 
   console.log('\nonly a step that boots a shell in a browser is keyed on the shell\'s bytes')
