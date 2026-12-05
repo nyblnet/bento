@@ -29,6 +29,7 @@ import { createHash } from 'node:crypto'
 import type { Envelope, SealedPayload } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, fromB64u, toB64u } from '../form/src/seal.ts'
 import * as box from '../form/src/box.ts'
+import { setOffline } from '../kernel/src/net.ts'
 import { openOutbox, flush, outboxKey, MAX_QUEUED, MAX_BYTES } from '../form/src/outbox.ts'
 import { createMockMailbox } from './lib/mock-mailbox.mjs'
 
@@ -54,7 +55,27 @@ const MARKER = 'PLAINTEXT-MARKER-ANSWER'
 const DOC = 'doc-box-rig'
 let clock = 1_800_000_000_000
 const mock = createMockMailbox({ now: () => clock })
-const net: box.Net = { fetch: mock.fetch as typeof fetch, relay: R }
+
+// box.ts reaches the relay only through the kernel's netFetch, which calls the
+// global fetch. The stub routes each request by origin to the fake relay that
+// origin was given, so one rig can run many relays side by side.
+type FakeFetch = (input: RequestInfo | URL, init?: RequestInit) => unknown
+const relays = new Map<string, FakeFetch>([[R, mock.fetch as FakeFetch]])
+let fetches = 0
+;(globalThis as { fetch: unknown }).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  fetches++
+  const f = relays.get(new URL(String(input)).origin)
+  if (!f) throw new TypeError(`no fake relay at ${String(input)}`)
+  return f(input, init)
+}
+let relayN = 0
+/** A Net whose requests reach `f`, at an origin of its own. */
+const fakeAt = (f: FakeFetch, timeoutMs?: number): box.Net => {
+  const relay = `https://r${++relayN}.relay.invalid`
+  relays.set(relay, f)
+  return timeoutMs === undefined ? { relay } : { relay, timeoutMs }
+}
+const net: box.Net = { relay: R }
 
 const collect = await mintCollectKey()
 let rid = 0
@@ -165,6 +186,25 @@ H('the whole loop: configure, post, poll, open, purge')
   const r3 = await box.post(net, ADDR, await sealed())
   ok(r3.ok && r3.n === 3, 'after a purge the next response is number 3: a sequence number is never reused')
   ok((await box.purge(net, owner, 3, { at: clock })).ok && mock.count(ADDR) === 0, 'purge(3) empties the box')
+}
+
+H('one way out: every relay call goes through the kernel\'s netFetch')
+{
+  const before = fetches
+  ok((await box.info(net, ADDR)).ok && fetches === before + 1, 'control: with the offline switch off, info reaches the relay')
+  setOffline(true)
+  const at = fetches, held = mock.count(ADDR)
+  const offInfo = why(await box.info(net, ADDR))
+  const offPost = why(await box.post(net, ADDR, await sealed()))
+  const offPoll = why(await box.poll(net, owner, 0))
+  const offCfg = why(await box.configure(net, owner, box.buildConfig({ at: ++clock, bits: 8, cap: 1000 })!))
+  const offPurge = why(await box.purge(net, owner, 99, { at: clock }))
+  setOffline(false)
+  ok([offInfo, offPost, offPoll, offCfg, offPurge].every((w) => w === 'network'),
+    `with the offline switch on, info, post, poll, configure and purge all say network (${[offInfo, offPost, offPoll, offCfg, offPurge].join(', ')})`)
+  ok(fetches === at && mock.count(ADDR) === held, 'and not one request left: the global fetch was never called')
+  ok((await box.post(net, ADDR, await sealed())).ok, 'switched back off, the same post goes through')
+  ok((await box.purge(net, owner, 99, { at: ++clock })).ok && mock.count(ADDR) === 0, 'and is purged again')
 }
 
 H('paging past one page')
@@ -446,7 +486,7 @@ H('the difficulty rose between asking and posting')
       }
       return res
     }
-    return { fetch: f as typeof fetch, relay: R }
+    return fakeAt(f)
   }
   const trace = (from: number, addr: string) => mock.log.slice(from).filter((l) => l === `POST /m/${addr}` || l.endsWith('/info')).map((l) => l.split(' ')[0])
 
@@ -522,7 +562,7 @@ H('a hostile relay: poll and drain')
       const u = new URL(String(input))
       return u.pathname.endsWith('/challenge') ? chal() : poll(Number(u.searchParams.get('since')))
     }
-    return { net: { fetch: f as unknown as typeof fetch, relay: R, timeoutMs: 150 } as box.Net, seen }
+    return { net: fakeAt(f, 150), seen }
   }
   const item = (n: number, body = env, at = 5) => ({ n, body, at })
   const page = (items: unknown, next: unknown, more: unknown = false) => res(200, { items, next, more })
@@ -641,7 +681,7 @@ H('a hostile relay: post and configure')
       seen.append++
       return append()
     }
-    return { net: { fetch: f as unknown as typeof fetch, relay: R, timeoutMs: 150 } as box.Net, seen }
+    return { net: fakeAt(f, 150), seen }
   }
 
   const fine = await calm(() => box.post(relay(() => res(200, INFO)).net, addr, env))
