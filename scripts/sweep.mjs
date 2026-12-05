@@ -66,9 +66,11 @@ export function summaryLine(r) {
   const head = `${r.scope && r.scope !== 'all' ? `release check (${r.scope.slice(8)} since ${r.base})` : 'sweep'} ${r.sha.slice(0, 9)}`
   const took = r.seconds != null ? `, ${Math.round(r.seconds / 60)} min` : ''
   const c = r.counts ?? {}
-  const counts = ` (${c.ok ?? 0} passed, ${c.cached ?? 0} cached${c.SKIP ? `, ${c.SKIP} skipped` : ''}${c['not here'] ? `, ${c['not here']} not here` : ''}${r.notRun?.length ? `; NOT RUN ${r.notRun.length} deep-tier steps (another runner's toolchain)` : ''})`
+  const missing = (r.notRun ?? []).filter((x) => x.prereq).length
+  const deep = (r.notRun?.length ?? 0) - missing
+  const counts = ` (${c.ok ?? 0} passed, ${c.cached ?? 0} cached${c.SKIP ? `, ${c.SKIP} skipped` : ''}${c['not here'] ? `, ${c['not here']} not here` : ''}${deep ? `; NOT RUN ${deep} deep-tier steps (another runner's toolchain)` : ''}${missing ? `; NOT RUN ${missing} for a prerequisite missing here` : ''})`
   if (r.ok) return `${head}: green${counts}${took}`
-  const fails = r.failures.map((f) => `${f.label}${f.flaky ? ' (flaky: passed alone)' : ''}`).join('; ')
+  const fails = [...r.failures.map((f) => `${f.label}${f.flaky ? ' (flaky: passed alone)' : ''}${f.note && /^timed out/.test(f.note) ? ` (${f.note})` : ''}`), ...(missing ? [`${missing} NOT RUN (prerequisite missing)`] : [])].join('; ')
   const bad = r.firstBad?.sha ? `; first bad ${r.firstBad.sha.slice(0, 9)} "${r.firstBad.subject}"` : r.firstBad?.why ? `; ${r.firstBad.why}` : ''
   return `${head}: RED: ${fails || 'see the log'}${bad}${counts}${took}${r.logs ? `; logs ${r.logs}` : ''}`
 }
@@ -252,10 +254,11 @@ async function main(argv) {
   const skipped = results.filter((x) => x.status === 'SKIP').map((x) => ({ id: x.id, label: x.label, note: x.note }))
   const notHere = results.filter((x) => x.status === 'not here').map((x) => ({ id: x.id, label: x.label, note: x.note }))
   // the deep tier (another runner's toolchain): NOT RUN, listed in every result and line
-  const notRun = (r.result?.left ?? []).map((x) => ({ id: x.id, note: x.reason }))
-  // green: nothing failed, nothing skipped, nothing of the full tier left for another machine
+  const notRun = (r.result?.left ?? []).map((x) => ({ id: x.id, note: x.reason, ...(x.prereq ? { prereq: true } : {}) }))
+  // green: nothing failed, nothing skipped, nothing of the full tier left for another machine,
+  // and nothing NOT RUN for a browser engine or toolchain this machine lacks
   const result = {
-    sha, scope, base, ok: r.code === 0 && !failures.length && !skipped.length && !notHere.length, finished: new Date().toISOString(), subject,
+    sha, scope, base, ok: r.code === 0 && !failures.length && !skipped.length && !notHere.length && !notRun.some((x) => x.prereq), finished: new Date().toISOString(), subject,
     seconds: Math.round((Date.now() - t0) / 1000), counts: countOf(results), failures, skipped, notHere, notRun, logs, firstBad: null,
   }
   writeJson(resultFile(sha, SWEEPS, scope), result)
