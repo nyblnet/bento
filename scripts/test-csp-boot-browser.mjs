@@ -78,7 +78,11 @@ try {
   }
 
   const wrong = { ...pins, scriptSrc: ['sha256-' + 'A'.repeat(43) + '=', pins.scriptSrc[1]] }
-  ok(await bootUnderPins(browser, shellPath, wrong).then(() => false, () => true), 'a wrong loader pin: the app never boots')
+  // the genuine shell boots in well under a second here; a refused loader can
+  // never run later (nothing else may execute to start it), so 5 s, not 30, is
+  // the window. Control: the same window with the right pins boots.
+  ok(await bootUnderPins(browser, shellPath, pins, async () => {}, { bootTimeout: 5000 }).then(() => true, () => false), 'control: the right pins boot within the 5 s window')
+  ok(await bootUnderPins(browser, shellPath, wrong, async () => {}, { bootTimeout: 5000 }).then(() => false, () => true), 'a wrong loader pin: the app never boots (5 s)')
 } finally {
   await browser.close()
 }
