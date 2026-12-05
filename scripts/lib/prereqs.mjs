@@ -14,6 +14,8 @@ import { pathToFileURL } from 'node:url'
 import { importClosure } from './check-plan.mjs'
 
 export const ENGINES = ['chromium', 'webkit', 'firefox']
+// (not written as one literal: the planner would read it as this file naming every script)
+const SCRIPTS = `${'scripts'}/`
 
 /** Toolchains a step's own text can call, each with the command that proves it works here. */
 export const TOOLCHAINS = [
@@ -38,7 +40,7 @@ export function enginesOf(step, catalog, graph) {
   const installs = new Set()
   for (const s of job?.steps ?? []) for (const m of s.run.matchAll(/playwright"?\s+install\b([^\n]*)/g)) for (const e of ENGINES) if (new RegExp(`\\b${e}\\b`).test(m[1])) installs.add(e)
   if (installs.size) {
-    const text = [...importClosure(graph, step.scripts, 'scripts/')].map((f) => graph.read(f) ?? '').join('\n')
+    const text = [...importClosure(graph, step.scripts, SCRIPTS)].map((f) => graph.read(f) ?? '').join('\n')
     for (const e of installs) if (new RegExp(`\\b${e}\\b`).test(text)) out.add(e)
   }
   return [...out]
