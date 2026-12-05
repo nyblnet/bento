@@ -35,7 +35,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // cache it would otherwise inherit: its own pools then queued for the busy run's
 // slots (788 s once, 7 s alone). It tests those mechanisms with its own (and the
 // memory ledger's, BENTO_JOB_MEMORY*, the same way).
-for (const k of ['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS']) delete process.env[k]
+for (const k of ['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS', 'BENTO_RELEASE_APP']) delete process.env[k]
 let checks = 0
 let failures = 0
 function ok(cond, msg) {
@@ -362,6 +362,44 @@ jobs:
     const every = { builds: [...APPS], needs: APPS.map((a) => `build:${a}`) }
     ok(releaseShells(every, 'slides').builds.join() === 'slides' && releaseShells(every, 'slides').needs.join() === 'build:slides', 'a rig whose shell path names no app (every app\'s) reads only this app\'s')
     ok(releaseShells({ builds: ['dash', 'spaces'], needs: [], perShell: true }, 'slides').builds.join() === 'dash,spaces', 'a per-shell rig that does not read this app\'s shell keeps what it reads')
+
+    // ...and that rig's --require-built follows the same scope: in slides' release
+    // (check.mjs names the app in BENTO_RELEASE_APP) slides' shell is the one it
+    // requires and the one built; in CI every shell is. The real rig, on stand-in
+    // shells (type's carries the allow-listed print frame the rig looks for, and
+    // text enough after it that the rig's injected mutant frame is not beside it).
+    const SHELL = { slides: 'Slides', spaces: 'Spaces', dash: 'Dash', type: 'Type', draw: 'Draw' }
+    const sandboxRun = (missing, release) => {
+      const dir = mkdtempSync(join(tmpdir(), 'fs-shells-'))
+      for (const [a, n] of Object.entries(SHELL)) {
+        if (missing.includes(a)) continue
+        mkdirSync(join(dir, a, 'dist-single'), { recursive: true })
+        writeFileSync(join(dir, a, 'dist-single', `Bento_${n}.bento.html`), a === 'type'
+          ? `<!doctype html><script>const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px'</script><p>${'type stand-in '.repeat(80)}</p>`
+          : `<!doctype html><p>${a} stand-in</p>`)
+      }
+      const env = { ...process.env, BENTO_SHELLS_ROOT: dir }
+      delete env.BENTO_RELEASE_APP
+      if (release) env.BENTO_RELEASE_APP = release
+      const r = spawnSync(process.execPath, [join(root, 'scripts/test-frame-sandbox.mjs'), '--require-built'], { env, encoding: 'utf8', timeout: 60_000 })
+      rmSync(dir, { recursive: true, force: true })
+      const out = `${r.stdout}${r.stderr}`
+      return { code: r.status, out, required: Object.keys(SHELL).filter((a) => out.includes(`${a}/dist-single/Bento_${SHELL[a]}.bento.html is not built, and this run requires it`)) }
+    }
+    const all = sandboxRun([], null)
+    ok(all.code === 0, `control: CI with every shell built passes the frame-sandbox rig (exit ${all.code})`)
+    const relSlides = sandboxRun(['slides'], 'slides')
+    ok(relSlides.code !== 0 && relSlides.required.join() === 'slides', `slides' release with slides' own shell missing FAILS on it (exit ${relSlides.code}, required ${relSlides.required.join() || 'none'})`)
+    const relDash = sandboxRun(['dash'], 'slides')
+    ok(relDash.code === 0 && relDash.out.includes('dash shell not built here'), `slides' release with only dash's shell missing passes, dash noted (exit ${relDash.code})`)
+    const relAll = sandboxRun(Object.keys(SHELL), 'slides')
+    ok(relAll.code !== 0 && relAll.required.join() === 'slides', `slides' release with no shell built requires slides' alone (required ${relAll.required.join() || 'none'})`)
+    for (const a of Object.keys(SHELL)) {
+      const r = sandboxRun([a], null)
+      ok(r.code !== 0 && r.required.join() === a, `CI with only ${a}'s shell missing FAILS on it (exit ${r.code}, required ${r.required.join() || 'none'})`)
+    }
+    const relKernel = sandboxRun(['dash'], 'kernel')
+    ok(relKernel.code !== 0 && relKernel.required.join() === 'dash', `a release naming no shell (kernel) requires every shell: dash missing FAILS (required ${relKernel.required.join() || 'none'})`)
   }
 
   console.log('\nthe result cache keys on content')
