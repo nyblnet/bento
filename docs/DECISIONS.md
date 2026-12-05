@@ -17973,6 +17973,26 @@ there is no route to delete either. An upload already running is not stopped.
 - **A reply or forward quotes text.** The composer has no HTML, so nothing from
   a message's markup leaves the sealed frame that way.
 
+## 2026-11-30: slides opts in to a host's declared relay
+
+Follows the kernel entry on `window.__bentoHostNet` (#1016), which said no app
+called `allowHostRelay()` yet. Slides now does, once, at boot (#1052).
+
+- **With no declaration nothing changes.** An embedded view (framed, opaque,
+  no storage) opens no socket, as before. No production host declares a
+  relay: bento/home's production frame declares `relay: null`.
+- **In an embedded view the editor does not join another relay by itself.**
+  The share gate and `collab.on` apply as they do everywhere else. The kernel
+  refuses any relay but the declared one on every path, sharing from the Share
+  panel included, so no socket opens. The editor's check only keeps its
+  automatic join (`tryJoin`) from starting a transport the kernel would close
+  at once.
+- **An audience copy joins by its own path** (`audienceMode` in main.ts), not
+  the editor's, so there the kernel's rule on the declaration is what holds it.
+- spaces and type do not opt in yet. dash stays out.
+
+Guarded by `scripts/test-slides-host-relay.mjs` and the `[policy]` rows of
+`scripts/test-net-hostrelay.ts`.
 ## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
 
 - **One way out, with an exact check.** `outgoing()` filters account fields
