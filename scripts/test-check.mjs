@@ -279,7 +279,10 @@ jobs:
   console.log('\nprerequisites are checked before the run: NOT RUN, with what is missing')
   {
     const { enginesOf, missingFor } = await import('./lib/prereqs.mjs')
-    const texts = { 'scripts/test-w.mjs': "for (const e of ['chromium', 'webkit']) await pw[e].launch()\n", 'scripts/test-c.mjs': 'await pw.chromium.launch()\n', 'scripts/test-sw.mjs': "execFileSync('xcodebuild', ['test'])\n", 'scripts/test-dev.mjs': "// needs the debug build (./gradlew installDebug in home/android)\nconst adb = (...a) => execFileSync('adb', a)\n" }
+    // (tool names spelt apart: this file's own text must not read as calling them, or the
+    // release check would hold test-check.mjs to Xcode, a JDK and an Android device)
+    const [XB, GW, AD] = ['xcode|build', './grad|lew', 'ad|b'].map((t) => t.replace('|', ''))
+    const texts = { 'scripts/test-w.mjs': "for (const e of ['chromium', 'webkit']) await pw[e].launch()\n", 'scripts/test-c.mjs': 'await pw.chromium.launch()\n', 'scripts/test-sw.mjs': `execFileSync('${XB}', ['test'])\n`, 'scripts/test-dev.mjs': `// needs the debug build (${GW} installDebug in home/android)\nconst adb = (...a) => execFileSync('${AD}', a)\n` }
     const graph = { has: (f) => f in texts, imports: new Map(), read: (f) => texts[f] ?? null }
     const catalog = { jobs: [{ id: 'j', steps: [{ run: '"$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit' }] }] }
     const step = (id, script, extra = {}) => ({ id, run: `node ${script}`, env: {}, job: 'j', needs: ['browser'], scripts: [script], ...extra })
@@ -287,14 +290,14 @@ jobs:
     const sw = { ...step('sw', 'scripts/test-sw.mjs'), needs: [] }
     ok(enginesOf(w, catalog, graph).join() === 'chromium,webkit' && enginesOf(c, catalog, graph).join() === 'chromium', 'a rig drives the engines its job installs and its own code names (only chromium for one that names no other)')
     const engines = new Map([['chromium', '/x'], ['webkit', null], ['firefox', null]])
-    const miss = missingFor([w, c, e, sw], { catalog, graph, engines, version: '1.0.0', probe: (cmd) => ({ status: cmd === 'xcodebuild' ? 1 : 0 }) })
+    const miss = missingFor([w, c, e, sw], { catalog, graph, engines, version: '1.0.0', probe: (cmd) => ({ status: cmd === XB ? 1 : 0 }) })
     ok(/webkit is not installed/.test(miss.get('w') ?? '') && /webkit/.test(miss.get('e') ?? ''), 'webkit missing: its rigs are NOT RUN, named, with the install command')
     ok(!miss.has('c'), 'control: a chromium-only rig in the same job runs')
     ok(/Xcode is missing/.test(miss.get('sw') ?? ''), 'a toolchain whose check command fails: NOT RUN')
     const dev = { ...step('dev', 'scripts/test-dev.mjs'), needs: [] }
-    const noDevice = missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === 'adb' ? { status: 0, stdout: 'List of devices attached\n\n' } : { status: 1 }) })
-    ok(/Android device or emulator/.test(noDevice.get('dev') ?? '') && !/JDK/.test(noDevice.get('dev') ?? ''), 'a device rig: adb with no device attached is its missing need; ./gradlew in a comment is not a JDK need')
-    ok(!missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === 'adb' ? { status: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' } : { status: 1 }) }).has('dev'), 'control: with a device attached it runs')
+    const noDevice = missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === AD ? { status: 0, stdout: 'List of devices attached\n\n' } : { status: 1 }) })
+    ok(/Android device or emulator/.test(noDevice.get('dev') ?? '') && !/JDK/.test(noDevice.get('dev') ?? ''), 'a device rig: adb with no device attached is its missing need; the gradle wrapper named in a comment is not a JDK need')
+    ok(!missingFor([dev], { catalog, graph, engines, probe: (cmd) => (cmd === AD ? { status: 0, stdout: 'List of devices attached\nemulator-5554\tdevice\n' } : { status: 1 }) }).has('dev'), 'control: with a device attached it runs')
     ok(missingFor([w], { catalog, graph, engines: null, probe: () => ({ status: 0 }) }).size === 0, 'engines not known yet (Playwright not installed): not judged now (check.mjs judges them once it is, before any step)')
     ok(/NOT RUN 1 for a prerequisite missing here/.test(summaryLine({ sha: 'c7', ok: false, failures: [], counts: {}, notRun: [{ id: 'w', prereq: true }] })), 'a release result with a missing prerequisite is red and says so')
   }

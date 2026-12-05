@@ -183,8 +183,18 @@ if (opts.release) {
     if (s.tier.tier === 'deep' && !opts.deep) { left.push({ step: s, reason: `deep tier: ${s.tier.why}` }); continue }
     chosen.push({ step: s, why: `distance ${s.distance} (${s.via})`, always: true })
   }
-  // the shells the chosen steps read, not every shell their CI job happened to build
-  for (const c of chosen) for (const a of c.step.builds) builds.add(a)
+  // the shells the chosen steps read, not every shell their CI job happened to build; a
+  // step that reads EVERY app's shell (a scanner of whatever is built, or a shell path
+  // the plan cannot pin to one app) reads this app's (measured: building all eight cost
+  // a slides release 7 builds and 3 sealed builds, 2026-12-05)
+  for (const c of chosen) {
+    if (APPS.every((a) => c.step.builds.includes(a))) {
+      const others = new Set(APPS.filter((a) => a !== opts.release))
+      c.step.builds = [opts.release]
+      c.step.needs = c.step.needs.filter((n) => !others.has(n.split(':')[1]))
+    }
+    for (const a of c.step.builds) builds.add(a)
+  }
 } else if (opts.affected) {
   const reached = plan.rigs.filter((s) => s.distance !== Infinity)
   // the builds this diff wants: an app whose own source changed, else the

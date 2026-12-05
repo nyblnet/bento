@@ -9,12 +9,22 @@
 // Each mutant weakens one rule in a COPY of the sources; scripts/
 // test-sync-keyproof.ts must then fail. The unmutated copy must pass first
 // (positive control), and every edit must apply exactly once.
+//
+// SIDE BY SIDE, IN ONE PROCESS. The rig takes ~27 s and spends ~1 s of it on
+// the CPU: the rest is real-time waits (refresh windows, cooldowns, beats). So
+// the mutants run as worker threads of this one process, BENTO_MUTANT_THREADS
+// at a time (default 24; 1 runs them one after another), each its own isolate
+// with its own copy of the tree; their BroadcastChannels are named by a random
+// docId per run, so they never hear each other. Load is not a kill: unmutated
+// copies run in the same batch, and if any of them goes red every kill of that
+// batch is decided again alone; a mutant that survives is always decided alone.
+// The release check reruns only what changed (scripts/lib/mutant-scope.mjs).
 
 import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, symlinkSync, existsSync, realpathSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0, checks = 0
@@ -201,42 +211,102 @@ function tree(): string {
   cpSync(join(root, 'scripts/test-sync-keyproof.ts'), join(d, 'scripts/test-sync-keyproof.ts'))
   return d
 }
-function run(d: string) {
-  const r = spawnSync(process.execPath, [join(d, 'scripts/test-sync-keyproof.ts')], { encoding: 'utf8', timeout: 120_000 })
-  const tail = (r.stdout.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
-  const failLines = r.stdout.split('\n').filter((l) => /^ {2}FAIL/.test(l))
-  return { status: r.status, tail, fails: failLines.length, failLines }
+type Run = { status: number; tail: string; fails: number; failLines: string[] }
+/** The rig in a worker thread over the copy `d`; stopped after 120 s like the old child process. */
+function run(d: string): Promise<Run> {
+  return new Promise((done) => {
+    const w = new Worker(pathToFileURL(join(d, 'scripts/test-sync-keyproof.ts')), { stdout: true, stderr: true })
+    let out = '', ended = false, status: number | null = null
+    const finish = () => {
+      if (!ended || status === null) return
+      clearTimeout(timer)
+      const tail = (out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${status})`
+      const failLines = out.split('\n').filter((l) => /^ {2}FAIL/.test(l))
+      done({ status, tail, fails: failLines.length, failLines })
+    }
+    const timer = setTimeout(() => { out += '\n(timed out after 120 s)'; void w.terminate() }, 120_000)
+    w.stdout.on('data', (c) => { out += c })
+    w.stdout.on('end', () => { ended = true; finish() })
+    w.stderr.resume()
+    w.on('error', (e) => { out += `\n(thread error: ${e.message})` })
+    w.on('exit', (code) => { status = code; finish() })
+  })
+}
+async function inPool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(n, items.length)) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i]) }
+  }))
+  return out
 }
 
+// the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
+// @ts-ignore: a .mjs helper
+const { mutantScope } = await import('./lib/mutant-scope.mjs')
+const scope = await mutantScope({ suite: 'scripts/test-sync-keyproof-mutants.ts', rigs: ['scripts/test-sync-keyproof.ts'] })
+// MUTANT=<part of a name> runs only the matching mutants (a fix round re-runs what it changed)
+const only = process.env.MUTANT
+const list = (only ? MUTANTS.filter((m) => m.name.includes(only)) : MUTANTS).map((m) => ({ m, dec: scope.decide(m, [...new Set(m.edits.map((e) => e.file))]) }))
+for (const { m, dec } of list) if (dec.skip) scope.notRerun(m.name, dec.why)
+const THREADS = Math.max(1, Number(process.env.BENTO_MUTANT_THREADS) || 24)
+const CONTROLS = THREADS > 1 ? 3 : 0
+
 console.log('positive control: the unmutated copy passes the rig')
-{
+if (list.some((x) => !x.dec.skip)) {
   const d = tree()
-  const r = run(d)
+  const r = await run(d)
   ok(r.status === 0 && r.fails === 0 && /^(\d+)\/\1 /.test(r.tail), `test-sync-keyproof.ts: ${r.tail}`)
   rmSync(d, { recursive: true, force: true })
 }
 
-// MUTANT=<part of a name> runs only the matching mutants (a fix round re-runs what it changed)
-const only = process.env.MUTANT
-const list = only ? MUTANTS.filter((m) => m.name.includes(only)) : MUTANTS
-console.log(`\n${list.length} mutants, each a weaker rule: every one must turn the rig red`)
-for (const m of list) {
+/** One job: a mutant applied to a fresh copy (or the unmutated copy, a control), then the rig. */
+type Job = { m: (typeof MUTANTS)[number] | null }
+async function judge(j: Job): Promise<{ applied: boolean; r: Run | null; why: string }> {
   const d = tree()
-  let applied = true
-  for (const e of m.edits) {
-    const p = join(d, e.file)
-    const src = readFileSync(p, 'utf8')
-    const n = src.split(e.from).length - 1
-    if (n !== 1) { applied = false; ok(false, `applies exactly once: ${m.name} — ${e.file} (found ${n})`); continue }
-    writeFileSync(p, src.replace(e.from, () => e.to))
-  }
-  if (applied) {
-    const r = run(d)
-    const onRow = m.row ? r.failLines.filter((l) => l.includes(m.row!)).length : r.fails
-    ok(r.status !== 0 && r.fails > 0 && onRow > 0, `killed${m.row ? ' on its row' : ''}: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL${m.row ? `, ${onRow} on "${m.row}"` : ''}`}`)
-  }
-  rmSync(d, { recursive: true, force: true })
+  try {
+    let why = ''
+    for (const e of j.m?.edits ?? []) {
+      const p = join(d, e.file)
+      const src = readFileSync(p, 'utf8')
+      const n = src.split(e.from).length - 1
+      if (n !== 1) { why = `${e.file} (found ${n})`; break }
+      writeFileSync(p, src.replace(e.from, () => e.to))
+    }
+    if (why) return { applied: false, r: null, why }
+    return { applied: true, r: await run(d), why: '' }
+  } finally { rmSync(d, { recursive: true, force: true }) }
+}
+const killedBy = (m: (typeof MUTANTS)[number], r: Run) => {
+  const onRow = m.row ? r.failLines.filter((l) => l.includes(m.row!)).length : r.fails
+  return { killed: r.status !== 0 && r.fails > 0 && onRow > 0, onRow }
 }
 
+const todo = list.filter((x) => !x.dec.skip)
+console.log(`\n${todo.length} mutants, each a weaker rule: every one must turn the rig red (${THREADS > 1 ? `${THREADS} at a time, threads of one process, with ${CONTROLS} unmutated copies among them` : 'one at a time'})`)
+const jobs: Job[] = todo.map((x) => ({ m: x.m }))
+// the controls spread through the batch, so they share its load
+for (let k = 0; k < CONTROLS; k++) jobs.splice(Math.floor(((k + 1) * jobs.length) / (CONTROLS + 1)) + k, 0, { m: null })
+const t0 = Date.now()
+const first = await inPool(jobs, THREADS, judge)
+const controls = first.filter((_, i) => jobs[i].m === null)
+const loadRed = controls.some((c) => !c.r || c.r.status !== 0 || c.r.fails > 0)
+if (CONTROLS) console.log(`  side by side: ${controls.length} unmutated copies in the batch ${loadRed ? 'went RED under its load: every kill is decided again alone' : 'all passed: a red run in the batch is the mutant, not the load'} (${controls.map((c) => c.r?.tail ?? 'no run').join(', ')})`)
+for (let i = 0, k = 0; i < jobs.length; i++) {
+  const m = jobs[i].m
+  if (!m) continue
+  const x = todo[k++]
+  let res = first[i]
+  if (!res.applied) { ok(false, `applies exactly once: ${m.name} — ${res.why}`); continue }
+  let v = killedBy(m, res.r!)
+  let how = ''
+  // a survivor, or any kill when the batch's own controls went red: decided alone
+  if (THREADS > 1 && (!v.killed || loadRed)) { res = await judge({ m }); v = killedBy(m, res.r!); how = ', decided alone' }
+  scope.record(x.dec, v.killed)
+  ok(v.killed, `killed${m.row ? ' on its row' : ''}: ${m.name} — ${res.r!.status === 0 ? 'green' : `${res.r!.fails} FAIL${m.row ? `, ${v.onRow} on "${m.row}"` : ''}`}${how}`)
+}
+console.log(`  (${todo.length} mutants in ${((Date.now() - t0) / 1000).toFixed(0)} s)`)
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
+if (scope.summary()) console.log(scope.summary())
 process.exit(failures ? 1 : 0)
