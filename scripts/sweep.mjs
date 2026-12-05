@@ -36,9 +36,11 @@
 //   --summary       print only the last line; the full output goes to the logs
 //   --status        print the commit's sweep line and exit (0 green, 1 red, 3 none)
 //   --jobs N        steps at once (passed to check.mjs)
-//   --release APP   the release check: only the steps the diff since APP's previous
-//                   release tag reaches, in every tier (check.mjs --release); its
-//                   result is <sha>.release-<APP>.json, and release.mjs accepts it
+//   --release APP   the release check: only the steps that test what APP ships and that
+//                   the diff since APP's previous release tag reaches, in every tier
+//                   (check.mjs --release); its result is <sha>.release-<APP>.json, and
+//                   release.mjs accepts it. A step NOT RUN for a browser engine or
+//                   toolchain missing here keeps it red.
 //   --since TAG     with --release: the base, when it is not the previous tag
 
 import { execFileSync, spawn } from 'node:child_process'

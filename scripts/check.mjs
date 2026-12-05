@@ -31,14 +31,22 @@
 //                    Each step prints its time; a step over 5 s is named for
 //                    the full tier. Everything else is the release check's.
 // --release APP      the release check (scripts/sweep.mjs --release runs it in a
-//                    worktree of its own): every step, in EVERY tier, that the
-//                    diff since APP's previous release tag reaches (tags from
-//                    scripts/apps.mjs's tagPrefix: v1.3.0, spaces-v0.2.0), with
-//                    every shell they read built once and shared; no budget, no
-//                    deadline; longest steps first, at most 8 at once; a step
-//                    two jobs both run (same content key) runs once. A step this
-//                    machine cannot run is listed NOT RUN; an unreached one does
-//                    not run. Release.mjs's own conformance gate always runs.
+//                    worktree of its own): every step, in EVERY tier, that tests
+//                    what APP ships and that the diff since APP's previous
+//                    release tag reaches (tags from scripts/apps.mjs's
+//                    tagPrefix: v1.3.0, spaces-v0.2.0). What it ships: its
+//                    build's inputs (the kernel/src it bundles), the servers
+//                    released with it (the relay, for slides) and the release
+//                    machinery (check-plan.mjs scopeToRelease); another app's
+//                    or product's rigs wait for that release. The shells those
+//                    steps read are built once and shared; no budget, no
+//                    deadline; longest steps first; a step two jobs both run
+//                    (same content key) runs once. Browser engines and
+//                    toolchains are checked first: a step needing a missing one
+//                    is NOT RUN, listed before anything runs. Every step has a
+//                    hard time limit (limitOf). A step this machine cannot run
+//                    is listed NOT RUN; an unreached one does not run.
+//                    Release.mjs's own conformance gate always runs.
 // --since REF        with --release: the base, instead of the previous tag
 //                    In a release run a mutant suite reruns only the mutants
 //                    whose targets or rig changed since that base, or that were
@@ -351,7 +359,7 @@ const stepKey = async (s) => {
 
 // ---------------------------------------------------------------- processes
 
-/** The process groups of the steps running now: when the run itself is stopped, so are they (their own groups only). */
+// Stopped itself, the run stops the steps it is running (their own groups, by id).
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
   process.on(sig, () => {
     for (const pid of running) { try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } }
