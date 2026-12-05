@@ -41,6 +41,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { collect, collectControl } from './lib/port-collect.ts'
 import { sha256b64u, signStatement } from '../kernel/src/statements.ts'
 import { buildDeviceCert, buildWatt, buildInc, type CertKind } from '../kernel/src/devices.ts'
 import { ADDRESS, CONSENT_RP, DIRECTORY_KEYS, H, K, NOW, RP, ORIGIN, T, assertion, chainOf, cosign, ecdsa, nonce, pubOf, type Spec, type Link } from './lib/roster-build.ts'
@@ -413,19 +414,21 @@ function open(o: Record<string, unknown> = {}) {
   const s = P.serveIdentity(ch.port1, { entry: (o.entry as string) ?? 'entry-1', docId: o.docId === undefined ? 'doc-1' : o.docId as string | null, agent: host, limits: o.limits as never, now: o.now as never })
   return { s, port: ch.port2 as Port, calls, close: () => { s.close(); ch.port2.close() } }
 }
-async function raw(port: Port, msgs: unknown[], ms = 40): Promise<Array<Record<string, unknown>>> {
-  const got: Array<Record<string, unknown>> = []
-  const fn = (e: MessageEvent) => got.push(e.data)
-  port.addEventListener('message', fn); port.start()
-  for (const m of msgs) port.postMessage(m)
-  await sleep(ms)
-  port.removeEventListener('message', fn)
-  return got
-}
+/** Post on the document's end and collect what comes back: stops once every message is answered, else listens the whole `ms` (scripts/lib/port-collect.ts). */
+const raw = (port: Port, msgs: unknown[], ms = 40) => collect<Record<string, unknown>>(port, msgs, ms)
 const M = (id: number, op: string, x: Record<string, unknown> = {}) => ({ t: 'bento-id', v: 1, id, op, ...x })
 const identity = { name: ADDRESS, email: ADDRESS, vouchedBy: 'id.bento.page', accountPub: await anchorOf(base), devicePub: W.pub, proof: await proofOf(base) }
 const resolved = { name: ADDRESS, email: ADDRESS, vouchedBy: 'id.bento.page', accountPub: await anchorOf(base), firstSeen: NOW, changed: false, tier: 'passkey', accountSince: T, fields: 'g1' }
 const goodPayload = 'prove.' + 'A'.repeat(22) + '.w' + 'a'.repeat(20)
+
+section('[collect]', 'the rig\'s listening window: it stops early only when every message is answered')
+{
+  const c = await collectControl((id) => M(id, 'whoami'), (m) => ({ t: 'bento-id', v: 1, id: (m as { id: number }).id, identity: null }), 400)
+  ok(c.late.got === 1, `a reply arriving late, inside the window, is collected: an "expects nothing" row would go red on it (${c.late.got} collected)`)
+  ok(c.partial.got === 2, `one message answered at once and one late: both collected, no stop while one is unanswered (${c.partial.got})`)
+  ok(c.prompt.got === 2 && c.prompt.took < 200, `every message answered at once: collected without waiting out the window (${c.prompt.got} in ${c.prompt.took.toFixed(1)} ms)`)
+  ok(c.stray.got === 2, `a reply to an id never sent does not end the wait: the late answer is still collected (${c.stray.got})`)
+}
 
 section('[K1 wire]', 'the schema: closed ops, exact keys, plain objects, ids that only go up')
 {

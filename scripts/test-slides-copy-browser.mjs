@@ -39,32 +39,40 @@ try {
     await p.goto(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url).href)
     await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-props .ed-tabs'))
 
-    const words = () => p.evaluate(() => {
-      const out = []
-      for (const n of document.querySelectorAll('.ed-props .ed-row > span:first-child, .ed-props .ed-mini > span, .ed-props > .ed-section, .ed-props option, .ed-props .ed-seg button'))
-        out.push(n.textContent.trim())
-      return out
-    })
     const seen = new Set()
-    const take = async () => {
-      for (const tab of await p.locator('.ed-props .ed-tabs [role="tab"]').all()) {
-        await tab.click()
-        for (const w of await words()) seen.add(w)
+    // the walk runs inside the page: a click on a tab, a thumbnail or a layer row
+    // rebuilds the inspector synchronously (store events, panels.ts rebuild), so
+    // reading it right after each click reads what that click put on screen
+    const walk = (ids) => p.evaluate((ids) => {
+      const out = []
+      let missing = 0
+      const take = () => {
+        for (const tab of document.querySelectorAll('.ed-props .ed-tabs [role="tab"]')) {
+          tab.click()
+          for (const n of document.querySelectorAll('.ed-props .ed-row > span:first-child, .ed-props .ed-mini > span, .ed-props > .ed-section, .ed-props option, .ed-props .ed-seg button'))
+            out.push(n.textContent.trim())
+        }
       }
-    }
+      take()
+      for (const id of ids) {
+        const row = document.querySelector(`.ed-layer[data-id="${id}"]`)
+        if (!row) { missing++; continue }
+        row.click()
+        take()
+      }
+      return { out, missing }
+    }, ids)
     const slides = await p.evaluate(() => window.bento.doc.slides.length)
+    let missing = 0, walked = 0
     for (let s = 0; s < slides; s++) {
       await p.locator('.ed-sidebar .ed-thumb').nth(s).evaluate((n) => n.click())
-      await p.waitForTimeout(150)
-      await p.keyboard.press('Escape'); await p.waitForTimeout(100)
-      await take()
+      await p.keyboard.press('Escape')
       const ids = await p.evaluate((s) => window.bento.doc.slides[s].elements.map((e) => e.id), s)
-      for (const id of ids) {
-        await p.evaluate((id) => document.querySelector(`.ed-layer[data-id="${id}"]`)?.click(), id)
-        await p.waitForTimeout(80)
-        await take()
-      }
+      const r = await walk(ids)
+      for (const w of r.out) seen.add(w)
+      missing += r.missing; walked += ids.length
     }
+    ok(walked > 0 && missing === 0, `${tag} every element's layer row was there to click (${walked - missing}/${walked})`)
     const all = [...seen]
     ok(all.length > 200, `${tag} the walk read the inspector (${all.length} distinct labels and options)`)
     const raw = all.filter((w) => RAW.test(w))

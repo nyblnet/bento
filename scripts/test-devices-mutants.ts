@@ -11,12 +11,14 @@
 // (positive control), and every mutant must apply to exactly one place in the
 // source, so a refactor that moves the code makes this rig fail rather than
 // pass vacuously.
+//
+// The runs use one copy of the sources per worker (BENTO_MUTANT_JOBS, at most
+// 4, default 4), reused for every mutant: the mutant's files are written in and
+// put back after its run (scripts/lib/mutant-trees.mjs).
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
+import { cpSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0, checks = 0
@@ -148,51 +150,61 @@ const MUTANTS: Mutant[] = [
 const { anchors } = await import('./lib/mutant-anchors.mjs')
 anchors('scripts/test-devices-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'devices.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'devices.ts'}`, from: f, to: t }))] })))
 
-function tree() {
-  const d = mkdtempSync(join(tmpdir(), 'devices-mut-'))
+const t0 = performance.now()
+// @ts-ignore: .mjs helpers
+const { pool } = await import('./lib/mutant-guard.mjs')
+// @ts-ignore: .mjs helpers
+const { mutantTrees, runNode, treeJobs } = await import('./lib/mutant-trees.mjs')
+const jobs = treeJobs()
+// the rigs are deterministic (no timers, no clock), so runs side by side decide alone
+const trees = mutantTrees(Math.min(jobs, MUTANTS.length), 'devices-mut-', (d: string) => {
   cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true })
   cpSync(join(root, 'kernel/fixtures'), join(d, 'kernel/fixtures'), { recursive: true })
   mkdirSync(join(d, 'scripts'))
   cpSync(join(root, 'scripts/test-devices.ts'), join(d, 'scripts/test-devices.ts'))
   cpSync(join(root, 'scripts/test-statements.ts'), join(d, 'scripts/test-statements.ts'))
-  return d
-}
-function run(d: string, rig = 'test-devices.ts') {
-  const r = spawnSync(process.execPath, [join(d, 'scripts', rig)], { encoding: 'utf8' })
-  const tail = (r.stdout.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
-  return { status: r.status, tail, fails: (r.stdout.match(/^ {2}FAIL/gm) ?? []).length }
-}
-
-console.log('positive control: the unmutated copy passes the rig')
-{
-  const d = tree()
-  const r = run(d)
-  ok(r.status === 0 && r.fails === 0, `test-devices.ts: ${r.tail}`)
-  const st = run(d, 'test-statements.ts')
-  ok(st.status === 0 && st.fails === 0, `test-statements.ts: ${st.tail}`)
-  rmSync(d, { recursive: true, force: true })
+})
+async function run(d: string, rig = 'test-devices.ts') {
+  const r = await runNode([join(d, 'scripts', rig)])
+  const tail = (r.out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
+  return { status: r.status, tail, fails: (r.out.match(/^ {2}FAIL/gm) ?? []).length }
 }
 
-console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn the rig red`)
-for (const m of MUTANTS) {
-  const d = tree()
-  const p = join(d, 'kernel/src', m.file ?? 'devices.ts')
-  const src = readFileSync(p, 'utf8')
-  const n = src.split(m.from).length - 1
-  ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
-  if (n === 1) {
+try {
+  console.log('positive control: the unmutated copy passes the rig')
+  {
+    const [r, st] = await trees.withFiles(new Map(), async (d: string) => [await run(d), await run(d, 'test-statements.ts')])
+    ok(r.status === 0 && r.fails === 0, `test-devices.ts: ${r.tail}`)
+    ok(st.status === 0 && st.fails === 0, `test-statements.ts: ${st.tail}`)
+  }
+
+  console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn the rig red (${jobs} at a time)`)
+  // every mutant's file first, from the unmutated text (each edit must apply exactly once)
+  const ready: Array<{ m: Mutant, files: Map<string, string> }> = []
+  for (const m of MUTANTS) {
+    const rel = `kernel/src/${m.file ?? 'devices.ts'}`
+    const src = trees.pristine(rel)
+    const n = src.split(m.from).length - 1
+    ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
+    if (n !== 1) continue
     let out = src.replace(m.from, () => m.to)
     for (const [f, t] of m.and ?? []) {
       const k = out.split(f).length - 1
       ok(k === 1, `  extra edit applies exactly once: ${m.name} (found ${k})`)
       out = out.replace(f, () => t)
     }
-    writeFileSync(p, out)
-    const r = run(d, m.rig)
-    ok(r.status !== 0 && r.fails > 0, `killed: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL`}`)
+    ready.push({ m, files: new Map([[rel, out]]) })
   }
-  rmSync(d, { recursive: true, force: true })
+  const results = await pool(ready, jobs, ({ m, files }: (typeof ready)[number]) => trees.withFiles(files, (d: string) => run(d, m.rig)))
+  ready.forEach(({ m }, i) => {
+    const r = results[i]
+    ok(r.status !== 0 && r.fails > 0, `killed: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL`}`)
+  })
+  const left = trees.leftovers()
+  ok(left.length === 0, `every copy holds the unmutated sources again after the runs${left.length ? `: ${left.join(', ')}` : ''}`)
+} finally {
+  trees.cleanup()
 }
 
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\n${checks - failures}/${checks} checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`)
 process.exit(failures ? 1 : 0)

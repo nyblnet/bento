@@ -66,6 +66,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let dead = false
   let busy = false
   let draftTimer: ReturnType<typeof setTimeout> | undefined
+  let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
 
@@ -915,6 +916,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   // ───────────────────────────────────────────────────────────── the form
 
   function showForm(): void {
+    unwatch?.()
+    unwatch = undefined
     dropNodes()
     badNumber.clear()
     const form = h('form', 'fm-fill-form')
@@ -1027,30 +1030,72 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     head.focus()
   }
 
-  /** The collector's confirmation (rule 6): the message and one way on. */
+  /** After a collector's Submit (rule 6). The response is sealed and its
+   *  answers are gone; this screen says where it is, and only leads on. It is
+   *  updated in place, so a change of state never takes the focus away. */
   function showCollected(s: Submitted): void {
+    const c = o.collector
+    if (!c) return
     for (const k of Object.keys(answers)) delete answers[k]
     problems.clear()
     // the fields still hold what was typed, so they go too
     dropNodes()
     badNumber.clear()
     const box = h('div', 'fm-fill-done')
-    const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
+    const head = h('h1', 'fm-fill-title')
     head.dir = 'auto'
     head.tabIndex = -1
+    const says = h('p', 'fm-fill-mode')
+    says.setAttribute('role', 'status')
+    const button = (cls: string, words: string, run: () => void): HTMLButtonElement => {
+      const b = h('button', cls, words)
+      b.type = 'button'
+      b.addEventListener('click', run)
+      return b
+    }
+    const next = button('fm-btn fm-primary', t('Next person'), () => {
+      if (!c.state().next) return
+      c.onNext()
+      startOver()
+    })
+    next.dataset.nextPerson = ''
+    const retry = button('fm-btn', t('Try again'), () => c.retry())
+    retry.dataset.retry = ''
+    const exp = button('fm-btn', t('Save responses…'), () => c.exportAll())
+    exp.dataset.export = ''
+    const tick = h('input')
+    tick.type = 'checkbox'
+    tick.dataset.checked = ''
+    tick.addEventListener('change', () => { if (tick.checked) c.confirmExport() })
+    const checked = h('label', 'fm-fill-opt')
+    checked.append(tick, h('span', undefined, t('I have checked that the downloaded file is there.')))
+    const acts = h('div', 'fm-fill-nav')
+    acts.append(next, retry, exp)
     box.append(head)
     if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
-    box.append(h('p', 'fm-fill-mode', t('They are kept sealed on this device. Nobody using it can read them.')))
-    const next = h('button', 'fm-btn fm-primary', t('Next person'))
-    next.type = 'button'
-    next.dataset.nextPerson = ''
-    next.addEventListener('click', () => {
-      startOver()
-      o.collector?.onNext()
-    })
-    const acts = h('div', 'fm-fill-nav')
-    acts.append(next)
-    box.append(acts)
+    box.append(says, checked, acts)
+
+    const update = (): void => {
+      const st = c.state()
+      box.dataset.phase = st.phase
+      const title = st.phase === 'kept' ? doc.settings?.confirm?.trim() || t('Your answers are sealed.')
+        : st.phase === 'saving' ? t('Saving…') : t('Not saved yet')
+      if (head.textContent !== title) head.textContent = title
+      const words = st.phase === 'kept' ? t('They are kept sealed on this device. Nobody using it can read them.')
+        : st.phase === 'saving' ? t('Your answers are sealed. Please wait while they are saved.')
+        : st.exported ? t('Your answers are sealed, but only in this window. Check that the downloaded file is there, or try again.')
+        : t('Your answers are sealed, but only in this window. Keep it open. Try again, or save the responses as their own file.')
+      if (says.textContent !== words) says.textContent = words
+      const unsaved = st.phase === 'unsaved'
+      next.disabled = !st.next
+      retry.hidden = exp.hidden = !unsaved
+      checked.hidden = !unsaved || !st.exported
+      // a later response is not in a file somebody checked before it
+      if (!st.exported) tick.checked = false
+    }
+    unwatch?.()
+    unwatch = c.watch(update)
+    update()
     host.replaceChildren(box)
     head.focus()
   }
@@ -1116,11 +1161,12 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   }
 
   restoreDraft()
-  if (o.resume && !o.preview) showDone(o.resume)
+  if (o.resume && !o.preview) { if (o.collector) showCollected(o.resume); else showDone(o.resume) }
   else showForm()
 
   return () => {
     dead = true
+    unwatch?.()
     // an answer typed in the last moments still reaches the draft. A collector
     // has no draft, so its host is always handed the answers here: it holds
     // them in memory across a redraw in another language, and nowhere else.

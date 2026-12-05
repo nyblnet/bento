@@ -12,8 +12,8 @@
 // for. It fits a fixed budget in three steps: the page; its shapes and
 // connectors without their words; a card with the title.
 
-import { routeEdge } from './router.ts'
-import { isEdge, isShape, type DrawDoc, type Item, type Page, type Shape } from './model.ts'
+import { routerFor } from './scene.ts'
+import { isEdge, type DrawDoc, type Item, type Page } from './model.ts'
 import { FONT, pageSvg, type Measure } from './svg.ts'
 
 /** A preview is a courtesy; it must never be why a file is large. */
@@ -33,10 +33,10 @@ export function previewOf(doc: DrawDoc, measure: Measure): Preview {
   const page = doc.pages[0]
   const bg = page?.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
   if (page?.shapes.length && page.shapes.length <= PREVIEW_ITEMS) {
-    const shapes = new Map<string, Shape>()
-    for (const s of page.shapes) if (isShape(s)) shapes.set(s.id, s)
+    // routed among everything on the page, whatever the step leaves out
+    const route = routerFor(page.shapes, doc.router)
     const draw = (shown: Page): string =>
-      pageSvg(shown, (e) => routeEdge(e, (id) => shapes.get(id), doc.router), measure, { pad: 40, bg }).svg
+      pageSvg(shown, route, measure, { pad: 40, bg }).svg
     // a label's plate goes with its words
     const bare = (it: Item): Item => { const { text: _, ...rest } = it; return rest as Item }
     const tiers = [['page', () => page], ['boxes', () => ({ ...page, shapes: page.shapes.filter((s) => isEdge(s) || s.kind !== 'text').map(bare) })]] as const

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Router 1: the rules that turn a stored connector into a drawn path.
+// Router 1: the rules that turn a stored connector into a drawn path. (Rule
+// set 2 is router2.ts, and `routeEdge` below chooses between them.)
 //
 // A file does not keep a connector's geometry (model.ts rule 4). It keeps the
 // two ends, a routing style and optional waypoints, and THIS module derives
@@ -21,12 +22,13 @@
 //                 is rule set 2 beside it, chosen by the drawing's `router`.
 //
 // ROTATION IS IGNORED in router 1: a rotated shape's ends attach to its
-// UNROTATED box (x, y, w, h). Honouring rotation is a new rule set, not a fix
-// to this one.
+// UNROTATED box (x, y, w, h). Rule set 2 honours it. What router2.ts takes from
+// here is as frozen as the rest: a change would move both rule sets.
 
 import type { Box, Edge, End, Pt, Routed, RouteKind, Shape, Side } from './model.ts'
 import { kindOf } from './kinds.ts'
 import type { Outline } from './kinds.ts'
+import { routeEdge2, type Near } from './router2.ts'
 import { anchorsToPath, borderPoint, boxCenter, cubicAt, parseBezier, sideMidpoint } from '../../kernel/src/geom.ts'
 
 /** How far a glued elbow end travels straight out of its shape before it may
@@ -42,9 +44,9 @@ const STEPS = 16
 const BIG = 1e9
 
 /** The fixed order every side tie is broken in. */
-const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left']
+export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left']
 
-const NORMAL: Readonly<Record<Side, Pt>> = {
+export const NORMAL: Readonly<Record<Side, Pt>> = {
   top: { x: 0, y: -1 },
   right: { x: 1, y: 0 },
   bottom: { x: 0, y: 1 },
@@ -52,18 +54,18 @@ const NORMAL: Readonly<Record<Side, Pt>> = {
 }
 
 // `|| 0` turns -0 into 0, so a route never differs by the sign of a zero.
-const r2 = (v: number): number => Math.round(v * 100) / 100 || 0
-const r6 = (v: number): number => Math.round(v * 1e6) / 1e6 || 0
+export const r2 = (v: number): number => Math.round(v * 100) / 100 || 0
+export const r6 = (v: number): number => Math.round(v * 1e6) / 1e6 || 0
 const fin = (v: unknown): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(-BIG, Math.min(BIG, v)) : 0
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
-const P = (x: number, y: number): Pt => ({ x: r2(x), y: r2(y) })
-const same = (p: Pt, q: Pt): boolean => p.x === q.x && p.y === q.y
+export const P = (x: number, y: number): Pt => ({ x: r2(x), y: r2(y) })
+export const same = (p: Pt, q: Pt): boolean => p.x === q.x && p.y === q.y
 const isSide = (v: unknown): v is Side => v === 'top' || v === 'right' || v === 'bottom' || v === 'left'
 const fmt = (p: Pt): string => `${r2(p.x)} ${r2(p.y)}`
 
 /** The unrotated box of a shape, made safe: finite, and never negative. */
-function boxOf(s: Shape): Box {
+export function boxOf(s: Shape): Box {
   return { x: fin(s.x), y: fin(s.y), w: Math.max(0, fin(s.w)), h: Math.max(0, fin(s.h)) }
 }
 
@@ -91,7 +93,7 @@ type Mode = 'free' | 'at' | 'side' | 'auto'
 
 /** How an end is attached. `at` wins over `side` when a file carries both: it
  *  is the more exact of the two statements. */
-function modeOf(end: End, shape: Shape | undefined): Mode {
+export function modeOf(end: End, shape: Shape | undefined): Mode {
   if (!end.el || !shape) return 'free'
   if (Array.isArray(end.at) && end.at.length >= 2) return 'at'
   if (isSide(end.side)) return 'side'
@@ -140,6 +142,32 @@ function outlinePoint(outline: Outline, b: Box, dx: number, dy: number): Pt {
   return borderPoint(b, { x: c.x + dx * k, y: c.y + dy * k })
 }
 
+/** Where the ray from `c` along (dx, dy) last leaves the polygon, or null when
+ *  it never meets it. Only adds, multiplies and divides, so every machine
+ *  gets the same point. */
+function leaves(hull: readonly Pt[], c: Pt, dx: number, dy: number): Pt | null {
+  let far = -1
+  for (let i = 0; i < hull.length; i++) {
+    const p = hull[i]
+    const q = hull[(i + 1) % hull.length]
+    const ex = q.x - p.x
+    const ey = q.y - p.y
+    const den = dx * ey - dy * ex
+    if (den === 0) continue
+    const t = ((p.x - c.x) * ey - (p.y - c.y) * ex) / den
+    const u = ((p.x - c.x) * dy - (p.y - c.y) * dx) / den
+    if (u >= 0 && u <= 1 && t >= 0 && t > far) far = t
+  }
+  return far >= 0 && Number.isFinite(far) ? { x: c.x + dx * far, y: c.y + dy * far } : null
+}
+
+/** A kind's own outline (kinds.ts `hull`) in page coordinates. No kind from
+ *  the first set has one, so nothing about how those are met depends on it. */
+function hullOf(s: Shape, b: Box): Pt[] | null {
+  const hull = kindOf(s.kind).hull
+  return hull && b.w > 0 && b.h > 0 ? hull(b.w, b.h).map((p) => ({ x: b.x + p.x, y: b.y + p.y })) : null
+}
+
 /**
  * Where one end of a connector sits, and which side of its shape it leaves by
  * (null for a free point).
@@ -157,7 +185,8 @@ export function endAnchor(end: End, shape: Shape | undefined, toward: Pt): { pt:
     return { pt: P(b.x + u * b.w, b.y + v * b.h), side: nearestSide(u, v, b) }
   }
   if (mode === 'side') {
-    const m = sideMidpoint(b, end.side!)
+    const hull = hullOf(shape, b)
+    const m = (hull && leaves(hull, boxCenter(b), NORMAL[end.side!].x, NORMAL[end.side!].y)) ?? sideMidpoint(b, end.side!)
     return { pt: P(m.x, m.y), side: end.side! }
   }
   const c = boxCenter(b)
@@ -166,22 +195,23 @@ export function endAnchor(end: End, shape: Shape | undefined, toward: Pt): { pt:
   const m = Math.max(Math.abs(dx), Math.abs(dy))
   // Facing its own centre there is no ray to follow: leave by the right.
   if (!(m > 0)) { dx = 1; dy = 0 } else { dx /= m; dy /= m }
-  const p = outlinePoint(kindOf(shape.kind).outline, b, dx, dy)
+  const hull = hullOf(shape, b)
+  const p = (hull && leaves(hull, c, dx, dy)) ?? outlinePoint(kindOf(shape.kind).outline, b, dx, dy)
   return { pt: P(p.x, p.y), side: sideOfRay(b, dx, dy) }
 }
 
 /** A resolved end: its point, its side, and the box it must not cut through.
  *  `side` and `box` are both set for a glued end and both null for a free one. */
-interface Res { pt: Pt; side: Side | null; box: Box | null }
+export interface Res { pt: Pt; side: Side | null; box: Box | null }
 
-const resolve = (end: End, shape: Shape | undefined, toward: Pt): Res => {
+export const resolve = (end: End, shape: Shape | undefined, toward: Pt): Res => {
   const a = endAnchor(end, shape, toward)
   return { pt: a.pt, side: a.side, box: a.side && shape ? boxOf(shape) : null }
 }
 
 /** The waypoint list as points. A pair that is not two numbers is skipped, and
  *  an odd trailing number is ignored. */
-function waypoints(pts: unknown): Pt[] {
+export function waypoints(pts: unknown): Pt[] {
   const out: Pt[] = []
   if (!Array.isArray(pts)) return out
   for (let i = 0; i + 1 < pts.length; i += 2) {
@@ -195,7 +225,7 @@ function waypoints(pts: unknown): Pt[] {
 // ─────────────────────────────────────────────────────────── polylines
 
 /** Drop repeated points. Always leaves two, so a route is always drawable. */
-function dedupe(pts: Pt[]): Pt[] {
+export function dedupe(pts: Pt[]): Pt[] {
   const out: Pt[] = []
   for (const p of pts) if (!out.length || !same(out[out.length - 1], p)) out.push(p)
   if (out.length < 2) out.push({ ...out[0] })
@@ -212,7 +242,7 @@ function runsThrough(p: Pt, q: Pt, r: Pt): boolean {
 }
 
 /** An orthogonal polyline with repeated and collinear points removed. */
-function tidy(pts: Pt[]): Pt[] {
+export function tidy(pts: Pt[]): Pt[] {
   const out: Pt[] = []
   for (const p of pts) {
     if (out.length && same(out[out.length - 1], p)) continue
@@ -234,7 +264,7 @@ function lengthOf(pts: Pt[]): number {
 }
 
 /** The direction a polyline sets off in, skipping any repeated first points. */
-function firstDir(pts: Pt[]): Pt {
+export function firstDir(pts: Pt[]): Pt {
   for (let i = 1; i < pts.length; i++) {
     const u = unit(pts[0], pts[i])
     if (u) return u
@@ -243,7 +273,7 @@ function firstDir(pts: Pt[]): Pt {
 }
 
 /** The direction a polyline is travelling as it reaches its last point. */
-function lastDir(pts: Pt[]): Pt {
+export function lastDir(pts: Pt[]): Pt {
   const end = pts[pts.length - 1]
   for (let i = pts.length - 2; i >= 0; i--) {
     const u = unit(pts[i], end)
@@ -300,7 +330,7 @@ export function distToRoute(r: Routed, p: Pt): number {
 /** Where an end's stub starts: the end's point pushed out to the line of its
  *  side. An end pinned inside its box (an `at` point, or a point on an ellipse
  *  or a diamond) still clears the whole box before it may turn. */
-function stubBase(e: Res): Pt {
+export function stubBase(e: Res): Pt {
   if (!e.side || !e.box) return e.pt
   const b = e.box
   if (e.side === 'top') return { x: e.pt.x, y: b.y }
@@ -328,8 +358,11 @@ function cuts(p: Pt, q: Pt, b: Box): boolean {
  * doubling back), the fewest bends, the fewest free ends leaving against
  * their natural direction, the shortest length, the earliest place in the
  * list. Because the list and the order are fixed, so is the answer.
+ *
+ * Returned as it was tried, before `tidy`: the first and last runs are the
+ * two ends' own.
  */
-function elbowPoints(a: Res, b: Res): Pt[] {
+export function elbowRaw(a: Res, b: Res): Pt[] {
   const na = a.side ? NORMAL[a.side] : axisToward(a.pt, b.pt)
   const nb = b.side ? NORMAL[b.side] : axisToward(b.pt, a.pt)
   const baseA = stubBase(a)
@@ -409,7 +442,7 @@ function elbowPoints(a: Res, b: Res): Pt[] {
       if (cost[i] < bestCost[i]) better = true
       else if (cost[i] > bestCost[i]) break
     }
-    if (better) { best = path; bestCost = cost }
+    if (better) { best = raw; bestCost = cost }
   }
   return best ?? [a.pt, b.pt]
 }
@@ -444,7 +477,7 @@ function flatten(chain: Pt[]): Pt[] {
 
 // ───────────────────────────────────────────────────────────── routing
 
-function finish(d: string, flat: Pt[], da: Pt, db: Pt, labelAt: unknown): Routed {
+export function finish(d: string, flat: Pt[], da: Pt, db: Pt, labelAt: unknown): Routed {
   let x0 = flat[0].x, y0 = flat[0].y, x1 = x0, y1 = y0
   for (const p of flat) {
     if (p.x < x0) x0 = p.x
@@ -462,19 +495,65 @@ function finish(d: string, flat: Pt[], da: Pt, db: Pt, labelAt: unknown): Routed
   }
 }
 
-const lines = (pts: Pt[]): string => pts.map((p, i) => `${i ? 'L' : 'M'} ${fmt(p)}`).join(' ')
+export const lines = (pts: Pt[]): string => pts.map((p, i) => `${i ? 'L' : 'M'} ${fmt(p)}`).join(' ')
+
+/** The curve between two points, leaving along `outA` and `outB` (null: a free
+ *  end), and through any waypoints. */
+export function curveRoute(pa: Pt, pb: Pt, way: Pt[], outA: Pt | null, outB: Pt | null, labelAt: unknown): Routed {
+  let chain: Pt[]
+  let d: string
+  if (!way.length) {
+    const dx = pb.x - pa.x
+    const dy = pb.y - pa.y
+    const len = clamp(Math.sqrt(dx * dx + dy * dy) / 2, 30, 200)
+    // A free end has no side to leave by: it heads straight for the other end.
+    const oa = outA ?? unit(pa, pb) ?? { x: 1, y: 0 }
+    const ob = outB ?? unit(pb, pa) ?? { x: -1, y: 0 }
+    const c1 = P(pa.x + oa.x * len, pa.y + oa.y * len)
+    const c2 = P(pb.x + ob.x * len, pb.y + ob.y * len)
+    chain = [pa, c1, c2, pb]
+    d = `M ${fmt(pa)} C ${fmt(c1)} ${fmt(c2)} ${fmt(pb)}`
+  } else {
+    // The kernel writes the path; reading its own output back for the
+    // flattening guarantees `flat` follows exactly the curve `d` draws.
+    d = anchorsToPath([pa, ...way, pb])
+    const nodes = parseBezier(d).nodes
+    chain = [pa]
+    for (let i = 1; i < nodes.length; i++) {
+      const p = nodes[i - 1]
+      const q = nodes[i]
+      chain.push(P(fin((p.out ?? p.p).x), fin((p.out ?? p.p).y)), P(fin((q.in ?? q.p).x), fin((q.in ?? q.p).y)), P(fin(q.p.x), fin(q.p.y)))
+    }
+    chain[chain.length - 1] = pb
+  }
+  // The tips follow the control points, which are the true tangents; the
+  // flattening is only close.
+  return finish(d, flatten(chain), firstDir(chain), lastDir(chain), labelAt)
+}
+
+/** Two ends on one spot: a route of no length, pointing right so a tip drawn
+ *  against it has a direction. */
+export function pointRoute(p: Pt, kind: RouteKind, labelAt: unknown): Routed {
+  const d = kind === 'curve' ? `M ${fmt(p)} C ${fmt(p)} ${fmt(p)} ${fmt(p)}` : `M ${fmt(p)} L ${fmt(p)}`
+  return finish(d, [{ ...p }, { ...p }], { x: 1, y: 0 }, { x: 1, y: 0 }, labelAt)
+}
 
 /**
  * Route one connector.
  *
  * `shape` looks a shape up by id (undefined when it no longer exists, and the
  * end then falls back to its stored free point). `router` names the rule set
- * the drawing asks for. Only 1 exists; any other number is still drawn with
- * rule set 1, because the caller has already locked a file that asks for a
- * newer one and a locked file must still show its connectors.
+ * the DRAWING asks for, and both it and `near` (the shapes that may touch a
+ * box, which rule set 2 goes around) must be given: a caller that left them
+ * out would draw another line than the rest of the app. A number newer than
+ * this build knows is drawn with its newest rules, because the caller has
+ * already locked that file and a locked file must still show its connectors.
  */
-export function routeEdge(edge: Edge, shape: (id: string) => Shape | undefined, router?: number): Routed {
-  void router
+export function routeEdge(edge: Edge, shape: (id: string) => Shape | undefined, router: number, near: Near): Routed {
+  return router >= 2 ? routeEdge2(edge, shape, near) : routeEdge1(edge, shape)
+}
+
+function routeEdge1(edge: Edge, shape: (id: string) => Shape | undefined): Routed {
   const kind: RouteKind = edge.route === 'straight' || edge.route === 'curve' ? edge.route : 'elbow'
   const from: End = edge.from && typeof edge.from === 'object' ? edge.from : {}
   const to: End = edge.to && typeof edge.to === 'object' ? edge.to : {}
@@ -509,50 +588,14 @@ export function routeEdge(edge: Edge, shape: (id: string) => Shape | undefined, 
     b = resolve(to, sb, mb === 'auto' ? face(from, sa, ma, way[way.length - 1]) : zero)
   }
 
-  // Two ends on one spot: a route of no length, pointing right so a tip drawn
-  // against it has a direction.
-  if (!way.length && same(a.pt, b.pt)) {
-    const p = a.pt
-    const d = kind === 'curve' ? `M ${fmt(p)} C ${fmt(p)} ${fmt(p)} ${fmt(p)}` : `M ${fmt(p)} L ${fmt(p)}`
-    return finish(d, [{ ...p }, { ...p }], { x: 1, y: 0 }, { x: 1, y: 0 }, edge.labelAt)
-  }
+  if (!way.length && same(a.pt, b.pt)) return pointRoute(a.pt, kind, edge.labelAt)
 
-  if (kind === 'curve') {
-    let chain: Pt[]
-    let d: string
-    if (!way.length) {
-      const dx = b.pt.x - a.pt.x
-      const dy = b.pt.y - a.pt.y
-      const len = clamp(Math.sqrt(dx * dx + dy * dy) / 2, 30, 200)
-      // A free end has no side to leave by: it heads straight for the other end.
-      const oa = a.side ? NORMAL[a.side] : unit(a.pt, b.pt) ?? { x: 1, y: 0 }
-      const ob = b.side ? NORMAL[b.side] : unit(b.pt, a.pt) ?? { x: -1, y: 0 }
-      const c1 = P(a.pt.x + oa.x * len, a.pt.y + oa.y * len)
-      const c2 = P(b.pt.x + ob.x * len, b.pt.y + ob.y * len)
-      chain = [a.pt, c1, c2, b.pt]
-      d = `M ${fmt(a.pt)} C ${fmt(c1)} ${fmt(c2)} ${fmt(b.pt)}`
-    } else {
-      // The kernel writes the path; reading its own output back for the
-      // flattening guarantees `flat` follows exactly the curve `d` draws.
-      d = anchorsToPath([a.pt, ...way, b.pt])
-      const nodes = parseBezier(d).nodes
-      chain = [a.pt]
-      for (let i = 1; i < nodes.length; i++) {
-        const p = nodes[i - 1]
-        const q = nodes[i]
-        chain.push(P(fin((p.out ?? p.p).x), fin((p.out ?? p.p).y)), P(fin((q.in ?? q.p).x), fin((q.in ?? q.p).y)), P(fin(q.p.x), fin(q.p.y)))
-      }
-      chain[chain.length - 1] = b.pt
-    }
-    // The tips follow the control points, which are the true tangents; the
-    // flattening is only close.
-    return finish(d, flatten(chain), firstDir(chain), lastDir(chain), edge.labelAt)
-  }
+  if (kind === 'curve') return curveRoute(a.pt, b.pt, way, a.side && NORMAL[a.side], b.side && NORMAL[b.side], edge.labelAt)
 
   let flat: Pt[]
   if (kind === 'straight' && !self) flat = dedupe([a.pt, ...way, b.pt])
   // A straight self-edge would be a chord through its own shape, so it takes
   // the elbow loop: the only route out of a shape and back that can be seen.
-  else flat = way.length ? elbowThrough([a.pt, ...way, b.pt]) : elbowPoints(a, b)
+  else flat = way.length ? elbowThrough([a.pt, ...way, b.pt]) : tidy(elbowRaw(a, b))
   return finish(lines(flat), flat, firstDir(flat), lastDir(flat), edge.labelAt)
 }

@@ -131,6 +131,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
 }
 .fm-collectbar { flex-wrap: wrap; gap: 8px; }
+.fm-collect-risk { margin: 0; font-weight: 600; border-inline-start: 4px solid var(--bad); }
+.fm-collect-risk[hidden] { display: none; }
 .fm-collect-count { font-size: 13px; color: var(--muted); }
 .fm-fillmain { flex: 1; min-width: 0; }
 /* the language choice: the one control a form copy's header has. 16px so iOS

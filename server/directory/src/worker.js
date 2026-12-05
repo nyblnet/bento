@@ -35,6 +35,16 @@ import { ObIndex } from './obindex.js'
 import { LEVER_ROUTE, leverRoute } from './lever.js'
 import { DEV_ROUTE, devRoute } from './devdrill.js'
 import { devClock } from './devclock.js'
+import { RosterLog } from './rosterlog.js'
+
+/**
+ * The roster transparency log's public routes (rosterlog.js), GET only. The log
+ * is WRITE-ONLY at launch: these publish its checkpoints and its public
+ * configuration, and nothing else. No route returns a leaf, an index or a
+ * proof; any other /v1/log/ path, and any other method, answers 404.
+ */
+export const LOG_ROUTES = Object.freeze({ checkpoint: '/v1/log/checkpoint', info: '/v1/log/info', prefix: '/v1/log/' })
+const LOG_ARCHIVED = /^\/v1\/log\/checkpoint\/([1-9][0-9]{0,11})$/
 
 export const LIMITS = {
   // per IP per hour. challengeAddr (an enrolment's challenge), challengeAddrHome
@@ -42,7 +52,8 @@ export const LIMITS = {
   // retire.js) are per IP per hour FOR ONE ADDRESS (browsers.js):
   // never a count shared by every caller, which a stranger could fill to starve
   // the owner's browsers. A check-in is counted only once its signature verifies
-  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20, challengeAddrRetire: 20, retire: 20 },
+  // logRead: a public roster-log read this isolate has not kept (each is a call to the log object)
+  ip: { complete: 60, lookup: 300, challenge: 120, request: 60, setup: 10, enrol: 60, void: 60, reset: 10, checkin: 120, challengeAddr: 20, challengeAddrHome: 20, challengeAddrRetire: 20, retire: 20, logRead: 120 },
 }
 const DAY = 86_400_000
 
@@ -76,7 +87,7 @@ const only = (origin) => Object.freeze({ ...BASE, 'access-control-allow-origin':
 const WEB = only(SIGNIN_ORIGIN), HOME = only(HOME_ORIGIN)
 const headersFor = (path) => {
   const o = browserOrigin(path)
-  return o === SIGNIN_ORIGIN ? WEB : o === HOME_ORIGIN ? HOME : PUBLIC.includes(path) ? ANY : BASE
+  return o === SIGNIN_ORIGIN ? WEB : o === HOME_ORIGIN ? HOME : PUBLIC.includes(path) || LOG_ARCHIVED.test(path) ? ANY : BASE
 }
 const json = (status, body, headers = ANY) => new Response(JSON.stringify(body), { status, headers })
 const page = (text, type) => new Response(text, { status: 200, headers: { ...PAGE_HEADERS, 'content-type': type } })
@@ -120,6 +131,7 @@ export const RETIRED = Object.freeze([
 ])
 /** Every route anyone's page may call (CORS `*`): the ones below, and the retired ones' 410. */
 const PUBLIC = Object.freeze([
+  LOG_ROUTES.checkpoint, LOG_ROUTES.info,
   '/v1/keys', '/v1/roster', '/v1/roster/challenge', '/v1/roster/setup/start', '/v1/roster/setup', '/v1/roster/request', '/v1/void',
   '/v1/roster/reset/start', '/v1/roster/reset', '/v1/roster/reset/void', '/v1/roster/delete/challenge', '/v1/roster/delete', STATUS_ROUTE, ...RETIRED,
 ])
@@ -151,9 +163,10 @@ async function route(req, env) {
     const h = headersFor(url.pathname)
     if (h === BASE) return json(404, { error: 'not-found' }, BASE) // no route, no CORS
     const browser = browserOrigin(url.pathname) !== null
+    const log = url.pathname.startsWith(LOG_ROUTES.prefix)
     return new Response(null, {
       status: 204,
-      headers: { ...h, 'access-control-allow-methods': browser ? 'POST, OPTIONS' : 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' },
+      headers: { ...h, 'access-control-allow-methods': browser ? 'POST, OPTIONS' : log ? 'GET, OPTIONS' : 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' },
     })
   }
   const ip = req.headers.get('cf-connecting-ip') || '0.0.0.0'
@@ -177,6 +190,8 @@ async function route(req, env) {
   }
 
   if (p === STATUS_ROUTE && req.method === 'GET') return deviceStatus(env, ip, url, k)
+
+  if (p.startsWith(LOG_ROUTES.prefix)) return logRoute(req, env, p, ip)
 
   if (p === '/v1/keys' && req.method === 'GET') {
     return json(200, { keys: JSON.parse(env.DIR_PUBKEYS || '[]') })
@@ -335,10 +350,48 @@ async function route(req, env) {
   return json(404, { error: 'not-found' }, headersFor(p))
 }
 
+/**
+ * How often the public log routes may reach the log object. That one object
+ * also takes every leaf, and every setup, request, ripening, deletion and
+ * lever record fails closed without it, so an anonymous GET must never be a
+ * way to keep it busy. Each answer is kept in the isolate for its own max-age
+ * (an archived checkpoint's too: it gains its cosignatures, and is signed again
+ * at the same size after an idle hour), and a read that is not kept costs the
+ * caller's per-IP logRead budget before the object is asked. Only
+ * finished answers are kept, never a call in flight: a request must not wait on
+ * another request's call, which ends if that caller goes away.
+ */
+export const LOG_READS = Object.freeze({ ttlMs: 60_000, max: 256 })
+const logReads = new WeakMap() // env -> Map(route key -> { until, b })
+
+/** The roster log's three GET routes (LOG_ROUTES); everything else under the prefix is 404. */
+async function logRoute(req, env, p, ip) {
+  const archived = LOG_ARCHIVED.exec(p)
+  if (req.method !== 'GET' || (p !== LOG_ROUTES.checkpoint && p !== LOG_ROUTES.info && !archived)) return json(404, { error: 'not-found' }, headersFor(p))
+  if (!env.ROSTER_LOG) return json(500, { error: 'log' })
+  const ask = archived ? { op: 'archived', size: Number(archived[1]) } : { op: p === LOG_ROUTES.info ? 'info' : 'checkpoint' }
+  let reads = logReads.get(env)
+  if (!reads) logReads.set(env, (reads = new Map()))
+  const key = archived ? `archived:${ask.size}` : ask.op, now = Date.now()
+  let hit = reads.get(key)
+  if (!hit || hit.until <= now) {
+    if (!(await ledger(env, ip, 'logRead'))) return json(429, { error: 'rate-limited' })
+    const r = await env.ROSTER_LOG.get(env.ROSTER_LOG.idFromName('log')).fetch('https://log/op', { method: 'POST', body: JSON.stringify(ask) })
+    if (r.status !== 200) return json(500, { error: 'log' }) // a failure is never kept
+    hit = { until: now + LOG_READS.ttlMs, b: await r.json() }
+    if (reads.size >= LOG_READS.max) reads.clear()
+    reads.set(key, hit)
+  }
+  const b = hit.b
+  if (ask.op === 'info') return json(200, b)
+  if (typeof b.note !== 'string') return json(404, { error: 'not-found' })
+  return new Response(b.note, { status: 200, headers: { ...ANY, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'max-age=60' } })
+}
+
 /** The sealed audience of a deletion request's challenge (challenge.js). */
 const DELETE_AUDIENCE = 'adel'
 
-export { Roster, ObIndex }
+export { Roster, ObIndex, RosterLog }
 
 // --- the per-IP ledger ----------------------------------------------------------------
 // Keys on HMAC(daySalt, ip); the salt is minted in storage per UTC day and

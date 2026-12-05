@@ -36,11 +36,12 @@
 //   9. A gradient fill's ⠿ (colours & tokens) is off and says why.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { queue, routed } = await import('./lib/rig-parallel.mjs')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
 
 let checks = 0
 let failures = 0
-function ok(cond, msg) {
+function okDirect(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
@@ -48,7 +49,10 @@ const shape = (id, x, extra = {}) => ({ id, type: 'shape', shape: 'rect', x, y: 
 
 // a section that throws (an older build lacks what it drives) counts as one
 // failure and the next section still runs
-const run = async (fn) => { try { await fn() } catch (e) { ok(false, `threw: ${String(e.message).split('\n')[0]}`) } }
+// The sections are separate contexts, queued and run side by side (lib/rig-parallel.mjs).
+const ok = routed(okDirect)
+const q = queue()
+const run = q.run
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const open = async (locale, width, els) => {
   const ctx = await browser.newContext({ viewport: { width, height: 1000 }, locale })
@@ -79,8 +83,8 @@ const toolsClear = (p) => p.evaluate(() => {
 })
 
 try {
-  console.log('\n1. the arrange toolbars\n')
-  for (const [locale, width] of [['en-US', 1440], ['en-US', 1280], ['de-DE', 1280], ['pt-BR', 1280]]) {
+  q.head('\n1. the arrange toolbars\n')
+  for (const [locale, width] of [['en-US', 1440], ['en-US', 1280], ['de-DE', 1280], ['pt-BR', 1280]]) run(async () => {
     const { ctx, p, select } = await open(locale, width, [shape('a', 100), shape('b', 500), shape('c', 900, { fill: '#00ff00' })])
     for (const ids of [['a'], ['a', 'b'], ['a', 'b', 'c']]) {
       await select(...ids)
@@ -88,8 +92,8 @@ try {
       ok(r.n > 0 && r.bad.length === 0, `[${locale} ${width}] ${ids.length} selected: all ${r.n} tools clickable${r.bad.length ? ` — covered or out: ${r.bad.join(', ')}` : ''}`)
     }
     await ctx.close()
-  }
-  await run(async () => {
+  })
+  run(async () => {
     const { ctx, p, select, el, undo } = await open('en-US', 1440, [shape('a', 100), shape('b', 500, { y: 300 }), shape('c', 1000, { y: 500 }), shape('r', 600, { y: 700, rotation: 90 })])
     await select('a', 'b', 'c')
     await p.mouse.move(700, 950) // over nothing; keys go to the editor
@@ -110,8 +114,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n2. several shapes: Fill, Stroke, Shadow\n')
-  await run(async () => {
+  q.head('\n2. several shapes: Fill, Stroke, Shadow\n')
+  run(async () => {
     const { ctx, p, select, el, undo } = await open('en-US', 1440, [shape('a', 100), shape('b', 500, { fill: '#0000ff' }), shape('c', 900)])
     await select('a', 'b', 'c')
     const fill = p.locator('.ed-props .ed-section[data-key="Fill"] + .ed-section-body')
@@ -129,8 +133,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n3. a frame and its children\n')
-  await run(async () => {
+  q.head('\n3. a frame and its children\n')
+  run(async () => {
     const frame = shape('F', 100, { w: 432, h: 132, fill: '#eeeeee', layout: { dir: 'row', gap: 16, pad: [16, 16, 16, 16], hug: true } })
     const inner = shape('G', 116, { y: 116, w: 200, h: 100, fill: '#dddddd', parentId: 'F', layout: { dir: 'col', gap: 8, pad: [8, 8, 8, 8], hug: true } })
     const leaf = shape('k', 332, { y: 116, parentId: 'F' })
@@ -168,8 +172,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n4. number fields\n')
-  await run(async () => {
+  q.head('\n4. number fields\n')
+  run(async () => {
     const { ctx, p, select, el } = await open('en-US', 1440, [shape('a', 100)])
     await select('a')
     const field = (l) => p.locator('.ed-props .ed-layer-block .ed-mini', { has: p.locator(':scope > span', { hasText: new RegExp(`^${l}$`) }) }).locator('input')
@@ -187,8 +191,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n5. the colour popover and row\n')
-  await run(async () => {
+  q.head('\n5. the colour popover and row\n')
+  run(async () => {
     const { ctx, p, select, el } = await open('en-US', 1440, [shape('a', 100, { fill: 'rgba(255, 0, 0, 0)' }), shape('g', 500, { fillGradient: { angle: 90, stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }] } })])
     await select('g')
     ok(await p.locator('.ed-props .ed-seg[aria-label="Fill style"]').count() === 0, 'the fill row carries no second Solid | Linear | Radial')
@@ -202,7 +206,7 @@ try {
     ok(!/,\s*0\)$/.test(f) && (await el('a')).themeRefs?.fill, `a theme colour picked onto a 0% fill is opaque (${f})`)
     await ctx.close()
   })
-  await run(async () => {
+  run(async () => {
     // a hex typed into an unpainted fill (an auto-layout frame's 'transparent')
     // shows: 100%, unless the typing carried an alpha; a fill set to 0% keeps it
     const clear = (id, x) => shape(id, x, { fill: 'transparent', layout: { dir: 'row', gap: 16, pad: [16, 16, 16, 16] } })
@@ -226,8 +230,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n6. a paint layer row\n')
-  await run(async () => {
+  q.head('\n6. a paint layer row\n')
+  run(async () => {
     const st = shape('s', 100, { fills: [{ color: '#ff0000' }, { color: '#00ff00', blend: 'multiply' }], fill: '#00ff00' })
     const { ctx, p, select } = await open('en-US', 1024, [st])
     await select('s')
@@ -243,7 +247,7 @@ try {
     ok(await p.locator('.ed-props .ed-layer-blend').first().isVisible(), 'a right-click on the row shows the blend')
     await ctx.close()
   })
-  await run(async () => {
+  run(async () => {
     // a stack is the element's own: a multi-selection whose fills differ keeps
     // its Fill header and says why there is nothing to edit, never vanishes
     const st = shape('s', 100, { fills: [{ color: '#ff0000' }, { color: '#00ff00', blend: 'multiply' }], fill: '#00ff00' })
@@ -255,8 +259,8 @@ try {
     await ctx.close()
   })
 
-  console.log('\n7. keyboard\n')
-  await run(async () => {
+  q.head('\n7. keyboard\n')
+  run(async () => {
     const frame = shape('F', 100, { w: 432, h: 132, layout: { dir: 'row', gap: 16, pad: [16, 16, 16, 16] } })
     const { ctx, p, select, errors } = await open('en-US', 1440, [frame])
     await select('F')
@@ -274,7 +278,7 @@ try {
     ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
     await ctx.close()
   })
-  await run(async () => {
+  run(async () => {
     // a shadow just added hands focus to its chip; → there is the chip's (the
     // next preset), never the canvas's nudge of the card
     const { ctx, p, select, el } = await open('en-US', 1440, [shape('c', 100)])
@@ -294,11 +298,11 @@ try {
     await ctx.close()
   })
 
-  console.log('\n8. the Stroke line\n')
+  q.head('\n8. the Stroke line\n')
   // the position control kept its 110px field width in a column narrower
   // than that, and its "Outside" glyph ran under the weight field
   for (const [locale, width] of [['en-US', 1280], ['en-US', 1440], ['de-DE', 1280], ['de-DE', 1440]]) {
-    await run(async () => {
+    run(async () => {
       const { ctx, p, select } = await open(locale, width, [shape('s', 100, { stroke: '#000000', strokeWidth: 2 })])
       await select('s')
       const gap = await p.evaluate(() => {
@@ -313,8 +317,8 @@ try {
     })
   }
 
-  console.log('\n9. the ⠿ on a gradient fill\n')
-  await run(async () => {
+  q.head('\n9. the ⠿ on a gradient fill\n')
+  run(async () => {
     const grad = shape('g', 100, { fillGradient: { angle: 90, stops: [{ at: 0, color: '#ff0000' }, { at: 1, color: '#0000ff' }] } })
     const { ctx, p, select } = await open('en-US', 1440, [grad, shape('s', 400)])
     const cat = p.locator('.ed-props .ed-section[data-key="Fill"] .ed-sec-cat')
@@ -326,6 +330,7 @@ try {
     ok(g.off && /gradient/i.test(g.tip) && !(await cat.isDisabled()), `a gradient fill's ⠿ is off and says why; a solid fill's works (${g.tip})`)
     await ctx.close()
   })
+  await q.drain(okDirect, 4)
 } finally {
   await browser.close()
 }

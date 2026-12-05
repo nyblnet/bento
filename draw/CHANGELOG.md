@@ -84,5 +84,24 @@ The first slice: one person, one file, diagrams and a whiteboard.
   and Traditional Chinese, Spanish, French, German, Italian and Portuguese.
   Pick one in About. The choice belongs to the reader and is never written
   into the file.
+- **Made for a phone.** A drawing opens at a size its words can be read at,
+  from its top left corner, and "Fit the page" still shows all of it. The bar
+  is one row, with the other tools in a menu; pages are a menu, and the
+  selection's styling waits behind one button. Everything can be pressed with
+  a finger, and nothing scrolls sideways.
+- **Thirty more shapes,** for flowcharts, UML, and network and cloud
+  diagrams, all drawn for this app. The Shapes menu has four groups and a
+  field that finds a shape by its name, its English name or its group.
+  Connectors meet their true outlines. By keyboard, choose one and press
+  Enter to place it in the middle of the view. Where draw.io has a clear
+  match, importing it brings in the shape itself.
+- **Smarter connectors.** In a new drawing, elbow connectors go around the
+  shapes in their way, and every connector meets a turned shape where it is
+  drawn. Your own corners stay where you put them. Existing drawings keep
+  their lines until you choose "Re-route the connectors", which is one undo
+  step. Older versions open a drawing with the new rules read-only, and may
+  draw its connectors differently.
+- **A drawing from a newer version cannot replace the open one.** Replace from
+  JSON now refuses it, with a reason. Opened as a file, it can be viewed.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

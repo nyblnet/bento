@@ -6,6 +6,10 @@
 //
 //   node scripts/test-frame-sandbox.mjs [--require-built]
 //
+// --require-built: a shell that is not built FAILS. In CI that is every app's;
+// in an app's release check (check.mjs sets BENTO_RELEASE_APP) it is that
+// app's, the only one the release builds (lib/required-shells.mjs).
+//
 // WHY. A sandboxed frame is only a sandbox while it lacks `allow-same-origin`.
 // Add that one token next to `allow-scripts` and the framed page gets the
 // embedding document's origin: it can reach the parent's storage and handles,
@@ -39,6 +43,7 @@ import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PAYLOAD_TYPE_RE, unpack } from './lib/payload.mjs'
+import { requiredShells } from './lib/required-shells.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const requireBuilt = process.argv.includes('--require-built')
@@ -156,10 +161,18 @@ for (const a of ALLOW) {
 // ---- 2. built shells ----
 const shellSeen = {}
 const shellHtml = {}
+// --require-built: every shell in CI; in an app's release check (check.mjs sets
+// BENTO_RELEASE_APP) that app's own shell, the others being their own releases'
+const release = process.env.BENTO_RELEASE_APP
+const required = requiredShells(Object.keys(SHELLS), { requireBuilt, release })
+if (requireBuilt && release && required.size === 1) console.log(`  note  release check for ${release}: its shell is required; the other apps' are their own releases'`)
+// (BENTO_SHELLS_ROOT: where the built shells are read from, for test-check.mjs's
+// rows on which missing shells fail; the sources are always the repository's)
+const shellRoot = process.env.BENTO_SHELLS_ROOT || root
 for (const [app, p] of Object.entries(SHELLS)) {
-  const full = join(root, p)
+  const full = join(shellRoot, p)
   if (!existsSync(full)) {
-    if (requireBuilt) fail(`${p} is not built, and this run requires it`)
+    if (required.has(app)) fail(`${p} is not built, and this run requires it`)
     else console.log(`  note  ${app} shell not built here (${p})`)
     continue
   }

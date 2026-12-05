@@ -32,13 +32,22 @@ const MUTANTS: Mutant[] = [
   // the wait and the execution
   { name: 'no wait: the deletion ripens at once', file: 'deletion.js', from: 'requestedAt: now, ripensAt: now + DELETE_WAIT_MS,', to: 'requestedAt: now, ripensAt: now,',
     also: [{ from: ' || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false', to: ') return false' }] },
+  { name: 'floor: the rdel. signer skips the minimum countersign date', file: 'deletion.js', from: '  floor(env, rec.requestedAt, rec.deletedAt)\n', to: '' },
+  { name: 'rlog: the deletion record signed without its d leaf', file: 'deletion.js', from: "  const { salt } = await accountLeaf(env, state, address, 'd', rec.requestedAt, rec.deletedAt, text)\n", to: "  const salt = ''\n" },
+  { name: 'rlog: a deletion request not logged', file: 'deletion.js', from: "      await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)\n", to: '' },
+  { name: 'rlog fix: a deletion request logged after its notice', file: 'deletion.js',
+    from: "    try {\n      await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)\n    } catch (e) {",
+    to: "    if (false) try {\n      await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)\n    } catch (e) {",
+    also: [{ from: "    await s.put('pend', { ...p, mailed: true })\n    await obj.schedule(p.ripensAt)\n", to: "    await s.put('pend', { ...p, mailed: true })\n    await accountLeaf(obj.env, obj.state, address, 'q', p.requestedAt, p.ripensAt, `deletion.${p.headHash}`)\n    await obj.schedule(p.ripensAt)\n" }] },
+  { name: 'rlog fix: the cached index purged before a retried d leaf', file: 'deletion.js', from: "  const keep = new Set(['rdel', 'pend', 'head', 'vrf'])", to: "  const keep = new Set(['rdel', 'pend', 'head'])" },
+  { name: 'rlog: logSalt kept on deletion (no erasure)', file: 'deletion.js', from: "  const keep = new Set(['rdel', 'pend', 'head', 'vrf'])", to: "  const keep = new Set(['rdel', 'pend', 'head', 'vrf', 'logSalt'])" },
   { name: 'executed without storing the record', file: 'deletion.js', from: "  await s.put('rdel', { ...rec, deletedAt: now })\n", to: '' },
   { name: 'executed without purging the account', file: 'deletion.js', from: "    const keys = [...(await s.list({ limit: 128 })).keys()].filter((k) => !keep.has(k))\n", to: '    const keys = []\n' },
   { name: 'the head is not re-checked at execution', file: 'deletion.js', from: '  if (!cur || cur.hash !== p.headHash) {', to: '  if (!cur) {' },
   { name: 'a deletion with no time is executed (Number(undefined) clock)', file: 'deletion.js',
     from: '  if (!Number.isSafeInteger(p.ripensAt) || !Number.isSafeInteger(p.requestedAt) || now < p.ripensAt || now - p.requestedAt < DELETE_WAIT_MS) return false\n', to: '' },
   { name: 'the deletion record is signed AFTER the purge (nothing is kept when the key is missing)', file: 'deletion.js',
-    from: '  const rec = await signRecord(obj.env, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, {" },
+    from: '  const rec = await signRecord(obj.env, obj.state, address, {', to: "  for (const k of [...(await s.list({ limit: 128 })).keys()].filter((k) => k !== 'rdel')) await s.delete(k)\n  const rec = await signRecord(obj.env, obj.state, address, {" },
   // D-A1
   { name: "D-A1: Cancel's cooldown for member changes only (main's rule)", file: 'roster.js',
     from: "        const until = kind === 'member' || kind === 'deletion' ? now + ROSTER_LIMITS.voidCooldownMs : null", to: "        const until = kind === 'member' ? now + ROSTER_LIMITS.voidCooldownMs : null" },
@@ -83,9 +92,9 @@ const MUTANTS: Mutant[] = [
   // security's round 1 on the route (M1, M2, N1-N4)
   { name: 'M1: the record is stored AFTER the purge', file: 'deletion.js',
     from: "  await s.put('rdel', { ...rec, deletedAt: now })\n  await obj.schedule(", to: '  await obj.schedule(',
-    also: [{ from: "  await s.delete(['pend', 'head'])\n", to: "  await s.delete(['pend', 'head'])\n  await s.put('rdel', { ...rec, deletedAt: now })\n" }] },
+    also: [{ from: "  await s.delete(['pend', 'head', 'vrf'])\n", to: "  await s.delete(['pend', 'head', 'vrf'])\n  await s.put('rdel', { ...rec, deletedAt: now })\n" }] },
   { name: 'M1: the waiting change and the head go in the first batch (a failed purge is never retried)', file: 'deletion.js',
-    from: "  const keep = new Set(['rdel', 'pend', 'head'])", to: "  const keep = new Set(['rdel'])" },
+    from: "  const keep = new Set(['rdel', 'pend', 'head', 'vrf'])", to: "  const keep = new Set(['rdel', 'vrf'])" },
   { name: 'M1: no alarm to retry a purge that failed part way', file: 'deletion.js', from: '  await obj.schedule(now + 60_000)', to: '  void 0' },
   { name: 'M2: a deletion may be asked under a hold', file: 'deletion.js', from: "    if (await obj.held(now)) return out(409, { error: 'pending' })\n", to: '' },
   { name: 'N2: an unsent waiting change does not block a deletion', file: 'deletion.js',
@@ -122,7 +131,7 @@ const MUTANTS: Mutant[] = [
   { name: 'M6: the run holds no hold (a Cancel or Remove during it is accepted, then overridden)', file: 'deletion.js',
     from: "  await obj.takeHold(now, 'delete')\n", to: '' },
   { name: 'M7: the alarm during a run is set at the run\'s endless hold', file: 'roster.js',
-    from: "next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0))", to: 'next.push(Math.max(p.ripensAt, h ? h.until : 0))' },
+    from: "next.push(this.deleting ? now + 60_000 : Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))", to: 'next.push(Math.max(p.ripensAt, h ? h.until : 0, this.logRetry ?? 0))' },
   { name: 'n5: an index call is not bounded in time (a call that never settles holds the run open)', file: 'obindex.js',
     from: "reject(Object.assign(new Error(`obindex ${op} timed out`), { code: 'timeout' })) }, OB_TIMEOUT_MS)", to: "reject(Object.assign(new Error(`obindex ${op} timed out`), { code: 'timeout' })) }, OB_TIMEOUT_MS * 1000)" },
   { name: 'n5: the bound outlasts the hold', file: 'obindex.js', from: 'export const OB_TIMEOUT_MS = MAIL_TIMEOUT_MS', to: 'export const OB_TIMEOUT_MS = MAIL_TIMEOUT_MS + 10_000' },
@@ -158,6 +167,8 @@ function tree(): string {
   for (const t of TREE) cpSync(join(root, t), join(d, t), { recursive: true })
   mkdirSync(join(d, 'scripts'))
   cpSync(join(root, 'scripts', RIG), join(d, 'scripts', RIG))
+  // the roster-log env every directory rig spreads in (scripts/lib/directory-log-env.mjs)
+  mkdirSync(join(d, 'scripts', 'lib'), { recursive: true }); cpSync(join(root, 'scripts/lib/directory-log-env.mjs'), join(d, 'scripts/lib/directory-log-env.mjs'))
   return d
 }
 function run(d: string): Promise<{ passed: number | null; failed: number | null }> {

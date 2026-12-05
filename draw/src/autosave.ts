@@ -15,7 +15,7 @@
 
 import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
-import { keepIdentity, parseDoc, type DrawDoc } from './model.ts'
+import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
 import type { Store } from './store.ts'
 
 const DEBOUNCE_MS = 2500
@@ -29,10 +29,12 @@ export function contentKey(doc: DrawDoc): string {
 }
 
 /** A browser-kept snapshot made safe to restore over `live`, or null when it
- *  is not a drawing at all (then nothing is offered). */
+ *  is not a drawing at all, or is a newer build's, which Store would refuse.
+ *  Then nothing is offered. It is not thrown away either, but the next edit
+ *  here writes this build's copy over it: there is one per drawing. */
 export function gateRestored(json: string, live: DrawDoc): DrawDoc | null {
   const parsed = parseDoc(json)
-  if (!parsed.ok) return null
+  if (!parsed.ok || frozenBy(parsed.doc)) return null
   return keepIdentity(parsed.doc, live)
 }
 

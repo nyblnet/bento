@@ -83,6 +83,17 @@ const MUTANTS: Mutant[] = [
   { name: 'the escaped text \\u0000 is refused too (over-refusal)', row: 'nul-escaped-in-doc', from: "  if (html.includes('\\u0000')) problems.push(", to: "  if (html.includes('\\u0000') || html.includes('\\\\u0000')) problems.push(" },
   { name: 'any "&" in an id is refused (over-refusal: ordinary documents stop opening)', row: 'ampersand-id-not-code',
     from: '      if (UNIQUE_IDS.includes(id))', to: "      if (id.includes('&')) problems.push('an id with a character reference')\n      if (UNIQUE_IDS.includes(id))" },
+  // the security floor (B5): unsafe marks in the history (rows in home/fixtures/gate1/floor)
+  { name: 'a held mark may be dropped (no mark anti-rollback)', row: 'G3 replay-without-mark',
+    from: "    if (!there) return { ok: false, reason: `rollback: it lacks the mark on ${m.version}` }", to: '    if (!there) continue' },
+  { name: 'unknown top-level keys pass (a typo drops a mark)', row: 'G2 unknown-top-level-key',
+    from: "  for (const k of Object.keys(h)) if (!HISTORY_KEYS.includes(k)) p.push(", to: "  for (const k of Object.keys(h)) if (false) p.push(" },
+  { name: 'a mark need not be fixed by a NEWER release', row: 'G2 fixed-not-newer',
+    from: "    if (cmpVersion(m.fixed, m.version) <= 0) p.push(", to: "    if (false) p.push(" },
+  { name: 'a release named as a fix can never be marked (a bad fix stays unmarkable)', row: 'G3 fix-marked-later',
+    from: "    if (seen.has(m.version)) p.push(`${m.version} is marked twice`)", to: "    if (marks.some((x) => x?.version === m.fixed)) p.push('its fix is itself marked')\n    if (seen.has(m.version)) p.push(`${m.version} is marked twice`)" },
+  { name: 'markOf finds no mark (every genuine verdict reads unmarked)', row: 'G4 marked-release',
+    from: "  return h.unsafe?.find((m) => m.version === version) ?? null", to: '  return null' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
@@ -97,6 +108,8 @@ function tree(): string {
   cpSync(join(root, 'scripts/test-gate1.ts'), join(d, 'scripts/test-gate1.ts'))
   mkdirSync(join(d, 'home/fixtures'), { recursive: true })
   symlinkSync(join(root, 'home/fixtures/gate1'), join(d, 'home/fixtures/gate1'))
+  // the apps' sources, for the no-shipped-importer row (G6)
+  for (const app of ['slides', 'spaces', 'dash', 'type']) { mkdirSync(join(d, app)); symlinkSync(join(root, app, 'src'), join(d, app, 'src')) }
   return d
 }
 /** Run the corpus rig in a tree: its exit status, FAIL count and count line. */

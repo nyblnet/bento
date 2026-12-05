@@ -24,6 +24,7 @@ import { t } from './i18n.ts';
 import type { AppContext, View } from './ctx.ts';
 import type { Calendar, MailDoc } from './model.ts';
 import { DEFAULT_CALENDAR_COLOR, uid } from './model.ts';
+import { outgoing, HeldTokenError } from './outgoing.ts';
 import { expand, instantToWall, parseIcs, serializeIcs, type CalEvent, type Occurrence } from './ical.ts';
 import {
   DAY_MS, HOUR_MS, addMonths, axisIndex, civilFromDay, dayFromCivil, dayOfInstant, dayOfWall, daySlots, dayStart,
@@ -1013,7 +1014,14 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   function exportEvents(name: string, events: CalEvent[]) {
     if (!events.length) { ctx.toast(t('There are no events to export.')); return; }
     const safe = name.replace(/[^\p{L}\p{N} ._-]+/gu, '').trim().slice(0, 80) || 'calendar';
-    download(`${safe}.ics`, serializeIcs(events, { name }), 'text/calendar;charset=utf-8');
+    let out: { name: string; events: CalEvent[] };
+    try { out = outgoing('part', { name, events }, 'calendar'); } catch (e) {
+      if (!(e instanceof HeldTokenError)) throw e;
+      ctx.chrome.alert(t('Not exported. A sign-in token is in this calendar, at {place}. Remove it, then export again.', { place: e.place }));
+      return;
+    }
+    ctx.chrome.alert('');
+    download(`${safe}.ics`, serializeIcs(out.events, { name: out.name }), 'text/calendar;charset=utf-8');
     ctx.toast(t('Exported {n} events', { n: events.length }));
   }
 

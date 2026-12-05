@@ -270,6 +270,8 @@ jobs:
       - name: bento/id end to end on test keys (wrangler dev directory, sign-in host, bento/home, a live slides deck)
         # full tier (scripts/lib/test-tiers.mjs); installs its pinned wrangler once
         run: node scripts/test-id-local-e2e.mjs
+      - name: bento/id end to end, the wrong browser keeping its ✓ goes red on its row
+        run: node scripts/test-id-local-e2e.mjs --mutants
 
   share-directory-lever:
     needs: share-gate

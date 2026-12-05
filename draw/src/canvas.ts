@@ -36,6 +36,8 @@ import {
 } from './model.ts'
 import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, pointAlong, routeEdge } from './router.ts'
+import { anchorOf, sinCos } from './router2.ts'
+import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
@@ -55,6 +57,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 export const GRID = 8
 export const Z_MIN = 0.05
 export const Z_MAX = 8
+/** The least zoom a drawing opens at on a phone: a 14 px label is 11 px. */
+export const Z_READ = 0.8
 /** Paper colour when a page names none. */
 export const PAPER = '#F7F8FA'
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
@@ -135,6 +139,8 @@ export class Canvas {
   readonly measure: Measure = makeMeasure()
   cam: Camera = { x: -80, y: -80, z: 1 }
   tool: Tool = { t: 'select' }
+  /** the app is at phone width (main.ts): the bars cover more of the canvas */
+  small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
 
@@ -144,6 +150,9 @@ export class Canvas {
   private nodes = new Map<string, SVGSVGElement>()
   private grid = new Grid()
   private routes = new Map<string, Routed>()
+  /** the area each connector's route depends on, when shapes it is not glued
+   *  to can change it */
+  private reaches = new Grid()
   private z = new Map<string, number>()
   private handles: Handle[] = []
   private drag: Drag | null = null
@@ -216,14 +225,18 @@ export class Canvas {
     return { x: this.cam.x, y: this.cam.y, w: this.root.clientWidth / this.cam.z, h: this.root.clientHeight / this.cam.z }
   }
 
+  /** "Fit the page" on a phone may need to go further out than zooming does. */
+  private least(): number { return this.small ? 0.001 : Z_MIN }
+
   setCamera(cam: Camera): void {
-    this.cam = { x: cam.x, y: cam.y, z: clamp(cam.z, Z_MIN, Z_MAX) }
+    this.cam = { x: cam.x, y: cam.y, z: clamp(cam.z, this.least(), Z_MAX) }
     this.applyCamera()
   }
 
   /** Zoom to `z`, keeping the page point under (cx, cy) screen px where it is. */
   zoomAt(z: number, cx = this.root.clientWidth / 2, cy = this.root.clientHeight / 2): void {
-    const nz = clamp(z, Z_MIN, Z_MAX)
+    // from a page fitted below the least zoom, zooming out stays where it is
+    const nz = clamp(z, Math.min(Z_MIN, this.cam.z), Z_MAX)
     const px = this.cam.x + cx / this.cam.z
     const py = this.cam.y + cy / this.cam.z
     this.setCamera({ x: px - cx / nz, y: py - cy / nz, z: nz })
@@ -234,9 +247,36 @@ export class Canvas {
     const W = this.root.clientWidth || 800
     const H = this.root.clientHeight || 600
     if (!box || !(box.w > 0 || box.h > 0)) { this.setCamera({ x: -W / 2, y: -H / 2, z: 1 }); return }
-    const pad = 56
-    const z = clamp(Math.min((W - pad * 2) / Math.max(box.w, 1), (H - pad * 2) / Math.max(box.h, 1)), Z_MIN, maxZ)
-    this.setCamera({ x: box.x + box.w / 2 - W / 2 / z, y: box.y + box.h / 2 - H / 2 / z, z })
+    // on a phone the page must clear the bar at the bottom, and a page too
+    // wide for the least zoom is still shown whole
+    const side = this.small ? 16 : 56
+    const foot = this.small ? 76 : 56
+    const z = clamp(Math.min((W - side * 2) / Math.max(box.w, 1), (H - side - foot) / Math.max(box.h, 1)), this.least(), maxZ)
+    this.setCamera({ x: box.x + box.w / 2 - W / 2 / z, y: box.y + box.h / 2 - (side + (H - side - foot) / 2) / z, z })
+  }
+
+  /**
+   * How a drawing opens on a phone: as wide as the screen if its words can be
+   * read at that size, else at the least readable zoom, from its top left
+   * corner. A drawing that is readable when shown whole is shown whole.
+   */
+  start(): void {
+    const box = this.contentBounds()
+    const W = this.root.clientWidth || 800
+    const H = this.root.clientHeight || 600
+    const side = 16
+    if (!box || !(box.w > 0 || box.h > 0)) { this.fit(box); return }
+    const z = clamp((W - side * 2) / Math.max(box.w, 1), Z_READ, 1)
+    if (box.w * z <= W - side * 2 && box.h * z <= H - side - 76) { this.fit(box, 1); return }
+    const at = (p: Pt): Camera => ({ x: p.x - side / z, y: p.y - side / z, z })
+    // a drawing that starts somewhere else has nothing in that corner: begin
+    // at the first shape a reader would come to
+    const corner = at(box)
+    const v: Box = { x: corner.x, y: corner.y, w: W / z, h: H / z }
+    const seen = (s: Shape): boolean => { const b = shapeBounds(s); return b.x < v.x + v.w && b.x + b.w > v.x && b.y < v.y + v.h && b.y + b.h > v.y }
+    const order = this.readingOrder()
+    const first = order.length && !order.some(seen) ? shapeBounds(order[0]) : null
+    this.setCamera(first ? at(first) : corner)
   }
 
   contentBounds(ids?: ReadonlySet<string>): Box | null {
@@ -259,11 +299,29 @@ export class Canvas {
 
   // ───────────────────────────────────────────────────────────── drawing
 
-  private shapeGet = (id: string): Shape | undefined => shapeOf(this.page, id)
+  private shapeGet = (id: string): Shape | undefined => { const it = this.byId().get(id); return it && isShape(it) ? it : undefined }
+
+  /** The shapes that may touch a box, from the index (a superset is fine). */
+  private shapesNear = (box: Box): Shape[] => {
+    const byId = this.byId()
+    const out: Shape[] = []
+    for (const id of this.grid.query(box)) { const it = byId.get(id); if (it && isShape(it)) out.push(it) }
+    return out
+  }
+
+  /** Every connector on the canvas is routed HERE, by the drawing's rules. */
+  private route(e: Edge): Routed {
+    return routeEdge(e, this.shapeGet, this.store.doc.router, this.shapesNear)
+  }
 
   routeOf(e: Edge): Routed {
     let r = this.routes.get(e.id)
-    if (!r) { r = routeEdge(e, this.shapeGet, this.store.doc.router); this.routes.set(e.id, r) }
+    if (!r) {
+      r = this.route(e)
+      this.routes.set(e.id, r)
+      if (r.reach) this.reaches.set(e.id, r.reach)
+      else this.reaches.delete(e.id)
+    }
     return r
   }
 
@@ -288,6 +346,7 @@ export class Canvas {
     this.lookup = null
     this.nodes.clear()
     this.routes.clear()
+    this.reaches.clear()
     this.grid.clear()
     this.z.clear()
     this.drag = null
@@ -344,24 +403,38 @@ export class Canvas {
     const page = this.page
     const touched = new Set(ids)
     for (const e of edgesOf(page, ids)) touched.add(e.id)
-    // shapes first, then edges, for the same reason as rebuild
-    const items: Item[] = []
-    for (const id of touched) {
-      const it = itemOf(page, id)
+    const byId = this.byId()
+    /** every connector whose way may lead past `box` */
+    const wake = (box: Box | undefined): void => {
+      if (box) for (const id of this.reaches.query(box)) { this.routes.delete(id); touched.add(id) }
+    }
+    // Shapes first, every one of them, then edges: a route needs the shapes it
+    // is glued to and, under rule set 2, the ones it goes around. So a shape
+    // also wakes the lines near where it WAS and near where it is now.
+    for (const id of [...touched]) {
+      const it = byId.get(id)
+      if (it && isEdge(it)) continue
+      if (!this.reaches.has(id)) wake(this.grid.get(id))
       if (!it) {
         this.grid.delete(id)
+        this.reaches.delete(id)
         this.routes.delete(id)
         this.z.delete(id)
         this.nodes.get(id)?.remove()
         this.nodes.delete(id)
+        touched.delete(id)
         continue
       }
-      items.push(it)
+      const b = this.boundsOf(it)
+      this.grid.set(id, b)
+      wake(b)
     }
+    const items: Item[] = []
+    for (const id of touched) { const it = byId.get(id); if (it) items.push(it) }
     items.sort((a, b) => Number(isEdge(a)) - Number(isEdge(b)))
     const view = grow(this.viewBox(), 200 / this.cam.z)
+    for (const it of items) if (isEdge(it)) this.routes.delete(it.id)
     for (const it of items) {
-      if (isEdge(it)) this.routes.delete(it.id)
       if (!this.z.has(it.id)) this.z.set(it.id, page.shapes.indexOf(it))
       const b = this.boundsOf(it)
       this.grid.set(it.id, b)
@@ -595,11 +668,15 @@ export class Canvas {
     const mid: Record<Side, [number, number, number, number]> = {
       top: [0.5, 0, 0, -off], right: [1, 0.5, off, 0], bottom: [0.5, 1, 0, off], left: [0, 0.5, -off, 0],
     }
-    if (s.rot) return ''
+    // rule set 1 meets a turned shape where it would be upright: no dot there
+    if (s.rot && this.store.doc.router < 2) return ''
+    const turned = sinCos(s.rot ?? 0)
+    const mid2 = this.toScreen(centerOf(s))
     for (const side of SIDES) {
       const [u, v, dx, dy] = mid[side]
       const p = this.toScreen({ x: s.x + s.w * u, y: s.y + s.h * v })
-      const x = p.x + dx, y = p.y + dy
+      const ox = p.x + dx - mid2.x, oy = p.y + dy - mid2.y
+      const x = mid2.x + ox * turned.c - oy * turned.s, y = mid2.y + ox * turned.s + oy * turned.c
       if (s.w * z < 24 && s.h * z < 24) continue
       this.handles.push({ k: 'connect', side, x, y })
       out += `<circle class="d-h d-h-connect" cx="${x}" cy="${y}" r="5"/>`
@@ -811,7 +888,7 @@ export class Canvas {
   private startConnect(from: End, p: Pt): void {
     const edge: Edge = { id: uid('e'), kind: 'edge', from, to: { x: p.x, y: p.y } }
     this.drag = { k: 'connect', edge, fresh: true, which: 'to', orig: null }
-    this.ghost = { edge, routed: routeEdge(edge, this.shapeGet) }
+    this.ghost = { edge, routed: this.route(edge) }
   }
 
   /** The connector end a page point means: glued to the shape under it (to a
@@ -823,12 +900,9 @@ export class Canvas {
     if (!s) { this.target = null; return free }
     this.target = s.id
     const tol = 14 / this.cam.z
-    const mids: Record<Side, Pt> = {
-      top: { x: s.x + s.w / 2, y: s.y }, right: { x: s.x + s.w, y: s.y + s.h / 2 },
-      bottom: { x: s.x + s.w / 2, y: s.y + s.h }, left: { x: s.x, y: s.y + s.h / 2 },
-    }
     for (const side of SIDES) {
-      if (!s.rot && Math.hypot(mids[side].x - p.x, mids[side].y - p.y) <= tol) return { el: s.id, side, x: free.x, y: free.y }
+      const m = anchorOf({ el: s.id, side }, s, p, this.store.doc.router)
+      if ((!s.rot || this.store.doc.router >= 2) && Math.hypot(m.x - p.x, m.y - p.y) <= tol) return { el: s.id, side, x: free.x, y: free.y }
     }
     return { el: s.id, x: free.x, y: free.y }
   }
@@ -844,7 +918,7 @@ export class Canvas {
       // the page point that was between the fingers stays between them
       const a = this.touches.get(d.ids[0]), b = this.touches.get(d.ids[1])
       if (!a || !b) return
-      const z = clamp((d.z * Math.hypot(a.x - b.x, a.y - b.y)) / d.gap, Z_MIN, Z_MAX)
+      const z = clamp((d.z * Math.hypot(a.x - b.x, a.y - b.y)) / d.gap, Math.min(Z_MIN, d.z), Z_MAX)
       this.setCamera({ x: d.at.x - (a.x + b.x) / 2 / z, y: d.at.y - (a.y + b.y) / 2 / z, z })
       return
     }
@@ -938,7 +1012,7 @@ export class Canvas {
         d.edge.to = { x: snapV(p.x, snap), y: snapV(p.y, snap) }
         this.target = null
       }
-      if (d.fresh) this.ghost = { edge: d.edge, routed: routeEdge(d.edge, this.shapeGet) }
+      if (d.fresh) this.ghost = { edge: d.edge, routed: this.route(d.edge) }
       else this.refresh(new Set([d.edge.id]))
       this.paintOverlay()
     }
@@ -1002,7 +1076,7 @@ export class Canvas {
     if (d.k === 'connect') {
       this.ghost = null
       if (!d.fresh) { this.store.change(() => {}); this.paintOverlay(); return }
-      const r = routeEdge(d.edge, this.shapeGet)
+      const r = this.route(d.edge)
       const long = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y) * this.cam.z >= 12 || (d.edge.from.el && d.edge.from.el === d.edge.to.el)
       if (long) {
         // a glued end keeps where it was drawn, for the day its shape is gone
@@ -1317,7 +1391,7 @@ export class Canvas {
         ? !!s.from && !!s.to && typeof s.from === 'object' && typeof s.to === 'object'
         : [s.x, s.y, s.w, s.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && s.w > 0 && s.h > 0)
       scratch.shapes = clean
-      const b = itemsBounds(scratch, (e) => routeEdge(e, (id) => shapeOf(scratch, id)))
+      const b = itemsBounds(scratch, routerFor(scratch.shapes, this.store.doc.router))
       const dx = b ? snapV(cx - (b.x + b.w / 2), this.snap) : 0
       const dy = b ? snapV(cy - (b.y + b.h / 2), this.snap) : 0
       const ids = new Set(clean.map((s) => s.id))
@@ -1388,6 +1462,12 @@ export class Canvas {
     if (key.toLowerCase() === 'e') { this.walkConnectors(e.shiftKey); done(); return }
     if (key.toLowerCase() === 'w') { if (e.shiftKey) this.addWaypoint(); else this.walkWaypoints(); done(); return }
     if (key === 'Delete' || key === 'Backspace') { this.deleteSelection(); done(); return }
+    if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
+      // a shape chosen by keyboard has no pointer to say where
+      const v = this.viewBox()
+      this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
+      done(); return
+    }
     if (key === 'Enter' || key === 'F2') {
       const one = this.single()
       if (one) { this.editText(one.id); done() }

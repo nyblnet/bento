@@ -28,9 +28,10 @@ import {
   FORMAT, addPage, describe, isEdge, isShape, itemCount, keepIdentity, parseDoc, removePage, shapeOf, uid,
   type DrawDoc, type Edge, type End, type Item, type RouteKind, type Shape, type Side, type Tip,
 } from './model.ts'
+import { NEW_ROUTER } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
-import { Canvas, Z_MAX, Z_MIN, type Tool } from './canvas.ts'
+import { Canvas, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
@@ -88,6 +89,9 @@ const ICON = {
   trash: icon('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   bold: icon('<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>'),
   fit: icon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
+  tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
+  style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
 }
 
@@ -170,8 +174,8 @@ function gate(env: EncEnvelope): void {
 
 function open(text: string): void {
   const parsed = parseDoc(text)
-  if (parsed.ok) { mount(parsed.doc, parsed.frozen, parsed.repaired); return }
-  if (parsed.err === 'empty') { mount(starterDoc(), undefined, []); return }
+  if (parsed.ok) { mount(parsed.doc, parsed.repaired); return }
+  if (parsed.err === 'empty') { mount(starterDoc(), []); return }
   // NEVER start a new drawing over a file that could not be read: the first
   // save would make the loss permanent. Say what happened and stop.
   app.replaceChildren(card(t('This file could not be opened'), [
@@ -184,9 +188,9 @@ function open(text: string): void {
 
 // ─────────────────────────────────────────────────────────────── the app
 
-function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired: string[]): void {
-  const store = new Store(doc)
-  store.readOnly = !!frozen || doc.readonly === true
+function mount(doc: DrawDoc, repaired: string[]): void {
+  const store = new Store(doc) // locked, if it is a reading copy or from a newer build
+  const frozen = store.frozen
 
   const bar = el('header', 'd-bar')
   const main = el('div', 'd-main')
@@ -208,16 +212,27 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     viewTimer = setTimeout(() => lsSetJson(VIEW_KEY, { page: store.pageId, cams, snap: canvas.snap }), 400)
   }
 
+  /** Phone width. The chrome itself changes in styles.css, at the same width. */
+  const phone = matchMedia('(max-width: 700px)')
+  /** The starting view a phone was given. It is not the reader's doing, so it
+   *  is not kept: the next opening works it out again. */
+  let given: { x: number; y: number; z: number } | null = null
+  let giving = false
+
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   const canvas = new Canvas(store, stage, {
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
     onCamera: (cam) => {
-      cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
+      given = null
+      cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
       saveView()
     },
   })
   if (saved.snap === false) canvas.snap = false
+  canvas.small = phone.matches
+  phone.addEventListener('change', () => { canvas.small = phone.matches })
   // a still of the first page in every save; the kernel keeps it out of an
   // encrypted one
   registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
@@ -250,24 +265,62 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
   bSelect.classList.add('on')
 
+  const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
+    ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
+  ]
   const shapesMenu = createMenu(t('Shapes'), t('Shapes'), {
+    menuClass: 'd-shapes',
     fill: (menu) => {
-      const group = (set: 'basic' | 'flow', heading: string): void => {
-        const h = el('div', 'd-caption', heading)
-        menu.append(h)
-        for (const [kind, k] of Object.entries(KINDS)) {
-          if (k.set !== set) continue
-          const s = 20 / Math.max(k.w, k.h)
-          const d = k.path(k.w, k.h)
-          const ico = `<svg viewBox="-2 -2 ${k.w + 4} ${k.h + 4}" width="${Math.round(k.w * s) + 2}" height="${Math.round(k.h * s) + 2}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${2 / s}" stroke-linejoin="round"/></svg>`
-          shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico })
+      const find = el('input', 'd-find')
+      find.type = 'search'
+      find.placeholder = t('Find a shape')
+      find.setAttribute('aria-label', t('Find a shape'))
+      const list = el('div')
+      list.setAttribute('role', 'menu')
+      list.setAttribute('aria-label', t('Shapes'))
+      const none = el('p', 'd-empty', '')
+      none.setAttribute('role', 'status')
+      const plain = (v: string): string => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
+      const paint = (): void => {
+        // by its name here or in English, or by its group's
+        const want = plain(find.value).split(/\s+/).filter(Boolean)
+        list.replaceChildren()
+        for (const [set, title] of SETS) {
+          const g = el('div', 'd-set')
+          g.setAttribute('role', 'group')
+          g.setAttribute('aria-label', t(title))
+          for (const [kind, k] of Object.entries(KINDS)) {
+            if (k.set !== set) continue
+            const words = plain([t(k.name), k.name, t(title), title].join(' '))
+            if (!want.every((w) => words.includes(w))) continue
+            const at = k.pic?.(k.w, k.h) ?? { x: 0, y: 0, w: k.w, h: k.h }
+            const z = 20 / Math.max(at.w, at.h)
+            const pad = 2 / z
+            const ico = `<svg viewBox="${at.x - pad} ${at.y - pad} ${at.w + pad * 2} ${at.h + pad * 2}" width="${Math.round(at.w * z) + 4}" height="${Math.round(at.h * z) + 4}" aria-hidden="true"><path d="${k.path(k.w, k.h)}" fill="none" stroke="currentColor" stroke-width="${1.6 / z}" stroke-linejoin="round"/></svg>`
+            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico }))
+          }
+          if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
+        none.textContent = list.childElementCount ? '' : t('No shape matches.')
       }
-      group('basic', t('Basic'))
-      shapesMenu.separator()
-      group('flow', t('Flowchart'))
+      find.addEventListener('input', paint)
+      find.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); list.querySelector<HTMLElement>('.bkm-item')?.click() }
+        // these move the caret here, and the menu must not take them
+        if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
+      })
+      menu.append(find, list, none)
+      paint()
+      // a touch screen would answer with its keyboard, over the shapes
+      if (matchMedia('(pointer: fine)').matches) requestAnimationFrame(() => { if (shapesMenu.isOpen && !menu.contains(document.activeElement)) find.focus() })
     },
   })
+  // It holds a field as well as rows, so the popup itself is not the menu: it
+  // is a group the button shows and hides (its aria-expanded says which). Not
+  // a dialog, which it would go on being while it is closed.
+  shapesMenu.menu.setAttribute('role', 'group')
+  shapesMenu.trigger.removeAttribute('aria-haspopup')
+  say(() => shapesMenu.menu.setAttribute('aria-label', t('Shapes')))
   shapesMenu.trigger.insertAdjacentHTML('afterbegin', ICON.shapes)
   const menuTip = (b: HTMLElement, text: string): void => { b.title = text; b.setAttribute('aria-label', text) }
   say(() => {
@@ -276,6 +329,29 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     if (word) word.textContent = t('Shapes')
   })
   toolButtons.push([shapesMenu.trigger, (x) => x.t === 'place' && !['sticky', 'text', 'frame'].includes(x.kind)])
+
+  // what a phone has no room for in its one row; hidden anywhere wider
+  const toolsMenu = createMenu('', t('Tools'), {
+    className: 'd-narrow',
+    fill: () => {
+      const now = canvas.tool
+      const row = (ico: string, text: string, tl: Tool, on: (x: Tool) => boolean): void => {
+        toolsMenu.item(text, () => { canvas.setTool(tl); canvas.root.focus() }, { icon: ico, selected: on(now) })
+      }
+      row(ICON.select, t('Select (V)'), { t: 'select' }, (x) => x.t === 'select')
+      row(ICON.pan, t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan')
+      row(ICON.sticky, t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'))
+      row(ICON.text, t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
+      row(ICON.frame, t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
+      row(ICON.edge, t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+      toolsMenu.separator()
+      toolsMenu.item(t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo })
+      toolsMenu.item(t('Outline: the page as a list'), () => { bOutline.click(); toolsMenu.trigger.focus() }, { icon: ICON.outline, selected: !outline.hidden })
+    },
+  })
+  toolsMenu.trigger.innerHTML = ICON.tools
+  say(() => menuTip(toolsMenu.trigger, t('Tools')))
+  toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
 
   const bUndo = button(ICON.undo, () => t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
   const bRedo = button(ICON.redo, () => t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
@@ -289,7 +365,10 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const status = el('span', 'd-status')
   status.setAttribute('role', 'status')
   const bSave = el('button', 'd-btn d-primary')
-  say(() => { bSave.textContent = t('Save') })
+  bSave.innerHTML = ICON.save
+  const saveWord = el('span', 'd-save-word')
+  bSave.append(saveWord)
+  say(() => { saveWord.textContent = t('Save'); bSave.setAttribute('aria-label', t('Save')) })
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
@@ -306,6 +385,8 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()
+      // only for a drawing that still has older rules: it keeps them until asked
+      if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
       more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
       more.item(isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…'), passwordDialog, { off: store.readOnly })
       const names: Record<ThemeChoice, string> = { auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') }
@@ -325,10 +406,11 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
-      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, el('span', 'd-sep'),
+      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
       bUndo, bRedo, el('span', 'd-sep'), bOutline,
       el('span', 'd-grow'), status, bSave, more.root,
     )
+    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
   }
 
   // ── what floats over the stage
@@ -340,18 +422,31 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const pages = el('div', 'd-pages')
   pages.setAttribute('role', 'tablist')
   say(() => pages.setAttribute('aria-label', t('Pages')))
+  pages.classList.add('d-wide')
+  // the same pages as a menu: a strip of tabs would have to scroll sideways
+  const pagesMenu = createMenu('-', t('Pages'), {
+    className: 'd-narrow d-pagesel',
+    fill: () => {
+      for (const p of store.doc.pages) pagesMenu.item(p.name, () => store.openPage(p.id), { selected: p.id === store.pageId })
+      if (store.readOnly) return
+      pagesMenu.separator()
+      pagesMenu.item(t('Rename this page…'), renameDialog)
+      pagesMenu.item(t('Add a page'), newPage)
+      if (store.doc.pages.length > 1) pagesMenu.item(t('Delete this page'), dropPage)
+    },
+  })
   const zoom = el('div', 'd-zoom')
   const pct = el('button', 'd-btn d-pct', '100%')
   pct.type = 'button'
   say(() => { pct.title = t('Zoom to 100%') })
   pct.addEventListener('click', () => canvas.zoomAt(1))
   zoom.append(
-    button('−', () => t('Zoom out'), () => canvas.zoomAt(Math.max(Z_MIN, canvas.cam.z / 1.25))),
+    button('−', () => t('Zoom out'), () => canvas.zoomAt(canvas.cam.z / 1.25)),
     pct,
-    button('+', () => t('Zoom in'), () => canvas.zoomAt(Math.min(Z_MAX, canvas.cam.z * 1.25))),
+    button('+', () => t('Zoom in'), () => canvas.zoomAt(canvas.cam.z * 1.25)),
     button(ICON.fit, () => t('Fit the page (1)'), () => canvas.fit()),
   )
-  foot.append(pages, el('span', 'd-grow'), zoom)
+  foot.append(pages, pagesMenu.root, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -383,7 +478,16 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   const placeCamera = (): void => {
     const c = cams[store.pageId]
     if (c && [c.x, c.y, c.z].every((v) => typeof v === 'number' && Number.isFinite(v))) canvas.setCamera(c)
-    else canvas.fit()
+    else openingView()
+  }
+  /** Everything, or on a phone the part of it that can be read. */
+  function openingView(): void {
+    if (!phone.matches) { canvas.fit(); return }
+    if (cams[store.pageId]) { delete cams[store.pageId]; saveView() }
+    giving = true
+    canvas.start()
+    giving = false
+    given = { ...canvas.cam }
   }
   requestAnimationFrame(placeCamera)
 
@@ -403,7 +507,21 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
   }
 
   let lastPage = store.pageId
+  function newPage(): void {
+    let id = ''
+    store.changeDoc(() => { id = addPage(store.doc).id })
+    store.openPage(id)
+  }
+  function dropPage(): void {
+    const p = store.page
+    if (p.shapes.length && !confirm(t('Delete "{name}" and the {n} items on it?', { name: p.name, n: String(p.shapes.length) }))) return
+    store.changeDoc(() => { removePage(store.doc, p.id) })
+  }
   const paintPages = (): void => {
+    const word = pagesMenu.trigger.querySelector('.bkm-label') as HTMLElement
+    word.textContent = store.page.name
+    word.dir = 'auto'
+    menuTip(pagesMenu.trigger, `${t('Pages')}: ${store.page.name}`)
     pages.replaceChildren()
     for (const p of store.doc.pages) {
       const b = el('button', 'd-tab' + (p.id === store.pageId ? ' on' : ''), p.name)
@@ -438,17 +556,9 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
       pages.append(b)
     }
     if (store.readOnly) return
-    pages.append(button('+', t('Add a page'), () => {
-      let id = ''
-      store.changeDoc(() => { id = addPage(store.doc).id })
-      store.openPage(id)
-    }))
+    pages.append(button('+', t('Add a page'), newPage))
     if (store.doc.pages.length > 1) {
-      pages.append(button('×', t('Delete this page'), () => {
-        const p = store.page
-        if (p.shapes.length && !confirm(t('Delete "{name}" and the {n} items on it?', { name: p.name, n: String(p.shapes.length) }))) return
-        store.changeDoc(() => { removePage(store.doc, p.id) })
-      }))
+      pages.append(button('×', t('Delete this page'), dropPage))
     }
   }
 
@@ -496,12 +606,27 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     return s
   }
 
+  function styling(open: boolean): void {
+    props.classList.toggle('open', open)
+    props.querySelector('.d-narrow')?.setAttribute('aria-expanded', String(open))
+  }
+
   const paintProps = (): void => {
     const sel = store.selection
     const items = store.page.shapes.filter((s) => sel.has(s.id))
+    // a change repaints this, so the control that made it keeps the focus
+    const at = document.activeElement
+    const had = at && props.contains(at) ? at.getAttribute('aria-label') : null
     props.replaceChildren()
     props.hidden = !items.length || store.readOnly
-    if (props.hidden) return
+    if (props.hidden) { styling(false); return }
+    // on a phone these wait behind one button, so the drawing stays in view
+    const style = el('div', 'd-style')
+    const bStyle = button(ICON.style, t('Style'), () => styling(!props.classList.contains('open')))
+    bStyle.append(el('span', '', t('Style')))
+    bStyle.classList.add('d-narrow')
+    props.append(bStyle)
+    styling(props.classList.contains('open'))
     const shapes = items.filter(isShape)
     const edges = items.filter(isEdge)
     const first = items[0]
@@ -511,42 +636,46 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     if (shapes.length) {
       const stickies = shapes.every((s) => s.kind === 'sticky')
       const fills: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
-      props.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
+      style.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
     }
-    props.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
-    props.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
+    style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
+    style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
     if (edges.length) {
       const e = edges[0]
-      props.append(el('span', 'd-sep'))
-      props.append(select<RouteKind>(t('Route'), [['elbow', msg('Elbow')], ['straight', msg('Straight')], ['curve', msg('Curve')]], e.route ?? 'elbow',
+      style.append(el('span', 'd-sep'))
+      style.append(select<RouteKind>(t('Route'), [['elbow', msg('Elbow')], ['straight', msg('Straight')], ['curve', msg('Curve')]], e.route ?? 'elbow',
         (v) => canvas.setProps({ route: v === 'elbow' ? undefined : v, pts: undefined }, onlyEdges)))
       const one = items.length === 1 ? e : null
-      if (one) props.append(button('+◦', t('Add a waypoint (Shift+W)'), () => { canvas.addWaypoint(); canvas.root.focus() }))
-      props.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
-      props.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
+      if (one) style.append(button('+◦', t('Add a waypoint (Shift+W)'), () => { canvas.addWaypoint(); canvas.root.focus() }))
+      style.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
+      style.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
     }
-    props.append(el('span', 'd-sep'))
+    style.append(el('span', 'd-sep'))
     const size = look.size
-    props.append(
+    style.append(
       button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
       button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
     )
     const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
     bBold.classList.toggle('on', look.bold)
     bBold.setAttribute('aria-pressed', String(look.bold))
-    props.append(bBold)
+    style.append(bBold)
     if (shapes.length) {
-      props.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
+      style.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
-    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) props.append(button('↻', t('Turn 15° (. and , turn it back)'), () => { canvas.rotate(15); canvas.root.focus() }))
-    props.append(
+    if (shapes.some((s) => s.kind !== 'frame' && !s.locked)) style.append(button('↻', t('Turn 15° (. and , turn it back)'), () => { canvas.rotate(15); canvas.root.focus() }))
+    style.append(
       el('span', 'd-sep'),
       button(ICON.front, t('Bring to front (])'), () => canvas.restackSelection('front')),
       button(ICON.back, t('Send to back ([)'), () => canvas.restackSelection('back')),
+    )
+    props.append(
+      style,
       button(ICON.copy, t('Duplicate (⌘D)'), () => canvas.duplicateSelection()),
       button(ICON.trash, t('Delete'), () => { canvas.deleteSelection(); canvas.root.focus() }),
     )
+    if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
   }
 
   // ── the outline: every shape on the page, as a list a screen reader walks.
@@ -671,8 +800,12 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     }
     // A replaced drawing keeps the open FILE's identity and mode: replacing
     // the content must not turn this file into another one.
-    store.replaceDoc(keepIdentity(parsed.doc, store.doc))
-    requestAnimationFrame(() => canvas.fit())
+    if (!store.replaceDoc(keepIdentity(parsed.doc, store.doc))) {
+      throw Object.assign(new Error('bento/draw: the document is from a newer version (newer)'), {
+        detail: t('That drawing was made by a newer bento/draw, so it cannot replace this one here. Nothing was changed. Opened as its own file, it can be viewed.'),
+      })
+    }
+    requestAnimationFrame(openingView)
     return true
   }
 
@@ -722,7 +855,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     if (store.readOnly) return null
     store.changeDoc(() => { store.doc.pages.push(...got.pages) })
     store.openPage(got.pages[0].id)
-    requestAnimationFrame(() => canvas.fit())
+    requestAnimationFrame(openingView)
     if (got.lost.length) lostDialog(got)
     else toast(t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) }))
     return got
@@ -741,6 +874,49 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
     done.type = 'button'
     const dlg = createDialog({ title: t('Import from draw.io'), content: body, actions: [done] })
     done.addEventListener('click', () => dlg.close())
+    dlg.open()
+  }
+
+  function renameDialog(): void {
+    const p = store.page
+    const body = el('div', 'd-form')
+    const name = el('input')
+    name.type = 'text'
+    name.value = p.name
+    name.maxLength = 80
+    name.dir = 'auto'
+    name.setAttribute('aria-label', t('Page name'))
+    body.append(name)
+    const go = el('button', 'd-btn d-primary', t('Rename'))
+    go.type = 'button'
+    const dlg = createDialog({ title: t('Page name'), content: body, actions: [go] })
+    go.addEventListener('click', () => {
+      const v = name.value.trim()
+      if (v && v !== p.name) store.changeDoc(() => { p.name = v })
+      dlg.close()
+    })
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click() })
+    dlg.open()
+    name.focus()
+    name.select()
+  }
+
+  /** Newer connector rules for a drawing that has older ones: the person's
+   *  choice, and one undo step. */
+  function rerouteDialog(): void {
+    const body = el('div', 'd-form')
+    body.append(
+      el('p', 'd-hint', t('Connectors will go around shapes and meet turned shapes where they are drawn. Lines on every page may move. Your corners stay where you put them, and Undo puts it all back.')),
+      el('p', 'd-hint', t('Once saved, older versions of bento/draw open this drawing read-only and may draw its connectors differently.')),
+    )
+    const go = el('button', 'd-btn d-primary', t('Re-route'))
+    go.type = 'button'
+    const dlg = createDialog({ title: t('Re-route the connectors'), content: body, actions: [go] })
+    go.addEventListener('click', () => {
+      store.changeDoc(() => { store.doc.router = NEW_ROUTER })
+      dlg.close()
+      canvas.root.focus()
+    })
     dlg.open()
   }
 
@@ -872,7 +1048,7 @@ function mount(doc: DrawDoc, frozen: 'version' | 'router' | undefined, repaired:
 
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
-      [t('Restore'), () => { restore(); requestAnimationFrame(() => canvas.fit()) }],
+      [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
       [t('Discard'), discard],
     ])
   })

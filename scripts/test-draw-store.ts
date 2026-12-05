@@ -26,7 +26,8 @@
 //      build does not know are untouched by any walk through the history.
 
 import { Store } from '../draw/src/store.ts';
-import { FORMAT, VERSION, ROUTER, addPage, removePage, restack, moveItems, removeItems } from '../draw/src/model.ts';
+import { gateRestored } from '../draw/src/autosave.ts';
+import { FORMAT, VERSION, ROUTER, NEW_ROUTER, emptyDoc, frozenBy, parseDoc, addPage, removePage, restack, moveItems, removeItems } from '../draw/src/model.ts';
 import type { DrawDoc, Item, Shape, Edge, Page } from '../draw/src/model.ts';
 
 let checks = 0, failures = 0;
@@ -552,6 +553,48 @@ H('what undo never moves');
   (s.doc as Obj).docId = 'changed-by-something-else';
   s.undo();
   ok(s.doc.docId === 'changed-by-something-else', 'undo does not write docId at all, in either direction');
+}
+
+H('one lock for every way a whole drawing comes in');
+{
+  const newer: Array<[string, Obj]> = [['router', { router: ROUTER + 1 }], ['version', { version: VERSION + 1 }]];
+  for (const [what, over] of newer) {
+    const doc = { ...mkDoc(), ...over } as DrawDoc;
+    const opened = new Store(doc);
+    const was = dj(opened);
+    opened.change(() => { sh(opened, 'a').x = 99; });
+    opened.changeDoc(() => { opened.doc.title = 'no'; });
+    ok(frozenBy(doc) === what && opened.frozen === what && opened.readOnly && !opened.canUndo && dj(opened) === was, `opening a drawing with a newer ${what} locks it`);
+
+    const s = mk();
+    s.change(() => { sh(s, 'a').x = 7; });
+    const before = dj(s), undo = s.undoDepth, rev = s.revision;
+    const took = s.replaceDoc(JSON.parse(J(doc)) as DrawDoc);
+    ok(took === false && dj(s) === before && s.undoDepth === undo && s.revision === rev && !s.readOnly, `a drawing with a newer ${what} cannot replace the open one: nothing moves, not even undo`);
+    ok(gateRestored(J(doc), s.doc) === null && gateRestored(J(mkDoc()), s.doc) !== null, `a kept copy with a newer ${what} is not offered, and one of ours is`);
+  }
+  const s = mk();
+  ok(s.replaceDoc({ ...mkDoc(), router: 1 } as DrawDoc) === true && s.doc.router === 1 && !s.readOnly, 'an older drawing still replaces, and keeps its own rules');
+  ok(new Store({ ...mkDoc(), readonly: true } as DrawDoc).readOnly, 'a reading copy is still locked');
+  const none = parseDoc(J({ ...mkDoc(), router: undefined }));
+  ok(none.ok && none.doc.router === 1 && emptyDoc().router === NEW_ROUTER && NEW_ROUTER === 2, 'a file that names no rules has rule set 1, and a new drawing has 2');
+}
+
+H('re-routing is one step');
+{
+  const s = new Store({ ...mkDoc(), router: 1 } as DrawDoc);
+  s.change(() => { sh(s, 'a').x = 5; });
+  const was = dj(s), depth = s.undoDepth;
+  s.changeDoc(() => { s.doc.router = NEW_ROUTER; });
+  const now = dj(s);
+  ok(s.doc.router === 2 && s.undoDepth === depth + 1 && s.lastChange.full, 'it is one step, and everything is drawn again');
+  s.undo();
+  ok(s.doc.router === 1 && dj(s) === was, 'undo puts the old rules back, and nothing else');
+  s.redo();
+  ok(s.doc.router === 2 && dj(s) === now, 'redo takes the new ones');
+  s.changeDoc(() => { s.doc.title = 'Later'; });
+  s.undo();
+  ok(s.doc.router === 2, 'undoing a later step leaves the rules alone');
 }
 
 console.log(`\ntest-draw-store: ${checks - failures}/${checks} checks passed${failures ? `, ${failures} FAILED` : ''}`);
