@@ -10,12 +10,14 @@
 // (positive control), and every mutant must apply to exactly one place in the
 // source, so a refactor that moves the code makes this rig fail rather than
 // pass vacuously.
+//
+// The runs use one copy of the sources per worker (BENTO_MUTANT_JOBS, at most
+// 4, default 4), reused for every mutant: the mutant's files are written in and
+// put back after its run (scripts/lib/mutant-trees.mjs).
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
+import { cpSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0, checks = 0
@@ -280,18 +282,15 @@ const MUTANTS: Mutant[] = [
 const { anchors } = await import('./lib/mutant-anchors.mjs')
 anchors('scripts/test-roster-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'roster.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'roster.ts'}`, from: f, to: t }))] })))
 
-function tree(): string {
-  const d = mkdtempSync(join(tmpdir(), 'roster-mutant-'))
-  cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true })
-  cpSync(join(root, 'kernel/fixtures'), join(d, 'kernel/fixtures'), { recursive: true })
-  mkdirSync(join(d, 'scripts'))
-  cpSync(join(root, 'scripts/test-roster.ts'), join(d, 'scripts/test-roster.ts'))
-  return d
-}
-function run(d: string) {
-  const r = spawnSync(process.execPath, [join(d, 'scripts/test-roster.ts')], { encoding: 'utf8' })
-  const tail = (r.stdout.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
-  return { status: r.status, tail, fails: (r.stdout.match(/^ {2}FAIL/gm) ?? []).length }
+const t0 = performance.now()
+// @ts-ignore: .mjs helpers
+const { pool } = await import('./lib/mutant-guard.mjs')
+// @ts-ignore: .mjs helpers
+const { mutantTrees, runNode, treeJobs } = await import('./lib/mutant-trees.mjs')
+async function run(d: string) {
+  const r = await runNode([join(d, 'scripts/test-roster.ts')])
+  const tail = (r.out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status})`
+  return { status: r.status, tail, fails: (r.out.match(/^ {2}FAIL/gm) ?? []).length }
 }
 
 // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
@@ -300,39 +299,51 @@ const { mutantScope } = await import('./lib/mutant-scope.mjs')
 const scope = await mutantScope({ suite: 'scripts/test-roster-mutants.ts', rigs: ['scripts/test-roster.ts'] })
 const plan = MUTANTS.map((m) => ({ m, d: scope.decide(m, [`kernel/src/${m.file ?? 'roster.ts'}`]) }))
 for (const { m, d } of plan) if (d.skip) scope.notRerun(m.name, d.why)
-if (plan.some((p) => !p.d.skip)) {
-  console.log('positive control: the unmutated copy passes the rig')
-  {
-    const d = tree()
-    const r = run(d)
+const todo = plan.filter((p) => !p.d.skip)
+const jobs = treeJobs()
+// the rig is deterministic (no timers, no clock), so runs side by side decide alone
+const trees = todo.length ? mutantTrees(Math.min(jobs, todo.length), 'roster-mutant-', (d: string) => {
+  cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true })
+  cpSync(join(root, 'kernel/fixtures'), join(d, 'kernel/fixtures'), { recursive: true })
+  mkdirSync(join(d, 'scripts'))
+  cpSync(join(root, 'scripts/test-roster.ts'), join(d, 'scripts/test-roster.ts'))
+}) : null
+try {
+  if (trees) {
+    console.log('positive control: the unmutated copy passes the rig')
+    const r = await trees.withFiles(new Map(), run)
     ok(r.status === 0 && r.fails === 0, `test-roster.ts: ${r.tail}`)
-    rmSync(d, { recursive: true, force: true })
   }
-}
 
-console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn the rig red`)
-for (const { m, d: dec } of plan) {
-  if (dec.skip) continue
-  const d = tree()
-  const p = join(d, 'kernel/src', m.file ?? 'roster.ts')
-  const src = readFileSync(p, 'utf8')
-  const n = src.split(m.from).length - 1
-  ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
-  if (n === 1) {
+  console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn the rig red (${jobs} at a time)`)
+  // every mutant's file first, from the unmutated text (each edit must apply exactly once)
+  const ready: Array<{ m: Mutant, dec: (typeof plan)[number]['d'], files: Map<string, string> }> = []
+  for (const { m, d: dec } of todo) {
+    const rel = `kernel/src/${m.file ?? 'roster.ts'}`
+    const src = trees!.pristine(rel)
+    const n = src.split(m.from).length - 1
+    ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
+    if (n !== 1) continue
     let out = src.replace(m.from, () => m.to)
     for (const [f, t] of m.and ?? []) {
       const k = out.split(f).length - 1
       ok(k === 1, `  extra edit applies exactly once: ${m.name} (found ${k})`)
       out = out.replace(f, () => t)
     }
-    writeFileSync(p, out)
-    const r = run(d)
+    ready.push({ m, dec, files: new Map([[rel, out]]) })
+  }
+  const results = await pool(ready, jobs, ({ files }: (typeof ready)[number]) => trees!.withFiles(files, run))
+  ready.forEach(({ m, dec }, i) => {
+    const r = results[i]
     scope.record(dec, r.status !== 0 && r.fails > 0)
     ok(r.status !== 0 && r.fails > 0, `killed: ${m.name} — ${r.status === 0 ? 'green' : `${r.fails} FAIL`}`)
-  }
-  rmSync(d, { recursive: true, force: true })
+  })
+  const left = trees?.leftovers() ?? []
+  ok(left.length === 0, `every copy holds the unmutated sources again after the runs${left.length ? `: ${left.join(', ')}` : ''}`)
+} finally {
+  trees?.cleanup()
 }
 
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\n${checks - failures}/${checks} checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`)
 if (scope.summary()) console.log(scope.summary())
 process.exit(failures ? 1 : 0)
