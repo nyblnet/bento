@@ -35,7 +35,7 @@ const SUITES = [
   'scripts/test-devices-mutants.ts', 'scripts/test-directory-deletion-mutants.ts', 'scripts/test-directory-mutants.ts', 'scripts/test-directory-ses-mutants.ts',
   'scripts/test-docstore-port-mutants.ts', 'scripts/test-gate1-mutants.ts', 'scripts/test-identityport-mutants.ts',
   'scripts/test-kx-mode-mutants.ts', 'scripts/test-link-mutants.ts', 'scripts/test-rk-mutants.ts',
-  'scripts/test-roster-mutants.ts', 'scripts/test-sync-keyproof-mutants.ts', 'scripts/test-webauthn-mutants.ts',
+  'scripts/test-roster-mutants.ts', 'scripts/test-sync-proofs-mutants.ts', 'scripts/test-webauthn-mutants.ts',
   'scripts/test-home-web-build-mutants.mjs', 'scripts/test-home-web-mutants.mjs', 'scripts/test-home-web-offline.mjs',
   'scripts/test-webext-tripwire-mutants.mjs', 'scripts/test-home-web-host.mjs', 'scripts/test-home-web-live.mjs',
   'scripts/test-home-web-writeback.mjs', 'scripts/test-home-status-sign.mjs', 'scripts/test-home-web-404.mjs',

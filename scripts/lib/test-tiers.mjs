@@ -108,7 +108,6 @@ export const ENTRIES = [
   { rig: 'test-home-web-writeback.mjs', tier: 'full', why: '76 s here (Chromium; WebKit, Firefox and three mutant shards in home-web-writeback-engines): bento/home stage 2 saving through a real handle in a browser' },
   { rig: 'test-home-web-apex-crawl.mjs', tier: 'fast', why: 'a static crawl of site-src for anything that moves a person into home.bento.page without a click (under 1 s, no browser); its --mutants step is full by the mutant rule' },
   { rig: 'test-sync-session.ts', tier: 'full', why: '20 s: the sync session over many seeded schedules' },
-  { rig: 'test-sync-keyproof.ts', tier: 'full', why: '11 s: presence key and identity proofs over real sessions; mostly waits for frames to settle' },
   { rig: 'test-bento-check.ts', tier: 'full', why: '18 s: the bento-check CLI against built shells' },
   { rig: 'test-seal-gate.mjs', tier: 'full', why: '16 s: builds the sealed test shell first' },
   { rig: 'test-webext-id.ts', tier: 'full', why: '15 s: the extension\'s identity agent end to end' },
