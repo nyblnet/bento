@@ -24,7 +24,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { keyFiles, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
+import { APPS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
@@ -346,6 +346,22 @@ jobs:
     const v = treeView(root), g = buildGraph(v), c = loadCatalog(v); annotate(c, g)
     const fs = c.steps.find((x) => x.scripts?.includes('scripts/test-frame-sandbox.mjs'))
     ok(!!fs && !shellKeyed(fs) && keyFiles(fs).has('slides/src/main.ts') && keyFiles(fs).has('kernel/src/anim.ts'), 'test-frame-sandbox (it scans every app\'s and kernel\'s sources) is keyed on them, slides/src/main.ts and kernel/src included')
+  }
+
+  console.log('\na release builds only the shells its steps read')
+  {
+    const v = treeView(root), g = buildGraph(v), c = loadCatalog(v); annotate(c, g)
+    const by = (rig) => c.steps.filter((x) => x.scripts?.includes(`scripts/${rig}`))
+    const sealedOf = (s) => s?.needs.filter((n) => n.startsWith('sealtest:')).join() ?? 'none'
+    const [title] = by('test-slides-sealed-title-browser.mjs'), [dashSealed] = by('test-dash-sealed-browser.mjs')
+    ok(sealedOf(title) === 'sealtest:slides', `a rig that opens slides' test shell through lib/sealed-boot.mjs (whose table lists four) needs slides' alone (got ${sealedOf(title)})`)
+    ok(sealedOf(dashSealed) === 'sealtest:dash', `control: dash's sealed rig through the same helper needs dash's (got ${sealedOf(dashSealed)})`)
+    const [fs] = by('test-frame-sandbox.mjs'), [nul] = by('test-save-no-nul.mjs')
+    ok(fs.builds.length > 1 && releaseShells(fs, 'slides').builds.join() === 'slides' && !releaseShells(fs, 'slides').needs.some((n) => /^build:(?!slides)/.test(n)), `a rig that scans each built shell on its own and notes one not built reads only slides' in its release (CI builds ${fs.builds.join(', ')})`)
+    ok(releaseShells(nul, 'slides').builds.join() === nul.builds.join() && nul.builds.includes('spaces'), 'control: a rig that FAILS without spaces\' shell (save-no-nul) keeps it in slides\' release')
+    const every = { builds: [...APPS], needs: APPS.map((a) => `build:${a}`) }
+    ok(releaseShells(every, 'slides').builds.join() === 'slides' && releaseShells(every, 'slides').needs.join() === 'build:slides', 'a rig whose shell path names no app (every app\'s) reads only this app\'s')
+    ok(releaseShells({ builds: ['dash', 'spaces'], needs: [], perShell: true }, 'slides').builds.join() === 'dash,spaces', 'a per-shell rig that does not read this app\'s shell keeps what it reads')
   }
 
   console.log('\nthe result cache keys on content')
