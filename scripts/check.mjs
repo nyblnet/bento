@@ -87,7 +87,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, RELEASE_SERVERS, REPAIR, baseFor, planFor, previousTag, shellKeyed, unread } from './lib/check-plan.mjs'
+import { APPS, RELEASE_SERVERS, REPAIR, baseFor, planFor, previousTag, releaseShells, shellKeyed, unread } from './lib/check-plan.mjs'
 const RELEASE_SERVERS_NOTE = (app) => (RELEASE_SERVERS[app] ?? []).map((d) => `, ${d}`).join('')
 import { cacheRoot, cached, commitLabel, keyOf, readJson, readTimes, remember, toolchain, workBlobs, writeJson, writeTimes } from './lib/check-cache.mjs'
 import { acquireMemory, defaultBudgetMb, makeMemory, measured, recordsWeight, sampler, weightOf } from './lib/job-memory.mjs'
@@ -183,16 +183,9 @@ if (opts.release) {
     if (s.tier.tier === 'deep' && !opts.deep) { left.push({ step: s, reason: `deep tier: ${s.tier.why}` }); continue }
     chosen.push({ step: s, why: `distance ${s.distance} (${s.via})`, always: true })
   }
-  // the shells the chosen steps read, not every shell their CI job happened to build; a
-  // step that reads EVERY app's shell (a scanner of whatever is built, or a shell path
-  // the plan cannot pin to one app) reads this app's (measured: building all eight cost
-  // a slides release 7 builds and 3 sealed builds, 2026-12-05)
+  // the shells the chosen steps read, not every shell their CI job happened to build
   for (const c of chosen) {
-    if (APPS.every((a) => c.step.builds.includes(a))) {
-      const others = new Set(APPS.filter((a) => a !== opts.release))
-      c.step.builds = [opts.release]
-      c.step.needs = c.step.needs.filter((n) => !others.has(n.split(':')[1]))
-    }
+    Object.assign(c.step, releaseShells(c.step, opts.release))
     for (const a of c.step.builds) builds.add(a)
   }
 } else if (opts.affected) {

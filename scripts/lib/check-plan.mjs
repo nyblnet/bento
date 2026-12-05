@@ -418,11 +418,11 @@ export const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0,
 export const ARTIFACTS = [
   { rig: 'test-ci-skips.mjs', builds: () => [], why: 'names spaces/dist-single only inside skip-line fixtures it matches; reads no shell' },
   { rig: 'test-release-channel.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'slides'], why: 'rehearses release.mjs for the one app its --app names' },
-  { rig: 'test-shell-standalone.mjs', builds: () => APPS, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read)' },
+  { rig: 'test-shell-standalone.mjs', builds: () => APPS, perShell: true, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read), each on its own' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-mutant-anchors.mjs', targets: true, why: 'checks every mutant suite\'s anchors in files the suites name by computed paths: reads mutant-anchors.mjs TARGETS' },
-  { rig: 'test-frame-sandbox.mjs', sources: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes' },
+  { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
 ]
 
 /** Every app's build inputs: the app's folder (not its outputs) and everything its code imports. */
@@ -470,9 +470,15 @@ export function annotate(catalog, graph) {
     const own = [step.run, ...step.scripts.map((f) => graph.read(f) ?? '')].join('\n')
     for (const a of APPS) {
       if (new RegExp(`\\b${a}/dist-single/|['"]${a}['"],\\s*['"]dist-single['"]`).test(text)) shellApps.add(a)
-      if (new RegExp(`\\b${a}/dist-sealtest\\b`).test(text)) { needs.add(`sealtest:${a}`); needs.add(`install:${a}`) }
       if (new RegExp(`\\b${a}/node_modules\\b`).test(text) || step.wd === a || step.wd.startsWith(`${a}/`)) needs.add(`install:${a}`)
     }
+    // test shells (dist-sealtest): the ones the step's own script names, else, when
+    // only an imported helper's table names them (lib/sealed-boot.mjs lists all
+    // four), the apps the step's own script passes it, else every one listed
+    const sealed = APPS.filter((a) => new RegExp(`\\b${a}/dist-sealtest\\b`).test(text))
+    const sealedOwn = sealed.filter((a) => new RegExp(`\\b${a}/dist-sealtest\\b`).test(own))
+    const sealedNamed = sealed.filter((a) => new RegExp(`['"]${a}['"]`).test(own))
+    for (const a of sealedOwn.length ? sealedOwn : sealedNamed.length ? sealedNamed : sealed) { needs.add(`sealtest:${a}`); needs.add(`install:${a}`) }
     // a shell path built from a variable (`${app}/dist-single/Bento_${name}`):
     // the apps the step's own script names, else every app
     if (!shellApps.size && /\$\{[\w.]+\}\/dist-single\/|dist-single\/Bento_\$\{|['"]dist-single['"],\s*`?[^,)]*Bento_/.test(text)) {
@@ -491,6 +497,8 @@ export function annotate(catalog, graph) {
     // (check.mjs keys such a step on the built shell's bytes, not its sources)
     step.ownReads = new Map(reads)
     step.sourceKeyed = !!mapped?.sources
+    // checks each built shell on its own and tolerates one not built: a release builds only its own
+    step.perShell = !!mapped?.perShell
     // a built shell is two edges away: from the rig to the shell, from the shell to its sources
     for (const a of shellApps) for (const [f, d] of builds.get(a)) if (!reads.has(f) || reads.get(f) > d + 2) reads.set(f, d + 2)
     step.reads = reads
@@ -568,6 +576,19 @@ export function releaseFiles(graph, builds, app) {
   }
   for (const f of importClosure(graph, RELEASE_MACHINERY)) out.add(f)
   return out
+}
+
+/**
+ * The shells a step reads in `app`'s release: a step that reads EVERY app's shell (a
+ * shell path the plan cannot pin to one app), or checks each built shell on its own and
+ * notes one not built (perShell), reads only this app's; the others are their own
+ * releases' (measured: building them cost a slides release 4 builds, 2026-12-05).
+ * Returns { builds, needs }.
+ */
+export function releaseShells(step, app) {
+  if (!step.builds.includes(app) || !(step.perShell || APPS.every((a) => step.builds.includes(a)))) return { builds: step.builds, needs: step.needs }
+  const others = new Set(APPS.filter((a) => a !== app))
+  return { builds: [app], needs: step.needs.filter((n) => !(/^(?:build|install):/.test(n) && others.has(n.split(':')[1]))) }
 }
 
 /**
