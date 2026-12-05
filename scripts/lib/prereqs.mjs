@@ -17,15 +17,24 @@ export const ENGINES = ['chromium', 'webkit', 'firefox']
 // (not written as one literal: the planner would read it as this file naming every script)
 const SCRIPTS = `${'scripts'}/`
 
-/** Toolchains a step's own text can call, each with the command that proves it works here. */
+/**
+ * Toolchains a step calls, each with the command that proves it works here.
+ * `cmds` are the programs: called from the step's run text as a command, or
+ * from its script as the program of a child process (execFileSync('adb', ...)).
+ * Prose naming one is not a call.
+ */
 export const TOOLCHAINS = [
-  { re: /\b(?:xcodebuild|xcrun|swift)\b/, name: 'Xcode', probe: ['xcodebuild', ['-version']] },
-  { re: /\bcargo\b/, name: 'Rust (cargo)', probe: ['cargo', ['--version']] },
-  { re: /(?:^|\s)\.\/gradlew\b|\bgradle\b/, name: 'a JDK', probe: ['java', ['-version']] },
-  { re: /\bpython3\b/, name: 'python3', probe: ['python3', ['--version']] },
+  { cmds: ['xcodebuild', 'xcrun', 'swift'], name: 'Xcode', probe: ['xcodebuild', ['-version']] },
+  { cmds: ['cargo'], name: 'Rust (cargo)', probe: ['cargo', ['--version']] },
+  { cmds: ['./gradlew', 'gradle'], name: 'a JDK', probe: ['java', ['-version']] },
+  { cmds: ['python3'], name: 'python3', probe: ['python3', ['--version']] },
   // (a rig that drives a device needs adb AND a device or emulator that answers it)
-  { re: /\bexecFileSync\(\s*['"]adb['"]|(?:^|\s)adb\s/, name: 'a connected Android device or emulator (adb)', probe: ['adb', ['devices']], ok: (out) => /\tdevice$/m.test(out) },
+  { cmds: ['adb'], name: 'a connected Android device or emulator (adb)', probe: ['adb', ['devices']], ok: (out) => /\tdevice$/m.test(out) },
 ]
+const esc = (c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+/** Does the step call `cmd`: a command in its run text, or a child process its scripts start? */
+const calls = (cmd, run, code) => new RegExp(`(?:^|[\\s;&|(])${esc(cmd)}(?=\\s|$)`, 'm').test(run)
+  || new RegExp(`\\b(?:execFileSync|execFile|spawnSync|spawn|execSync|exec)\\(\\s*['"\`]${esc(cmd)}['"\`]`).test(code)
 
 /** Code without its comments: a comment naming ./gradlew is not a call to it. */
 const uncommented = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1').replace(/^\s*#[^\n]*/gm, '')
@@ -85,8 +94,9 @@ export function missingFor(steps, { catalog, graph, engines, version = '', probe
       const lack = enginesOf(s, catalog, graph).filter((e) => !engines.get(e))
       if (lack.length) why.push(`Playwright's ${lack.join(' and ')} is not installed here (npx playwright@${version} install ${lack.join(' ')})`)
     }
-    const text = uncommented([s.run, ...s.scripts.map((f) => graph.read(f) ?? '')].join('\n'))
-    for (const t of TOOLCHAINS) if (t.re.test(text) && !toolOk(t)) why.push(`${t.name} is missing here (${t.probe.flat().join(' ')} ${t.ok ? 'found none' : 'failed'})`)
+    const run = uncommented(s.run)
+    const code = uncommented(s.scripts.map((f) => graph.read(f) ?? '').join('\n'))
+    for (const t of TOOLCHAINS) if (t.cmds.some((c) => calls(c, run, code)) && !toolOk(t)) why.push(`${t.name} is missing here (${t.probe.flat().join(' ')} ${t.ok ? 'found none' : 'failed'})`)
     if (why.length) out.set(s.id, why.join('; '))
   }
   return out
