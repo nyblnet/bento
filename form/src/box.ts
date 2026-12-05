@@ -3,7 +3,7 @@
 //
 // The client of a form's online collection box: a write-only drop on the relay
 // that a respondent's browser posts one sealed envelope to and only the owner
-// file can read. WebCrypto and an injected fetch only.
+// file can read. WebCrypto and the kernel's netFetch only.
 //
 // DORMANT. Nothing in the app imports this module, and THE RELAY HAS NO SUCH
 // ROUTE YET. The wire below is a proposal the server is to be built to; until
@@ -81,9 +81,10 @@
 //
 // ─────────────────────────────────────────────── rules this module holds
 //
-//   1. NO AMBIENT NETWORK. Every function that talks to the relay takes
-//      `net` explicitly; nothing here reads a global fetch or a stored URL,
-//      and importing the module touches nothing.
+//   1. ONE WAY OUT. Every relay call goes through the kernel's netFetch
+//      chokepoint (kernel/src/net.ts), so the offline switch and the sandbox
+//      guard hold here as everywhere. The relay URL is passed in, never read
+//      from storage; importing the module touches nothing.
 //   2. EVERY RELAY ANSWER IS UNTRUSTED. Sizes are bounded before a body is
 //      parsed, shapes are exact, numbers must be safe non-negative integers,
 //      `next` never goes backwards, and no answer makes a function throw or
@@ -95,6 +96,7 @@
 
 import { toB64u, fromB64u, readEnvelopes } from './seal.ts'
 import type { Envelope } from './contract.ts'
+import { netFetch } from '../../kernel/src/net.ts'
 
 // ───────────────────────────────────────────────────────────────── limits
 
@@ -134,9 +136,9 @@ const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isS
 
 // ───────────────────────────────────────────────────────────────── types
 
-/** Where the relay is and how to reach it. Injected, never ambient (rule 1). */
+/** Where the relay is. Passed in, never stored (rule 1); the request itself
+ *  always goes through netFetch. */
 export interface Net {
-  fetch: typeof fetch
   /** the relay's origin, like "https://relay.example" */
   relay: string
   /** per request, body included; default 15 s */
@@ -403,7 +405,7 @@ async function call(net: Net, path: string, init: RequestInit, max: number, sign
   signal?.addEventListener('abort', stop, { once: true })
   const work = (async (): Promise<Reply | null> => {
     try {
-      const res = await net.fetch(String(net.relay).replace(/\/+$/, '') + path, {
+      const res = await netFetch(String(net.relay).replace(/\/+$/, '') + path, {
         ...init, signal: ac.signal,
         // a relay is not a site: no cookies, no cache, no referrer, and a
         // redirect is an answer from somewhere this client was not sent

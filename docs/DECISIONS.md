@@ -17993,3 +17993,330 @@ called `allowHostRelay()` yet. Slides now does, once, at boot (#1052).
 
 Guarded by `scripts/test-slides-host-relay.mjs` and the `[policy]` rows of
 `scripts/test-net-hostrelay.ts`.
+## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
+
+- **One way out, with an exact check.** `outgoing()` filters account fields
+  (that never stops a save), then looks for each token the page HOLDS in the
+  values, before any bytes exist, and stops the write if it finds one. It is
+  never a guess: a "looks like a token" scan would stop someone saving ordinary
+  mail. Values, not finished text: JSON escapes and `.ics` folds. The bytes
+  are made from the copy it returns, so nothing changes between check and
+  write. A rig lists every way out; a new one fails until it uses this.
+- **The cache has no outbox.** A password has to clear the plain-text cache, so
+  the cache cannot also promise to keep unsent mail.
+- **Turning on a password waits for the clear**, and a clear that fails or is
+  held up is reported, never taken as done. The clear and a marker (only the
+  document's id) are one transaction, and every write checks the marker in its
+  own, so a tab that never heard of the password cannot write plain text back.
+- **On `file://` and opaque origins the cache is memory only**, like sign-ins:
+  local files may share storage. On https an unprotected document's cache is
+  plain text.
+## 2026-11-30 — bento/id directory: the roster transparency log's permanent formats
+
+The directory keeps a transparency log of roster changes from launch. At
+launch it only writes the log and publishes witnessed checkpoints; nothing
+reads it yet, and there is no entry, proof or index route. Leaves are
+permanent, so every format a later client will check is fixed now
+(`server/directory/src/rosterlog.js`, `src/vrf.js`):
+
+- **The account index is a VRF output, never a hash of the address.**
+  idx = ECVRF-P256-SHA256-TAI (RFC 9381, suite 0x01) over
+  `bento-rlog/1/addr\n` + the normalised address + `\n` + the account's
+  generation, under a VRF key of the log's own. The generation is the
+  base64url SHA-256 of the account's first chain link, so an account set up
+  again at a deleted address gets a new index and the deleted account's
+  leaves never link to it (provisional, recommended: the index input is
+  permanent, so it is settled before launch or never). The proof is RFC
+  9381's, unmodified, so anyone holding the chain can check an index belongs
+  to it; without the address and the first link, the index says nothing. The
+  RFC's B.1 vectors are the fixture.
+- **One leaf line, strict grammar.** `rl1.<T>.<idx>.<t1>.<t2>.<commit>`, T one
+  of g (genesis), q (request queued), r (ripening), v (void or cancel), d
+  (deletion record), i (incident record). An unknown type, an extra field, a
+  non-canonical encoding or t1 > t2 is refused. The commit is a salted hash
+  of the statement; per-account salts come from a secret the account's
+  deletion destroys, so after deletion no leaf of it can be opened again.
+- **RFC 6962 tree, C2SP checkpoints and witnesses.** Leaf 0 is a genesis leaf
+  naming the origin, the VRF key, the log key and the minimum countersign
+  date; a configuration that no longer matches it, or a log key name other
+  than the first one, stops every operation rather than silently starting a
+  second log. Checkpoints are C2SP signed
+  notes under an Ed25519 log key, made hourly while the log grows and sent to
+  each configured C2SP witness; a witness that is down never holds back an
+  append or the self-signed checkpoint, and a cosignature is kept only once
+  it verifies and its time is within five minutes of now.
+- **Public reads cannot keep the log busy.** One object takes every leaf, so
+  an anonymous read is served from a copy the isolate keeps for a minute, and
+  a read it has not kept costs the caller's hourly per-IP budget first. Only
+  finished answers are kept: sharing a call in flight would hang every reader
+  when the caller that started it goes away.
+- **Time rules.** No leaf may carry a time before the minimum countersign
+  date, claim a time earlier than now or than the last checkpoint (less a
+  five-minute skew), or lie in the future, except a queued request's ripening
+  time. Judged against now as well because an idle or unreachable log makes
+  no checkpoint, so the last one can be hours old.
+- **Three keys, three purposes.** The log key and the VRF key are minted
+  offline (`server/directory/logkeys.mjs`), separate from the directory's
+  countersign key and the release key.
+- Guarded by `scripts/test-directory-log.ts` (fast tier), with its mutants in
+  `scripts/test-directory-mutants.ts`.
+
+## 2026-11-30 — bento/id directory: a minimum countersign date in every signer
+
+Nothing the directory signs may carry a time before `MIN_COUNTERSIGN_AT`, a
+value the maintainer sets once at launch (`server/directory/src/floor.js`).
+All four signers check every instant their statement carries before signing:
+`rip.` (requested, ripened), `rdel.` (requested, deleted), `inc.` (from, to,
+issued) and `watt.` (mailbox, logged, expires). The sentinels are not times
+and are never checked: `watt.` mailbox 0 (confirmed) and `inc.` to null (an
+open incident). A refusal signs and stores nothing, as a missing countersign
+key does, and a missing or unreadable value refuses every countersign (fail
+closed). A bad clock or a restored backup can therefore never mint a
+pre-launch time, and the same value sits in the roster log's genesis leaf for
+a later client to read. It is never lowered; raising it means a new log.
+Guarded by rows in `scripts/test-directory-roster.ts`,
+`test-directory-deletion.ts`, `test-directory-browsers.ts` and
+`test-directory-log.ts`, each signer with its own mutant. Every rig that runs
+the real directory takes its test value from
+`scripts/lib/directory-log-env.mjs`.
+
+## 2026-11-30 — bento/id directory: the roster log is written before anything is countersigned
+
+The roster transparency log (see the earlier entry on its formats) now takes
+its leaves in the directory's write paths
+(`server/directory/src/roster.js`, `deletion.js`, `lever.js`, `obindex.js`):
+
+- **Log before countersign.** A chain link's ripening leaf is appended before
+  its `rip.` is signed, a deletion record's before its `rdel.`, and every
+  incident record's before its `inc.`, the lever's and the hand-published
+  `INCIDENTS` configuration's alike. If the log refuses or cannot be
+  reached, nothing is signed or stored, exactly as with a missing key.
+  Over-logging is harmless; a countersigned statement the log lacks is the
+  hole this closes.
+- **Requests before their notice.** Each queued change (member change, reset,
+  the removal after a Remove or a lever revert, deletion, and the reset an
+  undo puts back) is appended once its
+  slot is held and before its waiting notice is mailed; a refusal queues
+  nothing and answers as a mailer outage does.
+- **Cancels never wait on the log.** Cancel and a member's stop of a reset
+  append their leaf first but act even if the log is down. Remove, which
+  queues a removal, and an undo, which makes a chain link (and may queue a
+  set-aside reset again), need their leaves like any request: while the log
+  is down they change nothing and answer try-again (503).
+- **An append keeps the account's gate closed.** A call to the log's object
+  would let other requests act on the account while it waits: a Cancel
+  answered "cancelled" that the ripening then overrides, or two setups that
+  each sign a first link. Every per-account append therefore runs in
+  `blockConcurrencyWhile`, bounded at 10 seconds (the platform resets an
+  object that blocks for 30), with its failure caught inside (a throw there
+  resets the object too). Measured under `wrangler dev`: a request that comes
+  in during the append, and during the signing and storing after it, is
+  delivered once the whole step is done. A rig that models the gate must open
+  it on the log call, or it cannot see this.
+- **A log outage at ripening** leaves the change waiting (not in effect; a
+  void still stops it), retries a minute later, and never fails the request
+  that happened to ripen it. A retry after a stop between the append and the
+  stored link reuses the first ripening time, so it logs the same leaf once.
+  The change can still be voided until its link is stored, so the account
+  reuses that time only within five minutes of it, whether or not the first
+  append landed (the log answers a repeated leaf without its time rules); a
+  try the log refused forgets its time at once, and so does a change that is
+  stopped. A ripening is never dated to when an outage began.
+- **Erasure.** Per-account leaves are salted with a secret held in the
+  account's object; deleting the account deletes it, so none of that
+  account's leaves can be opened again. The deletion record, which is
+  published anyway, keeps its own leaf's salt.
+- **Hand-published incident records** (the `INCIDENTS` configuration) are
+  issued when the directory first signs their window, logged before they are
+  signed, and their signed copies kept, so every answer serves one text per
+  window (two first answers at once may log two, and the first one kept is the
+  one served); an edited window is issued again, and a window ending in the future
+  cannot be issued.
+- Guarded by rows in `scripts/test-directory-roster.ts`,
+  `test-directory-deletion.ts` and `test-directory-log.ts`, with mutants in
+  `test-directory-mutants.ts` and `test-directory-deletion-mutants.ts`.
+
+## 2026-11-30 — bento/mail: what an invitation may do to the calendar (provisional, recommended; unreleased)
+
+- **`From` is not proof, and the card says so.** It shows the organiser's
+  address and that the sender is not verified. The rules below stop someone
+  who only knows an event's UID. They do not stop a forged `From`; the person
+  does, by seeing what would change first.
+- **Nothing happens without a click.** If answering would change or remove a
+  stored event, the card lists every difference, fields it does not know
+  included, and a second click does it. If that list no longer holds by then,
+  nothing is done. A person's own note on the event counts as a difference.
+- **A message may change a stored event only if** it is from the STORED
+  organiser, names the same organiser, has a sequence not lower, and is about
+  the same thing (one date never changes a series). Every stored copy must
+  allow it. An event with no organiser is the person's own: no message may
+  change it. One-date changes are refused, not applied, for now.
+
+## 2026-11-30 — A check run locally never changes the clone, and its base is the right commit or it stops
+
+The Gate parity step ran `git fetch --depth=1 origin main`, which CI's
+two-commit checkout needs. `check.mjs` runs CI's steps on people's machines
+too, and there that fetch marked the whole clone shallow, for every worktree
+sharing it. With main's history cut off, `check.mjs --affected` found no
+merge-base with origin/main, fell back to a stale local `main` without saying
+so, and planned from 1,547 changed files instead of 6.
+
+- **Only a checkout CI made may be fetched into** (`scripts/lib/ci-fetch.mjs`,
+  now behind test-gate-parity and test-dash-dates-oldshell). `CI=1` is not
+  enough (people set it), nor are GITHUB_WORKSPACE and RUNNER_TEMP (check.mjs
+  sets both). It takes the runner's own variables AND a clone that is already
+  shallow with no other worktree. Anywhere else a rig uses what the clone has,
+  and fails, never skips, when that is not enough.
+- **The base is never swapped for another.** With none given it is the
+  merge-base with origin/main; with no origin/main, no such commit or no
+  common ancestor, the check stops before running anything (exit 2). It never
+  tries local `main`. The full base sha, where it came from and the number of
+  changed files are printed.
+- **Shallow clones.** No base is computed in one, even when git finds a
+  merge-base: in cut history it can be the wrong one. The stop gives the
+  repair (`git fetch --unshallow origin main`) and warns that it downloads
+  history and changes the clone for every worktree; the check never runs it. A
+  given base that is present is still used, and a local run prints the same
+  warning.
+- **A worktree is safe only once it has this change.** The check runs each
+  checkout's own steps, so an older branch or commit still has the old fetch.
+- `--affected --head REV` takes its default base from REV, not from HEAD.
+- Guarded by the clone rows in `scripts/test-check.mjs`
+  (`scripts/lib/check-clones.mjs`: real clones over file:// only) and their
+  mutants (`--mutants`, full tier).
+
+## 2026-11-30 — bento/form: a collector never overwrites responses it has not read
+
+Provisional (recommended). The collector first merged in #1057 could lose
+responses when it was open in two windows: a first Save wrote over the file
+another window had saved without reading it, that window still counted as
+saved and could not save to the file again, and the save after a Submit ran
+before the browser's copy was merged.
+
+- **Read, take everything in, write, read back.** Before every write the
+  browser's copy and the file are merged into the document (`absorbSealed()`,
+  all or nothing), under one Web Lock shared by the collector's windows. If the
+  union does not fit, that copy is not written over.
+- **Only the same collector is written over**: same form, same `docId`, not a
+  newer format version. Any other non-empty file, and one that cannot be read,
+  is left untouched and let go, so the next Save asks for another file and does
+  not reconnect to the refused one.
+- **A file that changed between the read and the write** is read and merged
+  again, up to three attempts. After that the responses stay in the window,
+  with the warning and a button that saves them as their own file.
+- **"Saved" means a read showed it.** A file or recovery write counts only
+  after it is read back with every response. A download never counts. Any read
+  of the file resets "saved" until a write is confirmed, and both copies are
+  checked again when the window gets focus. Exception: a password-protected
+  collector, which this app never writes, has a file the app cannot read back.
+  It relies on the kernel's own refusal and keeps no recovery copy.
+- **The app picks the file for a first Save**, because the kernel's `saveFile`
+  picks and writes in one step. It uses the kernel's exported picker id and
+  `adoptFileHandle`, with no kernel change.
+- **Not closed, and the README says so:** another device on a synced file, an
+  older build in another window, a program that ignores the lock, and a browser
+  without Web Locks. Without locks, the browser's copy never counts as saved,
+  but a file that is read back still does.
+- **The language picker is off while a response is being sealed**, so a redraw
+  cannot send it twice.
+
+## 2026-11-30 — bento/form: only a collector's WAIT for the window lock is limited
+
+Provisional (recommended). A file or IndexedDB call that never returned while
+one window held the lock left every other window's Submit and Save waiting
+behind it, and a save in progress hid the warning.
+
+- **The lock is never stolen, let go or skipped while a write might still
+  land.** An AbortSignal ends only a waiting request. `started` and `gaveUp`
+  are checked against each other, so a lock that arrives as the wait ends
+  either runs or is handed back unused. A save that never finishes keeps the
+  lock until its window closes.
+- **8 seconds, for the wait and for a window's own save.** Measured with a real
+  file handle (OPFS), IndexedDB and lock: up to 36 ms for a small collector, up
+  to 1.6 s for a 32 MB one on a CPU slowed six times. Network and cloud drives
+  were not measured. Passing the limit shows a warning and cancels nothing.
+- **Submit seals; keeping is separate.** The answers leave the page once they
+  are sealed, and the next screen never leads back to them. A retry stores the
+  envelope already held.
+- **While a window waits, its new response is only in memory.** Writing the
+  recovery copy without the lock could lose another window's response, and one
+  record per response would be a new storage format.
+- **The next person waits** for a response to be read back from the file or the
+  browser's copy, or for somebody to confirm the downloaded file. That
+  confirmation never counts as saved. The download is the existing responses
+  file, which the owner imports by response id, and it never touches the save
+  file. Where there are no locks, nothing waits: as before, one window only.
+
+## 2026-12-01 — bento/draw: how a drawing opens on a phone
+
+Provisional (recommended).
+
+- **Readable before whole.** At phone width (700 px and under) a drawing opens
+  as wide as the screen but never below 80%, from its top left corner, or from
+  its first shape when that corner is empty. One that is readable whole is
+  shown whole. "Fit the page" always shows everything, and may zoom further
+  out than the zoom controls do.
+- **The starting view is worked out, never kept.** Only a move the reader
+  makes is remembered, in the browser. The file holds no view at any width.
+- **Nothing scrolls sideways.** What does not fit goes into a menu, so each
+  command still has a name and a place in the tab order. Page tabs become a
+  menu, which also makes renaming a page possible without a double-click.
+- **Dropdowns draw their own control there.** WebKit ignores `min-height` on
+  a native one and draws it 23 px tall.
+
+Guarded by section N of `scripts/test-draw-editor-browser.mjs`, in Chromium
+and WebKit.
+
+## 2026-12-01 — bento/draw: adding shape kinds
+
+Provisional (recommended).
+
+- **A new kind is not a new version.** The build before these kinds was tried
+  on a file that used them, with fields of their own: it drew rectangles, and
+  after edits, copies, undo and a save every kind and field was still there.
+- **A kind's outline is said once.** `kinds.ts` makes the drawn path and the
+  `hull` connectors meet from the same steps. A hull is for new kinds only:
+  one on an older kind would move existing connectors under router rule set
+  1. A hash of the first 21 kinds' routes, made with the code before hulls,
+  holds that.
+- **All of them are our own drawings.** No vendor's marks or icon sets.
+  Network kinds are a card with a small picture over the label.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-svg.ts` and
+section O of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-01 — bento/draw: connector rule set 2
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Both turned shapes and going around shapes are rule set 2.** They were
+  planned as 2 and 3. Together, a drawing is re-routed once, and an older
+  build meets one new number, not two. The price is that the whole search is
+  frozen at the same time, so golden routes hold it to exact points in node,
+  Chromium and WebKit.
+- **New drawings get 2. Existing ones keep 1** until the person re-routes
+  them, as one undo step. A file that names no rules gets 1, never the newest.
+- **Rule set 1's line is kept unless it runs through something**, and is also
+  the fallback. With nothing in the way and nothing turned, the two agree
+  byte for byte.
+- **Limits are counts and distances, never time**: 40 shapes near a stretch,
+  4,000 steps for a connector, 600 px out. A time limit would draw different
+  lines on a slower machine. The search is on whole hundredths of a px, equal
+  costs are decided by position, and storage order cannot matter. Turning
+  uses a fixed polynomial, because engines may round sine and cosine
+  differently.
+- **The router number and the shapes nearby are required arguments**, so a
+  caller cannot forget them. A shape that moves wakes every line whose
+  recorded area it leaves or enters; the document is never changed.
+- **An older build draws rule set 2 wrong, and keeps it safe.** The build
+  before this one opened such a file read-only with a notice, drew rule set
+  1's lines, and kept every field, also through "Save a copy". Its Replace
+  from JSON did not check, so there it could be edited. That build cannot be
+  changed. Nothing was lost in a try, and the saved file opened read-only.
+- **One check for every way a whole drawing comes in** (`frozenBy`, asked by
+  `Store`). Opening locks a newer drawing. Replacing with one is refused:
+  letting it in would put it under rules this build does not know, and
+  locking the open drawing would take the person's own file away from them.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
+section P of `scripts/test-draw-editor-browser.mjs`.

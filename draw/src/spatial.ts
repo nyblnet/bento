@@ -104,6 +104,12 @@ export class Grid {
     this.items.delete(id)
   }
 
+  /** The box an item is filed under. */
+  get(id: string): Box | undefined {
+    const e = this.items.get(id)
+    return e && { x: e.x0, y: e.y0, w: e.x1 - e.x0, h: e.y1 - e.y0 }
+  }
+
   has(id: string): boolean {
     return this.items.has(id)
   }

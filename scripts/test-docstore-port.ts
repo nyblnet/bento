@@ -29,6 +29,7 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { collect, collectControl } from './lib/port-collect.ts'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const K = process.env.BENTO_KERNEL_SRC || join(ROOT, 'kernel/src')
@@ -56,20 +57,21 @@ function open(o: Partial<{ entry: string; docId: string | null; backend: unknown
   return { s, port: ch.port2 as Port, backend, close: () => { s.close(); ch.port2.close() } }
 }
 /** Raw: post a message on the document's end and collect what comes back within `ms`. */
-async function raw(port: Port, msgs: unknown[], ms = 60): Promise<unknown[]> {
-  const got: unknown[] = []
-  const fn = (e: MessageEvent) => got.push(e.data)
-  port.addEventListener('message', fn)
-  port.start()
-  for (const m of msgs) port.postMessage(m)
-  await sleep(ms)
-  port.removeEventListener('message', fn)
-  return got
-}
+/** Raw: post a message on the document's end and collect what comes back: stops once every message is answered, else listens the whole `ms` (scripts/lib/port-collect.ts). */
+const raw = (port: Port, msgs: unknown[], ms = 60): Promise<unknown[]> => collect(port, msgs, ms)
 const req = (id: number, op: string, extra: Record<string, unknown> = {}) => ({ t: 'bento-store', v: 1, id, op, ...extra })
 const close = (ports: Array<{ close: () => void }>) => { for (const p of ports) p.close() }
 
 // ---------------------------------------------------------------------------
+section('[collect] the rig\'s listening window: it stops early only when every message is answered')
+{
+  const c = await collectControl((id) => req(id, 'list'), (m) => ({ t: 'bento-store', v: 1, id: (m as { id: number }).id, ok: true, names: [] }), 400)
+  ok(c.late.got === 1, `[collect] a reply arriving late, inside the window, is collected: an "expects nothing" row would go red on it (${c.late.got} collected)`)
+  ok(c.partial.got === 2, `[collect] one message answered at once and one late: both collected, no stop while one is unanswered (${c.partial.got})`)
+  ok(c.prompt.got === 2 && c.prompt.took < 200, `[collect] every message answered at once: collected without waiting out the window (${c.prompt.got} in ${c.prompt.took.toFixed(1)} ms)`)
+  ok(c.stray.got === 2, `[collect] a reply to an id never sent does not end the wait: the late answer is still collected (${c.stray.got})`)
+}
+
 section('[round trip] positive control: the client and the host over a real channel')
 {
   const h = open()

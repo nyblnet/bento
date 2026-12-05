@@ -302,7 +302,13 @@ H('every kind draws, with finite numbers only');
     }
   }
   ok(bad === 0, `${Object.keys(KINDS).length} kinds x ${sizes.length} sizes x 3 labels = ${drawn} shapes, all well-formed, finite, one path each, label present`);
-  ok(Object.keys(KINDS).length >= 20, 'the kind table was really read (20 or more kinds)');
+  ok(Object.keys(KINDS).length >= 51, 'the kind table was really read (51 or more kinds)');
+  const out: string[] = [];
+  for (const [kind, k] of Object.entries(KINDS)) if (kind !== 'frame') for (const [w, h] of [[k.w, k.h], [k.w * 2, k.h], [k.w, k.h * 2]]) {
+    const b = k.textBox ? k.textBox(w, h) : { x: 8, y: 8, w: w - 16, h: h - 16 };
+    if (b.x < -0.01 || b.y < -0.01 || b.w < 20 || b.h < 10 || b.x + b.w > w + 0.01 || b.y + b.h > h + 0.01) out.push(`${kind} ${w}x${h} ${JSON.stringify(b)}`);
+  }
+  ok(out.length === 0, `every label has room inside its shape (${out.slice(0, 4).join('; ')})`);
 
   const rectD = parse(shapeMarkup(shape({ kind: 'rect' }), estimate)).els[0].attrs.d;
   ok(rectD === 'M0 0H140V80H0Z', 'a rectangle is the box');

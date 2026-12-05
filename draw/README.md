@@ -32,9 +32,9 @@ What this slice does not have yet, stated plainly:
   of it after an import. Nothing else is imported: "Replace from JSON" takes
   a `bento/draw` document. The reader has only been tried on files written by
   hand in draw.io's format, never yet on one saved by draw.io itself.
-- **Connectors do not follow a turn.** A turned shape is drawn and sized
-  turned, but its connectors still meet its upright outline (router rule set
-  1 does not know about rotation). Frames cannot be turned.
+- **Older drawings keep their older lines.** Under rule set 1, connectors run
+  through shapes and meet a turned shape at its upright outline. "Re-route
+  the connectors" moves a drawing to rule set 2. Frames cannot be turned.
 
 The document format may still change in ways that do not migrate. It is
 developed in the open because the apps share one tree and one kernel, not
@@ -76,6 +76,14 @@ follows. In short:
 - A frame's members are computed from positions, never stored.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
+- New kinds are added to `src/kinds.ts` without a new document version. An
+  older build shows one as a rectangle, with its connectors meeting that
+  rectangle, and keeps it. A kind with sides of its own is made from one list
+  of steps that gives both its path and its `hull`, the polygon connectors
+  meet. **Never give a hull to a kind that has shipped:** it would move the
+  connectors of drawings that exist (`test-draw-router.ts` holds the first 21).
+- There is no PNG export. An exported SVG has no outside references, so a
+  browser can turn it into one.
 
 A small drawing, cut down from the welcome drawing (`src/starter.ts`):
 
@@ -85,7 +93,7 @@ A small drawing, cut down from the welcome drawing (`src/starter.ts`):
   "version": 1,
   "docId": "3f0c6a1e-5d0b-4c7e-9a52-8b1d2e4f6a70",
   "title": "Order flow",
-  "router": 1,
+  "router": 2,
   "pages": [
     {
       "id": "p-1",
@@ -117,7 +125,9 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | --- | --- |
 | `src/model.ts` | The format: the types, `parseDoc` and the load contract, and the pure actions over a page (move, remove, duplicate, restack, pages, `describe`). |
 | `src/kinds.ts` | The built-in kinds: each shape's outline as a pure function of its box, and the defaults an item leaves unsaid. |
-| `src/router.ts` | Router 1: the rules that turn a stored connector into a drawn path. Pure, deterministic, total. |
+| `src/router.ts` | Router 1, and the choice between rule sets: the rules that turn a stored connector into a drawn path. Pure, deterministic, total. |
+| `src/router2.ts` | Router 2: turned shapes, and ways around what is in the way. |
+| `src/scene.ts` | Routes a page once, outside the canvas (the still, a paste). |
 | `src/spatial.ts` | A uniform-grid spatial index: which items are near this box, without scanning every item. |
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
@@ -155,6 +165,45 @@ node scripts/test-draw-editor-browser.mjs   # gestures, password, 5,000 shapes, 
 All of them are registered in `.github/actions/validate-draw/action.yml` and
 `.github/checks/ci-draw.yml`. `node scripts/check.mjs --affected` runs the
 ones a change reaches.
+
+## Connector rules
+
+A drawing names the rules its connectors are drawn by (`router`). A new one
+gets 2 (`NEW_ROUTER`). A file that names none gets 1, always, and opening,
+editing or saving a file never changes its number. "Re-route the connectors"
+in the menu does, as one undo step.
+
+Rule set 2 is **provisional until bento/draw's first release, and frozen from
+then on**. It keeps rule set 1's line unless that line runs through a shape,
+and then looks for a way around, 10 px outside each shape. It goes around
+everything but frames, free text, and a shape it starts or ends inside. Only
+elbows go around things. Waypoints stay where they are. Where there is no way
+within 600 px, or it meets its limits (40 shapes nearby, 4,000 search steps),
+it draws rule set 1's line for that stretch. **The limits are counts and
+distances, never time**, so a slow machine draws the same line. The search is
+on whole numbers, uses no sine or cosine from the engine, and does not depend
+on the order shapes are stored in.
+
+`scripts/lib/draw-golden-routes.json` holds the exact points for
+`draw-golden.mjs`. They are checked in node, Chromium and WebKit.
+
+**A drawing from a newer build can be looked at and never edited.** `Store`
+asks `frozenBy` (`src/model.ts`) about the drawing a file opens with and every
+one that would replace it, so opening locks it, and Replace from JSON,
+`bento.loadDoc` and a restore refuse it. Pasting and the draw.io import bring
+in items and pages, never a rule number. Builds from before this did not check
+Replace from JSON.
+
+## Phone width
+
+At 700 px and narrower the chrome changes; wider, it does not. `styles.css`
+does it with `d-wide` and `d-narrow`, in a block that has to stay last in the
+file. A drawing opens with `Canvas.start()`: as wide as the screen, but never
+below 80% (a 14 px label is then 11 px), and shown whole when it fits. That
+view is worked out at each opening and never kept. Where the reader moves to
+is kept by the browser, as at any width.
+
+It has been checked in Chromium and WebKit at phone sizes, not on a phone.
 
 ## Languages
 
@@ -218,5 +267,6 @@ console.log(bento.describe())
 `draw/` is this app's ownership zone. Read `AGENTS.md`, `docs/PLATFORM.md` and
 `docs/PARALLEL-WORK.md` first; `kernel/` is a separate, serialized zone. Two
 things in this app are part of the format and are treated that way: the JSON
-shape in `src/model.ts`, and the routing rules in `src/router.ts`. Once a
+shape in `src/model.ts`, and the routing rules in `src/router.ts` and
+`src/router2.ts`. Once a
 rule set is released it is never changed, only added to.

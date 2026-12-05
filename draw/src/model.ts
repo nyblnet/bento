@@ -42,8 +42,11 @@
 
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
-/** The newest routing rules this build can draw (router.ts). */
-export const ROUTER = 1
+/** The newest routing rules this build can draw (router.ts, router2.ts). */
+export const ROUTER = 2
+/** The rules a new drawing is given. Not a synonym: a later build may know
+ *  rules it does not hand out yet. A file that names none gets 1, always. */
+export const NEW_ROUTER = 2
 
 export type Side = 'top' | 'right' | 'bottom' | 'left'
 export type RouteKind = 'straight' | 'elbow' | 'curve'
@@ -173,12 +176,21 @@ export function emptyDoc(title = 'Untitled drawing'): DrawDoc {
   const now = new Date().toISOString()
   return {
     format: FORMAT, version: VERSION, docId: newDocId(), title,
-    created: now, modified: now, router: ROUTER,
+    created: now, modified: now, router: NEW_ROUTER,
     pages: [{ id: FIRST_PAGE, name: 'Page 1', shapes: [] }],
   }
 }
 
 // ───────────────────────────────────────────────────────────────── loading
+
+/**
+ * What in a drawing is newer than this build, if anything. THE ONE CHECK: a
+ * drawing it answers for may be looked at and never edited, by whatever way it
+ * arrived. Store (store.ts) asks it for the drawing a file opens with and for
+ * every drawing that would replace one.
+ */
+export const frozenBy = (doc: { version: number; router: number }): 'version' | 'router' | undefined =>
+  doc.version > VERSION ? 'version' : doc.router > ROUTER ? 'router' : undefined
 
 export type ParseResult =
   | { ok: true; doc: DrawDoc; repaired: string[]; frozen?: 'version' | 'router' }
@@ -302,9 +314,8 @@ export function parseDoc(text: string): ParseResult {
   }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting, or cannot draw its connectors the way it was drawn.
-  if (doc.version > VERSION) return { ok: true, doc, repaired, frozen: 'version' }
-  if (doc.router > ROUTER) return { ok: true, doc, repaired, frozen: 'router' }
-  return { ok: true, doc, repaired }
+  const frozen = frozenBy(doc)
+  return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
 }
 
 // ───────────────────────────────────────────────────────────────── reading
@@ -557,4 +568,7 @@ export interface Routed {
   label: Pt
   /** the bounds of the route */
   box: Box
+  /** the area the route depends on, when shapes it is not glued to can change
+   *  it (rule set 2's elbows): nothing that moves outside it can */
+  reach?: Box
 }

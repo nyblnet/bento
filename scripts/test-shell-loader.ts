@@ -287,11 +287,15 @@ const twoOfThree = JSON.parse(probe(`globalThis.self = globalThis; globalThis.se
 ok(twoOfThree.sandboxed === false, `framed + opaque but storage works: NOT sandboxed — all three signs are required (${JSON.stringify(twoOfThree)})`)
 const editorSrc = readFileSync(join(root, 'slides/src/editor/editor.ts'), 'utf8')
 ok(/autoCheckEnabled\(\) \|\| offlineEnabled\(\) \|\| sandboxed\(\)\) return/.test(editorSrc), 'the launch update check is skipped when sandboxed — one request otherwise, none inside an embedded view')
-ok(/private tryJoin\(\) \{[\s\S]{0,200}if \(sandboxed\(\)\) return/.test(editorSrc), 'the relay join is skipped when sandboxed (no socket, no retry loop)')
+// (#1016: a host frame that DECLARES its relay is the one exception; scripts/test-net-hostrelay.ts holds it)
+ok(/private tryJoin\(\) \{[\s\S]{0,300}if \(sandboxed\(\) && hostRelay\(\) === null\) return/.test(editorSrc), 'the relay join is skipped when sandboxed, unless the host frame declared a relay (no socket, no retry loop)')
 ok(/Updates are not checked inside an embedded view/.test(editorSrc) && /checkB\.disabled = sandboxed\(\)/.test(editorSrc), 'the About dialog says so and disables the manual check')
 ok(/sandboxed: sandboxed\(\),/.test(readFileSync(join(root, 'slides/src/main.ts'), 'utf8')), 'window.bento.sandboxed exposes the decision')
 const netSrc = readFileSync(netPath, 'utf8')
-ok((netSrc.match(/if \(sandboxed\(\)\) throw new SandboxedError/g) ?? []).length === 2, 'both primitives check sandboxed() first — the one place the app touches the network')
+// (each refuses first thing when sandboxed; only a request the host frame's declared relay permits goes on, #1016)
+ok(/export async function netFetch\([^)]*\)[^{]*\{\s*if \(sandboxed\(\)\) \{\s*if \(!hostRelayPermits\(String\(input\), 'http', how\)\) throw new SandboxedError/.test(netSrc)
+  && /export function netWebSocket\([^)]*\)[^{]*\{\s*if \(sandboxed\(\) && !hostRelayPermits\(url, 'ws', how\)\) throw new SandboxedError/.test(netSrc)
+  && (netSrc.match(/throw new SandboxedError/g) ?? []).length === 2, 'both primitives check sandboxed() first — the one place the app touches the network')
 
 console.log('\nin a hidden document, in a browser\n')
 const CHROME = [process.env.BENTO_CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']

@@ -211,6 +211,12 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
   await p.goto('file://' + file)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-title'))
   const info = await p.evaluate(() => ({ v: window.bento.doc.collab?.v, hasPriv: !!window.bento.doc.collab?.ownerPriv, room: window.bento.doc.collab?.room, docId: window.bento.doc.docId }))
+  // listen for the editor's first frame BEFORE going live: its hello carries the
+  // wire version, and a listener added after it waits for the next beat (seconds)
+  await p.evaluate((docId) => {
+    window.__pvch = new BroadcastChannel(`bento-sync-${docId}`)
+    window.__pvch.onmessage = (e) => { if (e.data?.pv !== undefined) window.__pv = e.data.pv }
+  }, info.docId)
 
   const panelOpen = () => p.evaluate(() => !!document.querySelector('.ed-btn-share')?.parentElement?.classList.contains('open'))
   // on a phone Share lives inside ⋯: open that first
@@ -275,7 +281,8 @@ async function open({ flag, agent, declined, viewport = { width: 1440, height: 9
   for (let i = 0; i < 15 && !(await p.evaluate(() => window.__pv !== undefined)); i++) {
     await ensureOpen()
     await goLive()
-    await p.waitForTimeout(1000)
+    // up to a second for the frame, as before, but no longer than it takes to come
+    await p.waitForFunction(() => window.__pv !== undefined, null, { timeout: 1000 }).catch(() => {})
   }
   await closePanel()
   await p.waitForFunction(() => window.__pv !== undefined, null, { timeout: 8000 })

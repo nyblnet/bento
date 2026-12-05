@@ -12,6 +12,7 @@
 // Pure data and pure functions: no DOM, so the rig runs it under node.
 
 import type { CalEvent, Attendee } from './ical.ts';
+import { urlHoldsSecret } from './grants.ts';
 
 export const FORMAT = 'bento/mail';
 export const VERSION = 1;
@@ -208,7 +209,11 @@ function readAccounts(raw: unknown, n: Notes): Account[] {
     const acc: Account = { id: a.id, kind, name: isStr(a.name) ? a.name : a.id };
     if (!isStr(a.name)) n.repaired.push(`accounts[${i}]: name was not text, set to the id`);
     if (isStr(a.address)) acc.address = a.address;
-    if (isStr(a.session)) acc.session = a.session;
+    if (isStr(a.session)) {
+      // a fixed sentence: the address is never quoted
+      if (urlHoldsSecret(a.session)) n.repaired.push(`accounts[${i}]: dropped a session address that carries a sign-in`);
+      else acc.session = a.session;
+    }
     if (isStr(a.color) && HEX.test(a.color)) acc.color = a.color;
     else if (a.color !== undefined) n.repaired.push(`accounts[${i}]: dropped a colour that is not a hex colour`);
     out.push(acc);
@@ -218,6 +223,17 @@ function readAccounts(raw: unknown, n: Notes): Account[] {
     n.repaired.push(`re-added the missing ${LOCAL_ACCOUNT_ID} account`);
   }
   return out;
+}
+
+/**
+ * The document as it may be WRITTEN (saved, or serialized for a script). The
+ * account allowlist is applied on the way out as well as on the way in, so a
+ * credential put on an account in memory, by any code or script, still never
+ * reaches a file. It removes; it never refuses the save. The open document is
+ * not changed.
+ */
+export function forFile(doc: MailDoc): MailDoc {
+  return { ...doc, accounts: readAccounts(doc.accounts, { repaired: [], forbidden: 0 }) };
 }
 
 function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {

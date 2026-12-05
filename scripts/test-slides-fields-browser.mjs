@@ -21,6 +21,7 @@
 // The rule under test is the `THE FIELD` block in slides/src/styles.css, the
 // reference dash, spaces and type copy.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const { cases } = await import('./lib/rig-parallel.mjs')
 
 let checks = 0
 let failures = 0
@@ -136,8 +137,9 @@ const expandAll = (p) => p.evaluate(() => { for (const h of document.querySelect
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  for (const theme of ['light', 'dark']) {
-    console.log(`\n${theme} theme\n`)
+  // the themes are separate contexts, side by side (lib/rig-parallel.mjs)
+  await cases(['light', 'dark'], async (theme, ok, log) => {
+    log(`\n${theme} theme\n`)
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     await ctx.addInitScript((th) => {
       try { localStorage.setItem('bento-theme', th); localStorage.setItem('bento-slideshow-started', '1') } catch {}
@@ -226,7 +228,7 @@ try {
     ok(pf && pr.some((x) => /browser default|fill|radius/.test(x)), `a browser-dressed field is flagged (${pr.join('; ') || 'not flagged'})`)
     await p.close()
     await ctx.close()
-  }
+  }, { jobs: 2, ok })
 } finally {
   await browser.close()
 }
