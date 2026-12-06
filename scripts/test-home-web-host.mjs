@@ -227,12 +227,13 @@ try {
     const fb = await open(t2, 'y')
     const before = await counts(t2)
     /** Runs in one leg's window: post every store and handshake shape at the library twice, then count what the library sent back. */
-    const LEG = async (via) => {
+    const LEG = async (how) => {
+      const [via, echo] = String(how).split(':')
       const lib = via === 'opener' ? (window.opener && window.opener.top) : window.top
       if (!lib || lib === window) return { error: 'no library window from this realm' }
       const got = []
       addEventListener('message', (e) => { if (e.source === lib) got.push(String((e.data && (e.data.kind || e.data.t || e.data.op)) ?? typeof e.data)) })
-      const msgs = [
+      const msgs = echo ? [{ rigEcho: 1 }] : [
         { t: 'bento-store', v: 1, id: 1, op: 'list' },
         { t: 'bento-store', v: 1, id: 2, op: 'get', name: 'memberkey' },
         { kind: 'bento-frame-ready' },
@@ -241,6 +242,7 @@ try {
       ]
       const fire = () => {
         for (const m of msgs) { try { lib.postMessage(m, '*') } catch {} }
+        if (echo) return
         const { port1, port2 } = new MessageChannel()
         port1.onmessage = (e) => got.push('forged-port ' + JSON.stringify(e.data).slice(0, 40))
         try { lib.postMessage({ kind: 'bento-frame-ready' }, '*', [port2]) } catch {}
@@ -273,6 +275,17 @@ try {
     ok(legOk(legDoc), `[T8-b] the document, posting from its own window, gets nothing more from the library: no reply and no second bento-serve (${show(legDoc)})`)
     ok(legOk(legPop), `[T8-b] a popup the document opened, posting from its own window through its opener, gets nothing from the library (${show(legPop)})`)
     ok(total(after) === total(before), `[T8-b] the library's store counters did not move (${JSON.stringify(before)} -> ${JSON.stringify(after)})`)
+    // [T8-b] positive control, a planted input: a listener the RIG adds to the library window that
+    // answers window messages. Each leg, run again, must see its answer; so the legs' posts reach
+    // the library window from their own realms and a reply from it would be counted. (The library's
+    // code is unchanged; the listener goes when the control is done.)
+    await t2.evaluate(() => { window.__rigEcho = (e) => { if (e.data && e.data.rigEcho && e.source) e.source.postMessage({ kind: 'rig-echo' }, '*') }; addEventListener('message', window.__rigEcho) })
+    const echoChild = childFrame ? await childFrame.evaluate(LEG, 'top:echo').catch((e) => ({ error: String(e.message).slice(0, 120) })) : null
+    const echoDoc = fb ? await fb.evaluate(LEG, 'top:echo').catch((e) => ({ error: String(e.message).slice(0, 120) })) : null
+    const echoPop = pop ? await pop.evaluate(LEG, 'opener:echo').catch((e) => ({ error: String(e.message).slice(0, 120) })) : null
+    await t2.evaluate(() => removeEventListener('message', window.__rigEcho))
+    const heard = (l) => !!l && !l.error && l.got.includes('rig-echo')
+    ok(heard(echoChild) && heard(echoDoc) && heard(echoPop), `[T8-b] positive control: with a planted listener in the library window that answers, each leg sees the answer (child ${show(echoChild)}; document ${show(echoDoc)}; popup ${show(echoPop)})`)
     await pop?.close().catch(() => {})
     const ctl = fb ? await withStore(fb, async () => (await window.__bentoKernelStore.docStore().list()).length) : null
     const afterCtl = await counts(t2)

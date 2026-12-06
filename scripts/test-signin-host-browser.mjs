@@ -69,6 +69,9 @@ window.probe = async () => {
 
 const sockets = [], refused = []
 let handler = null, homeHeaders = {}, probeOrigins = new Set()
+// A planted input for the controls: the sign-in host's response headers, edited on the way out
+// (one header dropped or added), so a row that must see a header's effect is shown able to see it.
+let signinHeaders = null
 const dirLog = [], challenged = []
 // SD5 / D1: which directory route answers 503 {error: 'incident'} (an open incident pauses browser sign-ins)
 let dirIncident = null
@@ -83,7 +86,8 @@ await ctx.route(`${S}/**`, async (route) => {
   const r = route.request(), u = new URL(r.url())
   if (probeOrigins.has(S) && u.pathname === '/probe') return route.fulfill({ contentType: 'text/html', body: PROBE })
   const res = await handler(new Request(r.url(), { method: r.method() }))
-  return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) })
+  const headers = signinHeaders ? signinHeaders(Object.fromEntries(res.headers)) : Object.fromEntries(res.headers)
+  return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) })
 })
 const htmlFor = (origin) => (route) => {
   const u = new URL(route.request().url())
@@ -153,8 +157,8 @@ const keys = async () => {
   const kx = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
   return { W, Wpub: b64u(await crypto.subtle.exportKey('raw', W.publicKey)), kxPub: b64u(await crypto.subtle.exportKey('raw', kx.publicKey)) }
 }
-const reset = async (hh = {}) => {
-  handler = await siteHandler(ROOT); homeHeaders = hh; dirLog.length = 0
+const reset = async (hh = {}, sh = null) => {
+  handler = await siteHandler(ROOT); homeHeaders = hh; signinHeaders = sh; dirLog.length = 0
   for (const x of ctx.pages()) if (x !== page) await x.close().catch(() => {})
   popups.length = 0
 }
@@ -345,8 +349,8 @@ try {
 
   // ---- P7: COOP --------------------------------------------------------------------
   console.log('\nP7  Cross-Origin-Opener-Policy')
-  const coop = async (hh) => {
-    await reset(hh)
+  const coop = async (hh, sh) => {
+    await reset(hh, sh)
     await page.goto(HOME + '/?coop=' + Math.random())
     await page.evaluate(() => HM.open())
     const p = await lastPopup(); await settled(p)
@@ -356,11 +360,13 @@ try {
   ok(r.s[0] === 'waiting' && r.ready === 1, `bento/home sending same-origin-allow-popups keeps the protocol working (${r.s}, ready ${r.ready})`)
   r = await coop({ 'cross-origin-opener-policy': 'same-origin' })
   ok(r.ready === 0, `bento/home sending same-origin severs it (${r.s}, ready ${r.ready}): why home may send at most same-origin-allow-popups`)
+  r = await coop({}, (h) => ({ ...h, 'cross-origin-opener-policy': 'same-origin' }))
+  ok(r.ready === 0 && r.s[1] === 'no-opener', `planted: the sign-in host's responses carrying COOP same-origin sever it, so the host must never send it (${r.s}, ready ${r.ready})`)
 
   // ---- framing --------------------------------------------------------------------
   console.log('\nG9\'.3  framing')
-  const framed = async (from) => {
-    await reset()
+  const framed = async (from, sh) => {
+    await reset({}, sh)
     await page.goto(from + '/frame'); await sleep(600)
     const f = page.frames().find((x) => x !== page.mainFrame())
     const st = f ? await f.evaluate(() => document.body?.dataset?.state || 'no-state').catch(() => 'not rendered') : 'no frame'
@@ -370,6 +376,9 @@ try {
     r = await framed(from)
     ok(r.st === 'not rendered' || r.st === 'no-state', `${from} frames the sign-in host: not rendered (${r.url}, ${r.st})`)
   }
+  // positive control: the same page with frame-ancestors and X-Frame-Options stripped from its responses renders in the frame
+  r = await framed(HOME, (h) => { const o = { ...h }; delete o['x-frame-options']; if (o['content-security-policy']) o['content-security-policy'] = o['content-security-policy'].replace(/frame-ancestors[^;]*;?\s*/, ''); return o })
+  ok(['refused', 'waiting', 'consent', 'loading'].includes(r.st), `positive control: with frame-ancestors and X-Frame-Options stripped, the sign-in host renders inside bento/home, so the rows above can see it (${r.st})`)
 
   // Labels and the consent screen's claims run in every engine, WebKit
   // included: scripts/test-signin-host-engines.mjs.

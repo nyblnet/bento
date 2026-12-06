@@ -48,6 +48,10 @@ const VARIANTS = {
   // (an edit with no `from` writes a new file). Every worker run is this, plus 'workers-allowed' for the control.
   'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
     ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
+  // Trusted Types dropped: worker-src 'none' must still refuse workers alone; and the TT row's control
+  'no-tt': [['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
+  // framing allowed: the framing row's control
+  'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
   // the positive control: worker-src 'none' and Trusted Types both dropped, so a worker can start
   'workers-allowed': [['src/worker.js', `  "worker-src 'none'",\n`, ''], ['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
 }
@@ -314,6 +318,8 @@ try {
   if (WEBKIT && ttHonest === 'assigned') info(`WebKit ${browser.version()} does not enforce Trusted Types here (the header is sent; the Chromium engines check it)`)
   else {
     ok(ttHonest === 'TypeError', `a string into an HTML sink is refused (${ttHonest})`)
+    const ttOff = await tt('no-tt')
+    ok(ttOff === 'assigned', `positive control: with Trusted Types dropped from the CSP, the sink takes the string, so the row above can see a refusal's absence (${ttOff})`)
   }
   const framed = async (variant) => {
     await reset(variant); const p = await fresh(); await p.goto(`${ATTACKER}/frame`); await sleep(700)
@@ -322,6 +328,8 @@ try {
   }
   let fr = await framed()
   ok(fr === 'not rendered' || fr === 'no-state', `attacker.example frames /account: not rendered (${fr})`)
+  fr = await framed('framed')
+  ok(['signed-out', 'signed-in', 'loading'].includes(fr), `positive control: with frame-ancestors and X-Frame-Options dropped, /account renders inside attacker.example, so the row above can see it (${fr})`)
 
   console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
   // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
@@ -355,6 +363,9 @@ try {
   }
   const wk = await workers()
   ok(wk.dedicated !== 'started' && wk.service !== 'registered', `the honest host: no dedicated worker starts and no service worker registers (${wk.dedicated}; ${wk.service}; violations ${wk.directives.join(',') || 'none'})`)
+  const wkTt = await workers('no-tt')
+  ok(wkTt.dedicated !== 'started' && wkTt.service !== 'registered' && wkTt.directives.includes('worker-src'),
+    `Trusted Types off: worker-src 'none' alone still refuses both, as a worker-src violation (${wkTt.dedicated}; ${wkTt.service}; violations ${wkTt.directives.join(',') || 'none'})`)
   const wkBoth = await workers('workers-allowed', WEBKIT)
   ok(wkBoth.dedicated === 'started', `positive control: with worker-src and Trusted Types dropped, the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
   if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `positive control: with worker-src and Trusted Types dropped, the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
