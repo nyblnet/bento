@@ -19,7 +19,8 @@ pre-1.0.
   the removed symbols fade where they stood. With paths shown the morph takes
   1.6 seconds unless you set its time, so the paths can be followed. The block
   can also set its own morph time and replay its morph in a loop, and the deck
-  can choose the path and removal colours. Older versions of Bento open these
+  can choose the path and removal colours. Large morphs with paths stay
+  responsive: paths are drawn for the first 400 symbols. Older versions of Bento open these
   files and play an ordinary morph. A chart now also follows a deck's own morph
   duration, and charts paired by morph name animate their data like charts
   paired by id. Thanks to tikurahul.

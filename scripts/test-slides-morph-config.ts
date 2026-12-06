@@ -33,6 +33,7 @@ import {
   MORPH_PATHS_DURATION_DEFAULT,
   blueprintInks,
   blueprintLift,
+  cubicLength,
   trayObstacles,
   createDisposableScope,
   elementMorph,
@@ -110,6 +111,14 @@ console.log('\n2. morphCurve Bézier geometry\n')
   const rev = morphCurve(to, from)
   const rm = cubicAt(to, rev.control1, rev.control2, from, 0.5)
   ok(rm.y < 200 && Math.abs((pm.y - 200) + (rm.y - 200)) < 1e-6, `leftward swap bows symmetrically upward (${rm.y.toFixed(1)} < 200)`)
+  {
+    // the guide's length is computed, never measured (a read after an append forces a layout)
+    let fine = 0, prev = from
+    for (let i = 1; i <= 2000; i++) { const q = cubicAt(from, c.control1, c.control2, to, i / 2000); fine += Math.hypot(q.x - prev.x, q.y - prev.y); prev = q }
+    const est = cubicLength(from, c.control1, c.control2, to)
+    ok(Math.abs(est - fine) < 0.5 && est > 400, `cubicLength matches a 2000-chord measure within half a pixel (${est.toFixed(2)} vs ${fine.toFixed(2)})`)
+    ok(Math.abs(cubicLength({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 0 }, { x: 30, y: 0 }) - 30) < 1e-9, 'a straight cubic is as long as its chord')
+  }
   ok(/^M100 200 C/.test(c.d) && c.d.endsWith('500 200'), 'SVG cubic path string formatted cleanly')
   ok(!shouldAnimatePath({ x: 100, y: 200 }, { x: 100, y: 200 }), 'stationary pair has no path vector')
   ok(!shouldAnimatePath({ x: 100, y: 200 }, { x: 101, y: 201 }), 'sub-2px jitter has no path vector')

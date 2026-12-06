@@ -22,10 +22,64 @@
 //      for the same chips WOULD overlap a neighbour on this slide;
 //   4. the morph with no duration named runs about 1.6 s, not the deck's
 //      0.65 s: a travelling token is still away from its rest at 1.0 s and has
-//      landed by 2.2 s.
+//      landed by 2.2 s;
+//   5. [loop] a looping morph (morph.infinite) keeps redrawing while its slide
+//      is up (the positive control), and leaving the slide, Esc out of the
+//      show, and reduced motion each stop it: no overlay added or left, and no
+//      more live tweens than the same deck with no morph settings;
+//   6. [large] a 600-line code morph with paths on enters within 1.5 s (about
+//      0.2 s here) and draws paths for at most MORPH_PATHS_MAX_TOKENS tokens.
+//
+//   … --mutants   each mutant below must turn its own row red (rebuilds the
+//                 shell per mutant and puts the source back; never two at once)
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+// ---- mutants: each must turn its own row red ---------------------------------------
+const MUTANTS = [
+  { name: 'a slide change leaves the active morph running', row: '[loop] after leaving the slide',
+    file: 'slides/src/present.ts', from: '    if (!to) return\n    stopActiveMorph()\n', to: '    if (!to) return\n' },
+  { name: 'the loop disposer does nothing', row: '[loop] after leaving the slide',
+    file: 'slides/src/blueprint.ts', from: '    alive = false\n    timer?.kill()\n    resetLoop()\n', to: '    void resetLoop; void timer\n' },
+  { name: 'per-token forced layout, uncapped', row: '[large] enters within',
+    file: 'slides/src/blueprint.ts', from: 'const guideLen = cubicLength(start, control1, control2, end)', to: 'const guideLen = guide.getTotalLength() + cubicLength(start, control1, control2, end) * 0',
+    also: { from: 'export const MORPH_PATHS_MAX_TOKENS = 400', to: 'export const MORPH_PATHS_MAX_TOKENS = 1e9' } },
+  { name: 'no cap on path overlays', row: '[large] paths drawn for at most',
+    file: 'slides/src/blueprint.ts', from: 'export const MORPH_PATHS_MAX_TOKENS = 400', to: 'export const MORPH_PATHS_MAX_TOKENS = 1e9' },
+]
+// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
+const { anchors } = await import('./lib/mutant-anchors.mjs')
+anchors('scripts/test-slides-morph-tray-browser.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [m, m.also].filter(Boolean).map((e) => ({ file: m.file, from: e.from, to: e.to })) })))
+if (process.argv.includes('--mutants')) {
+  const build = () => spawnSync('npm', ['run', 'build:single'], { cwd: join(ROOT, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
+  let killed = 0
+  for (const m of MUTANTS) {
+    const p = join(ROOT, m.file), orig = readFileSync(p, 'utf8')
+    const edits = [m, m.also].filter(Boolean)
+    if (edits.some((e) => orig.split(e.from).length !== 2)) { console.log(`SURVIVED  ${m.name}: its edit does not apply once`); continue }
+    try {
+      writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), orig))
+      const b = build()
+      if (b.status !== 0 || !/compressed shell/.test(b.stdout + b.stderr)) { console.log(`SURVIVED  ${m.name}: the build failed\n${(b.stdout + b.stderr).slice(-800)}`); continue }
+      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', timeout: 300_000 })
+      const out = (r.stdout || '') + (r.stderr || '')
+      const red = out.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
+      const dead = r.status !== 0 && red.length > 0
+      if (dead) killed++
+      console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(exit ${r.status}, no FAIL on "${m.row}")`}`)
+    } finally {
+      writeFileSync(p, orig)
+    }
+  }
+  const b = build()
+  console.log(`\n${killed}/${MUTANTS.length} mutants killed${b.status === 0 ? '' : ' (and the unmutated rebuild FAILED)'}`)
+  process.exit(killed === MUTANTS.length && b.status === 0 ? 0 : 1)
+}
+
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -190,6 +244,124 @@ try {
   const cap = tight.slides[TO].elements.find((e) => e.id === captionId)
   cap.y = 512
   await scenario('the caption right under the code', tight, true, false)
+
+  // ---- a deck in present mode, walked to slide 5, with overlay additions counted
+  async function presentAt(deck, tag) {
+    const at = shell.indexOf(open) + open.length
+    const file = join(dir, `${tag}.bento.html`)
+    writeFileSync(file, shell.slice(0, at) + JSON.stringify(deck).replace(/</g, '\\u003c') + shell.slice(shell.indexOf(close, at)))
+    const p = await ctx.newPage()
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto('file://' + file)
+    await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-sidebar .ed-thumb'), null, { timeout: 60000 })
+    await p.waitForTimeout(400)
+    await p.evaluate(() => {
+      document.querySelectorAll('.ed-sidebar .ed-thumb')[0].click(); window.bento.anim.setManual(true)
+      window.__adds = 0
+      new MutationObserver((ms) => { for (const m of ms) for (const a of m.addedNodes) if (a.classList?.contains('bento-morph-paths') || a.classList?.contains('bento-morph-ghosts')) window.__adds++ })
+        .observe(document.body, { childList: true, subtree: true })
+    })
+    await p.waitForTimeout(200)
+    await p.keyboard.press('F5')
+    await p.waitForFunction(() => document.querySelector('.bento-present-overlay .reveal .slides > section.present'), null, { timeout: 20000 })
+    await p.waitForTimeout(300)
+    const tick = (secs) => p.evaluate((x) => { let l = x; while (l > 1e-9) { const d = Math.min(0.05, l); window.bento.anim.tick(d); l -= d } return window.bento.anim.activeCount }, secs)
+    const where = () => p.evaluate(() => [...document.querySelectorAll('.bento-present-overlay .reveal .slides > section')].findIndex((x) => x.classList.contains('present')))
+    const adds = () => p.evaluate(() => { const a = window.__adds; window.__adds = 0; return a })
+    const overlays = () => p.evaluate(() => document.querySelectorAll('.bento-morph-paths, .bento-morph-ghosts').length)
+    const key = async (k) => { await p.keyboard.press(k); await p.waitForTimeout(120) }
+    for (let i = 0; i < FROM; i++) { await key('ArrowRight'); await tick(3) }
+    return { p, tick, where, adds, overlays, key, errors }
+  }
+
+  // ---- 5. a looping morph stops when its slide does
+  console.log('\n[loop] a looping morph with paths on\n')
+  {
+    // the same walk with no morph settings: how many tweens slide 7 itself keeps alive
+    const plain = structuredClone(doc)
+    delete plain.slides[TO].elements.find((e) => e.id === 'sd-code').morph
+    const c = await presentAt(plain, 'loop-control')
+    await c.key('ArrowRight'); await c.tick(6.3)
+    await c.key('ArrowRight')
+    const baseline = await c.tick(8)
+    await c.p.close()
+
+    const looped = structuredClone(doc)
+    looped.slides[TO].elements.find((e) => e.id === 'sd-code').morph = { animatePath: true, infinite: true, duration: 0.5 }
+    const s = await presentAt(looped, 'loop')
+    ok(await s.where() === FROM, '[loop] presenting slide 5')
+    await s.adds()
+    await s.key('ArrowRight')
+    ok(await s.where() === TO, '[loop] presenting slide 6, the loop slide')
+    await s.tick(6.3)
+    const during = await s.adds()
+    ok(during >= 4, `[loop] positive control: while the slide is up the loop keeps redrawing (${during} overlay layers added in 6.3 s)`)
+    await s.key('ArrowRight')
+    ok(await s.where() === TO + 1, '[loop] left for slide 7')
+    await s.adds()
+    const live = await s.tick(8)
+    ok(await s.adds() === 0 && await s.overlays() === 0, '[loop] after leaving the slide: no overlay added or left in 8 s')
+    ok(live <= baseline, `[loop] after leaving the slide: no tween left behind (${live} live, ${baseline} with no morph settings)`)
+
+    // back to 6 through 5; the loop starts again
+    await s.key('ArrowLeft'); await s.tick(3)
+    await s.key('ArrowLeft'); await s.tick(3)
+    await s.adds()
+    await s.key('ArrowRight'); await s.tick(3)
+    ok(await s.adds() >= 2, '[loop] it runs again on return')
+    await s.key('m')
+    await s.adds()
+    const liveM = await s.tick(5)
+    ok(await s.adds() === 0 && await s.overlays() === 0, '[loop] reduced motion: no overlay added or left in 5 s')
+    ok(liveM <= baseline, `[loop] reduced motion: no loop tween left (${liveM} live)`)
+    await s.key('m')
+
+    // Esc mid-morph
+    await s.key('ArrowLeft'); await s.tick(3)
+    await s.key('ArrowRight'); await s.tick(0.3)
+    ok(await s.overlays() > 0, '[loop] positive control: overlays are up mid-morph before Esc')
+    await s.key('Escape'); await s.p.waitForTimeout(200)
+    ok(await s.p.evaluate(() => !document.querySelector('.bento-present-overlay .reveal .slides > section.present')), '[loop] Esc left the show')
+    await s.adds()
+    const liveEsc = await s.tick(8)
+    ok(await s.adds() === 0 && await s.overlays() === 0, '[loop] after Esc: no overlay added or left in 8 s')
+    ok(liveEsc === 0, `[loop] after Esc: no tween left (${liveEsc} live)`)
+    ok(!s.errors.length, `[loop] no page errors (${s.errors.join(' | ')})`)
+    await s.p.close()
+  }
+
+  // ---- 6. a large code morph with paths on stays responsive
+  console.log('\n[large] a 600-line code morph with paths on\n')
+  {
+    const big = structuredClone(doc)
+    const a = big.slides[FROM].elements.find((e) => e.id === 'sd-code')
+    const b = big.slides[TO].elements.find((e) => e.id === 'sd-code')
+    const L = Array.from({ length: 600 }, (_, i) => `x${i} = f(${i})`)
+    a.content = L.join('\n')
+    b.content = L.map((l, i) => (i % 3 === 0 ? `y${i} = g(${i})` : l)).reverse().join('\n')
+    b.morph = { animatePath: true }
+    const s = await presentAt(big, 'large')
+    ok(await s.where() === FROM, '[large] presenting slide 5')
+    // Reveal runs the slide change (and so runMorph) synchronously inside the key handler
+    const ms = await s.p.evaluate(() => {
+      const t0 = performance.now()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }))
+      return performance.now() - t0
+    })
+    await s.p.waitForTimeout(100)
+    ok(await s.where() === TO, '[large] presenting slide 6')
+    const syms = await s.p.evaluate(() => document.querySelector('.bento-present-overlay section.present [data-el-id="sd-code"]')?.querySelectorAll('[data-sym]').length ?? 0)
+    ok(syms > 4000, `[large] the block has ${syms} tokens`)
+    ok(ms < 1500, `[large] enters within 1.5 s (${ms.toFixed(0)} ms)`)
+    await s.tick(0.2)
+    const rays = await s.p.evaluate(() => document.querySelectorAll('.bento-morph-paths .bento-morph-guide').length)
+    ok(rays > 0 && rays <= 400, `[large] paths drawn for at most 400 tokens (${rays})`)
+    await s.tick(4)
+    ok(await s.overlays() === 0, '[large] the overlay is gone after the morph')
+    ok(!s.errors.length, `[large] no page errors (${s.errors.join(' | ')})`)
+    await s.p.close()
+  }
 } finally {
   await browser.close()
 }

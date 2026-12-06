@@ -54,6 +54,15 @@ const MORPH_TRAY_GAP_X = 6
 const MORPH_TRAY_GAP_Y = 5
 /** Distance (slide px) between the element bounds and the removed tray. */
 const MORPH_TRAY_OFFSET = 8
+/**
+ * The most tokens one element draws paths, ghosts or tray chips for. Each one
+ * costs DOM nodes and per-frame writes, and past a few hundred nobody can
+ * follow a path anyway: a 9,000-token code block with paths on froze the tab
+ * for seconds per pass. Tokens past the cap (in reading order) morph as they
+ * do without paths; removed tokens past it get no tray, and added ones fade in
+ * together.
+ */
+export const MORPH_PATHS_MAX_TOKENS = 400
 /** Minimum space (slide px) kept between the tray and any other element. */
 const MORPH_TRAY_CLEARANCE = 6
 /** Minimum inset (slide px) from the slide canvas edges when placing the tray. */
@@ -654,6 +663,13 @@ class BlueprintOverlay implements Blueprint {
   private traySide: TrayLayout['side'] = 'below'
   private hasExits = false
   private hasEnters = false
+  /** Computed font and colour of source tokens, read in one batch (readStyles). */
+  private readonly styles = new Map<HTMLElement, GhostStyle>()
+
+  /** Read the ghost styles of `nodes` now, all at once, before the caller writes. */
+  private readStyles(nodes: ReadonlyArray<HTMLElement | undefined>) {
+    for (const n of nodes) if (n && !this.styles.has(n)) this.styles.set(n, readGhostStyle(n))
+  }
 
   constructor(config: BlueprintConfig) {
     this.config = config
@@ -669,8 +685,11 @@ class BlueprintOverlay implements Blueprint {
 
     const exitItems = unmatchedEntries(from, to, fromOrigin)
       .filter((item) => isVisibleToken(this.fromNodes.get(item.key)))
-    this.hasExits = exitItems.length > 0
+    // over the cap: no tray (the removed tokens leave with the old slide, as without paths)
+    this.hasExits = exitItems.length > 0 && exitItems.length <= MORPH_PATHS_MAX_TOKENS
     if (this.hasExits) {
+      // every style the ghosts copy, read before this pass writes anything
+      this.readStyles(exitItems.map((i) => this.fromNodes.get(i.key)))
       const exitMarkBudget = Math.min(duration * 0.35, Math.max(0.28, duration * 0.28))
       const exitRuns = layoutTokenBoxes(
         exitItems.map((i) => i.rect),
@@ -703,6 +722,11 @@ class BlueprintOverlay implements Blueprint {
       const hasShared = from.size > exitItems.length
       const enterStart = hasShared ? duration * 0.55 : duration * 0.35
       const enterBudget = Math.max(0.3, duration - enterStart)
+      if (enterItems.length > MORPH_PATHS_MAX_TOKENS) {
+        // over the cap: one fade for all of them, no per-run stagger
+        this.drawFadeEnter({ rect: { x: 0, y: 0, w: 0, h: 0 }, delay: enterStart, duration: enterBudget }, enterItems)
+        return
+      }
       const enterRuns = layoutTokenBoxes(enterItems.map((i) => i.rect), enterStart, enterBudget, MORPH_BOX_STAGGER_FRAC)
       for (const box of enterRuns) {
         const items = enterItems.filter((i) => centerInside(i.rect, box.rect))
@@ -723,6 +747,14 @@ class BlueprintOverlay implements Blueprint {
         sym.symbolDelay = moveStart + window.delay
         sym.symbolDuration = window.duration
       }
+    }
+    // Paths for the first MORPH_PATHS_MAX_TOKENS in reading order; the rest
+    // travel straight (no curve, see present.ts applyAt).
+    const flown = [...symbols].sort((a, b) => a.symbolDelay - b.symbolDelay).slice(0, MORPH_PATHS_MAX_TOKENS)
+    // every style the ghosts copy, read before any of them is appended: a read
+    // after a write forces a layout, and per token that froze the tab
+    this.readStyles(flown.map((sym) => this.fromNodes.get(sym.key)))
+    for (const sym of flown) {
       const fromRect: SymbolRect = {
         x: fromOrigin.x + sym.src.x,
         y: fromOrigin.y + sym.src.y,
@@ -901,7 +933,7 @@ class BlueprintOverlay implements Blueprint {
     wrap.style.width = `${rect.w}px`
     wrap.style.height = `${rect.h}px`
 
-    const cs = getComputedStyle(srcNode)
+    const cs = this.styles.get(srcNode) ?? readGhostStyle(srcNode)
     wrap.style.fontFamily = cs.fontFamily
     wrap.style.fontSize = cs.fontSize
     wrap.style.fontWeight = cs.fontWeight
@@ -1047,9 +1079,8 @@ class BlueprintOverlay implements Blueprint {
     })
     svg.append(guide, halo, trace, dot)
 
-    const guideLen = typeof guide.getTotalLength === 'function'
-      ? guide.getTotalLength()
-      : Math.hypot(end.x - start.x, end.y - start.y) * 1.15
+    // computed, never measured: getTotalLength() right after the append forces a layout
+    const guideLen = cubicLength(start, control1, control2, end)
     guide.setAttribute('stroke-dasharray', `${guideLen}`)
     guide.setAttribute('stroke-dashoffset', `${guideLen}`)
 
@@ -1111,6 +1142,35 @@ class BlueprintOverlay implements Blueprint {
 interface KeyedRect {
   key: string
   rect: SymbolRect
+}
+
+interface GhostStyle {
+  fontFamily: string
+  fontSize: string
+  fontWeight: string
+  fontStyle: string
+  lineHeight: string
+  color: string
+}
+
+function readGhostStyle(node: HTMLElement): GhostStyle {
+  const cs = getComputedStyle(node)
+  return {
+    fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
+    fontStyle: cs.fontStyle, lineHeight: cs.lineHeight, color: cs.color,
+  }
+}
+
+/** Length of a cubic Bézier, from 24 chords (well under a pixel off for these arcs). */
+export function cubicLength(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D): number {
+  let len = 0
+  let prev = p0
+  for (let i = 1; i <= 24; i++) {
+    const pt = cubicAt(p0, p1, p2, p3, i / 24)
+    len += Math.hypot(pt.x - prev.x, pt.y - prev.y)
+    prev = pt
+  }
+  return len
 }
 
 function clamp01(v: number): number {
