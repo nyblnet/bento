@@ -300,6 +300,8 @@ export interface TextElement extends ElementBase {
    * element entirely. Cleared content brings the prompt back.
    */
   placeholder?: string
+  /** Per-element morph overrides for math formulas (`duration`, `animatePath`, `infinite`). See Morph. */
+  morph?: Morph
 }
 
 export interface CodeElement extends ElementBase {
@@ -322,6 +324,8 @@ export interface CodeElement extends ElementBase {
   themeAssetId?: string
   /** The name of the theme. */
   themeName?: string
+  /** Per-element morph overrides (`duration`, `animatePath`, `infinite`). See Morph. */
+  morph?: Morph
 }
 
 export type ShapeKind = 'rect' | 'ellipse' | 'triangle' | 'arrow' | 'line' | 'path'
@@ -643,6 +647,34 @@ export interface Comment {
   replies?: Array<{ id: string; author: string; text: string; at: string }>
 }
 
+/**
+ * Per-element morph configuration (`el.morph`) for math (`TextElement`) and
+ * code (`CodeElement`) elements. Applies when the slide's `transition` is
+ * `'morph'` and the element is paired across slides. Additive: absent = deck
+ * defaults (`doc.present.morphSeconds`, straight token travel without blueprint
+ * paths or stagger, single play), and older shells ignore it cleanly.
+ */
+export interface Morph {
+  /**
+   * Seconds this element's morph takes (0.1–30s).
+   * Absent = inherits `doc.present.morphSeconds`; with that absent too, 0.65,
+   * or 1.6 when `animatePath` is on (blueprint.ts MORPH_PATHS_DURATION_DEFAULT).
+   */
+  duration?: number
+  /**
+   * Presentation-only: draw Clean Drafting blueprint Bézier paths for moving
+   * `[data-sym]` tokens inside this element, travel along those curves, and
+   * stagger tokens in reading order. Absent = false.
+   */
+  animatePath?: boolean
+  /**
+   * Presentation-only: when true, this element's morph replays continuously
+   * while its slide stays on screen (other elements on the slide settle once).
+   * Absent = false.
+   */
+  infinite?: boolean
+}
+
 export interface Slide {
   id: string
   background: string
@@ -805,6 +837,12 @@ export interface BentoDoc {
      * reader that knows nothing of tokens sees ordinary literals. See tokens.ts.
      */
     tokens?: DesignTokens
+    /** Optional colour for blueprint morph paths (`el.morph.animatePath`).
+     *  Defaults are blueprint blue (`#1D6FA5` light, `#38BDF8` dark). */
+    morphPathColor?: string
+    /** Optional colour for disappearing morph tokens and removed-tray boxes.
+     *  Defaults are architectural redline (`#C2572D` light, `#FB923C` dark). */
+    morphExitColor?: string
     /** Optional editor-topbar branding (logo mark, dark variant, wordmark). */
     brand?: Brand
   }

@@ -5,7 +5,17 @@ import type { PropsPanel } from '../panels'
 import { section, row, toggle, mini, select, labeledSelect, number, segmented, field } from './fields'
 import { t } from '../../i18n'
 import { color } from './color'
-import { type Slide, uid, type TransitionKind } from '../../model'
+import {
+  type Slide,
+  uid,
+  type TransitionKind,
+} from '../../model'
+import {
+  MORPH_DURATION_DECK_MAX,
+  MORPH_DURATION_DEFAULT,
+  MORPH_DURATION_MIN,
+  resolveMorphDuration,
+} from '../../blueprint'
 import { ROW_TIPS } from './controls'
 import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
@@ -174,6 +184,20 @@ export function buildSlidePanel(p: PropsPanel) {
   // so the visible ones do not renumber as you toggle slides during rehearsal.
   row(p, 'Number hidden slides', toggle(pres.numberHidden ?? false,
     (v) => setPresent('numberHidden', v, false)))
+  row(p, 'Morph duration', number(
+    resolveMorphDuration(p.store.doc),
+    0.05,
+    (v, fin) => p.edit(() => {
+      const d = p.store.doc
+      const cur = { ...(d.present ?? {}) }
+      const clamped = Math.round(Math.min(MORPH_DURATION_DECK_MAX, Math.max(MORPH_DURATION_MIN, v)) * 100) / 100
+      if (Math.abs(clamped - MORPH_DURATION_DEFAULT) < 1e-6) delete cur.morphSeconds
+      else cur.morphSeconds = clamped
+      if (Object.keys(cur).length) d.present = cur
+      else delete d.present
+    }, fin),
+    { min: MORPH_DURATION_MIN, max: MORPH_DURATION_DECK_MAX },
+  ))
   // the editor's top bar for this deck: name and logos (theme.brand)
   buildBrandProps(p)
 

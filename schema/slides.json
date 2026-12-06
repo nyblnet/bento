@@ -451,6 +451,23 @@
         "locked": {
           "type": "boolean"
         },
+        "morph": {
+          "type": "object",
+          "properties": {
+            "animatePath": {
+              "type": "boolean"
+            },
+            "duration": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 30
+            },
+            "infinite": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
         "morphId": {
           "type": "string",
           "maxLength": 200,
@@ -3174,6 +3191,23 @@
         "locked": {
           "type": "boolean"
         },
+        "morph": {
+          "type": "object",
+          "properties": {
+            "animatePath": {
+              "type": "boolean"
+            },
+            "duration": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 30
+            },
+            "infinite": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
         "morphId": {
           "type": "string",
           "maxLength": 200,
@@ -3657,6 +3691,16 @@
           "type": "string",
           "maxLength": 300,
           "description": "display face for headings; absent = fontFamily"
+        },
+        "morphExitColor": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "blueprint morph disappearing-token colour; absent = architectural redline"
+        },
+        "morphPathColor": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "blueprint morph path colour; absent = classic blueprint blue"
         },
         "palette": {
           "type": "object",

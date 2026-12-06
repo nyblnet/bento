@@ -103,6 +103,7 @@ const ELEMENTS = {
 const tables = {
   doc: uniq(keysOf('BentoDoc')),
   slide: uniq(keysOf('Slide')),
+  morph: uniq(keysOf('Morph')),
   comment: uniq(keysOf('Comment')),
   element: Object.fromEntries(
     Object.entries(ELEMENTS).map(([k, iface]) => [k, uniq(keysOf(iface))]),

@@ -7,8 +7,23 @@
 import Reveal from 'reveal.js'
 import 'reveal.js/dist/reveal.css'
 import { anim, ease, parseColor, resetXform } from './anim'
+import {
+  MORPH_EASE,
+  MORPH_LINEAR,
+  MORPH_SPRING,
+  clearBlueprintOverlays,
+  createBlueprint,
+  createDisposableScope,
+  elementMorph,
+  resolveMorphDuration,
+  runMorphLoop,
+  type Blueprint,
+  type DisposableScope,
+  type MorphSymbol,
+  type SymbolRect,
+} from './blueprint'
 import { chartSnapshotSvg, mountChart } from './charts'
-import type { BentoDoc, GradientFill, ShapeElement, Slide, SlideElement } from './model'
+import type { BentoDoc, GradientFill, Morph, ShapeElement, Slide, SlideElement } from './model'
 import { morphKey, paginates, inLinearFlow, isWebUrl, visiblePaint } from './model'
 import { fillLayers, strokeLayers } from './stacks'
 import { isFrame, morphClip } from './layout'
@@ -26,11 +41,6 @@ import { StepState, stepOf, shownAt } from './steps'
 import { offlineEnabled } from './update'
 import { countPlan } from './countnumber'
 
-const MORPH_DURATION_DEFAULT = 0.65
-/** Set per-deck by doc.present.morphSeconds; clamped to something sane. */
-let MORPH_DURATION = MORPH_DURATION_DEFAULT
-const MORPH_EASE = 'power2.inOut'
-const MORPH_SPRING = 'spring'
 const TYPE_WRITER_DURATION_DEFAULT = 0.08
 /** Seconds per typed character, per-deck by doc.present.typeWriterSeconds. */
 let TYPE_WRITER_DURATION = TYPE_WRITER_DURATION_DEFAULT
@@ -89,7 +99,6 @@ export function startPresentation(
     broadcast?: PresentBroadcast
   } = {},
 ): PresentSession {
-  MORPH_DURATION = Math.min(6, Math.max(0.1, doc.present?.morphSeconds ?? MORPH_DURATION_DEFAULT))
   TYPE_WRITER_DURATION = Math.min(1, Math.max(0.08, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
 
   const overlay = document.createElement('div')
@@ -958,11 +967,37 @@ export function startPresentation(
     flashPresentMsg(showLock ? t('Audience locked to your slide') : t('Audience may browse the deck'))
   }
 
+  let cancelMorph: (() => void) | undefined
+  const stopActiveMorph = () => {
+    const fn = cancelMorph
+    cancelMorph = undefined
+    fn?.()
+  }
+  const resetSlideNodes = (section: HTMLElement, slide: Slide | undefined) => {
+    anim.killTweensOf(section.querySelectorAll('.bento-el'))
+    // dash-march targets an SVG shape child inside `.bento-el`, not `.bento-el` itself
+    anim.killTweensOf(section.querySelectorAll('.bento-el svg *'))
+    sweepSymbolSpans(section)
+    settleTypeWriter(section)
+    settleCountUps(section)
+    clearBlueprintOverlays(section)
+    for (const el of slide?.elements ?? []) {
+      const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+      if (node) {
+        applyElementFrame(node, el) // resets style.transform…
+        resetXform(node) // …so the engine must forget its composed state
+      }
+    }
+  }
+
   const setReduceMotion = (on: boolean, persist = true) => {
     reduceMotion = on
     if (persist) lsSet('bento-reduce-motion', on ? 'on' : 'off')
     overlay.classList.toggle('reduce-motion', on)
-    if (on) clearLaserTrail()
+    if (on) {
+      clearLaserTrail()
+      stopActiveMorph()
+    }
     // Toast only on an explicit toggle (M / speaker button), not the silent
     // OS-preference follow or the initial state.
     if (persist) flashPresentMsg(on ? t('Reduced motion: on') : t('Reduced motion: off'))
@@ -974,12 +1009,7 @@ export function startPresentation(
       const section = slidesEl.children[cur] as HTMLElement | undefined
       const slide = doc.slides[cur]
       if (section && slide) {
-        settleTypeWriter(section)
-        anim.killTweensOf(section.querySelectorAll('.bento-el'))
-        for (const el of slide.elements) {
-          const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
-          if (node) { applyElementFrame(node, el); resetXform(node) }
-        }
+        resetSlideNodes(section, slide)
         if (!on) { runEnterFx(slide, section); runAmbientFx(slide, section); restartSvgAnimations(section) }
       }
     }
@@ -1243,11 +1273,14 @@ export function startPresentation(
   const exit = () => {
     if (exited) return
     exited = true
+    stopActiveMorph()
+    resetSlideNodes(slidesEl, undefined)
     void stopShow() // a broadcast never outlives its show
     unShow?.()
     // measurements are keyed by slide INDEX, so they'd be wrong for the next
     // show if the deck was edited in between — never carry them across
     symCache.clear()
+    structCache.clear()
     pauseMediaIn(slidesEl) // stop any playing clip before teardown
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
     const last = deck.getIndices().h
@@ -1363,23 +1396,15 @@ export function startPresentation(
     const from = event.previousSlide as HTMLElement | undefined
     const to = event.currentSlide as HTMLElement
     if (!to) return
+    stopActiveMorph()
     const fromIdx = from ? [...slidesEl.children].indexOf(from) : -1
     const toIdx = [...slidesEl.children].indexOf(to)
     if (from) {
       // Kill the outgoing slide's tweens, then restore model frames —
       // a tween killed during its delay would otherwise leave the element
       // stuck at its "from" state (invisible) for every future visit.
-      anim.killTweensOf(from.querySelectorAll('.bento-el'))
-      sweepSymbolSpans(from)
-      settleTypeWriter(from)
       const fromSlide = doc.slides[fromIdx]
-      for (const el of fromSlide?.elements ?? []) {
-        const node = from.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
-        if (node) {
-          applyElementFrame(node, el) // resets style.transform…
-          resetXform(node) // …so the engine must forget its composed state
-        }
-      }
+      resetSlideNodes(from, fromSlide)
       if (fromSlide?.hover?.type === 'reveal') {
         applyRevealSet(from, null, fromSlide.hover.default)
       }
@@ -1387,6 +1412,7 @@ export function startPresentation(
     // The incoming section may still carry span state from a PREVIOUS visit
     // (Reveal keeps sections mounted) — start clean before any fx runs.
     sweepSymbolSpans(to)
+    clearBlueprintOverlays(to)
     const forward = toIdx > fromIdx
     // Reveal steps: forward arrives with them hidden, backward fully shown —
     // unless the audience is following a presenter who named the step.
@@ -1394,13 +1420,14 @@ export function startPresentation(
     if (pendingStep !== null) { steps.set(pendingStep); pendingStep = null }
     applyStep(to, doc.slides[toIdx], steps.step)
     // Morph forward into a morph slide, and un-morph when backing out of one.
-    const morphing =
-      from &&
-      ((forward && doc.slides[toIdx]?.transition === 'morph') ||
-        (!forward && doc.slides[fromIdx]?.transition === 'morph'))
+    const morphSlide = forward ? doc.slides[toIdx] : doc.slides[fromIdx]
+    const morphing = !!(from && morphSlide?.transition === 'morph')
+    // A chart's data tween follows the deck's morph only when the deck names one:
+    // absent, mountChart keeps its own beats (0.65 s in place, 0.8 s staged).
+    const deckMorphDur = morphing && typeof doc.present?.morphSeconds === 'number' ? resolveMorphDuration(doc) : undefined
     if (morphing) {
       if (!reduceMotion) {
-        runMorph(doc, from!, to, fromIdx, toIdx)
+        cancelMorph = runMorph(doc, from!, to, fromIdx, toIdx, forward, () => exited || reduceMotion)
         runMorphArrivalCountUps(doc.slides[fromIdx], doc.slides[toIdx], to)
       }
     }
@@ -1411,7 +1438,7 @@ export function startPresentation(
     }
     wireHoverFocus(doc.slides[toIdx], to)
     if (from) disposeLiveCharts(doc.slides[fromIdx], from)
-    mountLiveCharts(doc.slides[toIdx], to, morphing ? doc.slides[fromIdx] : undefined)
+    mountLiveCharts(doc.slides[toIdx], to, morphing ? doc.slides[fromIdx] : undefined, deckMorphDur)
     if (from) pauseMediaIn(from)
     startMediaIn(to)
     // Capture where this slide's formula symbols sit WHILE it is on screen —
@@ -1631,14 +1658,14 @@ function pauseMediaIn(section: HTMLElement) {
 // snapshot so the section stays presentable in Reveal's viewDistance cache.
 const chartHandles = new WeakMap<HTMLElement, Array<() => void>>()
 
-function mountLiveCharts(slide: Slide, section: HTMLElement, fromSlide?: Slide) {
+function mountLiveCharts(slide: Slide, section: HTMLElement, fromSlide?: Slide, morphDur?: number) {
   const handles: Array<() => void> = []
   for (const el of slide?.elements ?? []) {
     if (el.type !== 'chart') continue
     const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
     if (!node) continue
     // a matching chart on the other side of a morph: animate its data over
-    const fromEl = fromSlide?.elements.find((e) => e.id === el.id && e.type === 'chart')
+    const fromEl = fromSlide?.elements.find((e) => morphKey(e) === morphKey(el) && e.type === 'chart')
     // the engine writes option colours into svg paint: hand it a fetch-free copy
     const live = { ...el, option: fetchFreeOption(el.option) }
     // a mirrored chart mounts inside a wrapper that carries the mirror: the
@@ -1650,7 +1677,12 @@ function mountLiveCharts(slide: Slide, section: HTMLElement, fromSlide?: Slide) 
       node.replaceChildren(host)
       flipContent(node, el)
     }
-    const dispose = mountChart(live, host, fromEl && fromEl.type === 'chart' ? fetchFreeOption(fromEl.option) : undefined)
+    const dispose = mountChart(
+      live,
+      host,
+      fromEl && fromEl.type === 'chart' ? fetchFreeOption(fromEl.option) : undefined,
+      morphDur,
+    )
     handles.push(() => {
       dispose()
       node.innerHTML = chartSnapshotSvg(live)
@@ -1784,7 +1816,7 @@ function runMorphArrivalCountUps(from: Slide | undefined, to: Slide, section: HT
  * machines) tween progress crawls — guarantee every animated element lands
  * on its final model state instead of lingering half-invisible.
  */
-function settleGuarantee(pairs: Array<[HTMLElement, SlideElement]>) {
+function settleGuarantee(pairs: Array<[HTMLElement, SlideElement]>, waitMs = 2800) {
   // Ambient/looping elements run infinite tweens by design — their progress
   // never reaches 1, and "settling" them would kill the loop and freeze the
   // element (a real bug once: orbit dots died 2.8s after every morph entry).
@@ -1800,23 +1832,39 @@ function settleGuarantee(pairs: Array<[HTMLElement, SlideElement]>) {
         resetXform(node)
       }
     }
-  }, 2800)
+  }, waitMs)
 }
+
+const counting = new Map<HTMLElement, () => void>()
 
 /** Animate every number in the element's text from 0 to its final value. */
 function runCountUp(node: HTMLElement) {
+  settleCountUps(node)
   const inner = node.querySelector<HTMLElement>('.bento-text-inner') ?? node
   // what animates and what stays as authored: countnumber.ts countPlan
   const plan = countPlan(inner.textContent ?? '')
   if (!plan) return
   const state = { p: 0 }
+  const finish = () => {
+    if (counting.get(node) !== finish) return
+    counting.delete(node)
+    anim.killTweensOf(state)
+    inner.textContent = plan(1)
+  }
+  counting.set(node, finish)
   anim.to(state, {
     p: 1,
     duration: 1.15,
     delay: 0.15,
     ease: 'power2.out',
     onUpdate() { inner.textContent = plan(state.p) },
+    onComplete: finish,
   })
+}
+
+/** Finish any running count-ups inside `scope` at once so state tweens never outlive their slide. */
+function settleCountUps(scope: HTMLElement) {
+  for (const [node, finish] of [...counting]) if (scope === node || scope.contains(node)) finish()
 }
 
 /**
@@ -2083,6 +2131,7 @@ function sweepSymbolSpans(section: HTMLElement) {
     anim.killTweensOf(sym)
     sym.style.opacity = ''
     sym.style.transform = ''
+    sym.style.clipPath = ''
     sym.style.willChange = ''
     // Colour is cleared ONLY where the scaffolding fade pinned it. Code tokens
     // carry their syntax colour as an inline style straight from the renderer,
@@ -2095,9 +2144,9 @@ function sweepSymbolSpans(section: HTMLElement) {
   }
 }
 
-const symCache = new Map<string, Map<string, { x: number; y: number }>>()
+const symCache = new Map<string, Map<string, SymbolRect>>()
 /** Scaffolding geometry (fraction bars, radicals) per slide, by host. */
-const structCache = new Map<string, Map<string, { x: number; y: number; w: number; h: number }>>()
+const structCache = new Map<string, Map<string, SymbolRect>>()
 const symKey = (idx: number, flipId: string) => `${idx}${flipId}`
 
 /** Measure and cache every formula on a slide that is currently displayed. */
@@ -2138,8 +2187,8 @@ function structGeometry(host: HTMLElement, modelW: number, modelH: number) {
   return out
 }
 
-function symbolOffsets(host: HTMLElement, modelW: number, modelH: number): Map<string, { x: number; y: number }> {
-  const out = new Map<string, { x: number; y: number }>()
+function symbolOffsets(host: HTMLElement, modelW: number, modelH: number): Map<string, SymbolRect> {
+  const out = new Map<string, SymbolRect>()
   const box = host.getBoundingClientRect()
   if (!box.width || !box.height) return out // no layout (hidden slide) — nothing to measure
   // Normalise per axis: the box morph can scale x and y differently, and one
@@ -2148,7 +2197,12 @@ function symbolOffsets(host: HTMLElement, modelW: number, modelH: number): Map<s
   const sy = box.height / Math.max(modelH, 0.01)
   for (const sym of Array.from(host.querySelectorAll<HTMLElement>('[data-sym]'))) {
     const r = sym.getBoundingClientRect()
-    out.set(sym.dataset.sym!, { x: (r.left - box.left) / sx, y: (r.top - box.top) / sy })
+    out.set(sym.dataset.sym!, {
+      x: (r.left - box.left) / sx,
+      y: (r.top - box.top) / sy,
+      w: r.width / sx,
+      h: r.height / sy,
+    })
   }
   return out
 }
@@ -2168,12 +2222,25 @@ function symbolOffsets(host: HTMLElement, modelW: number, modelH: number): Map<s
  * Symbols on only one side are left alone: they simply appear with their
  * element, which is what the box morph already does for them.
  */
+/** A matched `[data-sym]` token pair morphing between the outgoing and incoming slides. */
+interface SymPair extends MorphSymbol {
+  /** Destination token DOM node on the incoming slide. */
+  node: HTMLElement
+  /** Straight-line offset from destination back to origin (`src.x - dst.x`, element-local px). */
+  dx: number
+  /** Straight-line offset from destination back to origin (`src.y - dst.y`, element-local px). */
+  dy: number
+}
+
 function morphMathSymbols(
-  fromAt: Map<string, { x: number; y: number }> | undefined,
-  fromStruct: Map<string, { x: number; y: number; w: number; h: number }> | undefined,
+  fromAt: Map<string, SymbolRect> | undefined,
+  fromStruct: Map<string, SymbolRect> | undefined,
   to: HTMLElement,
   a: SlideElement,
   b: SlideElement,
+  duration: number,
+  scope: DisposableScope,
+  blueprint?: Blueprint,
 ): boolean {
   if (!fromAt?.size || !to.querySelector('[data-sym]')) return false
   const toAt = symbolOffsets(to, b.w, b.h)
@@ -2188,12 +2255,13 @@ function morphMathSymbols(
   const fresh = Array.from(to.querySelectorAll<HTMLElement>('[data-sym]'))
     .filter((s) => !fromAt.has(s.dataset.sym!))
   // A typewriter element types its new text instead, once the travel is under way.
-  if (b.fx?.typeWriter) runTypeWriter(to, fresh, MORPH_DURATION * 0.4)
-  else fresh.forEach((s, i) => {
+  // When a blueprint overlay is active, it drives the staggered pure fade for fresh tokens.
+  if (b.fx?.typeWriter) runTypeWriter(to, fresh, duration * 0.4)
+  else if (!blueprint) fresh.forEach((s, i) => {
     anim.fromTo(s, { opacity: 0 }, {
       opacity: 1,
       duration: 0.3,
-      delay: MORPH_DURATION * 0.4 + Math.min(i, 30) * 0.015,
+      delay: duration * 0.4 + Math.min(i, 30) * 0.015,
       ease: 'power2.out',
     })
   })
@@ -2258,7 +2326,7 @@ function morphMathSymbols(
     anim.fromTo(box, { color: inkClear }, {
       color: ink,
       duration: 0.3,
-      delay: MORPH_DURATION * 0.4,
+      delay: duration * 0.4,
       ease: 'power2.out',
       onComplete() {
         box.style.color = ''
@@ -2267,17 +2335,37 @@ function morphMathSymbols(
     })
   }
 
-  const pairs: Array<{ node: HTMLElement; dx: number; dy: number }> = []
+  const avoidRect = b.type === 'code'
+    ? {
+        x: Math.min(a.x, b.x),
+        y: Math.min(a.y, b.y),
+        w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x),
+        h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y),
+      }
+    : undefined
+  blueprint?.animateBoxes({
+    from: fromAt,
+    to: toAt,
+    fromOrigin: a,
+    toOrigin: b,
+    avoidRect,
+    trayAlign: b.type === 'code' ? 'left' : 'center',
+  })
+
+  const pairs: SymPair[] = []
   for (const sym of Array.from(to.querySelectorAll<HTMLElement>('[data-sym]'))) {
-    const src = fromAt.get(sym.dataset.sym!)
-    const dst = toAt.get(sym.dataset.sym!)
+    const key = sym.dataset.sym!
+    const src = fromAt.get(key)
+    const dst = toAt.get(key)
     if (!src || !dst) continue
     const dx = src.x - dst.x
     const dy = src.y - dst.y
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue // sits still — don't tween it
-    pairs.push({ node: sym, dx, dy })
+    pairs.push({ key, node: sym, src, dst, dx, dy, symbolDelay: 0, symbolDuration: duration })
   }
   if (!pairs.length) return false
+
+  blueprint?.animateSymbols(pairs, a, b)
 
   // The symbols travel on a spring while their box (runMorph) rides
   // MORPH_EASE, so they have TWO progresses, and the counter-scale must use
@@ -2285,31 +2373,55 @@ function morphMathSymbols(
   // scale only at t=0, t=1 and where the curves cross — threw every symbol up
   // to ~30% of its travel off its line mid-morph whenever the formula changed
   // size. One linear clock drives both: the box tween starts in the same
-  // runMorph call with the same duration and no delay, so on every tick its
-  // linear time equals this one's (and where it was skipped, a.w === b.w and
-  // the scale is 1 whatever q is). Guard: test-slides-math-morph-browser.mjs.
+  // runMorph call with the same duration, so on every tick its linear time
+  // equals this one's (and where it was skipped, a.w === b.w and the scale is
+  // 1 whatever q is). Guard: test-slides-math-morph-browser.mjs.
+  const applyAt = (t: number) => {
+    // the symbols' own travel is ease(MORPH_SPRING) per symbol, below
+    const q = ease(MORPH_EASE, t) // where the box tween has got to
+    const elapsed = t * duration
+    const box: SymbolRect = {
+      x: a.x + (b.x - a.x) * q,
+      y: a.y + (b.y - a.y) * q,
+      w: a.w + (b.w - a.w) * q,
+      h: a.h + (b.h - a.h) * q,
+    }
+    // undo the box tween's CURRENT scale so the symbol delta stays in model units
+    const sx = box.w / Math.max(b.w, 0.01)
+    const sy = box.h / Math.max(b.h, 0.01)
+    for (const sym of pairs) {
+      const u = sym.symbolDuration > 0 ? Math.max(0, Math.min(1, (elapsed - sym.symbolDelay) / sym.symbolDuration)) : 1
+      const p = ease(MORPH_SPRING, u)
+      if (blueprint && sym.curve) {
+        blueprint.updateSymbol(sym, sym.node, u, p, box, sx, sy)
+      } else {
+        sym.node.style.transform = `translate(${(sym.dx * (1 - p)) / sx}px, ${(sym.dy * (1 - p)) / sy}px)`
+      }
+    }
+  }
+
+  const clearPairStyles = () => {
+    for (const { node } of pairs) {
+      node.style.transform = ''
+      node.style.opacity = ''
+      node.style.willChange = ''
+    }
+  }
+
   const state = { t: 0 }
   for (const { node } of pairs) node.style.willChange = 'transform'
+  // Hold staggered tokens at their `from` state while waiting for symbolDelay
+  if (blueprint) applyAt(0)
+  scope.add(() => {
+    anim.killTweensOf(state)
+    clearPairStyles()
+  })
   anim.to(state, {
     t: 1,
-    duration: MORPH_DURATION,
-    ease: 'linear',
-    onUpdate() {
-      const p = ease(MORPH_SPRING, state.t) // the symbols' own travel
-      const q = ease(MORPH_EASE, state.t) // where the box tween has got to
-      // undo the box tween's CURRENT scale so the symbol delta stays in model units
-      const sx = (a.w + (b.w - a.w) * q) / Math.max(b.w, 0.01)
-      const sy = (a.h + (b.h - a.h) * q) / Math.max(b.h, 0.01)
-      for (const { node, dx, dy } of pairs) {
-        node.style.transform = `translate(${(dx * (1 - p)) / sx}px, ${(dy * (1 - p)) / sy}px)`
-      }
-    },
-    onComplete() {
-      for (const { node } of pairs) {
-        node.style.transform = ''
-        node.style.willChange = ''
-      }
-    },
+    duration,
+    ease: MORPH_LINEAR,
+    onUpdate() { applyAt(state.t) },
+    onComplete() { clearPairStyles() },
   })
   return true
 }
@@ -2320,25 +2432,29 @@ function runMorph(
   toSection: HTMLElement,
   fromIdx: number,
   toIdx: number,
-) {
+  forward: boolean,
+  isStopped: () => boolean,
+): () => void {
+  const deckDuration = resolveMorphDuration(doc)
+  const scope = createDisposableScope()
+  const stop = () => scope.dispose()
+
   const fromEls = elementsById(fromSection)
   const toEls = elementsById(toSection)
   const fromModel = modelByMorphKey(doc, fromIdx)
   const toModel = modelByMorphKey(doc, toIdx)
 
-  const matchedFrom: HTMLElement[] = []
   const matchedTo: HTMLElement[] = []
-  for (const [id, el] of fromEls) {
+  for (const [id] of fromEls) {
     const target = toEls.get(id)
-    if (target) {
-      matchedFrom.push(el)
-      matchedTo.push(target)
-    }
+    if (target) matchedTo.push(target)
   }
+
+  const toSlide = doc.slides[toIdx]
+  const slideHost = toSection.querySelector<HTMLElement>('.bento-slide') ?? toSection
 
   // Unmatched incoming elements fade/rise in — to their MODEL opacity
   // (clearProps would wipe reveal-set hiding and dimmed-state opacities).
-  const toSlide = doc.slides[toIdx]
   const activeSet = toSlide?.hover?.type === 'reveal' ? (toSlide.hover.default ?? null) : null
   const entering: Array<[HTMLElement, number]> = []
   for (const n of toEls.values()) {
@@ -2348,13 +2464,14 @@ function runMorph(
     if (m?.showOnHover && m.showOnHover !== activeSet) continue // hover-revealed, stays hidden
     if (m?.fx?.typeWriter) {
       // new to this slide: it types in, all of it — and rises only if it asked to
-      runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], MORPH_DURATION * 0.4)
+      runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], deckDuration * 0.4)
       if (!m.fx.enter) continue
     }
     entering.push([n, m?.opacity ?? 1])
   }
   if (entering.length) {
     const spread = Math.min(0.45, entering.length * 0.03)
+    let maxEnd = deckDuration
     entering.forEach(([n, opacity], i) => {
       // motion-path loops own the transform — entrance limited to opacity
       const m = toModel.get(n.dataset.flipId!)
@@ -2367,131 +2484,167 @@ function runMorph(
       const kind = owns ? undefined : m?.fx?.enter
       const spec = kind ? enterSpec(kind, m?.fx?.enterDur) : null
       const step = m?.fx?.order ?? i
+      const enterDur = spec?.duration ?? 0.45
+      const enterDelay = deckDuration * 0.4 +
+        (spec ? Math.min(step, 24) * 0.05 : (spread * i) / entering.length)
+      maxEnd = Math.max(maxEnd, enterDelay + enterDur)
       anim.fromTo(n,
         spec ? { ...spec.from } : owns ? { opacity: 0 } : { opacity: 0, y: 14 },
         {
           opacity,
           ...(spec ? { x: 0, y: 0 } : owns ? {} : { y: 0 }),
-          duration: spec?.duration ?? 0.45,
+          duration: enterDur,
           // Both stagger from the same base — the morph is 40% done before
           // anything new arrives, so the two motions read as one beat.
-          delay: MORPH_DURATION * 0.4 +
-            (spec ? Math.min(step, 24) * 0.05 : (spread * i) / entering.length),
+          delay: enterDelay,
           ease: spec?.ease ?? 'power2.out',
         })
     })
-    settleGuarantee(entering.map(([n]) => {
-      const m = toModel.get(n.dataset.flipId!)
-      return [n, m!] as [HTMLElement, SlideElement]
-    }).filter(([, m]) => !!m))
+    settleGuarantee(
+      entering.map(([n]) => {
+        const m = toModel.get(n.dataset.flipId!)
+        return [n, m!] as [HTMLElement, SlideElement]
+      }).filter(([, m]) => !!m),
+      Math.max(2800, Math.ceil((maxEnd + 1.5) * 1000)),
+    )
   }
-  if (!matchedFrom.length) return
+  if (!matchedTo.length) return stop
 
-  // Geometry straight from the model — no DOM measuring needed (both sides'
-  // frames are in the doc), so the outgoing section's Reveal styling is
-  // irrelevant. Each matched node animates from the from-slide's frame to its
-  // own via translate+scale about the top-left corner (scale mode like
-  // PowerPoint: text scales instead of reflowing mid-morph), while rotation
-  // pivots about the element's centre so the finished frame is identical to
-  // the one applyElementFrame writes at rest.
-  for (const node of matchedTo) {
-    const id = node.dataset.flipId!
-    const a = fromModel.get(id)
-    const b = toModel.get(id)
-    if (!a || !b) continue
-    if (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && (a.rotation ?? 0) === (b.rotation ?? 0)) continue
-    const state = { p: 0 }
-    node.style.transformOrigin = '0 0'
-    anim.to(state, {
-      p: 1,
-      duration: MORPH_DURATION,
-      ease: MORPH_EASE,
-      onUpdate() {
-        const p = state.p
-        const x = a.x + (b.x - a.x) * p
-        const y = a.y + (b.y - a.y) * p
-        const w = a.w + (b.w - a.w) * p
-        const h = a.h + (b.h - a.h) * p
-        const r = (a.rotation ?? 0) + ((b.rotation ?? 0) - (a.rotation ?? 0)) * p
-        // Rotate about the element's own CENTRE, spelled out around an origin
-        // of 0 0 rather than by moving the origin. Position and scale want the
-        // top-left (PowerPoint scale mode), but the resting frame that
-        // applyElementFrame writes — a plain `rotate()` with the default centre
-        // origin — must be exactly what p=1 lands on, or a rotated element
-        // snaps the instant the tween completes and the origin flips back.
-        // Measured on the choreography scene: 7deg jumped 4.1px across and
-        // 5.1px up, -6deg the other way, on the frame the morph finished. The
-        // triplet below collapses to identity at p=1, so the two frames agree.
-        const cx = b.w / 2
-        const cy = b.h / 2
-        node.style.transform =
-          `translate(${x - b.x}px, ${y - b.y}px)` +
-          ` scale(${w / Math.max(b.w, 0.01)}, ${h / Math.max(b.h, 0.01)})` +
-          (r ? ` translate(${cx}px, ${cy}px) rotate(${r}deg) translate(${-cx}px, ${-cy}px)` : '')
-      },
-      onComplete() {
-        node.style.transformOrigin = ''
-        node.style.transform = b.rotation ? `rotate(${b.rotation}deg)` : ''
-        resetXform(node)
-      },
-    })
-  }
-
-  // A child of a clipping frame stays clipped by the frame while both travel:
-  // each step maps the frame's box at that moment into the child node as the
-  // box tween above draws it. The resting clip (renderSlide) takes over at the end.
   const toById = new Map((toSlide?.elements ?? []).map((e) => [e.id, e]))
-  for (const node of matchedTo) {
-    const id = node.dataset.flipId!
-    const a = fromModel.get(id)
-    const b = toModel.get(id)
-    const fb = b?.parentId ? toById.get(b.parentId) : undefined
-    if (!a || !b || !isFrame(fb) || !fb.layout.clip) continue
-    const fa = fromModel.get(morphKey(fb)) ?? fb
-    const rest = node.style.clipPath
-    const state = { p: 0 }
-    anim.to(state, {
-      p: 1, duration: MORPH_DURATION, ease: MORPH_EASE,
-      onUpdate() {
-        const p = state.p
-        const L = (u: number, v: number) => u + (v - u) * p
-        node.style.clipPath = morphClip(
-          { x: L(fa.x, fb.x), y: L(fa.y, fb.y), w: L(fa.w, fb.w), h: L(fa.h, fb.h) },
-          L(a.x, b.x), L(a.y, b.y), L(a.w, b.w) / Math.max(b.w, 0.01), L(a.h, b.h) / Math.max(b.h, 0.01),
-          L(a.rotation ?? 0, b.rotation ?? 0), b.w, b.h)
-      },
-      onComplete() { node.style.clipPath = rest },
-    })
+
+  /** Reset a single matched element back to its resting state between loop cycles. */
+  const resetMatchedNode = (node: HTMLElement, b: SlideElement) => {
+    anim.killTweensOf(node)
+    sweepSymbolSpans(node)
+    node.style.transformOrigin = ''
+    applyElementFrame(node, b)
+    resetXform(node)
   }
 
-  // Symbol-level math morph, layered on top of the box morph above. The
-  // from-side offsets come from the cache captured while that slide was
-  // visible — measuring it now would read zeros (it has no layout).
-  for (const to of matchedTo) {
-    const id = to.dataset.flipId!
-    const a = fromModel.get(id)
-    const b = toModel.get(id)
-    if (!a || !b) continue
-    morphMathSymbols(symCache.get(symKey(fromIdx, id)), structCache.get(symKey(fromIdx, id)), to, a, b)
-  }
+  /** Run one morph pass for a single matched element `(node, a → b)`. */
+  const playElement = (
+    node: HTMLElement,
+    id: string,
+    a: SlideElement,
+    b: SlideElement,
+    cfg: Morph | undefined,
+    isLoop: boolean,
+    passScope: DisposableScope,
+  ) => {
+    const duration = resolveMorphDuration(doc, cfg)
 
-  // Styles morph straight from the model — exact values, no DOM sniffing.
-  for (const to of matchedTo) {
-    const id = to.dataset.flipId!
-    const a = fromModel.get(id)
-    const b = toModel.get(id)
-    if (!a || !b) continue
+    // Geometry straight from the model — no DOM measuring needed (both sides'
+    // frames are in the doc), so the outgoing section's Reveal styling is
+    // irrelevant. Each matched node animates from the from-slide's frame to its
+    // own via translate+scale about the top-left corner (scale mode like
+    // PowerPoint: text scales instead of reflowing mid-morph), while rotation
+    // pivots about the element's centre so the finished frame is identical to
+    // the one applyElementFrame writes at rest.
+    if (a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || (a.rotation ?? 0) !== (b.rotation ?? 0)) {
+      const state = { p: 0 }
+      node.style.transformOrigin = '0 0'
+      passScope.add(() => anim.killTweensOf(state))
+      anim.to(state, {
+        p: 1,
+        duration,
+        ease: MORPH_EASE,
+        onUpdate() {
+          const p = state.p
+          const x = a.x + (b.x - a.x) * p
+          const y = a.y + (b.y - a.y) * p
+          const w = a.w + (b.w - a.w) * p
+          const h = a.h + (b.h - a.h) * p
+          const r = (a.rotation ?? 0) + ((b.rotation ?? 0) - (a.rotation ?? 0)) * p
+          // Rotate about the element's own CENTRE, spelled out around an origin
+          // of 0 0 rather than by moving the origin. Position and scale want the
+          // top-left (PowerPoint scale mode), but the resting frame that
+          // applyElementFrame writes — a plain `rotate()` with the default centre
+          // origin — must be exactly what p=1 lands on, or a rotated element
+          // snaps the instant the tween completes and the origin flips back.
+          // Measured on the choreography scene: 7deg jumped 4.1px across and
+          // 5.1px up, -6deg the other way, on the frame the morph finished. The
+          // triplet below collapses to identity at p=1, so the two frames agree.
+          const cx = b.w / 2
+          const cy = b.h / 2
+          node.style.transform =
+            `translate(${x - b.x}px, ${y - b.y}px)` +
+            ` scale(${w / Math.max(b.w, 0.01)}, ${h / Math.max(b.h, 0.01)})` +
+            (r ? ` translate(${cx}px, ${cy}px) rotate(${r}deg) translate(${-cx}px, ${-cy}px)` : '')
+        },
+        onComplete() {
+          node.style.transformOrigin = ''
+          node.style.transform = b.rotation ? `rotate(${b.rotation}deg)` : ''
+          resetXform(node)
+        },
+      })
+    }
+
+    // A child of a clipping frame stays clipped by the frame while both travel:
+    // each step maps the frame's box at that moment into the child node as the
+    // box tween above draws it. The resting clip (renderSlide) takes over at the end.
+    const fb = b.parentId ? toById.get(b.parentId) : undefined
+    if (isFrame(fb) && fb.layout.clip) {
+      const fa = fromModel.get(morphKey(fb)) ?? fb
+      const rest = node.style.clipPath
+      const state = { p: 0 }
+      passScope.add(() => { anim.killTweensOf(state); node.style.clipPath = rest })
+      anim.to(state, {
+        p: 1, duration, ease: MORPH_EASE,
+        onUpdate() {
+          const p = state.p
+          const L = (u: number, v: number) => u + (v - u) * p
+          const fw = L(fa.w, fb.w), fh = L(fa.h, fb.h)
+          const ew = L(a.w, b.w), eh = L(a.h, b.h)
+          node.style.clipPath = morphClip(
+            { x: L(fa.x, fb.x), y: L(fa.y, fb.y), w: fw, h: fh },
+            L(a.x, b.x), L(a.y, b.y), ew / Math.max(b.w, 0.01), eh / Math.max(b.h, 0.01),
+            L(a.rotation ?? 0, b.rotation ?? 0), b.w, b.h)
+        },
+        onComplete() { node.style.clipPath = rest },
+      })
+    }
+
+    // Symbol-level math/code morph (plus the optional blueprint overlay),
+    // layered on top of the box morph above. The from-side offsets come from
+    // the cache captured while that slide was visible — measuring it now would
+    // read zeros (it has no layout).
+    let blueprint: Blueprint | undefined
+    if (cfg?.animatePath) {
+      blueprint = createBlueprint({
+        doc,
+        slide: toSlide,
+        elementId: b.id,
+        host: slideHost,
+        fromNode: fromEls.get(id),
+        toNode: node,
+        typeWriter: !!b.fx?.typeWriter,
+        duration,
+        loop: isLoop,
+        scope: passScope,
+      })
+    }
+
+    morphMathSymbols(
+      symCache.get(symKey(fromIdx, id)),
+      structCache.get(symKey(fromIdx, id)),
+      node, a, b, duration, passScope, blueprint,
+    )
+
+    blueprint?.finish()
+
+    // Styles morph straight from the model — exact values, no DOM sniffing.
     if (a.opacity !== b.opacity) {
-      anim.fromTo(to, { opacity: a.opacity }, { opacity: b.opacity, duration: MORPH_DURATION, ease: MORPH_EASE })
+      anim.fromTo(node, { opacity: a.opacity }, { opacity: b.opacity, duration, ease: MORPH_EASE })
     }
     if (a.type === 'shape' && b.type === 'shape') {
-      const svg = to.querySelector(':scope > svg')
-      if (svg) playSteps(shapePaintSteps(svg, a, b))
+      const svg = node.querySelector(':scope > svg')
+      if (svg) playSteps(shapePaintSteps(svg, a, b), duration, passScope)
     }
     if (a.type === 'text' && b.type === 'text' && a.color !== b.color) {
-      const inner = to.querySelector<HTMLElement>('.bento-text-inner')
+      const inner = node.querySelector<HTMLElement>('.bento-text-inner')
       if (inner) {
-        anim.fromTo(inner, { color: a.color }, { color: b.color, duration: MORPH_DURATION, ease: MORPH_EASE })
+        passScope.add(() => { anim.killTweensOf(inner); inner.style.color = b.color })
+        anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
       }
     }
     // A picture's crop (pan + zoom inside its frame) tweens numerically when
@@ -2500,11 +2653,16 @@ function runMorph(
     // cover-fitted picture as `fit` says" and a window into it, so the crop
     // snaps with the slide and only the box morphs (crop.ts lerpCrop).
     if (a.type === 'image' && b.type === 'image' && a.crop && b.crop && !isIdentityCrop(a.crop) && !isIdentityCrop(b.crop)) {
-      const img = to.querySelector<HTMLImageElement>('img')
+      const img = node.querySelector<HTMLImageElement>('img')
       if (img) {
         const state = { p: 0 }
+        passScope.add(() => {
+          anim.killTweensOf(state)
+          img.style.cssText = cropImgStyle(b.crop!)
+          img.style.transform = flipOf(b)
+        })
         anim.to(state, {
-          p: 1, duration: MORPH_DURATION, ease: MORPH_EASE,
+          p: 1, duration, ease: MORPH_EASE,
           // cssText replaces the whole style: the mirror goes back on each write
           onUpdate() { img.style.cssText = cropImgStyle(lerpCrop(a.crop!, b.crop!, state.p)); img.style.transform = flipOf(b) },
           onComplete() { img.style.cssText = cropImgStyle(b.crop!); img.style.transform = flipOf(b) },
@@ -2512,6 +2670,27 @@ function runMorph(
       }
     }
   }
+
+  for (const node of matchedTo) {
+    const id = node.dataset.flipId!
+    const a = fromModel.get(id)
+    const b = toModel.get(id)
+    if (!a || !b) continue
+    const cfg = forward ? elementMorph(b) : elementMorph(a)
+    const isLoop = !!(forward && toSlide?.transition === 'morph' && elementMorph(b)?.infinite)
+    if (!isLoop) {
+      playElement(node, id, a, b, cfg, false, scope)
+      continue
+    }
+    runMorphLoop({
+      duration: resolveMorphDuration(doc, cfg),
+      play: (passScope) => playElement(node, id, a, b, cfg, true, passScope),
+      reset: () => resetMatchedNode(node, b),
+      isStopped,
+    }, scope)
+  }
+
+  return stop
 }
 
 // --- fill morphing (solid ⇄ solid, solid ⇄ gradient, gradient ⇄ gradient) ----
@@ -2602,11 +2781,15 @@ export function shapePaintSteps(svg: Element, a: ShapeElement, b: ShapeElement):
 }
 
 /** Play paint steppers over the morph's duration. */
-function playSteps(steps: Array<(p: number) => void>) {
+function playSteps(steps: Array<(p: number) => void>, duration: number, scope: DisposableScope) {
   if (!steps.length) return
   const state = { p: 0 }
+  scope.add(() => {
+    anim.killTweensOf(state)
+    for (const s of steps) s(1)
+  })
   anim.to(state, {
-    p: 1, duration: MORPH_DURATION, ease: MORPH_EASE,
+    p: 1, duration, ease: MORPH_EASE,
     onUpdate() { for (const s of steps) s(state.p) },
     onComplete() { for (const s of steps) s(1) },
   })

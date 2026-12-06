@@ -101,6 +101,8 @@ export function buildSchema(version: string): JsonSchema {
           values: { type: 'object', additionalProperties: { type: ['string', 'number', 'object'], description: 'a shadow token holds {x, y, blur, color}' } },
         } } },
     }, ['set']),
+    morphPathColor: color('blueprint morph path colour; absent = classic blueprint blue'),
+    morphExitColor: color('blueprint morph disappearing-token colour; absent = architectural redline'),
     brand: obj(MODEL_KEYS.themeBrand, {
       logo: { type: 'string', maxLength: BRAND_LOGO_MAX, pattern: '^data:image/', description: 'topbar logo picture, held inline: a "data:image/…" URI (an SVG logo is data:image/svg+xml); drawn as an image, never as markup' },
       logoDark: { type: 'string', maxLength: BRAND_LOGO_MAX, pattern: '^data:image/', description: 'dark-chrome variant of logo, same form; falls back to logo' },

@@ -55,6 +55,6 @@ export const TARGETS = [
   'home/web/build.mjs', 'home/web/serve.mjs',
   'scripts/check-home-web-hosting.mjs', 'scripts/home-web-release.mjs', 'scripts/release.mjs',
   'scripts/sign-home-status.mjs', 'scripts/well-known.mjs',
-  'slides/src/main.ts', 'slides/src/editor/editor.ts',
+  'slides/src/main.ts', 'slides/src/editor/editor.ts', 'slides/src/present.ts', 'slides/src/blueprint.ts',
   'slides/src/brand.ts', 'slides/src/editor/brand.ts', 'slides/src/styles.css',
 ]

@@ -2,8 +2,27 @@
 // Copyright (c) 2026 The Bento authors
 // Animate and Interact: entrances, steps, morph pairing, links, states.
 import type { PropsPanel } from '../panels'
-import { type Slide, type SlideElement, morphKey, isWebUrl, uid, paginates } from '../../model'
+import {
+  type CodeElement,
+  type Morph,
+  type Slide,
+  type SlideElement,
+  type TextElement,
+  morphKey,
+  isWebUrl,
+  uid,
+  paginates,
+} from '../../model'
+import {
+  MORPH_DURATION_MAX,
+  MORPH_DURATION_MIN,
+  morphExitColorFor,
+  morphPathColorFor,
+  resolveMorphDuration,
+} from '../../blueprint'
 import { section, row, number, toggle, segmented } from './fields'
+import { color } from './color'
+import { resolveMathHtml } from '../../maths/delimiters'
 import { ICONS } from '../../icons'
 import { t } from '../../i18n'
 import { UNPAIR } from './controls'
@@ -105,6 +124,54 @@ export function buildMorphProps(p: PropsPanel, el: SlideElement) {
 
   p.host.appendChild(warn)
 
+  // Per-element morph tuning for math formulas and code snippets (the elements
+  // whose `[data-sym]` tokens travel independently between slides).
+  if (slide.transition === 'morph' && isMorphTokenElement(el)) {
+    const setMorph = (patch: Partial<Morph>, fin: boolean) =>
+      p.mutate(el.id, (e) => {
+        if (e.type !== 'text' && e.type !== 'code') return
+        const next: Morph = { ...(e.morph ?? {}), ...patch }
+        if (next.duration === undefined) delete next.duration
+        if (!next.animatePath) delete next.animatePath
+        if (!next.infinite) delete next.infinite
+        if (Object.keys(next).length) e.morph = next
+        else delete e.morph
+      }, fin)
+    // what this element plays with no duration of its own (longer with paths on)
+    const inherited = resolveMorphDuration(doc, { animatePath: el.morph?.animatePath })
+    row(p, 'Morph (s)', number(
+      resolveMorphDuration(doc, el.morph),
+      0.05,
+      (v, fin) => {
+        const clamped = Math.round(Math.min(MORPH_DURATION_MAX, Math.max(MORPH_DURATION_MIN, v)) * 100) / 100
+        setMorph({ duration: Math.abs(clamped - inherited) < 1e-6 ? undefined : clamped }, fin)
+      },
+      { min: MORPH_DURATION_MIN, max: MORPH_DURATION_MAX },
+    ))
+    row(p, 'Show paths', toggle(!!el.morph?.animatePath,
+      (on) => setMorph({ animatePath: on || undefined }, true)))
+    if (el.morph?.animatePath) {
+      row(p, 'Path color', color(p, morphPathColorFor(doc, slide), (v, fin) =>
+        p.edit(() => { p.store.doc.theme.morphPathColor = v }, fin)))
+      row(p, 'Exit color', color(p, morphExitColorFor(doc, slide), (v, fin) =>
+        p.edit(() => { p.store.doc.theme.morphExitColor = v }, fin)))
+      if (doc.theme.morphPathColor || doc.theme.morphExitColor) {
+        const reset = document.createElement('button')
+        reset.type = 'button'
+        reset.className = 'ed-btn ed-btn-block'
+        reset.textContent = t('Use blueprint defaults')
+        reset.addEventListener('click', () => p.edit(() => {
+          delete p.store.doc.theme.morphPathColor
+          delete p.store.doc.theme.morphExitColor
+        }, true))
+        p.host.appendChild(reset)
+      }
+    }
+    // 'Loop morph', not 'Loop': the media panel's playback toggle owns that word
+    row(p, 'Loop morph', toggle(!!el.morph?.infinite,
+      (on) => setMorph({ infinite: on || undefined }, true)))
+  }
+
   // Scrub through the morph on the canvas — from the slide before (0%) to this
   // one (100%), the whole slide. Nothing is written; leaving puts it back.
   if (morphSource(doc, slide)) {
@@ -128,6 +195,15 @@ export function buildMorphProps(p: PropsPanel, el: SlideElement) {
     play.addEventListener('click', () => p.onPlayTransition?.())
     p.host.appendChild(play)
   }
+}
+
+/** True when `el` is a code block or a text element containing a math formula. */
+function isMorphTokenElement(el: SlideElement): el is TextElement | CodeElement {
+  if (el.type === 'code') return true
+  if (el.type !== 'text') return false
+  let found = false
+  resolveMathHtml(el.html, () => { found = true; return '1' })
+  return found
 }
 
 /** "Slide 2 · Revenue card" — the page, then the element as Layers names it

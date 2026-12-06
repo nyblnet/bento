@@ -409,6 +409,22 @@ jobs:
         # of box scale + spring travel; a positive control shows the travel is
         # on screen and the spring-scale counter-scale would miss.
         run: node scripts/test-slides-math-morph-browser.mjs
+      - name: A code morph's removed tray stays clear of other elements in Chromium
+        # #1101: with paths shown, the starter deck's slide 5 to 6 code morph
+        # parks its removed tokens in a tray measured by getBoundingClientRect
+        # mid-morph: inside the slide and off every other element's box. With
+        # the caption pulled up under the code (the old rule's tray lands on it
+        # and on the tile, the positive control) there is no room and no tray:
+        # the removed tokens fade where they stood. With no duration named the
+        # morph runs the 1.6 s paths default, not the deck's 0.65 s. A looping
+        # morph stops on leaving the slide, on Esc and with reduced motion; a
+        # 600-line code morph with paths enters within 1.5 s.
+        run: node scripts/test-slides-morph-tray-browser.mjs
+      - name: A looping morph stops with its slide, and large morphs with paths stay responsive (mutants)
+        # Each mutant rebuilds the shell and must turn its own row red: the
+        # slide change no longer stops the active morph, the loop's disposer
+        # does nothing, per-token forced layout with no cap, and no cap.
+        run: node scripts/test-slides-morph-tray-browser.mjs --mutants
       - name: A file another program changed, in Chromium
         # Real file handles, handed in through launchQueue: an outside edit
         # brings up the banner and is never overwritten (auto-save and Cmd-S);
