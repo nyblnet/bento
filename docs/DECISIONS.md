@@ -18446,3 +18446,43 @@ The library honours the `unsafe` marks in the signed release history.
 - Guarded by `scripts/test-home-web.mjs` ([B5] rows), `scripts/test-home-web-writeback.mjs`
   ([B5 W1], [B5 R1], [B5 R2]) and `scripts/test-home-web-identity.mjs` ([B5 I1]-[B5 I3]), each with
   a mutant. The library's byte budget goes from 40 KB to 44 KB for it.
+
+## 2026-11-30 — bento/home in a browser: a file of a marked release opens read-only in the newest, and updates on request (M1)
+
+Maintainer ruling M1: bento/home normally runs a file with the release it
+carries; if that release is marked as having a known security problem, the
+file opens read-only in the newest release, and is written only after the
+person accepts the update.
+
+- **No button to open it.** The file is genuine and the person asked to open
+  it, so its document opens read-only in the newest release at once (never
+  its own code), with its live session removed, no file handle and no
+  identity. A notice names the release, the advisory id and the newest
+  version, and offers **Update this file**. If the newest release cannot be
+  fetched or verified, nothing opens and the file is unchanged; the marked
+  code is never a fallback.
+- **An encrypted file is not shown read-only.** Its live session is inside the
+  ciphertext, where it can't be removed, so the newest release would get the
+  room and its keys once unlocked. Only a body in the app's own plaintext
+  format is shown (an allowlist). For anything else nothing runs: the page
+  gives the reason and offers only Update this file.
+- **Update keeps the file's data, not only its document.** On the click, the
+  write-back's own rules (`resplice`) put these into the newest shell: the
+  original document text exactly, live session included; every carried data
+  block (language packs); and the title, or the app's generic title for an
+  encrypted body. The first-page preview is dropped, as in every save from
+  this page. Packs matter because the update writes in place with no backup,
+  so one left out would be lost. The result is judged: it must be the newest
+  release in the held history and unmarked, so a replayed older manifest can
+  neither open a marked file nor update it. It is written in place through the
+  open's handle, never over a file that changed since it was read; without a
+  handle it downloads as a new file. It then opens like any genuine file of
+  the newest release: writable, with its own live credentials and identity
+  eligibility. Unsaved changes made in the read-only view are not carried: the
+  person is asked first.
+- The advisory id is the only mark text shown; the mark ships with the fix, so
+  it discloses nothing new.
+- Guarded by `scripts/test-home-web.mjs` ([B5 H1]-[B5 H3]),
+  `scripts/test-home-web-writeback.mjs` ([B5 H2] through a handle, [B5 H4] to
+  [B5 H9]) and
+  `scripts/test-home-web-identity.mjs` ([B5 I1]), each with a mutant.
