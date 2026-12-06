@@ -35,7 +35,13 @@
 //     alone, the directory spending first and keeping the counter and the
 //     per-account limit (4b, 4d);
 //   · the event log carries ob on every entry; the status route reports the
-//     standing; CORS is per route, and a path that is no route gets none.
+//     standing; CORS is per route, and a path that is no route gets none;
+//   · the post-quantum seals (pqseal.js): none unless PQ_SEALS is exactly
+//     "on" (wrangler.toml ships "off"); while on, a check-in carries an
+//     ML-DSA-65 chain seal over every link from seq 0 and a device seal over
+//     its own watt., under the context string, that the kernel's proof parser
+//     takes; a missing or broken key renews nothing; a chain linked before the
+//     switch, and one that grew since, is sealed whole at its next check-in.
 
 import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import * as workerModule from '../server/directory/src/worker.js'
@@ -54,6 +60,12 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 // @ts-ignore: a .mjs helper
 import { directoryLogEnv } from './lib/directory-log-env.mjs'
 import { parseLeaf, commitOf } from '../server/directory/src/rosterlog.js'
+import { PQ_ALG, PQ_CONTEXT, chainSealText, deviceSealText } from '../server/directory/src/pqseal.js'
+import { parseProof, parsePqPins, createProofResolver } from '../kernel/src/identityport.ts'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 const { LIMITS } = workerModule
 
 let fails = 0, passes = 0
@@ -1599,6 +1611,136 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
     ok(by === 'incident' && c.j.watt === undefined && c2.status === 403 && c2.j.by === 'incident',
       `A8 [lever, race] the mark stays and the racing and next check-ins renew nothing (revokedBy=${by}, racing ${err(c)}, next ${err(c2)} ${c2.j.by})`)
   }
+}
+
+// =====================================================================
+// 5b. the post-quantum seals (pqseal.js)
+// =====================================================================
+{
+  const toml = readFileSync(new URL('../server/directory/wrangler.toml', import.meta.url), 'utf8').replace(/^\s*#.*$/gm, '')
+  ok(/^compatibility_flags = \["webcrypto_modern_algorithms"\]$/m.test(toml), 'wrangler.toml turns on webcrypto_modern_algorithms (ML-DSA-65 in workerd)')
+  ok(/^PQ_SEALS = "off"$/m.test(toml) && /^DIR_PQ_KID = "pq-1"$/m.test(toml), 'wrangler.toml ships the switch OFF, and names the seal key pq-1')
+  const te = new TextEncoder()
+  const pqKp = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' } as never, true, ['sign', 'verify'])) as CryptoKeyPair
+  const SEED = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed' as never, pqKp.privateKey)))
+  const PQ_PUB = new Uint8Array(await crypto.subtle.exportKey('raw-public' as never, pqKp.publicKey))
+  const other = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' } as never, true, ['sign', 'verify'])) as CryptoKeyPair
+  const verifyPq = (pub: CryptoKey, sig: string, text: string, context = PQ_CONTEXT) =>
+    crypto.subtle.verify({ name: 'ML-DSA-65', context: te.encode(context) } as never, pub, b64uDec(sig)! as BufferSource, te.encode(text))
+  const set = (o: Record<string, unknown>) => { for (const [k, v] of Object.entries(o)) { if (v === undefined) delete env[k]; else env[k] = v } }
+  set({ PQ_SEALS: undefined, DIR_PQ_KEY: undefined, DIR_PQ_KID: undefined })
+
+  const quin = 'quin@example.com', Q1 = await Authn.make(), Q2 = await Authn.make()
+  await setup(quin, Q1)
+  const QB = await Browser.make()
+  const qe = await enrol(quin, QB, Q1)
+  ok(qe.status === 200, `quin enrols a browser with the switch off (${err(qe)})`)
+  const rips = async () => [...(await storeOf(quin)).entries()].filter(([k]) => k.startsWith('link:')).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => (v as { rip: string }).rip)
+
+  // the switch: only the exact string "on"
+  for (const v of [undefined, 'off', '', 'ON', 'true', '1', 'on ', true]) {
+    set({ PQ_SEALS: v, DIR_PQ_KEY: SEED, DIR_PQ_KID: 'pq-1' })
+    now += MIN
+    const r = await checkin(quin, QB)
+    ok(r.status === 200 && !('pq' in r.j) && Object.keys(r.j).length === 6, `PQ_SEALS ${JSON.stringify(v)}: a check-in carries no seals (${err(r)}, ${Object.keys(r.j).join(',')})`)
+  }
+
+  // on, with no key or a broken one: fail closed, nothing renewed
+  const wd = async () => ((await storeOf(quin)).get(`wd:${QB.pub}`) as { renewedAt: number }).renewedAt
+  for (const [what, key, kid] of [['no key', undefined, 'pq-1'], ['no kid', SEED, undefined], ['a 16-byte seed', b64uEnc(new Uint8Array(16)), 'pq-1'],
+    ['a seed that is not base64url', SEED.slice(0, 42) + '+', 'pq-1'], ['a kid the kernel would refuse', SEED, 'PQ-1']] as const) {
+    set({ PQ_SEALS: 'on', DIR_PQ_KEY: key, DIR_PQ_KID: kid })
+    const before = await wd()
+    now += MIN
+    const r = await checkin(quin, QB)
+    ok(r.status !== 200 && r.j.watt === undefined && r.j.pq === undefined && (await wd()) === before, `switch on, ${what}: the check-in fails closed and renews nothing (${r.status})`)
+  }
+
+  // on, with the key: two seals
+  set({ PQ_SEALS: 'on', DIR_PQ_KEY: SEED, DIR_PQ_KID: 'pq-1' })
+  now += MIN
+  const r = await checkin(quin, QB)
+  const pq = r.j.pq as Array<Record<string, string>> | undefined
+  ok(r.status === 200 && Array.isArray(pq) && pq.length === 2 && Object.keys(r.j).length === 7, `switch on: a check-in carries pq, two seals (${err(r)})`)
+  const [cs, ws] = pq ?? [{}, {}]
+  ok(cs.alg === PQ_ALG && ws.alg === PQ_ALG && PQ_ALG === 'ML-DSA-65' && cs.kid === 'pq-1' && ws.kid === 'pq-1' && Object.keys(cs).sort().join() === 'alg,kid,sig,text',
+    'each seal is {alg: ML-DSA-65, kid: pq-1, text, sig}')
+  const r1 = await rips()
+  ok(cs.text === await chainSealText(r1, 'pq-1') && cs.text.startsWith(`pqc.v1.${r1.length}.`) && r1.length === 1, `the chain seal names every link from seq 0 (${cs.text?.slice(0, 20)}…)`)
+  const parts = new Uint8Array(32 * r1.length)
+  for (let i = 0; i < r1.length; i++) parts.set(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(r1[i]))), 32 * i)
+  ok(cs.text === `pqc.v1.1.${b64uEnc(new Uint8Array(await crypto.subtle.digest('SHA-256', parts)))}.pq-1`, 'chainHash = SHA-256 of each rip.\'s own SHA-256, in order (recomputed here)')
+  ok(ws.text === `pqw.v1.${await sha256b64u(r.j.watt as string)}.pq-1` && ws.text === await deviceSealText(r.j.watt as string, 'pq-1'), 'the device seal is over THIS check-in\'s watt.')
+  ok(await verifyPq(pqKp.publicKey, cs.sig, cs.text) && await verifyPq(pqKp.publicKey, ws.sig, ws.text), 'both verify as ML-DSA-65 under the seal key, with the context string')
+  ok(b64uDec(cs.sig)!.length === 3309 && PQ_PUB.length === 1952, 'an ML-DSA-65 signature (3,309 bytes) under a 1,952-byte key')
+  ok(!(await verifyPq(pqKp.publicKey, cs.sig, cs.text, '')) && !(await verifyPq(pqKp.publicKey, cs.sig, cs.text, 'bento/id pq seal v2')), 'without the context string, or another one, they do not verify')
+  ok(!(await verifyPq(other.publicKey, cs.sig, cs.text)) && !(await verifyPq(pqKp.publicKey, cs.sig, ws.text)), 'not under another key, and a seal never verifies over the other seal\'s text')
+  // the kernel's parser takes them, and the proof still resolves (the kernel ignores seals until a pin needs them)
+  const proof = { device: { cert: qe.text, signer: r.j.signer, assertion: r.j.assertion, watt: r.j.watt, wattSig: r.j.wattSig }, chain: r.j.roster, pq }
+  ok(parseProof(proof) === proof, 'the kernel\'s proof parser takes the seals as they come (no copy, no refusal)')
+  const res = await createProofResolver({ directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: [...ROSTER_WEB_ORIGINS], now: () => now }).resolve({ pub: QB.pub, proof })
+  ok(res !== null && res.fields === 'g1', 'and the proof with seals resolves')
+  // a pinned check-in returns a shorter roster, never a shorter seal
+  const pinned = await checkin(quin, QB, { pin: await sha256b64u(((await storeOf(quin)).get('head') as { ros: string }).ros) })
+  ok(pinned.status === 200 && (pinned.j.pq as Array<{ text: string }>)[0].text === cs.text, 'a check-in from a pin still seals the whole chain from seq 0')
+  // a new seal per check-in: the watt. moves, the chain seal does not
+  now += MIN
+  const r2 = await checkin(quin, QB)
+  const [cs2, ws2] = r2.j.pq as Array<Record<string, string>>
+  ok(cs2.text === cs.text && ws2.text !== ws.text && await verifyPq(pqKp.publicKey, ws2.sig, ws2.text), 'the next check-in: the same chain text, a device seal over the new watt.')
+  // the chain grows: the next check-in seals the new chain whole (re-attestation at check-in)
+  set({ PQ_SEALS: 'off' })
+  const add = await request(quin, Q1, { add: Q2 })
+  ok(add.status === 202, `a passkey is requested while the switch is off: it waits (${err(add)})`)
+  now += ROSTER_WAIT_MS + MIN // the check-in ripens it first
+  const r3off = await checkin(quin, QB)
+  ok(!('pq' in r3off.j), 'switched off again: no seals')
+  set({ PQ_SEALS: 'on' })
+  now += MIN
+  const r3 = await checkin(quin, QB)
+  const r3rips = await rips()
+  const cs3 = (r3.j.pq as Array<Record<string, string>>)?.[0]
+  ok(r3rips.length === 2 && cs3?.text === await chainSealText(r3rips, 'pq-1') && cs3.text.startsWith('pqc.v1.2.') && await verifyPq(pqKp.publicKey, cs3.sig, cs3.text),
+    `a link made while the switch was off is sealed with the whole chain at the next check-in (${cs3?.text?.slice(0, 12)}…)`)
+  const proof3 = { device: { cert: qe.text, signer: r3.j.signer, assertion: r3.j.assertion, watt: r3.j.watt, wattSig: r3.j.wattSig }, chain: r3.j.roster, pq: r3.j.pq }
+  ok(parseProof(proof3) === proof3, 'the kernel\'s parser takes the new seals')
+  // another key rotates in: its kid is in every seal
+  const k2 = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed' as never, other.privateKey)))
+  set({ DIR_PQ_KEY: k2, DIR_PQ_KID: 'pq-2' })
+  now += MIN
+  const r4 = await checkin(quin, QB)
+  const [cs4] = r4.j.pq as Array<Record<string, string>>
+  ok(cs4.kid === 'pq-2' && cs4.text.endsWith('.pq-2') && await verifyPq(other.publicKey, cs4.sig, cs4.text) && !(await verifyPq(pqKp.publicKey, cs4.sig, cs4.text)),
+    'a new key and kid: the seals name it and verify under it alone')
+  // the offline key tool (pqkeys.mjs): the maintainer's keygen, its pin line, and the secret
+  const kd = mkdtempSync(join(tmpdir(), 'pqkeys-'))
+  try {
+    const tool = (...a: string[]) => spawnSync(process.execPath, [new URL('../server/directory/pqkeys.mjs', import.meta.url).pathname, ...a], { encoding: 'utf8' })
+    const kf = join(kd, 'pq-key.json')
+    const g = tool('keygen', '--out', kf, '--kid', 'pq-7')
+    const file = JSON.parse(readFileSync(kf, 'utf8'))
+    ok(g.status === 0 && (statSync(kf).mode & 0o777) === 0o600 && file.alg === 'ML-DSA-65' && file.kid === 'pq-7' && b64uDec(file.seed)!.length === 32,
+      `pqkeys keygen writes {kid, alg, seed} with mode 0600 (exit ${g.status})`)
+    ok(!g.stdout.includes(file.seed), 'keygen never prints the seed')
+    const pinLine = g.stdout.split('\n').find((l) => l.startsWith('export const DIRECTORY_PQ_KEYS = ')) ?? ''
+    const pins = parsePqPins(JSON.parse(pinLine.replace('export const DIRECTORY_PQ_KEYS = ', '') || 'null'))
+    ok(pins !== null && pins['pq-7']?.alg === 'ML-DSA-65' && b64uDec(pins['pq-7'].pub)!.length === 1952, 'it prints the kernel pin line, which the kernel\'s parsePqPins takes')
+    ok(tool('keygen', '--out', kf).status === 2 && JSON.parse(readFileSync(kf, 'utf8')).seed === file.seed, 'keygen refuses to write over an existing key')
+    ok(tool('pin', '--key', kf).stdout.includes(pinLine) && pinLine !== '', 'pin prints the same pin line from the file')
+    const sec = tool('secret', '--key', kf)
+    ok(sec.status === 0 && sec.stdout === file.seed, 'secret writes the seed alone, for wrangler secret put DIR_PQ_KEY')
+    set({ DIR_PQ_KEY: sec.stdout, DIR_PQ_KID: 'pq-7' })
+    now += MIN
+    const r5 = await checkin(quin, QB)
+    const pubKey = await crypto.subtle.importKey('raw-public' as never, b64uDec(pins!['pq-7'].pub)! as BufferSource, { name: 'ML-DSA-65' } as never, false, ['verify'])
+    const [c5, w5] = (r5.j.pq ?? []) as Array<Record<string, string>>
+    ok(r5.status === 200 && c5?.kid === 'pq-7' && await verifyPq(pubKey, c5.sig, c5.text) && await verifyPq(pubKey, w5.sig, w5.text), 'the directory, given that secret, seals what the printed public key verifies')
+    ok(tool('keygen', '--out', join(kd, 'x.json'), '--kid', 'PQ-1').status === 2 && tool('secret', '--key', join(kd, 'nope.json')).status === 1, 'a bad kid or a missing key file is refused')
+  } finally { rmSync(kd, { recursive: true, force: true }) }
+  // nothing about the seals is stored
+  const dump = JSON.stringify([...(await storeOf(quin)).entries()])
+  ok(!dump.includes('pqc.v1') && !dump.includes('pqw.v1') && !dump.includes(cs.sig.slice(0, 40)), 'no seal is stored: each is made at its check-in')
+  set({ PQ_SEALS: undefined, DIR_PQ_KEY: undefined, DIR_PQ_KID: undefined })
 }
 
 // =====================================================================

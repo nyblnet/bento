@@ -20,7 +20,9 @@
 // bento/home's, CORS to it alone, and its Origin is required:
 //   POST /v1/home/challenge {address} → 200 {nonce}; 404 no account
 //   POST /v1/home/checkin {wren, sig, pin?}
-//     → 200 {watt, wattSig, signer, assertion, roster, incidents}
+//     → 200 {watt, wattSig, signer, assertion, roster, incidents, pq?}
+//       pq: the post-quantum seals over the whole chain and this watt.
+//       (pqseal.js), present only while PQ_SEALS is "on"
 //     → 403 {error: unknown | revoked | retired | cap, incidents}
 //   POST /v1/home/retire/challenge {address}, POST /v1/home/retire {wret, sig}:
 //     retiring a browser key (retire.js)
@@ -122,6 +124,7 @@ import { incidentRecords, indexOb, obDayKey, putVarIncident, signIncident } from
 import { retiredAt, retireOp, retireRoute } from './retire.js'
 import { deletionRecord } from './deletion.js'
 import { floor } from './floor.js'
+import { checkinSeals } from './pqseal.js'
 
 /**
  * D1, THE MAINTAINER'S CALL (security's ruling on #957): while any incident
@@ -625,8 +628,11 @@ export async function browserOp(obj, a, now, h) {
     const st = await standingOf(s, a.devicePub, rec, now)
     if (st !== 'ok') return out(403, { error: st, ...(st === 'revoked' ? revokedWhy(rec) : {}) })
     const w = await countersign(obj.env, { certHash: rec.certHash, ob: rec.ob, mb: await mailbox(s), ceremonyAt: rec.ceremonyAt, now })
+    // the post-quantum seals (pqseal.js), only while PQ_SEALS is on: over the WHOLE chain from seq 0 and this watt.,
+    // made before anything is stored, so a seal key that is missing or broken renews nothing
+    const pq = await checkinSeals(obj.env, [...(await s.list({ prefix: 'link:' })).values()].map((l) => l.rip), w.text)
     await s.put(`wd:${a.devicePub}`, { ...rec, renewedAt: now })
-    return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: await chainFrom(s, a.pin) })
+    return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: await chainFrom(s, a.pin), ...(pq ? { pq } : {}) })
   }
 
   if (a.op === 'browserStatus') {

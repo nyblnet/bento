@@ -164,6 +164,29 @@ ripeness can be read and every request on an account that holds one answers
 500. `DIR_RETIRED_KEYS` never names the current `DIR_KID`, and holds nothing
 but points; anything else refuses to decide.
 
+**The post-quantum seals** (`src/pqseal.js`). Beside every check-in's P-256
+countersign, the directory can hand out two ML-DSA-65 seals: one over the
+account's whole chain from seq 0 (`pqc.v1.`), one over that check-in's
+`watt.` (`pqw.v1.`). Peers will require both halves. The key is a 32-byte
+ML-DSA-65 seed minted offline, and needs the `webcrypto_modern_algorithms`
+compatibility flag (set in `wrangler.toml`):
+
+```sh
+node server/directory/pqkeys.mjs keygen --out <offline path>/pq-key.json   # prints DIR_PQ_KID, the public key and the kernel's pin line
+node server/directory/pqkeys.mjs secret --key <offline path>/pq-key.json | npx wrangler secret put DIR_PQ_KEY
+```
+
+Seals are made only while `PQ_SEALS` is exactly `"on"` (it ships `"off"`). An
+identity proof that carries seals is refused outright by an agent built
+before the kernel accepted the field, so the switch stays off until every
+host that resolves proofs runs that kernel. While it is on, a seal key that
+is missing or does not import fails the check-in closed. The order, all the
+maintainer's: deploy the directory with the key and `PQ_SEALS = "on"`; wait
+24 hours, so every live browser has checked in and every live chain and
+certificate carries seals (that is the re-attestation: seals are made at each
+check-in, never stored); then deploy the agents that REQUIRE seals, which pin
+the public key in `kernel/src/directory-keys.ts`.
+
 ## Testing
 
 ```sh

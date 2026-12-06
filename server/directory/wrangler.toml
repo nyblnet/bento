@@ -8,6 +8,7 @@
 #   (and set SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET, SES_EVENTS_TOPIC_ARN below; README "Mail")
 #   npx wrangler secret put LOG_KEY_JWK   # the roster log's Ed25519 checkpoint key (private JWK), minted offline with logkeys.mjs; never the release key nor DIR_KEY_JWK
 #   npx wrangler secret put VRF_KEY       # the roster log's VRF secret (32-byte P-256 scalar, base64url), minted with logkeys.mjs
+#   npx wrangler secret put DIR_PQ_KEY    # the directory's post-quantum seal key: a 32-byte ML-DSA-65 seed (base64url), minted OFFLINE; never the release key nor DIR_KEY_JWK (src/pqseal.js)
 #   (and set MIN_COUNTERSIGN_AT and LOG_WITNESSES below: the log and every countersign fail closed until they read)
 #   npx wrangler deploy
 # Rotating DIR_KEY_JWK: first add the old key's public point to DIR_RETIRED_KEYS ({"<old kid>": "<raw point b64u>"}, README).
@@ -16,6 +17,9 @@
 name = "bento-id-directory"
 main = "src/worker.js"
 compatibility_date = "2026-07-01"
+# ML-DSA-65 in WebCrypto (src/pqseal.js): without this flag workerd refuses the
+# algorithm ("Unrecognized key generation algorithm").
+compatibility_flags = ["webcrypto_modern_algorithms"]
 
 routes = [{ pattern = "id.bento.page", custom_domain = true }]
 
@@ -28,6 +32,15 @@ MAIL_FROM = ""
 SES_CONFIGURATION_SET = ""
 SES_EVENTS_TOPIC_ARN = ""
 DIR_KID = "dir-1"
+# The post-quantum seals (src/pqseal.js): ML-DSA-65 under DIR_PQ_KEY, named
+# DIR_PQ_KID, beside every check-in's countersign. OFF until every host that
+# resolves identity proofs runs a kernel that accepts the proof's pq field (an
+# older one refuses the whole proof). Only "on" turns it on. The deploy order is
+# the maintainer's: deploy with "on", wait 24 hours (every live browser has
+# checked in, so every live chain and certificate is sealed), and only then
+# deploy the agents that REQUIRE the seals.
+PQ_SEALS = "off"
+DIR_PQ_KID = "pq-1"
 # The public halves of the current and next directory keys, for /v1/keys
 # (diagnosis only: clients trust the list shipped in the signed release).
 DIR_PUBKEYS = "[]"
