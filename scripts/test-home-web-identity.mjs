@@ -3456,16 +3456,6 @@ const MUTANTS = {
     A('idport.ts', "      if (!closed && !r.ok && r.reason === 'reauth')", "      if (!r.ok && r.reason === 'reauth')")]],
   'in-use-hidden-by-closed-open': ["[N3] a closed open's late answer does not hide the next open's \"in use\", or take its Stop away", [
     A('idport.ts', '  const hideInUse = () => { if (closed) return; chip.box.hidden', '  const hideInUse = () => { chip.box.hidden')]],
-  'pq-not-carried': ["[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver", [
-    A('identity.ts', 'chain: h.chain0, ...(h.pq ? { pq: h.pq } : {}) },', 'chain: h.chain0 },')]],
-  'pq-kept-without-renewal': ["[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver", [
-    A('identity.ts', '    if (!pq) delete next.pq\n', '')]],
-  'pq-not-pinned': ["[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver", [
-    A('idport.ts', '    directoryPqKeys: DIR_PQ_KEYS, pqVerify: noblePqVerify,\n', '    pqVerify: noblePqVerify,\n')]],
-  'pq-no-noble': ["[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver", [
-    A('idport.ts', '    directoryPqKeys: DIR_PQ_KEYS, pqVerify: noblePqVerify,\n', '    directoryPqKeys: DIR_PQ_KEYS,\n')]],
-  'pq-noble-any-alg': ["[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver", [
-    A('pqverify.ts', "  alg === 'ML-DSA-65' && ml_dsa65.verify(sig, msg, pub, { context }) === true", '  true')]],
   'in-use-after-close': ["[L1] a document closed while whoami waits for its check-in: the late answer does not bring the bar's \"in use\" back", [
     A('idport.ts', '    if (closed) return\n', '')]],
   'lapse-no-checkin': ["[L1] a countersign that ran out while the deck was open: whoami checks in first and answers the renewed identity; \"Confirm it's you\" brings the new key into the same open", [

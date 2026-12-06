@@ -18649,3 +18649,7 @@ and its mutant rig.
     whose browsers are all offline through the 24-hour wait is sealed at its next check-in. Until then, its proofs
     are refused by peers that require seals. Nothing else (a link, a deletion record, an incident record) carries
     a seal.
+- **Known item, not post-quantum (for the pre-launch audit).** The [N3] row in `scripts/test-home-web-identity.mjs`
+  ("Stop using it" withdraws the identity for the rest of the open) does not check that `whoami` answers null after
+  the withdrawal. Removing the `withdrawn` test from idport.ts's whoami leaves that row green, on main as well as
+  here.
