@@ -165,6 +165,15 @@ export function materialize(root, base, dir, { test = [], changed = [] } = {}) {
     const from = join(root, nm)
     if (existsSync(from) && !existsSync(join(dir, nm)) && existsSync(dirname(join(dir, nm)))) symlinkSync(from, join(dir, nm), 'dir')
   }
+  // a git repository of its own: rigs that list the tree (git ls-files) see the base's files and the head's rigs
+  const g = (...a) => execFileSync('git', ['-C', dir, ...a], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30 })
+  g('init', '-q')
+  g('add', '-A')
+  // plumbing, so no hook or signing setting of this machine takes part
+  const tree = g('write-tree').toString().trim()
+  const who = { GIT_AUTHOR_NAME: 'red-on-base', GIT_AUTHOR_EMAIL: 'red-on-base@localhost', GIT_COMMITTER_NAME: 'red-on-base', GIT_COMMITTER_EMAIL: 'red-on-base@localhost' }
+  const commit = execFileSync('git', ['-C', dir, 'commit-tree', tree, '-m', `base ${base} with the change's rigs`], { env: { ...process.env, ...who } }).toString().trim()
+  g('update-ref', 'HEAD', commit)
   return changed.filter((f) => !atBase.has(f))
 }
 function readdirNames(root) {

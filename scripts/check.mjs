@@ -645,6 +645,9 @@ async function redOnBase() {
       if (c.step.builds.length > shellBudget || (late && !opts.rob)) { rob.notRun++; note(`NOT RUN red on base: ${name} (needs a base build of ${c.step.builds.join(', ')}, past this run's budget); show it by hand: ${cmd(c)}`); continue }
       shellBudget -= c.step.builds.length
     }
+    // its base run must end within the quick check's minute: its time on the head, twice, from now
+    const need = 2 * (res.ms || times[c.step.signature] || 10_000) + 5_000
+    if (!opts.rob && Date.now() - T0 + need > deadline() + 15_000) { rob.notRun++; note(`NOT RUN red on base: ${name} (about ${Math.round(need / 1000)} s on base, past this run's minute); show it by hand: ${cmd(c)}`); continue }
     todo.push(c)
   }
   const summary = () => note(`red on base: ${rob.shown} shown, ${rob.waived} waived, ${rob.notRun} not run, ${rob.failed} failed`)
