@@ -36,7 +36,8 @@
 //                    must go red there on a row. Green there, or a crash that
 //                    proves nothing, fails the check, unless a commit carries
 //                    `Red-on-base: none — <reason>` (or `Red-on-base: <rig>
-//                    none — <reason>`): printed, never counted as shown. A rig
+//                    none — <reason>`; on CI only the pull request's last
+//                    commit is fetched): printed, never counted as shown. A rig
 //                    this run did not run, or whose base needs a shell build
 //                    past the budget, is listed NOT RUN with the command below.
 //                    Not on a push to main: the pull request showed it.

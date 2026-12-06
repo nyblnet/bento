@@ -18667,8 +18667,9 @@ and its mutant rig.
   check fails. A row that held before the change still holds on base, so the rows that go red are the ones the
   change made meaningful.
 - **Waiver.** A change with no behaviour change (a refactor, or a rig for behaviour that already held) carries
-  `Red-on-base: none — <reason>` in a commit message, or `Red-on-base: <rig> none — <reason>` for one rig. It
-  is printed as waived and never counted as shown.
+  `Red-on-base: none — <reason>`, or `Red-on-base: <rig> none — <reason>` for one rig, in the pull request's
+  last commit message (CI fetches only that one; locally every commit since the base counts). It is printed as
+  waived and never counted as shown.
 - **Where it runs.** On a pull request, and locally with `--affected`. Not on a push to main. A rig in the full
   tier, or one whose base needs a shell build past the run's budget, is listed NOT RUN. The PR body then carries
   the output of `node scripts/check.mjs --red-on-base <rig>`. `scripts/test-red-on-base.mjs` (fast) holds it,
