@@ -18400,3 +18400,49 @@ document really is live. **Provisional:** asked of the document at runtime.
 - The line has its own element, so it never overwrites a save message.
 
 Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.
+
+## 2026-11-30 — bento/home in a browser: the security floor (marked releases never run)
+
+The library honours the `unsafe` marks in the signed release history.
+
+- **One refresh per visit, at start.** The library fetches every app's signed
+  history from the release channel once per visit, as soon as the kill switch
+  has answered, so a mark published after the build was made reaches this
+  visit. An open waits for it at most 4 s, then judges against what it holds
+  (the histories the build bundles are the floor offline). This reverses "a
+  file from a bundled release costs no request": it now costs the visit's one
+  refresh, and no request of its own.
+- **A marked release never runs.** A genuine file whose release is marked is
+  treated like a file that does not verify: its code never runs, the page says
+  which release and which advisory, and its document is offered read-only in
+  the newest release. The mark is checked again, against the history held at
+  that moment, just before the document's frame is made and again at its
+  handshake, so one that lands while a file opens still stops it.
+- **The newest is the newest.** The release shown must be the newest in the
+  held history, and unmarked. An older manifest is validly signed too, so one
+  replayed by the channel must not choose the release.
+- **A mark that lands after the document starts does not stop its code**, or a
+  relay connection it made: closing the document would lose what the person
+  typed. The page says so at once, the file is not written again, and the next
+  save is refused but held, so Save a copy gets the edits out. Nor does the
+  floor cover a refresh that is blocked or slower than 4 s: opens then use the
+  held histories, live session included. No production frame has a relay
+  today. Before one does, a live session must wait for a fresh history, and a
+  live open must close when its release is marked. Neither is built.
+- **Identity only above the floor, and only fresh.** In an identity-port build,
+  an open gets a port only when it runs the file's own release, writable,
+  unmarked, and this visit's refresh reached the channel for that app. A
+  read-only open (which used to get one) and an open after a failed refresh get
+  none; the port's own hook refuses a marked release again. A port is made only
+  after the visit's one refresh has been taken, so a mark never lands on an
+  open that has one, and there is nothing to close.
+- **Fresh means signed and not behind, not proven current.** Held histories
+  last one visit. On a later visit, a replayed history from before a mark is
+  taken as fresh unless the build bundles the mark, and identity is then
+  offered. Keeping the newest accepted history across visits, or signing a
+  time limit into it, would close this. Provisional (recommended): neither for
+  the first launch, because each deploy rebundles the histories. This limit
+  needs the maintainer's acceptance before launch.
+- Guarded by `scripts/test-home-web.mjs` ([B5] rows), `scripts/test-home-web-writeback.mjs`
+  ([B5 W1], [B5 R1], [B5 R2]) and `scripts/test-home-web-identity.mjs` ([B5 I1]-[B5 I3]), each with
+  a mutant. The library's byte budget goes from 40 KB to 44 KB for it.

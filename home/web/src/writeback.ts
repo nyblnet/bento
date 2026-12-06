@@ -79,7 +79,12 @@ function parts(html: string): Parts | { refuse: string } {
 
 export type Resplice =
   | { html: string; docText: string; encrypted: boolean; previewDropped: boolean }
-  | { refuse: string }
+  /**
+   * `unsafe`: every other check passed, but the release is marked below the
+   * security floor (the mark may have arrived mid-open). It is never written
+   * to the file; the rebuilt file is here only to be handed out as a copy.
+   */
+  | { refuse: string; unsafe?: { html: string; encrypted: boolean } }
 
 /**
  * The file to write for a save: the posted file's data in the served file's
@@ -135,6 +140,8 @@ export async function resplice(served: string, posted: string, held: History[], 
   if ('refuse' in O || O.doc.text !== P.doc.text || O.extras.length !== P.extras.length || O.extras.some((b, i) => b.text !== P.extras[i].text)) {
     return { refuse: 'the data did not survive the splice' }
   }
+  // the security floor: nothing is ever written INTO a release marked as having a known security problem
+  if (v.unsafe !== null) return { refuse: `${v.release.version} has a known security problem (${v.unsafe.ref})`, unsafe: { html: out, encrypted } }
   return { html: out, docText: P.doc.text, encrypted, previewDropped }
 }
 
