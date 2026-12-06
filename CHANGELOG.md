@@ -14,10 +14,9 @@ pre-1.0.
 - **Brand a deck.** The Deck section of the slide panel has Brand name, Logo
   and Dark logo rows. They replace the bento/slides mark and name in the
   editor's top bar for this deck, and Remove brand puts them back. A logo is a
-  picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the file and always
-  shown as an image. Older versions of Bento ignore the brand and keep it when
-  they save. Thanks to
-  tikurahul.
+  picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the
+  file and always shown as an image. Older versions of Bento ignore the brand
+  and keep it when they save. Thanks to tikurahul.
 
 ## [1.3.1] — 2026-12-05
 
