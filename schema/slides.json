@@ -3594,6 +3594,29 @@
           "maxLength": 64,
           "description": "slide background"
         },
+        "brand": {
+          "type": "object",
+          "properties": {
+            "logo": {
+              "type": "string",
+              "maxLength": 262144,
+              "pattern": "^data:image/",
+              "description": "topbar logo picture, held inline: a \"data:image/…\" URI (an SVG logo is data:image/svg+xml); drawn as an image, never as markup"
+            },
+            "logoDark": {
+              "type": "string",
+              "maxLength": 262144,
+              "pattern": "^data:image/",
+              "description": "dark-chrome variant of logo, same form; falls back to logo"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "topbar wordmark label; omit for default \"bento/slides\", empty string for mark only"
+            }
+          },
+          "additionalProperties": false
+        },
         "chartPalette": {
           "type": "array",
           "maxItems": 64,

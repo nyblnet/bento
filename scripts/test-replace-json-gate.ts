@@ -80,6 +80,64 @@ const compact = parseDocInputReport(JSON.stringify({ compact: true, slides: [{ e
 ok(!!compact && !('evilUnknownDocKey' in (compact.doc as any)), 'a compact document passes the same gate (unknown key dropped)')
 ok(!!compact && (compact.doc as any).docId === 'LIVE-DOCID-123', 'a compact document keeps the open deck’s identity too')
 
+// theme.brand: an inline image data URI (>1 KB) and the name survive, held
+// inline; markup, asset: refs, remote URLs, other data: types and unknown keys drop
+{
+  const bigSvgUri = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${'<rect width="1" height="1"/>'.repeat(60)}</svg>`)
+  const d = newDoc() as any
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  d.theme.brand = { logo: bigSvgUri, logoDark: png, name: 'acme/decks' }
+  const res = parseDocInputReport(JSON.stringify(d), { live, fit: false })
+  ok(!!res && res.doc.theme.brand?.logo === bigSvgUri && !Object.values(res.doc.assets ?? {}).includes(bigSvgUri),
+    'theme.brand.logo data:image/svg+xml URI >1 KB survives the gate and stays inline (not moved to doc.assets)')
+  ok(!!res && res.doc.theme.brand?.logoDark === png, 'theme.brand.logoDark inline PNG survives the document gate')
+  ok(!!res && res.doc.theme.brand?.name === 'acme/decks', 'theme.brand.name survives the document gate')
+  ok(!!res && res.report.dropped.length === 0, 'valid theme.brand reports zero drops')
+
+  // raw markup is never a logo: refused at the gate, never interned
+  const markup = newDoc() as any
+  markup.theme.brand = {
+    logo: '<svg viewBox="0 0 32 32"><rect width="32" height="32"/></svg>',
+    logoDark: '<?xml version="1.0"?>\n<svg><circle r="4"/></svg>',
+    name: 'acme',
+  }
+  const mRes = parseDocInputReport(JSON.stringify(markup), { live, fit: false })
+  ok(!!mRes && mRes.doc.theme.brand?.logo === undefined && mRes.doc.theme.brand?.logoDark === undefined,
+    'raw <svg> markup in theme.brand.logo / logoDark is dropped by the gate')
+  ok(!!mRes && !Object.values(mRes.doc.assets ?? {}).some((v) => /<svg/i.test(String(v))),
+    'raw <svg> markup is never interned into doc.assets')
+  ok(!!mRes && mRes.doc.theme.brand?.name === 'acme', 'the brand name survives beside a dropped markup logo (field by field)')
+  ok(!!mRes && ['/theme/brand/logo', '/theme/brand/logoDark'].every((p) => mRes.report.dropped.some((x: any) => x.path === p)),
+    'both dropped markup logos are reported')
+
+  // markup inside a data: URI that is not image/svg+xml
+  const disguised = newDoc() as any
+  disguised.theme.brand = { logo: 'data:text/html,<svg onload=x()>', logoDark: 'data:application/xml;base64,PHN2Zy8+' }
+  const dRes = parseDocInputReport(JSON.stringify(disguised), { live, fit: false })
+  ok(!!dRes && dRes.doc.theme.brand === undefined, 'markup inside a non-image data: URI is refused (the whole brand empties and goes)')
+
+  const bad = newDoc() as any
+  bad.theme.brand = {
+    logo: 'https://evil.example/beacon.png',
+    logoDark: 'javascript:alert(1)',
+    name: '',
+    extraKey: 'nope',
+  }
+  const badRes = parseDocInputReport(JSON.stringify(bad), { live, fit: false })
+  ok(!!badRes && badRes.doc.theme.brand?.logo === undefined, 'remote URL in theme.brand.logo is dropped')
+  ok(!!badRes && badRes.doc.theme.brand?.logoDark === undefined, 'javascript: URL in theme.brand.logoDark is dropped')
+  ok(!!badRes && badRes.doc.theme.brand?.name === '', 'empty theme.brand.name (mark-only mode) is kept')
+  ok(!!badRes && !('extraKey' in (badRes.doc.theme.brand as any)), 'unknown key under theme.brand is dropped')
+  ok(!!badRes && badRes.report.dropped.some((x: any) => x.path === '/theme/brand/logo'), 'dropped theme.brand.logo is reported')
+
+  const assetRef = newDoc() as any
+  assetRef.assets = { k: 'data:image/png;base64,iVBORw0KGgo=' }
+  assetRef.theme.brand = { logo: 'asset:k' }
+  const aRes = parseDocInputReport(JSON.stringify(assetRef), { live, fit: false })
+  ok(!!aRes && aRes.doc.theme.brand === undefined && aRes.report.dropped.some((x: any) => x.path === '/theme/brand/logo'),
+    'an asset: reference is not a logo: dropped and reported')
+}
+
 // --- 2. the render + font walk, in a browser --------------------------------
 const CHROME = [
   process.env.BENTO_CHROME,

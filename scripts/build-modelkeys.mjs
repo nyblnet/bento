@@ -131,6 +131,7 @@ const tables = {
   themePalette: uniq(nestedKeys('BentoDoc', ['theme', 'palette'])),
   themeCodePalette: uniq(nestedKeys('BentoDoc', ['theme', 'codePalette'])),
   themeTokens: uniq(keysOf('DesignTokens')),
+  themeBrand: uniq(nestedKeys('BentoDoc', ['theme', 'brand'])),
   present: uniq(nestedKeys('BentoDoc', ['present'])),
   font: uniq(nestedKeys('BentoDoc', ['fonts'])),
 }

@@ -733,6 +733,26 @@ export interface Slide {
   comments?: Comment[]
 }
 
+/**
+ * Optional editor-topbar branding for a deck (`doc.theme.brand`).
+ *
+ * Every field is optional and falls back independently to the built-in
+ * `bento/slides` mark and wordmark, so existing documents remain unchanged.
+ * `logo` / `logoDark` hold an embedded `data:image/…` URI INLINE (never in
+ * doc.assets, which an older version prunes on save; see brand.ts). A logo is
+ * only ever drawn as an <img>; an SVG logo is a `data:image/svg+xml` URI.
+ * Markup, `asset:` refs, remote URLs and other data: types are refused, and
+ * the top bar shows the default mark instead.
+ */
+export interface Brand {
+  /** Topbar logo mark: a "data:image/…" URI. */
+  logo?: string
+  /** Optional dark-chrome variant of `logo`. Falls back to `logo`, then the default mark. */
+  logoDark?: string
+  /** Topbar wordmark label. Absent = default "bento/slides"; "" = mark only. */
+  name?: string
+}
+
 export interface BentoDoc {
   format: typeof FORMAT
   version: number
@@ -823,6 +843,8 @@ export interface BentoDoc {
     /** Optional colour for disappearing morph tokens and removed-tray boxes.
      *  Defaults are architectural redline (`#C2572D` light, `#FB923C` dark). */
     morphExitColor?: string
+    /** Optional editor-topbar branding (logo mark, dark variant, wordmark). */
+    brand?: Brand
   }
   /** present-mode chrome; decks with built-in chrome can turn Reveal's off */
   present?: {

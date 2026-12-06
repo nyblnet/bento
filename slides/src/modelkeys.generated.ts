@@ -41,10 +41,11 @@ export const MODEL_KEYS = {
     "sizing": ["h", "minH", "minW", "w"],
     "size": ["height", "width"],
     "meta": ["author", "company", "event", "keywords", "subject"],
-    "theme": ["accent", "background", "chartPalette", "codeFontFamily", "codePalette", "color", "fontFamily", "headingFamily", "morphExitColor", "morphPathColor", "palette", "table", "tokens"],
+    "theme": ["accent", "background", "brand", "chartPalette", "codeFontFamily", "codePalette", "color", "fontFamily", "headingFamily", "morphExitColor", "morphPathColor", "palette", "table", "tokens"],
     "themePalette": ["accent2", "accent3", "accent4", "accent5", "accent6", "bg2", "folHlink", "hlink", "tx2"],
     "themeCodePalette": ["a", "c", "d", "f", "k", "n", "p", "s"],
     "themeTokens": ["mode", "modes", "set"],
+    "themeBrand": ["logo", "logoDark", "name"],
     "present": ["controls", "morphSeconds", "numberHidden", "progress", "slideNumber", "typeWriterSeconds"],
     "font": ["asset", "family", "style", "weight"],
   } as const

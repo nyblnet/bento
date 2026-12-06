@@ -24,6 +24,12 @@ pre-1.0.
   files and play an ordinary morph. A chart now also follows a deck's own morph
   duration, and charts paired by morph name animate their data like charts
   paired by id. Thanks to tikurahul.
+- **Brand a deck.** The Deck section of the slide panel has Brand name, Logo
+  and Dark logo rows. They replace the bento/slides mark and name in the
+  editor's top bar for this deck, and Remove brand puts them back. A logo is a
+  picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the
+  file and always shown as an image. Older versions of Bento ignore the brand
+  and keep it when they save. Thanks to tikurahul.
 
 ## [1.3.1] — 2026-12-05
 
