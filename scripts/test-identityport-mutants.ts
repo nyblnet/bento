@@ -27,7 +27,7 @@ let failures = 0, checks = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 
 type Mutant = { name: string; row: string; from: string; to: string; file?: string; and?: Array<[string, string]> }
-const PORT = 'identityport.ts', ID = 'identity.ts', ROS = 'roster.ts', DEV = 'devices.ts'
+const PORT = 'identityport.ts', ID = 'identity.ts', ROS = 'roster.ts', DEV = 'devices.ts', PQS = 'pqseal.ts'
 const MUTANTS: Mutant[] = [
   // K1 wire
   { name: 'extra keys accepted', row: '[K1 wire]',
@@ -212,7 +212,8 @@ const MUTANTS: Mutant[] = [
   { name: 'a seal slot without its key', row: '[PQ duplicate]', from: 'const slot = `${alg} ${kid} ', to: 'const slot = `${alg} ' },
   { name: 'a seal slot without its kind', row: '[PQ duplicate]', from: " ${kid} ${text.slice(0, text.indexOf('.'))}`", to: ' ${kid}`' },
   { name: 'a malformed pin set ignored', row: '[PQ pins]',
-    from: "  if (o.directoryPqKeys !== undefined && parsePqPins(o.directoryPqKeys) === null)\n    throw new Error('createProofResolver: directoryPqKeys is not {\"<kid>\": {alg, pub}}')\n", to: '' },
+    from: "  if (pqPins === null) throw new Error('createProofResolver: directoryPqKeys is not {\"<kid>\": {alg, pub}}')\n", to: '',
+    and: [["  const pqCheck = { pins: pqPins,", "  const pqCheck = { pins: pqPins ?? {},"]] },
   { name: 'a pin set of any object', row: '[PQ pins]',
     from: '    if (!isPlain(v) || Object.getOwnPropertySymbols(v).length) return null\n', to: "    if (!v || typeof v !== 'object') return null\n" },
   { name: 'any pin kid', row: '[PQ pins]', from: "      if (!d || !('value' in d) || !PQ_KID_RE.test(kid)) return null\n", to: "      if (!d || !('value' in d)) return null\n" },
@@ -222,11 +223,44 @@ const MUTANTS: Mutant[] = [
   { name: 'a pin may carry other keys', row: '[PQ pins]', from: "      if (!exact(p, ['alg', 'pub']) ||", to: '      if (!isPlain(p) ||' },
   { name: 'any pin algorithm name', row: '[PQ pins]', from: " || typeof p.alg !== 'string' || !PQ_ALG_RE.test(p.alg) ||", to: " || typeof p.alg !== 'string' ||" },
   { name: 'no pin size bound', row: '[PQ pins]', from: ' || p.pub.length > PQ_PUB_MAX || ', to: ' || ' },
+  // PQ seals: the hybrid's second half (pqseal.ts, and the resolver's step 1b)
+  { name: 'seals never required', row: '[PQ seals]',
+    from: "    if (!(await checkPqSeals(pqCheck, proof.pq, proof.chain.map((l) => l.rip), proof.device.watt))) return miss('pq')\n", to: '' },
+  { name: 'pins never reach the seal check', row: '[PQ seals]', from: '  const pqCheck = { pins: pqPins,', to: '  const pqCheck = { pins: {},' },
+  { name: 'seals checked after the longest chain is taken', row: '[PQ seals]',
+    from: "    // 1b. the post-quantum seals, required under a pin this code verifies\n    if (!(await checkPqSeals(pqCheck, proof.pq, proof.chain.map((l) => l.rip), proof.device.watt))) return miss('pq')\n",
+    to: '    // 1b. (moved below step 2)\n',
+    and: [['    // 3. the device, against that chain, for exactly this pub\n', "    if (!(await checkPqSeals(pqCheck, proof.pq, proof.chain.map((l) => l.rip), proof.device.watt))) return miss('pq')\n    // 3. the device, against that chain, for exactly this pub\n"]] },
+  { name: 'an unknown-algorithm pin requires seals', row: '[PQ pins]', file: PQS,
+    from: '  return Object.entries(pins).filter(([, p]) => Object.hasOwn(PQ_KNOWN_ALGS, p.alg))\n', to: '  return Object.entries(pins)\n' },
+  { name: 'the chain seal alone suffices', row: '[PQ seals]', file: PQS,
+    from: '    if (!cs || !ws) continue\n', to: '    if (!cs) continue\n',
+    and: [[' && await sigOk(c, pin.alg, pin.pub, ws.text, ws.sig)) return true', ') return true']] },
+  { name: 'the device seal alone suffices', row: '[PQ seals]', file: PQS,
+    from: '    if (!cs || !ws) continue\n', to: '    if (!ws) continue\n',
+    and: [['    if (await sigOk(c, pin.alg, pin.pub, cs.text, cs.sig) && await sigOk', '    if (await sigOk']] },
+  { name: 'a chain seal over any chain', row: '[PQ seals]', file: PQS, from: 'mine.find((s) => s.text === chainText)', to: "mine.find((s) => s.text.startsWith('pqc.v1.'))" },
+  { name: 'a device seal over any watt.', row: '[PQ seals]', file: PQS, from: 'mine.find((s) => s.text === wattText)', to: "mine.find((s) => s.text.startsWith('pqw.v1.'))" },
+  { name: 'a seal under any kid label', row: '[PQ seals]', file: PQS, from: 'seals.filter((s) => s.kid === kid && s.alg === pin.alg)', to: 'seals.filter((s) => s.alg === pin.alg)' },
+  { name: 'a seal under any algorithm label', row: '[PQ seals]', file: PQS, from: 'seals.filter((s) => s.kid === kid && s.alg === pin.alg)', to: 'seals.filter((s) => s.kid === kid)' },
+  { name: 'the chain hash over the texts, not each text\'s hash', row: '[PQ seals]', file: PQS,
+    from: "  for (let i = 0; i < rips.length; i++) parts.set(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(rips[i]))), 32 * i)\n  return `pqc.v1.${rips.length}.${b64uEnc(new Uint8Array(await crypto.subtle.digest('SHA-256', parts)))}.${kid}`",
+    to: "  return `pqc.v1.${rips.length}.${b64uEnc(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(rips.join('\\n')))))}.${kid}`" },
+  { name: 'no signature or key length check', row: '[PQ verifier]', file: PQS,
+    from: ' || pub.length !== len.pub || sig.length !== len.sig) return false', to: ') return false' },
+  { name: 'native WebCrypto passed over for the injected verifier', row: '[PQ verifier]', file: PQS,
+    from: '  const v = (c.native ?? nativeVerifies)(alg) ? nativeVerify : c.verify\n', to: '  const v = c.verify ?? nativeVerify\n' },
+  { name: 'no verifier passes the seal', row: '[PQ verifier]', file: PQS, from: '  if (!v) return false\n', to: '  if (!v) return true\n' },
+  { name: 'a truthy verifier answer passes', row: '[PQ verifier]', file: PQS,
+    from: '(await v(alg, pub, te.encode(text), sig, te.encode(PQ_SEAL_CONTEXT))) === true', to: '!!(await v(alg, pub, te.encode(text), sig, te.encode(PQ_SEAL_CONTEXT)))' },
+  { name: 'the injected verifier never reaches the check', row: '[PQ verifier]', from: '  const pqCheck = { pins: pqPins, ...(o.pqVerify ? { verify: o.pqVerify } : {}) }\n', to: '  const pqCheck = { pins: pqPins }\n' },
+  { name: 'native trusted on the import check alone', row: '[PQ verifier]', file: PQS,
+    from: " === true &&\n      S.supports('verify', { name: alg, context: te.encode(PQ_SEAL_CONTEXT) }) === true", to: ' === true' },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 // @ts-ignore: a .mjs helper
 const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-identityport-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? PORT}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? PORT}`, from: f, to: t, elsewhere: [PORT, ID, ROS, DEV].filter((x) => x !== (m.file ?? PORT)).map((x) => `kernel/src/${x}`) }))] })))
+anchors('scripts/test-identityport-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? PORT}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? PORT}`, from: f, to: t, elsewhere: [PORT, ID, ROS, DEV, PQS].filter((x) => x !== (m.file ?? PORT)).map((x) => `kernel/src/${x}`) }))] })))
 
 const t0 = performance.now()
 // @ts-ignore: .mjs helpers
@@ -270,7 +304,7 @@ try {
       const k = out.split(f).length - 1
       if (k === 1) { out = out.replace(f, () => t); continue }
       let placed = false
-      for (const other of [PORT, ID, ROS, DEV].filter((x) => x !== (m.file ?? PORT))) {
+      for (const other of [PORT, ID, ROS, DEV, PQS].filter((x) => x !== (m.file ?? PORT))) {
         const os = files.get(K(other)) ?? trees.pristine(K(other))
         if (os.split(f).length - 1 === 1) { files.set(K(other), os.replace(f, () => t)); placed = true; break }
       }

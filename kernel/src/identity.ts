@@ -72,12 +72,11 @@ export function isVoucher(v: unknown): v is string {
  *           it, and the directory's current watt. (devices.ts)
  *   chain   the roster chain FROM SEQ 0 (roster.ts): the anchor is the hash of
  *           its first head, so a chain that starts at a pin anchors nothing
- *   pq      OPTIONAL, reserved: room for a second, post-quantum signature by
- *           the directory beside its P-256 ones (PqSeal). No agent makes one
- *           yet and no check reads one: a parser accepts a well-formed field
- *           and ignores it, so the day a directory adds seals, an agent built
- *           from this code still resolves the proof by its P-256 half alone.
- *           The bounds are identityport.ts parseProof's.
+ *   pq      OPTIONAL: the directory's post-quantum seals beside its P-256
+ *           signatures (PqSeal; pqseal.ts), as the agent got them at its
+ *           check-in. REQUIRED by a peer that pins a post-quantum key it can
+ *           verify; ignored by one that pins none. The bounds are
+ *           identityport.ts parseProof's.
  * At most PROOF_MAX_BYTES as JSON. Public certificates only: the proof exposes
  * the address and the account's member history (passkey pubs, reset and change
  * times) to everyone it is shown to.
@@ -89,7 +88,7 @@ export interface IdentityProof {
 }
 
 /**
- * One post-quantum seal (reserved; nothing makes or checks one yet). `alg`
+ * One post-quantum seal (pqseal.ts; the directory makes them at check-in). `alg`
  * names the signature algorithm (e.g. 'ML-DSA-65'), `kid` the directory key
  * that made it, `text` what was signed, starting with its kind label and a dot
  * (e.g. 'pqc.' over a chain, 'pqw.' over a device's watt.), and `sig` the
