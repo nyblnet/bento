@@ -110,11 +110,86 @@ const ASSERTION_KEYS = ['authenticatorData', 'clientDataJSON', 'signature'] as c
 const LINK_REQUIRED = ['ros', 'rip', 'ripSig'] as const
 const LINK_OPTIONAL = ['signer', 'assertion', 'sig', 'cns', 'cosign', 'voided', 'cited'] as const
 
+// --- the reserved post-quantum field (identity.ts PqSeal) ----------------------------
+//
+// Room for a second, post-quantum signature by the directory, beside its P-256
+// ones. Nothing makes a seal yet and nothing here checks one: a proof's `pq` is
+// judged for SHAPE and SIZE only and then ignored, so it can never make a proof
+// resolve that would not resolve without it. It is reserved now because the
+// key sets above are exact: a field added later would make every agent built
+// before it refuse the WHOLE proof. A malformed `pq` refuses the proof (null),
+// like any other malformed field; a well-formed one with an algorithm no one
+// here knows is accepted and ignored.
+
+/** Most seals one proof carries (a chain seal and a device seal, under up to four keys). */
+export const PQ_MAX_SEALS = 8
+/** Longest seal text, in characters (printable ASCII, so also bytes). */
+export const PQ_TEXT_MAX = 1024
+/** Longest seal signature, base64url characters: room for ML-DSA-87 and SLH-DSA-128s. */
+export const PQ_SIG_MAX = 11 * 1024
+/** An algorithm name, e.g. 'ML-DSA-65'. A name is only a label: no name is known here. */
+const PQ_ALG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/
+/** A directory key id: the shape of DIRECTORY_KEYS' kids (scripts/lib/directory-keys-pin.mjs). */
+const PQ_KID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/
+/** A seal text: a kind label, a dot, then printable ASCII without spaces. */
+const PQ_TEXT_RE = /^[a-z][a-z0-9]{0,15}\.[\x21-\x7e]+$/
+const PQ_SIG_RE = /^[A-Za-z0-9_-]+$/
+const PQ_SEAL_KEYS = ['alg', 'kid', 'sig', 'text'] as const
+/** Longest pinned post-quantum public key, base64url characters (ML-DSA-87's is 3,456). */
+export const PQ_PUB_MAX = 4096
+const PQ_PUB_RE = /^[A-Za-z0-9_-]+$/
+
+/**
+ * A plain array of 1..max own elements, no holes, no symbols, no extra keys
+ * and no getters: what structured clone and JSON.parse make.
+ */
+function plainArray(a: unknown, max: number): a is unknown[] {
+  if (!Array.isArray(a) || Object.getPrototypeOf(a) !== Array.prototype || a.length === 0 || a.length > max) return false
+  if (Object.getOwnPropertySymbols(a).length) return false
+  const keys = Object.keys(a)
+  if (keys.length !== a.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const d = Object.getOwnPropertyDescriptor(a, i)
+    if (!d || !('value' in d) || keys[i] !== String(i)) return false
+  }
+  return true
+}
+
+/** One pinned post-quantum directory key: its algorithm's name and the raw public key, base64url. */
+export interface PqPin { alg: string; pub: string }
+
+/**
+ * The post-quantum key set an agent pins beside its P-256 directory keys:
+ * {"<kid>": {alg, pub}}, the algorithm named with each key so that a later
+ * algorithm is a new entry, never a new shape. A key whose algorithm the agent
+ * cannot verify is never trusted. This code verifies none, so every pin is
+ * shape-checked and otherwise unused: a pin neither requires a seal nor makes
+ * one count. Returns the set, or null when it is not one.
+ */
+export function parsePqPins(v: unknown): Readonly<Record<string, PqPin>> | null {
+  try {
+    if (!isPlain(v) || Object.getOwnPropertySymbols(v).length) return null
+    const out: Record<string, PqPin> = Object.create(null)
+    for (const kid of Object.keys(v)) {
+      const d = Object.getOwnPropertyDescriptor(v, kid)
+      if (!d || !('value' in d) || !PQ_KID_RE.test(kid)) return null
+      const p = d.value
+      if (!exact(p, ['alg', 'pub']) || typeof p.alg !== 'string' || !PQ_ALG_RE.test(p.alg) ||
+        typeof p.pub !== 'string' || p.pub.length > PQ_PUB_MAX || !PQ_PUB_RE.test(p.pub)) return null
+      out[kid] = Object.freeze({ alg: p.alg, pub: p.pub })
+    }
+    return Object.freeze(out)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Judge a proof's SHAPE and SIZE: the IdentityProof (plain objects with exact
- * key sets, strings at every leaf, a chain of 1..MAX_CHAIN links), 'cap' when it
- * is over PROOF_MAX_BYTES as UTF-8 JSON, or null when it is not a proof at all.
- * Signatures are not checked here (resolveProof does that).
+ * key sets, strings at every leaf, a chain of 1..MAX_CHAIN links, and the
+ * optional `pq` seals above), 'cap' when it is over PROOF_MAX_BYTES as UTF-8
+ * JSON, or null when it is not a proof at all. Signatures are not checked here
+ * (resolveProof does that), and `pq` is never checked anywhere yet.
  */
 export function parseProof(p: unknown): IdentityProof | 'cap' | null {
   try {
@@ -127,7 +202,7 @@ export function parseProof(p: unknown): IdentityProof | 'cap' | null {
       return true
     }
     const assertion = (a: unknown) => exact(a, ASSERTION_KEYS) && ASSERTION_KEYS.every((k) => s(a[k]))
-    if (!exact(p, ['chain', 'device'])) return null
+    if (!exact(p, ['chain', 'device'], ['pq'])) return null
     const d = p.device
     if (!exact(d, ['cert', 'signer', 'watt', 'wattSig'], ['assertion', 'consent'])) return null
     if (![d.cert, d.signer, d.watt, d.wattSig].every(s)) return null
@@ -154,6 +229,21 @@ export function parseProof(p: unknown): IdentityProof | 'cap' | null {
       }
       if (l.cited !== undefined && !(exact(l.cited, ['prevRos', 'ros', 'rip', 'ripSig']) &&
         s(l.cited.prevRos) && s(l.cited.ros) && s(l.cited.rip) && s(l.cited.ripSig))) return null
+    }
+    if (Object.hasOwn(p, 'pq')) {
+      const pq = p.pq
+      if (!plainArray(pq, PQ_MAX_SEALS)) return null
+      const slots = new Set<string>()
+      for (const e of pq) {
+        if (!exact(e, PQ_SEAL_KEYS) || !PQ_SEAL_KEYS.every((k) => s(e[k]))) return null
+        const { alg, kid, text, sig } = e as Record<typeof PQ_SEAL_KEYS[number], string>
+        if (!PQ_ALG_RE.test(alg) || !PQ_KID_RE.test(kid) || !PQ_TEXT_RE.test(text) || !PQ_SIG_RE.test(sig)) return null
+        if (text.length > PQ_TEXT_MAX || sig.length > PQ_SIG_MAX) return null
+        // one seal per algorithm, key and kind: a later verifier never has to pick between two
+        const slot = `${alg} ${kid} ${text.slice(0, text.indexOf('.'))}`
+        if (slots.has(slot)) return null
+        slots.add(slot)
+      }
     }
     // the running total is a lower bound on the JSON's UTF-8 size; under the cap the exact size is cheap to take
     if (over || new TextEncoder().encode(JSON.stringify(p)).length > PROOF_MAX_BYTES) return 'cap'
@@ -367,6 +457,11 @@ export interface SignedRecord { text: string; sig: string }
 export interface ResolverOptions {
   /** the PINNED directory keys by kid: the only keys any check uses */
   directoryKeys: Readonly<Record<string, string>>
+  /** the pinned POST-QUANTUM directory keys, {"<kid>": {alg, pub}} (parsePqPins).
+   *  Reserved: shape-checked (a malformed set throws here, once), otherwise
+   *  unused. This resolver verifies no post-quantum algorithm, so a pin
+   *  neither requires a proof's `pq` seals nor makes one count. */
+  directoryPqKeys?: unknown
   /** the passkeys' rp id and the closed origin list (roster.ts) */
   rpId: string
   origins: readonly string[]
@@ -411,6 +506,8 @@ type Best = { hashes: string[]; state: RosterState; links: RosterLink[]; forked:
  * deletion reaches it as watt. expiry, within 24 h (R1c).
  */
 export function createProofResolver(o: ResolverOptions): ProofResolver {
+  if (o.directoryPqKeys !== undefined && parsePqPins(o.directoryPqKeys) === null)
+    throw new Error('createProofResolver: directoryPqKeys is not {"<kid>": {alg, pub}}')
   const best = new Map<string, Best>()
   const seenPub = new Map<string, { firstSeen: number; anchor: string }>()
   const seenAddress = new Map<string, string>()

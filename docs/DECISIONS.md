@@ -18518,3 +18518,35 @@ held to the narrowest form that does the job.
 
 Guarded by `scripts/test-slides-brand.ts` and
 `scripts/test-slides-brand-browser.mjs` (and its `--mutants`).
+
+## 2026-12-06 — bento/id: an identity proof has room for a second, post-quantum signature later
+
+An identity proof (`IdentityProof`, the certificates a peer checks offline) is
+parsed with exact key sets, so any field added to it later would make every
+agent built before that field refuse the whole proof and show no identity. The
+proof now reserves one optional field, `pq`, so that a post-quantum signature
+by the directory, beside its P-256 ones, can be added later without that break.
+
+- **Nothing makes or checks a seal yet.** `pq` is a list of 1 to 8 seals, each
+  exactly `{alg, kid, text, sig}`: an algorithm name, the directory key id, the
+  signed text (a kind label, a dot, printable ASCII; at most 1,024 characters)
+  and a base64url signature (at most 11,264 characters). A well-formed `pq` is
+  accepted and ignored, whatever algorithm it names; it never changes an
+  answer, and never makes a proof resolve that would not resolve without it.
+- **A malformed `pq` refuses the proof**, like any other malformed field: a
+  `pq` that is present must be well-formed (a key holding `undefined` is not
+  absence). One seal per algorithm, key and kind, so a later verifier never
+  picks between two. Seals count toward the 64 KiB proof cap.
+- **Post-quantum keys are pinned apart from the P-256 ones**, as
+  `{"<kid>": {alg, pub}}` (`parsePqPins`), so a later algorithm is a new entry,
+  never a new shape. A malformed set stops the resolver from starting. This
+  code verifies no post-quantum algorithm, so a pinned key neither requires a
+  seal nor makes one count; a key whose algorithm an agent cannot verify is
+  never trusted.
+- **A proof without `pq` is judged exactly as before**: checked against the
+  bento/slides 1.3.1 kernel, which also carries a proof with seals to the room
+  unchanged (its parser, which only hosts run, refuses one: the reason for
+  reserving the field before any seal exists).
+
+Guarded by `scripts/test-identityport.ts` (the `[PQ …]` sections) and
+`scripts/test-identityport-mutants.ts`.
