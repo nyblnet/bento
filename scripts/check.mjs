@@ -290,6 +290,10 @@ if (opts.affected) {
 if (opts.dryRun) {
   console.log('\nruns:')
   for (const c of chosen.sort((a, b) => a.step.distance - b.step.distance)) console.log(`  ${c.step.id.padEnd(34)} ${label(c.step).padEnd(46)} ${c.why}`)
+  // what the chosen steps need set up, and which step first needs each
+  const provs = new Map()
+  for (const c of chosen) for (const p of needsOf(c.step)) if (!provs.has(p)) provs.set(p, label(c.step))
+  console.log(`\nproviders: ${[...provs].sort().map(([p, by]) => `${p} (${by})`).join(', ') || 'none'}`)
   if (left.length) {
     console.log(opts.release ? '\nNOT RUN:' : '\nleft to the release check:')
     const byReason = new Map()

@@ -33,7 +33,9 @@
 //            A11). 'reauth' shows "Confirm it's you" in the bar.
 //   resolve  a peer's proof, checked OFFLINE under the pinned directory keys by
 //            the kernel's resolver (createProofResolver), one per open: no
-//            network, no state shared between opens. When the consented
+//            network, no state shared between opens. A pinned post-quantum
+//            directory key makes the directory's seals required (the
+//            browser's WebCrypto verifies them, else pqverify.ts). When the consented
 //            account is DELETED, whoami and sign end as for any account no
 //            longer held, but resolve stays, for one answer only: a proof of
 //            that same account, marked 'deleted' (ownAccount, A7), so the
@@ -50,9 +52,13 @@ import { askConsent } from './consent.ts'
 import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
 import type { PublicIdentity } from '../../../kernel/src/identity.ts'
 import { ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../../../kernel/src/roster.ts'
+import { noblePqVerify } from './pqverify.ts'
 
 declare const __DIRECTORY_KEYS__: Record<string, string>
 const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
+/** the pinned post-quantum directory keys ({"<kid>": {alg, pub}}; empty until one is pinned) */
+declare const __DIRECTORY_PQ_KEYS__: Record<string, { alg: string; pub: string }>
+const DIR_PQ_KEYS = Object.freeze({ ...__DIRECTORY_PQ_KEYS__ })
 
 const count = { served: 0, dropped: 0, gated: 0, prompts: 0 }
 const show = () => document.documentElement.setAttribute('data-bento-id', `${count.served} ${count.dropped} ${count.gated} ${count.prompts}`)
@@ -169,6 +175,7 @@ setIdentityHook(({ entry, docId, name, frame, release }) => {
   let own: { anchor: string; revoked: false | 'deleted' } | null = null
   const resolver = createProofResolver({
     directoryKeys: DIR_KEYS, rpId: ROSTER_RP_ID, origins: ROSTER_WEB_ORIGINS, now: () => Date.now(),
+    directoryPqKeys: DIR_PQ_KEYS, pqVerify: noblePqVerify,
     incidents: () => agent.incidents(), own: () => own,
   })
   const host: IdentityHost = {

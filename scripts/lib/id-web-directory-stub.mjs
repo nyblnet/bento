@@ -54,7 +54,10 @@
 //       watt. (as above) and the directory's signature over it, the certificate's
 //       signer and assertion as stored, and the roster as kernel RosterLink
 //       objects starting AT the pinned head (or at setup without a pin, or
-//       with a pin that is not a head of this account).
+//       with a pin that is not a head of this account). With `pq` set, also
+//       `pq`: the post-quantum seals the REAL directory makes at a check-in
+//       (server/directory/src/pqseal.js checkinSeals: over the account's
+//       whole chain from seq 0 and this watt.), under pq.env.
 //   POST /v1/home/retire/challenge { address } → 200 { nonce }: single use, retire audience.
 //   POST /v1/home/retire { wret, sig }
 //     wret. WITHOUT a successor, verified by the kernel (verifyWret) under the
@@ -87,6 +90,7 @@ import { parseDeviceCert, buildWatt, verifyWren, verifyWret, CEREMONY_CAP_MS, WA
 import { b64uEnc, sha256b64u, signStatement } from '../../kernel/src/statements.ts'
 import { parseRos, buildRdel, accountNameOf, DELETE_WAIT_MS } from '../../kernel/src/roster.ts'
 import { verifyAssertion, statementChallenge } from '../../kernel/src/webauthn.ts'
+import { checkinSeals } from '../../server/directory/src/pqseal.js'
 
 export const HOME = 'https://home.bento.page'
 export const SIGNIN = 'https://signin.id.bento.page'
@@ -95,9 +99,10 @@ const CHALLENGE_MS = 60_000
 /**
  * accounts: Map address → RosterLink[] (from setup); credentials: Map
  * credential id (base64url) → passkey pub; key: { kid, key } signs watts;
- * now(): the directory's clock.
+ * now(): the directory's clock; pq: { env } with the directory's PQ_SEALS,
+ * DIR_PQ_KEY and DIR_PQ_KID (a row may set pq.env to null: no seals).
  */
-export function directoryStub({ accounts, credentials, key, now }) {
+export function directoryStub({ accounts, credentials, key, now, pq = { env: null } }) {
   const nonces = new Map()
   const certs = new Map()          // devicePub → { cert, signer, assertion, ceremonyAt, address }
   const revoked = new Set()
@@ -193,8 +198,9 @@ export function directoryStub({ accounts, credentials, key, now }) {
       let from = 0
       if (typeof b.pin === 'string') for (let i = 0; i < links.length; i++) if ((await sha256b64u(links[i].ros)) === b.pin) from = i
       const w = await watt(rec, r ? { kid: r.kid, key: r.key } : key)
+      const seals = pq.env ? await checkinSeals(pq.env, links.map((l) => l.rip), w.text) : null
       return out(200, { watt: w.text, wattSig: w.sig, signer: rec.signer, assertion: rec.assertion, roster: links.slice(from), incidents,
-        ...(r ? { keys: { [r.kid]: r.pub } } : {}) })
+        ...(r ? { keys: { [r.kid]: r.pub } } : {}), ...(seals ? { pq: seals } : {}) })
     }
     if (path === '/v1/home/retire') {
       const v = await verifyWret(b.wret, b.sig)
@@ -229,5 +235,5 @@ export function directoryStub({ accounts, credentials, key, now }) {
   }
   const restoreAccount = (address) => { deleted.delete(address) }
 
-  return { handle, certs, revoked, retired, incidents, log, hostile, nonces, mailbox, deleted, deleteAccount, restoreAccount }
+  return { handle, certs, revoked, retired, incidents, log, hostile, nonces, mailbox, deleted, deleteAccount, restoreAccount, pq }
 }

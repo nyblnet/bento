@@ -1,0 +1,10 @@
+{
+  "name": "bento-home-web",
+  "private": true,
+  "description": "bento/home's web build: what its bundles import (build.mjs bundles with esbuild from slides/node_modules)",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}

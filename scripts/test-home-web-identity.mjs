@@ -35,6 +35,15 @@
 // without the port ([W10]), and the bar's sign that an open holds the identity, with its
 // withdraw ([N3]), and the open's lifecycle: a deleted account ([D1]) and a
 // countersign that ran out ([L1]). Security's Q6 consent-chrome probe is its own run.
+//
+// Every build also pins a TEST post-quantum directory key (--directory-pq-keys),
+// and the stub seals each check-in with it as the real directory does
+// (server/directory/src/pqseal.js), so every resolve row runs with the
+// directory's seals REQUIRED. [PQ1] holds the seals themselves: the agent
+// carries them, renews them and drops them, and the port's resolver refuses a
+// proof without them, verifying with the browser's WebCrypto or, where it has
+// none, the bundled noble verifier. The identity build's byte budget is
+// checked on the honest build.
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,6 +53,7 @@ import { siteHandler } from '../server/signin/local.mjs'
 import { parseHeaders } from '../home/web/serve.mjs'
 import { homeWebHostingProblems } from './check-home-web-hosting.mjs'
 import { directoryStub, HOME, SIGNIN as S } from './lib/id-web-directory-stub.mjs'
+import { checkinSeals } from '../server/directory/src/pqseal.js'
 import { K, chainOf, ADDRESS, T, H as HOUR, assertion as softAssertion } from './lib/roster-build.ts'
 import { verifyRosterChain, verifyDeletion, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
 import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren, buildWatt, parseWatt } from '../kernel/src/devices.ts'
@@ -107,6 +117,22 @@ const EVIL_KX = b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', (awa
 const tmp = mkdtempSync(join(tmpdir(), 'home-web-identity-'))
 const keysFile = join(tmp, 'directory-keys.json')
 writeFileSync(keysFile, JSON.stringify(PINNED))
+// a TEST post-quantum directory key: pinned into every build, and the stub seals with it
+const PQ = await (async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])
+  return { kp, seed: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed', kp.privateKey))), pub: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-public', kp.publicKey))) }
+})()
+const pqKeysFile = join(tmp, 'directory-pq-keys.json')
+writeFileSync(pqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: PQ.pub } }))
+const PQ_ENV = Object.freeze({ PQ_SEALS: 'on', DIR_PQ_KEY: PQ.seed, DIR_PQ_KID: 'pq-1' })
+/** The identity library's byte budget, without bundled histories (D5): what this build was before ML-DSA
+ *  (122,046 B), plus 25 KB for the verifier, plus the pinned post-quantum keys themselves (about 2.6 KB each). */
+const IDENTITY_LIBRARY_BUDGET = 122_046 + 25 * 1024 + readFileSync(pqKeysFile, 'utf8').length
+/** A proof's seals made again over what it now carries, as the directory would: so a row that changes a
+ *  P-256 part tests that part alone, never the seals the change broke (the hybrid is an AND). */
+const resealed = async (proof) => ({ ...proof, pq: await checkinSeals(PQ_ENV, proof.chain.map((l) => l.rip), proof.device.watt) })
+const pqVerifies = async (seal) => crypto.subtle.verify({ name: 'ML-DSA-65', context: new TextEncoder().encode('bento/id pq seal v1') }, PQ.kp.publicKey,
+  Buffer.from(seal.sig, 'base64url'), new TextEncoder().encode(seal.text))
 // A throwaway release key (--dev --key), so the rig can sign the kill switch's status and withdraw a
 // build for real; the frozen history is re-signed with it, as test-home-web-offline.mjs does.
 const relKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -121,7 +147,7 @@ let statusSeq = 0
 const signedStatus = (withdrawn) => signEnvelope(JSON.stringify({ app: 'bento-home-status', seq: ++statusSeq, at: new Date(T0).toISOString(), withdrawn }))
 function build(name, edits) {
   const out = join(tmp, name)
-  const r = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', keysFile,
+  const r = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', keysFile, '--directory-pq-keys', pqKeysFile,
     '--key', relKeyFile, '--history', historyFile, '--frame-origin', 'https://frame.example', '--out', out], { encoding: 'utf8', env: { ...process.env, ...(edits ? { BENTO_HOME_WEB_MUTANT: JSON.stringify(edits) } : {}) } })
   if (r.status !== 0) throw new Error(`build ${name} failed: ${r.stderr}`)
   return out
@@ -174,7 +200,7 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
   await ctx.clock.install({ time: T0 })
   st.now = () => st.base + (Date.now() - st.setAt)
   st.setTime = async (t) => { st.base = t; st.setAt = Date.now(); await ctx.clock.setSystemTime(t) }
-  st.dir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: st.now })
+  st.dir = directoryStub({ accounts, credentials, key: { kid: 'dir-1', key: K.dir1.key }, now: st.now, pq: { env: PQ_ENV } })
   const s = await signinSite(sEdit)
   // the library build served; a row may switch it (st.serve) to load what another build left behind
   st.serve = (d) => {
@@ -318,7 +344,7 @@ const held = (st) => st.page.evaluate(() => new Promise((res) => {
         keys: k.result, last: l.result ?? null, clock: c.result ?? null,
         held: h ? {
           address: h.address, label: h.label, Wpub: h.Wpub, kxPub: h.kxPub, cert: h.cert, signer: h.signer, assertion: h.assertion,
-          watt: h.watt, wattSig: h.wattSig, ceremonyAt: h.ceremonyAt, expires: h.expires, roster: h.roster, pin: h.pin ?? null,
+          watt: h.watt, wattSig: h.wattSig, ceremonyAt: h.ceremonyAt, expires: h.expires, roster: h.roster, pin: h.pin ?? null, pq: h.pq,
           W: { ext: h.W.privateKey.extractable, alg: h.W.privateKey.algorithm.name, curve: h.W.privateKey.algorithm.namedCurve, usages: h.W.privateKey.usages, pkcs8: await ex(h.W.privateKey), jwk: await jwk(h.W.privateKey) },
           kx: { ext: h.kx.privateKey.extractable, alg: h.kx.privateKey.algorithm.name, curve: h.kx.privateKey.algorithm.namedCurve, usages: h.kx.privateKey.usages, pkcs8: await ex(h.kx.privateKey), jwk: await jwk(h.kx.privateKey) },
         } : null,
@@ -1602,7 +1628,7 @@ async function peerProof(st, address = BOB) {
   const nonce = (await call('/v1/home/challenge', HOME, { address })).body.nonce
   const wren = buildWren({ devicePub: Wpub, address, challenge: nonce })
   const p = (await call('/v1/home/checkin', HOME, { wren, sig: await signStatement(W.privateKey, wren) })).body
-  return { pub: Wpub, proof: { device: { cert: text, signer: p.signer, assertion: p.assertion, watt: p.watt, wattSig: p.wattSig }, chain: p.roster } }
+  return { pub: Wpub, proof: { device: { cert: text, signer: p.signer, assertion: p.assertion, watt: p.watt, wattSig: p.wattSig }, chain: p.roster, ...(p.pq ? { pq: p.pq } : {}) } }
 }
 /** "Confirm it's you" from the bar of an open document, approved on the sign-in host. */
 async function reauthFromBar(st) {
@@ -2050,6 +2076,59 @@ Object.assign(ROWS, {
     ]
   },
 
+  async "[PQ1] the directory's post-quantum seals: carried, renewed and dropped by the agent, and required by the resolver"(dist) {
+    const { st, frame, me } = await consented(dist)
+    const seals = me?.proof?.pq ?? []
+    const okSeals = seals.length === 2 && (await Promise.all(seals.map(pqVerifies))).every(Boolean)
+    const wattSeal = seals.find((x) => x.text.startsWith('pqw.v1.'))
+    const overWatt = !!wattSeal && wattSeal.text === `pqw.v1.${await sha256b64u(me.proof.device.watt)}.pq-1`
+    const chainSeal = seals.find((x) => x.text.startsWith('pqc.v1.'))
+    const overChain = !!chainSeal && chainSeal.text.startsWith(`pqc.v1.${me.proof.chain.length}.`)
+    // a peer's proof: resolved with its seals, null without them or with another account's
+    const peer = await peerProof(st)
+    const carol = await peerProof(st, ADDRESS)
+    const good = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const bare = await resolveCall(frame, { pub: peer.pub, proof: { device: peer.proof.device, chain: peer.proof.chain } })
+    const swapped = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, pq: [carol.proof.pq.find((x) => x.text.startsWith('pqc.')), peer.proof.pq.find((x) => x.text.startsWith('pqw.'))] } })
+    // the browser cannot verify ML-DSA itself: the bundled verifier does, and the browser's is never reached
+    await st.page.evaluate(() => {
+      window.__pqNative = 0
+      SubtleCrypto.supports = () => false
+      const v = crypto.subtle.verify.bind(crypto.subtle)
+      crypto.subtle.verify = (a, ...r) => { if (String(a?.name ?? a).startsWith('ML-DSA')) { window.__pqNative++; return Promise.reject(new Error('no ML-DSA here')) } return v(a, ...r) }
+    })
+    const noble = await resolveCall(frame, { pub: peer.pub, proof: peer.proof })
+    const nobleBare = await resolveCall(frame, { pub: peer.pub, proof: { device: peer.proof.device, chain: peer.proof.chain } })
+    const flip = (x) => { const b = Buffer.from(x.sig, 'base64url'); b[200] ^= 1; return { ...x, sig: b.toString('base64url') } }
+    const forged = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, pq: peer.proof.pq.map((x) => x.text.startsWith('pqw.') ? flip(x) : x) } })
+    const native = await st.page.evaluate(() => window.__pqNative)
+    // a check-in renews them; one that brings none drops them
+    const one = (await held(st)).held
+    await st.setTime(T0 + 20 * HOUR)
+    await reload(st)
+    const two = (await held(st)).held
+    st.dir.pq.env = null
+    await st.setTime(T0 + 40 * HOUR)
+    await reload(st)
+    const three = (await held(st)).held
+    const unsealedPeer = await peerProof(st)
+    st.dir.pq.env = PQ_ENV
+    await close(st)
+    const w2 = two?.pq?.find((x) => x.text.startsWith('pqw.'))
+    return [
+      [okSeals, `whoami's proof carries two seals that verify under the pinned test key (${seals.length})`],
+      [overWatt && overChain, 'the device seal is over the proof\'s own watt., the chain seal over its chain from seq 0'],
+      [!!good && good.fields === 'g1', `a peer's sealed proof resolves (${JSON.stringify(good && good.fields)})`],
+      [bare === null, 'the same proof without its seals: null (the pinned key requires them)'],
+      [swapped === null, 'with another account\'s chain seal: null'],
+      [!!noble && noble.fields === 'g1' && native === 0, `with no ML-DSA in the browser's WebCrypto the bundled verifier resolves it (${JSON.stringify(noble && noble.fields)}), the browser's never called (${native})`],
+      [nobleBare === null && forged === null, `and still refuses it without seals, or with one bit of a seal flipped (${forged === null ? 'null' : 'answered'})`],
+      [!!one?.pq && !!w2 && w2.text === `pqw.v1.${await sha256b64u(two.watt)}.pq-1` && await pqVerifies(w2) && two.watt !== one.watt, 'a check-in renews the device seal over the new watt.'],
+      [!!three && three.watt !== two?.watt && three.pq === undefined, `a check-in that brings no seals drops them (${three ? (three.pq ? 'kept' : 'dropped') : 'no record'})`],
+      [!unsealedPeer.proof.pq, 'control: the stub sealed nothing while switched off'],
+    ]
+  },
+
   async "[W9] resolve: a peer's proof, offline under the pinned keys; every bad proof is null"(dist) {
     const { st, frame } = await consented(dist)
     const peer = await peerProof(st)
@@ -2059,8 +2138,8 @@ Object.assign(ROWS, {
     const wrongPub = await resolveCall(frame, { pub: other.pub, proof: peer.proof })
     const w = parseWattText(peer.proof.device.watt)
     const rogueWatt = buildWatt({ ...w, kid: 'dir-9' })
-    const unpinned = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, device: { ...peer.proof.device, watt: rogueWatt, wattSig: await signStatement(K.dirOther.key, rogueWatt) } } })
-    const fromPin = await resolveCall(frame, { pub: peer.pub, proof: { ...peer.proof, chain: peer.proof.chain.slice(1) } })
+    const unpinned = await resolveCall(frame, { pub: peer.pub, proof: await resealed({ ...peer.proof, device: { ...peer.proof.device, watt: rogueWatt, wattSig: await signStatement(K.dirOther.key, rogueWatt) } }) })
+    const fromPin = await resolveCall(frame, { pub: peer.pub, proof: await resealed({ ...peer.proof, chain: peer.proof.chain.slice(1) }) })
     const byEmail = await resolveCall(frame, { email: BOB })
     const hits = st.dirHits.length - hits0
     await st.setTime(w.expires + 60_000)
@@ -3419,6 +3498,9 @@ console.log(`${CHROME ? 'Google Chrome' : 'Playwright headless shell'} ${browser
 try {
   const honest = build('honest')
   if (!MUTANTS_RUN) {
+    console.log('\nbudget')
+    const bytes = JSON.parse(readFileSync(join(honest, 'build.json'), 'utf8')).bytes
+    ok(bytes.libraryWithoutHistories <= IDENTITY_LIBRARY_BUDGET, `[D5] the identity library is ${bytes.libraryWithoutHistories} B without bundled histories, within its budget of ${IDENTITY_LIBRARY_BUDGET} B (122,046 B before ML-DSA, + 25 KB, + the pinned post-quantum key)`)
     for (const name of Object.keys(ROWS).filter((n) => !ROWS_ONLY || n.includes(ROWS_ONLY))) {
       console.log(`\n${name}`)
       for (const [c, m] of await rowHolds(name, honest)) ok(c, m)

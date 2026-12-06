@@ -40,3 +40,24 @@ export async function pinnedDirectoryKeys(root) {
   if (!directoryKeysShape(keys)) throw new Error(`${DIRECTORY_KEYS_MODULE}: DIRECTORY_KEYS is not {"<kid>": "<raw P-256 point, base64url>"}`)
   return { keys: { ...keys } }
 }
+
+/**
+ * The kernel's pinned POST-QUANTUM directory keys under `root`: the export
+ * DIRECTORY_PQ_KEYS of the same module ({"<kid>": {alg, pub}}, the kernel's
+ * parsePqPins shape), or {} when the module or the export is not there yet.
+ * A pin whose algorithm the kernel verifies makes every peer REQUIRE the
+ * directory's seals (kernel/src/pqseal.ts), so it is pinned only after the
+ * directory has sealed every live chain (deploy, then 24 hours). A malformed
+ * set throws.
+ */
+export async function pinnedDirectoryPqKeys(root) {
+  const file = path.join(root, DIRECTORY_KEYS_MODULE)
+  if (!fs.existsSync(file)) return {}
+  const mod = await import(pathToFileURL(file).href)
+  const keys = mod.DIRECTORY_PQ_KEYS
+  if (keys === undefined) return {}
+  const { parsePqPins } = await import(pathToFileURL(path.join(root, 'kernel/src/identityport.ts')).href)
+  const pins = parsePqPins(keys)
+  if (pins === null) throw new Error(`${DIRECTORY_KEYS_MODULE}: DIRECTORY_PQ_KEYS is not {"<kid>": {alg, pub}}`)
+  return Object.fromEntries(Object.entries(pins).map(([k, v]) => [k, { alg: v.alg, pub: v.pub }]))
+}

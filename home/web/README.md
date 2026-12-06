@@ -263,6 +263,14 @@ node home/web/serve.mjs --library 5310 --frame 5311 --release-port 5312
 # open http://127.0.0.1:5310/
 ```
 
+An identity-port build (`--dev --identity --directory-keys <file>`) also needs
+`npm ci --prefix home/web` first: its resolver bundles the ML-DSA verifier
+`home/web/package.json` pins (`@noble/post-quantum`, exactly 0.7.1, ML-DSA only;
+`src/pqverify.ts`), used where the browser's WebCrypto cannot verify the
+directory's post-quantum seals. `--directory-pq-keys <file>` pins test
+post-quantum directory keys beside the test P-256 ones; a pinned ML-DSA-65 key
+makes the seals required.
+
 `127.0.0.1` and `localhost` are different sites, as the two production domains
 are. `--frame-origin` has no default: the frame domain and its DNS are the
 maintainer's. `--history` bundles a signed history (repeatable, one per app).
