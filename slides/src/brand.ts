@@ -3,88 +3,61 @@
 //
 // Pure, DOM-free validation and resolution for `doc.theme.brand`.
 //
-// Kept free of DOM imports so restoregate.ts, validate.ts and Node test rigs
-// share the exact same rules that editor.ts enforces at render time.
+// Kept free of DOM imports so restoregate.ts, the inspector, the top bar and
+// Node test rigs share the exact same rules.
 //
-// A logo is a PICTURE and nothing else: an embedded `data:image/…` URI, or an
-// `asset:<key>` whose stored value is one. It is only ever drawn through an
-// <img> element (editor/brand.ts), so even an SVG logo — which must arrive as
-// `data:image/svg+xml` — is an image document: no script, no styles reaching
-// the app. Markup is never a logo source; a file that carries it opens on the
-// default mark.
+// A logo is a PICTURE and nothing else: an embedded `data:image/…` URI, held
+// INLINE in theme.brand. It is only ever drawn through an <img> element
+// (editor/brand.ts), so even an SVG logo, which must arrive as
+// `data:image/svg+xml`, is an image document: no script, no styles reaching
+// the app. Markup, `asset:` references, remote URLs and other data: types are
+// not logo sources; a file that carries one opens on the default mark.
+//
+// Inline, not in doc.assets: an older bento/slides prunes every asset it does
+// not know is referenced when it saves, so a logo parked there would be lost
+// the first time a branded deck is saved by an older copy. The size cap keeps
+// the theme small enough to travel in one live-sync frame.
 
-import { internAsset, type BentoDoc, type Brand } from './model.ts'
+import type { Brand } from './model.ts'
 
-/** Maximum size for a logo data: URI (matches untrusted.ts LIMITS.markup). */
-export const BRAND_LOGO_MAX = 4 * 1024 * 1024
-/** Maximum length for `theme.brand.name` and asset keys (matches untrusted.ts LIMITS.scalar). */
+/** Maximum length of a logo data: URI. The theme travels whole in a live-sync
+ *  op, so two logos at this size still fit well inside one relay frame. */
+export const BRAND_LOGO_MAX = 256 * 1024
+/** Maximum length for `theme.brand.name` (matches untrusted.ts LIMITS.scalar). */
 export const BRAND_NAME_MAX = 200
 
-const ASSET_KEY_BAD = /["'<>{};]/
 const IMAGE_DATA_URI =
   /^data:image\/(?:png|jpe?g|webp|gif|avif|svg\+xml)(?:;[a-z0-9.+-]+=[a-z0-9.+-]+)*(?:;base64)?,/i
 
-/** True when `v` is an `asset:<key>` reference with a well-formed key. */
-export function isBrandAssetRef(v: string): boolean {
-  if (!v.startsWith('asset:')) return false
-  const key = v.slice(6)
-  return key.length > 0 && key.length <= BRAND_NAME_MAX && !ASSET_KEY_BAD.test(key)
-}
-
-/** True when `v` is an embedded `data:image/…` URI (no remote URLs, no other data: types). */
+/** True when `v` is an embedded `data:image/…` URI within the size cap. */
 export function isBrandImage(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= BRAND_LOGO_MAX && IMAGE_DATA_URI.test(v)
 }
 
-/**
- * Valid raw value for `theme.brand.logo` / `theme.brand.logoDark`:
- * `asset:<key>` or an embedded `data:image/…` URI. Everything else — remote
- * URLs, other schemes, other data: types, markup — is refused.
- */
-export function isValidRef(v: unknown): v is string {
-  if (typeof v !== 'string' || !v || v.length > BRAND_LOGO_MAX) return false
-  return isBrandAssetRef(v) || isBrandImage(v)
-}
+/** Valid value for `theme.brand.logo` / `theme.brand.logoDark`. */
+export const isValidRef = isBrandImage
 
 /** Valid value for `theme.brand.name`. Empty string is allowed (mark-only mode). */
 export function isValidName(v: unknown): v is string {
   return typeof v === 'string' && v.length <= BRAND_NAME_MAX
 }
 
-/**
- * Resolve a `theme.brand.logo` / `logoDark` reference against `doc.assets` to
- * the image data URI the top bar draws. Returns `undefined` when absent,
- * unresolved, or anything but an image data URI (an asset holding markup or
- * another data: type included).
- */
-export function resolveLogo(doc: BentoDoc, ref: unknown): string | undefined {
-  if (!isValidRef(ref)) return undefined
-  const src = ref.startsWith('asset:') ? doc.assets?.[ref.slice(6)] : ref
-  return isBrandImage(src) ? src : undefined
+/** A brand is a plain object; anything else (a string, an array, null) is no brand. */
+export function isBrandObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-/**
- * Intern inline `theme.brand.logo` / `logoDark` image data URIs into
- * `doc.assets` via `internAsset`, replacing each field with its `asset:<key>`
- * reference. Anything that is not an image data URI is left where it is.
- *
- * Returns the same `doc` reference when nothing needs interning, or a shallow
- * copy otherwise so the live document is never mutated out from under callers.
- */
-export function internBrandAssets(doc: BentoDoc): BentoDoc {
-  const brand = doc.theme?.brand
-  if (!brand) return doc
-  const internLogo = isBrandImage(brand.logo)
-  const internDark = isBrandImage(brand.logoDark)
-  if (!internLogo && !internDark) return doc
+/** The logo the top bar draws for `ref`, or `undefined` (default mark). */
+export function resolveLogo(ref: unknown): string | undefined {
+  return isBrandImage(ref) ? ref : undefined
+}
 
-  const nextBrand: Brand = { ...brand }
-  const nextDoc: BentoDoc = {
-    ...doc,
-    assets: doc.assets ? { ...doc.assets } : {},
-    theme: { ...doc.theme, brand: nextBrand },
-  }
-  if (internLogo && nextBrand.logo) nextBrand.logo = internAsset(nextDoc, nextBrand.logo)
-  if (internDark && nextBrand.logoDark) nextBrand.logoDark = internAsset(nextDoc, nextBrand.logoDark)
-  return nextDoc
+/** Only the valid fields of whatever `v` is: what the inspector edits from. */
+export function cleanBrand(v: unknown): Brand {
+  const out: Brand = {}
+  if (!isBrandObject(v)) return out
+  if (isBrandImage(v.logo)) out.logo = v.logo
+  if (isBrandImage(v.logoDark)) out.logoDark = v.logoDark
+  if (isValidName(v.name)) out.name = v.name
+  return out
 }

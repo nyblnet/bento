@@ -80,18 +80,17 @@ const compact = parseDocInputReport(JSON.stringify({ compact: true, slides: [{ e
 ok(!!compact && !('evilUnknownDocKey' in (compact.doc as any)), 'a compact document passes the same gate (unknown key dropped)')
 ok(!!compact && (compact.doc as any).docId === 'LIVE-DOCID-123', 'a compact document keeps the open deck’s identity too')
 
-// theme.brand: an image data URI (>1 KB), an asset ref and the name survive;
-// markup, remote URLs, other data: types and unknown keys drop
+// theme.brand: an inline image data URI (>1 KB) and the name survive, held
+// inline; markup, asset: refs, remote URLs, other data: types and unknown keys drop
 {
   const bigSvgUri = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${'<rect width="1" height="1"/>'.repeat(60)}</svg>`)
   const d = newDoc() as any
-  d.assets = { darkMark: 'data:image/png;base64,iVBORw0KGgo=' }
-  d.theme.brand = { logo: bigSvgUri, logoDark: 'asset:darkMark', name: 'acme/decks' }
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  d.theme.brand = { logo: bigSvgUri, logoDark: png, name: 'acme/decks' }
   const res = parseDocInputReport(JSON.stringify(d), { live, fit: false })
-  const internedRef = res?.doc.theme.brand?.logo ?? ''
-  ok(!!res && internedRef.startsWith('asset:') && res.doc.assets?.[internedRef.slice(6)] === bigSvgUri,
-    'theme.brand.logo data:image/svg+xml URI >1 KB survives the gate and is interned into doc.assets')
-  ok(!!res && res.doc.theme.brand?.logoDark === 'asset:darkMark', 'theme.brand.logoDark asset:<key> survives the document gate')
+  ok(!!res && res.doc.theme.brand?.logo === bigSvgUri && !Object.values(res.doc.assets ?? {}).includes(bigSvgUri),
+    'theme.brand.logo data:image/svg+xml URI >1 KB survives the gate and stays inline (not moved to doc.assets)')
+  ok(!!res && res.doc.theme.brand?.logoDark === png, 'theme.brand.logoDark inline PNG survives the document gate')
   ok(!!res && res.doc.theme.brand?.name === 'acme/decks', 'theme.brand.name survives the document gate')
   ok(!!res && res.report.dropped.length === 0, 'valid theme.brand reports zero drops')
 
@@ -131,11 +130,12 @@ ok(!!compact && (compact.doc as any).docId === 'LIVE-DOCID-123', 'a compact docu
   ok(!!badRes && !('extraKey' in (badRes.doc.theme.brand as any)), 'unknown key under theme.brand is dropped')
   ok(!!badRes && badRes.report.dropped.some((x: any) => x.path === '/theme/brand/logo'), 'dropped theme.brand.logo is reported')
 
-  const missingAsset = newDoc() as any
-  missingAsset.theme.brand = { logo: 'asset:does-not-exist' }
-  const missRes = parseDocInputReport(JSON.stringify(missingAsset), { live, fit: false })
-  ok(!!missRes && missRes.report.findings.findings.some((f: any) => f.code === 'missing-asset' && f.path === 'theme.brand.logo'),
-    'missing asset in theme.brand.logo is reported by validate()')
+  const assetRef = newDoc() as any
+  assetRef.assets = { k: 'data:image/png;base64,iVBORw0KGgo=' }
+  assetRef.theme.brand = { logo: 'asset:k' }
+  const aRes = parseDocInputReport(JSON.stringify(assetRef), { live, fit: false })
+  ok(!!aRes && aRes.doc.theme.brand === undefined && aRes.report.dropped.some((x: any) => x.path === '/theme/brand/logo'),
+    'an asset: reference is not a logo: dropped and reported')
 }
 
 // --- 2. the render + font walk, in a browser --------------------------------

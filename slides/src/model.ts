@@ -706,14 +706,14 @@ export interface Slide {
  *
  * Every field is optional and falls back independently to the built-in
  * `bento/slides` mark and wordmark, so existing documents remain unchanged.
- * `logo` / `logoDark` accept an embedded `data:image/…` URI or an
- * `asset:<key>` reference into `doc.assets` whose value is one (kept alive by
- * save-time pruning in `assets.ts`). A logo is only ever drawn as an <img>;
- * an SVG logo is a `data:image/svg+xml` URI. Markup, remote URLs and other
- * data: types are refused, and the top bar shows the default mark instead.
+ * `logo` / `logoDark` hold an embedded `data:image/…` URI INLINE (never in
+ * doc.assets, which an older version prunes on save; see brand.ts). A logo is
+ * only ever drawn as an <img>; an SVG logo is a `data:image/svg+xml` URI.
+ * Markup, `asset:` refs, remote URLs and other data: types are refused, and
+ * the top bar shows the default mark instead.
  */
 export interface Brand {
-  /** Topbar logo mark: "asset:<key>" or a "data:image/…" URI. */
+  /** Topbar logo mark: a "data:image/…" URI. */
   logo?: string
   /** Optional dark-chrome variant of `logo`. Falls back to `logo`, then the default mark. */
   logoDark?: string

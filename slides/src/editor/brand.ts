@@ -5,7 +5,7 @@
 // built-in `bento/slides` mark. A logo is only ever an <img> of an image data
 // URI (brand.ts resolveLogo): never markup inserted into the app's DOM.
 
-import { isValidName, resolveLogo } from '../brand'
+import { isBrandObject, isValidName, resolveLogo } from '../brand'
 import type { BentoDoc } from '../model'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -72,10 +72,11 @@ export interface Brand {
 
 /** Resolve the effective topbar branding for `doc`, for cheap change detection on `store.on('doc')`. */
 export function resolveBrand(doc: BentoDoc): Brand {
-  const brand = doc.theme?.brand
+  // a brand that is not a plain object (a string, an array) is no brand
+  const brand = isBrandObject(doc.theme?.brand) ? doc.theme.brand : undefined
   return {
-    light: resolveLogo(doc, brand?.logo),
-    dark: resolveLogo(doc, brand?.logoDark),
+    light: resolveLogo(brand?.logo),
+    dark: resolveLogo(brand?.logoDark),
     // Trim the name to make sure we don't have any superfluous spaces
     name: isValidName(brand?.name) ? brand.name.trim() : undefined,
   }

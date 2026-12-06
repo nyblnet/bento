@@ -25,7 +25,7 @@
 
 import { MODEL_KEYS } from './modelkeys.generated'
 import { FORMAT, parseDoc, type BentoDoc, type Brand, type Slide, type TokenType, type TokenValue } from './model'
-import { internBrandAssets, isValidName, isValidRef } from './brand'
+import { isValidName, isValidRef } from './brand'
 import { LIMITS, SLIDE_CHECKS, checkElementProp, sanitizeAssets, sanitizeFonts, sanitizeSlide, withDropReport, withPathSegment, type Dropped } from './untrusted'
 import { TOKEN_TYPES, protoName, tokenName } from './tokens'
 import { FROM_LIVE } from '../../kernel/src/docfields.ts'
@@ -107,8 +107,8 @@ function tokens(v: unknown, dropped: Dropped[]): BentoDoc['theme']['tokens'] {
 
 /**
  * theme.brand: data:image URIs exceed plainObject's 1 KB scalar ceiling and
- * must be held to embedded pictures (brand.ts isValidRef: asset:<key> or
- * data:image/…; never markup, remote URLs or other schemes). Each key is checked individually so one bad field
+ * must be held to embedded pictures (brand.ts isValidRef: data:image/… only;
+ * never markup, asset: refs, remote URLs or other schemes). Each key is checked individually so one bad field
  * does not cost the others.
  */
 function brand(v: unknown, dropped: Dropped[]): Brand | undefined {
@@ -121,7 +121,7 @@ function brand(v: unknown, dropped: Dropped[]): Brand | undefined {
     }
     if (k === 'logo' || k === 'logoDark') {
       if (isValidRef(x)) out[k] = x
-      else dropped.push({ path: `/theme/brand/${k}`, reason: 'invalid logo — expected asset:<key> or data:image/…' })
+      else dropped.push({ path: `/theme/brand/${k}`, reason: 'invalid logo — expected a data:image/… URI' })
     } else if (k === 'name') {
       if (isValidName(x)) out.name = x
       else dropped.push({ path: '/theme/brand/name', reason: 'invalid value — dropped' })
@@ -234,7 +234,7 @@ export function sanitizeDoc(base: Record<string, unknown>, live?: BentoDoc): { d
   if (!Array.isArray(doc.slides) || !doc.slides.length) return null
   if (!doc.size || typeof doc.size.width !== 'number' || typeof doc.size.height !== 'number') doc.size = live?.size ?? { ...DEFAULT_SIZE }
   if (!isObj(doc.theme) && live) doc.theme = live.theme
-  return { doc: internBrandAssets(doc), dropped: [...dropped, ...result.extra] }
+  return { doc, dropped: [...dropped, ...result.extra] }
 }
 
 /**
@@ -290,11 +290,6 @@ export function guardOpenedDoc(doc: BentoDoc): Dropped[] {
       out.push({ path: '/fonts', reason: 'font entries outside the CSS-value rule — dropped or trimmed' })
     }
     doc.fonts = after
-  }
-  const interned = internBrandAssets(doc)
-  if (interned !== doc) {
-    doc.assets = interned.assets
-    doc.theme = interned.theme
   }
   return out
 }
