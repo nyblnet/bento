@@ -4,6 +4,7 @@
 // copy, somebody answers it, and the sealed response comes back.
 //
 //   npm run build:single --prefix form && node scripts/test-form-browser.mjs
+//   … --collector    the same, and all of 9 and 10 (full tier: they are slow)
 //
 // WHAT THIS PROVES, in the built single file, opened from file://:
 //   1. it boots into the builder with no page error and NO request of any
@@ -27,6 +28,24 @@
 //      form copy's draft as the control); the next person starts blank; a
 //      reload brings the sealed responses back; its recovery snapshot is not
 //      the owner's; and the owner file imports both ways it can be handed back.
+//   9. (the first row in every run, the rest with --collector)
+//      one collector in several windows over one file: the three ways the
+//      first collector lost a response; no response is lost in either order,
+//      at once, or when the file changes between the read and the write; a
+//      file that is not this collector, cannot be read, or leaves no room is
+//      left byte for byte; "saved" is read back, and looked at again; and while
+//      a response is in the window only, a warning stays and closing asks.
+//      The file is a fake behind showSaveFilePicker, held by this rig. It does
+//      NOT prove how a real disk, permission prompt, synced folder or host
+//      behaves, nor anything about a second device.
+//  11. (with --collector) a save that does not finish, on the file or behind
+//      a real transaction on the browser's store: the window that has the lock
+//      keeps it and warns; the others stop waiting, write nothing, say "not
+//      saved yet", never seal twice and never go back to the answers; a late
+//      finish, a retry, an export and an import in either order lose and repeat
+//      nothing; and the moment the lock and the wait's timer meet, a permission
+//      prompt, a closed window and a browser with no locks.
+//  10. (with --collector) the language picker is off while a response is being sealed.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -40,8 +59,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const engines = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 
+const COLLECTOR = process.argv.includes('--collector')
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const SHELL = process.env.FORM_SHELL || new URL('../form/dist-single/Bento_Form.bento.html', import.meta.url).href
@@ -49,7 +70,8 @@ const NAME = 'Ada Lovelace'
 const CHOICE = 'Yes, I will be there'
 
 const tmp = mkdtempSync(join(tmpdir(), 'bento-form-rig-'))
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await engines[ENGINE].launch({ executablePath: ENGINE === 'chromium' ? process.env.CHROME_PATH : undefined, headless: true })
+const engineName = `${browser.browserType().name()} ${browser.version()}`
 try {
   // Everything the pages ask for, and nothing let out: http(s) is aborted and
   // sockets are closed, so a request is counted without ever leaving.
@@ -244,7 +266,7 @@ try {
         else break
       }
       await col.locator('[data-fill] button[type="submit"]').click()
-      await col.waitForSelector('[data-next-person]', { timeout: 5000 })
+      await col.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
       return { typing, text: await col.evaluate(() => document.documentElement.outerHTML), kept: await stored(col), saved: await col.evaluate(() => window.bento.serialize()) }
     }
     const P1 = 'Hedy Collector-One', P2 = 'Grace Collector-Two'
@@ -292,6 +314,657 @@ try {
       `the owner file imports the collector file itself, both answers readable there (${JSON.stringify(got)})`)
     const twice = await owner.evaluate((t) => window.bento.importResponses([t]), handed)
     ok(twice.added === 0 && twice.duplicate === 2, `and the responses file is the same two again (${JSON.stringify(twice)})`)
+  }
+
+  // ---- 9. one collector, several windows, one file
+  {
+    const colPath = join(tmp, 'picnic-collector.bento.html')
+    const url = pathToFileURL(colPath).href
+    const base = readFileSync(colPath, 'utf8')
+    const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([^<]*)(<\/script>)/
+    const docOf = (html) => { try { return JSON.parse(BLOCK.exec(html)[2]) } catch { return null } }
+    /** The same collector file with its document changed. */
+    const withDoc = (change) => base.replace(BLOCK, (_, a, body, z) => {
+      const d = JSON.parse(body)
+      change(d)
+      return a + JSON.stringify(d).replace(/</g, '\\u003c') + z
+    })
+    const inFile = (disk, cts) => cts.every((ct) => (docOf(disk.text)?.sealed ?? []).some((e) => e.ct === ct))
+
+    /** A context whose save picker hands out one file, held here. Like a real
+     *  one: a write lands whole at close() with a new time, and getFile() is
+     *  the file as it was when asked. */
+    const desk = async ({ store = true, picker = true, slow = false, hollow = false, limit = 0, locks = 'real' } = {}) => {
+      const c = await newContext('en')
+      const disk = { text: '', at: 1, picks: 0, reads: 0, writes: 0, fail: '', onRead: null, hold: null, asked: 0, prompt: null, let: [] }
+      const gate = () => new Promise((r) => { disk.let.push(r) })
+      /** The next write (or permission question) waits for release(). */
+      disk.stick = () => { disk.hold = gate() }
+      disk.ask = () => { disk.prompt = gate() }
+      disk.release = () => { for (const go of disk.let.splice(0)) go() }
+      await c.exposeFunction('__ask', async () => { if (disk.prompt) { disk.asked++; await disk.prompt } })
+      await c.exposeFunction('__pick', () => { disk.picks++ })
+      await c.exposeFunction('__disk', () => {
+        disk.reads++
+        if (disk.fail === 'read') return null
+        const now = { text: disk.text, at: disk.at }
+        disk.onRead?.()
+        return now
+      })
+      await c.exposeFunction('__write', async (text) => {
+        disk.writes++
+        const hold = disk.hold
+        disk.hold = null // only the first write waits
+        await hold
+        if (disk.fail === 'write') return false
+        if (disk.fail !== 'swallow') disk.text = text
+        disk.at++
+        return true
+      })
+      await c.addInitScript((o) => {
+        if (o.picker) {
+          window.showSaveFilePicker = async () => {
+            await window.__pick()
+            return {
+              kind: 'file', name: 'shared.bento.html',
+              getFile: async () => {
+                const d = await window.__disk()
+                if (!d) throw new DOMException('gone', 'NotFoundError')
+                return new File([d.text], 'shared.bento.html', { lastModified: d.at })
+              },
+              createWritable: async () => {
+                await window.__ask()
+                const parts = []
+                return { write: async (x) => { parts.push(x) }, close: async () => { if (!await window.__write(await new Blob(parts).text())) throw new Error('disk failed') }, abort: async () => {} }
+              },
+            }
+          }
+        } else delete window.showSaveFilePicker
+        if (!o.store) Object.defineProperty(window, 'indexedDB', { value: undefined })
+        // a store whose put() succeeds, with a key, and keeps nothing
+        if (o.hollow) IDBObjectStore.prototype.put = function () { return this.count() }
+        // every seal is counted; with `slow`, sealing waits until the rig lets it go
+        const real = crypto.subtle.encrypt.bind(crypto.subtle)
+        window.__seals = 0
+        const gate = o.slow ? new Promise((go) => { window.__go = go }) : null
+        crypto.subtle.encrypt = async (...a) => { window.__seals++; await gate; return real(...a) }
+        // The app's 8 s limit, shortened HERE: the app has no switch for it.
+        if (o.limit) {
+          const set = window.setTimeout.bind(window)
+          window.setTimeout = (fn, ms, ...a) => set(fn, ms === 8000 ? o.limit : ms, ...a)
+        }
+        window.__granted = 0
+        window.__aborted = 0
+        if (o.locks === 'none') Object.defineProperty(navigator, 'locks', { value: undefined })
+        else if (o.locks !== 'real') {
+          Object.defineProperty(navigator, 'locks', { value: { request: (name, opts, fn) => new Promise((res, rej) => {
+            const grant = () => { window.__granted++; Promise.resolve().then(() => fn({ name })).then(res, rej) }
+            opts.signal.addEventListener('abort', () => { window.__aborted++; if (o.locks === 'late') grant() })
+            if (o.locks === 'first') grant()
+          }) } })
+        }
+      }, { store, picker, slow, hollow, limit, locks })
+      return { c, disk }
+    }
+    const win = async (c, name, at = url) => {
+      const p = await c.newPage()
+      watch(p, name)
+      await p.goto(at)
+      await p.waitForFunction(() => window.bento?.mode)
+      return p
+    }
+    /** The owner file again, on its own, for an import that starts from what it holds. */
+    const win2 = async (path) => {
+      const p = await context.newPage()
+      watch(p, 'owner copy')
+      await p.goto(pathToFileURL(path).href)
+      await p.waitForFunction(() => window.bento?.importResponses)
+      return p
+    }
+    const fill = async (p) => {
+      await p.locator('[data-item="q-name"] input').fill('Two Windows')
+      await p.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
+    }
+    /** Through the pages in whatever language, then Submit. */
+    const send = async (p) => {
+      for (let i = 0; i < 10; i++) {
+        const next = p.locator('[data-fill] .fm-fill-nav button.fm-primary:not([type="submit"]):not([hidden])')
+        if (await next.count()) await next.click()
+        else break
+      }
+      await p.locator('[data-fill] button[type="submit"]').click()
+    }
+    /** The save after a Submit has ended, one way or the other. */
+    const settled = (p) => p.waitForSelector('.fm-fill-done[data-phase]:not([data-phase="saving"])', { timeout: 12000 })
+    /** Save the responses as their own file, and say it is there. Gives its text. */
+    const exportAndCheck = async (p, check = true) => {
+      const dl = p.waitForEvent('download', { timeout: 5000 })
+      await p.locator('[data-export]').click({ timeout: 2000 })
+      const text = readFileSync(await (await dl).path(), 'utf8')
+      if (check) await p.locator('[data-checked]').check({ timeout: 2000 })
+      return text
+    }
+    /** One person, start to finish; the new ciphertext. */
+    const submit = async (p) => {
+      // no next person: the row that needs this response fails, not the whole rig
+      if (await p.locator('[data-next-person]').count() && !await p.locator('[data-next-person]').click({ timeout: 5000 }).then(() => true, () => false)) return '(no next person)'
+      const had = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
+      await fill(p)
+      await send(p)
+      await settled(p)
+      return p.evaluate((h) => window.bento.doc.sealed.map((e) => e.ct).filter((x) => !h.includes(x))[0], had)
+    }
+    const save = async (p) => {
+      await p.evaluate(() => { document.querySelector('.fm-status').textContent = '' })
+      await p.locator('.fm-right .fm-primary').click()
+      await p.waitForFunction(() => /^(Saved|Downloaded|Could not)/.test(document.querySelector('.fm-status').textContent), null, { timeout: 5000 }).catch(() => {})
+      return p.locator('.fm-status').innerText()
+    }
+    const warns = (p) => p.locator('.fm-collect-risk').isVisible()
+    /** Whether closing this window asks first. It stays open either way. */
+    const asksToClose = async (p) => p.evaluate(() => {
+      const e = new Event('beforeunload', { cancelable: true })
+      return !window.dispatchEvent(e)
+    })
+
+    // ---- the three ways the first collector lost a response
+    const off = await desk({ store: false })
+    const a = await win(off.c, 'window A'), b = await win(off.c, 'window B')
+    const a1 = await submit(a), b1 = await submit(b)
+    const s1 = [await save(a), await save(b)]
+    ok(s1.join() === 'Saved,Saved' && inFile(off.disk, [a1, b1]),
+      `path 1: window B picks the file window A saved, and both responses are in it (${s1.join()}; A's ${inFile(off.disk, [a1])}, B's ${inFile(off.disk, [b1])})`)
+    if (COLLECTOR) {
+    try { // a step that cannot go on fails here, and section 11 still runs
+    const a2 = await submit(a)
+    const s2 = await save(a)
+    ok(s2 === 'Saved' && inFile(off.disk, [a1, b1, a2]), `path 2: window A can still save after that, and loses nothing ("${s2}")`)
+    {
+      const on = await desk()
+      const c1 = await win(on.c, 'window C'), d1 = await win(on.c, 'window D')
+      await submit(d1)
+      await save(d1)
+      const kept = await submit(c1) // in the browser's store only
+      await submit(d1) // saves the file by itself
+      ok(inFile(on.disk, [kept]), 'path 3: the save after a Submit carries what another window kept in the browser')
+      await on.c.close()
+    }
+
+    // ---- either order, at once, and a conflict between the read and the write
+    ok(await a.evaluate(() => !!navigator.locks), 'this browser has the lock the windows share (file://)')
+    const b2 = await submit(b)
+    const order = [await save(b), await save(a)]
+    const [a3, b3] = [await submit(a), await submit(b)]
+    const both = await Promise.all([save(a), save(b)])
+    ok([...order, ...both].every((x) => x === 'Saved') && inFile(off.disk, [a1, b1, a2, b2, a3, b3]) && off.disk.picks === 2,
+      `saving in the other order and at the same moment loses none of the six, with no new picker (${[...order, ...both].join()}; ${off.disk.picks} picks)`)
+    {
+      // A's write is held open while B saves: without the lock B reads the
+      // file as it was, writes, reads its own write back, and then A's lands on it
+      let go
+      off.disk.hold = new Promise((r) => { go = r })
+      const before = off.disk.writes
+      const fromA = submit(a)
+      // Bounded: a build that never writes fails this row instead of hanging the rig.
+      for (let i = 0; i < 250 && off.disk.writes === before; i++) await new Promise((r) => setTimeout(r, 20))
+      const wrote = off.disk.writes === before + 1
+      const fromB = submit(b)
+      await new Promise((r) => setTimeout(r, 700))
+      const waited = off.disk.writes === before + 1
+      go()
+      const pair = await Promise.all([fromA, fromB])
+      ok(wrote && waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (A wrote ${wrote}, waited ${waited}, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
+    }
+    ok(!await warns(a) && !await warns(b) && !await asksToClose(a), 'with everything in the file nothing warns and closing does not ask')
+
+    const env = docOf(off.disk.text).sealed[0]
+    const made = (n) => ({ ...env, ct: String(n).padStart(8, 'Z') + env.ct.slice(8) })
+    const outsider = made(1)
+    off.disk.reads = 0
+    off.disk.onRead = () => {
+      off.disk.onRead = null
+      off.disk.text = withDoc((d) => { d.sealed = [outsider] })
+      off.disk.at += 5
+    }
+    const raced = await save(a)
+    ok(raced === 'Saved' && inFile(off.disk, [a1, b1, a2, b2, a3, b3, outsider.ct]),
+      `a file changed between the read and the write is read again, and both sides are kept ("${raced}")`)
+    off.disk.reads = 0
+    off.disk.onRead = () => { off.disk.at++ } // changes every time it is looked at
+    const unsaved = await submit(a)
+    off.disk.reads = 0
+    const beaten = await save(a)
+    off.disk.onRead = null
+    ok(/^Could not save/.test(beaten) && off.disk.reads < 30 && !inFile(off.disk, [unsaved]) && await warns(a) && await asksToClose(a),
+      `a file that never holds still ends in a warning, not a loop ("${beaten.slice(0, 30)}…", ${off.disk.reads} reads)`)
+    ok(await save(a) === 'Saved' && inFile(off.disk, [unsaved]) && !await warns(a), 'and the next Save works')
+
+    // ---- saved is only true while it stays true
+    off.disk.text = withDoc((d) => { d.sealed = [outsider] }) // an older build, or another device
+    off.disk.at++
+    await a.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await a.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 3000 }).catch(() => {})
+    ok(await warns(a) && await asksToClose(a), 'a file written over after it was saved no longer counts as saved, once somebody comes back to the window')
+    ok(await save(a) === 'Saved' && inFile(off.disk, [a1, b1, a2, b2, a3, b3, outsider.ct]) && !await warns(a), 'and a Save puts everything back')
+    const ghost = await submit(a)
+    off.disk.text = withDoc((d) => { d.sealed = [outsider] })
+    off.disk.at++
+    off.disk.fail = 'swallow'
+    const claimed = await save(a)
+    ok(/^Could not save/.test(claimed) && !inFile(off.disk, [ghost]) && await warns(a), `a write that reports success and stored nothing is not "Saved" ("${claimed.slice(0, 40)}…")`)
+    off.disk.fail = ''
+    ok(await save(a) === 'Saved' && inFile(off.disk, [ghost]), 'and it is saved once the disk really writes')
+
+    // ---- both places fail
+    off.disk.fail = 'write'
+    const lost = await submit(a)
+    const risk = a.locator('.fm-collect-risk')
+    const first = [await warns(a), await a.evaluate((x) => window.bento.doc.sealed.some((e) => e.ct === x), lost)]
+    const shut = await a.locator('[data-next-person]').isDisabled()
+    await exportAndCheck(a)
+    await a.locator('[data-next-person]').click({ timeout: 5000 })
+    await a.locator('.fm-lang').selectOption('de')
+    const inGerman = await risk.innerText()
+    await a.locator('.fm-lang').selectOption('en')
+    const after = [await warns(a), await asksToClose(a)]
+    let asked = 0
+    a.once('dialog', (d) => { asked++; void d.dismiss() })
+    await a.close({ runBeforeUnload: true })
+    await new Promise((r) => setTimeout(r, 300))
+    // Both bounded: a hidden warning fails the rows below instead of ending the rig.
+    const dl = a.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await risk.locator('button').click({ timeout: 2000 }).catch(() => {})
+    const got = await dl
+    const rescued = got ? readFileSync(await got.path(), 'utf8') : ''
+    ok([...first, shut, ...after].every(Boolean) && /heruntergeladen/.test(inGerman) && asked === 1 && !a.isClosed(),
+      `with the file and the browser's store both failing, the response stays in the window, the next person waits for a checked file, the warning outlasts them and a change of language, and closing really asks (${[...first, shut, ...after].join()}, asked ${asked})`)
+    ok(rescued.includes(lost) && await warns(a), 'its only button saves the responses as their own file, and a download does not count as saved')
+    off.disk.fail = ''
+    ok(await save(a) === 'Saved' && inFile(off.disk, [lost]) && !await warns(a), 'once the disk works, Save writes it and the warning goes')
+    await off.c.close()
+
+    {
+      const x = await desk({ store: false, picker: false })
+      const p = await win(x.c, 'no file access')
+      await submit(p)
+      const got = p.waitForEvent('download')
+      const said = await save(p)
+      await got
+      ok(/^Downloaded/.test(said) && await warns(p) && /cannot check/.test(await p.locator('.fm-collect-risk').innerText()) && await asksToClose(p),
+        'a browser that can only download is told the page cannot check the copy, and closing still asks')
+      await x.c.close()
+    }
+
+    // ---- what is never written over
+    const ownerHtml = await owner.evaluate(() => window.bento.serialize())
+    const full = withDoc((d) => { d.sealed = Array.from({ length: 5000 }, (_, i) => made(i)) })
+    for (const [what, text, why, fail] of [
+      ['the owner file', ownerHtml, /not this collector/],
+      ['some other page', '<!doctype html><p>somebody else\'s page', /not this collector/],
+      ['another collector for the same form', withDoc((d) => { d.docId = '00000000-0000-4000-8000-00000000c0c0' }), /not this collector/],
+      ['this collector from a newer version', withDoc((d) => { d.version = 99 }), /not this collector/],
+      ['this collector with no room for the union', full, /full/],
+      ['a file that cannot be read', 'anything', /could not be read/, 'read'],
+    ]) {
+      const x = await desk({ store: false })
+      x.disk.text = text
+      x.disk.fail = fail ?? ''
+      const p = await win(x.c, `over ${what}`)
+      const mine = await submit(p)
+      const said = await save(p)
+      const untouched = x.disk.text === text && x.disk.at === 1
+      const own = await p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
+      ok(untouched && why.test(said) && own.join() === mine && await warns(p), `${what} is left byte for byte, the response stays here, and the page says why ("${said.slice(16, 60)}…")`)
+      x.disk.text = ''
+      x.disk.fail = ''
+      const again = await save(p)
+      ok(again === 'Saved' && x.disk.picks === 2 && inFile(x.disk, [mine]), `  and the next Save asks for another file (${again}, ${x.disk.picks} picks)`)
+      await x.c.close()
+    }
+
+    {
+      // saved to its own file, which is then swapped for something else
+      const x = await desk({ store: false })
+      const p = await win(x.c, 'swapped between saves')
+      const one = await submit(p)
+      const before = await save(p)
+      const stranger = '<!doctype html><p>not a collector'
+      x.disk.text = stranger
+      x.disk.at++
+      const two = await submit(p) // tries to save by itself
+      const left = x.disk.text === stranger && await warns(p) && await asksToClose(p)
+      const picks = x.disk.picks
+      x.disk.text = ''
+      const again = await save(p)
+      ok(before === 'Saved' && left && picks === 1 && again === 'Saved' && x.disk.picks === 2 && inFile(x.disk, [one, two]),
+        `its file swapped for another between two saves is left byte for byte; the window warns for both responses and the next Save asks for a file (${[before, left, again].join()}, ${x.disk.picks} picks)`)
+      await x.c.close()
+    }
+    {
+      const x = await desk({ picker: false, hollow: true })
+      const p = await win(x.c, 'hollow store')
+      await submit(p)
+      ok(await warns(p) && await asksToClose(p), "a browser store that reports success and kept nothing does not count as kept")
+      await x.c.close()
+    }
+
+    // ---- two windows with only the browser's store
+    {
+      const on = await desk()
+      const c1 = await win(on.c, 'window E'), d1 = await win(on.c, 'window F')
+      const cts = await Promise.all([submit(c1), submit(d1)])
+      cts.push(await submit(c1))
+      ok(!await warns(c1) && !await warns(d1), 'a response the browser really kept needs no warning')
+      await c1.close()
+      await d1.close()
+      const e1 = await win(on.c, 'window G')
+      await e1.waitForFunction(() => window.bento.doc.sealed.length >= 3, null, { timeout: 5000 }).catch(() => {})
+      const back = await e1.evaluate(() => window.bento.doc.sealed.map((x) => x.ct))
+      ok(back.length === 3 && cts.every((x) => back.includes(x)), `two windows sharing the browser's store lose nothing to each other (${back.length} of 3 back)`)
+      await on.c.close()
+    }
+
+    // ---- a change of language while a response is being sealed sends it once
+    for (const [what, at] of [['a collector', url], ['a form copy', pathToFileURL(copyFile).href]]) {
+      const x = await desk({ slow: true })
+      const p = await win(x.c, `sealing in ${what}`, at)
+      await fill(p)
+      await send(p)
+      await p.waitForFunction(() => window.__seals === 1)
+      const locked = await p.evaluate(() => {
+        const s = document.querySelector('.fm-lang')
+        if (s.disabled) return true
+        // what a person could do if it were not off
+        s.value = 'de'
+        s.dispatchEvent(new Event('change'))
+        return false
+      })
+      if (!locked) await send(p)
+      await p.waitForTimeout(100)
+      const seals = await p.evaluate(() => { window.__go(); return window.__seals })
+      await p.waitForFunction(() => !document.querySelector('.fm-lang').disabled && document.querySelector('.fm-fill-done'), null, { timeout: 10000 })
+      ok(locked && seals === 1, `${what}: the language picker is off while a response is sealed, so it is sent once (sealed ${seals}, picker off ${locked}), and back on after`)
+      await x.c.close()
+    }
+
+    } catch (e) {
+      ok(false, `the collector rows above did not finish (${String(e.message ?? e).split('\n')[0]})`)
+    }
+
+    // ---- 11. a save that does not finish, in one window, and what the others do
+    {
+      const ownerHtml = await owner.evaluate(() => window.bento.serialize())
+      const LIMIT = 600
+      const PLAIN = 'Two Windows' // what fill() types
+      /** One scenario with its own time limit and its own windows. */
+      const scenario = async (what, opts, run) => {
+        const x = await desk({ limit: LIMIT, ...opts })
+        let timer
+        try {
+          await Promise.race([run(x), new Promise((_, no) => { timer = setTimeout(() => no(new Error('scenario limit, 25 s')), 25000) })])
+        } catch (e) {
+          ok(false, `${what}: did not finish (${String(e.message ?? e).split('\n')[0]})`)
+        } finally {
+          clearTimeout(timer)
+          x.disk.release()
+          await x.c.close()
+        }
+      }
+      const cts = (p) => p.evaluate(() => window.bento.doc.sealed.map((e) => e.ct))
+      const state = (p) => p.evaluate(() => ({
+        phase: document.querySelector('.fm-fill-done')?.dataset.phase ?? 'form',
+        next: document.querySelector('[data-next-person]')?.disabled === false,
+        retry: document.querySelector('[data-retry]')?.hidden === false,
+        warning: document.querySelector('.fm-collect-risk').hidden ? '' : document.querySelector('.fm-collect-risk span').textContent,
+        status: document.querySelector('.fm-status').textContent,
+        fields: document.querySelectorAll('[data-item]').length,
+        seals: window.__seals,
+        asks: !window.dispatchEvent(new Event('beforeunload', { cancelable: true })),
+      }))
+      const locks = (p) => p.evaluate(async () => {
+        const q = await navigator.locks.query()
+        const n = (l) => l.filter((k) => k.name.startsWith('bento-form-collector-')).length
+        return `${n(q.held)} held, ${n(q.pending)} waiting`
+      })
+      const phase = (p, want) => p.waitForSelector(`.fm-fill-done[data-phase="${want}"]`, { timeout: 8000 })
+      const start = async (p) => { await fill(p); await send(p) }
+      /** Wherever this window could have left what was typed. */
+      const leaves = (p) => p.evaluate(async (plain) => {
+        const found = []
+        const look = (where, text) => { if (text.includes(plain)) found.push(where) }
+        look('page', document.documentElement.outerHTML)
+        look('fields', [...document.querySelectorAll('input, textarea, select')].map((e) => e.value).join('\n'))
+        look('document', JSON.stringify(window.bento.doc))
+        try { look('localStorage', JSON.stringify({ ...localStorage })); look('sessionStorage', JSON.stringify({ ...sessionStorage })) } catch { /* none here */ }
+        if (window.indexedDB?.databases) for (const { name } of await indexedDB.databases()) {
+          const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+          for (const s of db.objectStoreNames) look(name, JSON.stringify(await new Promise((res) => { const r = db.transaction(s).objectStore(s).getAll(); r.onsuccess = () => res(r.result) })))
+          db.close()
+        }
+        return found.join()
+      }, PLAIN)
+      /** Nothing of the owner's and nothing typed in a file that leaves. */
+      const clean = (text) => ![PLAIN, key.priv, '"priv"', '"correct"', '"responses"', 'bento/enc'].some((w) => text.includes(w))
+      /** Stop the recovery store with a real transaction, kept alive by its own requests. */
+      const holdStore = async (c) => {
+        const h = await win(c, 'store holder')
+        await h.evaluate(() => new Promise((res, rej) => {
+          const r = indexedDB.open('bento-form-autosave')
+          r.onerror = () => rej(r.error)
+          r.onsuccess = () => {
+            const s = r.result.transaction('recovery', 'readwrite').objectStore('recovery')
+            window.__hold = true
+            const spin = () => { if (window.__hold) s.count().onsuccess = spin }
+            spin()
+            res()
+          }
+        }))
+        return () => h.evaluate(() => { window.__hold = false })
+      }
+
+      for (const kind of ['file', 'file, no browser store', 'browser store']) {
+        await scenario(`stuck ${kind}`, { store: kind !== 'file, no browser store' }, async (x) => {
+          const a = await win(x.c, 'window A'), b = await win(x.c, 'window B')
+          let free = () => x.disk.release()
+          if (kind === 'browser store') free = await holdStore(x.c)
+          else {
+            await save(a) // A has its file, and its status says "Saved"
+            x.disk.stick()
+          }
+          const before = x.disk.text
+          await start(a)
+          await a.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
+          const sa = await state(a)
+          if (kind === 'file') {
+            ok(sa.phase === 'kept' && /kept in this browser, but not in the file/.test(sa.warning) && !sa.asks && sa.status === '',
+              `stuck ${kind}: A's browser copy was read back, so A says it is there and not in the file, closing need not ask, and the old "Saved" is gone (${JSON.stringify(sa)})`)
+          } else {
+            ok(sa.phase === 'unsaved' && /taking a long time/.test(sa.warning) && sa.asks && sa.status === '' && !sa.next,
+              `stuck ${kind}: A warns while its save is still running, closing asks, nobody goes on, and no old "Saved" stays (${JSON.stringify(sa)})`)
+          }
+
+          await start(b)
+          await phase(b, 'unsaved').catch(() => {}) // the row below checks it
+          const sb = await state(b)
+          const mine = await cts(b)
+          ok(!!sb.warning && sb.asks && !sb.next && sb.retry && sb.fields === 0 && sb.seals === 1 && mine.length === 1 && /another window/.test(sb.warning),
+            `stuck ${kind}: B stops waiting and says "not saved yet", with the answers gone from the page and no way on (${JSON.stringify(sb)})`)
+          const held = await locks(b)
+          await b.locator('[data-retry]').click()
+          await b.waitForFunction(() => document.querySelector('.fm-fill-done').dataset.phase === 'saving', null, { timeout: 2000 }).catch(() => {})
+          await phase(b, 'unsaved')
+          const tried = await state(b)
+          ok(held === '1 held, 0 waiting' && await locks(b) === '1 held, 0 waiting' && x.disk.text === before && tried.seals === 1 && (await cts(b)).join() === mine.join(),
+            `stuck ${kind}: A still holds the lock, B wrote nothing, and "Try again" sealed nothing again (${held}; ${tried.seals} seal)`)
+
+          const picks = x.disk.picks
+          const early = await exportAndCheck(b, false)
+          const unticked = await state(b)
+          await b.locator('[data-checked]').check({ timeout: 2000 }).catch(() => {}) // the row below checks it
+          const ticked = await state(b)
+          ok(early.includes(mine[0]) && clean(early) && !unticked.next && unticked.asks && /cannot check/.test(unticked.warning)
+            && ticked.next && ticked.phase === 'unsaved' && ticked.asks && !!ticked.warning && x.disk.picks === picks,
+          `stuck ${kind}: the exported file holds B's response and nothing plain or of the owner's; only a checked file lets the next person start, and it still does not count as saved (${JSON.stringify(ticked)})`)
+
+          await b.locator('[data-next-person]').click()
+          await start(b)
+          await phase(b, 'unsaved')
+          const second = await state(b)
+          const both = await cts(b)
+          const late = await exportAndCheck(b)
+          ok(both.length === 2 && second.seals === 2 && !second.next && second.asks && both.every((ct) => late.includes(ct)) && clean(late),
+            `stuck ${kind}: a second unsaved response follows the same rules, and its export has both (${JSON.stringify(second)})`)
+
+          await free()
+          await b.locator('[data-retry]').click({ timeout: 2000 }).catch(() => {}) // it may have retried already
+          // with no browser store and no file yet, B has nowhere to keep it until Save
+          const nowhere = kind === 'file, no browser store'
+          if (nowhere) await settled(b)
+          else await phase(b, 'kept')
+          const lone = (await state(b)).phase
+          await phase(a, 'kept')
+          const saved = [await save(a), await save(b)]
+          await phase(b, 'kept')
+          ok(lone === (nowhere ? 'unsaved' : 'kept'), `stuck ${kind}: once A lets go, B's retry ${nowhere ? 'has nowhere to keep it and still says so, until Save picks a file' : 'keeps it'} (${lone})`)
+          const all = [...new Set([...await cts(a), ...both])]
+          const inDoc = docOf(x.disk.text).sealed.map((e) => e.ct)
+          const after = [await state(a), await state(b)]
+          ok(saved.join() === 'Saved,Saved' && all.length === 3 && inDoc.length === 3 && new Set(inDoc).size === 3 && all.every((ct) => inDoc.includes(ct))
+            && after.every((s) => !s.warning && !s.asks),
+          `stuck ${kind}: A finishes late, after B gave up and tried again, and all three responses are in the file once (${saved.join()}; ${inDoc.length} in the file)`)
+          const left = [await leaves(a), await leaves(b)].join('')
+          ok(left === '' && clean(x.disk.text), `stuck ${kind}: nothing typed is in either page, its storage or the file ("${left}")`)
+
+          // the exported file and the collector file, imported in both orders
+          const orders = []
+          for (const texts of [[late, x.disk.text], [x.disk.text, late]]) {
+            const path = join(tmp, `owner-${kind.replace(/\W+/g, '')}-${orders.length}.bento.html`)
+            writeFileSync(path, ownerHtml)
+            const o = await win2(path)
+            const n0 = await o.evaluate(() => Object.keys(window.bento.doc.responses ?? {}).length)
+            const got = []
+            for (const text of texts) got.push(await o.evaluate((v) => window.bento.importResponses([v]), text))
+            const n1 = await o.evaluate(() => Object.keys(window.bento.doc.responses ?? {}).length)
+            orders.push(`${n1 - n0} new ids, ${got.map((g) => `${g.added}+${g.duplicate}`).join(' then ')}`)
+            await o.close()
+          }
+          ok(orders[0] === '3 new ids, 2+0 then 1+2' && orders[1] === '3 new ids, 3+0 then 0+2',
+            `stuck ${kind}: imported in either order, the export and the collector file give three responses, each once (${orders.join(' | ')})`)
+        })
+      }
+
+      await scenario('B closed while it waits', { store: false, limit: 4000 }, async (x) => {
+        const a = await win(x.c, 'window A'), b = await win(x.c, 'window B')
+        await save(a)
+        x.disk.stick()
+        await start(a)
+        await start(b)
+        await phase(b, 'saving')
+        const asks = (await state(b)).asks
+        const waiting = await locks(a)
+        await b.close()
+        await new Promise((r) => setTimeout(r, 300))
+        const gone = await locks(a)
+        x.disk.release()
+        await phase(a, 'kept')
+        ok(asks && waiting === '1 held, 1 waiting' && gone === '1 held, 0 waiting' && await locks(a) === '0 held, 0 waiting' && inFile(x.disk, await cts(a)),
+          `B, closed while it waits, was asked first, leaves the queue, and A finishes as usual (${waiting}; then ${gone})`)
+      })
+
+      await scenario('a queued Save outlives the Submit that gave up', { store: false, limit: 1500 }, async (x) => {
+        const a = await win(x.c, 'window A'), b = await win(x.c, 'window B')
+        await save(a)
+        x.disk.stick()
+        await start(a)
+        await start(b)
+        await new Promise((r) => setTimeout(r, 900))
+        await b.evaluate(() => document.querySelector('.fm-right .fm-primary').click())
+        await new Promise((r) => setTimeout(r, 900)) // Submit's wait is over; the Save's is not
+        const mid = await locks(a)
+        x.disk.release()
+        await phase(b, 'kept')
+        await phase(a, 'kept')
+        const sealed = docOf(x.disk.text).sealed.map((e) => e.ct)
+        ok(mid === '1 held, 1 waiting' && (await state(b)).seals === 1 && sealed.length === 2 && new Set(sealed).size === 2 && inFile(x.disk, await cts(b)),
+          `a Save queued before B's Submit gave up still saves, and the response is in the file once (${mid}; ${sealed.length} in the file)`)
+      })
+
+      await scenario('the lock arrives just after the wait ran out', { store: false, locks: 'late' }, async (x) => {
+        const p = await win(x.c, 'late lock')
+        await start(p)
+        await phase(p, 'unsaved')
+        await p.locator('.fm-right .fm-primary').click()
+        await p.waitForFunction(() => /Not saved yet/.test(document.querySelector('.fm-status').textContent), null, { timeout: 5000 }).catch(() => {})
+        const s = await state(p)
+        ok(await p.evaluate(() => window.__granted) >= 2 && x.disk.writes === 0 && /another window/.test(s.status) && s.asks && !!s.warning,
+          `a lock given after the wait ran out is handed back unused: nothing is written and B says "not saved yet" (${x.disk.writes} writes, "${s.status}")`)
+      })
+
+      await scenario('the lock arrives first', { store: false, locks: 'first' }, async (x) => {
+        const p = await win(x.c, 'early lock')
+        await save(p)
+        x.disk.stick()
+        await start(p)
+        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
+        const s = await state(p)
+        const aborted = await p.evaluate(() => window.__aborted)
+        x.disk.release()
+        await phase(p, 'kept')
+        ok(aborted === 0 && /taking a long time/.test(s.warning) && !/another window/.test(s.warning + s.status) && inFile(x.disk, await cts(p)),
+          `a save that has started is never cancelled by the wait's timer, and never reported as a wait (${aborted} cancelled, "${s.warning.slice(0, 40)}…")`)
+      })
+
+      await scenario('lock and timer together, for real', { store: false, limit: 250 }, async (x) => {
+        const a = await win(x.c, 'window A'), b = await win(x.c, 'window B')
+        await save(a)
+        await save(b)
+        let gave = 0
+        for (let i = 0; i < 6; i++) {
+          x.disk.stick()
+          const n = x.disk.writes
+          if (await a.locator('[data-next-person]').count()) await a.locator('[data-next-person]').click({ timeout: 5000 })
+          await start(a)
+          for (let k = 0; k < 100 && x.disk.writes === n; k++) await new Promise((r) => setTimeout(r, 10))
+          if (await b.locator('[data-next-person]').count()) await b.locator('[data-next-person]').click({ timeout: 5000 })
+          const t = new Promise((r) => setTimeout(r, 230 + i * 12)).then(() => x.disk.release())
+          await start(b)
+          await t
+          await b.waitForSelector('.fm-fill-done[data-phase]:not([data-phase="saving"])', { timeout: 5000 })
+          if ((await state(b)).phase === 'unsaved') { gave++; await b.locator('[data-retry]').click({ timeout: 2000 }).catch(() => {}) }
+          await phase(b, 'kept')
+          await phase(a, 'kept')
+        }
+        const sealed = docOf(x.disk.text).sealed.map((e) => e.ct)
+        ok(sealed.length === 12 && new Set(sealed).size === 12 && (await state(b)).seals === 6,
+          `with the real lock let go around the moment the wait ends, six rounds lose and repeat nothing (${sealed.length} of 12 in the file; B gave up ${gave} time(s))`)
+      })
+
+      await scenario('a permission prompt left open', { store: false }, async (x) => {
+        const p = await win(x.c, 'permission prompt')
+        await save(p)
+        const n = x.disk.writes
+        x.disk.ask()
+        await start(p)
+        await p.waitForSelector('.fm-collect-risk:not([hidden])', { timeout: 8000 }).catch(() => {}) // the row below checks it
+        await new Promise((r) => setTimeout(r, LIMIT * 2))
+        const s = await state(p)
+        const held = await locks(p)
+        const quiet = x.disk.writes === n && x.disk.asked === 1
+        x.disk.release()
+        await phase(p, 'kept')
+        ok(quiet && held === '1 held, 0 waiting' && !/could not|failed|error/i.test(s.warning + s.status) && x.disk.writes === n + 1 && x.disk.asked === 1 && inFile(x.disk, await cts(p)),
+          `a permission prompt can stay open past the limit: nothing is cancelled, repeated or called a failure, and it is written once when allowed ("${s.warning.slice(0, 44)}…"; ${x.disk.writes - n} write)`)
+      })
+
+      await scenario('no locks', { locks: 'none' }, async (x) => {
+        const p = await win(x.c, 'no locks')
+        await start(p)
+        await phase(p, 'unsaved')
+        const s = await state(p)
+        ok(s.next && !!s.warning && s.asks && !/another window/.test(s.warning), `a browser with no locks is as it was: it warns, closing asks, and the next person can start (${JSON.stringify(s)})`)
+      })
+    }
+    } else await off.c.close()
   }
 
   // ---- 6. one of each later question type, through the real controls
@@ -533,5 +1206,6 @@ try {
   rmSync(tmp, { recursive: true, force: true })
 }
 
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\n${engineName}`)
+console.log(`${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

@@ -183,6 +183,8 @@ function mutate(mu: Mutant): string | null {
 }
 
 const filter = process.argv[2]
+// a name that came out empty (an unset variable) must not select every mutant
+if (filter !== undefined && !filter.trim()) { console.log('an empty mutant name: give a name, or no argument at all for every mutant'); process.exit(1) }
 const chosen = filter ? MUTANTS.filter((x) => x.name.includes(filter)) : MUTANTS
 if (filter && !chosen.length) { console.log(`no mutant matches "${filter}"`); process.exit(1) }
 ok(new Set(MUTANTS.map((x) => x.name)).size === MUTANTS.length, `mutant names are unique (${MUTANTS.length})`)

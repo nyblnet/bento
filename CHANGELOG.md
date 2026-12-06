@@ -11,6 +11,11 @@ pre-1.0.
 
 ## [Unreleased]
 
+## [1.3.1] — 2026-12-05
+
+- **Security: update this file. This release fixes issues in live editing
+  found in our own review.** What they were is described here once people
+  have had time to update.
 - **Speaker notes start folded, and fold out of the way.** A new editor
   opens with the whole canvas; folded, the notes take no room at all. A notes
   button beside Slideshow shows and hides them, and carries a dot when the

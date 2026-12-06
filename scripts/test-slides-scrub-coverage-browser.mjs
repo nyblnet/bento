@@ -34,37 +34,45 @@ try {
   await p.goto(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url).href)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-stage-scale [data-el-id]'))
 
+  // The walk runs inside the page: a thumbnail or layer-row click rebuilds the
+  // inspector synchronously (store events, panels.ts rebuild), so the fields read
+  // right after a click are the ones that click put there.
   // Fields with no handle in the inspector as it stands, named by section and caption.
-  const orphans = () => p.$$eval('.ed-props input.ed-num', (inputs, exempt) => inputs
-    .filter((i) => !i.matches(exempt) && i.offsetParent !== null)
-    .filter((i) => {
-      const own = i.closest('.ed-row, .ed-mini')
-      const label = own?.querySelector(':scope > .ed-scrub')
-      const chip = [i.previousElementSibling, i.nextElementSibling].some((n) => n?.classList.contains('ed-scrub'))
-      return !(label && (own.matches('.ed-mini') || own.querySelectorAll("input.ed-num").length === 1)) && !chip
-    })
-    .map((i) => i.closest('.ed-row')?.firstElementChild?.textContent || i.title || i.placeholder || '(no caption)'), EXEMPT)
+  const walk = (exempt) => p.evaluate((exempt) => {
+    const orphans = () => [...document.querySelectorAll('.ed-props input.ed-num')]
+      .filter((i) => !i.matches(exempt) && i.offsetParent !== null)
+      .filter((i) => {
+        const own = i.closest('.ed-row, .ed-mini')
+        const label = own?.querySelector(':scope > .ed-scrub')
+        const chip = [i.previousElementSibling, i.nextElementSibling].some((n) => n?.classList.contains('ed-scrub'))
+        return !(label && (own.matches('.ed-mini') || own.querySelectorAll("input.ed-num").length === 1)) && !chip
+      })
+      .map((i) => i.closest('.ed-row')?.firstElementChild?.textContent || i.title || i.placeholder || '(no caption)')
+    const count = () => document.querySelectorAll('.ed-props input.ed-num').length
+    const found = orphans().map((o) => ['(slide panel)', o])
+    let fields = count()
+    const rows = document.querySelectorAll('.ed-layers .ed-layer').length
+    for (let r = 0; r < rows; r++) {
+      const row = document.querySelectorAll('.ed-layers .ed-layer')[r]
+      const name = row.textContent?.trim()
+      row.click() // the Layers section may be folded; selecting is not what is under test
+      fields += count()
+      for (const o of orphans()) found.push([`"${name}"`, o])
+    }
+    return { found, fields, rows }
+  }, exempt)
 
   const slides = await p.evaluate(() => window.bento.doc.slides.length)
   const seen = new Set()
-  let fields = 0
+  let fields = 0, rows = 0
   for (let s = 0; s < slides; s++) {
     await p.locator('.ed-sidebar .ed-thumb').nth(s).click()
-    await p.waitForTimeout(250)
-    await p.keyboard.press('Escape'); await p.waitForTimeout(150)
-    const where = (what) => `slide ${s + 1} ${what}`
-    for (const o of await orphans()) seen.add(`${where('(slide panel)')}: ${o}`)
-    fields += await p.locator('.ed-props input.ed-num').count()
-    const rows = await p.locator('.ed-layers .ed-layer').count()
-    for (let r = 0; r < rows; r++) {
-      const row = p.locator('.ed-layers .ed-layer').nth(r)
-      const name = (await row.textContent())?.trim()
-      await row.evaluate((n) => n.click()) // the Layers section may be folded; selecting is not what is under test
-      await p.waitForTimeout(150)
-      fields += await p.locator('.ed-props input.ed-num').count()
-      for (const o of await orphans()) seen.add(`${where(`"${name}"`)}: ${o}`)
-    }
+    await p.keyboard.press('Escape')
+    const w = await walk(EXEMPT)
+    for (const [what, o] of w.found) seen.add(`slide ${s + 1} ${what}: ${o}`)
+    fields += w.fields; rows += w.rows
   }
+  ok(rows > slides, `the walk selected every layer row (${rows} across ${slides} slides)`)
   ok(fields > 100, `the walk saw the inspector's numeric fields (${fields} across ${slides} slides)`)
   ok(seen.size === 0, `every numeric field has a scrub handle${seen.size ? ':\n          ' + [...seen].join('\n          ') : ''}`)
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)

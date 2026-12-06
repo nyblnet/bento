@@ -349,3 +349,10 @@ runs:
       # refusal without a green sweep is held in place.
       shell: bento-step {0}
       run: node scripts/test-check.mjs
+
+    - name: A local run never changes the clone (mutants)
+      # Each mutant brings back a fetch that cuts a shared clone's history, or
+      # a quick-check base taken from the wrong branch. Its clones are its own,
+      # over file:// only. The rows themselves run in the step above.
+      shell: bento-step {0}
+      run: node scripts/test-check.mjs --mutants

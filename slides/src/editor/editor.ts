@@ -287,8 +287,8 @@ export class Editor {
       toasts.update(session.peers())
     })
     // the relay refused something (too big, room full, throttled) — the user
-    // needs to know, because for the permanent codes their change stays in
-    // this copy and never reaches anyone else
+    // needs to know: a change too large on its own stays in this copy only;
+    // after a full room or failed storage it is kept and sent again
     session.onNotice((n) => {
       let text = syncNoticeText(n)
       // pictures still uploading are informational here (see syncNoticeText)
@@ -312,11 +312,26 @@ export class Editor {
     // an embedded view blocks every connection: no relay socket, no retry
     // loop, unless its host declared a relay (kernel net.ts hostRelay)
     if (sandboxed() && hostRelay() === null) return
-    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport()) {
+    if (sharingOn(this.store) && this.session.shareEligible() && !onlineTransport() && this.relayReachable()) {
       joinFromDoc(this.session, this.store)
       this.wireOnlineStatus()
     }
     this.useIdentityHere()
+  }
+
+  /**
+   * In an embedded view only the relay its host declared can be reached, so a
+   * session on any other relay starts no transport there: it would close at
+   * once, and the Share button would read "Connecting…" for good.
+   */
+  private relayReachable(): boolean {
+    if (!sandboxed()) return true
+    try {
+      const u = new URL(this.store.doc.collab?.room ?? '')
+      return `${u.protocol}//${u.host}` === hostRelay()
+    } catch {
+      return false
+    }
   }
 
   /** the document whose open carries our bento/id identity, if any */
@@ -4990,10 +5005,10 @@ export class Editor {
 }
 
 /**
- * Turn a relay refusal into a sentence. Honest about the consequence: for the
- * permanent codes the change lives on in THIS copy only — collaborators will
- * never receive it, and no later sync repairs that. Built at display time
- * because t() must never be frozen into a module-level const.
+ * Turn a relay refusal into a sentence. Honest about the consequence: a change
+ * too large on its own lives on in THIS copy only. After a full room or failed
+ * storage the session keeps it and sends it again (it may be refused again).
+ * Built at display time because t() must never be frozen into a module-level const.
  */
 /**
  * Turn a pack-install failure into a sentence. Built at display time because
@@ -5024,14 +5039,17 @@ function syncNoticeText(n: import('../sync/session').SyncNotice): string {
       // "that change" would blame an edit that is fine. The count of pictures
       // still uploading is informational (the transient offload window), not
       // the cause.
+      // One change too large on its own: it used a sequence number, so this
+      // session's later changes wait behind it for everyone else. A reopened deck
+      // starts a new session, whose changes go through.
       if (n.snapshot) return t('This deck is too large to share live in one piece. Your changes are saved in your copy, but a collaborator joining now may not receive the whole deck.')
       return n.media
-        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.')
-        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it.')
+        ? t('That image is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
+        : t('That change is too large to share live (about 1 MB max). It’s saved in your copy, but collaborators won’t see it, or your later changes in this session. Reopen the deck to keep sharing.')
     case 'room-full':
-      return t('This live session has run out of room. Your change is saved in your copy, but collaborators won’t see it.')
+      return t('This live session is full, so your latest change hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'storage-failed':
-      return t('The live session couldn’t store that change. It’s saved in your copy, but collaborators won’t see it.')
+      return t('The live session couldn’t store your latest change, so it hasn’t reached collaborators yet. It’s kept in your copy and will be sent again when the session reconnects.')
     case 'rate-limited':
       return t('Too many changes at once — live sync is catching up.')
   }

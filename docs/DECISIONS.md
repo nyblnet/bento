@@ -17876,6 +17876,53 @@ identity port (`home/web/src/idport.ts`).
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
 
+## 2026-11-30 — Release history: `unsafe` marks (the security floor)
+
+A release found to have a known security problem is MARKED in the signed
+release history, so a host can refuse to run it and offer the release that
+fixes it.
+
+- **The mark lives in the history, not a separate file.** One new optional
+  top-level list `unsafe` in the `history.json` payload, each item exactly
+  `{version, fixed, at, ref}`. `v` stays 1 (additive). A second signed file
+  would need its own type tag, its own anti-rollback state and its own fetch,
+  and could disagree with the history it refers to; inside the history the
+  mark is atomic with the release that fixes it and rides every existing path.
+- **The floor is a set, not a number.** A release is below the floor iff it is
+  marked. `fixed` must be a strictly newer release in the same history, so the
+  newest release can never be marked and "open it in the newest" is always
+  well-defined.
+- **A fix can be marked later.** If the release that fixed an earlier one turns
+  out to have a problem too, it is marked with its own newer fix; the older
+  mark keeps naming it, unchanged. Because every `fixed` is strictly newer, a
+  chain of marks can't loop and always ends at an unmarked release. Requiring
+  an unmarked `fixed` would combine with permanent marks so that a bad fix
+  could never be marked at all.
+- **Strict grammar.** The payload's top-level keys are exactly `app`, `v`,
+  `releases` and the optional `unsafe`; anything else is refused, so a typo
+  can never silently drop a mark. Marks are unique, newest-first, at most 256;
+  `ref` is an advisory id (letters, digits, `.`, `_`, `-`, at most 40), the
+  only mark text a host shows.
+- **A mark is permanent.** `acceptHistory` refuses an incoming history that
+  lacks or changes a held mark, even at the same newest release: a mark may be
+  added without a new release, so "the newest version did not go back" alone
+  would let a replay of the pre-mark history lift it.
+- **The genuine verdict carries the mark.** `verifyServed` and
+  `verifyServedHeld` answer `genuine` with a required `unsafe` field (the mark,
+  or null). Genuine still means "this is our release"; the floor is the host's
+  second question. The type makes a TypeScript host see the field; it does not
+  make any host act on it. At this entry NO host refuses a marked release.
+  bento/home in a browser is the first to enforce marks. The browser extension
+  (plain JavaScript: its `prepare()` reads only `genuine` and would run a marked
+  release) and the native hosts do not: each must refuse marked releases
+  before it launches.
+- **Shipped behaviour is unchanged.** No shipped app imports gate 1, published
+  histories carry no marks and verify exactly as before, and neither the update
+  manifest nor the shipped self-updater changes. Native hosts parse histories
+  leniently today and must port these rules before they offer identity.
+- Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
+  `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
+  corpus) and five mutants in `scripts/test-gate1-mutants.ts`.
 ## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
 
 Replaces two "known limits" of *files in messages* and the pin cleanup rule of
@@ -17973,6 +18020,26 @@ there is no route to delete either. An upload already running is not stopped.
 - **A reply or forward quotes text.** The composer has no HTML, so nothing from
   a message's markup leaves the sealed frame that way.
 
+## 2026-11-30: slides opts in to a host's declared relay
+
+Follows the kernel entry on `window.__bentoHostNet` (#1016), which said no app
+called `allowHostRelay()` yet. Slides now does, once, at boot (#1052).
+
+- **With no declaration nothing changes.** An embedded view (framed, opaque,
+  no storage) opens no socket, as before. No production host declares a
+  relay: bento/home's production frame declares `relay: null`.
+- **In an embedded view the editor does not join another relay by itself.**
+  The share gate and `collab.on` apply as they do everywhere else. The kernel
+  refuses any relay but the declared one on every path, sharing from the Share
+  panel included, so no socket opens. The editor's check only keeps its
+  automatic join (`tryJoin`) from starting a transport the kernel would close
+  at once.
+- **An audience copy joins by its own path** (`audienceMode` in main.ts), not
+  the editor's, so there the kernel's rule on the declaration is what holds it.
+- spaces and type do not opt in yet. dash stays out.
+
+Guarded by `scripts/test-slides-host-relay.mjs` and the `[policy]` rows of
+`scripts/test-net-hostrelay.ts`.
 ## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
 
 - **One way out, with an exact check.** `outgoing()` filters account fields
@@ -18131,3 +18198,205 @@ its leaves in the directory's write paths
   the same thing (one date never changes a series). Every stored copy must
   allow it. An event with no organiser is the person's own: no message may
   change it. One-date changes are refused, not applied, for now.
+
+## 2026-11-30 — A check run locally never changes the clone, and its base is the right commit or it stops
+
+The Gate parity step ran `git fetch --depth=1 origin main`, which CI's
+two-commit checkout needs. `check.mjs` runs CI's steps on people's machines
+too, and there that fetch marked the whole clone shallow, for every worktree
+sharing it. With main's history cut off, `check.mjs --affected` found no
+merge-base with origin/main, fell back to a stale local `main` without saying
+so, and planned from 1,547 changed files instead of 6.
+
+- **Only a checkout CI made may be fetched into** (`scripts/lib/ci-fetch.mjs`,
+  now behind test-gate-parity and test-dash-dates-oldshell). `CI=1` is not
+  enough (people set it), nor are GITHUB_WORKSPACE and RUNNER_TEMP (check.mjs
+  sets both). It takes the runner's own variables AND a clone that is already
+  shallow with no other worktree. Anywhere else a rig uses what the clone has,
+  and fails, never skips, when that is not enough.
+- **The base is never swapped for another.** With none given it is the
+  merge-base with origin/main; with no origin/main, no such commit or no
+  common ancestor, the check stops before running anything (exit 2). It never
+  tries local `main`. The full base sha, where it came from and the number of
+  changed files are printed.
+- **Shallow clones.** No base is computed in one, even when git finds a
+  merge-base: in cut history it can be the wrong one. The stop gives the
+  repair (`git fetch --unshallow origin main`) and warns that it downloads
+  history and changes the clone for every worktree; the check never runs it. A
+  given base that is present is still used, and a local run prints the same
+  warning.
+- **A worktree is safe only once it has this change.** The check runs each
+  checkout's own steps, so an older branch or commit still has the old fetch.
+- `--affected --head REV` takes its default base from REV, not from HEAD.
+- Guarded by the clone rows in `scripts/test-check.mjs`
+  (`scripts/lib/check-clones.mjs`: real clones over file:// only) and their
+  mutants (`--mutants`, full tier).
+
+## 2026-11-30 — bento/form: a collector never overwrites responses it has not read
+
+Provisional (recommended). The collector first merged in #1057 could lose
+responses when it was open in two windows: a first Save wrote over the file
+another window had saved without reading it, that window still counted as
+saved and could not save to the file again, and the save after a Submit ran
+before the browser's copy was merged.
+
+- **Read, take everything in, write, read back.** Before every write the
+  browser's copy and the file are merged into the document (`absorbSealed()`,
+  all or nothing), under one Web Lock shared by the collector's windows. If the
+  union does not fit, that copy is not written over.
+- **Only the same collector is written over**: same form, same `docId`, not a
+  newer format version. Any other non-empty file, and one that cannot be read,
+  is left untouched and let go, so the next Save asks for another file and does
+  not reconnect to the refused one.
+- **A file that changed between the read and the write** is read and merged
+  again, up to three attempts. After that the responses stay in the window,
+  with the warning and a button that saves them as their own file.
+- **"Saved" means a read showed it.** A file or recovery write counts only
+  after it is read back with every response. A download never counts. Any read
+  of the file resets "saved" until a write is confirmed, and both copies are
+  checked again when the window gets focus. Exception: a password-protected
+  collector, which this app never writes, has a file the app cannot read back.
+  It relies on the kernel's own refusal and keeps no recovery copy.
+- **The app picks the file for a first Save**, because the kernel's `saveFile`
+  picks and writes in one step. It uses the kernel's exported picker id and
+  `adoptFileHandle`, with no kernel change.
+- **Not closed, and the README says so:** another device on a synced file, an
+  older build in another window, a program that ignores the lock, and a browser
+  without Web Locks. Without locks, the browser's copy never counts as saved,
+  but a file that is read back still does.
+- **The language picker is off while a response is being sealed**, so a redraw
+  cannot send it twice.
+
+## 2026-11-30 — bento/form: only a collector's WAIT for the window lock is limited
+
+Provisional (recommended). A file or IndexedDB call that never returned while
+one window held the lock left every other window's Submit and Save waiting
+behind it, and a save in progress hid the warning.
+
+- **The lock is never stolen, let go or skipped while a write might still
+  land.** An AbortSignal ends only a waiting request. `started` and `gaveUp`
+  are checked against each other, so a lock that arrives as the wait ends
+  either runs or is handed back unused. A save that never finishes keeps the
+  lock until its window closes.
+- **8 seconds, for the wait and for a window's own save.** Measured with a real
+  file handle (OPFS), IndexedDB and lock: up to 36 ms for a small collector, up
+  to 1.6 s for a 32 MB one on a CPU slowed six times. Network and cloud drives
+  were not measured. Passing the limit shows a warning and cancels nothing.
+- **Submit seals; keeping is separate.** The answers leave the page once they
+  are sealed, and the next screen never leads back to them. A retry stores the
+  envelope already held.
+- **While a window waits, its new response is only in memory.** Writing the
+  recovery copy without the lock could lose another window's response, and one
+  record per response would be a new storage format.
+- **The next person waits** for a response to be read back from the file or the
+  browser's copy, or for somebody to confirm the downloaded file. That
+  confirmation never counts as saved. The download is the existing responses
+  file, which the owner imports by response id, and it never touches the save
+  file. Where there are no locks, nothing waits: as before, one window only.
+
+## 2026-12-01 — bento/draw: how a drawing opens on a phone
+
+Provisional (recommended).
+
+- **Readable before whole.** At phone width (700 px and under) a drawing opens
+  as wide as the screen but never below 80%, from its top left corner, or from
+  its first shape when that corner is empty. One that is readable whole is
+  shown whole. "Fit the page" always shows everything, and may zoom further
+  out than the zoom controls do.
+- **The starting view is worked out, never kept.** Only a move the reader
+  makes is remembered, in the browser. The file holds no view at any width.
+- **Nothing scrolls sideways.** What does not fit goes into a menu, so each
+  command still has a name and a place in the tab order. Page tabs become a
+  menu, which also makes renaming a page possible without a double-click.
+- **Dropdowns draw their own control there.** WebKit ignores `min-height` on
+  a native one and draws it 23 px tall.
+
+Guarded by section N of `scripts/test-draw-editor-browser.mjs`, in Chromium
+and WebKit.
+
+## 2026-12-01 — bento/draw: adding shape kinds
+
+Provisional (recommended).
+
+- **A new kind is not a new version.** The build before these kinds was tried
+  on a file that used them, with fields of their own: it drew rectangles, and
+  after edits, copies, undo and a save every kind and field was still there.
+- **A kind's outline is said once.** `kinds.ts` makes the drawn path and the
+  `hull` connectors meet from the same steps. A hull is for new kinds only:
+  one on an older kind would move existing connectors under router rule set
+  1. A hash of the first 21 kinds' routes, made with the code before hulls,
+  holds that.
+- **All of them are our own drawings.** No vendor's marks or icon sets.
+  Network kinds are a card with a small picture over the label.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-svg.ts` and
+section O of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-01 — bento/draw: connector rule set 2
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Both turned shapes and going around shapes are rule set 2.** They were
+  planned as 2 and 3. Together, a drawing is re-routed once, and an older
+  build meets one new number, not two. The price is that the whole search is
+  frozen at the same time, so golden routes hold it to exact points in node,
+  Chromium and WebKit.
+- **New drawings get 2. Existing ones keep 1** until the person re-routes
+  them, as one undo step. A file that names no rules gets 1, never the newest.
+- **Rule set 1's line is kept unless it runs through something**, and is also
+  the fallback. With nothing in the way and nothing turned, the two agree
+  byte for byte.
+- **Limits are counts and distances, never time**: 40 shapes near a stretch,
+  4,000 steps for a connector, 600 px out. A time limit would draw different
+  lines on a slower machine. The search is on whole hundredths of a px, equal
+  costs are decided by position, and storage order cannot matter. Turning
+  uses a fixed polynomial, because engines may round sine and cosine
+  differently.
+- **The router number and the shapes nearby are required arguments**, so a
+  caller cannot forget them. A shape that moves wakes every line whose
+  recorded area it leaves or enters; the document is never changed.
+- **An older build draws rule set 2 wrong, and keeps it safe.** The build
+  before this one opened such a file read-only with a notice, drew rule set
+  1's lines, and kept every field, also through "Save a copy". Its Replace
+  from JSON did not check, so there it could be edited. That build cannot be
+  changed. Nothing was lost in a try, and the saved file opened read-only.
+- **One check for every way a whole drawing comes in** (`frozenBy`, asked by
+  `Store`). Opening locks a newer drawing. Replacing with one is refused:
+  letting it in would put it under rules this build does not know, and
+  locking the open drawing would take the person's own file away from them.
+
+Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
+section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30: bento/home's live notice follows the connection, not a version (provisional)
+
+A live document opened in bento/home gets a line saying it is not live here.
+With slides joining through a declared relay, that line has to go when the
+document really is live. **Provisional:** asked of the document at runtime.
+
+- **No version list, nothing new in the signed history.** Which release joins
+  is not something the page should guess, and a notice is no reason to change
+  what the release key signs.
+- **"Live" means the relay accepted the connection.** It does not mean the
+  room has caught up or that edits have been saved. A transport that has only
+  started is not live. `bento.sync.online()` is `'open'` only
+  once the relay's socket has opened. For every join but an audience one, the
+  Room makes its 400 and 403 checks, on any credentials presented, before it
+  accepts the socket, so a refused one never opens. It does not wait for the
+  relay's `ready`. Only an audience join can be refused by opening the socket
+  and closing it (4002, 4003), so an audience copy is never asked and keeps the
+  line. A copy joins as audience by its invite's role, so the page reads that
+  as well as the copy's own. The relay can also close a socket it accepted (a
+  revoked key); the next answer brings the line back.
+- **Both ways, by a poll.** The transport's one status callback is the
+  editor's and nothing public carries an event, so the library asks every
+  2 seconds and stops when the open closes. Silence brings the line back. A
+  change shows up to one poll late, and a silent drop only once the document's
+  heartbeat notices.
+- **The answer is untrusted.** Only `true`, for the newest question on this
+  open's port, hides the line. It decides nothing about the relay, writing or
+  identity, and it is asked only where the frame lets a relay through and the
+  open is writable. Apps that do not report keep the line.
+- The line has its own element, so it never overwrites a save message.
+
+Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.

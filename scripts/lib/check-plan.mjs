@@ -68,12 +68,35 @@ export function treeView(root, head = null) {
   return { files, read: (f) => { try { return readFileSync(join(root, f), 'utf8') } catch { return null } } }
 }
 
-/** The merge-base of HEAD with main (origin/main when there is no local main). */
-export function defaultRef(root) {
-  for (const b of ['origin/main', 'main']) {
-    try { return git(root, ['merge-base', 'HEAD', b]).trim() } catch { /* next */ }
-  }
-  throw new Error('no merge-base with main (fetch origin main, or pass a ref)')
+/**
+ * The base a diff is taken from: `ref` when one is given, else the merge-base
+ * of `head` with origin/main. Returns { sha, how, shallow }. It THROWS when
+ * there is no such commit or no common ancestor, and never tries another
+ * branch: local main can be months old, and a plan from it looks like any
+ * other (1,547 files for a change of 6, 2026-11-30). In a shallow clone it
+ * computes no base at all, since a merge-base found in cut history can be the
+ * wrong one; a given commit that is present is still used.
+ */
+export const REPAIR = [
+  'This clone is SHALLOW: its history is cut off. To repair it, run:',
+  '    git fetch --unshallow origin main',
+  'WARNING: that downloads the missing history and changes this clone for EVERY',
+  'worktree that shares it. Check with whoever uses them first. It is not run for you.',
+].join('\n')
+
+export function baseFor(root, ref = '', head = 'HEAD') {
+  const at = (r) => { try { return git(root, ['rev-parse', '--verify', '-q', `${r}^{commit}`]).trim() } catch { return null } }
+  const shallow = git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true'
+  const fix = shallow ? `\n${REPAIR}` : ''
+  const name = ref || 'refs/remotes/origin/main'
+  const tip = at(name)
+  if (!tip) throw new Error(`no commit ${ref || 'origin/main'}${ref || shallow ? '' : ': run git fetch origin main, or give the base: --affected <commit>'}${fix}`)
+  if (!at(head)) throw new Error(`no commit ${head}${fix}`)
+  let common = null
+  try { common = git(root, ['merge-base', tip, head]).trim() } catch { /* none: below */ }
+  if (!common && !(ref && shallow)) throw new Error(`${ref || 'origin/main'} (${tip.slice(0, 10)}) and ${head} have no common ancestor${fix}`)
+  if (!ref && shallow) throw new Error(`the merge-base with origin/main (${common.slice(0, 10)}) cannot be trusted${fix}`)
+  return ref ? { sha: tip, how: `given: ${ref}`, shallow } : { sha: common, how: `merge-base of ${head} and origin/main ${tip.slice(0, 10)}`, shallow }
 }
 
 /**
@@ -395,11 +418,11 @@ export const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0,
 export const ARTIFACTS = [
   { rig: 'test-ci-skips.mjs', builds: () => [], why: 'names spaces/dist-single only inside skip-line fixtures it matches; reads no shell' },
   { rig: 'test-release-channel.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'slides'], why: 'rehearses release.mjs for the one app its --app names' },
-  { rig: 'test-shell-standalone.mjs', builds: () => APPS, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read)' },
+  { rig: 'test-shell-standalone.mjs', builds: () => APPS, perShell: true, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read), each on its own' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-mutant-anchors.mjs', targets: true, why: 'checks every mutant suite\'s anchors in files the suites name by computed paths: reads mutant-anchors.mjs TARGETS' },
-  { rig: 'test-frame-sandbox.mjs', sources: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes' },
+  { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
 ]
 
 /** Every app's build inputs: the app's folder (not its outputs) and everything its code imports. */
@@ -447,9 +470,15 @@ export function annotate(catalog, graph) {
     const own = [step.run, ...step.scripts.map((f) => graph.read(f) ?? '')].join('\n')
     for (const a of APPS) {
       if (new RegExp(`\\b${a}/dist-single/|['"]${a}['"],\\s*['"]dist-single['"]`).test(text)) shellApps.add(a)
-      if (new RegExp(`\\b${a}/dist-sealtest\\b`).test(text)) { needs.add(`sealtest:${a}`); needs.add(`install:${a}`) }
       if (new RegExp(`\\b${a}/node_modules\\b`).test(text) || step.wd === a || step.wd.startsWith(`${a}/`)) needs.add(`install:${a}`)
     }
+    // test shells (dist-sealtest): the ones the step's own script names, else, when
+    // only an imported helper's table names them (lib/sealed-boot.mjs lists all
+    // four), the apps the step's own script passes it, else every one listed
+    const sealed = APPS.filter((a) => new RegExp(`\\b${a}/dist-sealtest\\b`).test(text))
+    const sealedOwn = sealed.filter((a) => new RegExp(`\\b${a}/dist-sealtest\\b`).test(own))
+    const sealedNamed = sealed.filter((a) => new RegExp(`['"]${a}['"]`).test(own))
+    for (const a of sealedOwn.length ? sealedOwn : sealedNamed.length ? sealedNamed : sealed) { needs.add(`sealtest:${a}`); needs.add(`install:${a}`) }
     // a shell path built from a variable (`${app}/dist-single/Bento_${name}`):
     // the apps the step's own script names, else every app
     if (!shellApps.size && /\$\{[\w.]+\}\/dist-single\/|dist-single\/Bento_\$\{|['"]dist-single['"],\s*`?[^,)]*Bento_/.test(text)) {
@@ -468,6 +497,8 @@ export function annotate(catalog, graph) {
     // (check.mjs keys such a step on the built shell's bytes, not its sources)
     step.ownReads = new Map(reads)
     step.sourceKeyed = !!mapped?.sources
+    // checks each built shell on its own and tolerates one not built: a release builds only its own
+    step.perShell = !!mapped?.perShell
     // a built shell is two edges away: from the rig to the shell, from the shell to its sources
     for (const a of shellApps) for (const [f, d] of builds.get(a)) if (!reads.has(f) || reads.get(f) > d + 2) reads.set(f, d + 2)
     step.reads = reads
@@ -485,7 +516,7 @@ export function annotate(catalog, graph) {
  * diff reaches it. `ref` is the base commit; `head` a commit, or null for the
  * working tree.
  */
-export function planFor(root, ref, head = null) {
+export function planFor(root, ref, head = null, { release = '' } = {}) {
   const view = treeView(root, head)
   const graph = buildGraph(view)
   const catalog = loadCatalog(view)
@@ -509,12 +540,119 @@ export function planFor(root, ref, head = null) {
     s.distance = d
     s.via = via
   }
+  const scope = release ? scopeToRelease({ view, graph, builds, rigs, changed, ciChanged, baseSigs, app: release }) : null
   // the apps whose OWN source changed: their builds are wanted; shared code wants the representative's
   const ownApps = APPS.filter((a) => changed.some((f) => f.startsWith(`${a}/`) && builds.get(a).has(f)))
   const sharedHit = APPS.some((a) => changed.some((f) => !f.startsWith(`${a}/`) && builds.get(a).has(f)))
   const wantBuilds = new Set(ownApps)
   if (!ownApps.length && sharedHit) wantBuilds.add(REPRESENTATIVE)
-  return { root, ref, head, changed, graph, catalog, rigs, builds, wantBuilds: [...wantBuilds] }
+  return { root, ref, head, changed, graph, catalog, rigs, builds, wantBuilds: [...wantBuilds], scope }
+}
+
+// ---------------------------------------------------------------- a release's scope
+
+/**
+ * The machinery every release runs through: release.mjs and the gate, signing
+ * and check scripts it uses, with everything they import.
+ */
+export const RELEASE_MACHINERY = ['scripts/release.mjs', 'scripts/shell-gate.mjs', 'scripts/sign-release.mjs', 'scripts/sign-payload.mjs', 'scripts/sign-history.mjs', 'scripts/sign-packs.mjs', 'scripts/sweep.mjs', 'scripts/check.mjs', 'scripts/apps.mjs']
+/** CI files whose steps belong to no one product: the kernel's, the shared tooling's, the old full workflow. */
+export const NEUTRAL_ZONES = ['kernel', 'shared', 'full']
+/** Servers an app's files talk to, released with it: slides' live sync runs through the relay. */
+export const RELEASE_SERVERS = { slides: ['server/sync-worker/'] }
+
+/**
+ * What a release of `app` ships, as files: what its build reads (its folder and
+ * everything its code imports, the kernel/src it bundles included), the servers
+ * it is released with, and the release machinery. Other apps' code is not in it:
+ * each app is checked at its own release (maintainer, 2026-12-05).
+ */
+export function releaseFiles(graph, builds, app) {
+  const out = new Set(builds.get(app).keys())
+  for (const dir of RELEASE_SERVERS[app] ?? []) {
+    const own = graph.dirFiles(dir)
+    for (const f of own) out.add(f)
+    for (const f of importClosure(graph, own.filter((f) => CODE.test(f)))) out.add(f)
+  }
+  for (const f of importClosure(graph, RELEASE_MACHINERY)) out.add(f)
+  return out
+}
+
+/**
+ * The shells a step reads in `app`'s release: a step that reads EVERY app's shell (a
+ * shell path the plan cannot pin to one app), or checks each built shell on its own and
+ * notes one not built (perShell), reads only this app's; the others are their own
+ * releases' (measured: building them cost a slides release 4 builds, 2026-12-05).
+ * Returns { builds, needs }.
+ */
+export function releaseShells(step, app) {
+  if (!step.builds.includes(app) || !(step.perShell || APPS.every((a) => step.builds.includes(a)))) return { builds: step.builds, needs: step.needs }
+  const others = new Set(APPS.filter((a) => a !== app))
+  return { builds: [app], needs: step.needs.filter((n) => !(/^(?:build|install):/.test(n) && others.has(n.split(':')[1]))) }
+}
+
+/**
+ * Narrow a plan's distances to one app's release. A step is in the release
+ * when it tests what the app ships: it boots the app's shell, or (booting no
+ * other app's shell) it reads a shipped file WITHOUT going through another
+ * app, another product or the release machinery, or it imports the machinery
+ * itself. Its reads are taken again over a graph in which only the shipped
+ * files, scripts/ and the steps' own scripts lead anywhere: a dash rig that
+ * reaches kernel/src through dash/src is dash's, a home/web rig is home's, and
+ * a draw rig that runs the shell gate on draw's shell is draw's. Of the steps
+ * in the release, those the diff reaches through that graph run. Sets
+ * step.distance (Infinity when out of scope) and step.via; returns { app,
+ * files, out } (the shipped files; steps the diff reached that it dropped).
+ */
+export function scopeToRelease({ view, graph, builds, rigs, changed, ciChanged, baseSigs, app }) {
+  const files = releaseFiles(graph, builds, app)
+  const machinery = new Set([...files].filter((f) => f.startsWith('scripts/')))
+  const product = [...files].filter((f) => !machinery.has(f))
+  const roots = new Set(rigs.flatMap((s) => s.scripts))
+  const readsOver = (leads) => {
+    const cut = (m) => new Map([...m].map(([f, e]) => [f, leads(f) ? e : new Set()]))
+    const again = loadCatalog(view)
+    annotate(again, { ...graph, edges: cut(graph.edges), imports: cut(graph.imports), reachMemo: new Map() })
+    return new Map(again.steps.map((s) => [s.id, s.reads]))
+  }
+  // what the diff reaches: through shipped files, scripts/ (the machinery included) and the rigs
+  const wide = readsOver((f) => files.has(f) || f.startsWith('scripts/') || roots.has(f))
+  // what the step tests: the same, but not through the machinery (every app's rigs run the gate)
+  const tested = readsOver((f) => roots.has(f) || (f.startsWith('scripts/') ? !machinery.has(f) : files.has(f)))
+  const own = new Set(product.filter((f) => f.startsWith(`${app}/`) || (RELEASE_SERVERS[app] ?? []).some((d) => f.startsWith(d))))
+  const isForeign = (f) => CODE.test(f) && !files.has(f) && !/^(?:scripts|kernel)\//.test(f)
+  const out = []
+  for (const s of rigs) {
+    const reads = wide.get(s.id) ?? new Map()
+    const mine = tested.get(s.id) ?? new Map()
+    // it reads another product's code itself (home/web, the directory, another app), or runs a rig
+    // that does (a mutant suite around it): that product's rig
+    // (a scan across every app that reads this app's own files too is this app's as well)
+    const ownDirect = [...s.ownReads].some(([f, x]) => x <= 1 && own.has(f))
+    const direct = [...s.ownReads].some(([f, x]) => x <= 1 && isForeign(f)) && !ownDirect
+    const foreign = direct || [...s.ownReads].some(([f, x]) => x === 1 && /^scripts\/test-/.test(f) && [...graph.edges.get(f) ?? []].some(isForeign))
+    // (a rig of the release machinery, which reads every other rig as data)
+    const machine = !direct && !s.builds.length && [...machinery].some((f) => reads.get(f) <= 1)
+    // registered in another product's CI file (validate-home, ci-share...): that product's
+    // subject, which the graph may not see (a device, a host's own gate), unless it reads
+    // this app's own files itself or boots its shell
+    const zone = /actions\/validate-([\w-]+)\/|checks\/ci-([\w-]+)\.ya?ml$/.exec(s.file)
+    const elsewhere = !!zone && !NEUTRAL_ZONES.includes(zone[1] ?? zone[2]) && (zone[1] ?? zone[2]) !== app && !ownDirect && !s.builds.includes(app)
+    const ships = machine || (!foreign && !elsewhere && (s.builds.includes(app) || (!s.builds.length && product.some((f) => mine.has(f)))))
+    let d = Infinity
+    let via = null
+    if (ships) {
+      for (const f of changed) {
+        const x = reads.get(f)
+        if (x != null && x < d) { d = x; via = f }
+      }
+      if (ciChanged && !baseSigs.has(s.signature)) { d = 0; via = s.file }
+    }
+    if (d === Infinity && s.distance !== Infinity) out.push(s)
+    s.distance = d
+    s.via = via
+  }
+  return { app, files, out }
 }
 
 /**

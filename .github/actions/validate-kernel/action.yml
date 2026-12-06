@@ -638,18 +638,19 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-webauthn-mutants.ts
 
-    - name: Sync — presence key proof
-      # SyncSession.keyProven(actor, pub) over real sessions on a
-      # BroadcastChannel: owner, member, reader and legacy copies, each refusal
-      # row beside a control the same path accepts.
+    - name: Sync — presence proofs (member key and bento/id identity)
+      # keyproof.ts and idproof.ts judged directly on an injected clock, with
+      # beats the rig signs itself, plus a few SyncSessions on an in-memory
+      # channel for the wiring. Each refusal row sits beside a control the same
+      # path accepts. About a second.
       shell: bento-step {0}
-      run: node scripts/test-sync-keyproof.ts
+      run: node scripts/test-sync-proofs.ts
 
-    - name: Sync — presence key proof mutants
+    - name: Sync — presence proofs mutants
       # Each mutant weakens one rule in a copy of the sources; the rig above
-      # must go red on every one, after the unmutated copy passes.
+      # must go red on the mutant's own row, after the unmutated copy passes.
       shell: bento-step {0}
-      run: node scripts/test-sync-keyproof-mutants.ts
+      run: node scripts/test-sync-proofs-mutants.ts
 
     - name: bento/id roster chain
       # kernel/src/roster.ts against kernel/fixtures/roster-v2.json: the option G

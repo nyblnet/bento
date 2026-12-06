@@ -255,6 +255,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit firefox
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the slides shell ([Lj] signs it as a release that joins)
+        run: npm run build:single --prefix slides
       - name: live sessions in bento/home, Playwright headless shell
         run: node scripts/test-home-web-live.mjs
       - name: live sessions in bento/home, Google Chrome
@@ -268,6 +270,8 @@ jobs:
       - name: bento/id end to end on test keys (wrangler dev directory, sign-in host, bento/home, a live slides deck)
         # full tier (scripts/lib/test-tiers.mjs); installs its pinned wrangler once
         run: node scripts/test-id-local-e2e.mjs
+      - name: bento/id end to end, the wrong browser keeping its ✓ goes red on its row
+        run: node scripts/test-id-local-e2e.mjs --mutants
 
   share-directory-lever:
     needs: share-gate

@@ -37,6 +37,9 @@ const { SyncSession } = await import('../slides/src/sync/session.ts');
 const { newDoc } = await import('../slides/src/model.ts');
 const { SYNC_V } = await import('../kernel/src/sync/crdt.ts');
 
+// a rejected background download must show up as a failed row, not end the run
+process.on('unhandledRejection', () => {});
+
 let failures = 0, checks = 0;
 function ok(cond: boolean, msg: string) {
   checks++;
@@ -96,6 +99,269 @@ H('a hostile ops frame, straight into the session, adopts nothing never-synced')
   const after = pick(store.doc as unknown as Rec);
   for (const f of FIELDS) ok(held(f, before, after), `${f}: unchanged by a remote set`);
   ok(store.doc.title === 'retitled by peer', 'a CONTENT set in the same frame still applies');
+  s.stop?.();
+}
+
+H('an entry that is not an op never enters the log, so later batches still apply');
+{
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const batch = (n: number, v: string) => ({ a: 'peer', s: n, l: 50 + n, op: 'set', k: 'title', v });
+  const give = (ops: unknown[]) => { try { s.applyRemote(ops as never); } catch { /* judged below */ } };
+  give([null, batch(1, 'one')]);
+  ok(store.doc.title === 'one', 'the good op beside it applies');
+  give([batch(2, 'two')]);
+  ok(store.doc.title === 'two', 'the next batch applies');
+  ok((s as unknown as { log: unknown[] }).log.every((o) => !!o), 'the log holds only ops');
+  s.stop?.();
+}
+
+H('an op with no place in a sequence never enters the log, so catch-up still answers');
+for (const head of ['"a":{"toString":1},"s":1', '"a":"peer","s":{"toString":1}', '"a":"peer","s":"1"', '"a":"peer","s":0']) {
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { onFrame: (f: unknown) => void; send: (f: Rec) => void; log: Rec[] };
+  store.commit(() => { store.doc.title = 'my edit'; });
+  s.flush();
+  const sent: Rec[] = [];
+  inner.send = (f) => { sent.push(f); };
+  try { s.applyRemote([JSON.parse(`{${head},"l":50,"op":"set","k":"title","v":"x"}`)] as never); } catch { /* judged below */ }
+  ok(inner.log.length === 1 && store.doc.title === 'my edit', `${head}: skipped, and not logged`);
+  sent.length = 0;
+  try { inner.onFrame({ t: 'need', a: 'newcomer', vv: {}, pv: SYNC_V }); } catch { /* judged below */ }
+  ok(sent.filter((f) => f.t === 'ops').length === 1, `${head}: someone else's need is still answered with this copy's edit`);
+  let ready = true;
+  try { s.onRelayReady(new Set()); } catch { ready = false; }
+  ok(ready, `${head}: the relay's ready is still handled`);
+  s.stop?.();
+}
+
+H('a bad picture reference does not stop the ones after it');
+for (const bad of [null, 5, { key: 5, mime: 'image/png' }, { key: 'k', mime: { toString: 1 } }]) {
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const tried: string[] = [];
+  // no relay here: each reference that is tried reports itself unavailable
+  (s as unknown as { notify: (c: string, k: string) => void }).notify = (_c, k) => { tried.push(k); };
+  const set = (n: number, k: string, v: unknown) => ({ a: 'peer', s: n, l: 50 + n, op: 'set', k, v });
+  s.applyRemote([set(1, 'blobs.a', bad), set(2, 'blobs.b', { key: 'kb', mime: 'image/png', size: 1 })] as never);
+  await settle(20);
+  ok(tried.join() === 'b', `${JSON.stringify(bad)}: skipped, and the next one is tried (${tried.join() || 'none'})`);
+  s.stop?.();
+}
+
+H('one bad presence value, or a view that throws, does not stop sync for others');
+for (const [label, f] of [
+  ['sel 5', { a: 'odd', p: { name: 'N', color: '#fff', slide: 's', sel: 5 } }],
+  ['name 5', { a: 'odd', p: { name: 5, color: '#fff', slide: 's', sel: [] } }],
+  ['pub 5', { a: 'odd', p: { name: 'N', color: '#fff', slide: 's', sel: [], pub: 5 } }],
+  ['an actor that is an object', { a: { toString: 1 }, p: { name: 'N', color: '#fff', slide: 's', sel: [] } }],
+] as [string, Rec][]) {
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { onFrame: (f: unknown) => void; send: (f: Rec) => void };
+  store.commit(() => { store.doc.title = 'my edit'; });
+  s.flush();
+  const sent: Rec[] = [];
+  let seen = 0;
+  // reads what the editor reads: names, selections, key fingerprints, in order
+  s.onPeers(() => { for (const q of s.peers()) { new Set(q.sel); (q.name || '?').trim(); (q.pub ?? '').slice(0, 4); } seen++; });
+  const give = (x: Rec) => { try { inner.onFrame({ pv: SYNC_V, ...x }); } catch { /* judged below */ } };
+  give({ t: 'p', ...f });
+  inner.send = (x) => { sent.push(x); };
+  seen = 0;
+  give({ t: 'hello', a: 'newcomer', vv: {}, p: { name: 'New', color: '#fff', slide: 's', sel: ['e1'] } });
+  ok(seen === 1 && s.peers().some((q) => q.actor === 'newcomer' && q.name === 'New' && q.sel[0] === 'e1'), `${label}: an honest newcomer is shown as sent`);
+  ok(sent.some((x) => x.t === 'ops'), `${label}: and is caught up with this copy's edits`);
+  s.stop?.();
+}
+{
+  // every field a view reads is text (or a list), whatever was sent
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  (s as unknown as { onFrame: (f: unknown) => void }).onFrame({ t: 'p', a: 'odd', pv: SYNC_V, p: { name: 5, color: 5, slide: 5, sel: 5, editing: 5, pub: 5, role: 5 } });
+  const q = s.peers().find((x) => x.actor === 'odd') as unknown as Rec;
+  for (const k of ['name', 'color', 'slide']) ok(q?.[k] === '', `presence ${k}: blank`);
+  for (const k of ['editing', 'pub', 'role']) ok(!!q && q[k] === undefined, `presence ${k}: absent`);
+  ok(Array.isArray(q?.sel), 'presence sel: a list');
+  s.stop?.();
+}
+for (const ev of ['slides', 'selection'] as const) {
+  // a view that throws on each later event: the missing op is still asked for
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  store.doc.slides = [{ ...store.doc.slides[0], id: 'only', elements: [{ id: 'e1', type: 'shape', shape: 'rect', x: 1, y: 1, w: 1, h: 1 }] }] as never;
+  (s as unknown as { attach: () => void }).attach();
+  store.selection = ['e1'];
+  const sent: Rec[] = [];
+  (s as unknown as { send: (f: Rec) => void }).send = (x) => { sent.push(x); };
+  let threw = 0;
+  store.on(ev, () => { threw++; throw new Error('view'); });
+  try {
+    s.applyRemote([
+      { a: 'late', s: 5, l: 60, op: 'set', k: 'title', v: 'held' },
+      { a: 'peer', s: 1, l: 50, op: 'del', kind: 'element', id: 'only\u001fe1' },
+    ] as never);
+  } catch { /* judged below */ }
+  ok(threw > 0 && sent.some((x) => x.t === 'need'), `a view that fails on '${ev}' (${threw}) does not stop the catch-up`);
+  s.stop?.();
+}
+{
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { onFrame: (f: unknown) => void; send: (f: Rec) => void; shadow: string };
+  const sent: Rec[] = [];
+  inner.send = (x) => { sent.push(x); };
+  let after = 0;
+  store.on('doc', () => { throw new Error('view'); });
+  store.on('slides', () => { after++; });
+  s.onPeers(() => { throw new Error('view'); });
+  const op = (a: string, n: number, v: string) => ({ a, s: n, l: 50 + n, op: 'set', k: 'title', v });
+  try { inner.onFrame({ t: 'ops', a: 'peer', pv: SYNC_V, ops: [op('late', 5, 'held'), op('peer', 1, 'good')] }); } catch { /* judged below */ }
+  ok(store.doc.title === 'good' && after === 1, 'the good op lands, and the other views are still told');
+  ok(sent.some((x) => x.t === 'need'), 'the missing op is still asked for');
+  sent.length = 0;
+  try { inner.onFrame({ t: 'hello', a: 'newcomer', vv: {}, pv: SYNC_V, p: { name: 'New', color: '#fff', slide: 's', sel: [] } }); } catch { /* judged below */ }
+  ok(sent.some((x) => x.t === 'need'), 'a newcomer is still asked for what this copy lacks');
+  s.flush();
+  ok(JSON.parse(inner.shadow).title === 'good', 'and the change is not sent again as ours');
+  s.stop?.();
+}
+{
+  // a view that fails while the selection is being put right, before the
+  // received change is recorded: it must still not be sent on as our own edit
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { send: (f: Rec) => void; log: Rec[]; actor: string };
+  inner.send = () => {};
+  store.on('current', () => { throw new Error('view'); });
+  const gone = store.doc.slides[0].id;
+  const node = { id: 'new1', background: '#fff', transition: 'fade', notes: '', elements: [] };
+  try {
+    s.applyRemote([
+      { a: 'peer', s: 1, l: 50, op: 'ins', kind: 'slide', id: 'new1', ord: 'z', node },
+      { a: 'peer', s: 2, l: 51, op: 'del', kind: 'slide', id: gone, cas: store.doc.slides[0].elements.map((e) => `${gone}\u001f${e.id}`) },
+    ] as never);
+  } catch { /* judged below */ }
+  s.flush();
+  ok(!inner.log.some((o) => o.a === inner.actor), 'a view that fails on the selection change does not turn the change into our edit');
+  s.stop?.();
+}
+
+H('a gap that never closes does not repeat the same catch-up, and real progress still asks');
+{
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { onFrame: (f: unknown) => void; send: (f: Rec) => void };
+  const sent: Rec[] = [];
+  store.commit(() => { store.doc.title = 'my edit'; });
+  s.flush();
+  inner.send = (x) => { sent.push(x); };
+  const count = (t: string) => { const n = sent.filter((x) => x.t === t).length; sent.length = 0; return n; };
+  const set = (a: string, n: number) => ({ a, s: n, l: 50 + n, op: 'set', k: 'title', v: `${a}${n}` });
+  for (let i = 0; i < 20; i++) s.applyRemote([set('late', 5)] as never);
+  ok(count('need') === 1, 'one held op asks once, however often it is delivered');
+  s.applyRemote([set('late', 6)] as never);
+  ok(count('need') === 1, 'another held op asks again');
+  s.applyRemote([set('late', 1)] as never);
+  ok(count('need') === 1, 'progress inside the gap asks again');
+  s.applyRemote([set('other', 3)] as never);
+  ok(count('need') === 1, 'a gap from someone else asks');
+  s.applyRemote([set('late', 2), set('late', 3), set('late', 4)] as never);
+  ok(count('need') === 1 && store.doc.title === 'late6', 'a closed gap applies in order, and the other gap is asked for again');
+  s.applyRemote([set('other', 1), set('other', 2)] as never);
+  ok(count('need') === 0, 'nothing is asked for once no gap is left');
+  // answered from this copy's own edit only
+  const need = (a: string, vv: Rec) => inner.onFrame({ t: 'need', a, vv, pv: SYNC_V });
+  for (let i = 0; i < 20; i++) need('p1', {});
+  ok(count('ops') === 1, 'the same request is answered once');
+  need('p2', {});
+  ok(count('ops') === 1, 'the same request from someone else is answered');
+  need('p1', { late: 6 });
+  ok(count('ops') === 1, 'a different request is answered');
+  store.commit(() => { store.doc.title = 'my next edit'; });
+  s.flush();
+  sent.length = 0;
+  need('p1', {});
+  ok(count('ops') === 1, 'the same request is answered again once there is something new');
+  for (let i = 0; i < 60; i++) need(`p${i}`, { i });
+  ok((s as unknown as { recent: Map<string, number> }).recent.size <= 21, 'only a few requests are remembered');
+  need('p1', {});
+  sent.length = 0;
+  // the computer's clock is set back a day: a request is not ignored until then
+  const now = Date.now;
+  Date.now = () => now() - 86_400_000;
+  need('p1', {});
+  ok(count('ops') === 1, 'a clock set back does not stop the answers');
+  Date.now = now;
+  // a lost answer is recovered: the same request works again after the wait
+  Date.now = () => now() + 31_000;
+  need('p1', {});
+  ok(count('ops') === 1, 'and again after the wait, in case an answer was lost');
+  s.applyRemote([set('late', 9)] as never);
+  sent.length = 0;
+  Date.now = () => now() + 62_000;
+  s.applyRemote([set('late', 9)] as never);
+  ok(count('need') === 1, 'an open gap is asked for again after the wait');
+  Date.now = now;
+  s.stop?.();
+}
+
+H('a request is answered again after any change to the log, even one that leaves its length the same');
+{
+  const store = new Store(victimDoc());
+  const s = new SyncSession(store);
+  await settle(40);
+  const inner = s as unknown as { onFrame: (f: unknown) => void; send: (f: Rec) => void; log: Rec[]; attach: () => void };
+  let sent: Rec[] = [];
+  inner.send = (x) => { sent.push(x); };
+  const edit = (t: string) => { store.commit(() => { store.doc.title = t; }); s.flush(); };
+  const asked = (): Rec[] | null => {
+    sent = [];
+    inner.onFrame({ t: 'need', a: 'joiner', vv: {}, pv: SYNC_V });
+    const f = sent.filter((x) => x.t === 'ops');
+    return f.length ? (f[0].ops as Rec[]) : null;
+  };
+  const again = (what: string) => ok(asked() === null, `${what}: the same request is still not repeated`);
+  edit('1'); edit('2');
+  ok(asked()?.length === 2, 'the first request is answered');
+  again('no change');
+  // refusal then a new edit: the length is the same, the log is not
+  const length = inner.log.length;
+  s.refused('too-large', [inner.log[0]] as never);
+  edit('3');
+  const after = asked();
+  ok(inner.log.length === length && after?.some((o) => o.v === '3') === true, 'a refusal and a new edit (same length): answered at once, with the new edit');
+  again('after the refusal and edit');
+  // a refusal alone
+  s.refused('too-large', [inner.log[0]] as never);
+  ok(asked()?.length === length - 1, 'a refusal alone: answered at once');
+  again('after a refusal');
+  edit('4');
+  ok(asked()?.some((o) => o.v === '4') === true, 'a local edit: answered at once');
+  again('after a local edit');
+  const op = { a: 'peer', s: 1, l: 900, op: 'set', k: 'title', v: 'theirs' };
+  s.applyRemote([op] as never);
+  ok(asked() !== null, 'an accepted op from someone else: answered at once');
+  again('after their op');
+  s.applyRemote([op] as never);
+  again('their op delivered again, which changes nothing');
+  // a reset, then as many edits as there were entries: the same length once more
+  const entries = inner.log.length;
+  inner.attach();
+  inner.send = (x) => { sent.push(x); };
+  for (let i = 0; i < entries; i++) edit(`new ${i}`);
+  // same requester, length and vv as before the reset: only the count differs
+  ok(inner.log.length === entries && asked()?.some((o) => o.v === `new ${entries - 1}`) === true, 'a reset and as many new edits: answered at once');
   s.stop?.();
 }
 

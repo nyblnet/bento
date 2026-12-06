@@ -42,7 +42,7 @@
   body.viewing .bar { display: flex }
   body.viewing #stage { display: block }
   .stopped-box { display: none; max-width: 560px; margin: 0 auto; padding: 12vh 16px 32px }
-  body.stopped .bar, body.stopped #notice, body.stopped #stage, body.stopped main { display: none }
+  body.stopped .bar, body.stopped #notice, body.stopped #live-notice, body.stopped #stage, body.stopped main { display: none }
   body.stopped .stopped-box { display: block }
 </style>
 </head>
@@ -56,6 +56,7 @@
   <button id="download" type="button" hidden>Download</button>
   <button id="close" type="button">Close</button>
 </header>
+<p class="notice" id="live-notice" hidden>This is a live document. You are seeing it as it was last saved: it is not live here.</p>
 <p class="notice" id="notice" hidden></p>
 <p class="notice" id="away" hidden></p>
 <div id="stage"></div>

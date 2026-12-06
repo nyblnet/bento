@@ -10,12 +10,14 @@
 // that row's tag), not merely somewhere. The unmutated copy passes first
 // (positive control), and every mutant must apply to exactly one place, so a
 // refactor that moves the code turns this rig red instead of vacuous.
+//
+// The runs use one copy of the sources per worker (BENTO_MUTANT_JOBS, at most
+// 4, default 4), reused for every mutant: the mutant's files are written in and
+// put back after its run (scripts/lib/mutant-trees.mjs).
 
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { cpSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let failures = 0, checks = 0
@@ -62,47 +64,63 @@ const MUTANTS: Mutant[] = [
 const { anchors } = await import('./lib/mutant-anchors.mjs')
 anchors('scripts/test-docstore-port-mutants.ts', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: `kernel/src/${m.file ?? 'docstoreport.ts'}`, from: m.from, to: m.to }, ...((m as any).and ?? []).map(([f, t]: [string, string]) => ({ file: `kernel/src/${m.file ?? 'docstoreport.ts'}`, from: f, to: t }))] })))
 
-function tree() {
-  const d = mkdtempSync(join(tmpdir(), 'docstore-port-mut-'))
-  cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true })
-  return d
-}
-function run(d: string) {
-  const r = spawnSync(process.execPath, [join(root, 'scripts/test-docstore-port.ts')], { encoding: 'utf8', env: { ...process.env, BENTO_KERNEL_SRC: join(d, 'kernel/src') }, timeout: 120_000 })
-  const out = r.stdout ?? ''
-  const tail = (out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status}) ${(r.stderr ?? '').split('\n')[0]}`
-  return { status: r.status, tail, failLines: out.split('\n').filter((l) => /^ {2}FAIL/.test(l)) }
+const t0 = performance.now()
+// @ts-ignore: .mjs helpers
+const { guardedKills } = await import('./lib/mutant-guard.mjs')
+// @ts-ignore: .mjs helpers
+const { mutantTrees, runNode, treeJobs } = await import('./lib/mutant-trees.mjs')
+const jobs = treeJobs()
+const trees = mutantTrees(Math.min(jobs, MUTANTS.length), 'docstore-port-mut-', (d: string) => cpSync(join(root, 'kernel/src'), join(d, 'kernel/src'), { recursive: true }))
+
+type Run = { status: number | null, tail: string, failLines: string[] }
+async function run(d: string): Promise<Run> {
+  const r = await runNode([join(root, 'scripts/test-docstore-port.ts')], { env: { ...process.env, BENTO_KERNEL_SRC: join(d, 'kernel/src') }, timeout: 120_000 })
+  const tail = (r.out.match(/\d+\/\d+ checks passed/g) ?? []).pop() ?? `(no count; exit ${r.status}) ${r.err.split('\n')[0]}`
+  return { status: r.status, tail, failLines: r.out.split('\n').filter((l: string) => /^ {2}FAIL/.test(l)) }
 }
 
-console.log('positive control: the unmutated copy passes the rig')
-{
-  const d = tree()
-  const r = run(d)
-  ok(r.status === 0 && r.failLines.length === 0, `test-docstore-port.ts: ${r.tail}`)
-  rmSync(d, { recursive: true, force: true })
-}
+try {
+  console.log('positive control: the unmutated copy passes the rig')
+  {
+    const r = await trees.withFiles(new Map(), run)
+    ok(r.status === 0 && r.failLines.length === 0, `test-docstore-port.ts: ${r.tail}`)
+  }
 
-console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn its own row red`)
-for (const m of MUTANTS) {
-  const d = tree()
-  const p = join(d, 'kernel/src', m.file ?? 'docstoreport.ts')
-  const src = readFileSync(p, 'utf8')
-  const n = src.split(m.from).length - 1
-  ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
-  if (n === 1) {
+  console.log(`\n${MUTANTS.length} mutants, each one loosened rule: every one must turn its own row red (${jobs} at a time)`)
+  // every mutant's file first, from the unmutated text (each edit must apply exactly once)
+  const ready: Array<{ m: Mutant, files: Map<string, string> }> = []
+  for (const m of MUTANTS) {
+    const rel = `kernel/src/${m.file ?? 'docstoreport.ts'}`
+    const src = trees.pristine(rel)
+    const n = src.split(m.from).length - 1
+    ok(n === 1, `applies exactly once: ${m.name} (found ${n})`)
+    if (n !== 1) continue
     let out = src.replace(m.from, () => m.to)
     for (const [f, t] of m.and ?? []) {
       const k = out.split(f).length - 1
       ok(k === 1, `  extra edit applies exactly once: ${m.name} (found ${k})`)
       out = out.replace(f, () => t)
     }
-    writeFileSync(p, out)
-    const r = run(d)
-    const onRow = r.failLines.filter((l) => l.includes(m.row))
-    ok(r.status !== 0 && onRow.length > 0, `killed on ${m.row}: ${m.name} — ${r.status === 0 ? 'GREEN' : `${onRow.length} FAIL on its row, ${r.failLines.length} in all`}${onRow[0] ? ` (${onRow[0].trim().slice(6, 90)})` : ''}`)
+    ready.push({ m, files: new Map([[rel, out]]) })
   }
-  rmSync(d, { recursive: true, force: true })
+  const last = new Map<string, Run>()
+  // the rig waits on message timers, so a kill side by side is decided by
+  // lib/mutant-guard.mjs: red on its row twice, or alone
+  const verdicts = await guardedKills(ready, ({ m, files }: (typeof ready)[number]) => trees.withFiles(files, async (d: string) => {
+    const r = await run(d)
+    last.set(m.name, r)
+    return { killed: r.status !== 0 && r.failLines.some((l) => l.includes(m.row)), note: r.tail }
+  }), { jobs })
+  ready.forEach(({ m }, i) => {
+    const r = last.get(m.name)!, v = verdicts[i]
+    const onRow = r.failLines.filter((l) => l.includes(m.row))
+    ok(v.killed, `killed on ${m.row}: ${m.name} — ${v.killed ? `${v.how}; last run ${onRow.length} FAIL on its row, ${r.failLines.length} in all` : `GREEN or red elsewhere, ${v.how} (${r.tail})`}${onRow[0] ? ` (${onRow[0].trim().slice(6, 90)})` : ''}`)
+  })
+  const left = trees.leftovers()
+  ok(left.length === 0, `every copy holds the unmutated sources again after the runs${left.length ? `: ${left.join(', ')}` : ''}`)
+} finally {
+  trees.cleanup()
 }
 
-console.log(`\n${checks - failures}/${checks} checks passed`)
+console.log(`\n${checks - failures}/${checks} checks passed (${((performance.now() - t0) / 1000).toFixed(1)} s)`)
 process.exit(failures ? 1 : 0)

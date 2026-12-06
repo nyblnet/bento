@@ -99,6 +99,15 @@ H('1. what a drawing becomes')
   eq([edges(r)[0].text, edges(r)[0].labelAt, shapes(r).length, lostN(r, 'label-place')], ['near\nfar', 0.25, 2, 1], 'labels riding a connector become its label: every word kept, the first one\'s place kept, the rest reported')
 }
 
+{
+  const want: Array<[string, string]> = [['cloud', 'cloud'], ['umlActor', 'actor'], ['cube', 'node'], ['folder', 'package'], ['note', 'note'], ['trapezoid', 'trapezoid'],
+    ['callout', 'callout'], ['singleArrow', 'blockarrow'], ['endState', 'endstate'], ['component', 'component'], ['dataStorage', 'storeddata'], ['offPageConnector', 'offpage'],
+    ['mxgraph.flowchart.multi-document', 'documents'], ['mxgraph.flowchart.preparation', 'preparation'], ['mxgraph.flowchart.manual_operation', 'manualop'], ['mxgraph.basic.star', 'star']]
+  const r = await read(file(model(want.map(([name], i) => box(`k${i}`, `shape=${name};`, name)).join(''))))
+  eq(want.map(([name]) => byText(r, name)?.kind), want.map(([, kind]) => kind), 'a shape this app draws too arrives as itself')
+  eq([lostN(r, 'shape'), repairs(r)], [0, []], 'and is not reported as lost')
+}
+
 H('2. the same drawing from every container')
 {
   const want = JSON.stringify((await read(file(FLOW))).pages[0].shapes)
@@ -129,12 +138,12 @@ H('2. the same drawing from every container')
 H('3. what is lost is said')
 {
   const r = await read(file(model([
-    box('1a', 'shape=mxgraph.aws4.lambda;', 'fn'), box('1b', 'shape=cloud;', ''), box('1c', 'shape=image;image=https://example.test/x.png;', 'pic'),
+    box('1a', 'shape=mxgraph.aws4.lambda;', 'fn'), box('1b', 'shape=tape;', ''), box('1c', 'shape=image;image=https://example.test/x.png;', 'pic'),
     `<object id="o" label="wrapped" link="https://example.test/" owner="me"><mxCell style="" vertex="1" parent="1"><mxGeometry width="10" height="10" as="geometry"/></mxCell></object>`,
     `<mxCell id="layer2" parent="0" visible="0"/>`, box('h', '', 'hidden words', undefined, 'layer2'),
     box('v', '', 'gone', undefined, 'nowhere'), line('e', 'endArrow=ERmany;', '1a', 'h'),
   ].join(''))))
-  eq(r.lost.find((l) => l.code === 'shape'), { code: 'shape', n: 2, names: ['mxgraph.aws4.lambda', 'cloud'] }, 'unknown shapes are counted and named, and kept as rectangles')
+  eq(r.lost.find((l) => l.code === 'shape'), { code: 'shape', n: 2, names: ['mxgraph.aws4.lambda', 'tape'] }, 'unknown shapes are counted and named, and kept as rectangles')
   eq([lostN(r, 'picture'), lostN(r, 'link'), lostN(r, 'data'), lostN(r, 'hidden'), lostN(r, 'unreachable'), lostN(r, 'end'), lostN(r, 'tip')], [1, 1, 1, 1, 1, 1, 1], 'a picture, a link, data fields, a hidden layer, a stray shape, a loose end and an unknown tip are each reported')
   eq([byText(r, 'wrapped')?.kind, byText(r, 'hidden words')], ['rect', undefined], 'a wrapped shape takes its wrapper\'s label; a hidden one is not brought in')
   ok(edges(r)[0].from.el && !edges(r)[0].to.el, 'a connector to something left behind keeps its other end glued')
