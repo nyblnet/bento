@@ -18550,3 +18550,39 @@ by the directory, beside its P-256 ones, can be added later without that break.
 
 Guarded by `scripts/test-identityport.ts` (the `[PQ …]` sections) and
 `scripts/test-identityport-mutants.ts`.
+
+## 2026-12-06 — bento/id: the directory seals with ML-DSA-65 beside its P-256 countersign
+
+bento/id's directory countersigns every roster link and every browser
+certificate with P-256. A quantum computer able to break P-256 could forge
+those countersigns for every account at once. So the directory now also signs
+with ML-DSA-65, and peers will require both signatures (hybrid: neither alone
+is enough). This is the directory half; peers' checks come in their own change.
+
+- **Two seals per browser check-in**, each `{alg: "ML-DSA-65", kid, text,
+  sig}`, in the check-in answer's `pq`, which the agent puts in its identity
+  proof's `pq` field unchanged:
+  - `pqc.v1.<n>.<chainHash>.<kid>`, where `chainHash` is base64url SHA-256 of
+    the concatenated SHA-256 of each `rip.` text, over all `n` links from
+    seq 0. Each `rip.` commits to its `ros.`, and each `ros.` to the one before,
+    so one seal binds the whole chain.
+  - `pqw.v1.<b64u(SHA-256(watt))>.<kid>`, over that check-in's `watt.`.
+  - ML-DSA-65, pure, with the context string `bento/id pq seal v1`.
+- **Sealed at check-in, never stored.** Every live browser renews its `watt.`
+  at least every 24 hours, so within 24 hours of the switch going on, every
+  live chain and certificate is sealed by the directory as it stands then.
+  That is the re-attestation before peers require seals; there is no separate
+  pass over stored chains.
+- **Behind a switch that ships off.** Seals are made only while `PQ_SEALS` is
+  exactly `"on"`. An agent built before identity proofs had room for a second
+  signature refuses a proof that carries one, so the switch stays off until
+  every host that resolves proofs runs a kernel that accepts it. While on, a
+  missing or broken key fails the check-in closed: nothing is renewed.
+- **The key** is a 32-byte ML-DSA-65 seed, minted offline by the maintainer
+  (`server/directory/pqkeys.mjs`), held only as the directory's `DIR_PQ_KEY`
+  secret, imported non-extractable, and needs the Workers compatibility flag
+  `webcrypto_modern_algorithms`.
+- **Deploy order (the maintainer's):** deploy the directory with the key and
+  the switch on; wait 24 hours; then deploy the agents that require seals.
+
+Guarded by `scripts/test-directory-browsers.ts` (section 5b).
