@@ -296,8 +296,14 @@ try {
       ...Object.fromEntries(Object.entries(NOT_IMAGE).map(([k, v]) => [k, [{ logo: v, logoDark: v, name: 'acme' }, { mk: PNG }, 'acme']])),
       ...Object.fromEntries(Object.entries(MALFORMED).map(([k, v]) => [k, [v, undefined, 'bento/slides']])),
     }
+    // a file that never finishes opening is a FAIL row, not a crash of the rig
+    const tryOpen = async (name, file) => {
+      try { return await open(file) } catch (e) { ok(false, `${name}: the file finishes opening (${String(e.message).split('\n')[0]})`); return null }
+    }
     for (const [name, [brand, assets, word]] of Object.entries(OLD)) {
-      const { p, ctx, errors } = await open(fileWith(deck(brand, assets)))
+      const o = await tryOpen(name, fileWith(deck(brand, assets)))
+      if (!o) continue
+      const { p, ctx, errors } = o
       for (const t of ['light', 'dark']) {
         await setTheme(p, t)
         const b = await bar(p)
@@ -311,7 +317,7 @@ try {
       if (rowsOk) {
         await setName(p, 'Fixed')
         const s = await p.evaluate(() => window.bento.doc.theme.brand)
-        ok((await bar(p)).word === 'Fixed' && s && typeof s === 'object' && !Array.isArray(s) && s.name === 'Fixed' && errors.length === 0,
+        ok((await bar(p)).word === 'Fixed' && s && typeof s === 'object' && !Array.isArray(s) && s.name === 'Fixed' && Object.keys(s).every((k) => ['logo', 'logoDark', 'name'].includes(k)) && errors.length === 0,
           `${name}: setting a name from the Deck rows replaces it with a clean brand (${JSON.stringify(s).slice(0, 60)})`)
       }
       // the same values through loadDoc: the gate refuses them

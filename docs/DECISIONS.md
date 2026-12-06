@@ -18487,24 +18487,34 @@ person accepts the update.
   [B5 H9]) and
   `scripts/test-home-web-identity.mjs` ([B5 I1]), each with a mutant.
 
-## 2026-12-06 — slides: a deck's brand logo is a picture, never markup
+## 2026-12-06 — slides: a deck's brand logo is an inline picture, never markup
 
 `doc.theme.brand` (#1082) lets a deck replace the editor top bar's mark and
 wordmark. The bar is the app's own chrome, so what a document puts there is
 held to the narrowest form that does the job.
 
-- **A logo is an image data URI** (`data:image/png|jpeg|webp|gif|avif|svg+xml`)
-  or an `asset:` reference whose stored value is one, drawn only through an
-  `<img>`. An SVG logo is a `data:image/svg+xml` URI: an image document, so
-  nothing in it reaches the app's page. Raw markup is not a logo source, even
-  sanitized, and neither is a remote URL or any other `data:` type.
-- **Field by field.** A brand whose logo fails keeps its valid name and other
-  logo. Replace from JSON, restore and loadDoc drop a bad field and report it;
-  a file that carries one keeps the value, per format additivity, and the
-  bar shows the default mark.
+- **A logo is an image data URI** (`data:image/png|jpeg|webp|gif|avif|svg+xml`),
+  drawn only through an `<img>`. An SVG logo is a `data:image/svg+xml` URI: an
+  image document, so nothing in it reaches the app's page. Raw markup is not a
+  logo source, even sanitized, and neither is a remote URL, any other `data:`
+  type, or an `asset:` reference.
+- **Inline in theme.brand, not in doc.assets.** An older bento/slides prunes,
+  on save, every asset it does not know is referenced, so a logo kept there
+  would be lost the first time an older copy saved a branded deck. Inline, it
+  survives (checked against the 1.3.1 code). The cost: the theme travels whole
+  in a live-sync op, so a logo is capped at 256 KB, which keeps two logos well
+  inside one relay frame.
+- **The name is text, at most 200 characters**, capped on screen at 220px; a
+  logo is 20px tall and at most 140px wide.
+- **Field by field, and malformed is harmless.** A brand whose logo fails keeps
+  its valid name and other logo. Replace from JSON, restore and loadDoc drop a
+  bad field and report it; a file or a peer carrying one (markup, a name that
+  is not a string, a brand that is not an object) keeps the value, per format
+  additivity, and the bar shows the default mark. The inspector edits only the
+  valid fields.
 - **The editor sets it** in the Deck section (Brand name, Logo, Dark logo,
   Remove brand); the pickers use the image-insert path, so a logo gets the
   same checks and shrinking as any picture.
 
 Guarded by `scripts/test-slides-brand.ts` and
-`scripts/test-slides-brand-browser.mjs`.
+`scripts/test-slides-brand-browser.mjs` (and its `--mutants`).

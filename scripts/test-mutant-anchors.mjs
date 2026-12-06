@@ -42,6 +42,7 @@ const SUITES = [
   'scripts/test-home-web-apex-crawl.mjs', 'scripts/test-well-known.ts', 'scripts/test-directory-g-rows-mutants.ts',
   'scripts/test-home-web-identity.mjs',
   'scripts/test-net-hostrelay-mutants.ts', 'scripts/test-save-no-nul.mjs', 'scripts/test-slides-host-relay.mjs',
+  'scripts/test-slides-brand-browser.mjs',
 ]
 
 /**
