@@ -28,13 +28,15 @@
 // on disk is the kill switch's: the highest status seq seen and the builds
 // seen withdrawn (offline.ts). The only network this page uses is the
 // signed release channel: once per load, to ask whether this build has been
-// withdrawn, and otherwise only when a file does not verify against the
-// histories the build carries (or when the person asks to see an unverifiable
-// file read-only). A service worker keeps the library's own files, never a
+// withdrawn; once per load, for every app's signed history (the security
+// floor: a release marked as having a known security problem never runs
+// here); and when the person asks to see a file read-only in the newest
+// release. A service worker keeps the library's own files, never a
 // document, so a returning visit opens offline (offline.ts, sw.ts).
 
 import { startOffline } from './offline.ts'
 import { serveDocStore, entryKey, type StoreSession, type StoredRecord, type DocStoreName } from '../../../kernel/src/docstoreport.ts'
+import { markOf, type History, type UnsafeMark } from '../../../kernel/src/gate1.ts'
 import { Histories, judge, judgeWithRefresh, decodeExact, extractDoc, spliceDoc, newestShell, APPS, MAX_BYTES, type Jwk, type PlanStep } from './verify.ts'
 import { resplice, parseSave, hashOf, type Purpose } from './writeback.ts'
 
@@ -60,6 +62,8 @@ const bundled = (async () => {
     if (why) console.warn('[bento/home] a bundled history was refused:', why)
   }
 })()
+/** The held history of an app (idport.ts reads the security floor from it). */
+export const heldHistory = (appId: string): History | undefined => histories.get(appId)
 
 /** A signed URL names bento.page's release channel; fetch it from the configured one (trust is in the pins). */
 const resolveSigned = (url: string): string | null =>
@@ -90,6 +94,7 @@ export const ready = startOffline({
   },
 })
 
+
 /** A file name as shown: no control, bidi or invisible format characters (they can reorder what the person reads). */
 export const shownName = (name: string): string =>
   name.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').slice(0, 200) || 'document'
@@ -113,7 +118,7 @@ interface Serving { release: { appId: string; version: string }; writable: boole
  * shows, it answers the port the frame turns into `__bentoIdentity`, or null for
  * no identity in this open. Closed with the open, never reused.
  */
-export type IdentityHook = (o: { entry: string; docId: string | null; name: string; frame: HTMLIFrameElement }) => { port: MessagePort; close(): void } | null
+export type IdentityHook = (o: { entry: string; docId: string | null; name: string; frame: HTMLIFrameElement; release: { appId: string; version: string } }) => { port: MessagePort; close(): void } | null
 let identityHook: IdentityHook | null = null
 export const setIdentityHook = (h: IdentityHook) => { identityHook = h }
 
@@ -135,6 +140,32 @@ const PING_MS = 5000
 const READY_AFTER_LOAD_MS = 2000
 const READY_MS = 20000
 let session: Session | null = null
+
+/**
+ * The security floor (B5): this visit's ONE refresh of every app's signed
+ * history, started as soon as the kill switch has answered, so a release
+ * marked after this build was made is known before a file of it runs. An open
+ * waits for it at most FLOOR_WAIT_MS, then judges against what is held (the
+ * bundled histories are the floor offline). A mark it lands BEFORE the
+ * document's code starts stops that open (openFile and serve check again). One
+ * that lands after does not stop code already running, nor a relay it joined:
+ * the page says so, its file is never written again, and its next save is held
+ * as a copy, so the edits are not trapped. Such an open has no identity port to
+ * close: a port is made only once this refresh, the visit's only one, has been
+ * taken.
+ */
+const FLOOR_WAIT_MS = 4000
+/** The mark on a release in the history held NOW (not when it was judged), or null. */
+const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }
+const nowMarked = (r: { appId: string; version: string }) => `${appName(r.appId)} ${r.version}, which this file uses, now has a known security problem, so this page no longer saves to your file.`
+const floor = (async () => {
+  await bundled // the build's own histories first: the refresh is taken on top of them
+  if (!(await ready)) return
+  await histories.refresh()
+  const s = session as Session | null // set by an open while this was in flight
+  // with a port, its code has started; before that, serve's own check stops it
+  if (s?.port && markNow(s.release)) tellSave(`${nowMarked(s.release)} To keep changes made here, save, then use Save a copy and open the copy here.`)
+})()
 
 /**
  * The document's store, in this page's memory (per tab: ruling 947 gates any
@@ -213,7 +244,7 @@ function closeDocument(ask = false): boolean {
  * reused; the session is the MessagePort handed over at boot, not the frame's
  * WindowProxy. Window messages are listened to only until that handshake.
  */
-function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null } & Serving) {
+function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null; identity: boolean } & Serving) {
   closeDocument()
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-modals')
@@ -237,6 +268,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
+    // the security floor, last: a mark that landed while the frame page loaded. Nothing has run yet, so nothing does
+    if (markNow(release)) return fail(`This file was not opened: ${appName(release.appId)} ${release.version}, which it uses, has a known security problem. Open it again to see your options. Your file was not changed.`)
     // the frame says whether it lets a relay through (before any document runs in it)
     liveNotice(s, opts.liveText, ev.data.liveFrame === true)
     const { port1, port2 } = new MessageChannel()
@@ -246,7 +279,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     const sc = new MessageChannel()
     s.store = serveDocStore(sc.port1, { entry: s.entry, docId: docIdOf(html), backend: memory, onEvent: onStoreEvent })
     // bento/id, in an identity-port build only: its own channel, bound like the store's, the third port
-    const id = __IDENTITY_PORT__ && identityHook ? identityHook({ entry: s.entry, docId: docIdOf(html), name: shownName(name), frame }) : null
+    // ...and only for an open openFile judged eligible: writable, above the security floor, its history fresh this visit
+    const id = __IDENTITY_PORT__ && identityHook && opts.identity ? identityHook({ entry: s.entry, docId: docIdOf(html), name: shownName(name), frame, release }) : null
     s.identity = id
     frame.contentWindow!.postMessage({ kind: 'bento-serve', html, plan, name }, '*', id ? [port2, sc.port2, id.port] : [port2, sc.port2])
   }
@@ -316,7 +350,7 @@ const SAVE_WINDOW_MS = 10_000
 const SAVES_PER_WINDOW = 8
 const MAX_SAVE_DROPS = 16
 const reply = (s: Session, n: number, why?: string) => s.port?.postMessage(why === undefined ? { kind: 'saved', n, ok: true } : { kind: 'saved', n, ok: false, why })
-const tellSave = (text: string) => { say('notice', text); show('notice', true) }
+function tellSave(text: string) { say('notice', text); show('notice', true) }
 
 /**
  * A save from the document. Only on this open's session port (fromFrame), one
@@ -348,6 +382,16 @@ async function onSave(s: Session, d: unknown) {
     if (session !== s) return
     if ('refuse' in r) {
       reply(s, m.n, 'not saved')
+      // marked since it opened: never the file, but the changes are held, so they can leave as a copy (which
+      // opens here by the floor's rules). Only the document's own save: a copy made to share stays refused
+      if (r.unsafe && m.purpose === 'bento-doc') {
+        if (r.unsafe.encrypted) { s.kept.noRetain = true; settle(s.kept) }
+        s.held = { html: r.unsafe.html, name: m.name || s.name, purpose: m.purpose }
+        s.kept.dirty = true
+        chip()
+        return tellSave(`This save was not written: ${nowMarked(s.release)} Use Save a copy to keep your changes, then open the copy here.`)
+      }
+      if (r.unsafe) return tellSave(`This save was not written: ${nowMarked(s.release)}`)
       return tellSave(`This save was not written: it could not be checked (${r.refuse}). Your file is unchanged.`)
     }
     // the document became encrypted: no plaintext copy of it stays in this tab (ruling 947, condition 4)
@@ -523,17 +567,25 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   const html = decodeExact(bytes)
   if (html === null) { say('status', ''); return fail('This is not a Bento document (it is not UTF-8 text).') }
   await bundled
+  await Promise.race([floor, new Promise((r) => setTimeout(r, FLOOR_WAIT_MS))])
   const v = await judgeWithRefresh(html, histories)
   say('status', '')
-  if (v.verdict === 'genuine') {
-    const k = await entryFor(bytes)
+  let mark = v.verdict === 'genuine' ? v.unsafe : null
+  const k = v.verdict === 'genuine' && mark === null ? await entryFor(bytes) : null
+  // The floor again, as held NOW, with no await between this and serve: a mark
+  // may have landed while the file was judged or its entry was found.
+  if (v.verdict === 'genuine') mark = markNow({ appId: v.appId, version: v.release.version })
+  if (v.verdict === 'genuine' && mark === null && k) {
     serve(html, v.plan, file.name, `${appName(v.appId)} ${v.release.version}${handle ? ' · saves to this file' : ''}`,
-      { download: true, liveText: docTextOf(html), release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k })
+      // bento/id only where this visit's refresh reached the channel for the app (a mark may have been published since this build)
+      { download: true, liveText: docTextOf(html), release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k, identity: histories.fresh(v.appId) })
     return
   }
-  // Unverifiable: its code never runs. Offer the document read-only in the
-  // newest signed release of its app, on request.
-  fail(`This file's code is not a Bento release this page can verify, so it will not run here (${v.reason}).`)
+  // Unverifiable, or a release below the security floor: its code never runs.
+  // Offer the document read-only in the newest signed release of its app, on request.
+  fail(v.verdict === 'genuine'
+    ? `This file was saved by ${appName(v.appId)} ${v.release.version}, which has a known security problem (${mark!.ref}), so its code will not run here.`
+    : `This file's code is not a Bento release this page can verify, so it will not run here (${v.reason}).`)
   const doc = extractDoc(html)
   const app = 'text' in doc ? APPS.find((a) => a.format === doc.format) : undefined
   if (!app || !('text' in doc)) return
@@ -553,7 +605,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
     show('problem-box', false)
     // read-only: no handle, ever; a save is kept only as a new file, in that newest release
     serve(spliced, v2.plan, file.name, `Read-only in ${app.name} ${shell.version}`,
-      { download: false, liveText: doc.text, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes) })
+      { download: false, liveText: doc.text, release: { appId: v2.appId, version: v2.release.version }, writable: false, handle: null, kept: await entryFor(bytes), identity: false })
   }
 }
 

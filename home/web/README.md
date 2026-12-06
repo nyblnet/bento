@@ -19,6 +19,22 @@ Stage 1 is **open and present, nothing kept**:
 - a file whose code matches none (tampered, a fork, a release newer than the
   history) never runs. On request, its document opens read-only in the newest
   signed release of its app;
+- the security floor: a release the signed history MARKS as having a known
+  security problem (an `unsafe` mark, signed at the release that fixes it)
+  never runs either, and its files are offered read-only in the newest. Once
+  per visit, at start, the page refreshes every app's signed history from the
+  release channel, so a mark published after the build was made is known; an
+  open waits for it at most 4 s, then judges against what it holds, and checks
+  for a mark again just before the document starts. The newest release shown
+  is the newest the held history has, never an older one from a replayed
+  manifest, and never a marked one. What this does NOT cover:
+  - if the refresh is blocked or slower than 4 s, a release marked only there
+    runs, live session included;
+  - a mark that lands after the document has started does not stop its code or
+    any relay connection it made. The page says so and stops writing the file,
+    and the next save is held for **Save a copy**;
+  - on a later visit, an old signed history (from before a mark) replayed by
+    the channel is caught only by what the build bundles (see "Not built yet");
 - Download gives back exactly the bytes that verified.
 - Since stage 2, the document's own ⌘S saves: the library writes the file
   from the bytes it verified, never from what the document sends (below).
@@ -587,7 +603,7 @@ real sign-in host against it (`--chrome`, and `--mutants`: a mutant per rule).
 A `--dev --identity --directory-keys <test keys>` build also gives each open
 document bento/id: `whoami`, `sign` and `resolve` (kernel/src/identity.ts,
 contract 1). No other build has any of it, production included, until the
-security floor exists: the library bundles `src/idport.ts` and `src/consent.ts`
+maintainer rules on the production default: the library bundles `src/idport.ts` and `src/consent.ts`
 only in that build (`main-identity-port.ts`), and the frame's code for it is
 removed at build time elsewhere. Neither page of any other build carries the
 port's code; the library keeps only its unused hook, which never sends a third
@@ -595,6 +611,15 @@ port (`build.json` says `identityPort`). The build refuses if a test key file
 names a production kid or key, and refuses outright if the kernel's production
 key module is there but cannot be read.
 
+- **Only above the security floor.** The library asks for an identity port
+  only for an open of a file's OWN release that is writable, unmarked, and
+  whose app history this visit's refresh reached the channel for. A file
+  shown read-only in the newest, a marked release, or an open after a refresh
+  that failed gets none, and the hook refuses a marked release again. A mark
+  can't land on an open that has a port: one is made only after the visit's
+  only refresh has been taken. "Refreshed" means the channel answered with a
+  validly signed history that is not behind the one held, not that it is
+  proven current.
 - **The wire is a third port.** The library hands the frame the session port,
   the store port and, in this build, an identity port answered by the kernel's
   `serveIdentity` (kernel/src/identityport.ts: a closed op list, exact keys,
@@ -746,9 +771,11 @@ joins as an invited member mints a new member key on every open.
   own release.
 - A recovery cache that outlives the tab (see "The document's store").
 - Persisted file handles: a handle lives for one open.
-- A security floor in the release history (a signed mark on releases with known
-  script bugs): stage 1 runs any release in the history, with no storage, keys
-  or handles to reach.
+- Keeping the newest accepted history (and so its marks) across visits: held
+  histories last one visit, so "a mark is permanent" holds within a visit and
+  against the bundled histories only. Provisional (recommended): not for the
+  first launch, where each deploy rebundles the histories. The limit needs
+  the maintainer's acceptance before launch.
 - The relay, in a production build: a live document opens as it was last
   saved, and the page says it is not live here (see "Live sessions" above for
   the development build).
