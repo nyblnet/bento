@@ -75,7 +75,9 @@ async function floorRows(next: typeof nextHistory, say: (c: boolean, m: string) 
   say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.5', ref: 'A', at: AT }]), /not in the history/), 'G5 a mark on a release not in the history is refused')
   say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.0', ref: 'not an id', at: AT }]), /malformed ref/), 'G5 a malformed ref is refused')
   say(throws(() => next('bento-test', b, r3.entry, [{ version: '1.0.0', ref: 'A', at: 'yesterday' }]), /malformed time/), 'G5 a malformed time is refused')
-  say(throws(() => next('bento-test', c, r4.entry, [{ version: '1.2.0', ref: 'A', at: AT }]), /itself marked/), 'G5 the release a held mark names as its fix can\'t be marked')
+  const f = next('bento-test', c, r4.entry, [{ version: '1.2.0', ref: 'BSA-2026-03', at: AT }])
+  say(JSON.stringify(f.unsafe) === JSON.stringify([{ version: '1.2.0', fixed: '1.3.0', at: AT, ref: 'BSA-2026-03' }, ...c.unsafe!]) && acceptHistory(c, f, 'bento-test').ok,
+    'G5 the release a held mark names as its fix can be marked later: the held mark is unchanged, and a host holding it accepts the result')
 }
 await floorRows(nextHistory, ok)
 
