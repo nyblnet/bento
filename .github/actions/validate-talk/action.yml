@@ -52,7 +52,7 @@ runs:
     - name: Talk on the sync engine
       # What a messenger needs from the merge: two people posting at once both
       # land in one order, a delete beats a concurrent edit, two reactions to
-      # one message both survive (with the mutant that loses one), and a saved
+      # one message both survive (with a broken merge that loses one as the control), and a saved
       # copy written to offline merges back both ways.
       shell: bento-step {0}
       run: node scripts/test-talk-sync.ts

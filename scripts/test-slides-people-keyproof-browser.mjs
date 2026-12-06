@@ -11,11 +11,7 @@
 //   unproven - a peer naming that same key without a proof: "Claimed key", no
 //              remove control, a hint pointing at "Reset access…";
 //   a legacy room (no v:2) shows no key wording and no per-key remove at all.
-// Set RIG_MUTANT=1 to rebuild the shell with the panel treating every named key
-// as proven (always-proven); the rig must then go red. The rig edits
-// slides/src/editor/editor.ts, runs build:single, and restores the file.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -27,17 +23,6 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 const shell = new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url)
-if (process.env.RIG_MUTANT === '1') {
-  const src = new URL('../slides/src/editor/editor.ts', import.meta.url)
-  const orig = readFileSync(src, 'utf8')
-  const needle = 'this.session?.keyProven(peer.actor, peer.pub)'
-  if (orig.split(needle).length !== 2) { console.log('  FAIL  mutant: expected exactly one keyProven call'); process.exit(1) }
-  writeFileSync(src, orig.replace(needle, 'true'))
-  try {
-    execFileSync('npm', ['run', 'build:single', '--prefix', 'slides'], { cwd: new URL('..', import.meta.url), stdio: 'inherit', env: { ...process.env, ZOPFLI: '0' } })
-  } finally { writeFileSync(src, orig) }
-  console.log('  (mutant build: every named key reads as proven)')
-}
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kp-rig-')))
 const file = join(dir, `people-${Date.now()}.bento.html`)
 writeFileSync(file, readFileSync(shell))

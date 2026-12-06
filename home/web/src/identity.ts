@@ -11,7 +11,7 @@
 // { t: 'enrol', W, kx, label }, and the host answers { t: 'enrolled', wdev, watt }.
 // Nor does it ever call the WebAuthn Signal API, with any list.
 //
-// The rules, each with a rig row and a mutant (scripts/test-home-web-identity.mjs):
+// The rules, each with a rig row (scripts/test-home-web-identity.mjs):
 //
 //   - W (ECDSA P-256) and kx (ECDH P-256) are made non-extractable, and made
 //     FRESH at every ceremony: a key this page made yesterday is never

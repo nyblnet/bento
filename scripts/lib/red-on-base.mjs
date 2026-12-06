@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// Red on base: a change's new or changed rows must reach the change.
+//
+// For a change that edits SOURCE and also edits a RIG whose reads include that
+// source, scripts/check.mjs runs the head's version of that rig against the
+// base's source. It must go red there, on a row; the quick check already shows
+// it green on the head. A row that held before the change still holds on base,
+// so the rows that go red are exactly the ones the change made meaningful: no
+// row names are parsed from the diff.
+//
+// This file holds the decisions, each held by scripts/test-red-on-base.mjs:
+//   - testSide: which changed files are the rig's side (taken from the head)
+//     and which are source (taken from the base);
+//   - candidates: which planned steps must show red on base;
+//   - verdict: what a base run's output means (red, green or inconclusive);
+//   - waivers: the `Red-on-base: none — <reason>` trailer, for a change with
+//     no behaviour change (a refactor, a rig for behaviour that already held);
+//   - materialize: the base tree, with the head's rig side laid on top.
+// check.mjs runs the steps and reports; it never counts a waiver or a step it
+// could not run as shown.
+
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
+
+/** A push to main runs no red on base: the pull request it came from showed it, and its base is the merge's first parent. */
+export const skipHere = (env) => env.GITHUB_EVENT_NAME === 'push' ? 'shown on the pull request, not on a push to main' : null
+
+/** A file that is a rig's own (its rows, fixtures, the CI wiring), never the source under test. */
+const TEST_PATH = /^scripts\/(?:test-|qa-)|(?:^|\/)fixtures\/|(?:^|\/)tests?\/|(?:^|\/)src\/test\/|^\.github\//
+/** Neither side: prose, which no rig runs. */
+const NEITHER = /\.md$/
+
+/**
+ * The changed files split into { test, source }. scripts/lib/* counts as test
+ * when every file that imports it is itself on the test side (a rig helper);
+ * a helper that product tooling imports is source.
+ */
+export function testSide(changed, graph) {
+  const importers = new Map()
+  for (const [f, outs] of graph.edges) for (const o of outs) {
+    if (!importers.has(o)) importers.set(o, new Set())
+    importers.get(o).add(f)
+  }
+  const memo = new Map()
+  const isTest = (f, seen = new Set()) => {
+    if (memo.has(f)) return memo.get(f)
+    let r = TEST_PATH.test(f)
+    if (!r && f.startsWith('scripts/lib/') && !seen.has(f)) {
+      seen.add(f)
+      const by = [...(importers.get(f) ?? [])]
+      r = by.length > 0 && by.every((x) => isTest(x, seen))
+    }
+    memo.set(f, r)
+    return r
+  }
+  const test = [], source = []
+  for (const f of changed) {
+    if (NEITHER.test(f)) continue
+    ;(isTest(f) ? test : source).push(f)
+  }
+  return { test, source }
+}
+
+/**
+ * The steps that must show red on base: each reached rig step whose own
+ * script, or a test-side file it reads, changed, and which reads a changed
+ * source file. One step per rig script (engine variants run once: the one
+ * with the fewest env settings, so Chromium).
+ */
+export function candidates(steps, { test, source }) {
+  const T = new Set(test), S = new Set(source)
+  const by = new Map()
+  for (const s of steps) {
+    if (s.distance === Infinity) continue
+    const rig = s.scripts.find((p) => /^scripts\/(?:test-|qa-)/.test(p))
+    if (!rig) continue
+    const reads = [...s.reads.keys()]
+    const rows = reads.filter((f) => T.has(f))
+    const src = reads.filter((f) => S.has(f))
+    if (!rows.length || !src.length) continue
+    const prev = by.get(rig)
+    const weight = (x) => Object.keys(x.env ?? {}).length + (/BENTO_BROWSER=|--chrome\b|--shard\b/.test(x.run) ? 10 : 0)
+    if (!prev || weight(s) < weight(prev.step)) by.set(rig, { step: s, rig, rows, source: src })
+  }
+  return [...by.values()]
+}
+
+const FAIL_ROW = /^\s*(?:\[[^\]]*\]\s*)?(?:FAIL|✗|not ok)(?=[\s:]|$)[:\s]*(.*)$/
+const OK_ROW = /^\s*(?:\[[^\]]*\]\s*)?(?:ok|✓|PASS)(?=[\s:]|$)[:\s]*(.*)$/
+
+/** The `ok` and `FAIL` rows a run printed: { ok: [text], fail: [text] }. */
+export function rowsIn(out) {
+  const ok = [], fail = []
+  for (const line of String(out).split('\n')) {
+    const f = FAIL_ROW.exec(line)
+    if (f) { fail.push(f[1].trim()); continue }
+    const o = OK_ROW.exec(line)
+    if (o) ok.push(o[1].trim())
+  }
+  return { ok, fail }
+}
+
+/**
+ * What a run of the head's rig on the base's source means.
+ *   red           exit ≠ 0 with at least one FAIL row: the change's rows reach it
+ *   red (absent)  it could not load a file or an export the change ADDS: the
+ *                 behaviour did not exist on base
+ *   green         exit 0: the changed rows do not reach the change
+ *   inconclusive  anything else (a crash, a timeout): proves nothing
+ * `added`: repo paths the change adds; `source`: the changed source files;
+ * `tree`: where the base ran (to read paths in error messages).
+ */
+export function verdict({ code, out, timedOut = false }, { added = [], source = [], tree = '' } = {}) {
+  const rows = rowsIn(out)
+  if (timedOut) return { kind: 'inconclusive', why: 'timed out on base', rows: rows.fail }
+  if (code === 0) return { kind: 'green', why: `passed on base (${rows.ok.length} ok rows): the changed rows do not reach the change`, rows: [] }
+  if (rows.fail.length) return { kind: 'red', why: `${rows.fail.length} row${rows.fail.length === 1 ? '' : 's'} red on base`, rows: rows.fail }
+  const rel = (p) => (tree && p.startsWith(tree) ? relative(tree, p) : p).replace(/^file:\/\//, '').replace(/^\/+/, '')
+  const text = String(out)
+  const missing = [...text.matchAll(/Cannot find (?:module|package) '([^']+)'/g)].map((m) => rel(m[1].replace(/^file:\/\//, '')))
+  const gone = added.find((a) => missing.some((m) => m === a || m.endsWith(`/${a}`)))
+  if (gone) return { kind: 'red', why: `it needs ${gone}, which the change adds: the behaviour did not exist on base`, rows: [] }
+  const exp = /The requested module '([^']+)' does not provide an export named '([^']+)'/.exec(text)
+  if (exp && source.length) return { kind: 'red', why: `it needs the export ${exp[2]}, which the base's ${exp[1].split('/').pop()} lacks: the behaviour did not exist on base`, rows: [] }
+  const first = text.split('\n').find((l) => /Error|error:/.test(l))?.trim().slice(0, 160) ?? `exit ${code}, no row printed`
+  return { kind: 'inconclusive', why: `crashed on base without a red row: ${first}`, rows: [] }
+}
+
+/**
+ * The waivers in commit messages: lines `Red-on-base: none — <reason>` (the
+ * whole change) or `Red-on-base: <rig> none — <reason>` (one rig). A dash,
+ * en dash or em dash separates the reason, which must not be empty.
+ */
+export function waivers(messages) {
+  const out = []
+  for (const line of String(messages).split('\n')) {
+    const m = /^\s*Red-on-base:\s*(?:(\S+)\s+)?none\s*[—–-]+\s*(\S.*)$/i.exec(line)
+    if (m) out.push({ rig: m[1] && m[1].toLowerCase() !== 'none' ? m[1] : null, reason: m[2].trim() })
+  }
+  return out
+}
+/** The waiver that covers `rig`, if any. */
+export const waiverFor = (list, rig) => list.find((w) => !w.rig || rig.endsWith(w.rig) || rig.split('/').pop() === w.rig)
+
+/**
+ * The base tree for a run: `base`'s files (git archive) in `dir`, the head's
+ * test-side files laid on top, and the head's node_modules folders linked in.
+ * Returns the files the change adds (absent at base).
+ */
+export function materialize(root, base, dir, { test = [], changed = [] } = {}) {
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
+  const tar = execFileSync('git', ['-C', root, 'archive', '--format=tar', base], { maxBuffer: 1 << 30 })
+  execFileSync('tar', ['-x', '-C', dir], { input: tar })
+  for (const f of test) {
+    const from = join(root, f)
+    if (!existsSync(from)) { rmSync(join(dir, f), { force: true }); continue }
+    mkdirSync(dirname(join(dir, f)), { recursive: true })
+    cpSync(from, join(dir, f))
+  }
+  const atBase = new Set(execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', base], { encoding: 'utf8', maxBuffer: 1 << 30 }).split('\n'))
+  for (const nm of ['node_modules', ...readdirNames(root).map((d) => `${d}/node_modules`), 'home/web/node_modules']) {
+    const from = join(root, nm)
+    if (existsSync(from) && !existsSync(join(dir, nm)) && existsSync(dirname(join(dir, nm)))) symlinkSync(from, join(dir, nm), 'dir')
+  }
+  return changed.filter((f) => !atBase.has(f))
+}
+function readdirNames(root) {
+  try { return execFileSync('git', ['-C', root, 'ls-tree', '--name-only', '-d', 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return [] }
+}
+
+/** The lines for a PR body: one per row, base and head. */
+export function proofLines(rig, base, v, headOut) {
+  const head = new Set(rowsIn(headOut ?? '').ok)
+  if (!v.rows.length) return [`${rig}: base ${base.slice(0, 10)}: ${v.why}`]
+  return v.rows.map((r) => `${rig}: base ${base.slice(0, 10)}: FAIL ${r}${head.has(r) ? ' / head: ok' : ''}`)
+}

@@ -14,9 +14,7 @@
 // starts them in a process group of their own, so the tree, not the group) once
 // a second, from one `ps` for all steps, and keeps each step's peak in the cache
 // (memory.json, by step signature). A step's weight is the larger of its last
-// two peaks, per run: a mutant suite reports how many runs it had going at
-// once (BENTO_JOB_RUNS_FILE) and its peak is divided by that, and each extra
-// mutant run it starts holds that per-run weight too (BENTO_JOB_RUN_MB). A step
+// two peaks. A step
 // never measured holds an equal share, budget / slots: exactly the core-slot
 // behaviour, until its first run measures it.
 //
@@ -104,22 +102,22 @@ export function sampler(everyMs = 1000) {
 
 // ---------------------------------------------------------------- weights
 
-/** A step's per-run weight in MB from its record, or null when it was never measured. */
+/** A step's weight in MB from its record, or null when it was never measured. */
 export function weightOf(rec) {
   if (!rec || !rec.peaks?.length) return null
+  // (`runs` divides peaks recorded before 2026-12-06, when a step could run several processes of one suite at once)
   return Math.max(...rec.peaks.slice(-2).map((p) => p.mb / Math.max(1, p.runs || 1)))
 }
 /**
  * Whether a step's run may set its weight: only a run that exited 0. A run cut
- * short (a failure, a timeout, a suite that printed its anchors and stopped with
- * 64) read a low peak, and a weight under what the step really needs is the
+ * short (a failure, a timeout) read a low peak, and a weight under what the step really needs is the
  * overcommit the budget exists to prevent (security, #1011).
  */
 export const recordsWeight = (code, peakMb) => code === 0 && peakMb > 0
 
 /** The record after one more measurement (the last few kept). */
-export function measured(rec, mb, runs = 1) {
-  const peaks = [...(rec?.peaks ?? []), { mb, runs: Math.max(1, runs) }].slice(-4)
+export function measured(rec, mb) {
+  const peaks = [...(rec?.peaks ?? []), { mb }].slice(-4)
   return { peaks }
 }
 
@@ -127,7 +125,6 @@ export function measured(rec, mb, runs = 1) {
 
 export const memoryDir = () => process.env.BENTO_JOB_MEMORY || ''
 export const memoryBudget = () => Number(process.env.BENTO_JOB_MEMORY_MB) || 0
-export const runMb = () => Number(process.env.BENTO_JOB_RUN_MB) || 0
 
 const lockDir = (dir) => join(dir, 'lock')
 async function locked(dir, fn) {
@@ -150,9 +147,7 @@ const entries = (dir, kind) => readdirSync(dir).filter((f) => f.startsWith(`${ki
 /**
  * Hold `mb` of the budget (waiting, in order, while it does not fit),
  * resolving its release function. No ledger (a suite run by hand) holds nothing.
- * Resolves null, its place in the queue given up, once stillNeeded() is false:
- * a mutant pool's worker with nothing left to run must leave the queue, or a
- * step queued behind it waits on the suite, and the suite on that worker.
+ * Resolves null, its place in the queue given up, once stillNeeded() is false.
  */
 export async function acquireMemory(mb, dir = memoryDir(), budget = memoryBudget(), stillNeeded = () => true) {
   if (!dir || !budget || !(mb > 0)) return stillNeeded() ? () => {} : null
@@ -196,11 +191,3 @@ export function makeMemory(dir, mb) {
   return { BENTO_JOB_MEMORY: dir, BENTO_JOB_MEMORY_MB: String(Math.round(mb)) }
 }
 
-/** A mutant pool's report of how many runs it had going at once (BENTO_JOB_RUNS_FILE), read by check.mjs. */
-export function reportRuns(n) {
-  const f = process.env.BENTO_JOB_RUNS_FILE
-  if (!f) return
-  let prev = 0
-  try { prev = Number(readFileSync(f, 'utf8')) || 0 } catch { /* first */ }
-  if (n > prev) try { writeFileSync(f, String(n)) } catch { /* best-effort */ }
-}

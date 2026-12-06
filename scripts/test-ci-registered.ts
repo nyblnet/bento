@@ -188,7 +188,7 @@ for (const ref of [...new Set(referenced)].sort()) {
 // EVERY RIG IS IN EXACTLY ONE TIER. The quick check and the sweep read CI's
 // own steps (scripts/lib/check-plan.mjs) and give each step one tier from
 // scripts/lib/test-tiers.mjs: fast (the quick check), full (the sweep), deep
-// (--deep). A rig whose steps differ (an engine or mutant variant) is in the
+// (--deep). A rig whose steps differ (an engine variant) is in the
 // tier of its fastest step, where it runs per change; every variant still
 // runs in some tier. Re-tiering is how a slow rig leaves the quick check;
 // deleting it is not, and an entry that names no step is a decision about
@@ -223,22 +223,32 @@ for (const ref of [...new Set(referenced)].sort()) {
     ok(!!e.why && e.why.length > 8, `tier entry ${what} says why`)
     ok(steps.some((st: any) => tiersLib.entryMatches(e, st)), `tier entry ${what} names a step (an entry for nothing is stale)`)
   }
-  // A SHARDED SUITE RUNS WHOLE. Each `--shard k/n` step runs a k-th of a
-  // mutant suite; together one rig's steps must be exactly shards 1..n, or a
-  // dropped shard is mutants that silently never run.
-  const shards = new Map<string, number[]>()
-  for (const st of steps) {
-    const m = /\s--shard (\d+)\/(\d+)\b/.exec(st.run)
-    if (!m) continue
-    const k = `${st.scripts.find((x: string) => /test-/.test(x)) ?? st.run} /${m[2]}`
-    shards.set(k, [...(shards.get(k) ?? []), Number(m[1])])
+  // A SHARDED RIG RUNS WHOLE. Each `--shard k/n` step runs a k-th of a rig;
+  // together one rig's steps must be exactly shards 1..n, or a dropped shard
+  // is rows that silently never run.
+  // No step is sharded today (the last ones went with the mutant suites,
+  // 2026-12-06); the rule holds for the next one, and a planted set with a
+  // dropped shard shows the reader still finds one.
+  const shardGaps = (list: any[]) => {
+    const shards = new Map<string, number[]>()
+    for (const st of list) {
+      const m = /\s--shard (\d+)\/(\d+)\b/.exec(st.run)
+      if (!m) continue
+      const k = `${st.scripts.find((x: string) => /test-/.test(x)) ?? st.run} /${m[2]}`
+      shards.set(k, [...(shards.get(k) ?? []), Number(m[1])])
+    }
+    const gaps: string[] = []
+    for (const [k, got] of shards) {
+      const n = Number(k.split('/').pop())
+      const want = Array.from({ length: n }, (_, i) => i + 1)
+      if (JSON.stringify([...got].sort((x, y) => x - y)) !== JSON.stringify(want)) gaps.push(`${k.replace(/ \/\d+$/, '')} runs shards ${got.join(', ')} of ${n}`)
+    }
+    return { size: shards.size, gaps }
   }
-  for (const [k, got] of shards) {
-    const n = Number(k.split('/').pop())
-    const want = Array.from({ length: n }, (_, i) => i + 1)
-    ok(JSON.stringify([...got].sort((x, y) => x - y)) === JSON.stringify(want), `${k.replace(/ \/\d+$/, '')} runs every shard of ${n} once (${got.join(', ')})`)
-  }
-  ok(shards.size >= 1, `sharded suites are read (${shards.size}; this check is what stops a vacuous green)`)
+  const real = shardGaps(steps)
+  ok(real.gaps.length === 0, `every sharded rig runs every shard once (${real.size} sharded${real.gaps.length ? `; ${real.gaps.join('; ')}` : ''})`)
+  const planted = shardGaps([1, 3].map((k) => ({ run: `node scripts/test-x.ts --shard ${k}/3`, scripts: ['scripts/test-x.ts'] })))
+  ok(planted.size === 1 && planted.gaps.length === 1, `a rig with a dropped shard is found (planted: shards 1 and 3 of 3; ${planted.gaps.join('; ') || 'none found'})`)
   const stepCounts: Record<string, number> = { fast: 0, full: 0, deep: 0 }
   for (const st of steps) stepCounts[st.tier.tier]++
   console.log(`\ntiers: rigs ${counts.fast} fast, ${counts.full} full, ${counts.deep} deep; steps ${stepCounts.fast} fast, ${stepCounts.full} full, ${stepCounts.deep} deep`)

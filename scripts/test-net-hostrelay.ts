@@ -30,8 +30,8 @@
 //   [policy]   in the source, only sync/online.ts (the socket) and sync/blobs.ts
 //              (the blob fetch) ask for the exception, and only slides opts in.
 //
-// Mutants: scripts/test-net-hostrelay-mutants.ts (BENTO_KERNEL_SRC points this
-// rig at a mutated copy of kernel/src).
+// BENTO_KERNEL_SRC points this rig at another copy of kernel/src (a base
+// tree, say).
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const KSRC = process.env.BENTO_KERNEL_SRC || join(root, 'kernel/src')
-// dash keeps its own transport, which calls netWebSocket directly (a mutant copy may stand in)
+// dash keeps its own transport, which calls netWebSocket directly (another copy may stand in)
 const DASH_ONLINE = process.env.BENTO_DASH_ONLINE || join(root, 'dash/src/sync/online.ts')
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }

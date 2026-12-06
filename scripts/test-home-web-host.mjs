@@ -10,7 +10,6 @@
  *   BENTO_BROWSER=webkit|firefox|chrome …  another engine (default chromium, Playwright's
  *                                        headless shell; chrome = the installed Google Chrome)
  *   … --only t8,emb,d5,d7                some sections
- *   … --mutants [name…]                  each mutant must turn its row red
  *
  * Builds home/web against local origins (the library on 127.0.0.1, the frame
  * page on localhost: two sites), serves them with the _headers the build wrote,
@@ -26,8 +25,7 @@
  *           opened each post store and handshake messages to the library window
  *           FROM THEIR OWN WINDOW: nothing comes back from the library (no reply,
  *           no reply on a forged port, no second bento-serve), the store counts
- *           do not move. Controls: the document's own port call is served; the
- *           library-answers-window mutant reddens each leg's row on its own.
+ *           do not move. Control: the document's own port call is served.
  *        d  two files with the SAME docId and different bytes (S.1a), opened one
  *           after the other: the second open is a new, empty entry.
  *        f  a popup left by an earlier document keeps the library window as its
@@ -70,98 +68,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 const args = process.argv.slice(2)
 
-// ===== mutants =====================================================================================
-// Each breaks one rule; the rig must go red ON THE ROW THAT GUARDS IT. `src` edits home/web/src
-// before the build (the build refuses an edit that does not apply exactly once); `dist` edits the
-// built files; `identity` builds the identity library too.
-const MUTANTS = [
-  {
-    name: 'library-answers-window', only: 't8,emb', why: 'the library answers store requests that arrive as window messages',
-    src: { file: 'library.ts', from: '  addEventListener(\'message\', s.onReady)\n',
-      to: "  addEventListener('message', s.onReady)\n  addEventListener('message', (ev) => { const d = ev.data; if (session === s && d && typeof d === 'object' && ev.source) (ev.source as Window).postMessage({ t: 'bento-store', v: 1, id: d.id ?? 0, ok: true }, '*') })\n" },
-    // one row per leg: each leg's posts reach the library from its own realm (the positive control)
-    expect: ['[T8-b] the child frame', '[T8-b] the document,', '[T8-b] a popup', '[EMB-a] the embed received nothing'],
-  },
-  {
-    name: 'one-handshake-dropped', only: 't8', why: 'the library keeps listening for bento-frame-ready after serving the frame (one handshake per frame, ever)',
-    src: { file: 'library.ts', from: "    removeEventListener('message', s.onReady) // one handshake per frame, ever\n", to: '' },
-    expect: ['[T8-b] the document,'],
-  },
-  {
-    name: 'handshake-origin-only', only: 't8', why: 'the library accepts the handshake by event.origin alone, not from the frame it made',
-    src: { file: 'library.ts', from: "ev.source !== frame.contentWindow || ev.origin !== 'null'", to: "ev.origin !== 'null'" },
-    expect: ['[T8-f] a popup left by an earlier document'],
-  },
-  {
-    name: 'frame-relays-window', only: 'emb', why: 'the frame relays window messages onto the store port',
-    // after the write: document.open() erases every listener on the window, so a relay set before it is gone
-    src: { file: 'frame.ts', from: '    docClose(doc)\n', to: '    docClose(doc)\n    listen(win, \'message\', (e: MessageEvent) => { try { portPost(ports[1], evData(e)) } catch { /* not cloneable */ } })\n' },
-    expect: ['[EMB-a] the store port saw nothing from the embed'],
-  },
-  {
-    name: 'store-entry-by-docid', only: 't8', why: 'the entry is the docId and outlives the open (S.1a)',
-    src: [{ file: 'library.ts', from: 'const k: Kept = { entry: mintEntry(), opened,', to: "const k: Kept = { entry: String(docIdOf(decodeExact(bytes) ?? '')), opened," },
-      { file: 'library.ts', from: "  mem.delete(entryKey(session.entry, 'memberkey'))\n", to: '' },
-      { file: 'library.ts', from: '  if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)\n', to: '' }],
-    expect: ['[T8-d]'],
-  },
-  {
-    name: 'sw-message-cache', only: 'd5', why: 'the worker caches what a page posts to it',
-    src: { file: 'sw.ts', from: "self.addEventListener('activate', (e) => {",
-      to: "(self as any).addEventListener('message', (e: any) => { e.waitUntil(caches.open(CACHE).then((c) => c.put(String(e.data && e.data.cache), new Response('planted')))) })\nself.addEventListener('activate', (e) => {" },
-    expect: ['[D5-b1]'],
-  },
-  {
-    name: 'library-keeps-document', only: 'd5', why: 'the library keeps a copy of the open document in session storage',
-    src: { file: 'library.ts', from: "    if (k) {\n", to: "    if (k) {\n      try { sessionStorage.setItem('bento-last', html) } catch {}\n" },
-    expect: ['[D5-b2]'],
-  },
-  {
-    name: 'sw-answers-everything', only: 'd5', why: 'the worker answers every same-origin GET, not only its list',
-    src: { file: 'sw.ts', from: ' || !PATHS.has(url.pathname)) return', to: ') return' },
-    expect: ['[D5-b3]'],
-  },
-  {
-    name: 'sw-max-age', only: 'd5', why: 'the worker script is served cacheable for an hour',
-    dist: [{ file: 'library/_headers', from: 'Cache-Control: no-cache', to: 'Cache-Control: max-age=3600', all: true }],
-    expect: ['[D5-a]'],
-  },
-  {
-    name: 'script-src-blob', only: 'd5', why: "the library's script-src gains blob:",
-    dist: [{ file: 'library/_headers', from: "script-src 'sha256-", to: "script-src blob: 'sha256-", all: true }],
-    expect: ['[D5-g]'],
-  },
-  {
-    name: 'identity-beside-document', only: 'd7', identity: true, why: "the library's sign-in line is drawn beside an open document",
-    src: { file: 'identity-ui.ts', from: '  box.hidden = false\n', to: "  box.hidden = false\n  if (box.parentElement !== document.body) document.body.insertBefore(box, document.getElementById('stage'))\n" },
-    expect: ['[D7b] windowed, a document open'],
-  },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-web-host.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
-
-if (args.includes('--mutants')) {
-  const names = args.slice(args.indexOf('--mutants') + 1).filter((a) => !a.startsWith('--'))
-  let n = 0, bad = 0
-  for (const m of MUTANTS.filter((x) => !names.length || names.includes(x.name))) {
-    const env = { ...process.env, NODE_NO_WARNINGS: '1', BENTO_HOST_MUTANT: JSON.stringify(m) }
-    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--only', m.only], { env, encoding: 'utf8', timeout: 900_000 })
-    const out = (r.stdout ?? '') + (r.stderr ?? '')
-    const applied = /mutant applied/.test(out) && !/mutant NOT applied/.test(out)
-    const fails = out.split('\n').filter((l) => l.includes('FAIL'))
-    const caught = m.expect.every((e) => fails.some((l) => l.includes(e)))
-    n++
-    const good = applied && r.status !== 0 && caught
-    if (!good) bad++
-    console.log(`  ${good ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${!applied ? 'NOT APPLIED' : caught ? `red on ${m.expect.join(' + ')}` : r.status === 0 ? 'SURVIVED' : 'red, but not on its row'}`)
-    if (!good) console.log(out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
-  }
-  console.log(`\n${n - bad}/${n} mutants killed (${ENGINE})`)
-  process.exit(bad ? 1 : 0)
-}
-
-const MUTANT = process.env.BENTO_HOST_MUTANT ? JSON.parse(process.env.BENTO_HOST_MUTANT) : null
 const ONLY = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : ['t8', 'emb', 'd5', 'd7']
 const runs = (s) => ONLY.includes(s)
 
@@ -206,27 +112,16 @@ for (const [k, v] of Object.entries(FILES)) fs.writeFileSync(path.join(work, `${
 const F = (k) => path.join(work, `${k}.bento.html`)
 
 // --- builds ---------------------------------------------------------------------------------------
-async function build(name, extra = [], { mutate = true } = {}) {
+async function build(name, extra = []) {
   const [pl, pf, pr] = await freePorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
   delete env.BENTO_HOME_WEB_MUTANT
-  const m = mutate && MUTANT && (!MUTANT.identity || extra.includes('--identity')) ? MUTANT : null
-  if (m?.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
   const r = spawnSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
     '--release-base', o.releaseBase, '--dev', ...extra], { encoding: 'utf8', env })
   console.log(`  build ${name}: exit ${r.status}`)
-  if (r.status !== 0) { console.log(r.stderr); if (m) console.log('  mutant NOT applied'); process.exit(2) }
-  if (m?.src) console.log(`  mutant applied to ${name} source: ${m.name}`)
-  for (const d of m?.dist ?? []) {
-    const f = path.join(out, d.file)
-    const t = fs.readFileSync(f, 'utf8')
-    const n = t.split(d.from).length - 1
-    if (d.all ? n < 1 : n !== 1) { console.log(`  mutant NOT applied: "${d.from}" occurs ${n} times in ${d.file}`); process.exit(2) }
-    fs.writeFileSync(f, d.all ? t.split(d.from).join(d.to) : t.replace(d.from, () => d.to))
-    console.log(`  mutant applied to ${name}/${d.file}: ${m.name}`)
-  }
+  if (r.status !== 0) { console.log(r.stderr); process.exit(2) }
   const seen = []
   const s = await startServers({ dist: out, ports: { library: pl, frame: pf, release: pr }, onRequest: (q) => seen.push({ method: q.method, url: `http://${q.headers.host}${q.url}`, sw: q.headers['service-worker'] ?? null }) })
   return { ...o, s, seen, out }
@@ -327,8 +222,7 @@ try {
     // posting FROM ITS OWN REALM (the code runs in that window, so the library sees that window
     // as event.source) at the library window. An answer is ANY message that arrives from the
     // library window afterwards: a store reply, a reply on a forged port, or a second
-    // bento-serve (the library serves a frame once, ever). The library-answers-window mutant
-    // turns each leg red on its own row: the positive control that each leg's posts arrive.
+    // bento-serve (the library serves a frame once, ever).
     await t2.click('#close')
     const fb = await open(t2, 'y')
     const before = await counts(t2)

@@ -107,7 +107,7 @@ jobs:
         # K5 (security): a differential fuzz can't see a bug the reference and a
         # port SHARE, and both the "/" attribute separator and the length-changing
         # case fold were shared. So genuine files are mutated the ways scanners
-        # split, and every mutant gate1 calls GENUINE is loaded with NO CSP, in
+        # split, and every variant gate1 calls GENUINE is loaded with NO CSP, in
         # Chromium AND WebKit: exactly the loader and the remover may run. A fixed seed, plus a short
         # random run whose seed is printed for replay. Any failure is written to
         # home/fixtures/gate1/oracle-failures/ as a corpus row.
@@ -194,11 +194,6 @@ jobs:
         # op; the Deck section's Brand rows set, change and remove it with undo;
         # save → reopen keeps the logo inline.
         run: node scripts/test-slides-brand-browser.mjs
-      - name: Deck brand in Chromium, mutants
-        # Each named mutant (name as markup, no 140px logo cap, no 200-character
-        # name cap, no wordmark cap, any string a logo, markup drawn, a
-        # non-object brand read as one) turns its own harness row red.
-        run: node scripts/test-slides-brand-browser.mjs --mutants
       - name: A slide can be dragged to the end of the sidebar in Chromium
         # #761: the gap after the last thumbnail and the New slide button both
         # accept a slide drag and land it last, its states travelling with it;
@@ -420,11 +415,6 @@ jobs:
         # morph stops on leaving the slide, on Esc and with reduced motion; a
         # 600-line code morph with paths enters within 1.5 s.
         run: node scripts/test-slides-morph-tray-browser.mjs
-      - name: A looping morph stops with its slide, and large morphs with paths stay responsive (mutants)
-        # Each mutant rebuilds the shell and must turn its own row red: the
-        # slide change no longer stops the active morph, the loop's disposer
-        # does nothing, per-token forced layout with no cap, and no cap.
-        run: node scripts/test-slides-morph-tray-browser.mjs --mutants
       - name: A file another program changed, in Chromium
         # Real file handles, handed in through launchQueue: an outside edit
         # brings up the banner and is never overwritten (auto-save and Cmd-S);
@@ -437,9 +427,7 @@ jobs:
         # The saved live deck in a sandboxed frame: with the host's relay
         # declared it joins its room on the real relay Room and the owner sees
         # it; with nothing declared, a null relay or another relay, it opens no
-        # socket and (none, null) never starts a relay transport. Its --mutants
-        # (slides never opts in; tryJoin ignores or skips the declaration) are
-        # the full tier's.
+        # socket and (none, null) never starts a relay transport.
         run: node scripts/test-slides-host-relay.mjs
 
   slides-editor-browser:

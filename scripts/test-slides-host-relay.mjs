@@ -6,7 +6,6 @@
 // exactly as before when nothing is declared.
 //
 //   npm run build:single --prefix slides && node scripts/test-slides-host-relay.mjs
-//   … --mutants        each mutant of slides' opt-in must turn its row red
 //
 // The owner shares a deck from a top-level page; the REAL relay Room
 // (scripts/lib/relay-route.mjs) serves wss://sync.bento.page. The saved live
@@ -33,61 +32,11 @@
 // the test origin is refused.
 
 import { readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-// ---- mutants: slides' opt-in, each must turn its own row red ----------------------------
-// (each keeps every import read: an unread one fails tsc and the build, which is no kill)
-const MUTANTS = [
-  { name: 'slides never opts in', row: '[declared] the deck joins its room',
-    file: 'slides/src/main.ts', from: '\nallowHostRelay()\n', to: '\nvoid allowHostRelay\n' },
-  { name: 'tryJoin keeps every embedded view off the relay', row: '[declared] the deck joins its room',
-    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && (hostRelay() === null || true)) return\n' },
-  { name: 'tryJoin joins with nothing declared', row: '[none] the editor starts no relay transport',
-    file: 'slides/src/editor/editor.ts', from: '    if (sandboxed() && hostRelay() === null) return\n', to: '    if (sandboxed() && hostRelay() === null && false) return\n',
-    // relayReachable() would refuse it too, so both go
-    also: { from: "      return `${u.protocol}//${u.host}` === hostRelay()\n", to: "      return hostRelay() === null || `${u.protocol}//${u.host}` === hostRelay()\n" } },
-  { name: 'tryJoin starts a transport for another relay', row: '[other] the editor starts no relay transport',
-    file: 'slides/src/editor/editor.ts', from: '    if (!sandboxed()) return true\n', to: '    if (!sandboxed() || hostRelay() !== null) return true\n' },
-  { name: 'tryJoin ignores the share gate', row: '[starter]',
-    file: 'slides/src/editor/editor.ts', from: 'this.session.shareEligible() && !onlineTransport() && this.relayReachable()', to: '(this.session.shareEligible() || true) && !onlineTransport() && this.relayReachable()' },
-  { name: 'an audience copy never joins', row: '[audience] declared',
-    file: 'slides/src/main.ts', from: '  joinFromDoc(session, store)\n\n  let exited', to: '  if (!session) joinFromDoc(session, store)\n\n  let exited' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-slides-host-relay.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [m, m.also].filter(Boolean).map((e) => ({ file: m.file, from: e.from, to: e.to })) })))
-if (process.argv.includes('--mutants')) {
-  // Each mutant edits the source, rebuilds the shell, runs this rig, and puts
-  // the file back (also on a crash). Never run two of these at once.
-  let killed = 0
-  for (const m of MUTANTS) {
-    const p = join(ROOT, m.file), orig = readFileSync(p, 'utf8')
-    const edits = [m, m.also].filter(Boolean)
-    if (edits.some((e) => orig.split(e.from).length !== 2)) { console.log(`SURVIVED  ${m.name}: its edit does not apply once`); continue }
-    let out = ''
-    try {
-      ;(await import('node:fs')).writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), orig))
-      const b = spawnSync('npm', ['run', 'build:single'], { cwd: join(ROOT, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
-      if (b.status !== 0) { console.log(`SURVIVED  ${m.name}: the build failed\n${(b.stdout + b.stderr).slice(-800)}`); continue }
-      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', timeout: 300_000 })
-      out = (r.stdout || '') + (r.stderr || '')
-      const red = out.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
-      const dead = r.status !== 0 && red.length > 0
-      if (dead) killed++
-      console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(exit ${r.status}, no FAIL on "${m.row}")`}`)
-      if (!dead) console.log(out.split('\n').filter((l) => /FAIL|Error/.test(l)).slice(0, 8).join('\n'))
-    } finally {
-      ;(await import('node:fs')).writeFileSync(p, orig)
-    }
-  }
-  const b = spawnSync('npm', ['run', 'build:single'], { cwd: join(ROOT, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
-  console.log(`\n${killed}/${MUTANTS.length} mutants killed${b.status === 0 ? '' : ' (and the unmutated rebuild FAILED)'}`)
-  process.exit(killed === MUTANTS.length && b.status === 0 ? 0 : 1)
-}
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { relayWorld } = await import(join(ROOT, 'scripts/lib/relay-route.mjs'))

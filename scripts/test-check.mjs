@@ -7,7 +7,6 @@
 //
 //   node scripts/test-check.mjs             every row
 //   node scripts/test-check.mjs --clones    only the clone and base rows
-//   node scripts/test-check.mjs --mutants   those rows, then their mutants
 //
 // The clone rows run in clones made under BENTO_TEST_CHECK_CLONES and kept
 // there, when it is set; otherwise in this run's temporary folder.
@@ -28,14 +27,14 @@ import { APPS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeye
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
-import { cloneRows, cloneMutants } from './lib/check-clones.mjs'
+import { cloneRows } from './lib/check-clones.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-// This rig runs inside a release check, whose job slots (BENTO_JOB_SLOTS) and mutant
-// cache it would otherwise inherit: its own pools then queued for the busy run's
-// slots (788 s once, 7 s alone). It tests those mechanisms with its own (and the
-// memory ledger's, BENTO_JOB_MEMORY*, the same way).
-for (const k of ['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_MUTANT_CACHE', 'BENTO_MUTANT_SINCE', 'BENTO_MUTANT_SINCE_LABEL', 'BENTO_MUTANT_JOBS', 'BENTO_RELEASE_APP']) delete process.env[k]
+// This rig runs inside a release check, whose job slots (BENTO_JOB_SLOTS) it
+// would otherwise inherit: its own slots then queued for the busy run's (788 s
+// once, 7 s alone). It tests those mechanisms with its own (and the memory
+// ledger's, BENTO_JOB_MEMORY*, the same way).
+for (const k of ['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N', 'BENTO_RELEASE_APP']) delete process.env[k]
 let checks = 0
 let failures = 0
 function ok(cond, msg) {
@@ -43,13 +42,12 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 
-const onlyClones = process.argv.includes('--clones') || process.argv.includes('--mutants')
+const onlyClones = process.argv.includes('--clones')
 const tmp = mkdtempSync(join(tmpdir(), 'bento-test-check-'))
 const clonesDir = process.env.BENTO_TEST_CHECK_CLONES ? join(process.env.BENTO_TEST_CHECK_CLONES, `run-${process.pid}`) : join(tmp, 'clones')
 console.log('a local run never changes the clone, and the base is the right one or none')
 try {
   cloneRows(root, clonesDir, ok)
-  if (process.argv.includes('--mutants')) cloneMutants(root, clonesDir, ok)
 } catch (e) { ok(false, `the clone rows threw: ${e.stack}`) }
 if (process.env.BENTO_TEST_CHECK_CLONES) console.log(`  clones kept in ${clonesDir}`)
 if (onlyClones) {
@@ -77,7 +75,6 @@ try {
   put('scripts/test-shell.mjs', "const shell = '../slides/dist-single/Bento_Slides.bento.html'\n")
   put('scripts/test-bundled.ts', "import { b } from '../kernel/src/b.ts'\n")
   put('scripts/test-lonely.ts', "// background: 'docs/notes.md'\nconsole.log('reads nothing')\n")
-  put('scripts/test-thing-mutants.ts', "import './test-imports.ts'\n")
   put('scripts/test-ui-browser.mjs', "const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')\nconst s = '../slides/dist-single/Bento_Slides.bento.html'\n")
   put('scripts/shell-gate.mjs', "export const gate = 1\n")
   // another app, and another product, that use the same kernel file as slides
@@ -122,9 +119,6 @@ runs:
     - name: lonely
       shell: bento-step {0}
       run: node scripts/test-lonely.ts
-    - name: mutants
-      shell: bento-step {0}
-      run: node scripts/test-thing-mutants.ts
     - name: gate
       shell: bento-step {0}
       run: node scripts/shell-gate.mjs slides/dist-single/Bento_Slides.bento.html
@@ -235,14 +229,13 @@ jobs:
   {
     const { by } = planOf(() => put('kernel/src/a.ts', 'export const a = 4\n'))
     ok(by('imports').tier.tier === 'fast', 'a plain rig is fast')
-    ok(by('mutants').tier.tier === 'full', 'a mutant suite is full')
     const step = by('node scripts/test-ui-browser.mjs')
     ok(!!step && step.needs.includes('browser') && step.tier.tier === 'full', 'a rig driving a browser is full unless it is a headless load')
     ok(by('gate').tier.pin === true, 'the splice gate is pinned: run whenever reached, whatever the budget')
   }
   ok(ENTRIES.every((e) => e.why && e.tier), 'every tier entry has a tier and a reason')
   ok(matchTier({ scripts: ['scripts/test-x.ts'], run: 'node scripts/test-x.ts', job: 'home-android-unit', needs: [] }).tier === 'deep', 'a step that needs an Android SDK is deep')
-  ok(entryMatches({ rig: '*-mutants.{ts,mjs}' }, { scripts: ['scripts/test-a-mutants.mjs'], run: '', job: '' }) && !entryMatches({ rig: '*-mutants.{ts,mjs}' }, { scripts: ['scripts/test-mutantsx.ts'], run: '', job: '' }), 'tier globs match whole names')
+  ok(entryMatches({ rig: '*-engines.{ts,mjs}' }, { scripts: ['scripts/test-a-engines.mjs'], run: '', job: '' }) && !entryMatches({ rig: '*-engines.{ts,mjs}' }, { scripts: ['scripts/test-enginesx.ts'], run: '', job: '' }), 'tier globs match whole names')
 
   console.log('\nthe release check\'s scope: since the app\'s previous tag')
   {
@@ -367,7 +360,7 @@ jobs:
     // (check.mjs names the app in BENTO_RELEASE_APP) slides' shell is the one it
     // requires and the one built; in CI every shell is. The real rig, on stand-in
     // shells (type's carries the allow-listed print frame the rig looks for, and
-    // text enough after it that the rig's injected mutant frame is not beside it).
+    // text enough after it that the rig's injected bad frame is not beside it).
     const SHELL = { slides: 'Slides', spaces: 'Spaces', dash: 'Dash', type: 'Type', draw: 'Draw' }
     const sandboxRun = (missing, release) => {
       const dir = mkdtempSync(join(tmpdir(), 'fs-shells-'))
@@ -434,101 +427,22 @@ jobs:
     rmSync(dir, { recursive: true, force: true })
   }
 
-  console.log('\nmutant scope: a mutant is rerun unless its kill is cached or nothing it depends on changed')
+  console.log('\na rig\'s rows and sections, read from its output')
   {
-    const { mutantScope } = await import('./lib/mutant-scope.mjs')
-    const { isSkipLine } = await import('./lib/ci-skips.mjs')
-    const keep = { c: process.env.BENTO_MUTANT_CACHE, s: process.env.BENTO_MUTANT_SINCE }
-    const cache = mkdtempSync(join(tmpdir(), 'bento-mutant-cache-'))
-    const probe = join(root, 'scripts', `.mutant-scope-probe-${process.pid}.txt`) // an untracked file: "changed"
-    const suite = { suite: 'scripts/test-rk-mutants.ts', rigs: ['scripts/test-recovery.ts'] }
-    const quiet = console.log
-    try {
-      delete process.env.BENTO_MUTANT_CACHE; delete process.env.BENTO_MUTANT_SINCE
-      const off = await mutantScope(suite)
-      ok(!off.on && !off.decide({ name: 'm' }, ['kernel/src/recovery.ts']).skip, 'off by default: run by hand, every mutant runs')
-      process.env.BENTO_MUTANT_CACHE = cache
-      const on = await mutantScope(suite)
-      const m1 = { name: 'a mutant', file: 'recovery.ts', from: 'x', to: 'y' }
-      const d1 = on.decide(m1, ['kernel/src/recovery.ts'])
-      ok(!d1.skip, 'a mutant never killed before runs')
-      on.record(d1, true)
-      const again = on.decide(m1, ['kernel/src/recovery.ts'])
-      ok(again.skip && /cached red/.test(again.why), 'killed once under the same content: not rerun, as "cached red"')
-      const m2 = { ...m1, name: 'a survivor', to: 'z' }
-      const d2 = on.decide(m2, ['kernel/src/recovery.ts']); on.record(d2, false)
-      ok(!on.decide(m2, ['kernel/src/recovery.ts']).skip, 'a mutant that survived is never cached: it runs again')
-      ok(!on.decide({ ...m1, to: 'w' }, ['kernel/src/recovery.ts']).skip, 'a changed mutation is a new mutant: it runs')
-      writeFileSync(probe, 'changed\n')
-      process.env.BENTO_MUTANT_SINCE = 'HEAD'
-      const since = await mutantScope(suite)
-      const u = since.decide({ name: 'fresh', from: 'p', to: 'q' }, ['kernel/src/recovery.ts'])
-      ok(u.skip && /unchanged since/.test(u.why), `targets and the rig's reads unchanged since the base: not rerun, as "unchanged since" (${u.why?.slice(0, 40)})`)
-      const c = since.decide({ name: 'fresh', from: 'p', to: 'q' }, [`scripts/.mutant-scope-probe-${process.pid}.txt`])
-      ok(!c.skip, 'a target changed since the base: it runs')
-      const lines = []
-      console.log = (l) => lines.push(String(l))
-      since.notRerun('fresh', u.why)
-      console.log = quiet
-      ok(lines.length === 1 && /^\s+NOT RERUN /.test(lines[0]) && !isSkipLine(lines[0]) && !/^\s*ok\b/.test(lines[0]), 'a mutant not rerun prints NOT RERUN: never a pass, and not a rig skip either')
-      ok(/NOT RERUN 1: 1 unchanged/.test(since.summary()), 'and the summary counts it apart from kills')
-    } finally {
-      console.log = quiet
-      rmSync(probe, { force: true }); rmSync(cache, { recursive: true, force: true })
-      if (keep.c === undefined) delete process.env.BENTO_MUTANT_CACHE; else process.env.BENTO_MUTANT_CACHE = keep.c
-      if (keep.s === undefined) delete process.env.BENTO_MUTANT_SINCE; else process.env.BENTO_MUTANT_SINCE = keep.s
-    }
-  }
-
-  console.log('\nmutants judged in their own section: the map is derived and a wrong one goes red')
-  {
-    const { rowsOf, sectionsFor, parseOnly } = await import('./lib/row-map.mjs')
+    const { rowsOf, parseOnly } = await import('./lib/row-map.mjs')
     const run = ['=== builds (chromium) {builds}', '  ok    the build refuses a bad origin', '=== [T2] the network {t2}', '  ok    nothing goes anywhere (0)', '  ok    a planted request is seen',
       '=== [S7] the store {s7}', '  ok    the port answers once', '  FAIL  a row red unmutated', '=== an unkeyed tail', '  ok    a row outside every section'].join('\n')
     const rows = rowsOf(run)
     ok(rows.length === 6 && rows[1].key === 't2' && rows[3].key === 's7' && rows[5].key === null, `the rows of a run, each with its section's key (${rows.map((r) => r.key).join(',')})`)
-    ok(JSON.stringify(sectionsFor('nothing goes anywhere', rows)) === '["t2"]', 'a judged row maps to the section that printed it')
-    const throws = (f) => { try { f(); return '' } catch (e) { return e.message } }
-    ok(/no row of the unmutated run matches/.test(throws(() => sectionsFor('a row that does not exist', rows))), 'a judged row the unmutated run never printed is an error (the suite goes red)')
-    ok(/red unmutated/.test(throws(() => sectionsFor('a row red unmutated', rows))), 'a judged row that is red unmutated is an error: a mutant turning it red would prove nothing')
-    ok(/outside every keyed section/.test(throws(() => sectionsFor('outside every section', rows))), 'a judged row outside every keyed section is an error')
+    ok(rows.filter((r) => !r.ok).map((r) => r.text).join() === 'a row red unmutated', 'a FAIL row is read as red, every other row as green')
     const sub = rowsOf('=== row {library-byte}\n=== library-byte: the rig\'s own header\n  FAIL  mismatch (got ok)\n=== row {frame-csp}\n  ok    fine', { subheaders: true })
     ok(sub[0].key === 'library-byte' && !sub[0].ok && sub[1].key === 'frame-csp', 'with subheaders, a rig\'s own header inside a keyed row keeps the row\'s key (the tripwire rig)')
     ok(JSON.stringify(parseOnly('t2, nope', ['builds', 't2']).unknown) === '["nope"]', 'a section key the rig does not have is reported')
     const r = spawnSync(process.execPath, [join(root, 'scripts/test-home-web.mjs')], { env: { ...process.env, BENTO_HW_ONLY: 'no-such-section' }, encoding: 'utf8', timeout: 60_000 })
     ok(r.status === 1 && /BENTO_HW_ONLY names no section of this rig: no-such-section/.test(r.stdout), `the rig refuses a section it does not have, before building anything (exit ${r.status})`)
-    const suite = readFileSync(join(root, 'scripts/test-home-web-mutants.mjs'), 'utf8')
-    ok(/sectionsFor\(m\.expect, rows\)/.test(suite) && /rows = rowsOf\(c\.stdout/.test(suite) && /the unmutated rig passes every row/.test(suite), 'the home/web mutant suite derives each mutant\'s sections from its unmutated run of every row')
   }
 
-  console.log('\nbrowser mutants side by side: the false-kill guard')
-  {
-    const { guardedKills } = await import('./lib/mutant-guard.mjs')
-    // a scripted rig: each mutant's runs answer in turn, and every run records how many were running
-    const script = { twice: [true, true], flaky: [true, false, false], late: [false, true], survivor: [false, false] }
-    const calls = []
-    let active = 0
-    const once = async (m) => {
-      active++
-      const k = calls.filter((c) => c.m === m).length
-      calls.push({ m, active })
-      await new Promise((r) => setTimeout(r, 5))
-      active--
-      return { killed: script[m][k] }
-    }
-    const v = await guardedKills(Object.keys(script), once, { jobs: 4 })
-    const by = Object.fromEntries(Object.keys(script).map((m, i) => [m, v[i]]))
-    ok(by.twice.killed && by.twice.runs.length === 2 && by.twice.runs.every((r) => !r.alone), 'red on its row twice side by side: a kill, with no run alone')
-    ok(!by.flaky.killed && by.flaky.runs.length === 3 && by.flaky.runs[2].alone, 'red once side by side, then not red alone: NOT a kill (the false kill the guard stops)')
-    ok(by.late.killed && by.late.runs.length === 2 && by.late.runs[1].alone, 'not red side by side, red alone: a kill, decided alone')
-    ok(!by.survivor.killed && by.survivor.runs.at(-1).alone, 'a survivor is decided by a run alone')
-    const alone = calls.filter((c, i) => i >= calls.length - 3)
-    ok(alone.every((c) => c.active === 1) && calls.slice(0, 4).some((c) => c.active > 1), `runs alone really are alone (in flight: ${calls.map((c) => c.active).join(',')})`)
-    const one = await guardedKills(['a'], async () => ({ killed: true }), { jobs: 1 })
-    ok(one[0].killed && one[0].runs.length === 1, 'one at a time (BENTO_MUTANT_JOBS=1) needs no guard: one run each')
-  }
-
-  console.log('\none machine-wide job budget: steps and the mutants inside them share it')
+  console.log('\none machine-wide job budget: a slot per step')
   {
     const { acquireSlot, makeSlots } = await import('./lib/job-slots.mjs')
     const dir = mkdtempSync(join(tmpdir(), 'bento-slots-'))
@@ -536,18 +450,15 @@ jobs:
     const keep = { d: process.env.BENTO_JOB_SLOTS, n: process.env.BENTO_JOB_SLOTS_N }
     Object.assign(process.env, env)
     try {
-      const { pool } = await import('./lib/mutant-guard.mjs')
-      // two "steps" hold two of the three slots; a suite inside a third step runs 6 mutants with 4 workers
-      const stepA = await acquireSlot(), stepB = await acquireSlot()
-      let active = 0, peak = 0
-      const run = async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 40)); active-- }
-      const p1 = pool([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 4, run)
-      await new Promise((r) => setTimeout(r, 60))
-      const peakWhileFull = peak
-      stepA(); stepB()
-      await p1
-      ok(peakWhileFull === 2, `while the other steps hold the slots, the suite runs its own mutant plus the one free slot (${peakWhileFull} at once)`)
-      ok(peak === 4, `when the steps finish, it widens into their slots, up to its workers (${peak} at once: its own run + 3 slots)`)
+      // three slots: three steps hold them, a fourth waits until one gives its slot back
+      const held = [await acquireSlot(), await acquireSlot(), await acquireSlot()]
+      const fourth = acquireSlot()
+      const early = await Promise.race([fourth.then(() => true), new Promise((r) => setTimeout(() => r(false), 300))])
+      ok(!early, 'with every slot held, a further step waits')
+      held[0]()
+      const late = await Promise.race([fourth, new Promise((r) => setTimeout(() => r(null), 2000))])
+      ok(typeof late === 'function', 'and runs when a slot is given back')
+      late(); held[1](); held[2]()
       // a slot whose owner died is taken back
       mkdirSync(join(env.BENTO_JOB_SLOTS, 'slot-0'), { recursive: true }); writeFileSync(join(env.BENTO_JOB_SLOTS, 'slot-0', 'pid'), '999999')
       mkdirSync(join(env.BENTO_JOB_SLOTS, 'slot-1'), { recursive: true }); writeFileSync(join(env.BENTO_JOB_SLOTS, 'slot-1', 'pid'), String(process.pid))
@@ -577,14 +488,14 @@ jobs:
       ok(peak >= 290 && peak < 1200, `a step's peak is measured from its process tree (a child holding 300 MB read as ${peak} MB)`)
     }
     ok(J.recordsWeight(0, 900) && !J.recordsWeight(64, 80) && !J.recordsWeight(1, 80) && !J.recordsWeight(null, 80) && !J.recordsWeight(0, 0),
-      'only a run that exited 0 sets a step\'s weight: never one that printed its anchors and stopped (64), failed, or timed out')
+      'only a run that exited 0 sets a step\'s weight: never one that stopped early, failed, or timed out')
     const vm = 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free:      64000.\nPages active:   999999.\nPages inactive:  128000.\nPages speculative: 0.\nPages purgeable:  64000.\n'
     ok(J.availableMb(vm) === 4000 && J.defaultBudgetMb(4000, 131072) === 3000 && J.defaultBudgetMb(400000, 131072) === 65536 && J.defaultBudgetMb(100, 131072) === 2048,
       'the default budget: 3/4 of the free, inactive, speculative and purgeable pages, at most half the machine, at least 2 GB')
-    ok(J.weightOf(J.measured(J.measured(null, 2000, 4), 600, 1)) === 600 && J.weightOf(J.measured(null, 2000, 4)) === 500 && J.weightOf(undefined) === null,
-      'a step\'s weight is per run (its peak over the runs it had at once), the larger of its last two, null until measured')
+    ok(J.weightOf(J.measured(J.measured(J.measured(null, 2000), 600), 500)) === 600 && J.weightOf({ peaks: [{ mb: 2000, runs: 4 }] }) === 500 && J.weightOf(undefined) === null,
+      'a step\'s weight is the larger of its last two peaks (an older record\'s peak over its runs), null until measured')
     const dir = mkdtempSync(join(tmpdir(), 'bento-mem-'))
-    const keep = Object.fromEntries(['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_RUN_MB', 'BENTO_JOB_RUNS_FILE', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N'].map((k) => [k, process.env[k]]))
+    const keep = Object.fromEntries(['BENTO_JOB_MEMORY', 'BENTO_JOB_MEMORY_MB', 'BENTO_JOB_SLOTS', 'BENTO_JOB_SLOTS_N'].map((k) => [k, process.env[k]]))
     const soon = (p, ms = 150) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))])
     try {
       const env = J.makeMemory(join(dir, 'm'), 1000)
@@ -614,36 +525,6 @@ jobs:
       const afterDead = await Promise.race([J.acquireMemory(500, d, 1000), new Promise((r) => setTimeout(() => r(null), 2000))])
       ok(typeof afterDead === 'function', 'memory held by a process that died is taken back')
       afterDead()
-      // the pool: a suite's further mutant runs each hold the per-run weight
-      const runsFile = join(dir, 'runs')
-      Object.assign(process.env, env, (await import('./lib/job-slots.mjs')).makeSlots(join(dir, 's'), 8), { BENTO_JOB_RUN_MB: '400', BENTO_JOB_RUNS_FILE: runsFile })
-      const { pool } = await import('./lib/mutant-guard.mjs')
-      let active = 0, peak = 0
-      await pool([1, 2, 3, 4, 5, 6, 7, 8], 6, async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 60)); active-- })
-      ok(peak === 3, `a suite's further runs fit the memory, not just the slots (8 slots, 1000 MB at 400 per run: ${peak} at once, its own + 2)`)
-      ok(Number(readFileSync(runsFile, 'utf8')) === 3, 'and the suite reports the runs it had at once, so its peak reads per run')
-      // a worker still waiting when the last item is done gives its wait up (security M1)
-      {
-        const S = (await import('./lib/job-slots.mjs'))
-        Object.assign(process.env, S.makeSlots(join(dir, 's1'), 1))
-        const step = await S.acquireSlot() // the suite's step holds the one slot (--jobs 1)
-        const done = await soon(pool([1, 2, 3], 4, async () => { await new Promise((r) => setTimeout(r, 20)) }), 3000)
-        step()
-        ok(done, 'one slot, held by the suite\'s own step: a pool of 3 at 4 workers finishes (its idle workers stop waiting for a slot)')
-      }
-      {
-        Object.assign(process.env, (await import('./lib/job-slots.mjs')).makeSlots(join(dir, 's2'), 8), J.makeMemory(join(dir, 'm2'), 1000), { BENTO_JOB_RUN_MB: '600' })
-        const d2 = process.env.BENTO_JOB_MEMORY
-        const suite = await J.acquireMemory(600, d2, 1000) // the suite's step
-        const waiter = J.acquireMemory(500, d2, 1000) // a step queued ahead, larger than what is left beside the suite
-        await new Promise((r) => setTimeout(r, 50))
-        const p = pool([1, 2, 3, 4], 3, async () => { await new Promise((r) => setTimeout(r, 30)) })
-        const finished = await soon(p, 4000)
-        suite()
-        const ran = await Promise.race([waiter, new Promise((r) => setTimeout(() => r(null), 3000))])
-        ok(finished && typeof ran === 'function', `a suite holding memory, a larger step queued: the pool finishes and leaves the queue, and the step runs after it (pool ${finished ? 'finished' : 'HUNG'}, step ${ran ? 'ran' : 'never ran'})`)
-        if (ran) ran()
-      }
     } finally {
       for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
       rmSync(dir, { recursive: true, force: true })

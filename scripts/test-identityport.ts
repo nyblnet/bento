@@ -10,7 +10,7 @@
 // Real MessageChannels (structured clone), real signatures: the chains and
 // device certificates are built here with the deterministic test keys of
 // scripts/lib/roster-build.ts, so nothing in a row is a stub of a verifier.
-// Rows carry a tag the mutant rig (test-identityport-mutants.ts) aims at:
+// Rows carry a tag:
 //   [K1 wire]       closed ops, exact keys, symbol keys and non-plain protos
 //                   refused, ids only go up, drops counted, close at maxDrops,
 //                   rate and in-flight caps, no origin read, no window posted

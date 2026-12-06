@@ -725,7 +725,6 @@ runs:
       # the answer does not prove otherwise, "account changed on <date>" for 7
       # days (30 after a reset), a revoked sign-in never ticked, and vouchedBy's
       # 80-character cut dropping "managed by" before "unconfirmed since".
-      # Twenty-one mutants of the decision module must each turn a row red.
       shell: bento-step {0}
       run: node scripts/test-slides-people-tiers.ts
     - name: Every literal t() key is in all eight core catalogs
@@ -748,7 +747,7 @@ runs:
       # slot colour; a translucent one came back opaque (87 starter fields).
       # Such refs carry a " /a" the released parser (pinned in the rig) rejects.
       # Rows: nothing lost, opaque links untouched, old-form files, components,
-      # and every intake from file open to live sync. Four mutants turn it red.
+      # and every intake from file open to live sync.
       shell: bento-step {0}
       run: node scripts/test-slides-alpha-refs.ts
     - name: Morph configuration and blueprint rig

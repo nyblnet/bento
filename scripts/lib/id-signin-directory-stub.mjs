@@ -4,8 +4,8 @@
 // THE CONTRACT for the directory routes the sign-in host's own pages call
 // (server/signin/public/account-client.js) and the directory does not have
 // yet. The rigs run the pages against this stub; the directory's PR must
-// answer exactly this, check in this order, and carry a rig row with a mutant
-// for each numbered rule.
+// answer exactly this, check in this order, and carry a rig row for each
+// numbered rule.
 //
 // Every route: POST, JSON body (sent as text/plain, no preflight), answers
 // CORS for https://signin.id.bento.page alone (the /v1/web/* rule), and

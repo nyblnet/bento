@@ -19,9 +19,9 @@
 // is an opener page. Every other request is refused and every WebSocket is
 // closed; the rig fails if one was opened.
 //
-// Each rule has a row and a MUTANT: a copy of server/signin/ with one edit that
-// breaks it, under which a row must go red. A mutant whose edit no longer
-// applies fails the rig.
+// The worker rows run on a copy of server/signin/ that also serves a probe
+// worker script (so a refusal is the CSP's, not a 404), and their positive
+// control on a copy whose CSP lets a worker start: the rows can see one.
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,68 +42,27 @@ let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const info = (m) => console.log(`  info  ${m}`)
 
-// ---- the sign-in host, honest or with one rule broken -------------------------------
-const MUTANTS = {
-  // the fragment stays in the address bar and the history entry
-  'keep-fragment': [['public/link.js', "  history.replaceState(null, '', location.pathname)\n", '']],
-  // opening the link acts by itself
-  'act-on-open': [['public/link.js', "  show('ready')\n}\n\nstart()", "  show('ready')\n  makePasskey()\n}\n\nstart()"]],
-  // any keys accepted beside v, e and t
-  'loose-link': [['public/link.js', "  if (keys.length !== 3 || new Set(keys).size !== 3 || !['v', 'e', 't'].every((k) => f.has(k))) return null\n", "  if (!['v', 'e', 't'].every((k) => f.has(k))) return null\n"]],
-  // the account remembered from the link, before anything is proved (security-ruling-948)
-  'store-early': [['public/link.js', 'const link = readLink()\n', "const link = readLink()\nif (link) localStorage.setItem('bento-id-account', link.address)\n"]],
-  // the directory's answer stored whatever account it names
-  'no-expect': [['public/account-client.js', "  if (expect !== undefined && a.address !== expect) throw new Refused('other-account')\n", '']],
-  // a 32-byte challenge accepted as a raw one (it could be a statement's hash)
-  'any-nonce': [['public/account-client.js', 'const SEALED = /^[A-Za-z0-9_-]{54}$/', 'const SEALED = /^[A-Za-z0-9_-]{43,54}$/']],
-  // one user handle per account: a new passkey overwrites the old one on the same authenticator
-  'fixed-handle': [['public/account-client.js', '  const out = new Uint8Array(48)\n  out.set(h, 0)\n  out.set(crypto.getRandomValues(new Uint8Array(16)), 32)\n  return out\n', '  return h\n']],
-  // a reset that signs in and remembers the account
-  'reset-remembers': [['public/link.js', "      $('ripens').textContent = when(r.body.ripensAt)\n", "      localStorage.setItem('bento-id-account', link.address)\n      $('ripens').textContent = when(r.body.ripensAt)\n"]],
-  // the account page acting on a message (an opener asking for a sign-out)
-  'listen': [['public/account.js', 'function start() {\n', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'sign-out-everywhere') signOutAll() })\n"]],
-  // the address through an HTML sink
-  'markup': [['public/link.js', '  for (const el of document.querySelectorAll(\'[data-address]\')) el.textContent = link.address\n', '  for (const el of document.querySelectorAll(\'[data-address]\')) el.insertAdjacentHTML(\'beforeend\', link.address)\n']],
-  // Trusted Types off
-  'no-tt': [['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
-  // the 501 the directory answers until it can sign browsers out, taken for any other refusal (after a passkey prompt for nothing)
-  'no-501': [['public/account-client.js', "  if (c.status === 501) throw new Refused('not-implemented')\n", '']],
-  // W1 (security-ruling on #953): the sign-out views drop the 24-hour sentence
-  'no-24h': [['public/account.html', '    <p class="note" data-w1>From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.</p>\n    <p class="note">Each browser', '    <p class="note">Each browser'],
-    ['public/account.html', ' An email about it is on its way.</p>\n    <p class="note" data-w1>From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.</p>\n', ' An email about it is on its way.</p>\n']],
-  // the reset stop's text with two fields swapped: not the kernel's vrs.
-  'vrs-swapped': [['public/account-client.js', "['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce]", "['vrs', b64u(new TextEncoder().encode(address)), nonce, resetHash]"]],
-  // the reset stopped on the first press, with no confirmation naming the reset
-  'stop-unconfirmed': [['public/account.js', "  show('confirm-stop')\n})", "  show('working')\n  await stopReset(account, reset)\n  show('reset-stopped')\n})"]],
-  // account deletion: asked for the moment the page opens
-  'delete-on-open': [['public/account.js', '  home()\n}\n\nstart()', '  home()\n  if (savedAccount()) deleteAccount()\n}\n\nstart()']],
-  // account deletion with no confirmation screen
-  'delete-no-confirm': [['public/account.js', "  $('delete-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-delete') })\n", "  $('delete-ask').addEventListener('click', deleteAccount)\n"]],
-  // the account page deleting because its opener asked
-  'listen-delete': [['public/account.js', 'function start() {\n', "function start() {\n  addEventListener('message', (e) => { if (e.data && e.data.t === 'delete-account') deleteAccount() })\n"]],
-  // a deletion route that is not live taken for any other refusal (W3: no prompt for a request that cannot be taken)
-  'del-no-501': [['public/account-client.js', "  if (c.status === 404 || c.status === 501) throw new Refused('deletion-not-live')\n", '']],
-  // framing allowed
-  'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
-  // W: a worker script the site serves, so the worker rows test the CSP and not a 404
-  // (an edit with no `from` writes a new file). Every worker run is this plus a mutant.
+// ---- the sign-in host, as served, or as a variant for the worker rows -------------------
+const VARIANTS = {
+  // a worker script the site serves, so the worker rows test the CSP and not a 404
+  // (an edit with no `from` writes a new file). Every worker run is this, plus 'workers-allowed' for the control.
   'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
     ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
-  // W: the stated worker-src 'none' dropped (security ruling-996 n3): it falls back to script-src 'self'
-  'no-worker-src': [['src/worker.js', `  "worker-src 'none'",\n`, '']],
+  // the positive control: worker-src 'none' and Trusted Types both dropped, so a worker can start
+  'workers-allowed': [['src/worker.js', `  "worker-src 'none'",\n`, ''], ['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
 }
 const tmp = mkdtempSync(join(tmpdir(), 'signin-pages-'))
 let tagN = 0
-async function site(mutant) {
-  if (!mutant) return siteHandler(ROOT)
-  const dir = join(tmp, mutant.replace(/\+/g, '_') + ++tagN)
+async function site(variant) {
+  if (!variant) return siteHandler(ROOT)
+  const dir = join(tmp, variant.replace(/\+/g, '_') + ++tagN)
   cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of mutant.split('+').flatMap((m) => MUTANTS[m])) {
+  for (const [file, from, to] of variant.split('+').flatMap((m) => VARIANTS[m])) {
     const f = join(dir, file)
     if (from === null) { writeFileSync(f, to); continue }
     const text = readFileSync(f, 'utf8')
     const n = text.split(from).length - 1
-    if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times in ${file}, not once; update the mutant`)
+    if (n !== 1) throw new Error(`variant ${variant}: its edit occurs ${n} times in ${file}, not once; update the variant`)
     writeFileSync(f, text.replace(from, () => to))
   }
   return siteHandler(dir, 'p' + tagN)
@@ -273,8 +232,8 @@ const stored = (p) => p.evaluate(() => localStorage.getItem('bento-id-account'))
 const plant = (p, v) => p.evaluate((x) => { if (x === null) localStorage.removeItem('bento-id-account'); else localStorage.setItem('bento-id-account', x) }, v)
 const calls = async (p) => { const c = await p.evaluate(() => window.__calls).catch(() => null); if (c) signals.push(c.signal); return c }
 const click = async (p, sel, not) => { await p.click(sel, { timeout: 4000 }); return settled(p, not) }
-const reset = async (mutant = null) => {
-  handler = await site(mutant); W = world(); twist = null; dirReqs.length = 0; skew = 0
+const reset = async (variant = null) => {
+  handler = await site(variant); W = world(); twist = null; dirReqs.length = 0; skew = 0
   for (const x of ctx.pages()) await x.close().catch(() => {})
   auths.clear()
 }
@@ -298,8 +257,8 @@ async function setUp(p, email) {
 try {
   // ---- L: what a link page does on open, and the fragment rules (every engine) ----------
   console.log('\nL   opening a mailed link')
-  const openLink = async (mutant, frag, path = '/setup', query = '') => {
-    await reset(mutant)
+  const openLink = async (variant, frag, path = '/setup', query = '') => {
+    await reset(variant)
     const p = await fresh()
     const email = addr('open')
     await p.goto(`${S}${path}${query}#${frag ?? `v=1&e=${encodeURIComponent(email)}&t=${token()}`}`); await settled(p); await sleep(150)
@@ -313,10 +272,6 @@ try {
   ok(r.text.includes('Documents shared with you are opened by keys kept in this browser.'), 'X3: the setup page states what a browser-only account loses')
   ok(r.text.includes(`You are making a passkey for ${r.email}. Only continue if that is your email address and you asked for this link just now.`), 'the address is the decision: continue only if it is yours (account fixation)')
   ok(!/recovery code:|write (this|it) down|\b[A-Z0-9]{4}(-[A-Z0-9]{4}){3,}\b/i.test(r.text), 'X7: the page shows no code')
-  r = await openLink('keep-fragment')
-  ok(r.href !== `${S}/setup`, `MUTANT keep-fragment: the token stays in the address bar (${r.href.slice(0, 60)})`)
-  r = await openLink('act-on-open')
-  ok(r.reqs > 0 || r.s[0] !== 'ready', `MUTANT act-on-open: opening the link reaches the directory (${r.reqs} requests, ${r.s})`)
   r = await openLink(null, undefined, '/reset')
   ok(r.s[0] === 'ready' && r.reqs === 0 && r.href === `${S}/reset` && r.text.includes('72 hours'), `a reset link: ready, nothing sent, token removed (${r.s}, ${r.reqs})`)
 
@@ -332,50 +287,41 @@ try {
     ['an address that is not ASCII', () => `v=1&e=${encodeURIComponent(String.fromCodePoint(0x430) + 'lice@example.com')}&t=${token()}`],
     ['empty', () => ''],
   ]
-  const badRuns = async (mutant) => {
+  const badRuns = async (variant) => {
     const out = []
     for (const [name, f] of BADLINKS) {
-      const x = await openLink(mutant, f(`bad${addrN}@example.com`))
+      const x = await openLink(variant, f(`bad${addrN}@example.com`))
       out.push({ name, s: x.s, reqs: x.reqs, st: x.st, href: x.href })
     }
-    const q = await openLink(mutant, undefined, '/setup', '?t=enrol')
+    const q = await openLink(variant, undefined, '/setup', '?t=enrol')
     out.push({ name: 'a query string beside the fragment', s: q.s, reqs: q.reqs, st: q.st, href: q.href })
     return out
   }
   for (const x of await badRuns()) ok(x.s[0] === 'refused' && x.s[1] === 'bad-link' && x.reqs === 0 && x.st === null && x.href === `${S}/setup`, `${x.name}: refused, nothing sent or stored, the URL cleaned (${x.s}, ${x.href})`)
-  const loose = await badRuns('loose-link')
-  ok(loose.some((x) => x.s[0] === 'ready'), `MUTANT loose-link: a link with other keys opens ready (${loose.filter((x) => x.s[0] === 'ready').map((x) => x.name)})`)
 
   console.log('\nL   an address full of markup is shown as text')
   const markupAddr = '<img/src=x/onerror=alert(1)>"@example.com'
   r = await openLink(null, `v=1&e=${encodeURIComponent(markupAddr)}&t=${token()}`)
   const asText = await r.p.evaluate(() => [...document.querySelectorAll('[data-address]')].map((e) => [e.textContent, e.children.length]))
   ok(r.s[0] === 'ready' && asText.length > 0 && asText.every(([t, n]) => t === markupAddr && n === 0), `shown exactly, as text (${JSON.stringify(asText[0])})`)
-  r = await openLink('markup', `v=1&e=${encodeURIComponent(markupAddr)}&t=${token()}`)
-  const asHtml = await r.p.evaluate(() => [...document.querySelectorAll('[data-address]')].map((e) => [e.textContent, e.children.length])).catch(() => [])
-  ok(r.s[0] !== 'ready' || asHtml.some(([t, n]) => n > 0 || t !== markupAddr), `MUTANT markup: the address goes through an HTML sink (Trusted Types throws, or it renders) (${r.s}, ${JSON.stringify(asHtml[0])})`)
 
   console.log('\nL   Trusted Types and framing, on the account page')
-  const tt = async (mutant) => {
-    await reset(mutant); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
+  const tt = async (variant) => {
+    await reset(variant); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
     return p.evaluate(() => { try { document.body.insertAdjacentHTML('beforeend', '<b id=tt>x</b>'); return 'assigned' } catch (e) { return e.name } })
   }
   const ttHonest = await tt()
   if (WEBKIT && ttHonest === 'assigned') info(`WebKit ${browser.version()} does not enforce Trusted Types here (the header is sent; the Chromium engines check it)`)
   else {
     ok(ttHonest === 'TypeError', `a string into an HTML sink is refused (${ttHonest})`)
-    const ttm = await tt('no-tt')
-    ok(ttm === 'assigned', `MUTANT no-tt: the sink takes the string (${ttm})`)
   }
-  const framed = async (mutant) => {
-    await reset(mutant); const p = await fresh(); await p.goto(`${ATTACKER}/frame`); await sleep(700)
+  const framed = async (variant) => {
+    await reset(variant); const p = await fresh(); await p.goto(`${ATTACKER}/frame`); await sleep(700)
     const f = p.frames().find((x) => x !== p.mainFrame())
     return f ? await f.evaluate(() => document.body?.dataset?.state || 'no-state').catch(() => 'not rendered') : 'no frame'
   }
   let fr = await framed()
   ok(fr === 'not rendered' || fr === 'no-state', `attacker.example frames /account: not rendered (${fr})`)
-  fr = await framed('framed')
-  ok(['signed-out', 'signed-in', 'loading'].includes(fr), `MUTANT framed: /account renders inside attacker.example (${fr})`)
 
   console.log('\nW   no worker starts on the host: worker-src \'none\', and Trusted Types (security ruling-996 n3)')
   // Each run serves a real worker script (worker-file), so a refusal is the CSP's, not a 404.
@@ -385,8 +331,8 @@ try {
   // host, so where the CSP lets one register (the last run) Chromium does not register one;
   // WebKit is that run's service-worker control, and unregisters it at once so no later
   // section runs under it.
-  const workers = async (mutant, sw = true) => {
-    await reset('worker-file' + (mutant ? '+' + mutant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
+  const workers = async (variant, sw = true) => {
+    await reset('worker-file' + (variant ? '+' + variant : '')); const p = await fresh(); await p.goto(`${S}/account`); await settled(p)
     return p.evaluate(async (sw) => {
       const seen = []
       addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective))
@@ -409,19 +355,14 @@ try {
   }
   const wk = await workers()
   ok(wk.dedicated !== 'started' && wk.service !== 'registered', `the honest host: no dedicated worker starts and no service worker registers (${wk.dedicated}; ${wk.service}; violations ${wk.directives.join(',') || 'none'})`)
-  const wkTt = await workers('no-tt')
-  ok(wkTt.dedicated !== 'started' && wkTt.service !== 'registered' && wkTt.directives.includes('worker-src'),
-    `Trusted Types off: worker-src 'none' alone still refuses both, as a worker-src violation (${wkTt.dedicated}; ${wkTt.service}; violations ${wkTt.directives.join(',') || 'none'})`)
-  const wkWs = await workers('no-worker-src')
-  info(`worker-src dropped, Trusted Types on: ${wkWs.dedicated}; ${wkWs.service}; violations ${wkWs.directives.join(',') || 'none'} (the hosting check refuses this CSP)`)
-  const wkBoth = await workers('no-tt+no-worker-src', WEBKIT)
-  ok(wkBoth.dedicated === 'started', `MUTANT no-tt+no-worker-src: the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
-  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `MUTANT no-tt+no-worker-src: the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
+  const wkBoth = await workers('workers-allowed', WEBKIT)
+  ok(wkBoth.dedicated === 'started', `positive control: with worker-src and Trusted Types dropped, the dedicated worker starts, so the rows above can see one (${wkBoth.dedicated})`)
+  if (WEBKIT) ok(wkBoth.service === 'registered' && wkBoth.left === 0, `positive control: with worker-src and Trusted Types dropped, the service worker registers, so the rows above can see one, and is unregistered (${wkBoth.service}; ${wkBoth.left} left)`)
   else info('the service worker control runs in WebKit (in Chromium a registered worker\'s update checks bypass routing)')
 
   console.log('\nA   the account page, no passkey needed')
-  const acct = async (mutant, plantAs, hash = '') => {
-    await reset(mutant); const p = await fresh()
+  const acct = async (variant, plantAs, hash = '') => {
+    await reset(variant); const p = await fresh()
     await p.goto(`${S}/account`); await settled(p); await plant(p, plantAs)
     await p.goto('about:blank'); await p.goto(`${S}/account${hash}`); await settled(p)
     return { p, s: await state(p), text: await p.locator('body').innerText(), shown: await p.locator('#account').textContent() }
@@ -434,8 +375,8 @@ try {
   ok(a.shown === '<b>x</b>@example.com' && (await a.p.locator('#account b').count()) === 0, 'a stored account with markup is shown as text')
 
   console.log('\nA   an opener asking the account page for a sign-out gets nothing')
-  const asked = async (mutant) => {
-    await reset(mutant)
+  const asked = async (variant) => {
+    await reset(variant)
     const home = await fresh(); await home.goto(`${S}/account`); await settled(home); await plant(home, 'alice@example.com')
     await home.goto(HOME + '/')
     const popP = ctx.waitForEvent('page')
@@ -448,10 +389,6 @@ try {
   }
   r = await asked()
   ok(r.before[0] === 'signed-in' && r.after[0] === 'signed-in' && r.reqs === 0 && r.c?.get === 0, `nothing happens: no request, no passkey prompt (${r.after}, ${r.reqs} requests)`)
-  r = await asked('listen')
-  ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen: the opener's message starts a sign-out (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
-  r = await asked('listen-delete')
-  ok(r.reqs > 0 || r.c?.get > 0 || r.after[0] !== 'signed-in', `MUTANT listen-delete: the opener's message starts a deletion (${r.reqs} requests, get ${r.c?.get}, ${r.after})`)
 
   if (PASSKEYS) {
     // ---- 1. setup, through the real directory ----------------------------------------
@@ -476,8 +413,8 @@ try {
     ok(W.mails.some((m) => m.to === alice && /set up/i.test(m.subject || '')), 'the directory mailed its setup notice')
 
     console.log('\n1   a link the directory refuses stores nothing')
-    const refused = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('nolink')
+    const refused = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('nolink')
       await mailedLink('setup', e) // a real link exists; the page carries a different token
       await p.goto(`${S}/setup#v=1&e=${encodeURIComponent(e)}&t=${token()}`); await settled(p)
       const s = await click(p, '#make', ['loading', 'ready', 'working'])
@@ -485,12 +422,10 @@ try {
     }
     r = await refused()
     ok(r.s[0] === 'failed' && r.s[1] === 'link-used' && r.st === null && !r.head, `a wrong token: not set up, nothing stored (${r.s}, ${r.st})`)
-    r = await refused('store-early')
-    ok(r.st !== null, `MUTANT store-early: the link's address is stored though nothing was proved (${r.st})`)
 
     console.log('\n1   the confirmation must name the link\'s address')
-    const other = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('carol')
+    const other = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('carol')
       await p.goto(await mailedLink('setup', e)); await settled(p)
       await click(p, '#make', ['loading', 'ready', 'working'])
       twist = 'other-address'
@@ -499,8 +434,6 @@ try {
     }
     r = await other()
     ok(r.s[0] === 'unconfirmed' && r.s[1] === 'other-account' && r.st === null, `a directory answer naming another account: nothing stored (${r.s}, ${r.st})`)
-    r = await other('no-expect')
-    ok(r.st === 'mallory@example.com', `MUTANT no-expect: the other account is stored (${r.st})`)
 
     // ---- 2. sign in on the host ---------------------------------------------------------
     console.log('\n2   sign in on this host with a discoverable passkey')
@@ -537,8 +470,8 @@ try {
     ok(s[0] === 'failed' && (await stored(p)) === 'bob@example.com', `a failed "use another passkey" keeps the account already here (${s}, ${await stored(p)})`)
 
     console.log('\n2   a 32-byte challenge (a statement hash\'s size) is never signed raw')
-    const shortNonce = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('erin')
+    const shortNonce = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('erin')
       await setUp(p, e); await plant(p, null)
       await p.goto(`${S}/account`); await settled(p)
       twist = 'short-nonce'
@@ -548,13 +481,11 @@ try {
     }
     r = await shortNonce()
     ok(r.s[0] === 'failed' && r.gets === 0, `refused before any passkey prompt (${r.s}, ${r.gets} get)`)
-    r = await shortNonce('any-nonce')
-    ok(r.gets > 0, `MUTANT any-nonce: the passkey is asked to sign it (${r.gets} get)`)
 
     // ---- 3. reset, through the real directory ---------------------------------------
     console.log('\n3   a mailed reset link completed with a new passkey')
-    const resetRun = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('frank')
+    const resetRun = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('frank')
       await setUp(p, e); await plant(p, null)
       const before = (await auths.get(p).creds()).length
       await p.goto(await mailedLink('reset', e)); await settled(p)
@@ -567,10 +498,6 @@ try {
     ok(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/.test(r.ripens) && Math.abs(Date.parse(r.ripens.replace(' UTC', 'Z').replace(' ', 'T')) - r.pend.ripensAt) < 60_000, `the page says when it takes effect, the directory's time (${r.ripens})`)
     ok(r.stored === null, `a reset stores no account (${r.stored})`)
     ok(r.before === 1 && r.after === 2, `the new passkey does not overwrite the old one on this authenticator (${r.before} -> ${r.after})`)
-    let m = await resetRun('fixed-handle')
-    ok(m.after < 2, `MUTANT fixed-handle: the reset's passkey overwrites the old one (${m.before} -> ${m.after})`)
-    m = await resetRun('reset-remembers')
-    ok(m.stored !== null, `MUTANT reset-remembers: a reset stores the account (${m.stored})`)
 
     // ---- 4. sign out everywhere -------------------------------------------------------
     console.log('\n4   sign out everywhere, by a member\'s passkey on this host')
@@ -589,8 +516,8 @@ try {
 
     console.log('\n4   W1: the confirm and done views say a browser\'s last signature can still be accepted for up to 24 hours')
     const W1 = 'From now on no browser can renew its sign-in. Anything a browser already signed can still be accepted for up to 24 hours.'
-    const w1 = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('jo')
+    const w1 = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('jo')
       await setUp(p, e)
       await p.goto(`${S}/account`); await settled(p)
       const c = await click(p, '#signout-ask', ['loading', 'signed-in'])
@@ -602,12 +529,10 @@ try {
     r = await w1()
     ok(r.c === 'confirm-signout' && r.confirm.includes(W1), `the confirm view says no browser can renew and a signature stays acceptable up to 24 hours (${r.c})`)
     ok(r.d === 'signed-out-all' && r.done.includes(W1) && r.done.includes('Every browser is signed out'), `the done view says it too (${r.d})`)
-    r = await w1('no-24h')
-    ok(!(r.confirm.includes(W1) && r.done.includes(W1)), 'MUTANT no-24h: the views without the sentence turn the rows red')
 
     console.log('\n4   while the directory cannot sign browsers out yet (501), the page says so before any passkey prompt')
-    const notYet = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('ivy')
+    const notYet = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('ivy')
       await setUp(p, e)
       await p.goto(`${S}/account`); await settled(p)
       await click(p, '#signout-ask', ['loading', 'signed-in'])
@@ -619,8 +544,6 @@ try {
     r = await notYet()
     ok(r.s[0] === 'failed' && r.s[1] === 'not-implemented' && r.gets === 0 && r.log === 0 && r.text === 'Signing every browser out is not available yet. Nothing changed.',
       `"not available yet", no passkey prompt, nothing revoked (${r.s}, ${r.gets} get, "${r.text}")`)
-    r = await notYet('no-501')
-    ok(r.s[1] !== 'not-implemented' || r.text !== 'Signing every browser out is not available yet. Nothing changed.', `MUTANT no-501: the page answers a generic refusal (${r.s}, "${r.text}")`)
 
     console.log('\n4   a passkey that is not a member signs nobody out')
     await reset(); p = await fresh()
@@ -634,8 +557,8 @@ try {
 
     // ---- 5. a member's passkey stops a waiting reset (G5; security's C5 on #944) ----------
     console.log('\n5   a member stops a waiting reset, by a passkey on this host, through the real directory')
-    const stopRun = async (mutant, { old = true, noReset = false } = {}) => {
-      await reset(mutant); const p = await fresh(); const e = addr('kim')
+    const stopRun = async (variant, { old = true, noReset = false } = {}) => {
+      await reset(variant); const p = await fresh(); const e = addr('kim')
       await setUp(p, e) // p's authenticator holds the member's passkey
       if (old) skew = 15 * DAY // the reset is asked for once the account is 15 days old
       let pend = null
@@ -668,10 +591,6 @@ try {
       `stopped: one passkey prompt, one request, and no change waits at the directory (${r.s}, ${r.gets} get, pend ${r.after?.kind})`)
     ok(r.lg?.k === 'reset-stop' && r.lg?.by === r.member && r.lg?.os === S && r.mails.some((m) => /reset .*was stopped/i.test(m.subject || '')),
       `the directory logged which member stopped it, from this host, and mailed the address (${r.lg?.k}, ${String(r.lg?.os)})`)
-    m = await stopRun('vrs-swapped')
-    ok(!(m.s[0] === 'reset-stopped' && m.after === undefined), `MUTANT vrs-swapped: the directory refuses the stop and the reset still waits (${m.s}, ${m.after?.kind})`)
-    m = await stopRun('stop-unconfirmed')
-    ok(!(m.a[0] === 'confirm-stop' && m.atAsk.sent === 0 && m.atAsk.gets === 0), `MUTANT stop-unconfirmed: the first press sends the stop (${m.a}, ${m.atAsk.sent} sent)`)
 
     console.log('\n5   a reset asked for in the account\'s first 14 days: the page says only its email\'s link can stop it')
     r = await stopRun(null, { old: false })
@@ -687,12 +606,12 @@ try {
     // ---- 6. account deletion -------------------------------------------------------------
     console.log('\n6   account deletion, by a member\'s passkey on this host, after a confirmation that names the account')
     const delReqs = () => dirReqs.filter((d) => d.path.startsWith('/v1/roster/delete'))
-    const delRun = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('dora')
+    const delRun = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('dora')
       await setUp(p, e)
       await p.goto(`${S}/account`); await settled(p); await sleep(400)
       const opened = delReqs().length
-      // a mutant can leave no button to press: that is a red row, never a crash
+      // a broken page can leave no button to press: that is a red row, never a crash
       const tryClick = async (sel, not) => { try { return await click(p, sel, not) } catch { return await state(p) } }
       let s = await tryClick('#delete-ask', ['loading', 'signed-in'])
       const confirm = s[0], before = delReqs().length
@@ -707,14 +626,10 @@ try {
     ok(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/.test(r.at) && Math.abs(Date.parse(r.at.replace(' UTC', 'Z').replace(' ', 'T')) - (r.pend?.ripensAt ?? 0)) < 60_000, `the page says when, the directory's time (${r.at})`)
     ok(/DELETE/.test(String(r.mail?.body ?? '')) && /\/void#/.test(String(r.mail?.body ?? '')), 'the address is mailed a notice that says DELETE, with the link that stops it')
     ok(r.reqs.length === 2 && r.reqs.every((d) => d.method === 'POST' && d.origin === S), `one challenge and one request, both from the sign-in host (${r.reqs.map((d) => d.path).join(', ')})`)
-    let dm = await delRun('delete-no-confirm')
-    ok(dm.confirm !== 'confirm-delete' || dm.before > 0, `MUTANT delete-no-confirm: the deletion goes without the confirmation (${dm.confirm}, ${dm.before})`)
-    dm = await delRun('delete-on-open')
-    ok(dm.opened > 0, `MUTANT delete-on-open: opening the page asks for the deletion (${dm.opened} requests)`)
 
     console.log('\n6   while the deletion route is not live (501), the page says so before any passkey prompt')
-    const delNotYet = async (mutant) => {
-      await reset(mutant); const p = await fresh(); const e = addr('dov')
+    const delNotYet = async (variant) => {
+      await reset(variant); const p = await fresh(); const e = addr('dov')
       await setUp(p, e)
       await p.goto(`${S}/account`); await settled(p)
       await click(p, '#delete-ask', ['loading', 'signed-in'])
@@ -725,8 +640,6 @@ try {
     }
     r = await delNotYet()
     ok(r.s[0] === 'failed' && r.s[1] === 'deletion-not-live' && r.gets === 0 && !r.pend, `"not available yet", no passkey prompt, nothing queued (${r.s}, ${r.gets} get)`)
-    r = await delNotYet('del-no-501')
-    ok(r.s[1] !== 'deletion-not-live', `MUTANT del-no-501: the page answers another refusal (${r.s})`)
 
     const sig = signals.reduce((x, y) => x + y, 0)
     ok(sig === 0, `no page called the WebAuthn Signal API (${sig})`)

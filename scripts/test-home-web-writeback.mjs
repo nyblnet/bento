@@ -8,7 +8,6 @@
  *
  *   PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-home-web-writeback.mjs
  *   BENTO_BROWSER=webkit|firefox …      another engine (default chromium)
- *   … --mutants [name…] [--shard k/n]   each mutant must turn ITS row red (Chromium)
  *
  * Real release files: the frozen slides 1.2.10 shell (home/fixtures/gate1/real)
  * and slides 1.3.0 (home/web/fixtures), the first release whose document speaks
@@ -99,190 +98,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SELF = fileURLToPath(import.meta.url)
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 const CHROMIUM = ENGINE === 'chromium'
-
-// --- mutants -------------------------------------------------------------------
-// src: edits to home/web/src (BENTO_HOME_WEB_MUTANT, applied by build.mjs, which
-// refuses one whose text is not found exactly once). `only` runs the sections
-// that hold the guarding row; `expect` is that row's text.
-const MUTANTS = [
-  { name: 'write-posted-html', why: '[T1] the library writes the html the frame posted, verbatim',
-    src: { file: 'library.ts', from: 'await writeTo(s.handle, r.html)', to: 'await writeTo(s.handle, m.html)' },
-    only: 't1b', expect: '[T1-b] the hostile frame' },
-  { name: 'write-posted-when-genuine', why: '[T1] the library writes the posted html when it passes gate 1 on its own',
-    src: { file: 'writeback.ts', from: "  const S = parts(served)\n", to: "  { const g = await judge(posted, held); if (g.verdict === 'genuine') return { html: posted, docText: '', encrypted: false, previewDropped: false } }\n  const S = parts(served)\n" },
-    only: 't1b', expect: '[T1-b] the hostile frame' },
-  { name: 'doc-only-splice', why: '[T1] only #bento-doc is carried (the stage 1 spliceDoc): packs are lost',
-    src: { file: 'writeback.ts', from: '  for (const b of P.extras) {\n', to: '  for (const b of P.extras.slice(P.extras.length)) {\n' },
-    only: 't1c', expect: '[T1-c]' },
-  { name: 'keep-recovery-after-write', why: '[T1] a handle write leaves the recovery copy in place',
-    src: { file: 'library.ts', from: '      settle(s.kept)\n      return reply(s, m.n)', to: '      return reply(s, m.n)' },
-    only: 't1e', expect: '[T1-e] after the write' },
-  { name: 'cache-the-pack', why: '[T1] the library keeps the saved file in Cache Storage',
-    src: { file: 'library.ts', from: '    if (session !== s) return\n    if (\'refuse\' in r) {', to: "    if (session !== s) return\n    void caches.open('saved').then((c) => c.put('/last', new Response(m.html)))\n    if ('refuse' in r) {" },
-    only: 't1e', expect: '[T1-e] no storage on the library origin' },
-  { name: 'write-cache-not-handle', why: '[T1] the save goes to memory and not to the file',
-    src: { file: 'library.ts', from: "if (m.purpose === 'bento-doc' && s.writable && s.handle) {", to: "if (m.purpose === 'bento-doc' && s.writable && s.handle && false) {" },
-    only: 't1e', expect: '[T1-f] a file with no docId' },
-  { name: 'settle-every-name', why: '[T1] a write-back clears the member key too',
-    src: { file: 'library.ts', from: "const settle = (k: Kept) => { mem.delete(entryKey(k.entry, RECOVERY));", to: "const settle = (k: Kept) => { mem.delete(entryKey(k.entry, RECOVERY)); mem.delete(entryKey(k.entry, 'memberkey'));" },
-    only: 't1e', expect: '[T1-g]' },
-  { name: 'encrypted-keeps-recovery', why: '[T1] a document that became encrypted keeps its plaintext recovery copy',
-    src: { file: 'library.ts', from: '    if (r.encrypted) { s.kept.noRetain = true; settle(s.kept) }\n', to: '' },
-    only: 't1e', expect: '[T1 947-4]' },
-  { name: 'library-adds-a-key', why: '[T3] the library writes its own key into the document',
-    src: { file: 'writeback.ts', from: "  const edits: Array<Span & { text: string }> = [{ start: S.doc.start, end: S.doc.start + S.doc.text.length, text: P.doc.text }]",
-      to: "  const edits: Array<Span & { text: string }> = [{ start: S.doc.start, end: S.doc.start + S.doc.text.length, text: P.doc.text.replace('{', '{\"libraryEntry\":1,') }]" },
-    only: 't1e', expect: '[T3]' },
-  { name: 'reformat-json', why: '[T4] the library re-stringifies the document JSON',
-    src: { file: 'writeback.ts', from: "  const edits: Array<Span & { text: string }> = [{ start: S.doc.start, end: S.doc.start + S.doc.text.length, text: P.doc.text }]",
-      to: "  const edits: Array<Span & { text: string }> = [{ start: S.doc.start, end: S.doc.start + S.doc.text.length, text: '\\n' + JSON.stringify(JSON.parse(P.doc.text), null, 1) + '\\n' }]" },
-    only: 't1e', expect: '[T3]' },
-  { name: 'writes-a-library-link', why: '[T5-4] the library writes a "last opened in home.bento.page" link into the file',
-    src: { file: 'writeback.ts', from: "  return { html: out, docText: P.doc.text,", to: "  out = out.replace('</body>', '<a href=\"https://home.bento.page/open\">last opened in bento/home</a></body>')\n  return { html: out, docText: P.doc.text," },
-    only: 't1e', expect: '[T5-4]' },
-  { name: 'read-only-writes', why: '[T4] the verdict is not checked before writing: a read-only serve keeps its handle',
-    src: { file: 'library.ts', from: "writable: false, handle: null, kept: await entryFor(bytes), identity: false })", to: "writable: true, handle: (window as unknown as { __rigHandle: FileHandle }).__rigHandle, kept: await entryFor(bytes), identity: false })" },
-    only: 't4ro', expect: 'make zero createWritable calls' },
-  { name: 'floor-write-marked', why: '[B5] a save is written into a release marked as having a known security problem',
-    src: { file: 'writeback.ts', from: '  if (v.unsafe !== null) return { refuse:', to: '  if (false) return { refuse:' },
-    only: 'b5', expect: '[B5 W1] a mark that lands after the open' },
-  { name: 'm1-overwrites-changed-file', why: '[M1] Update writes over a file that changed on disk',
-    src: { file: 'library.ts', from: 'if (now !== m.opened) return told(', to: 'if (false) return told(' },
-    only: 'b5', expect: '[B5 H4] Update never writes over' },
-  { name: 'm1-drops-edits-unasked', why: '[M1] Update drops changes made in the read-only view without asking',
-    src: { file: 'library.ts', from: 'if (session?.kept.dirty && !confirm(', to: 'if (false && !confirm(' },
-    only: 'b5', expect: '[B5 H5] Update asks before' },
-  { name: 'm1-session-kept', why: '[M1] the read-only view of a marked live file keeps its session',
-    src: { file: 'library.ts', from: 'const spliced = spliceDoc(newest.html, withoutSession(docText))', to: 'const spliced = spliceDoc(newest.html, docText)' },
-    only: 'b5', expect: '[B5 H6] the read-only view of a live file' },
-  { name: 'm1-encrypted-shown', why: '[M1] an encrypted marked file is shown read-only, its session inside the ciphertext',
-    src: { file: 'library.ts', from: 'if (!APPS.some((a) => a.appId === m.appId && a.format === doc.format)) {', to: 'if (false) {' },
-    only: 'b5', expect: '[B5 H7] an encrypted marked file is never shown' },
-  { name: 'm1-pack-and-title-dropped', why: '[M1] Update carries only the document text: packs and the title are lost',
-    src: { file: 'library.ts', from: 'const r = await resplice(m.newest.html, m.html,', to: "const r = await resplice(m.newest.html, spliceDoc(m.newest.html, (extractDoc(m.html) as { text: string }).text)!," },
-    only: 'b5', expect: '[B5 H8] Update keeps the document' },
-  { name: 'm1-opens-older', why: '[M1] a replayed older manifest chooses the release a marked file opens in',
-    src: { file: 'verify.ts', from: '  if (!isNewest(hs, appId, v.release.version)) return', to: '  if (false) return' },
-    only: 'b5', expect: '[B5 H9] a replayed manifest' },
-  // Update's own check is a second line behind newestShell's, so its mutant drops both (with only
-  // newestShell's dropped, above, this row stays green: that is Update's check working)
-  { name: 'm1-updates-older', why: '[M1] Update writes an older release into the file',
-    src: [{ file: 'verify.ts', from: '  if (!isNewest(hs, appId, v.release.version)) return', to: '  if (false) return' },
-      { file: 'library.ts', from: ' || !isNewest(histories, m.appId, m.newest.version)) return told(', to: ') return told(' }],
-    only: 'b5', expect: '[B5 H9] and Update never writes' },
-  { name: 'floor-edits-trapped', why: '[B5] a save refused because of a late mark is not held: the edits have no way out',
-    src: { file: 'library.ts', from: "if (r.unsafe && m.purpose === 'bento-doc') {", to: 'if (false) {' },
-    only: 'b5', expect: '[B5 W1] the refused save is held' },
-  { name: 'floor-late-mark-silent', why: '[B5] a mark that lands after the open says nothing until the next save',
-    src: { file: 'library.ts', from: '  if (s?.port && markNow(s.release)) tellSave(', to: '  if (false) tellSave(' },
-    only: 'b5', expect: '[B5 W1] the page says so as soon as the mark lands' },
-  { name: 'floor-no-recheck-before-serve', why: '[B5] the mark is judged once, not again just before serve',
-    src: { file: 'library.ts', from: "    mark = markNow(release)\n", to: '' },
-    only: 'b5', expect: '[B5 R1] a mark that lands after the verdict' },
-  { name: 'floor-no-recheck-at-handshake', why: '[B5] a mark that lands while the frame page loads does not stop the open',
-    src: { file: 'library.ts', from: '    if (markNow(release)) return fail(', to: '    if (false) return fail(' },
-    only: 'b5', expect: '[B5 R2] a mark that lands before the handshake' },
-  { name: 'm1-write-before-click', why: '[M1] the update is written as soon as the marked file opens, before the person asks',
-    src: { file: 'library.ts', from: "  show('update', true)\n", to: "  show('update', true)\n  void updateFile()\n" },
-    only: 'b5', expect: '[B5 H2] a marked 1.3.0 file opened through a handle' },
-  { name: 'recovery-by-docid', why: '[S.1a] the reopened entry is matched without the bytes\' hash',
-    src: { file: 'library.ts', from: 'const again = [...kept.values()].find((k) => k.opened === opened && mem.has(', to: 'const again = [...kept.values()].find((k) => mem.has(' },
-    only: 's1a', expect: '[S.1a] NEGATIVE' },
-  { name: 'export-clears', why: '[T6] the chip and the recovery copy go when the export starts',
-    src: { file: 'library.ts', from: '  download(html, name)\n', to: '  download(html, name)\n  settle(s.kept)\n' },
-    only: 't6', expect: '[T6] still visible after the export' },
-  { name: 'chip-hidden', why: '[T6] the chip never shows',
-    src: { file: 'library.ts', from: "  show('unsaved', !!s && s.kept.dirty)\n", to: "  show('unsaved', false)\n" },
-    only: 't6', expect: '[T6] the chip is visible from the first edit' },
-  { name: 'save-by-window', why: '[T8] the library also takes saves posted to its window by the frame',
-    src: { file: 'library.ts', from: "$('file').addEventListener('change', pick)\n", to: "$('file').addEventListener('change', pick)\naddEventListener('message', (e) => { if (session && e.source === session.frame.contentWindow) fromFrame(session, e.data) })\n" },
-    only: 't8', expect: '[T8] a save posted to the library\'s window' },
-  { name: 'no-save-rate', why: '[T8] no cap on saves',
-    src: { file: 'library.ts', from: '  if (++s.inWindow > SAVES_PER_WINDOW) {', to: '  if (false) {' },
-    only: 't8', expect: '[T8] a flood of saves' },
-  { name: 'post-on-save', why: '[T2] the library posts the document somewhere the CSP allows when it saves',
-    src: { file: 'library.ts', from: '  s.lastN = m.n\n', to: "  s.lastN = m.n\n  void fetch(__RELEASE_BASE__ + 'log', { method: 'POST', body: m.html.slice(0, 30000) }).catch(() => {})\n" },
-    only: 't1e', expect: '[T2] every request' },
-  // fix round 1 (security ruling on #998)
-  { name: 'no-final-judge', why: '[T1] M1: the result is not judged again after the splice',
-    src: { file: 'writeback.ts', from: "  const v = await judge(out, held)\n", to: "  const v = { verdict: 'genuine', appId: release.appId, release: { version: release.version } } as any\n" },
-    only: 't1b', expect: '[T1-h]' },
-  { name: 'carry-preview', why: '[T1] M2a: the posted preview is carried into the file',
-    src: { file: 'writeback.ts', from: '  const previewDropped = P.preview !== null\n',
-      to: '  const previewDropped = P.preview !== null && !place(posted.slice(P.preview.start, P.preview.end), posted.slice(Math.max(0, P.preview.start - ANCHOR), P.preview.start))\n' },
-    only: 't1b', expect: '[T1-i]' },
-  { name: 'envelope-title', why: '[T1] M2b: an envelope save keeps the title the frame posted',
-    src: { file: 'writeback.ts', from: 'if (S.title && encrypted) edits.push(', to: 'if (S.title && encrypted && false) edits.push(' },
-    only: 't1b', expect: '[T1-j]' },
-  { name: 'no-exact-keys', why: '[T8] M3: a save with an extra key is taken',
-    src: { file: 'writeback.ts', from: "if (keys !== 'html,kind,n,name,purpose') return null", to: 'if (false) return null' },
-    only: 't8m', expect: '[T8-m] an extra key' },
-  { name: 'purpose-any', why: '[T8] M3: a purpose outside the list is taken',
-    src: { file: 'writeback.ts', from: "if (typeof purpose !== 'string' || !(PURPOSES as readonly string[]).includes(purpose)) return null", to: "if (typeof purpose !== 'string') return null" },
-    only: 't8m', expect: '[T8-m] purpose "x"' },
-  { name: 'html-uncapped', why: '[T8] M3: html over the cap is taken',
-    src: { file: 'writeback.ts', from: 'html.length > maxBytes', to: 'html.length > 1e12' },
-    only: 't8m', expect: '[T8-m] html one byte over the cap' },
-  { name: 'n-not-monotonic', why: '[T8] M3: a save number that does not rise is taken',
-    src: { file: 'writeback.ts', from: ' || (n as number) <= lastN', to: '' },
-    only: 't8m', expect: '[T8-m] an n that does not rise' },
-  { name: 'no-busy', why: '[T8] M3: a second save while one is in flight is taken',
-    src: { file: 'library.ts', from: 'if (!m || s.busy) return drop()', to: 'if (!m) return drop()' },
-    only: 't8m', expect: '[T8-m] a second save while one is in flight' },
-  { name: 'memberkey-outlives-close', why: '[947-7] n1: the member key stays past the close',
-    src: { file: 'library.ts', from: "  mem.delete(entryKey(session.entry, 'memberkey'))\n", to: '' },
-    only: 'n1', expect: '[947-7] the same bytes reopened' },
-  { name: 'no-disk-check', why: '[T1] n3: a file changed on disk is written over',
-    src: { file: 'library.ts', from: '      if (now !== s.onDisk) {', to: '      if (false) {' },
-    only: 'n3', expect: '[T1 N3]' },
-  { name: 'ondisk-stale', why: '[T1] n3: the on-disk hash is not moved by a write, so the second save in an open is refused',
-    src: { file: 'library.ts', from: '      s.onDisk = await hashOf(r.html)\n', to: '' },
-    only: 't1a', expect: '[T4-2] a second save in the same open' },
-  // fix round 2 (security ruling on #998, round 2)
-  { name: 'keep-served-preview', why: '[T1] M4: a shell-saved file that becomes encrypted keeps its served page-one preview',
-    src: { file: 'writeback.ts', from: "  if (S.preview) edits.push({ ...S.preview, text: '' })\n", to: '' },
-    only: 't1k', expect: '[T1-k] the served page-one preview' },
-  { name: 'served-title-kept', why: '[T1] M4: a shell-saved file that becomes encrypted keeps its served title',
-    src: { file: 'writeback.ts', from: "if (S.title && encrypted) edits.push({ ...S.title, text: genericTitle(release.appId) })", to: 'if (S.title && encrypted) {}' },
-    only: 't1k', expect: '[T1-k] the served title' },
-  { name: 'disk-check-fails-open', why: '[T1] n6: a file that cannot be read back is treated as unchanged and written over',
-    src: { file: 'library.ts', from: 'const now = await diskHash(s.handle)', to: 'const now = (await diskHash(s.handle)) ?? s.onDisk' },
-    only: 'n3', expect: '[T1 N3-b]' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-web-writeback.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
-
-if (process.argv.includes('--mutants')) {
-  // --shard k/n runs every n-th mutant from the k-th (CI splits them over steps)
-  const sh = process.argv.indexOf('--shard')
-  const [k, of] = sh > 0 ? process.argv[sh + 1].split('/').map(Number) : [1, 1]
-  const only = process.argv.slice(process.argv.indexOf('--mutants') + 1).filter((a, i, all) => a !== '--shard' && all[i - 1] !== '--shard')
-  let n = 0, bad = 0
-  for (const m of MUTANTS.filter((x, i) => (!only.length || only.includes(x.name)) && i % of === k - 1)) {
-    const env = { ...process.env, BENTO_BROWSER: 'chromium', NODE_NO_WARNINGS: '1', BENTO_HW_WB_ONLY: m.only }
-    delete env.BENTO_HOME_WEB_MUTANT
-    env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
-    const r = spawnSync(process.execPath, [SELF], { env, encoding: 'utf8', timeout: 900_000 })
-    const out = (r.stdout ?? '') + (r.stderr ?? '')
-    const applied = /mutant applied to a source/.test(out) && /mutant applied to b source/.test(out)
-    const completed = /^\d+\/\d+ checks passed \(chromium\)/m.test(out) && !/the browser crashed/.test(out)
-    const caught = out.split('\n').some((l) => l.includes('FAIL') && l.includes(m.expect))
-    n++
-    const killed = applied && completed && r.status !== 0 && caught
-    if (!killed) bad++
-    console.log(`  ${killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${!applied ? 'NOT APPLIED' : !completed ? 'the run did not complete (a crash is not a kill)' : caught ? 'red on its row' : r.status === 0 ? 'SURVIVED' : 'red, but not on its row'}`)
-    if (!killed) console.log(out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
-  }
-  console.log(`\n${n - bad}/${n} mutants killed`)
-  process.exit(bad ? 1 : 0)
-}
-
-const ONLY = process.env.BENTO_HW_WB_ONLY ? process.env.BENTO_HW_WB_ONLY.split(',') : null
-const want = (k) => !ONLY || ONLY.some((o) => o === k || (o === 't1' && k.startsWith('t1')))
 
 const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc, Histories, judge } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
@@ -417,7 +234,6 @@ async function build(name, extra) {
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
     '--release-base', o.releaseBase, '--dev', ...extra], { stdio: ['ignore', 'ignore', 'inherit'] })
   const info = JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8'))
-  if (info.mutant) console.log(`  mutant applied to ${name} source: ${info.mutant}`)
   const seen = []
   const s = await startServers({ dist: out, ports: { library: pl, frame: pf, release: pr }, onRequest: (r) => seen.push({ method: r.method, url: `http://${r.headers.host}${r.url}` }) })
   return { ...o, info, s, seen, out }
@@ -427,7 +243,7 @@ const A = await build('a', ['--history', path.join(work, 'history-130.json')])
 const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json')])
 // [T8-m] a build whose save cap is lowered (the --save-cap seam), so "one byte over" is a size a rig can post
 const SAVE_CAP = 3_000_000
-const C = want('t8m') ? await build('c', ['--history', path.join(work, 'history-130.json'), '--save-cap', String(SAVE_CAP)]) : null
+const C = await build('c', ['--history', path.join(work, 'history-130.json'), '--save-cap', String(SAVE_CAP)])
 if (C) ok(C.info.saveCap === SAVE_CAP && A.info.saveCap === 0, `[T8-m] build c lowers the save cap to ${C.info.saveCap} B; build a keeps the default (${A.info.saveCap})`)
 // [T7] the library's budget (stage 1 set 32 KB; saving adds the write-back: 40 KB; the security floor, B5: 44 KB)
 const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
@@ -601,15 +417,14 @@ const loadKernel = (fr) => fr.evaluate((code) => new Promise((res, rej) => {
 }), kernelJs)
 
 // ===== [T1][T3][T4][T5-4] write-back through the handle (Chromium) =====================================
-const T1 = ['t1a', 't1b', 't1c', 't1d', 't1e'].some(want)
-if (T1 && !CHROMIUM) note(`[T1] the handle path is Chromium's (showOpenFilePicker); ${ENGINE} runs the export path in [T6]`)
-if (T1 && CHROMIUM) {
+if (!CHROMIUM) note(`[T1] the handle path is Chromium's (showOpenFilePicker); ${ENGINE} runs the export path in [T6]`)
+if (CHROMIUM) {
   section('[T1] a save writes the file, from the bytes the library verified')
   const ctx = await context()
   const page = await ctx.newPage()
   const outputs = []
   let o, fr
-  if (want('t1a')) {
+  {
     for (const key of ['deck1210', 'deck130']) {
       await page.goto(A.library + '/')
       const { u, name } = await openByHandle(page, key)
@@ -659,7 +474,7 @@ if (T1 && CHROMIUM) {
       '[T5-4] positive control: a "last opened in home.bento.page" link planted in a written file is found')
 
   }
-  if (want('t1b')) {
+  {
     // [T1-b] the hostile frame: it posts a GENUINE 1.2.10 file (the other release) with its edit
     await page.goto(A.library + '/')
     o = await openByHandle(page, 'deck130')
@@ -730,7 +545,7 @@ if (T1 && CHROMIUM) {
     }
 
   }
-  if (want('t1c')) {
+  {
     // [T1-c] a language pack, byte for byte
     await page.goto(A.library + '/')
     o = await openByHandle(page, 'deckPack')
@@ -747,7 +562,7 @@ if (T1 && CHROMIUM) {
     }
 
   }
-  if (want('t1d')) {
+  {
     // [T1-d] an encrypted deck stays encrypted
     await page.goto(A.library + '/')
     o = await openByHandle(page, 'deckEnc')
@@ -771,7 +586,7 @@ if (T1 && CHROMIUM) {
     } else ok(false, '[T1-d] the encrypted deck showed its password gate in the frame')
 
   }
-  if (want('t1e')) {
+  {
     // [T1-e] [T1-g] recovery goes on a handle write, the member key stays; then the storage scan
     await page.goto(A.library + '/')
     o = await openByHandle(page, 'deck1210')
@@ -843,7 +658,7 @@ if (T1 && CHROMIUM) {
 }
 
 // ===== [S.1a] the recovery copy past the open, by the bytes' hash ===========================================
-if (want('s1a')) {
+{
   section('[T1 S.1a] a recovery copy outlives its open in this tab, offered only to the same bytes')
   const ctx = await context()
   const page = await ctx.newPage()
@@ -876,7 +691,7 @@ if (want('s1a')) {
 }
 
 // ===== [T4] read-only verdicts: zero writes, a new file only when asked =====================================
-if (want('t4ro')) {
+{
   section('[T4-4] a read-only verdict never writes the file')
   B.s.files.set('/releases/slides/history.json', await sign(historyPlus))
   B.s.files.set('/releases/slides/manifest.json', manifestFuture)
@@ -929,7 +744,7 @@ if (want('t4ro')) {
 }
 
 // ===== [T6] the bend is visible: export without a handle ====================================================
-if (want('t6')) {
+{
   section('[T6] without a handle, the chip says the changes are only in this tab until the export is opened again')
   const ctx = await context()
   const page = await ctx.newPage()
@@ -974,7 +789,7 @@ if (want('t6')) {
 }
 
 // ===== [T8] saves come only from this open's port ============================================================
-if (want('t8')) {
+{
   section('[T8] a save is taken only from the session port of this open')
   const ctx = await context()
   const page = await ctx.newPage()
@@ -1026,7 +841,7 @@ if (want('t8')) {
 }
 
 // ===== [T8-m] the save message itself (security condition B4) ==============================================
-if (want('t8m') && C) {
+if (C) {
   section('[T8-m] a malformed save on the session port: no write, no answer, counted toward the drop limit')
   const ctx = await context({ tapFrame: true })
   const page = await ctx.newPage()
@@ -1074,7 +889,7 @@ if (want('t8m') && C) {
 }
 
 // ===== [N1] the member key does not outlive the open ==========================================================
-if (want('n1')) {
+{
   section('[947-7] the member key goes at close, and a same-bytes reopen does not bring it back')
   const ctx = await context()
   const page = await ctx.newPage()
@@ -1106,7 +921,7 @@ if (want('n1')) {
 // first-page preview of its text. The person sets a password and saves: the SERVED title and preview must go too,
 // or page one and the title sit on disk beside the ciphertext. Fresh shell builds have neither, so they cannot
 // show this: the fixture is made by the 1.3.0 shell itself, from file://, with every request aborted.
-if (want('t1k') && CHROMIUM) {
+if (CHROMIUM) {
   section('[T1-k] a shell-saved file (title, page-one preview) that becomes encrypted while open')
   const STITLE = 'BENTO-STITLE-' + rnd(), PVT = 'BENTO-PAGEONE-' + rnd()
   const src = docOf({ title: STITLE })
@@ -1192,7 +1007,7 @@ if (want('t1k') && CHROMIUM) {
 }
 
 // ===== [N3] never over a file that changed on disk (Chromium) ===============================================
-if (want('n3') && CHROMIUM) {
+if (CHROMIUM) {
   section('[T1 N3] a file changed on disk since the open is not written over')
   const ctx = await context()
   const page = await ctx.newPage()
@@ -1236,7 +1051,7 @@ if (want('n3') && CHROMIUM) {
   await ctx.close()
 }
 
-if (want('b5') && CHROMIUM) {
+if (CHROMIUM) {
   section('[B5 W1] a mark that lands mid-open: nothing more is written into the marked release')
   const marked = await sign(JSON.stringify({ ...p130, releases: [futureEntry, ...p130.releases],
     unsafe: [{ version: '1.3.0', fixed: '1.3.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-02' }] }))
@@ -1424,7 +1239,7 @@ if (want('b5') && CHROMIUM) {
   }
 }
 
-if (want('b5') && CHROMIUM) {
+if (CHROMIUM) {
   section('[B5 R] a mark that lands between the verdict and the document starting')
   const historyOf = async (unsafe) => sign(JSON.stringify({ ...p130, releases: [futureEntry, ...p130.releases], ...(unsafe ? { unsafe } : {}) }))
   const withMark = await historyOf([{ version: '1.3.0', fixed: '1.3.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-04' }])

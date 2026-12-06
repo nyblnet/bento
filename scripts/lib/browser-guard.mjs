@@ -19,8 +19,8 @@
  *    job was cancelled). The rig reports progress (each row, each section)
  *    and the guard fails it when none comes for `stallMs`, naming the section
  *    and the last row, with TIMED_OUT. A deadline between rows rather than per
- *    section: a mutant run that waits out its polling loops still reaches the
- *    row it must turn red, while a call that never returns is caught.
+ *    section: a broken build that waits out its polling loops still reaches
+ *    the row it must turn red, while a call that never returns is caught.
  *
  *   const browser = await pw.webkit.launch({ logger: apiLogger })  // so a stall names its call
  *   const guard = guardBrowser(browser, { rig: 'home/web (webkit)', stallMs: 90000 })

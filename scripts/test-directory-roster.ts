@@ -1404,7 +1404,7 @@ let addAt = 0
   ok(notStar.length === 0, `every other answer keeps CORS * (not: ${notStar.map((x) => x.what).join(', ') || 'none'})`)
   // the sign-in host's copy of the seam. server/signin is on main, so a tree
   // without it is a broken copy: the row FAILS, never skips quietly (security's
-  // seam-row note on #952; the mutants rig copies server/signin/public)
+  // seam-row note on #952)
   const seam = join(root, 'server/signin/public/directory-client.js')
   ok(existsSync(seam), `the sign-in host's seam is in this tree (${existsSync(seam) ? 'present' : 'MISSING: server/signin/public/directory-client.js'})`)
   const t = existsSync(seam) ? readFileSync(seam, 'utf8') : ''

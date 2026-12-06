@@ -67,7 +67,6 @@
 // The browser halves of R6 and R10 (a real SecurityError, an injected handler
 // the CSP blocks, a framed page) are test-directory-void-page.mjs's and
 // check-id-hosting.mjs's; R7 and U1-U3 need real authenticators.
-// scripts/test-directory-g-rows-mutants.ts breaks each row's guard in turn.
 
 import worker, { Roster, Ledger, ObIndex, RosterLog } from '../server/directory/src/worker.js'
 import { addressKey } from '../server/directory/src/address.js'
@@ -86,7 +85,7 @@ import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 let fails = 0, passes = 0
 const tally: Record<string, [number, number]> = {}
-/** One check of row `tag`. A failure prints the tag first, so the mutant suite can tell which row went red. */
+/** One check of row `tag`. A failure prints the tag first, so a reader can tell which row went red. */
 const row = (tag: string, c: unknown, n: string) => {
   const t = (tally[tag] ??= [0, 0])
   if (c) { passes++; t[0]++; if (process.env.ROWS) console.log(`ok   [${tag}] ${n}`) } else { fails++; t[1]++; console.log(`FAIL [${tag}] ${n}`) }

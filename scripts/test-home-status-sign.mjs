@@ -8,8 +8,7 @@
  * published list (--served) as the one source and refuses, writing nothing,
  * when the two disagree.
  *
- *   node scripts/test-home-status-sign.mjs             the rows
- *   node scripts/test-home-status-sign.mjs --mutants   each mutant must turn its row red
+ *   node scripts/test-home-status-sign.mjs
  *
  * Two real home/web development builds (different frame origins, which the
  * library's script names, so their build ids differ; the library origin alone
@@ -47,25 +46,6 @@ const KEY = keyFile('key'), EVIL = keyFile('evil')
 const RELEASE_LOOKALIKE = path.join(work, 'release-lookalike.json')
 { const k = JSON.parse(fs.readFileSync(EVIL, 'utf8')); const rk = releasePublicKey(); fs.writeFileSync(RELEASE_LOOKALIKE, JSON.stringify({ public: { kty: rk.kty, crv: rk.crv, x: rk.x, y: rk.y }, private: k.private })) }
 const pubOf = (f) => JSON.parse(fs.readFileSync(f, 'utf8')).public
-
-// the mutants (run below, with --mutants), here so their anchors are read before any build
-const MUTANTS = [
-  { name: 'the cross-check skipped', row: 'disagree', from: 'if (missing.length) die(', to: 'if (false) die(' },
-  { name: 'the build id read from the wrong script', row: 'agree', from: 'scripts[0]?.sha256', to: 'scripts[1]?.sha256' },
-  { name: 'the build id read from the wrong file', row: 'agree', from: "lib[0].files?.['/']?.scripts", to: "lib[0].files?.['/sw.js']?.scripts" },
-  { name: 'the list\'s signature not verified', row: 'list-other-key', from: "verifyEnvelope(readFileSync(servedPath, 'utf8'), verifyKey)", to: "JSON.parse(JSON.parse(readFileSync(servedPath, 'utf8')).payload)" },
-  { name: 'the current build may be withdrawn', row: 'withdraws-current', from: 'if (current.length) die(', to: 'if (false) die(' },
-  { name: 'a build the list does not withdraw may be', row: 'withdraws-unmarked', from: 'if (unmarked.length) die(', to: 'if (false) die(' },
-  { name: 'the release key signs without a list', row: 'release-key-needs-list', from: 'if (isRelease && !servedPath) die(', to: 'if (false) die(' },
-  { name: 'a shared build id counted as missing', row: 'shared-id', from: '(served.has(id) ? shared : missing).push(', to: '(false ? shared : missing).push(' },
-  { name: 'served = the current release only', row: 'shared-id-older', from: 'const served = new Set(ids.filter((id, i) => !isWithdrawn(list.releases[i])))', to: 'const served = new Set([ids[0]])' },
-  { name: 'the release key starts from nothing', row: 'release-key-needs-from', from: "if (isRelease && !from && !args.includes('--first')) die(", to: 'if (false) die(' },
-  { name: 'the earlier status\'s signature not verified', row: 'from-other-key', from: "try { prev = verifyEnvelope(readFileSync(from, 'utf8'), verifyKey) }", to: "try { prev = JSON.parse(JSON.parse(readFileSync(from, 'utf8')).payload) }" },
-  { name: 'withdrawn read as present, not true', row: 'none-withdrawn', from: 'const isWithdrawn = (r) => r.withdrawn === true', to: 'const isWithdrawn = (r) => r.withdrawn !== false' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-status-sign.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'scripts/sign-home-status.mjs', from: m.from, to: m.to }] })))
 
 // --- two real builds --------------------------------------------------------------
 function build(name, frameOrigin, libraryOrigin = 'http://127.0.0.1:1') {
@@ -216,33 +196,6 @@ const ROWS = {
   },
 }
 
-if (!process.argv.includes('--mutants') && !process.env.BENTO_MUTANT_ANCHORS) {
-  for (const [name, fn] of Object.entries(ROWS)) { console.log(`\n=== ${name}`); fn() }
-  console.log(`\n${checks - failures}/${checks} checks passed`)
-  process.exit(failures ? 1 : 0)
-}
-
-// --- mutants: each must turn its row red ----------------------------------------
-const src = fs.readFileSync(SIGNER, 'utf8')
-// control: every row green unmutated
-quiet = true
-for (const fn of Object.values(ROWS)) fn()
-if (failures) { console.log(`FAIL: ${failures} row check(s) red without a mutant`); process.exit(1) }
-console.log(`  ok    control: ${checks}/${checks} unmutated`)
-let bad = 0
-for (const m of MUTANTS) {
-  const hits = src.split(m.from).length - 1
-  if (hits !== 1) { bad++; console.log(`  FAIL  ${m.name}: "${m.from}" occurs ${hits} times (NOT APPLIED)`); continue }
-  // beside the real one, so its relative imports resolve
-  signer = path.join(ROOT, 'scripts', `.mutant-sign-home-status-${process.pid}.mjs`)
-  cleanup.push(signer)
-  fs.writeFileSync(signer, src.replace(m.from, () => m.to))
-  checks = 0; failures = 0
-  ROWS[m.row]()
-  const red = failures > 0
-  if (!red) bad++
-  console.log(`  ${red ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${red ? 'red' : 'GREEN'}`)
-  fs.rmSync(signer, { force: true })
-}
-console.log(`\n${MUTANTS.length - bad}/${MUTANTS.length} mutants red on their row`)
-process.exit(bad ? 1 : 0)
+for (const [name, fn] of Object.entries(ROWS)) { console.log(`\n=== ${name}`); fn() }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

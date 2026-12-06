@@ -29,56 +29,10 @@
 //      more live tweens than the same deck with no morph settings;
 //   6. [large] a 600-line code morph with paths on enters within 1.5 s (about
 //      0.2 s here) and draws paths for at most MORPH_PATHS_MAX_TOKENS tokens.
-//
-//   … --mutants   each mutant below must turn its own row red (rebuilds the
-//                 shell per mutant and puts the source back; never two at once)
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, dirname } from 'node:path'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-// ---- mutants: each must turn its own row red ---------------------------------------
-const MUTANTS = [
-  { name: 'a slide change leaves the active morph running', row: '[loop] after leaving the slide',
-    file: 'slides/src/present.ts', from: '    if (!to) return\n    stopActiveMorph()\n', to: '    if (!to) return\n' },
-  { name: 'the loop disposer does nothing', row: '[loop] after leaving the slide',
-    file: 'slides/src/blueprint.ts', from: '    alive = false\n    timer?.kill()\n    resetLoop()\n', to: '    void resetLoop; void timer\n' },
-  { name: 'per-token forced layout, uncapped', row: '[large] enters within',
-    file: 'slides/src/blueprint.ts', from: 'const guideLen = cubicLength(start, control1, control2, end)', to: 'const guideLen = guide.getTotalLength() + cubicLength(start, control1, control2, end) * 0',
-    also: { from: 'export const MORPH_PATHS_MAX_TOKENS = 400', to: 'export const MORPH_PATHS_MAX_TOKENS = 1e9' } },
-  { name: 'no cap on path overlays', row: '[large] paths drawn for at most',
-    file: 'slides/src/blueprint.ts', from: 'export const MORPH_PATHS_MAX_TOKENS = 400', to: 'export const MORPH_PATHS_MAX_TOKENS = 1e9' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-slides-morph-tray-browser.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [m, m.also].filter(Boolean).map((e) => ({ file: m.file, from: e.from, to: e.to })) })))
-if (process.argv.includes('--mutants')) {
-  const build = () => spawnSync('npm', ['run', 'build:single'], { cwd: join(ROOT, 'slides'), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
-  let killed = 0
-  for (const m of MUTANTS) {
-    const p = join(ROOT, m.file), orig = readFileSync(p, 'utf8')
-    const edits = [m, m.also].filter(Boolean)
-    if (edits.some((e) => orig.split(e.from).length !== 2)) { console.log(`SURVIVED  ${m.name}: its edit does not apply once`); continue }
-    try {
-      writeFileSync(p, edits.reduce((t, e) => t.replace(e.from, () => e.to), orig))
-      const b = build()
-      if (b.status !== 0 || !/compressed shell/.test(b.stdout + b.stderr)) { console.log(`SURVIVED  ${m.name}: the build failed\n${(b.stdout + b.stderr).slice(-800)}`); continue }
-      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', timeout: 300_000 })
-      const out = (r.stdout || '') + (r.stderr || '')
-      const red = out.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
-      const dead = r.status !== 0 && red.length > 0
-      if (dead) killed++
-      console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(exit ${r.status}, no FAIL on "${m.row}")`}`)
-    } finally {
-      writeFileSync(p, orig)
-    }
-  }
-  const b = build()
-  console.log(`\n${killed}/${MUTANTS.length} mutants killed${b.status === 0 ? '' : ' (and the unmutated rebuild FAILED)'}`)
-  process.exit(killed === MUTANTS.length && b.status === 0 ? 0 : 1)
-}
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 

@@ -10,8 +10,7 @@
 // and every accepted row yields its stated state (head, members with the time
 // each joined, account creation, last reset), which the generator writes by
 // hand, never by asking the verifier. The rows the contract depends on must
-// EXIST, so deleting one cannot quietly shrink it. scripts/test-roster-mutants.ts
-// proves each check in roster.ts is needed.
+// EXIST, so deleting one cannot quietly shrink it.
 
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'

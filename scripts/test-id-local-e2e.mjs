@@ -14,7 +14,6 @@
 // other browser as "account deleted".
 //
 //   node scripts/test-id-local-e2e.mjs          # the rig (headless), tier: full
-//   node scripts/test-id-local-e2e.mjs --mutants  # the same story with the wrong browser keeping its ✓: its row must go red
 //   node scripts/test-id-local-e2e.mjs --try    # the same world, headed, to click through by hand
 //
 // Options: --keep (leave the scratch folder), --shell <Bento_Slides.bento.html>
@@ -62,7 +61,6 @@ import { savedBy } from './lib/saved-by.mjs'
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TRY = process.argv.includes('--try')
 const KEEP = process.argv.includes('--keep')
-const MUTANTS_RUN = process.argv.includes('--mutants')
 const argOf = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null)
 const WRANGLER_VERSION = '4.166.0'
 const HOME = 'https://home.bento.page', FRAME = 'https://frame.example', S = 'https://signin.id.bento.page'
@@ -465,8 +463,6 @@ Skipping more than a day at once lets your sign-ins run out: an open deck asks y
 }
 
 // ---- run ----------------------------------------------------------------------------------------
-/** The mutant run ends at its row: what comes after it tells the story of the other browser. */
-class MutantDone extends Error {}
 const browser = await pw.chromium.launch({ headless: !TRY || process.argv.includes('--headless'), executablePath: process.env.CHROME_PATH || undefined })
 console.log(`${browser.version()}; scratch folder ${work}`)
 try {
@@ -626,8 +622,7 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
       await jumpClock(50 * 60_000)
       // alice opens bento/home in another tab of her first browser: its load checks in, and the tab she
       // has the deck open in learns from the shared store
-      // (the mutant: her SECOND browser learns instead, so the wrong one keeps its ✓; still exactly one)
-      const learns = MUTANTS_RUN ? alice2 : alice
+      const learns = alice
       const tab = await newPage(learns, `${HOME}/`)
       const ended = await until(async () => { const x = await box(learns.page); return x?.state === 'ended' && x }, 30000)
       ok(ended?.why === 'deleted', `[${learns.name}] bento/home ended the sign-in as deleted: "${ended?.text ?? (await box(learns.page))?.text}" (${ended?.why ?? (await box(learns.page))?.state})`)
@@ -666,11 +661,6 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
         const b2 = await box(alice2.page)
         const held = onlyLate(second) && never === 0 && b2?.state === 'signed-in'
         const said = `${readings.length} readings in ${2 * OLD_PROOF_MS / 1000} s, ${late.length} past the bound; only the second ${onlyLate(second)}, only the first ${onlyLate(first)}; ${never} without the second; second browser ${b2?.state}`
-        if (MUTANTS_RUN) {
-          // red for the right reason: past the bound there is one steady ✓ (a count would pass), on the wrong browser
-          ok(!held && onlyLate(first), `MUTANT wrong-browser: the row is red because the one steady ✓ is the first browser's (${said})`)
-          throw new MutantDone()
-        }
         ok(held, `[bob] alice's second browser, which has not checked in, is still verified (offline proof, by design), and only it, past every old proof (${said})`)
       }
       // (a deleted account's row names no address: slides draws it as a guest, "account deleted")
@@ -695,9 +685,8 @@ Close every window (or press Ctrl+C here) to stop; the directory stops with it.`
     const stray = refused.filter((u) => !u.startsWith('https://fonts.') && !u.startsWith('data:'))
     ok(stray.length === 0, `nothing was fetched outside the routed origins (${JSON.stringify(stray.slice(0, 5))})`)
   }
-  if (MUTANTS_RUN) ok(false, 'MUTANT wrong-browser: the run never reached its row')
 } catch (e) {
-  if (!(e instanceof MutantDone)) ok(false, `crashed: ${e.stack || e.message}`)
+  ok(false, `crashed: ${e.stack || e.message}`)
 } finally {
   await browser.close().catch(() => {})
   await stopDirectory()

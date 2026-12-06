@@ -7,8 +7,7 @@
  * host that falls back to index.html (Cloudflare Pages does, for a site with
  * no 404.html) runs the library's code at any path a link names.
  *
- *   node scripts/test-home-web-404.mjs             the rows
- *   node scripts/test-home-web-404.mjs --mutants   each mutant must turn its row red
+ *   node scripts/test-home-web-404.mjs
  *
  * 1. build: home/web/build.mjs emits library/404.html with no script, no
  *    handler attribute, no shadow root and nothing it loads, never the bytes
@@ -102,52 +101,7 @@ const ROWS = {
   },
 }
 
-if (!process.argv.includes('--mutants') && !process.env.BENTO_MUTANT_ANCHORS) {
-  const out = build()
-  for (const [name, fn] of Object.entries(ROWS)) { console.log(`\n=== ${name}`); await fn(out) }
-  console.log(`\n${checks - failures}/${checks} checks passed`)
-  process.exit(failures ? 1 : 0)
-}
-
-// --- mutants ----------------------------------------------------------------
-const B = 'build', S = 'serve'
-const MUTANTS = [
-  { name: 'the 404 page is a copy of index.html', row: 'build', file: B, from: "fs.writeFileSync(path.join(out, 'library/404.html'), NOT_FOUND_HTML)", to: "fs.writeFileSync(path.join(out, 'library/404.html'), libHtml)" },
-  { name: 'a /* header rule', row: 'build', file: B, from: "['/404.html', notFoundHeaders]]", to: "['/404.html', notFoundHeaders], ['/*', notFoundHeaders]]" },
-  { name: 'the 404 page carries a handler', row: 'build', file: B, from: '<p>There is no page at this address.</p>', to: '<p onclick="1">There is no page at this address.</p>' },
-  { name: 'the 404 page carries a handler after a slash (<svg/onload>)', row: 'build', file: B, from: '<p>There is no page at this address.</p>', to: '<svg/onload=1></svg><p>There is no page at this address.</p>' },
-  { name: 'the 404 page carries a handler after a quote', row: 'build', file: B, from: '<p>There is no page at this address.</p>', to: '<p title="x"onclick=1>There is no page at this address.</p>' },
-  { name: 'the local server falls back to index.html', row: 'serve', file: S, from: "const notFound = path.join(dir, '404.html')", to: "const notFound = path.join(dir, 'index.html')" },
-  { name: 'the local server answers 200', row: 'serve', file: S, from: "if (fs.existsSync(notFound)) { res.writeHead(404,", to: "if (fs.existsSync(notFound)) { res.writeHead(200," },
-  { name: 'the local server sends an empty 404', row: 'serve', file: S, from: "if (fs.existsSync(notFound)) {", to: 'if (false) {' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-web-404.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: m.file === B ? 'home/web/build.mjs' : 'home/web/serve.mjs', from: m.from, to: m.to }] })))
-quiet = true
-const out0 = build()
-for (const fn of Object.values(ROWS)) await fn(out0)
-if (failures) { console.log(`FAIL: ${failures} check(s) red without a mutant`); process.exit(1) }
-console.log(`  ok    control: ${checks}/${checks} unmutated`)
-let bad = 0
-for (const m of MUTANTS) {
-  const real = m.file === B ? BUILD : SERVE
-  const src = fs.readFileSync(real, 'utf8')
-  const hits = src.split(m.from).length - 1
-  if (hits !== 1) { bad++; console.log(`  FAIL  ${m.name}: "${m.from.slice(0, 50)}" occurs ${hits} times (NOT APPLIED)`); continue }
-  // beside the real file, so its relative imports resolve
-  const copy = path.join(path.dirname(real), `.mutant-${path.basename(real, '.mjs')}-${process.pid}-${cleanup.length}.mjs`)
-  cleanup.push(copy)
-  fs.writeFileSync(copy, src.replace(m.from, () => m.to))
-  checks = 0; failures = 0
-  try {
-    if (m.file === B) await ROWS[m.row](build(copy))
-    else await ROWS.serve(out0, copy)
-  } catch (e) { failures++; console.log(`        threw: ${String(e?.message ?? e).split('\n')[0]}`) }
-  fs.rmSync(copy, { force: true })
-  const red = failures > 0
-  if (!red) bad++
-  console.log(`  ${red ? 'ok  ' : 'FAIL'}  ${m.name} → row ${m.row} ${red ? 'red' : 'GREEN'}`)
-}
-console.log(`\n${MUTANTS.length - bad}/${MUTANTS.length} mutants red on their row`)
-process.exit(bad ? 1 : 0)
+const out = build()
+for (const [name, fn] of Object.entries(ROWS)) { console.log(`\n=== ${name}`); await fn(out) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

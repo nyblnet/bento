@@ -4,12 +4,11 @@
 // rows, undo, live sync, and save → reopen.
 //
 //   npm run build:single --prefix slides && node scripts/test-slides-brand-browser.mjs
-//   node scripts/test-slides-brand-browser.mjs --mutants   (each mutant red on its row; harness only)
 //
 // Two layers. Every row MEASURES (getBoundingClientRect), never reads a style back.
 //   [harness]  slides/src/editor/brand.ts and slides/src/styles.css, bundled into
-//              a blank page (BENTO_SLIDES_SRC points it at a mutated copy): the
-//              top bar's guarantees, and the mutation target —
+//              a blank page (BENTO_SLIDES_SRC points it at another copy): the
+//              top bar's guarantees —
 //                · a name is text: markup in it shows literally, makes no element
 //                  and fetches nothing;
 //                · a name over 200 characters falls back to bento/slides, and a
@@ -34,66 +33,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SRC = process.env.BENTO_SLIDES_SRC || path.join(ROOT, 'slides/src')
 const ONLY = process.env.BENTO_BRAND_ONLY || ''
 
-// ---- mutants: each loosens one guarantee in a copy of slides/src ----------------------------
-const MUTANTS = [
-  { name: '(a) the name is written as markup', row: '[harness] a name is text',
-    edits: [{ file: 'editor/brand.ts', from: '    label.textContent = brand.name', to: '    label.innerHTML = brand.name' }] },
-  { name: '(b) the 140px logo cap is removed', row: '[harness] a very wide logo',
-    edits: [{ file: 'styles.css', from: ' max-width: 140px;', to: '' }] },
-  { name: '(c) the 200-character name cap is removed', row: '[harness] a 201-character name',
-    edits: [{ file: 'brand.ts', from: "  return typeof v === 'string' && v.length <= BRAND_NAME_MAX", to: "  return typeof v === 'string'" }] },
-  { name: '(d) the wordmark width cap is removed', row: '[harness] a 200-character name',
-    edits: [{ file: 'styles.css', from: '.ed-logo > b { max-width: 220px;', to: '.ed-logo > b {' }] },
-  { name: '(e) any string is a logo', row: '[harness] not an inline image',
-    edits: [{ file: 'brand.ts', from: '  return isBrandImage(ref) ? ref : undefined', to: "  return typeof ref === 'string' ? ref : undefined" }] },
-  { name: '(f) a non-image logo is drawn as markup', row: '[harness] not an inline image',
-    edits: [
-      { file: 'brand.ts', from: '  return isBrandImage(ref) ? ref : undefined', to: "  return typeof ref === 'string' ? ref : undefined" },
-      { file: 'editor/brand.ts', from: '  return src ? buildImgMark(src, extraClass) : undefined', to: "  if (src && !src.startsWith('data:image/')) { const sp = document.createElement('span'); sp.className = 'ed-logo-mark'; sp.innerHTML = src; return sp }\n  return src ? buildImgMark(src, extraClass) : undefined" },
-    ] },
-  { name: '(g) a brand that is not an object is read as one', row: '[harness] malformed',
-    edits: [{ file: 'editor/brand.ts', from: '  const brand = isBrandObject(doc.theme?.brand) ? doc.theme.brand : undefined', to: '  const brand = doc.theme?.brand as any' },
-      { file: 'editor/brand.ts', from: "    name: isValidName(brand?.name) ? brand.name.trim() : undefined,", to: "    name: brand?.name === undefined ? undefined : String(brand.name).trim()," }] },
-]
-const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-slides-brand-browser.mjs', MUTANTS.map((m) => ({ name: m.name, edits: m.edits.map((e) => ({ file: `slides/src/${e.file}`, from: e.from, to: e.to })) })))
-
-if (process.argv.includes('--mutants')) {
-  let killed = 0, n = 0
-  const run = (env) => spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', env: { ...process.env, BENTO_BRAND_ONLY: 'harness', ...env }, timeout: 300_000 })
-  const control = run({})
-  const cOk = control.status === 0 && /checks passed/.test(control.stdout)
-  console.log(`${cOk ? 'ok  ' : 'FAIL'}  positive control: the unmutated harness passes (${(control.stdout.match(/\d+\/\d+ checks passed/) ?? ['no count'])[0]})`)
-  for (const m of MUTANTS) {
-    n++
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'slides-brand-mut-'))
-    fs.cpSync(path.join(ROOT, 'slides/src'), path.join(d, 'src'), { recursive: true })
-    let applied = true
-    for (const e of m.edits) {
-      const f = path.join(d, 'src', e.file)
-      const src = fs.readFileSync(f, 'utf8')
-      const c = src.split(e.from).length - 1
-      if (c !== 1) { console.log(`FAIL  ${m.name}: its anchor in ${e.file} occurs ${c} times (exactly one expected)`); applied = false; break }
-      fs.writeFileSync(f, src.replace(e.from, () => e.to))
-    }
-    if (!applied) { fs.rmSync(d, { recursive: true, force: true }); continue }
-    const r = run({ BENTO_SLIDES_SRC: path.join(d, 'src') })
-    fs.rmSync(d, { recursive: true, force: true })
-    const red = r.stdout.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
-    const dead = r.status !== 0 && red.length > 0 && /checks passed/.test(r.stdout)
-    if (dead) killed++
-    console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(exit ${r.status}, no FAIL on "${m.row}")${r.stderr ? ' ' + r.stderr.slice(0, 200) : ''}`}`)
-  }
-  console.log(`\n${killed}/${n} mutants killed`)
-  process.exit(cOk && killed === n ? 0 : 1)
-}
 
 let checks = 0
 let failures = 0

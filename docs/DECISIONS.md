@@ -18653,3 +18653,26 @@ and its mutant rig.
   ("Stop using it" withdraws the identity for the rest of the open) does not check that `whoami` answers null after
   the withdrawal. Removing the `withdrawn` test from idport.ts's whoami leaves that row green, on main as well as
   here.
+
+## 2026-12-06 — No mutant suites; a change's rows are shown red on base
+
+- **Decision (maintainer).** The repo keeps no mutant suites. Every `scripts/test-*-mutants` rig, the anchor,
+  guard, scope and tree machinery under `scripts/lib/`, the desktop host's `lock-mutants.py`, and every
+  `--mutants` flag and its CI step are gone. This supersedes the earlier entries that ask for mutants, anchored
+  mutants, or "named rows and mutants" as a condition of approval, including the security conditions on #893's
+  lock rig. Those entries stay as history.
+- **What replaces them: red on base.** When a change edits source and also edits a rig that reads that source,
+  `scripts/check.mjs --affected` runs the head's rig against the base's source. It must go red there on a row,
+  or fail to load a file or export that the change adds. If it passes on base, or crashes without a red row, the
+  check fails. A row that held before the change still holds on base, so the rows that go red are the ones the
+  change made meaningful.
+- **Waiver.** A change with no behaviour change (a refactor, or a rig for behaviour that already held) carries
+  `Red-on-base: none — <reason>` in a commit message, or `Red-on-base: <rig> none — <reason>` for one rig. It
+  is printed as waived and never counted as shown.
+- **Where it runs.** On a pull request, and locally with `--affected`. Not on a push to main. A rig in the full
+  tier, or one whose base needs a shell build past the run's budget, is listed NOT RUN. The PR body then carries
+  the output of `node scripts/check.mjs --red-on-base <rig>`. `scripts/test-red-on-base.mjs` (fast) holds it,
+  including the control: a changed row that does not reach the change makes the check fail.
+- **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
+  fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
+  per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.

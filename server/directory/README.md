@@ -195,7 +195,6 @@ node scripts/test-directory-roster.ts   # the passkey roster, setup links, the v
 node scripts/test-directory-browsers.ts # browser certificates: challenges, enrolment, renewal, the 7-day cap, revocation
 node scripts/test-directory-lever.ts    # the incident lever, its records, D1 both ways, and lever.mjs's drill and dry run
 node scripts/test-directory-log.ts      # the roster log: VRF vectors, leaf grammar, tree, checkpoints, a test witness, time rules, routes
-node scripts/test-directory-mutants.ts  # each rule loosened in turn must turn a rig red
 node scripts/test-directory-void-page.mjs [--chrome]  # the void page in a real browser (Playwright; PLAYWRIGHT_MODULE)
 ```
 
@@ -286,8 +285,7 @@ wrangler var can be) that re-derives every signature with `node:crypto`; the
 signer is also held to AWS's published example vectors
 (`fixtures/sigv4-aws-vectors.json`), and SNS events are signed with a TEST key
 made for each run, in a self-signed certificate the rig builds (no key file is
-kept in the repo).
-`node scripts/test-directory-ses-mutants.ts` loosens each rule in turn.
+kept in the repo). Each rule has a rig row.
 
 ## Licence
 

@@ -441,8 +441,7 @@ section('which histories: every published app')
 
 // --- 3. a rehearsal release with --home-web ------------------------------------------
 section('release.mjs --home-web --home-web-dev: a rehearsal (throwaway key)')
-if (process.env.BENTO_HWB_NO_REHEARSAL) console.log('  note  rehearsal not run: this is a mutant copy (test-home-web-build-mutants.mjs); the plain rig runs it')
-else {
+{
   const shell = path.join(ROOT, `slides/dist-single/${APPS.slides.shell}`)
   if (!fs.existsSync(shell)) { console.error(`no built slides shell at ${shell}: cd slides && npm run build:single`); process.exit(1) }
   const hw = staleOut('rehearsal.home-web')

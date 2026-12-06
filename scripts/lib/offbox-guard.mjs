@@ -14,8 +14,8 @@
 //     name was looked up (no resolver job started): under a proxy the engine
 //     hands the name to the proxy instead of resolving it.
 // --host-resolver-rules (MAP * ~NOTFOUND) was tried beside the proxy and
-// dropped: measured, it changes nothing while the proxy is there, so its
-// mutant survived. If a later Chromium starts resolving under a proxy, the net
+// dropped: measured, it changes nothing while the proxy is there, so turning it
+// off changed no row. If a later Chromium starts resolving under a proxy, the net
 // log row goes red, and the rule is the fix.
 // Requests Playwright routes are fulfilled before the proxy is consulted, so
 // routed rows are unchanged.
@@ -25,9 +25,9 @@
 // log holds no lookup. WebKit has no net log, so its lookups are not measured;
 // its connections are (the proxy row).
 //
-// MUTANT: BENTO_OFFBOX_GUARD=off launches without the guard; the rows must go
+// POSITIVE CONTROL: BENTO_OFFBOX_GUARD=off launches without the guard; the rows must go
 // red. Only the sign-in host is asked first: the directory is asked only once
-// the sign-in host reached the proxy, so a mutant run does not reach
+// the sign-in host reached the proxy, so a run without the guard does not reach
 // id.bento.page either.
 import http from 'node:http'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'

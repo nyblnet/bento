@@ -48,7 +48,7 @@
 // other's, and a role is accepted only from the list that owns it.
 //
 // Every rule below has a name, and the browser rig has a row that only that
-// rule catches, with a mutant that turns it off (scripts/test-webext-tripwire-mutants.mjs).
+// rule catches (scripts/test-webext-tripwire-browser.mjs).
 
 import { verifySigned, RELEASE_KEY } from './release.js'
 

@@ -8,12 +8,9 @@
 //
 //   node scripts/test-well-known.ts
 //
-// HOW. The suite runs against a throwaway copy of the script and its
-// templates. The CONTROL is a byte copy: every check must pass. Each MUTANT is
-// the copy with one defect planted (the old apex default, the apex guard off,
-// the rp back on bento.page, any value accepted, a partial write on a bad
-// value, applinks added to the rp's AASA). Each mutant must be caught by at
-// least one check, and the rig proves each mutation was actually applied.
+// HOW. The suite runs against a throwaway byte copy of the script and its
+// templates (it writes beside them): every check must pass, and at least 30
+// must have run.
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,21 +23,12 @@ const TPL_DIR = 'site-src/id-host/well-known'
 const TEAM = 'AB12CD34EF'
 const FP = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase()).join(':')
 
-type Mut = { file: string; from: string | RegExp; to: string }
-
-/** A throwaway tree with the script and its templates, optionally mutated. */
-function makeTree(muts: Mut[] = []): string {
+/** A throwaway tree with the script and its templates. */
+function makeTree(): string {
   const t = mkdtempSync(join(tmpdir(), 'wk-tree-'))
   mkdirSync(join(t, 'scripts'))
   cpSync(join(repo, SCRIPT), join(t, SCRIPT))
   cpSync(join(repo, TPL_DIR), join(t, TPL_DIR), { recursive: true })
-  for (const m of muts) {
-    const p = join(t, m.file)
-    const before = readFileSync(p, 'utf8')
-    const after = before.replace(m.from, m.to)
-    if (after === before) throw new Error(`mutation not applied to ${m.file}: ${String(m.from)}`)
-    writeFileSync(p, after)
-  }
   return t
 }
 
@@ -155,44 +143,19 @@ async function suite(tree: string): Promise<{ passes: number; fails: string[] }>
   return { passes, fails }
 }
 
-const S = SCRIPT, A = `${TPL_DIR}/apple-app-site-association`
-const MUTANTS: [string, Mut[]][] = [
-  ['the old apex default (out = site/, no guard)', [
-    { file: S, from: "const out = arg('--out')", to: "const out = arg('--out') ?? join(root, 'site')" },
-    { file: S, from: 'export function apexReason(dir) {', to: "export function apexReason(dir) {\n  return ''" },
-  ]],
-  ['the apex guard off', [{ file: S, from: 'export function apexReason(dir) {', to: "export function apexReason(dir) {\n  return ''" }]],
-  ['the rp back on bento.page', [{ file: S, from: "export const RP_HOST = 'id.bento.page'", to: "export const RP_HOST = 'bento.page'" }]],
-  ['the Apple CDN note back on the apex', [{ file: S, from: 'cdn-apple.com/a/v1/id.bento.page', to: 'cdn-apple.com/a/v1/bento.page' }]],
-  ['any value accepted as a team id', [{ file: S, from: 'valid: /^[A-Z0-9]{10}$/', to: 'valid: /./' }]],
-  ['a partial write on a bad value', [{ file: S, from: 'const texts = kinds.map((k) => [k, fill(k, given[k])])', to: 'const texts = []; for (const k of kinds) { try { texts.push([k, fill(k, given[k])]) } catch (e) { const d0 = join(out, \'.well-known\'); mkdirSync(d0, { recursive: true }); for (const [k2, t2] of texts) writeFileSync(join(d0, FILES[k2].name), t2); throw e } }' }]],
-  ['applinks added to the rp AASA', [{ file: A, from: '"webcredentials": {', to: '"applinks": { "details": [] },\n  "webcredentials": {' }]],
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-// @ts-ignore: a .mjs helper
-const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-well-known.ts', MUTANTS.map(([name, muts]) => ({ name, edits: muts.map((e) => ({ file: e.file, from: e.from, to: e.to })) })))
-
 let bad = 0
 const control = makeTree()
 const c = await suite(control)
 rmSync(control, { recursive: true, force: true })
-for (const f of c.fails) console.log('FAIL control: ' + f)
-console.log(`control: ${c.passes} passed, ${c.fails.length} failed`)
+for (const f of c.fails) console.log('FAIL ' + f)
+console.log(`suite: ${c.passes} passed, ${c.fails.length} failed`)
 if (c.fails.length) bad++
-if (c.passes < 30) { console.log(`FAIL control ran only ${c.passes} checks — the suite did not execute`); bad++ }
+if (c.passes < 30) { console.log(`FAIL the suite ran only ${c.passes} checks — the suite did not execute`); bad++ }
 
 // the real tree: templates live with the rp host, not in the apex sources
 const realOk = existsSync(join(repo, TPL_DIR, 'apple-app-site-association')) && !existsSync(join(repo, 'site-src/well-known'))
 console.log(`${realOk ? 'ok  ' : 'FAIL'} templates are in ${TPL_DIR}, and site-src/well-known is gone`)
 if (!realOk) bad++
 
-for (const [name, muts] of MUTANTS) {
-  const t = makeTree(muts)
-  const r = await suite(t)
-  rmSync(t, { recursive: true, force: true })
-  if (r.fails.length) console.log(`ok   mutant caught (${r.fails.length} check(s)): ${name} — first: ${r.fails[0]}`)
-  else { console.log(`FAIL mutant SURVIVED: ${name}`); bad++ }
-}
-console.log(bad ? `${bad} problem(s)` : `all good: control clean, ${MUTANTS.length}/${MUTANTS.length} mutants caught`)
+console.log(bad ? `${bad} problem(s)` : `all good: ${c.passes} checks passed`)
 process.exit(bad ? 1 : 0)

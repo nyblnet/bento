@@ -46,34 +46,6 @@ jobs:
         # home/web (its bento/id agent too) and the stubs its rigs run against are this zone's too (share-home-identity, share-home-web-live)
         run: scripts/ci/zone-gate '^(server/|home/web/|scripts/test-(signin|directory)-|scripts/test-home-web-identity|scripts/test-home-web-live\.mjs$|scripts/test-id-origins|scripts/check-home-web-hosting|scripts/lib/(id-|directory-keys-pin|relay-(route\.mjs|harness\.ts)$)|\.github/checks/ci-share\.yml$|scripts/ci/zone-gate$)'
 
-  share-directory-mutants:
-    needs: share-gate
-    if: needs.share-gate.outputs.run == 'true'
-    # Each mutant reopens one path (a retired route served again; a loosened
-    # roster, passkey, mail or header rule) in a copy of the tree, and the
-    # directory rigs must fail a row. A mutant that no longer applies, or a
-    # rig that crashes instead of counting, fails this job. Its own job: at
-    # ~7 s a mutant on a runner it outgrew validate's 20 minutes; at 160
-    # mutants and ~11 s each (the kernel's option-G verifiers made each rig run
-    # slower) one job no longer fit 30 minutes, so three shards ran side by
-    # side. Eight since 2026-11-28: at 320 mutants, three shards took 27 min
-    # each in the release check and were its critical path; eight take 4 to 7.
-    # Each shard runs every eighth mutant and its own positive control, and
-    # within a shard one mutant's three rigs run side by side.
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: bento/connect directory mutants
-        run: node scripts/test-directory-mutants.ts --shard ${{ matrix.shard }}/8
-
   share-signin-browser:
     needs: share-gate
     if: needs.share-gate.outputs.run == 'true'
@@ -98,7 +70,7 @@ jobs:
         # round-trips; a foreign opener, a reply after the opener navigated
         # away, noopener, any request but the one enrol shape, a Signal API
         # request, a request in the URL, COOP same-origin and framing are each
-        # refused, and each rule has a mutant under which its row goes red.
+        # refused, each on its own row.
         run: node scripts/test-signin-host-browser.mjs
       - name: Sign-in host popup protocol, Google Chrome
         run: node scripts/test-signin-host-browser.mjs --chrome
@@ -108,7 +80,7 @@ jobs:
         # delivers the second inside the first's await), a foreign opener,
         # noopener, any other shape and a request in the URL are refused,
         # invisible labels are refused and real names in any script shown,
-        # and the consent screen keeps its disclaimer; a mutant per row.
+        # and the consent screen keeps its disclaimer.
         run: node scripts/test-signin-host-engines.mjs --chrome
       - name: Which COOP values keep the sign-in popup working (Chromium, Chrome, WebKit)
         # Every value the hosting check allows works in every engine; every
@@ -125,8 +97,7 @@ jobs:
         # passkey names the link's address; a reset stores nothing and never
         # overwrites an older passkey; sign out everywhere needs a member's
         # passkey; no page answers a message; no dedicated or service worker
-        # starts (worker-src 'none' holds even with Trusted Types off); a
-        # mutant per rule.
+        # starts (a variant that allows workers is the positive control).
         run: node scripts/test-signin-host-pages.mjs
       - name: Sign-in host's own pages, Google Chrome
         run: node scripts/test-signin-host-pages.mjs --chrome
@@ -141,8 +112,7 @@ jobs:
     # WebSocket closed. Opening a link sends nothing and drops the token from
     # the address bar; the buttons follow the link; Cancel, Remove and Undo do
     # what they say; the CSP stops injected script (with a positive control),
-    # the page cannot be framed, Trusted Types hold. Each rule has a mutant
-    # under which a row must go red.
+    # the page cannot be framed, Trusted Types hold.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -180,8 +150,7 @@ jobs:
     # the kill switch has answered, stops with the page (in every tab of the
     # build; a stop for another build is ignored), asks the status again before
     # every hourly check-in, checks in only when the release channel answered,
-    # and a sign-in or sign-out in one tab shows in the others at once. Each rule
-    # has a mutant that turns its row red. Before them: bento/id's origins are
+    # and a sign-in or sign-out in one tab shows in the others at once. Before them: bento/id's origins are
     # one set (scripts/lib/id-origins.mjs), every copy pinned to it.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -200,14 +169,10 @@ jobs:
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned
         run: node scripts/test-id-origins.mjs
-      - name: bento/id origins are one set (scripts/lib/id-origins.mjs), every copy pinned, with mutants
-        run: node scripts/test-id-origins.mjs --mutants
       - name: bento/id agent in bento/home, Playwright headless shell
         run: node scripts/test-home-web-identity.mjs
       - name: bento/id agent in bento/home, Google Chrome
         run: node scripts/test-home-web-identity.mjs --chrome
-      - name: bento/id agent mutants, each red on its row
-        run: node scripts/test-home-web-identity.mjs --mutants
 
   share-directory-ses:
     needs: share-gate
@@ -217,8 +182,7 @@ jobs:
     # function-typed seam: no AWS account, credential or network. The fake
     # re-derives every SigV4 signature with node:crypto and the signer is held
     # to AWS's published example vectors; SNS events are signed with a TEST
-    # key served at the pinned certificate URL. Its own job, so these mutants
-    # never lengthen share-directory-mutants. Neither step may skip.
+    # key served at the pinned certificate URL. Neither step may skip.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -228,8 +192,6 @@ jobs:
           node-version: 24
       - name: bento/id directory mail through SES, and SNS bounce events
         run: node scripts/test-directory-ses.ts
-      - name: bento/id directory mail mutants, each red on its row
-        run: node scripts/test-directory-ses-mutants.ts
 
   share-home-web-live:
     needs: share-gate
@@ -241,7 +203,7 @@ jobs:
     # Room (scripts/lib/relay-route.mjs over scripts/lib/relay-harness.ts) and
     # count what a shell attempts, with a positive control that routing sees a
     # socket from the sandboxed frame. Headless shell, Google Chrome and WebKit,
-    # then Firefox, then every mutant red on its row.
+    # then Firefox.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -265,13 +227,9 @@ jobs:
         run: BENTO_BROWSER=webkit node scripts/test-home-web-live.mjs
       - name: live sessions in bento/home, Firefox
         run: BENTO_BROWSER=firefox node scripts/test-home-web-live.mjs
-      - name: live-session mutants, each red on its row
-        run: node scripts/test-home-web-live.mjs --mutants
       - name: bento/id end to end on test keys (wrangler dev directory, sign-in host, bento/home, a live slides deck)
         # full tier (scripts/lib/test-tiers.mjs); installs its pinned wrangler once
         run: node scripts/test-id-local-e2e.mjs
-      - name: bento/id end to end, the wrong browser keeping its ✓ goes red on its row
-        run: node scripts/test-id-local-e2e.mjs --mutants
 
   share-directory-lever:
     needs: share-gate
@@ -305,9 +263,3 @@ jobs:
           # the drill seeds a victim and is refused without the lever acting on it (DR3 the read-back's gate, DR4 the failures)
           grep -E '^rows: .*\bDR3 [1-9]' "$RUNNER_TEMP/lever.log"
           grep -E '^rows: .*\bDR4 [1-9]' "$RUNNER_TEMP/lever.log"
-      - name: bento/id directory option-G rows, each row red under its guard's mutant
-        # security's section-9 rows (scripts/test-directory-g-rows.ts) with each
-        # guard broken in a copy of the tree; a mutant counts only when the row
-        # that claims the guard goes red. Here because the lever's revert and
-        # window are among those guards; two mutants run side by side.
-        run: node scripts/test-directory-g-rows-mutants.ts

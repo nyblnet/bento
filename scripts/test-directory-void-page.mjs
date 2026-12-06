@@ -26,11 +26,6 @@
 //     reset cancelled it), an unknown link never says "Nothing changed", a
 //     link another press holds says wait, and C3's restored removal and
 //     re-timed reset are shown.
-//
-// Each rule has a MUTANT: a copy of the directory with one edit to the page,
-// under which a row must go red. A mutant whose edit no longer applies fails.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { buildAdel, buildRos } from '../kernel/src/roster.ts'
@@ -45,71 +40,8 @@ const DIR = 'https://id.bento.page', ATTACKER = 'https://attacker.example'
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
-// ---- the directory, honest or with one page rule broken -----------------------
-// [from, to] edits to server/directory/src/voidpage.js, each occurring exactly once.
-const MUTANTS = {
-  // R10: inline script allowed by the CSP
-  'csp-inline': [[`  "script-src 'self'",`, `  "script-src 'self' 'unsafe-inline'",`]],
-  // R10 / G9'.3: framing allowed
-  'framed': [[`  "frame-ancestors 'none'",\n`, ''], ["  'x-frame-options': 'DENY',\n", '']],
-  // R10: opening the page acts
-  'post-on-open': [["  $('cancel').addEventListener('click', () => send('cancel'))\n", "  $('cancel').addEventListener('click', () => send('cancel'))\n  if (kind === 'c' || kind === 'o') send('cancel')\n"]],
-  // G3: the token stays in the address bar and the history entry
-  'keep-fragment': [["  if (location.hash) history.replaceState(null, '', location.pathname)\n", '']],
-  // the address through an HTML sink
-  'innerHTML': [["for (const el of document.querySelectorAll('[data-address]')) el.textContent = email", "for (const el of document.querySelectorAll('[data-address]')) el.innerHTML = email"]],
-  // Trusted Types not enforced
-  'no-tt': [[`  "require-trusted-types-for 'script'",\n`, '']],
-  // G4c: Remove shown whatever the link says
-  'remove-always': [["    $('remove').hidden = kind !== 'c'\n", "    $('remove').hidden = false\n"]],
-  // the page says "cancelled" whatever the directory answered
-  'trust-nothing': [["    if (r && r.ok && j.done === 'cancelled') {", "    if (j.done === 'cancelled' || true) {"]],
-  // F2: a link that came too late shown as unknown
-  'late-as-unknown': [["    if (j.error === 'late' && typeof j.at === 'number') { $('late-text').textContent = late(j); return show('late') }\n", '']],
-  // F2: the unknown view says nothing changed
-  'unknown-nothing-changed': [['The latest email about your bento/id passkeys lists them as they are now.</p>', 'Nothing changed.</p>']],
-  // F1: busy shown as unknown
-  'busy-as-unknown': [["    if (j.error === 'busy') return again(", "    if (false) return again("]],
-  // C6: the old advice
-  'hint-benign': [['your passkey was used for something you did not intend. Choose Cancel: it is always safe.', 'the usual cause is a page that used your own passkey: choose Cancel.']],
-  // C8: a timed-out send shown as "could not send"
-  'timeout-as-refusal': [["    if (r.status === 503 && j.error === 'mail-timeout') return again(", '    if (false) return again(']],
-  // SD5: the incident lever's views shown as "no longer works"
-  'gone-as-unknown': [["    if (j.error === 'gone') return show('gone')\n", '']],
-  'incident-as-unknown': [["    if (j.error === 'incident' && typeof j.at === 'number') { $('incident-at').textContent = at(j.at); return show('incident') }\n", '']],
-  // SD5: the revert link shows no button
-  'no-revert-view': [["  else if (kind === 'v') show('revert')\n", '']],
-  // 986-N1: a member-stopped reset shown as unknown
-  'stopped-as-unknown': [["    if (j.error === 'stopped' && typeof j.at === 'number') { $('stopped-at').textContent = at(j.at); return show('stopped') }\n", '']],
-  // C3: the restored removal not mentioned
-  'no-back': [["      if (typeof j.removesAt === 'number') { $('back-at').textContent = at(j.removesAt); $('back').hidden = false }\n", '']],
-  // D-A1 / G4c: a deletion's Remove shown whatever the link says
-  'remove-del-always': [["    $('remove-del').hidden = kind !== 'd'\n", "    $('remove-del').hidden = false\n"]],
-  // a deletion link shown as a member change (the page never says DELETE)
-  'deletion-as-change': [["  else if (kind === 'd' || kind === 'e') {", "  else if (false) {"]],
-  // F2: a deletion that was carried out shown as unknown
-  'deleted-as-unknown': [["    if (j.error === 'deleted' && typeof j.at === 'number') { $('deleted-at').textContent = at(j.at); return show('deleted') }\n", '']],
-  // opening a deletion link acts
-  'post-on-open-del': [["  $('cancel-del').addEventListener('click', () => send('cancel'))\n", "  $('cancel-del').addEventListener('click', () => send('cancel'))\n  if (kind === 'd' || kind === 'e') send('cancel')\n"]],
-}
-const tmp = mkdtempSync(join(tmpdir(), 'void-page-'))
-async function directory(mutant) {
-  let base = ROOT
-  if (mutant) {
-    base = join(tmp, mutant)
-    for (const p of ['kernel/src', 'server/directory/src']) cpSync(join(ROOT, p), join(base, p), { recursive: true })
-    const f = join(base, 'server/directory/src/voidpage.js')
-    let text = readFileSync(f, 'utf8')
-    for (const [from, to] of MUTANTS[mutant]) {
-      const n = text.split(from).length - 1
-      if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times, not once; update the mutant`)
-      text = text.replace(from, () => to)
-    }
-    writeFileSync(f, text)
-  }
-  const mod = await import(pathToFileURL(join(base, 'server/directory/src/worker.js')).href)
-  return mod
-}
+// ---- the directory: the real worker ----------------------------------------------
+const directory = () => import(pathToFileURL(join(ROOT, 'server/directory/src/worker.js')).href)
 
 // ---- an in-memory Durable Object namespace and the env --------------------------
 function namespace(Klass, env) {
@@ -248,7 +180,7 @@ async function rows(mod, loud) {
   const before = failures
   const say = loud ? ok : (c, m) => { checks++; if (!c) failures++; void m }
   const w = await world(mod)
-  /** a block that throws (a mutant can hang a click) counts as a red row, never a crash */
+  /** a block that throws (a broken page can hang a click) counts as a red row, never a crash */
   const block = async (name, f) => { try { await f() } catch (e) { say(false, `${name} threw: ${String(e.message).split('\n')[0]}`) } }
 
   // 1. opening sends nothing but the page's own GETs, and takes the token out of the address bar
@@ -508,19 +440,10 @@ async function rows(mod, loud) {
   return failures - before
 }
 
-// ---- run: the honest directory, then each mutant -------------------------------
+// ---- run ---------------------------------------------------------------------------
 console.log('the void page, as built')
-await rows(await directory(null), true)
-const only = process.argv.find((a, i) => i > 1 && !a.startsWith('--'))
-for (const name of Object.keys(MUTANTS).filter((n) => !only || n.includes(only))) {
-  const f0 = failures, c0 = checks
-  let red
-  try { red = await rows(await directory(name), false) } catch (e) { console.log(`  FAIL  mutant ${name} could not run: ${e.message}`); failures++; continue }
-  failures = f0; checks = c0
-  ok(red > 0, `mutant ${name}: ${red} row(s) red`)
-}
+await rows(await directory(), true)
 ok(sockets.length === 0, `no WebSocket was opened (${sockets.length})`)
 await browser.close()
-rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
