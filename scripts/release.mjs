@@ -5,6 +5,7 @@
 // the complete static site for bento.page into ./site/.
 //
 //   node scripts/release.mjs [--app slides|spaces|dash] [--no-build] [--key path] [--out dir]
+//                            [--mark-unsafe <version> --ref <advisory id>]...
 //                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity]]
 //
 // ONE RELEASE BUILDS ONE APP, and `site/` is mirrored authoritatively — so the
@@ -44,13 +45,38 @@ import { spliceDoc } from './guestbook-deck.mjs'
 import { gateShell } from './shell-gate.mjs'
 import { APPS, RELEASE_MARKER, tagFor } from './apps.mjs'
 import { homeWebOptions, homeWebKey, prepareHomeWebOut, publishedHistories, homeWebBuildArgs, servedListCheck, servedListArgs, identityCheck } from './home-web-release.mjs'
-import { releasePublicKey } from './sign-payload.mjs'
+import { releasePublicKey, verifyEnvelope } from './sign-payload.mjs'
+import { liveHistoryProblem, unknownArg } from './lib/release-history.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+}
+
+// A flag nobody reads must never pass for a successful release (a mark
+// misspelt, or written --mark-unsafe=1.2.3, would silently not be signed).
+const stray = unknownArg(args, {
+  values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref'],
+  flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity'],
+})
+if (stray) {
+  console.error(`✗ ${stray}; nothing was built or signed`)
+  process.exit(1)
+}
+
+// The security floor: earlier releases THIS release fixes, signed into the
+// history as unsafe marks (scripts/sign-history.mjs). Checked here, before
+// anything is built, and again by the signer against the hosts' grammar.
+const markArgs = args.flatMap((a, i) => (a === '--mark-unsafe' || a === '--ref' ? [a, args[i + 1]] : []))
+if (markArgs.some((v, i) => i % 2 === 1 && (!v || v.startsWith('--')))) {
+  console.error('✗ --mark-unsafe and --ref each take a value')
+  process.exit(1)
+}
+if (markArgs.includes('--mark-unsafe') !== markArgs.includes('--ref')) {
+  console.error('✗ --mark-unsafe needs --ref <advisory id> (and --ref needs --mark-unsafe)')
+  process.exit(1)
 }
 
 const appKey = opt('app', 'slides')
@@ -208,6 +234,27 @@ if (existsSync(published)) {
     `  First release ever, with nothing published yet: --allow-missing-published.`,
   )
   process.exit(1)
+}
+
+// LIVE HISTORY GATE. The history this release extends comes from the published
+// tree. A clone that lags the live site would sign a history without the later
+// releases and marks, so it must hold everything the live one does, checked
+// before anything is signed. A rehearsal (--out) publishes nothing and is not held.
+if (!args.includes('--out')) {
+  const heldFile = join(site, `releases/${app.dir}/history.json`)
+  const problem = await liveHistoryProblem({
+    app: app.appId,
+    heldText: existsSync(heldFile) ? readFileSync(heldFile, 'utf8') : null,
+    fetchLive: async () => {
+      const r = await fetch(`https://bento.page/releases/${app.dir}/history.json?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(20_000) })
+      return { status: r.status, text: await r.text() }
+    },
+    verify: (text) => verifyEnvelope(text, releasePublicKey()),
+  })
+  if (problem) {
+    console.error(`✗ ${problem}; nothing has been signed`)
+    process.exit(1)
+  }
 }
 
 mkdirSync(join(site, `releases/${app.dir}`), { recursive: true })
@@ -416,6 +463,7 @@ execFileSync('node', signArgs, { stdio: 'inherit' })
     console.log('⚠ no published history and no live repository to backfill from: the history starts at this release')
   }
   if (key) historyArgs.push('--key', key)
+  historyArgs.push(...markArgs)
   execFileSync('node', historyArgs, { stdio: 'inherit' })
 }
 

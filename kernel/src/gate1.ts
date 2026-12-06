@@ -34,7 +34,13 @@ export interface Pins {
   scriptSrc: string[]
 }
 export interface HistoryEntry { version: string; sha256: string; at: string; pins: Pins }
-export interface History { app: string; v: 1; releases: HistoryEntry[] }
+/**
+ * A release MARKED as having a known security problem (the security floor, B5),
+ * signed into the history by the release run that ships the fix. `fixed` is that
+ * release; `ref` is the advisory id, the only mark text a host ever shows.
+ */
+export interface UnsafeMark { version: string; fixed: string; at: string; ref: string }
+export interface History { app: string; v: 1; releases: HistoryEntry[]; unsafe?: UnsafeMark[] }
 
 // --- the scanner ---------------------------------------------------------------
 
@@ -439,7 +445,56 @@ export function historyProblems(h: History | null | undefined): string[] {
     const prev = h.releases[i - 1]
     if (i > 0 && entryOk(prev) && cmpVersion(prev.version, e.version) <= 0) p.push(`entries are not newest-first at ${e.version}`)
   })
+  return [...p, ...floorProblems(h)]
+}
+
+const HISTORY_KEYS = ['app', 'v', 'releases', 'unsafe']
+const MARK_KEYS = ['version', 'fixed', 'at', 'ref']
+const MARK_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/
+const MARK_REF = /^[A-Za-z0-9._-]{1,40}$/
+export const MAX_MARKS = 256
+
+/**
+ * The security floor's grammar (B5): the payload's top-level keys are exactly
+ * app, v, releases and an optional `unsafe`, and every mark is exactly
+ * {version, fixed, at, ref}, both versions held, fixed newer, unique,
+ * newest-first. STRICT: an unknown key must never silently drop a mark. A
+ * fix may be marked later itself (its own mark names a newer fix): marks are
+ * never changed, so refusing that would leave a bad fix unmarkable. Every
+ * `fixed` is strictly newer, so a chain never loops and always ends at an
+ * unmarked release, and the newest release is never below the floor.
+ */
+export function floorProblems(h: History | null | undefined): string[] {
+  const p: string[] = []
+  if (!h || typeof h !== 'object') return p
+  for (const k of Object.keys(h)) if (!HISTORY_KEYS.includes(k)) p.push(`unknown top-level key ${JSON.stringify(k)}`)
+  if (!('unsafe' in h)) return p
+  const marks = h.unsafe
+  if (!Array.isArray(marks)) { p.push('unsafe is not a list'); return p }
+  if (marks.length > MAX_MARKS) { p.push(`more than ${MAX_MARKS} marks`); return p }
+  const held = new Set(Array.isArray(h.releases) ? h.releases.map((e) => e?.version) : [])
+  const seen = new Set<string>()
+  marks.forEach((m, i) => {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) { p.push(`mark ${i} is not an object`); return }
+    const keys = Object.keys(m)
+    if (keys.length !== MARK_KEYS.length || !MARK_KEYS.every((k) => keys.includes(k))) { p.push(`mark ${i} has keys ${keys.join(',')} (expected ${MARK_KEYS.join(',')})`); return }
+    if (typeof m.version !== 'string' || !SEMVER.test(m.version) || typeof m.fixed !== 'string' || !SEMVER.test(m.fixed)) { p.push(`mark ${i} names a malformed version`); return }
+    if (!held.has(m.version)) p.push(`mark on ${m.version}, which is not in the history`)
+    if (!held.has(m.fixed)) p.push(`mark on ${m.version} is fixed by ${m.fixed}, which is not in the history`)
+    if (cmpVersion(m.fixed, m.version) <= 0) p.push(`mark on ${m.version} is fixed by ${m.fixed}, which is not newer`)
+    if (seen.has(m.version)) p.push(`${m.version} is marked twice`)
+    seen.add(m.version)
+    const prev = marks[i - 1]
+    if (i > 0 && typeof prev?.version === 'string' && SEMVER.test(prev.version) && cmpVersion(prev.version, m.version) <= 0) p.push(`marks are not newest-first at ${m.version}`)
+    if (typeof m.at !== 'string' || !MARK_AT.test(m.at)) p.push(`mark on ${m.version} has a malformed time`)
+    if (typeof m.ref !== 'string' || !MARK_REF.test(m.ref)) p.push(`mark on ${m.version} has a malformed ref`)
+  })
   return p
+}
+
+/** The mark on `version` in a well-formed history, or null: the release is above the floor. */
+export function markOf(h: History, version: string): UnsafeMark | null {
+  return h.unsafe?.find((m) => m.version === version) ?? null
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -462,6 +517,13 @@ export function acceptHistory(held: History | null, incoming: History, app: stri
     const there = incoming.releases.find((x) => x.version === e.version)
     if (!there) return { ok: false, reason: `rollback: it lacks ${e.version}, which is already held` }
     if (!same(there, e)) return { ok: false, reason: `${e.version} changed: a history never changes an entry` }
+  }
+  // a mark is permanent: a replay of the history from before a mark (even at the
+  // SAME newest release) must never lift it
+  for (const m of held.unsafe ?? []) {
+    const there = (incoming.unsafe ?? []).find((x) => x.version === m.version)
+    if (!there) return { ok: false, reason: `rollback: it lacks the mark on ${m.version}` }
+    if (!same(there, m)) return { ok: false, reason: `${m.version}'s mark changed: a mark is never changed` }
   }
   return { ok: true }
 }
@@ -505,7 +567,8 @@ export function hostPolicy(pins: Pins, frameAncestors = "'none'"): string {
 }
 
 export type ServedVerdict =
-  | { verdict: 'genuine'; release: HistoryEntry; csp: string }
+  /** `unsafe`: the release's mark (below the floor), or null. Genuine says "ours"; the floor is the host's second question. */
+  | { verdict: 'genuine'; release: HistoryEntry; csp: string; unsafe: UnsafeMark | null }
   | { verdict: 'unknown'; reason: string }
 
 /**
@@ -520,7 +583,7 @@ export async function verifyServed(html: string, history: History, opts: { frame
     const markup = markupProblems(html)
     return { verdict: 'unknown', reason: markup.length ? markup[0] : 'no single release matches every block' }
   }
-  return { verdict: 'genuine', release, csp: hostPolicy(release.pins, opts.frameAncestors) }
+  return { verdict: 'genuine', release, csp: hostPolicy(release.pins, opts.frameAncestors), unsafe: markOf(history, release.version) }
 }
 
 /**

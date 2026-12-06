@@ -197,5 +197,22 @@ H('a saved state restores as the same flat binding')
     'and a replica applies edits minted by the restored engine')
 }
 
+H('a snapshot holding an element does not stop sync')
+{
+  const { A, B, dA, dB } = pair()
+  const peer = new TypeSync('peer')
+  const dP = mk(); peer.adopt(dP as never)
+  const p0 = clone(dP); dP.body[0].text = 'Good.'; peer.diff(p0 as never, dP as never, {})
+  const st = clone(peer.toJSON())
+  st.limbo['p1\u001fx'] = { id: 'x' }
+  st.pos['p1\u001fx'] = { p: 'p1', o: 'V', r: [60, 'peer'] }
+  let threw = false
+  for (const [s, d] of [[A, dA], [B, dB]] as const) try { s.mergeSnapshot(d as never, clone(dP) as never, clone(st)) } catch { threw = true }
+  ok(!threw && dA.body[0].text === 'Good.' && dB.body[0].text === 'Good.', 'the good edit landed on both')
+  const a0 = clone(dA); dA.body[1].kind = 'h1'
+  B.apply(dB as never, clone(A.diff(a0 as never, dA as never, {})))
+  ok(dB.body[1].kind === 'h1', 'and edits still cross')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

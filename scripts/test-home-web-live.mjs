@@ -41,6 +41,29 @@
  *         off the network in an opaque, storage-less frame. Control: the same
  *         file opened directly (file://) joins the room. The library says the
  *         document is not live here, which is the truth.
+ *   [Lj]  a release that joins: the slides shell built from this tree (it opts
+ *         in to the frame's relay), signed in as 1.99.0. A saved live deck opens
+ *         in the LIVE build and joins its room on the real Room (the owner sees
+ *         it), and the library does not say it is not live here; in the PLAIN
+ *         build the same file opens no socket and the library says so. Needs
+ *         slides/dist-single (npm run build:single --prefix slides) or
+ *         BENTO_SLIDES_SHELL.
+ *   [L2]  that release's deck with its session off (collab.on false), or with
+ *         none: no socket in the LIVE build, and no notice.
+ *   [Ln]  the live notice follows the connection, both ways: a relay that has
+ *         not answered keeps it, an open connection hides it, a drop, Stop
+ *         sharing and Offline mode bring it back. Only the boolean true, for
+ *         the newest question of THIS open, hides it: a malformed, stale or
+ *         unasked report, one on an earlier open's port, or silence keeps it.
+ *         A socket the relay closes (a revoked key) brings it back, and one that
+ *         keeps dropping never hides it, while down, for longer than one poll.
+ *         An audience copy (by its role or its invite's), a plain build and a read-only open are never asked,
+ *         and the asking stops when the open closes.
+ *   [L6]  the kill switch and a joining document: withdrawn while it is open,
+ *         the page stops and the socket closes with the frame; withdrawn
+ *         before, nothing opens; no status to be had, it opens and joins (the
+ *         switch fails open). An unreachable relay: the document's retries back
+ *         off, each wait longer than the last (kernel online.ts), not a storm.
  *   [L5]  read-only in the newest release: the document is given NO session
  *         (its collab is removed before it is spliced), so no shell can join
  *         with credentials the file never chose that code for. An ENCRYPTED
@@ -127,8 +150,42 @@ const MUTANTS = [
     src: { file: 'frame.ts', from: "    if (window.parent !== window) window.parent.postMessage(freeze({ kind: 'bento-frame-refused', why: 'declaration' }), LIBRARY)\n", to: '' } },
   { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
     buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
-  { name: 'notice-claims-live', row: '[Lk] the library says it is not live here',
-    src: { file: 'library.ts', from: "say('notice', 'This is a live document. You are seeing it as it was last saved: it is not live here.')", to: "say('notice', 'This is a live document.')" } },
+  { name: "notice-asks-plain-frame", plain: true, row: "[Ln] the plain build asks nothing",
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
+  { name: "plain-frame-claims-relay", plain: true, row: "[Ln] the plain build asks nothing",
+    src: { file: 'frame.ts', from: "liveFrame: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "liveFrame: true }" } },
+  { name: "notice-asks-readonly", row: "[L5] a read-only open is never asked",
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
+  { name: "notice-asks-audience", row: "[Ln] an audience copy is never asked",
+    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || !s.writable || c.invite?.role === 'audience') return\n" } },
+  { name: "notice-loose-boolean", row: "[Ln] a malformed report keeps it",
+    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', !d.live)" } },
+  { name: "notice-any-number", row: "[Ln] a report for an older question keeps it",
+    src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (s.liveTimer === null) return" } },
+  { name: "notice-unasked", plain: true, row: "[Ln] a report nobody asked for keeps it",
+    src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (d.n !== s.liveAsked) return" } },
+  { name: "notice-any-open", row: "[Ln] a report on an earlier open",
+    src: { file: 'library.ts', from: "  if (session !== s || !d || typeof d !== 'object') return\n  const kind", to: "  if (!d || typeof d !== 'object') return\n  const kind" } },
+  { name: "notice-silence-is-live", row: "[Ln] silence brings it back",
+    src: { file: 'library.ts', from: "    if (s.liveHeard !== s.liveAsked) show('live-notice', true)\n", to: "" } },
+  { name: "notice-asks-once", row: "[Ln] an open connection hides it",
+    src: { file: 'library.ts', from: "s.liveTimer = setInterval(ask, LIVE_POLL_MS)", to: "s.liveTimer = setTimeout(ask, LIVE_POLL_MS)" } },
+  { name: "notice-asks-audience-invite", row: "[Ln] a copy with an audience invite",
+    src: { file: 'library.ts', from: " || c.invite?.role === 'audience') return", to: ") return" } },
+  { name: "frame-closed-is-live", row: "[Ln] closed by the relay",
+    src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'connecting'" } },
+  { name: "notice-slow-poll", row: "[Ln] a connection that keeps dropping",
+    src: { file: 'library.ts', from: "const LIVE_POLL_MS = 2000", to: "const LIVE_POLL_MS = 5000" } },
+  { name: "notice-one-way", row: "[Ln] a drop brings it back",
+    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "if (d.live === true) show('live-notice', false)" } },
+  { name: "notice-never-hides", row: "[Lj] the notice goes",
+    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', true)" } },
+  { name: "notice-asks-forever", row: "[Ln] the asking stops",
+    src: { file: 'library.ts', from: "  if (session.liveTimer !== null) clearInterval(session.liveTimer)\n", to: "" } },
+  { name: "frame-says-started", row: "[Ln] started but not connected keeps it",
+    src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'off'" } },
+  { name: 'notice-claims-live', row: '[L5] the notice still names it a live document',
+    src: { file: 'library.ts', from: "  show('live-notice', true)\n  const c = collab", to: "  const c = collab" } },
 ]
 // the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
 const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
@@ -141,7 +198,8 @@ if (process.argv.includes('--mutants')) {
   let killed = 0
   for (const m of list) {
     const env = { ...process.env, BENTO_LIVE_ONLY_ROW: m.row }
-    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_LIVE_DIST_MUTANT
+    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_LIVE_DIST_MUTANT; delete env.BENTO_LIVE_MUTATE_PLAIN
+    if (m.plain) env.BENTO_LIVE_MUTATE_PLAIN = '1' // its row is about the plain build
     if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
     if (m.dist) env.BENTO_LIVE_DIST_MUTANT = JSON.stringify(m.dist)
     let copy = null
@@ -174,6 +232,7 @@ const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve
 const { spliceDoc, extractDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
 const { relayWorld } = await import(path.join(ROOT, 'scripts/lib/relay-route.mjs'))
+const { derivePins } = await import(path.join(ROOT, 'scripts/lib/release-pins.mjs'))
 const { guardBrowser, apiLogger } = await import(path.join(ROOT, 'scripts/lib/browser-guard.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -315,7 +374,7 @@ const relaySrv = await wsServer(), otherSrv = await wsServer()
 const LOCAL_WS = `ws://127.0.0.1:${relaySrv.port}`, LOCAL_HTTP = `http://127.0.0.1:${relaySrv.port}`
 const LIVE = await build('live', ['--live'], { mutate: true })
 const LOCAL = await build('local', ['--live', '--sync-origin', LOCAL_WS], { mutate: true, fill: { __WS__: LOCAL_WS, __HTTP__: LOCAL_HTTP } })
-const PLAIN = await build('plain', [])
+const PLAIN = await build('plain', [], { mutate: process.env.BENTO_LIVE_MUTATE_PLAIN === '1' })
 // the two builds must differ ONLY in the frame's connect-src: rebuild PLAIN on LIVE's ports for a byte comparison
 const twin = path.join(work, 'twin')
 execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.library, '--frame-origin', LIVE.frame, '--release-base', LIVE.releaseBase,
@@ -385,6 +444,23 @@ async function context(tag, { routeSockets = true } = {}) {
   const offsite = []
   await ctx.route((u) => !/^(http:\/\/(127\.0\.0\.1|localhost):\d+\/|file:|data:|blob:|about:)/.test(u.href), (r) => { offsite.push(r.request().url()); return r.fulfill({ status: 404, body: '' }) })
   ctx.on('console', (m) => consoleLines.push(`${tag}: ${m.text()}`))
+  // the library's own ports (never a frame's): each open's `live?` questions, counted, so
+  // a row can answer one itself; __mute drops the frame's real answers
+  await ctx.addInitScript(() => {
+    if (window !== window.top) return
+    const Real = window.MessageChannel
+    window.__livePorts = []
+    window.MessageChannel = function () {
+      const ch = new Real(), p = ch.port1, post = p.postMessage.bind(p), rec = { port: p, asked: 0, n: 0 }
+      p.postMessage = (m, x) => {
+        if (m && m.kind === 'live?') { if (!rec.asked++) window.__livePorts.push(rec); rec.n = m.n }
+        return x === undefined ? post(m) : post(m, x)
+      }
+      p.addEventListener('message', (e) => { if (window.__mute && e.data && e.data.kind === 'live') e.stopImmediatePropagation() })
+      ;(window.__allPorts = window.__allPorts || []).push(rec)
+      return ch
+    }
+  })
   return Object.assign(ctx, { offsite })
 }
 const docFrame = (page) => page.frames().find((f) => f.parentFrame() === page.mainFrame())
@@ -395,6 +471,7 @@ const ui = (page) => page.evaluate(() => {
     viewing: document.body.classList.contains('viewing'), frames: document.querySelectorAll('iframe').length,
     label: document.getElementById('doc-label').textContent,
     notice: vis('notice') ? document.getElementById('notice').textContent : '',
+    live: vis('live-notice') ? document.getElementById('live-notice').textContent : '', asked: (window.__livePorts || []).reduce((a, p) => a + p.asked, 0),
     problem: vis('problem-box') ? document.getElementById('problem').textContent : '',
   }
 })
@@ -511,7 +588,10 @@ let liveFile = null, liveRoom = null
   ok(!!fr && state?.collab && routedTo(() => true, mark).length === 0,
     `[Lk] the live document opens in the live build and opens NO socket (sandboxed ${state?.sandboxed}, transports ${state?.transports}): released shells stay off the network in the frame`)
   if (state?.sandboxed !== true) note(`the shell does not report sandboxed (${state?.sandboxed}): if a socket opened above, the kernel rule has changed and this row must be rewritten`)
-  ok(/it is not live here/.test(u?.notice ?? ''), `[Lk] the library says it is not live here (${u?.notice})`)
+  // after the library has asked, and 1.2.10 has answered that it is not connected
+  await until(async () => (await ui(page)).asked >= 2)
+  const uk = await ui(page)
+  ok(uk.asked >= 2 && /it is not live here/.test(uk.live), `[Lk] the library says it is not live here (asked ${uk.asked} times: "${uk.live}")`)
   ok(await owner.evaluate(() => window.bento.sync.peers().length) === 0, '[Lk] the owner sees no peer from the library')
 
   // [L7] teardown: a socket the frame holds closes with the document
@@ -529,6 +609,299 @@ let liveFile = null, liveRoom = null
   ok(lctx.offsite.length === 0, `[L9] the library context reached nothing off its own servers (${lctx.offsite.join(' ')})`)
   await lctx.close()
   await ctx.close()
+}
+
+// ===== [Lj] [L2] [L6] a release that joins: slides built from this tree ========================
+section('[Lj] [L2] [L6] a slides release that opts in to the frame\'s relay (this tree\'s shell, signed as 1.99.0)')
+if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
+  // The shell built from this tree (npm run build:single --prefix slides), signed into
+  // the release channel under a made-up version: the library never compares it.
+  const joinShellPath = process.env.BENTO_SLIDES_SHELL || path.join(ROOT, 'slides/dist-single/Bento_Slides.bento.html')
+  const joinShell = fs.existsSync(joinShellPath) ? fs.readFileSync(joinShellPath, 'utf8') : null
+  ok(!!joinShell, `the slides shell built from this tree is there (${path.relative(ROOT, joinShellPath)}; build it with npm run build:single --prefix slides)`)
+  // the owner shares from a file:// copy of it, exactly as in [Lk]
+  const octx = await context('owner-join')
+  const owner = await octx.newPage()
+  fs.writeFileSync(F('joinShell'), joinShell ?? '')
+  await owner.goto('file://' + F('joinShell'))
+  await until(() => owner.evaluate(() => !!(window.bento && window.bento.doc)))
+  await owner.evaluate(() => window.bento.sync.share())
+  const oj = await until(async () => relay.log.sockets.find((s) => s.tag === 'owner-join' && s.open && s.url.startsWith(RELAY + '/d/w')))
+  const room = oj?.name ?? null
+  const saved = await owner.evaluate(() => window.bento.serialize())
+  fs.writeFileSync(F('joinLive'), saved)
+  const jd = extractDoc(saved)
+  const jdoc = 'text' in jd ? JSON.parse(jd.text) : null
+  ok(!!room && jdoc?.collab?.on === true, `control: the owner's copy of this tree's shell joins its room, and its saved file carries the session, on (${room?.slice(0, 20)}…)`)
+  // L2's decks: the same file with its session switched off, and with none at all
+  const variant = (f) => { const d = JSON.parse(jd.text); f(d); return spliceDoc(joinShell, JSON.stringify(d).replace(/</g, '\\u003c')) }
+  fs.writeFileSync(F('joinDormant'), variant((d) => { d.collab.on = false }))
+  fs.writeFileSync(F('joinNone'), variant((d) => { delete d.collab }))
+  const joinEntry = { version: '1.99.0', sha256: hex(joinShell), at: '2026-11-30T00:00:00.000Z', pins: derivePins(joinShell, saved) }
+  const historyJoin = await sign(JSON.stringify({ ...realPayload, releases: [joinEntry, ...realPayload.releases] }))
+  for (const b of [LIVE, PLAIN]) b.s.files.set('/releases/slides/history.json', historyJoin)
+
+  const openIn = async (b, tag, file) => {
+    const ctx = await context(tag)
+    const page = await ctx.newPage()
+    await page.goto(b.library + '/')
+    const mark = relay.log.sockets.length
+    const u = await open(page, file)
+    const fr = await booted(page)
+    return { ctx, page, u, fr, mark }
+  }
+  const peers = () => owner.evaluate(() => window.bento.sync.peers().length)
+  const inRoom = (mark) => relay.log.sockets.slice(mark).filter((s) => s.name === room)
+
+  if (want('[Lj]') || want('[Ln] the plain build')) {
+    // the live build: it joins, and the library does not say otherwise
+    const j = await openIn(LIVE, 'join-live', F('joinLive'))
+    ok(/^bento\/slides 1\.99\.0/.test(j.u?.label ?? '') && !!j.fr, `control: the file verifies as bento/slides 1.99.0 and boots in the live build's frame (${j.u?.label ?? j.u?.problem})`)
+    const s = await until(async () => inRoom(j.mark).find((x) => x.open && x.tag === 'join-live'))
+    const st = j.fr ? await j.fr.evaluate(() => ({ sandboxed: window.bento.sandboxed, transports: window.bento.sync.transports() })) : null
+    ok(!!s && st?.sandboxed === true && st.transports.includes('online'),
+      `[Lj] a release that opts in joins its room from the live build's frame (sandboxed ${st?.sandboxed}, transports ${st?.transports})`)
+    ok(!!(await until(async () => (await peers()) > 0)), '[Lj] and the owner sees it as a peer')
+    const gone = await until(async () => { const v = await ui(j.page); return v.viewing && v.live === '' && v.notice === '' && v }, 8000)
+    ok(!!gone, `[Lj] the notice goes once the document is connected ("${(await ui(j.page)).live}")`)
+    // [L6] withdrawn while it is open: another tab of this build learns it, every tab stops,
+    // and the document's socket closes with its frame
+    if (want('[L6]')) {
+      const statusAt = '/releases/home/status.json'
+      LIVE.s.files.set(statusAt, await sign(JSON.stringify({ app: 'bento-home-status', seq: 7, at: '2026-11-30T00:00:00.000Z', withdrawn: [LIVE.info.offline.build] })))
+      const other = await j.ctx.newPage()
+      await other.goto(LIVE.library + '/')
+      const stopped = await until(() => j.page.evaluate(() => document.body.classList.contains('stopped')), 15000)
+      const closed = await until(async () => (s && !s.open) || null, 8000)
+      ok(!!stopped && !!closed && (await ui(j.page)).frames === 0,
+        `[L6] withdrawn while the live document is open: the page stops, the frame goes and its socket closes (stopped ${!!stopped}, socket ${s?.open ? 'open' : 'closed'})`)
+      await j.ctx.close()
+      // [L6] withdrawn before the open: nothing opens, no socket
+      const w = await context('join-withdrawn')
+      const wp = await w.newPage()
+      await wp.goto(LIVE.library + '/')
+      const m0 = relay.log.sockets.length
+      await until(() => wp.evaluate(() => document.body.classList.contains('stopped')), 15000)
+      await wp.setInputFiles('#file', F('joinLive')).catch(() => {})
+      await sleep(2500)
+      const wu = await ui(wp)
+      ok(!wu.viewing && wu.frames === 0 && relay.log.sockets.length === m0,
+        `[L6] a withdrawn build opens nothing: no frame, no socket (frames ${wu.frames}, sockets ${relay.log.sockets.length - m0})`)
+      await w.close()
+      LIVE.s.files.delete(statusAt)
+      // [L6] the status cannot be had (no answer): the open goes ahead (the kill switch fails
+      // open, offline.ts) and the document joins, as above
+      const n = await openIn(LIVE, 'join-unreachable', F('joinLive'))
+      const ns = await until(async () => inRoom(n.mark).find((x) => x.open && x.tag === 'join-unreachable'))
+      const nst = await n.page.evaluate(() => document.documentElement.getAttribute('data-bento-status'))
+      ok(nst === 'unreachable' && !!ns, `[L6] with no status to be had (${nst}), the live document opens and joins`)
+      await n.ctx.close()
+    } else await j.ctx.close()
+    // the plain build: the same release, the same file, no relay through its frame
+    const p = await openIn(PLAIN, 'join-plain', F('joinLive'))
+    await sleep(3000)
+    const pst = p.fr ? await p.fr.evaluate(() => window.bento.sync.transports()) : null
+    ok(!!p.fr && relay.log.sockets.length === p.mark && !(pst ?? []).includes('online'),
+      `[Lj] in the plain build the same release opens no socket (sockets ${relay.log.sockets.length - p.mark}, transports ${pst})`)
+    const pu = await ui(p.page)
+    ok(/it is not live here/.test(pu.live), `[Lj] and there the library says it is not live here (${pu.live})`)
+    ok(pu.asked === 0, `[Ln] the plain build asks nothing (asked ${pu.asked})`)
+    await p.ctx.close()
+  }
+  if (want('[L2]')) {
+    for (const [k, file, what] of [['dormant', F('joinDormant'), 'its session switched off (collab.on false)'], ['nosession', F('joinNone'), 'no session at all']]) {
+      const d = await openIn(LIVE, `join-${k}`, file)
+      await sleep(3000)
+      const tr = d.fr ? await d.fr.evaluate(() => window.bento.sync.transports()) : null
+      ok(!!d.fr && relay.log.sockets.length === d.mark && !(tr ?? []).includes('online'),
+        `[L2] a deck of a joining release with ${what} opens no socket in the live build (sockets ${relay.log.sockets.length - d.mark}, transports ${tr})`)
+      const du = await ui(d.page)
+      ok(du.viewing && du.live === '' && du.notice === '', `[L2] and the library calls it nothing live (notice: "${du.live}${du.notice}")`)
+      await d.ctx.close()
+    }
+  }
+  if (want('[Ln]')) {
+    // A relay this rig opens by hand: a routed socket stays CONNECTING until its handler returns.
+    const ctx = await context('notice', { routeSockets: false })
+    const socks = []
+    await ctx.routeWebSocket(/.*/, (ws) => new Promise((opened) => { ws.onMessage(() => {}); socks.push({ ws, opened }) }))
+    const page = await ctx.newPage()
+    await page.goto(LIVE.library + '/')
+    const online = () => docFrame(page)?.evaluate(() => window.bento.sync.online())
+    const shown = async () => /it is not live here/.test((await ui(page)).live)
+    const asks = async (k) => { const a = (await ui(page)).asked; await until(async () => (await ui(page)).asked >= a + k) }
+    const hides = () => until(async () => !(await shown()), 8000)
+    const returns = () => until(shown, 8000)
+    const nextSock = (k) => until(async () => socks.length > k && socks[k], 20000)
+    // answer an open's question from the page: `which` port from the end, `dn` off its newest question
+    const report = (msgs, which = 1, dn = 0) => page.evaluate(([list, w, d]) => {
+      const rec = window.__livePorts[window.__livePorts.length - w]
+      const out = []
+      for (const extra of list) {
+        document.getElementById('live-notice').hidden = false
+        rec.port.onmessage(new MessageEvent('message', { data: { kind: 'live', n: rec.n + d, ...extra } }))
+        out.push(!document.getElementById('live-notice').hidden)
+      }
+      return out
+    }, [msgs, which, dn])
+
+    await open(page, F('joinLive'))
+    await booted(page)
+    const s0 = await nextSock(0)
+    await asks(2)
+    const on0 = await online()
+    ok(!!s0 && on0 === 'connecting' && await shown(), `[Ln] started but not connected keeps it (the document says ${on0})`)
+
+    // the reports, with the frame's own answers held back
+    await page.evaluate(() => { window.__mute = true })
+    const good = await report([{ live: true }])
+    ok(good[0] === false, '[Ln] control: the boolean true for the newest question hides it')
+    const bad = await report([{ live: 'true' }, { live: 1 }, { live: {} }, { live: ['x'] }, { live: null }, {}])
+    ok(bad.every(Boolean), `[Ln] a malformed report keeps it (${bad})`)
+    const stale = await report([{ live: true }], 1, -1)
+    ok(stale[0] === true, '[Ln] a report for an older question keeps it')
+    await page.evaluate(() => { window.__mute = false })
+
+    s0?.opened()
+    ok(!!(await hides()) && await online() === 'open', '[Ln] an open connection hides it')
+    await s0?.ws.close({ code: 1011, reason: 'down' })
+    const s1 = await nextSock(1)
+    ok(!!(await returns()) && await online() === 'connecting', '[Ln] a drop brings it back')
+    s1?.opened()
+    ok(!!(await hides()), '[Ln] and the reconnection hides it again')
+    await page.evaluate(() => { window.__mute = true })
+    ok(!!(await returns()) && await online() === 'open', '[Ln] silence brings it back, though the document is connected')
+    await page.evaluate(() => { window.__mute = false })
+    ok(!!(await hides()), '[Ln] control: its next answer hides it again')
+
+    // Offline mode, by the document's own switch, then Stop sharing
+    const flip = () => docFrame(page).evaluate(() => {
+      if (!document.querySelector('.ed-about-overlay')) document.querySelector('.ed-topbar [data-cmd="preferences"]')?.click()
+      const c = [...document.querySelectorAll('.ed-about-auto')].find((l) => /Offline mode/.test(l.textContent))?.querySelector('input')
+      c?.click()
+      return c ? c.checked : null
+    })
+    const off = await flip()
+    ok(off === true && !!(await returns()) && await online() === 'off', `[Ln] Offline mode brings it back (switch ${off}, ${await online()})`)
+    const n2 = socks.length
+    const back = await flip()
+    ;(await nextSock(n2))?.opened()
+    ok(back === false && !!(await hides()), '[Ln] control: with Offline mode off it connects and hides it again')
+    await docFrame(page).evaluate(() => window.bento.sync.unshare())
+    ok(!!(await returns()) && await online() === 'off', '[Ln] Stop sharing brings it back')
+
+    // the next open in the same page: the earlier open's port no longer counts, and is asked nothing more
+    const before = await page.evaluate(() => window.__livePorts.length)
+    page.on('dialog', (d) => void d.accept().catch(() => {}))
+    await open(page, F('joinLive'))
+    await until(() => page.evaluate((k) => window.__livePorts.length > k, before))
+    const askedOld = () => page.evaluate(() => window.__livePorts[window.__livePorts.length - 2].asked)
+    const a0 = await askedOld()
+    await page.evaluate(() => { window.__mute = true })
+    const old = await report([{ live: true }], 2)
+    const cur = await report([{ live: true }], 1)
+    ok(old[0] === true && cur[0] === false, `[Ln] a report on an earlier open's port is ignored (control: this open's hides it: ${!cur[0]})`)
+    await sleep(5000)
+    ok(await askedOld() === a0, `[Ln] the asking stops when the open closes (${a0}, then ${await askedOld()})`)
+    await ctx.close()
+
+    // an audience copy: the relay may open its socket only to refuse it, so it is not asked
+    fs.writeFileSync(F('joinAudience'), variant((d) => { d.collab.role = 'audience' }))
+    const au = await openIn(LIVE, 'join-audience', F('joinAudience'))
+    await sleep(5000)
+    const av = await ui(au.page)
+    ok(av.viewing && /it is not live here/.test(av.live) && av.asked === 0, `[Ln] an audience copy is never asked, and keeps it (asked ${av.asked})`)
+    await au.ctx.close()
+
+    // a copy joins as audience by its INVITE's role, whatever its own role says
+    fs.writeFileSync(F('joinInvite'), variant((d) => { delete d.collab.role; delete d.collab.ownerPriv; d.collab.invite = { role: 'audience' } }))
+    const ai = await openIn(LIVE, 'join-invite', F('joinInvite'))
+    await sleep(5000)
+    const aiv = await ui(ai.page)
+    ok(aiv.viewing && /it is not live here/.test(aiv.live) && aiv.asked === 0, `[Ln] a copy with an audience invite is never asked, and keeps it (asked ${aiv.asked})`)
+    await ai.ctx.close()
+
+    // the real Room opens a member's socket, then closes it: the owner revokes that member's key
+    const EC = { name: 'ECDSA', namedCurve: 'P-256' }, b64u = (b) => Buffer.from(b).toString('base64url')
+    const oc = jdoc.collab
+    const ownerKey = await webcrypto.subtle.importKey('pkcs8', Buffer.from(oc.ownerPriv, 'base64url'), EC, false, ['sign'])
+    const ownerSig = async (s) => b64u(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, ownerKey, new TextEncoder().encode(s)))
+    const ik = await webcrypto.subtle.generateKey(EC, true, ['sign', 'verify'])
+    const ipub = b64u(await webcrypto.subtle.exportKey('raw', ik.publicKey)), ipriv = b64u(await webcrypto.subtle.exportKey('pkcs8', ik.privateKey))
+    const invite = { pub: ipub, priv: ipriv, role: 'writer', sig: await ownerSig(`inv.${ipub}.writer.0`) }
+    fs.writeFileSync(F('joinMember'), variant((d) => { d.collab = { room: oc.room, key: oc.key, on: true, v: 2, owner: oc.owner, invite } }))
+    const mb = await openIn(LIVE, 'join-member', F('joinMember'))
+    const ms = await until(async () => inRoom(mb.mark).find((x) => x.open && x.tag === 'join-member' && x.server))
+    const mw = ms ? new URL(ms.url).searchParams.get('w') : null
+    const mHid = await until(async () => (await ui(mb.page)).live === '', 8000)
+    if (mw) {
+      const rr = relay.rooms.get(room)
+      await (rr.queue = rr.queue.then(async () => rr.room.webSocketMessage(oj.server, JSON.stringify({ ctl: 'revoke', p: mw, o: oc.owner, g: await ownerSig(`rev.${mw}`) }))))
+    }
+    const mBack = await until(async () => /it is not live here/.test((await ui(mb.page)).live), 8000)
+    const mSays = await mb.fr?.evaluate(() => window.bento.sync.online())
+    ok(!!mHid && !!mBack && ms?.closedBy === 'relay' && mSays === 'closed',
+      `[Ln] closed by the relay after it opened (a revoked key): hidden while open (${!!mHid}), then back (${!!mBack}; closed by ${ms?.closedBy}, the document says ${mSays})`)
+    await mb.ctx.close()
+
+    // a connection that keeps dropping: hidden while it is up, and while it is down shown again
+    // within one poll (2 s, and 1 s for a busy machine) and until it is up again
+    {
+      const fctx = await context('flap', { routeSockets: false })
+      const fs2 = []
+      await fctx.routeWebSocket(/.*/, (ws) => new Promise((opened) => { ws.onMessage(() => {}); fs2.push({ ws, opened }) }))
+      const fp = await fctx.newPage()
+      await fp.goto(LIVE.library + '/')
+      await open(fp, F('joinLive'))
+      await booted(fp)
+      const cycles = []
+      for (let k = 0; k < 3; k++) {
+        const sk = await until(async () => fs2.length > k && fs2[k], 20000)
+        sk?.opened()
+        const hid = !!(await until(async () => (await ui(fp)).live === '', 8000))
+        const down = Date.now()
+        await sk?.ws.close({ code: 1011, reason: 'down' })
+        let lastHidden = 0, samples = 0
+        while (Date.now() - down < 4500) {
+          const live = (await ui(fp)).live
+          samples++
+          if (live === '') lastHidden = Date.now() - down
+          await sleep(100)
+        }
+        cycles.push({ hid, lastHidden, samples })
+      }
+      ok(cycles.length === 3 && cycles.every((c) => c.hid && c.samples > 10 && c.lastHidden <= 3000),
+        `[Ln] a connection that keeps dropping never hides it, while down, beyond one poll (${cycles.map((c) => `hidden up: ${c.hid}, last hidden ${c.lastHidden} ms after the drop`).join('; ')})`)
+      await fctx.close()
+    }
+
+    // a frame that lets no relay through: nothing is asked, so a report is one nobody asked for
+    const pl = await openIn(PLAIN, 'notice-plain', F('joinLive'))
+    const un = await pl.page.evaluate(() => {
+      for (const { port } of window.__allPorts) port.onmessage?.(new MessageEvent('message', { data: { kind: 'live', n: 0, live: true } }))
+      return { handlers: window.__allPorts.filter((r) => r.port.onmessage).length, shown: !document.getElementById('live-notice').hidden }
+    })
+    ok(un.handlers > 0 && un.shown, `[Ln] a report nobody asked for keeps it (ports ${un.handlers})`)
+    await pl.ctx.close()
+  }
+  // [L6] an unreachable relay: the joining document backs off, boundedly (kernel online.ts:
+  // 0.8 s, x1.8 a try, at most 30 s), rather than hammering it from the frame
+  if (want('[L6]')) {
+    const ctx = await browser.newContext()
+    const tries = []
+    await ctx.routeWebSocket(/.*/, (ws) => { tries.push(Date.now()); ws.close({ code: 1011, reason: 'down' }) })
+    await ctx.route((u) => !/^(http:\/\/(127\.0\.0\.1|localhost):\d+\/|file:|data:|blob:|about:)/.test(u.href), (r) => r.fulfill({ status: 404, body: '' }))
+    const page = await ctx.newPage()
+    await page.goto(LIVE.library + '/')
+    await open(page, F('joinLive'))
+    const fr = await booted(page)
+    await sleep(10000)
+    const gaps = tries.slice(1).map((t, i) => t - tries[i])
+    ok(!!fr && tries.length >= 2 && tries.length <= 7 && gaps.every((g, i) => i === 0 || g >= gaps[i - 1] * 1.3),
+      `[L6] an unreachable relay: ${tries.length} tries in about 13 s, each wait longer than the last (${gaps.map((g) => (g / 1000).toFixed(1)).join(', ')} s)`)
+    await ctx.close()
+  }
+  await octx.close()
 }
 
 // ===== [L5] read-only in the newest release ===============================================
@@ -549,7 +922,9 @@ if (liveFile && want('[L5]')) {
   ok(/^Read-only in bento\/slides 1\.2\.99$/.test(u.label) && inside?.title === CANARY, `control: the fork opens read-only in the newest release with its own content (${u.label})`)
   ok(!!inside && inside.room !== liveRoom && !(inside.room ?? '').includes(liveRoom ?? '\0'),
     `[L5] read-only: the document is given no live session (room in the frame: ${inside?.room?.slice(0, 50) ?? 'none'})`)
-  ok(/it is not live here/.test(u.notice), '[L5] the notice still names it a live document shown as last saved')
+  ok(/it is not live here/.test(u.live), '[L5] the notice still names it a live document shown as last saved')
+  await sleep(3000)
+  ok((await ui(page)).asked === 0, `[L5] a read-only open is never asked (asked ${(await ui(page)).asked})`)
 
   // An ENCRYPTED fork: withoutSession cannot see inside a bento/enc envelope, and
   // needs not, because the library never offers such a fork read-only (its

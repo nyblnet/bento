@@ -59,7 +59,8 @@ export const ENTRIES = [
 
   // ---- the check's own rigs: they name Playwright as data, never launch it
   { rig: 'test-ci-registered.ts', tier: 'fast', why: 'every rig is run by CI and in one tier; it imports the planner, whose text names Playwright' },
-  { rig: 'test-check.mjs', tier: 'fast', why: 'the planner, tiers, cache and sweep gate, against a scratch repository' },
+  { rig: 'test-check.mjs', tier: 'full', why: 'the planner, tiers, cache, sweep gate, release scope, prerequisites and step time limits, against scratch repositories: 29 to 44 s in the quick check (git in throwaway repos, a YAML parse per plan, real-time limit rows); it is release machinery, so every release check runs it' },
+  { rig: 'test-well-known.ts', tier: 'full', why: 'the passkey association files: 8.5 s in the quick check, a mutant suite inside the rig (each planted defect runs the script again on a throwaway copy)' },
 
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
@@ -108,7 +109,6 @@ export const ENTRIES = [
   { rig: 'test-home-web-writeback.mjs', tier: 'full', why: '76 s here (Chromium; WebKit, Firefox and three mutant shards in home-web-writeback-engines): bento/home stage 2 saving through a real handle in a browser' },
   { rig: 'test-home-web-apex-crawl.mjs', tier: 'fast', why: 'a static crawl of site-src for anything that moves a person into home.bento.page without a click (under 1 s, no browser); its --mutants step is full by the mutant rule' },
   { rig: 'test-sync-session.ts', tier: 'full', why: '20 s: the sync session over many seeded schedules' },
-  { rig: 'test-sync-keyproof.ts', tier: 'full', why: '11 s: presence key and identity proofs over real sessions; mostly waits for frames to settle' },
   { rig: 'test-bento-check.ts', tier: 'full', why: '18 s: the bento-check CLI against built shells' },
   { rig: 'test-seal-gate.mjs', tier: 'full', why: '16 s: builds the sealed test shell first' },
   { rig: 'test-webext-id.ts', tier: 'full', why: '15 s: the extension\'s identity agent end to end' },
@@ -128,7 +128,7 @@ export const ENTRIES = [
   { rig: 'test-tray-releases.mjs', tier: 'full', why: '20 to 29 s in the quick check on the runner (5 s alone)' },
   // measured in #1007's quick check on the runner (2026-11-28)
   { rig: 'test-identity.ts', tier: 'full', why: '7.3 s in a kernel change\'s quick check on the runner (4 s alone): the identity agent contract over every host shape' },
-  { rig: 'test-sync-vouch.ts', tier: 'full', alone: true, why: '5.0 s in the quick check, and its row "a q-stamped op batch is applied" failed once under parallel load (7 of 7 alone): full, and alone in the release check' },
+  { rig: 'test-sync-vouch.ts', tier: 'full', alone: true, why: '36 s (the full-room re-send rows wait for silence, the edit-pacing rows add 5 s and the notice, hello and held-frame rows 7 s more; it was 5 s before them), and its row "a q-stamped op batch is applied" failed once under parallel load (7 of 7 alone): full, and alone in the release check' },
   // A released-surface invariant the quick check could not keep (2026-11-28): its hidden-tab
   // timing row ("the splash is gone within 50 ms of the mount") measured 5 to 12 ms in every
   // sequential CI run and when run first on the runner, but 51 to 164 ms inside the quick

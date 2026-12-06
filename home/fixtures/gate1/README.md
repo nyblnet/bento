@@ -63,6 +63,16 @@ The releases in the history:
 - **1.2.0** has its own runtime;
 - **0.9.0** is from before previews, so it saves no remover.
 
+### The security floor (`floor/`, NOT part of this corpus)
+
+`floor/cases.json` holds the rows for `unsafe` marks in a history (a release
+marked as having a known security problem, and the release that fixes it):
+the grammar, anti-rollback of marks, and the mark a genuine verdict carries.
+They apply to the synthetic history above and are read by
+`scripts/test-gate1.ts` only. They are kept out of `expected.json` on purpose:
+the native ports don't implement the floor yet, and must port these rows
+before they offer identity.
+
 ## Encodings, per field (never compare across them)
 
 | field | encoding |

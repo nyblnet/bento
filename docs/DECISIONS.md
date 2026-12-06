@@ -17876,6 +17876,53 @@ identity port (`home/web/src/idport.ts`).
 - Guarded by `scripts/test-home-web-identity.mjs` (rows [L1] and [D1], with
   mutants) and the end-to-end rig `scripts/test-id-local-e2e.mjs`.
 
+## 2026-11-30 — Release history: `unsafe` marks (the security floor)
+
+A release found to have a known security problem is MARKED in the signed
+release history, so a host can refuse to run it and offer the release that
+fixes it.
+
+- **The mark lives in the history, not a separate file.** One new optional
+  top-level list `unsafe` in the `history.json` payload, each item exactly
+  `{version, fixed, at, ref}`. `v` stays 1 (additive). A second signed file
+  would need its own type tag, its own anti-rollback state and its own fetch,
+  and could disagree with the history it refers to; inside the history the
+  mark is atomic with the release that fixes it and rides every existing path.
+- **The floor is a set, not a number.** A release is below the floor iff it is
+  marked. `fixed` must be a strictly newer release in the same history, so the
+  newest release can never be marked and "open it in the newest" is always
+  well-defined.
+- **A fix can be marked later.** If the release that fixed an earlier one turns
+  out to have a problem too, it is marked with its own newer fix; the older
+  mark keeps naming it, unchanged. Because every `fixed` is strictly newer, a
+  chain of marks can't loop and always ends at an unmarked release. Requiring
+  an unmarked `fixed` would combine with permanent marks so that a bad fix
+  could never be marked at all.
+- **Strict grammar.** The payload's top-level keys are exactly `app`, `v`,
+  `releases` and the optional `unsafe`; anything else is refused, so a typo
+  can never silently drop a mark. Marks are unique, newest-first, at most 256;
+  `ref` is an advisory id (letters, digits, `.`, `_`, `-`, at most 40), the
+  only mark text a host shows.
+- **A mark is permanent.** `acceptHistory` refuses an incoming history that
+  lacks or changes a held mark, even at the same newest release: a mark may be
+  added without a new release, so "the newest version did not go back" alone
+  would let a replay of the pre-mark history lift it.
+- **The genuine verdict carries the mark.** `verifyServed` and
+  `verifyServedHeld` answer `genuine` with a required `unsafe` field (the mark,
+  or null). Genuine still means "this is our release"; the floor is the host's
+  second question. The type makes a TypeScript host see the field; it does not
+  make any host act on it. At this entry NO host refuses a marked release.
+  bento/home in a browser is the first to enforce marks. The browser extension
+  (plain JavaScript: its `prepare()` reads only `genuine` and would run a marked
+  release) and the native hosts do not: each must refuse marked releases
+  before it launches.
+- **Shipped behaviour is unchanged.** No shipped app imports gate 1, published
+  histories carry no marks and verify exactly as before, and neither the update
+  manifest nor the shipped self-updater changes. Native hosts parse histories
+  leniently today and must port these rules before they offer identity.
+- Guarded by `scripts/test-gate1.ts` (rows G1-G4, G6 over
+  `home/fixtures/gate1/floor/cases.json`, which is not part of the conformance
+  corpus) and five mutants in `scripts/test-gate1-mutants.ts`.
 ## 2026-11-30 — bento/talk: a missing message or file is not a deleted one (provisional, recommended; unreleased)
 
 Replaces two "known limits" of *files in messages* and the pin cleanup rule of
@@ -17973,6 +18020,26 @@ there is no route to delete either. An upload already running is not stopped.
 - **A reply or forward quotes text.** The composer has no HTML, so nothing from
   a message's markup leaves the sealed frame that way.
 
+## 2026-11-30: slides opts in to a host's declared relay
+
+Follows the kernel entry on `window.__bentoHostNet` (#1016), which said no app
+called `allowHostRelay()` yet. Slides now does, once, at boot (#1052).
+
+- **With no declaration nothing changes.** An embedded view (framed, opaque,
+  no storage) opens no socket, as before. No production host declares a
+  relay: bento/home's production frame declares `relay: null`.
+- **In an embedded view the editor does not join another relay by itself.**
+  The share gate and `collab.on` apply as they do everywhere else. The kernel
+  refuses any relay but the declared one on every path, sharing from the Share
+  panel included, so no socket opens. The editor's check only keeps its
+  automatic join (`tryJoin`) from starting a transport the kernel would close
+  at once.
+- **An audience copy joins by its own path** (`audienceMode` in main.ts), not
+  the editor's, so there the kernel's rule on the declaration is what holds it.
+- spaces and type do not opt in yet. dash stays out.
+
+Guarded by `scripts/test-slides-host-relay.mjs` and the `[policy]` rows of
+`scripts/test-net-hostrelay.ts`.
 ## 2026-11-30 — bento/mail: what is written out, and what is stored beside a file (provisional, recommended; unreleased)
 
 - **One way out, with an exact check.** `outgoing()` filters account fields
@@ -18300,3 +18367,36 @@ section O of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-router.ts`, `scripts/test-draw-store.ts` and
 section P of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-11-30: bento/home's live notice follows the connection, not a version (provisional)
+
+A live document opened in bento/home gets a line saying it is not live here.
+With slides joining through a declared relay, that line has to go when the
+document really is live. **Provisional:** asked of the document at runtime.
+
+- **No version list, nothing new in the signed history.** Which release joins
+  is not something the page should guess, and a notice is no reason to change
+  what the release key signs.
+- **"Live" means the relay accepted the connection.** It does not mean the
+  room has caught up or that edits have been saved. A transport that has only
+  started is not live. `bento.sync.online()` is `'open'` only
+  once the relay's socket has opened. For every join but an audience one, the
+  Room makes its 400 and 403 checks, on any credentials presented, before it
+  accepts the socket, so a refused one never opens. It does not wait for the
+  relay's `ready`. Only an audience join can be refused by opening the socket
+  and closing it (4002, 4003), so an audience copy is never asked and keeps the
+  line. A copy joins as audience by its invite's role, so the page reads that
+  as well as the copy's own. The relay can also close a socket it accepted (a
+  revoked key); the next answer brings the line back.
+- **Both ways, by a poll.** The transport's one status callback is the
+  editor's and nothing public carries an event, so the library asks every
+  2 seconds and stops when the open closes. Silence brings the line back. A
+  change shows up to one poll late, and a silent drop only once the document's
+  heartbeat notices.
+- **The answer is untrusted.** Only `true`, for the newest question on this
+  open's port, hides the line. It decides nothing about the relay, writing or
+  identity, and it is asked only where the frame lets a relay through and the
+  open is writable. Apps that do not report keep the line.
+- The line has its own element, so it never overwrites a save message.
+
+Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.
