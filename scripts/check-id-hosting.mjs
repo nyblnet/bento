@@ -10,6 +10,8 @@
 //   node scripts/check-id-hosting.mjs --live --zone FILE [--zone FILE2]
 //                                     [--signin HOST] [--void /PATH (default /void)] [--path ROLE:/p ...]
 //                                     [--allow-unreachable ROLE,ROLE]
+//   exit 0: every row held; 1: a row failed; 3: none failed but a row did
+//   not run (a host with no DNS record yet): not a pass; 2: a usage error
 //
 // The relying party is id.bento.page (the directory host). Exactly one web
 // origin runs passkey ceremonies: the sign-in host, a subdomain of the rp
@@ -58,6 +60,16 @@
 //                        id.bento.page but id.bento.page and the sign-in host
 //   zone-listing         (--live) a zone listing was given: a live run without
 //                        one fails, because DNS alone cannot see explicit names
+//   tls-pq-<role>        (--live) id.bento.page, the sign-in host, bento/home
+//                        and bento.page (a control: it is live today) each
+//                        negotiate the post-quantum hybrid X25519MLKEM768 in
+//                        TLS 1.3, both when it is the only group offered and
+//                        when X25519 is offered first. Read from this Node's
+//                        own OpenSSL, so no other tool is needed. A host with
+//                        no DNS record, or a Node that cannot offer the group,
+//                        makes the row NOT RUN: never a pass. A live run with
+//                        any row NOT RUN exits 3 (a failure exits 1), so it
+//                        cannot pass until every host is up.
 //
 // Deploy steps, by hand (the maintainer's): export the zone's records from the
 // DNS provider (its dashboard's export, or the API's JSON) to a file outside
@@ -75,6 +87,7 @@
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
+import tls from 'node:tls'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomBytes } from 'node:crypto'
@@ -272,6 +285,88 @@ export function zoneRows(listings, { live = false, hosts = DEFAULT_HOSTS } = {})
   return out
 }
 
+// ---- TLS: the post-quantum hybrid key exchange ------------------------------------
+
+/** The hybrid group every bento/id host negotiates (ML-KEM-768 with X25519; RFC 10024). */
+export const PQ_GROUP = 'X25519MLKEM768'
+/** The two offers, in the client's order of preference: the hybrid alone, then X25519 first. */
+export const TLS_OFFERS = [PQ_GROUP, `X25519:${PQ_GROUP}`]
+/** The hosts checked: the three bento/id hosts, and the apex as a live control. */
+export const TLS_ROLES = ['rp', 'signin', 'home', 'apex']
+
+/** Why this Node cannot offer the hybrid, or '' when it can. */
+export function tlsClientProblem() {
+  try { tls.createSecureContext({ ecdhCurve: PQ_GROUP, minVersion: 'TLSv1.3' }); return '' } catch (e) { return `this Node's OpenSSL (${process.versions.openssl}) cannot offer ${PQ_GROUP}: ${e.message}` }
+}
+
+/**
+ * One TLS 1.3 handshake to `host`, offering `groups` (colon-separated) and
+ * nothing else. Resolves to {ecdh} (the classical group's name when the
+ * agreement was a plain ECDH, else null: Node names no KEM group) or {error}.
+ */
+export function tlsHandshake(host, groups, { timeoutMs = 15000 } = {}) {
+  return new Promise((done) => {
+    let s
+    const finish = (r) => { try { s?.destroy() } catch { /* */ } done(r) }
+    try {
+      s = tls.connect({ host, port: 443, servername: host, ecdhCurve: groups, minVersion: 'TLSv1.3', ALPNProtocols: ['http/1.1'] }, () => {
+        const info = s.getEphemeralKeyInfo() || {}
+        finish({ ecdh: typeof info.name === 'string' ? info.name : null, protocol: s.getProtocol() })
+      })
+    } catch (e) { return finish({ error: String(e?.code || e?.message || e) }) }
+    s.on('error', (e) => finish({ error: String(e?.code || e?.message || e) }))
+    s.setTimeout(timeoutMs, () => finish({ error: 'timeout' }))
+  })
+}
+
+/** For each role: does the name resolve, and if so, both handshakes. tlsImpl/resolveImpl are seams for the rig. */
+export async function gatherTls(hosts, { tlsImpl = tlsHandshake, resolveImpl = (h) => lookup(h, { all: true }), roles = TLS_ROLES } = {}) {
+  const out = []
+  for (const role of roles) {
+    const host = hosts[role]
+    let resolved = [], resolveError = ''
+    try {
+      const a = await resolveImpl(host)
+      resolved = (Array.isArray(a) ? a.map((x) => x.address ?? x) : [a?.address ?? a]).filter(Boolean)
+    } catch (e) { resolveError = String(e?.code || e) }
+    const shakes = []
+    if (resolved.length) for (const offer of TLS_OFFERS) shakes.push({ offer, ...(await tlsImpl(host, offer)) })
+    out.push({ role, host, resolved, resolveError, shakes })
+  }
+  return out
+}
+
+/** What one handshake says about the hybrid: '' when it was negotiated, else why not. */
+function shakeProblem(sh) {
+  if (sh.error) return `offering ${sh.offer}: no handshake (${sh.error})`
+  if (sh.protocol && sh.protocol !== 'TLSv1.3') return `offering ${sh.offer}: ${sh.protocol}, not TLS 1.3`
+  // only two groups are ever offered: a plain ECDH agreement names its group, so anything but the hybrid is named
+  if (sh.ecdh !== null && sh.ecdh !== PQ_GROUP) return `offering ${sh.offer}: the server chose ${sh.ecdh}, not ${PQ_GROUP}`
+  return ''
+}
+
+/**
+ * The TLS rows: [{id, title, checked, fails, notRun}]. A row is NOT RUN (never
+ * a pass) when its host has no DNS record or this Node cannot offer the group.
+ */
+export function tlsRows(obs, { clientProblem = '', hosts = DEFAULT_HOSTS, roles = TLS_ROLES } = {}) {
+  return roles.map((role) => {
+    const host = hosts[role]
+    const row = { id: `tls-pq-${role}`, title: `${host} negotiates ${PQ_GROUP} (offered alone, and with X25519 first)`, checked: 0, fails: [], notRun: '' }
+    const o = obs.find((x) => x.role === role)
+    if (clientProblem) { row.notRun = clientProblem; return row }
+    if (!o || !o.resolved.length) { row.notRun = `${host} does not resolve${o?.resolveError ? ` (${o.resolveError})` : ''}: no DNS record yet?`; return row }
+    for (const offer of TLS_OFFERS) {
+      const sh = o.shakes.find((x) => x.offer === offer)
+      if (!sh) { row.fails.push(`offering ${offer}: no handshake was made`); continue }
+      row.checked++
+      const p = shakeProblem(sh)
+      if (p) row.fails.push(p)
+    }
+    return row
+  })
+}
+
 // ---- repo / staged-tree checks --------------------------------------------
 
 function walk(dir, skip = () => false) {
@@ -321,17 +416,23 @@ export async function repoRows(repo = root) {
 
 // ---- cli -----------------------------------------------------------------------
 
-function report(rows) {
-  let bad = 0
+/** Print the rows. Returns {bad, notRun}: a row NOT RUN is never counted as holding. */
+export function report(rows, log = console.log) {
+  let bad = 0, notRun = 0
   for (const r of rows) {
-    const ok = !r.fails.length
-    if (!ok) bad++
-    console.log(`${ok ? 'ok  ' : 'FAIL'}  ${r.id.padEnd(22)} ${r.title} [${r.checked} checked]`)
-    for (const f of r.fails) console.log(`        - ${f}`)
-    for (const n of r.notes || []) console.log(`        · ${n}`)
+    const failed = r.fails.length > 0
+    if (failed) bad++
+    else if (r.notRun) notRun++
+    log(`${failed ? 'FAIL' : r.notRun ? 'NOT RUN' : 'ok  '}  ${r.id.padEnd(22)} ${r.title} [${r.checked} checked]`)
+    for (const f of r.fails) log(`        - ${f}`)
+    if (r.notRun) log(`        - not run: ${r.notRun}`)
+    for (const n of r.notes || []) log(`        · ${n}`)
   }
-  return bad
+  return { bad, notRun }
 }
+
+/** The exit code: 1 when a row failed, 3 when none failed but one did not run, 0 only when every row held. */
+export const exitCode = ({ bad, notRun }) => (bad ? 1 : notRun ? 3 : 0)
 
 async function main(argv) {
   const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined }
@@ -354,11 +455,14 @@ async function main(argv) {
     const allowUnreachable = (arg('--allow-unreachable') || '').split(',').filter(Boolean)
     const obs = await gather(hosts, { extraPaths, voidPath })
     rows = rows.concat(evaluate(obs, { live: true, allowUnreachable, hosts, voidPath }))
+    const clientProblem = tlsClientProblem()
+    rows = rows.concat(tlsRows(clientProblem ? [] : await gatherTls(hosts), { clientProblem, hosts }))
   }
   rows = rows.concat(zoneRows(listings, { live, hosts }))
-  const bad = report(rows)
-  console.log(bad ? `${bad} row(s) failed` : `all ${rows.length} rows hold`)
-  return bad ? 1 : 0
+  const r = report(rows)
+  console.log(r.bad ? `${r.bad} row(s) failed${r.notRun ? `, ${r.notRun} NOT RUN` : ''}`
+    : r.notRun ? `${r.notRun} row(s) NOT RUN: this is not a pass` : `all ${rows.length} rows hold`)
+  return exitCode(r)
 }
 
 if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) {

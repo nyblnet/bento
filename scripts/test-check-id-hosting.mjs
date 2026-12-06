@@ -27,6 +27,11 @@
 //     listing exists) and fails the zone row. A live run with no listing fails.
 //   · REPO: the real tree passes the repo rows, with files actually scanned,
 //     and fixture trees with an association on the apex fail them.
+//   · TLS: each bento/id host (and the apex) negotiates X25519MLKEM768 offered
+//     alone and with X25519 first; a host that picks X25519, refuses the
+//     hybrid or cannot be reached fails its own row; a host with no DNS
+//     record, or a Node that cannot offer the group, is NOT RUN and the run
+//     exits 3, never 0. Driven through the gatherer's seams.
 //   · SHARED RULES: the functions in scripts/lib/id-hosting-rules.mjs, row by
 //     row, so a caller that imports them gets the same answers.
 
@@ -35,7 +40,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_HOSTS, ROWS, evaluate, gather, repoRows, scanApexTree, zoneRows } from './check-id-hosting.mjs'
+import { DEFAULT_HOSTS, PQ_GROUP, ROWS, TLS_OFFERS, TLS_ROLES, evaluate, exitCode, gather, gatherTls, report, repoRows, scanApexTree, tlsClientProblem, tlsRows, zoneRows } from './check-id-hosting.mjs'
 import { coopProblem, framingProblem, parseZoneListing, rpHtmlCspProblem, webauthnFileServed, zoneProblems } from './lib/id-hosting-rules.mjs'
 
 let failures = 0, checks = 0
@@ -301,6 +306,63 @@ for (const [name, line] of ZONE_MUTANTS) {
   const b = spawnSync(process.execPath, [cli, '--zone', bad], { encoding: 'utf8' })
   ok(b.status === 1 && /FAIL +zone-names/.test(b.stdout) && b.stdout.includes('test.id.bento.page'), `CLI --zone with an extra name exits 1 and names it (exit ${b.status})`)
   rmSync(d, { recursive: true, force: true })
+}
+
+// ---- TLS: the post-quantum hybrid ---------------------------------------------------------
+console.log('tls')
+{
+  // a fake network: each host's resolution and what its server chooses for each offer
+  const HYBRID = { ecdh: null, protocol: 'TLSv1.3' }
+  const goodTls = () => Object.fromEntries(TLS_ROLES.map((r) => [H[r], { resolves: true, [TLS_OFFERS[0]]: HYBRID, [TLS_OFFERS[1]]: HYBRID }]))
+  const run = async (world, o = {}) => {
+    const asked = []
+    const resolveImpl = async (h) => { if (!world[h]?.resolves) { const e = new Error('nx'); e.code = 'ENOTFOUND'; throw e } return [{ address: '192.0.2.1' }] }
+    const tlsImpl = async (h, offer) => { asked.push([h, offer]); return world[h]?.[offer] ?? { error: 'ECONNREFUSED' } }
+    const obs = await gatherTls(H, { resolveImpl, tlsImpl })
+    const rows = tlsRows(obs, { clientProblem: o.clientProblem ?? '' })
+    const lines = []
+    const r = report(rows, (l) => lines.push(l))
+    return { rows, asked, code: exitCode(r), lines, row: (role) => rows.find((x) => x.id === `tls-pq-${role}`) }
+  }
+  const holds = (x) => x.fails.length === 0 && !x.notRun && x.checked === 2
+
+  ok(TLS_OFFERS[0] === 'X25519MLKEM768' && TLS_OFFERS[1] === 'X25519:X25519MLKEM768' && PQ_GROUP === 'X25519MLKEM768', 'the two offers: the hybrid alone, then X25519 first')
+  ok(['rp', 'signin', 'home', 'apex'].every((r) => TLS_ROLES.includes(r)), 'the rows cover id.bento.page, the sign-in host, bento/home and the apex')
+  ok(tlsClientProblem() === '', `this Node can offer the hybrid (OpenSSL ${process.versions.openssl})`)
+
+  const c = await run(goodTls())
+  ok(c.rows.length === TLS_ROLES.length && c.rows.every(holds) && c.code === 0, `CONTROL: every host negotiates the hybrid both ways: every row holds, exit 0 (${c.rows.map((x) => x.id).join(', ')})`)
+  ok(c.asked.length === TLS_ROLES.length * 2 && TLS_ROLES.every((r) => TLS_OFFERS.every((f) => c.asked.some(([h, o]) => h === H[r] && o === f))),
+    'the gatherer makes both handshakes to each host, by its own name')
+  const named = goodTls(); for (const r of TLS_ROLES) named[H[r]][TLS_OFFERS[1]] = { ecdh: PQ_GROUP, protocol: 'TLSv1.3' }
+  ok((await run(named)).rows.every(holds), 'a Node that names the hybrid group: still holds')
+
+  for (const [what, role, edit, want] of [
+    ['picks X25519 when it is offered first', 'signin', { [TLS_OFFERS[1]]: { ecdh: 'X25519', protocol: 'TLSv1.3' } }, /chose X25519/],
+    ['refuses the hybrid offered alone', 'rp', { [TLS_OFFERS[0]]: { error: 'ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE' } }, /no handshake/],
+    ['answers in TLS 1.2', 'home', { [TLS_OFFERS[1]]: { ecdh: null, protocol: 'TLSv1.2' } }, /not TLS 1.3/],
+    ['resolves but refuses the connection', 'home', { [TLS_OFFERS[0]]: undefined, [TLS_OFFERS[1]]: undefined }, /ECONNREFUSED/],
+    ['picks P-256 when X25519 is offered first', 'apex', { [TLS_OFFERS[1]]: { ecdh: 'prime256v1', protocol: 'TLSv1.3' } }, /chose prime256v1/],
+  ]) {
+    const w = goodTls(); Object.assign(w[H[role]], edit)
+    const r = await run(w)
+    const others = r.rows.filter((x) => x.id !== `tls-pq-${role}`)
+    ok(r.row(role).fails.length > 0 && want.test(r.row(role).fails.join(' ')) && others.every(holds) && r.code === 1,
+      `a host that ${what}: its row fails (${r.row(role).fails[0]}), the others hold, exit 1`)
+  }
+
+  // today: none of the three bento/id hosts has DNS. NOT RUN, never a pass
+  const today = goodTls(); for (const r of ['rp', 'signin', 'home']) today[H[r]].resolves = false
+  const t = await run(today)
+  ok(['rp', 'signin', 'home'].every((r) => t.row(r).notRun && t.row(r).fails.length === 0 && t.row(r).checked === 0) && holds(t.row('apex')),
+    `no DNS for id, signin and home: their rows are NOT RUN, the apex holds (${t.row('home').notRun})`)
+  ok(!t.asked.some(([h]) => h !== H.apex), 'no handshake is attempted to a name that does not resolve')
+  ok(t.code === 3, `a run with rows NOT RUN exits 3, never 0 (exit ${t.code})`)
+  ok(t.lines.filter((l) => /^NOT RUN +tls-pq-/.test(l)).length === 3 && !t.lines.some((l) => /^ok +tls-pq-(rp|signin|home)/.test(l)), 'each is printed NOT RUN, none ok')
+  const mixed = goodTls(); mixed[H.home].resolves = false; Object.assign(mixed[H.rp], { [TLS_OFFERS[1]]: { ecdh: 'X25519', protocol: 'TLSv1.3' } })
+  ok((await run(mixed)).code === 1, 'a failure beside a NOT RUN: exit 1 (the failure wins)')
+  const cp = await run(goodTls(), { clientProblem: 'this Node cannot offer it' })
+  ok(cp.rows.every((x) => x.notRun && x.fails.length === 0) && cp.code === 3, 'a Node that cannot offer the hybrid: every row NOT RUN, exit 3')
 }
 
 // ---- shared rules, called directly -----------------------------------------------------
