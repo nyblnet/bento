@@ -180,7 +180,7 @@ const MUTANTS = [
     src: { file: 'library.ts', from: '  if (s?.port && markNow(s.release)) tellSave(', to: '  if (false) tellSave(' },
     only: 'b5', expect: '[B5 W1] the page says so as soon as the mark lands' },
   { name: 'floor-no-recheck-before-serve', why: '[B5] the mark is judged once, not again just before serve',
-    src: { file: 'library.ts', from: "  if (v.verdict === 'genuine') mark = markNow({ appId: v.appId, version: v.release.version })\n", to: '' },
+    src: { file: 'library.ts', from: "    mark = markNow(release)\n", to: '' },
     only: 'b5', expect: '[B5 R1] a mark that lands after the verdict' },
   { name: 'floor-no-recheck-at-handshake', why: '[B5] a mark that lands while the frame page loads does not stop the open',
     src: { file: 'library.ts', from: '    if (markNow(release)) return fail(', to: '    if (false) return fail(' },

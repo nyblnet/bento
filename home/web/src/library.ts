@@ -37,7 +37,7 @@
 import { startOffline } from './offline.ts'
 import { serveDocStore, entryKey, type StoreSession, type StoredRecord, type DocStoreName } from '../../../kernel/src/docstoreport.ts'
 import { markOf, type History, type UnsafeMark } from '../../../kernel/src/gate1.ts'
-import { Histories, judge, judgeWithRefresh, decodeExact, extractDoc, spliceDoc, newestShell, isNewest, APPS, MAX_BYTES, type Jwk, type PlanStep } from './verify.ts'
+import { Histories, judge, judgeWithRefresh, decodeExact, extractDoc, spliceDoc, newestShell, isNewest, KNOWN, APPS, MAX_BYTES, type Jwk, type PlanStep } from './verify.ts'
 import { resplice, parseSave, hashOf, type Purpose } from './writeback.ts'
 
 declare const __FRAME_URL__: string
@@ -155,6 +155,14 @@ let session: Session | null = null
  * taken.
  */
 const FLOOR_WAIT_MS = 4000
+// Text several messages share, defined once (the library's byte budget)
+const UNCHANGED = 'Your file was not changed.'
+const NO_START = 'This document could not start'
+const KEEP_IT = 'Use Save a copy to keep your changes.'
+/** "<app> <version>" of a release */
+const named = (r: { appId: string; version: string }) => `${appName(r.appId)} ${r.version}`
+/** A writable open's label: its release, and whether saves go to the file */
+const labelOf = (r: { appId: string; version: string }, h: unknown) => `${named(r)}${h ? ' · saves to this file' : ''}`
 /**
  * M1: a file whose own release is marked, open read-only in the newest (or,
  * encrypted, not shown at all). What "Update this file" needs: the ORIGINAL
@@ -164,7 +172,7 @@ interface Marked { html: string; appId: string; name: string; handle: FileHandle
 let marked: Marked | null = null
 /** The mark on a release in the history held NOW (not when it was judged), or null. */
 const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }
-const nowMarked = (r: { appId: string; version: string }) => `${appName(r.appId)} ${r.version}, which this file uses, now has a known security problem, so this page no longer saves to your file. To keep your changes, save, then use Save a copy and open the copy here.`
+const nowMarked = (r: { appId: string; version: string }) => `${named(r)}, which this file uses, now ${KNOWN}, so this page no longer saves to your file. To keep your changes, save, then use Save a copy and open the copy here.`
 const floor = (async () => {
   await bundled // the build's own histories first: the refresh is taken on top of them
   if (!(await ready)) return
@@ -272,13 +280,13 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     // That is this browser, not the connection.
     if (ev.data && ev.data.kind === 'bento-frame-refused' && ev.data.why === 'declaration') {
       removeEventListener('message', s.onReady)
-      fail('This document could not start: something in this browser, such as an extension, changed the page that runs it before it could start, so it was stopped. Your file was not changed.')
+      fail(`${NO_START}: something in this browser, such as an extension, changed the page that runs it before it could start, so it was stopped. ${UNCHANGED}`)
       return
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
     // the security floor, last: a mark that landed while the frame page loaded. Nothing has run yet, so nothing does
-    if (markNow(release)) return fail(`This file was not opened: ${appName(release.appId)} ${release.version}, which it uses, has a known security problem. Open it again. Your file was not changed.`)
+    if (markNow(release)) return fail(`This file was not opened: ${named(release)}, which it uses, ${KNOWN}. Open it again. ${UNCHANGED}`)
     // the frame says whether it lets a relay through (before any document runs in it)
     liveNotice(s, opts.liveText, ev.data.liveFrame === true)
     const { port1, port2 } = new MessageChannel()
@@ -305,8 +313,8 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   const notReady = () => {
     if (session !== s || s.port) return
     fail(navigator.onLine
-      ? 'This document could not start: the page that runs it did not answer. Check your connection and try again.'
-      : 'You are offline. Opening a document here needs a connection for now: the page that runs it could not be reached. Your file was not changed.')
+      ? `${NO_START}: the page that runs it did not answer. Check your connection and try again.`
+      : `You are offline. Opening a document here needs a connection for now: the page that runs it could not be reached. ${UNCHANGED}`)
   }
   setTimeout(notReady, READY_MS)
   frame.addEventListener('load', () => {
@@ -319,7 +327,7 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
       if (session !== s || s.pong >= n) return
       // a frame that never took the handshake did not leave anything: an older frame page refuses a
       // third port (an identity-port library served with a frame site not yet updated)
-      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail('This document could not start: the page that runs documents is a different version from this one. Reload this page; if it keeps happening, wait a little and try again. Your file was not changed.')
+      if (__IDENTITY_PORT__ && s.identity && !s.booted) fail(`${NO_START}: the page that runs documents is a different version from this one. Reload this page; if it keeps happening, wait a little and try again. ${UNCHANGED}`)
       else fail('The document tried to leave its sandbox, so it was closed.')
     }, PING_MS)
   })
@@ -349,8 +357,7 @@ function fromFrame(s: Session, d: unknown) {
   } else if (kind === 'booting') {
     s.booted = true
   } else if (kind === 'boot-failed') {
-    say('notice', 'This document could not start.')
-    show('notice', true)
+    tellSave(`${NO_START}.`)
   }
 }
 
@@ -428,13 +435,13 @@ async function onSave(s: Session, d: unknown) {
       if (now !== s.onDisk) {
         hold(r.html)
         reply(s, m.n)
-        return tellSave(`${CHANGED}written over. Use Save a copy to keep your changes.`)
+        return tellSave(`${CHANGED}written over. ${KEEP_IT}`)
       }
       const bad = await writeTo(s.handle, r.html)
       if (bad) {
         hold(r.html)
         reply(s, m.n)
-        return tellSave(`Your file could not be written (${bad}). Use Save a copy to keep your changes.`)
+        return tellSave(`Your file could not be written (${bad}). ${KEEP_IT}`)
       }
       s.held = null
       s.onDisk = await hashOf(r.html)
@@ -590,14 +597,17 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   const k = v.verdict === 'genuine' && mark === null ? await entryFor(bytes) : null
   // The floor again, as held NOW, with no await between this and serve: a mark
   // may have landed while the file was judged or its entry was found.
-  if (v.verdict === 'genuine') mark = markNow({ appId: v.appId, version: v.release.version })
-  // the security floor (M1): a marked release's own code never runs
-  if (v.verdict === 'genuine' && mark !== null) return openMarked(html, bytes, file.name, handle, { appId: v.appId, version: v.release.version, ref: mark.ref })
-  if (v.verdict === 'genuine' && mark === null && k) {
-    serve(html, v.plan, file.name, `${appName(v.appId)} ${v.release.version}${handle ? ' · saves to this file' : ''}`,
-      // bento/id only where this visit's refresh reached the channel for the app (a mark may have been published since this build)
-      { download: true, liveText: docTextOf(html), release: { appId: v.appId, version: v.release.version }, writable: true, handle, kept: k, identity: histories.fresh(v.appId) })
-    return
+  if (v.verdict === 'genuine') {
+    const release = { appId: v.appId, version: v.release.version }
+    mark = markNow(release)
+    // the security floor (M1): a marked release's own code never runs
+    if (mark !== null) return openMarked(html, bytes, file.name, handle, { ...release, ref: mark.ref })
+    if (k) {
+      serve(html, v.plan, file.name, labelOf(release, handle),
+        // bento/id only where this visit's refresh reached the channel for the app (a mark may have been published since this build)
+        { download: true, liveText: docTextOf(html), release, writable: true, handle, kept: k, identity: histories.fresh(v.appId) })
+      return
+    }
   }
   // Unverifiable: its code never runs. Offer the document read-only in the
   // newest signed release of its app, on request.
@@ -605,19 +615,23 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   const doc = extractDoc(html)
   const app = 'text' in doc ? APPS.find((a) => a.format === doc.format) : undefined
   if (!app || !('text' in doc)) return
-  const btn = $<HTMLButtonElement>('readonly')
-  btn.textContent = `Show it read-only in the newest ${app.name}`
-  show('readonly', true)
-  btn.onclick = async () => {
+  const btn = offer(`Show it read-only in the newest ${app.name}`, async () => {
     btn.disabled = true
-    say('status', 'Fetching the newest signed release…')
-    const shell = await newestShell(app.appId, histories, KEY, RELEASE_BASE, net, resolveSigned)
+    const shell = await fetchNewest(app.appId)
     btn.disabled = false
-    say('status', '')
     if ('refuse' in shell) return fail(`The newest release could not be verified, so nothing was opened (${shell.refuse}).`)
     if (!(await readOnlyIn(shell, doc.text, app.appId, file.name, bytes))) return fail('The document could not be placed in the newest release.')
     show('problem-box', false)
-  }
+  })
+}
+
+/** The problem box's one button: its text and what it does. */
+function offer(text: string, onclick: () => void) {
+  const b = $<HTMLButtonElement>('readonly')
+  b.textContent = text
+  b.onclick = onclick
+  show('readonly', true)
+  return b
 }
 
 /**
@@ -646,29 +660,31 @@ async function readOnlyIn(newest: { html: string; version: string }, docText: st
  * where it can't be removed, so the newest release would get the room and its
  * keys once unlocked. Nothing runs for it; the page offers only the update.
  */
+/** The newest signed release of an app, verified (newestShell), with the status line while it is fetched. */
+async function fetchNewest(appId: string) {
+  say('status', 'Fetching the newest signed release…')
+  const n = await newestShell(appId, histories, KEY, RELEASE_BASE, net, resolveSigned)
+  say('status', '')
+  return n
+}
+
 async function openMarked(html: string, bytes: ArrayBuffer, name: string, handle: FileHandle | null, m: { appId: string; version: string; ref: string }) {
-  const saved = `This file was saved by ${appName(m.appId)} ${m.version}, which has a known security problem (${m.ref})`
-  const stop = (why: string) => fail(`${saved}, and ${why}, so it was not opened. Your file was not changed.`)
+  const saved = `This file was saved by ${named(m)}, which ${KNOWN} (${m.ref})`
+  const stop = (why: string) => fail(`${saved}, and ${why}, so it was not opened. ${UNCHANGED}`)
   const doc = extractDoc(html)
   if (!('text' in doc)) return stop('it holds no document')
-  say('status', 'Fetching the newest signed release…')
-  const newest = await newestShell(m.appId, histories, KEY, RELEASE_BASE, net, resolveSigned)
-  say('status', '')
+  const newest = await fetchNewest(m.appId)
   const refused = () => stop('the newer release could not be fetched')
   if ('refuse' in newest) return refused()
   const update: Marked = { html, appId: m.appId, name, handle, newest, opened: await hashOf(bytes) }
   if (!APPS.some((a) => a.appId === m.appId && a.format === doc.format)) {
     fail(`${saved}. Its document is encrypted or of another kind, so it can't be shown read-only here. Update this file to ${newest.version} to open it.`)
     marked = update
-    const btn = $<HTMLButtonElement>('readonly')
-    btn.textContent = 'Update this file'
-    btn.onclick = () => void updateFile()
-    return show('readonly', true)
+    return void offer('Update this file', () => void updateFile())
   }
   if (!(await readOnlyIn(newest, doc.text, m.appId, name, bytes))) return refused()
   marked = update
-  say('notice', `${saved}. It is open read-only in ${newest.version}. Update this file to edit it.`)
-  show('notice', true)
+  tellSave(`${saved}. It is open read-only in ${newest.version}. Update this file to edit it.`)
   show('update', true)
 }
 
@@ -705,8 +721,9 @@ async function updateFile() {
   const k = await entryFor(new TextEncoder().encode(r.html).buffer as ArrayBuffer)
   if (marked !== m) return
   show('problem-box', false)
-  serve(r.html, r.plan, m.name, `${appName(m.appId)} ${m.newest.version}${m.handle ? ' · saves to this file' : ''}`,
-    { download: true, liveText: r.docText, release: { appId: m.appId, version: m.newest.version }, writable: true, handle: m.handle, kept: k, identity: histories.fresh(m.appId) })
+  const release = { appId: m.appId, version: m.newest.version }
+  serve(r.html, r.plan, m.name, labelOf(release, m.handle),
+    { download: true, liveText: r.docText, release, writable: true, handle: m.handle, kept: k, identity: histories.fresh(m.appId) })
 }
 
 function pick() {

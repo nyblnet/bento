@@ -35,7 +35,7 @@
 // Pure: the histories come in as an argument, so node rigs run it unchanged.
 
 import { scanBlocks, isDataScript, markupProblems, type Block, type History } from '../../../kernel/src/gate1.ts'
-import { judge, APPS, type PlanStep } from './verify.ts'
+import { judge, APPS, KNOWN, type PlanStep } from './verify.ts'
 
 /** What a save is for, by the picker id the kernel passes (kernel/src/save.ts pickerIdFor). */
 export const PURPOSES = ['bento-doc', 'bento-copy', 'bento-share', 'bento-backup'] as const
@@ -142,7 +142,7 @@ export async function resplice(served: string, posted: string, held: History[], 
     return { refuse: 'the data did not survive the splice' }
   }
   // the security floor: nothing is ever written INTO a release marked as having a known security problem
-  if (v.unsafe !== null) return { refuse: `${v.release.version} has a known security problem (${v.unsafe.ref})`, unsafe: { html: out, encrypted } }
+  if (v.unsafe !== null) return { refuse: `${v.release.version} ${KNOWN} (${v.unsafe.ref})`, unsafe: { html: out, encrypted } }
   return { html: out, docText: P.doc.text, encrypted, previewDropped, plan: v.plan }
 }
 
