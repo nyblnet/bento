@@ -13,8 +13,8 @@
 //
 // Two render paths, same API as always:
 //   - chartSnapshotSvg(el): static SVG string — editor canvas, thumbs, print.
-//   - mountChart(el, host, fromOption?): live instance — present mode
-//     (tooltips, zoom); with fromOption, animates from that option to its own.
+//   - mountChart(el, host, fromOption?, duration?): live instance — present
+//     mode (tooltips, zoom); with fromOption, animates from that option to its own.
 
 import { anim } from './anim.ts'
 
@@ -737,8 +737,15 @@ const sameShape = (a: Opt, b: Opt): boolean => {
  * Live chart for present mode. Returns a dispose handle. With `fromOption`,
  * the chart animates from that state to its own: same series types tween
  * their values in place; a type change (bar⇄pie) plays a staged sweep.
+ * `duration` (seconds) sets that animation's length; absent = 0.65 in place,
+ * 0.8 staged, as every caller that omits it has always had.
  */
-export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record<string, unknown>): () => void {
+export function mountChart(
+  el: ChartLike,
+  host: HTMLElement,
+  fromOption?: Record<string, unknown>,
+  duration?: number,
+): () => void {
   host.innerHTML = ''
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative'
   const w = el.w, h = el.h
@@ -847,14 +854,14 @@ export function mountChart(el: ChartLike, host: HTMLElement, fromOption?: Record
   if (fromOption && JSON.stringify(fromOption) !== JSON.stringify(option)) {
     if (sameShape(fromOption as Opt, option)) {
       anim.to(clock, {
-        t: 1, duration: 0.65, ease: 'power2.inOut',
+        t: 1, duration: duration ?? 0.65, ease: 'power2.inOut',
         onUpdate: () => draw(lerpOption(fromOption, option, clock.t)),
       } as any)
     } else {
       // staged: hold old frame briefly, then sweep the new type in
       draw(fromOption as Opt)
       anim.to(clock, {
-        t: 1, duration: 0.8, delay: 0.05, ease: 'power2.inOut',
+        t: 1, duration: duration ?? 0.8, delay: 0.05, ease: 'power2.inOut',
         onUpdate: () => {
           const t = clock.t
           if (t < 0.3) {

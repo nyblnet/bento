@@ -100,6 +100,8 @@ export function buildSchema(version: string): JsonSchema {
           values: { type: 'object', additionalProperties: { type: ['string', 'number', 'object'], description: 'a shadow token holds {x, y, blur, color}' } },
         } } },
     }, ['set']),
+    morphPathColor: color('blueprint morph path colour; absent = classic blueprint blue'),
+    morphExitColor: color('blueprint morph disappearing-token colour; absent = architectural redline'),
   }, ['background', 'color', 'accent', 'fontFamily'])
   $defs.doc = obj(MODEL_KEYS.doc, {
     format: { const: FORMAT },
