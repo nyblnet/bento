@@ -42,6 +42,10 @@
  *        HOSTILE document (other docIds, forged ops, oversized values, a second
  *        take, its port stashed in a popup and used after close) gets nothing.
  *   [T7] byte budgets.
+ *   [B5] the security floor: the visit's one history refresh; a file whose
+ *        release the channel's history MARKS as having a known security
+ *        problem never runs its own code, and is offered read-only in the
+ *        newest; a newest release that is itself marked is refused.
  * Mutants: scripts/test-home-web-mutants.mjs (BENTO_HOME_WEB_MUTANT for source,
  * BENTO_HOME_WEB_DIST_MUTANT for built files).
  */
@@ -59,7 +63,7 @@ const ENGINE = process.env.BENTO_BROWSER || 'chromium'
 // (scripts/lib/row-map.mjs). A key this rig does not have is refused here,
 // before anything is built, and a requested section that did not run fails the
 // run at the end: a wrong map can never pass quietly.
-const SECTIONS = ['builds', 't4a', 't4b', 't2', 'b2t9', 'b2header', 'framesrc', 's7']
+const SECTIONS = ['builds', 't4a', 't4b', 'floor', 't2', 'b2t9', 'b2header', 'framesrc', 's7']
 const { parseOnly } = await import(path.join(ROOT, 'scripts/lib/row-map.mjs'))
 const { only: ONLY, unknown } = parseOnly(process.env.BENTO_HW_ONLY, SECTIONS)
 if (unknown.length) { console.log(`  FAIL  BENTO_HW_ONLY names no section of this rig: ${unknown.join(', ')} (it has ${SECTIONS.join(', ')})`); process.exit(1) }
@@ -130,6 +134,9 @@ const futureEntry = {
   pins: { v: 1, blocks: { ...e0.pins.blocks, loader: hex(futureLoader) }, scriptSrc: [`sha256-${b64(futureLoader)}`, e0.pins.scriptSrc[1]] },
 }
 const historyPlus = JSON.stringify({ ...realPayload, releases: [futureEntry, ...realPayload.releases] })
+// the security floor: the same history with 1.2.10 MARKED, fixed by 1.2.99
+const historyMarked = JSON.stringify({ ...realPayload, releases: [futureEntry, ...realPayload.releases],
+  unsafe: [{ version: '1.2.10', fixed: '1.2.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-01' }] })
 
 // a throwaway signing key (build B's "release key")
 const kp = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
@@ -140,6 +147,8 @@ fs.writeFileSync(path.join(work, 'test-key.json'), JSON.stringify(testJwk))
 fs.writeFileSync(path.join(work, 'history-test.json'), await sign(realHistory.payload))
 const SHELL_URL = 'https://bento.page/releases/slides/Bento_Slides.bento.html'
 const manifestFuture = await sign(JSON.stringify({ app: 'bento-slides', version: '1.2.99', sha256: hex(futureShell), url: SHELL_URL, at: futureEntry.at }))
+// a signed manifest naming the MARKED 1.2.10 shell as the newest
+const manifestMarked = await sign(JSON.stringify({ app: 'bento-slides', version: '1.2.10', sha256: hex(shell1210), url: SHELL_URL, at: e0.at }))
 
 // --- builds ------------------------------------------------------------------
 const distMutants = process.env.BENTO_HOME_WEB_DIST_MUTANT ? JSON.parse(process.env.BENTO_HOME_WEB_DIST_MUTANT) : []
@@ -180,8 +189,9 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 ok(!A.info.testKey && B.info.testKey, 'build A carries the release key, build B the throwaway test key')
 
 // [T7] budgets: the library page without the histories it bundles, and the frame page
-// the library's budget: 32 KB for stage 1, 40 KB from stage 2 (the write-back; set in the PR that added it)
-const BUDGET = { library: 40 * 1024, frame: 4 * 1024 }
+// the library's budget: 32 KB for stage 1, 40 KB from stage 2 (the write-back; set in the PR that added it),
+// 44 KB from the security floor (B5: the boot refresh, the marked-release paths; it measured 40.9 KB before them)
+const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
 ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
 ok(A.info.bytes.frame <= BUDGET.frame, `frame page ${A.info.bytes.frame} B is within ${BUDGET.frame} B`)
 const refused = (args) => { try { execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', path.join(work, 'x'), ...args], { stdio: 'pipe' }); return false } catch { return true } }
@@ -237,9 +247,9 @@ if (runs('t4a')) section('[T4] a file runs only in its own verified release (bui
 if (runs('t4a')) {
   const ctx = await context()
   const page = await ctx.newPage()
-  await page.goto(A.library + '/')
   A.s.files.clear() // the channel is empty: every refresh answers 404
   let mark = A.seen.length
+  await page.goto(A.library + '/')
   let u = await open(page, 'deck')
   let fr = await booted(page)
   ok(!!fr && u?.label === 'bento/slides 1.2.10', `the 1.2.10 deck boots in the frame, labelled with its release (${u?.label})`)
@@ -259,8 +269,18 @@ if (runs('t4a')) {
   }
   await new Promise((r) => setTimeout(r, 6000))
   ok((await ui(page)).viewing, 'positive control for [B4]: the booted document is still open after the load check (its realm answers)')
-  ok(releaseRequests(A, mark).length === 0, 'a file from a bundled release costs no request to the release channel')
-  ok(frameRequests(A, mark).length === 1, 'the frame page was fetched once')
+  {
+    // the security floor: one refresh of every app's history per visit, started at boot, and nothing else for this file
+    const hist = (from) => releaseRequests(A, from).map((r) => new URL(r.url).pathname)
+    const visit = hist(mark)
+    ok(visit.includes('/releases/slides/history.json') && visit.every((p) => /^\/releases\/[a-z]+\/history\.json$/.test(p)) && new Set(visit).size === visit.length,
+      `[B5] a file from a bundled release costs only the visit's one history refresh: each app's history once, nothing else (${visit.join(' ')})`)
+    ok(frameRequests(A, mark).length === 1, 'the frame page was fetched once')
+    // a second file in the SAME visit, one that does not verify (it asks for a refresh): still no second request
+    u = await open(page, 'tampered')
+    const again = hist(mark)
+    ok(!!u && !u.viewing && again.length === visit.length, `[B5] the history refresh is made once per visit, however many files open (${again.length} after a second, unverifiable file; ${visit.length} before)`)
+  }
 
   for (const [key, what] of [['tampered', 'one byte flipped in its compressed runtime'], ['forkDeck', 'a loader that is no release\'s'], ['futureDeck', 'a release newer than any held']]) {
     await page.goto(A.library + '/')
@@ -330,6 +350,50 @@ if (runs('t4b')) {
   await page.click('#readonly')
   u = await until(async () => { const v = await ui(page); return /could not be verified/.test(v.problem) ? v : null }, 15000)
   ok(!!u && u.frames === 0, `a newest shell that does not match its pin is refused, and nothing runs (${(u?.problem ?? '').slice(0, 80)})`)
+  await ctx.close()
+}
+
+// ===== [B5] the security floor ===================================================================
+if (runs('floor')) section('[B5] the security floor: a marked release never runs its own code (build B, test key)', 'floor')
+if (runs('floor')) {
+  B.s.files.clear()
+  B.s.files.set('/releases/slides/history.json', await sign(historyMarked))
+  B.s.files.set('/releases/slides/manifest.json', manifestFuture)
+  B.s.files.set('/releases/slides/Bento_Slides.bento.html', futureShell)
+  const ctx = await context()
+  const page = await ctx.newPage()
+  await page.goto(B.library + '/')
+  let mark = B.seen.length
+  let u = await open(page, 'deck')
+  ok(!!u && !u.viewing && u.frames === 0 && frameRequests(B, mark).length === 0 && /bento\/slides 1\.2\.10, which has a known security problem \(BSA-TEST-01\)/.test(u.problem),
+    `[B5] a genuine 1.2.10 file, its release marked by the channel's signed history: its own code never runs, and the page says why (${(u?.problem ?? '').slice(0, 110)})`)
+  ok(/read-only in the newest bento\/slides/.test(u?.readonly ?? '') && !u?.download, '[B5] it is offered read-only in the newest release, with no Download of the marked bytes')
+  await page.click('#readonly')
+  const fr = await booted(page)
+  u = await ui(page)
+  const ro = fr ? await fr.evaluate(() => window.bento.doc.title) : null
+  ok(!!fr && /^Read-only in bento\/slides 1\.2\.99$/.test(u.label) && ro === CANARY, `[B5] on request, its document opens read-only in the newest, unmarked release (${u.label})`)
+  // positive control: the newer file of the unmarked 1.2.99 runs as itself
+  u = await open(page, 'futureDeck')
+  ok(!!(await booted(page)) && u?.label === 'bento/slides 1.2.99', `[B5] positive control: a file of the unmarked 1.2.99 runs in its own release (${u?.label || u?.problem})`)
+
+  // the newest release named by the signed manifest is itself marked: refused, nothing runs
+  B.s.files.set('/releases/slides/manifest.json', manifestMarked)
+  B.s.files.set('/releases/slides/Bento_Slides.bento.html', shell1210)
+  await page.goto(B.library + '/')
+  u = await open(page, 'forkDeck')
+  await page.click('#readonly')
+  u = await until(async () => { const v = await ui(page); return /could not be verified/.test(v.problem) ? v : null }, 15000)
+  ok(!!u && u.frames === 0 && /1\.2\.10, is marked as having a known security problem/.test(u.problem), `[B5] a newest release that is itself marked is refused, and nothing runs (${(u?.problem ?? '').slice(0, 120)})`)
+
+  // the same older, validly signed manifest replayed against a history with no marks: 1.2.10 is not marked, only not the newest
+  B.s.files.set('/releases/slides/history.json', await sign(historyPlus))
+  await page.goto(B.library + '/')
+  u = await open(page, 'forkDeck')
+  await page.click('#readonly')
+  u = await until(async () => { const v = await ui(page); return v.viewing || /could not be verified/.test(v.problem) ? v : null }, 15000)
+  ok(!!u && !u.viewing && u.frames === 0 && /offered 1\.2\.10, which is older than the newest release, 1\.2\.99/.test(u.problem),
+    `[B5] a replayed manifest naming an older release is refused, and nothing runs (${u?.label || (u?.problem ?? '').slice(0, 170)})`)
   await ctx.close()
 }
 

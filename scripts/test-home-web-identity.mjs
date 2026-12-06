@@ -48,6 +48,7 @@ import { K, chainOf, ADDRESS, T, H as HOUR, assertion as softAssertion } from '.
 import { verifyRosterChain, verifyDeletion, ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../kernel/src/roster.ts'
 import { verifyDevice, CEREMONY_CAP_MS, buildDeviceCert, buildWren, buildWatt, parseWatt } from '../kernel/src/devices.ts'
 import { spliceDoc } from '../home/web/src/verify.ts'
+import { scanBlocks, executableScripts } from '../kernel/src/gate1.ts'
 import { anchors, homeWebSrc } from './lib/mutant-anchors.mjs'
 import { b64uEnc, sha256b64u, signStatement } from '../kernel/src/statements.ts'
 
@@ -164,7 +165,7 @@ const FORGE = `<!doctype html><meta charset=utf-8><title>forge</title><script>
 </script>`
 
 /** A fresh browser context: every origin routed, the clock at T0, the sign-in host's account set. */
-async function session(dist, { sEdit = null, account = ADDRESS, status = null, settle = true } = {}) {
+async function session(dist, { sEdit = null, account = ADDRESS, status = null, settle = true, releases = null } = {}) {
   const ctx = await browser.newContext()
   // status: the kill switch's answer (null: 404, unanswered; 'hold': not answered until st.release(); 'abort': no HTTP
   // answer at all, as on a network that blocks the release channel; else a 200 body)
@@ -186,6 +187,17 @@ async function session(dist, { sEdit = null, account = ADDRESS, status = null, s
 
   await ctx.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
   await ctx.route('**/*', (route) => { refused.push(route.request().url()); return route.abort() })
+  // the release channel's files (the security floor: the library refreshes every app's history once per visit).
+  // releases: null = the slides history the build bundles and nothing else; 'abort' = no HTTP answer; else a path -> body map
+  st.releases = releases ?? { 'slides/history.json': readFileSync(historyFile, 'utf8') }
+  st.historyAsked = 0
+  await ctx.route(/^https:\/\/bento\.page\/releases\/(?!home\/)/, (route) => {
+    const p = new URL(route.request().url()).pathname.replace('/releases/', '')
+    if (p.endsWith('/history.json')) st.historyAsked++
+    if (st.releases === 'abort') return route.abort()
+    const body = st.releases[p]
+    return body ? route.fulfill({ status: 200, headers: { 'content-type': p.endsWith('.json') ? 'application/json' : 'text/html; charset=utf-8' }, body }) : route.fulfill({ status: 404, body: '' })
+  })
   // the kill switch's one question per load (home/web/src/offline.ts): unanswered, so the library carries on
   await ctx.route(STATUS_URL, (route) => {
     statusAsked.push(route.request().url())
@@ -1497,6 +1509,34 @@ async function openDoc(st, { name = 'Quarterly plan.bento.html', docId = crypto.
     return f && (await f.evaluate(() => !document.documentElement.hasAttribute('data-bento-frame') && document.readyState !== 'loading')) && f
   }, 15000)
 }
+// ---- the security floor (B5): a release newer than 1.2.10, so 1.2.10 can be MARKED (fixed by it) ---------
+const loader1210 = executableScripts(scanBlocks(shell1210)).find((b) => b.text.includes("inflate('bento-rt')"))
+const at1210 = loader1210.start + loader1210.text.length
+const futureShell = shell1210.slice(0, at1210) + '\n// build 1.2.99\n' + shell1210.slice(at1210)
+const hexOf = async (t) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('hex')
+const b64Of = async (t) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))).toString('base64')
+const realPayload = JSON.parse(JSON.parse(readFileSync(join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/history.json'), 'utf8')).payload)
+const e1210 = realPayload.releases[0]
+const futureLoader = loader1210.text + '\n// build 1.2.99\n'
+const futureEntry = { version: '1.2.99', sha256: await hexOf(futureShell), at: '2026-11-09T00:00:00.000Z',
+  pins: { v: 1, blocks: { ...e1210.pins.blocks, loader: await hexOf(futureLoader) }, scriptSrc: [`sha256-${await b64Of(futureLoader)}`, e1210.pins.scriptSrc[1]] } }
+const FLOOR = {
+  plus: await signEnvelope(JSON.stringify({ ...realPayload, releases: [futureEntry, ...realPayload.releases] })),
+  marked: await signEnvelope(JSON.stringify({ ...realPayload, releases: [futureEntry, ...realPayload.releases],
+    unsafe: [{ version: '1.2.10', fixed: '1.2.99', at: '2026-11-30T00:00:00.000Z', ref: 'BSA-TEST-03' }] })),
+  manifest: await signEnvelope(JSON.stringify({ app: 'bento-slides', version: '1.2.99', sha256: await hexOf(futureShell), url: 'https://bento.page/releases/slides/Bento_Slides.bento.html', at: futureEntry.at })),
+}
+const libraryUi = (st) => st.page.evaluate(() => {
+  const vis = (id) => { const e = document.getElementById(id); return !!e && !e.hidden && e.offsetParent !== null }
+  return { problem: vis('problem-box') ? document.getElementById('problem').textContent : '', label: document.getElementById('doc-label').textContent,
+    viewing: document.body.classList.contains('viewing'), readonly: vis('readonly') }
+})
+/** The document frame now in the page, once its document is written (or null). */
+const docFrameOf = (st, ms = 15000) => until(async () => {
+  const f = st.page.frames().find((x) => x.url().startsWith(FRAME) && !x.isDetached())
+  return f && (await f.evaluate(() => !document.documentElement.hasAttribute('data-bento-frame') && document.readyState !== 'loading')) && f
+}, ms)
+
 /** [served, dropped, gated, prompts] over this tab's opens (idport.ts data-bento-id). */
 const idCounts = (st) => st.page.evaluate(() => (document.documentElement.getAttribute('data-bento-id') || '0 0 0 0').split(' ').map(Number))
 const consentState = (st) => st.page.evaluate(() => document.documentElement.getAttribute('data-bento-consent'))
@@ -2036,6 +2076,53 @@ Object.assign(ROWS, {
       [byEmail === null, 'resolve({email}): null'],
       [hits === 0, `resolve asked the directory nothing (${hits} requests)`],
       [expired === null, 'past its countersign: null'],
+    ]
+  },
+
+  async '[B5 I1] a file whose release is marked never runs, and no identity port is made for it'(dist) {
+    const st = await session(dist, { releases: { 'slides/history.json': FLOOR.marked } })
+    await ceremony(st)
+    await st.page.setInputFiles('#file', { name: 'Marked.bento.html', mimeType: 'text/html', buffer: Buffer.from(deckOf(crypto.randomUUID(), 'A marked release')) })
+    const u = await until(async () => { const v = await libraryUi(st); return v.problem || v.viewing ? v : null }, 15000)
+    const frame = await docFrameOf(st, 3000)
+    const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity).catch((e) => String(e)) : 'no frame'
+    const [served, , , prompts] = await idCounts(st)
+    await close(st)
+    return [
+      [st.historyAsked > 0, `the library refreshed the history this visit (${st.historyAsked} asked): the mark came from the channel`],
+      [!!u && !u.viewing && /known security problem \(BSA-TEST-03\)/.test(u.problem), `the marked 1.2.10 file does not run, and the page says why (${(u?.problem ?? '').slice(0, 100)})`],
+      [present !== 'object' && served === 0 && prompts === 0, `no identity port: the document has no __bentoIdentity (${present}), nothing served or asked (${served} served, ${prompts} prompts)`],
+    ]
+  },
+
+  async '[B5 I2] the history refresh blocked: the file opens writable, with no identity port'(dist) {
+    const st = await session(dist, { releases: 'abort' })
+    await ceremony(st)
+    const frame = await openDoc(st)
+    const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity) : 'no frame'
+    const u = await libraryUi(st)
+    await close(st)
+    return [
+      [!!frame && /^bento\/slides 1\.2\.10/.test(u.label), `the 1.2.10 deck still opens in its own release (${u.label || u.problem})`],
+      [present === 'undefined', `but no identity port: its history was not refreshed this visit (${present})`],
+    ]
+  },
+
+  async '[B5 I3] a file shown read-only in the newest release gets no identity port'(dist) {
+    const st = await session(dist, { releases: { 'slides/history.json': FLOOR.plus, 'slides/manifest.json': FLOOR.manifest, 'slides/Bento_Slides.bento.html': futureShell } })
+    await ceremony(st)
+    // a fork: its loader is no release's, so it is UNKNOWN and is offered read-only in the newest
+    const fork = deckOf(crypto.randomUUID(), 'A fork').replace("inflate('bento-rt')", "inflate('bento-rt') /* a fork */")
+    await st.page.setInputFiles('#file', { name: 'Fork.bento.html', mimeType: 'text/html', buffer: Buffer.from(fork) })
+    const offered = await until(async () => (await libraryUi(st)).readonly, 15000)
+    if (offered) await st.page.click('#readonly')
+    const frame = offered ? await docFrameOf(st) : null
+    const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity) : 'no frame'
+    const u = await libraryUi(st)
+    await close(st)
+    return [
+      [!!frame && /^Read-only in bento\/slides 1\.2\.99$/.test(u.label), `the fork's document opens read-only in the newest release (${u.label || u.problem})`],
+      [present === 'undefined', `with no identity port (${present})`],
     ]
   },
 
@@ -3146,7 +3233,7 @@ const MUTANTS = {
   'fullscreen-kept': ['[W5] consent: in fullscreen the library leaves fullscreen before the dialog is drawn', [
     A('consent.ts', '  if (!document.fullscreenElement) return true\n', '  return true\n')]],
   'consent-by-docid': ['[W6] consent is per open: a second file with the same docId is asked again; resolve is null before it', [
-    A('idport.ts', 'setIdentityHook(({ entry, docId, name, frame }) => {\n', 'const byDoc = new Map<string, Promise<boolean>>()\nsetIdentityHook(({ entry, docId, name, frame }) => {\n'),
+    A('idport.ts', 'setIdentityHook(({ entry, docId, name, frame, release }) => {\n', 'const byDoc = new Map<string, Promise<boolean>>()\nsetIdentityHook(({ entry, docId, name, frame, release }) => {\n'),
     A('idport.ts', '  let decided: Promise<boolean> | null = null\n', '  let decided: Promise<boolean> | null = (docId && byDoc.get(docId)) || null\n'),
     A('idport.ts', '        decided = q.answer\n', '        decided = q.answer\n        if (docId) byDoc.set(docId, decided)\n')]],
   'idle-dropped': ["[W8] sign: idle an hour is 'reauth'; \"Confirm it's you\" from the bar gives a new W in the same open", [
@@ -3239,6 +3326,15 @@ const MUTANTS = {
   'in-use-squeezed-into-bar': ['[N3] the indicator shows the whole address, and Stop is its own target, on a phone with a long file name', [
     A('idport.ts', "    text.id = 'id-in-use-text'\n", "    text.id = 'id-in-use-text'\n    text.style.maxWidth = '40ch'; text.style.overflow = 'hidden'; text.style.textOverflow = 'ellipsis'; text.style.whiteSpace = 'nowrap'\n    box.style.flexWrap = 'nowrap'; box.style.padding = '0'; box.style.border = '0'\n"),
     A('idport.ts', "    document.querySelector('header.bar')!.after(box)\n", "    document.getElementById('close')!.before(box)\n")]],
+  // the security floor (B5)
+  'floor-identity-marked': ['[B5 I1] a file whose release is marked never runs, and no identity port is made for it', [
+    A('library.ts', "let mark = v.verdict === 'genuine' ? v.unsafe : null", 'let mark: UnsafeMark | null = null'),
+    A('library.ts', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null'),
+    A('idport.ts', '  if (!h || markOf(h, release.version) !== null) { count.gated++; show(); return null }\n', '')]],
+  'floor-identity-not-fresh': ['[B5 I2] the history refresh blocked: the file opens writable, with no identity port', [
+    A('library.ts', 'identity: histories.fresh(v.appId) })', 'identity: true })')]],
+  'floor-identity-read-only': ['[B5 I3] a file shown read-only in the newest release gets no identity port', [
+    A('library.ts', 'kept: await entryFor(bytes), identity: false })', 'kept: await entryFor(bytes), identity: true })')]],
   'close-keeps-port': ['[A9] closing the open closes its identity port: a whoami waiting on the dialog never answers', [
     A('library.ts', '  if (__IDENTITY_PORT__) session.identity?.close()\n', '')]],
   // the open's lifecycle: a deleted account still says so (resolve only), a countersign that ran out is not a final null

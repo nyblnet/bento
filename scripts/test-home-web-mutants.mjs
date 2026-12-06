@@ -38,9 +38,26 @@ const MUTANTS = [
     expect: 'a newer history signed with another key does not make the newer file run',
   },
   {
-    name: 'refresh-every-open', why: '[T2] call the channel on every open',
-    src: { file: 'verify.ts', from: "  if (first.verdict === 'genuine') return first\n", to: '' },
-    expect: 'a file from a bundled release costs no request to the release channel',
+    name: 'refresh-every-open', why: '[B5] the history refresh is not once per visit',
+    src: { file: 'verify.ts', from: 'this.refreshing ??= (async () => {', to: 'this.refreshing = (async () => {' },
+    expect: '[B5] the history refresh is made once per visit',
+  },
+  {
+    name: 'floor-run-marked', why: '[B5] a genuine file of a marked release runs its own code',
+    // the verdict's own mark and every later check (openFile, serve): all of them, or the next one stops it
+    src: [{ file: 'library.ts', from: "let mark = v.verdict === 'genuine' ? v.unsafe : null", to: 'let mark: UnsafeMark | null = null' },
+      { file: 'library.ts', from: 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', to: 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null' }],
+    expect: '[B5] a genuine 1.2.10 file, its release marked',
+  },
+  {
+    name: 'floor-newest-marked', why: '[B5] newestShell takes a marked release as the newest',
+    src: { file: 'verify.ts', from: '  if (v.unsafe !== null) return { refuse: `the newest release', to: '  if (false) return { refuse: `the newest release' },
+    expect: '[B5] a newest release that is itself marked is refused',
+  },
+  {
+    name: 'newest-replayed', why: '[B5] newestShell takes an older release from a replayed manifest',
+    src: { file: 'verify.ts', from: '  if (!isNewest(hs, appId, v.release.version)) return', to: '  if (false) return' },
+    expect: '[B5] a replayed manifest naming an older release',
   },
   {
     name: 'post-the-file', why: '[T2] send the file somewhere the CSP still allows',
@@ -137,7 +154,7 @@ const RIG = path.join(ROOT, 'scripts/test-home-web.mjs')
 const base = { ...process.env, BENTO_BROWSER: 'chromium', NODE_NO_WARNINGS: '1' }
 delete base.BENTO_HOME_WEB_MUTANT; delete base.BENTO_HOME_WEB_DIST_MUTANT; delete base.BENTO_HW_ONLY
 
-const plan = MUTANTS.filter((x) => !only.length || only.includes(x.name)).map((m) => ({ m, d: scope.decide(m, m.src ? [`home/web/src/${m.src.file}`] : []) }))
+const plan = MUTANTS.filter((x) => !only.length || only.includes(x.name)).map((m) => ({ m, d: scope.decide(m, [m.src ?? []].flat().map((e) => `home/web/src/${e.file}`)) }))
 for (const { m, d } of plan) if (d.skip) scope.notRerun(m.name, d.why)
 
 // THE CONTROL: the rig unmutated, every section. It must pass, and it is where

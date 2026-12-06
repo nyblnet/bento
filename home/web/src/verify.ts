@@ -9,6 +9,10 @@
 // in the newest signed release, and only when the person asks. Unverifiable
 // code never runs.
 //
+// The security floor (B5): a genuine release MARKED in the signed history as
+// having a known security problem never runs here either. Its verdict carries
+// the mark (gate 1), and newestShell never returns a marked release.
+//
 // Nothing here is new crypto or a new grammar:
 //   - the signature check is the extension's mirror of the kernel's
 //     (home/webext/src/release.js, pinned to kernel/src/update.ts's key by
@@ -22,7 +26,7 @@
 import { verifySigned, verifyManifest, fetchPinned } from '../../webext/src/release.js'
 import {
   acceptHistory, historyProblems, verifyServedHeld, scanBlocks, executableScripts, isDataScript,
-  type History, type HistoryEntry,
+  type History, type HistoryEntry, type UnsafeMark,
 } from '../../../kernel/src/gate1.ts'
 
 export type Jwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string }
@@ -48,7 +52,8 @@ export const MAX_BYTES = 256 * 1024 * 1024
  */
 export class Histories {
   private held = new Map<string, History>()
-  private refreshed = false
+  private refreshing: Promise<Record<string, string>> | null = null
+  private readonly updated = new Set<string>()
   private readonly key: Jwk
   private readonly base: string
   private readonly net: Net
@@ -77,31 +82,43 @@ export class Histories {
   get(appId: string): History | undefined { return this.held.get(appId) }
 
   /**
-   * Fetch every app's history from the signed release channel, at most once
-   * per visit. Called only when a file does not verify against what the build
-   * carries, so a file from a bundled release costs no request at all.
-   * Returns { appId: 'updated' | reason }.
+   * Fetch every app's history from the signed release channel, ONCE per visit:
+   * the library starts it at boot (the security floor: a mark published after
+   * this build was made must reach this visit), and every later caller waits
+   * on the same request. Returns { appId: 'updated' | reason }.
    */
-  async refresh(): Promise<Record<string, string>> {
-    const report: Record<string, string> = {}
-    if (this.refreshed) return report
-    this.refreshed = true
-    await Promise.all(APPS.map(async ({ key, appId }) => {
-      try {
-        const r = await this.net(`${this.base}${key}/history.json`, { cache: 'no-store', credentials: 'omit' })
-        if (!r.ok) { report[appId] = `http ${r.status}`; return }
-        report[appId] = (await this.take(await r.text(), appId)) ?? 'updated'
-      } catch (e) { report[appId] = `unreachable: ${String((e as Error)?.message ?? e)}` }
-    }))
-    return report
+  refresh(): Promise<Record<string, string>> {
+    this.refreshing ??= (async () => {
+      const report: Record<string, string> = {}
+      await Promise.all(APPS.map(async ({ key, appId }) => {
+        try {
+          const r = await this.net(`${this.base}${key}/history.json`, { cache: 'no-store', credentials: 'omit' })
+          if (!r.ok) { report[appId] = `http ${r.status}`; return }
+          report[appId] = (await this.take(await r.text(), appId)) ?? 'updated'
+          if (report[appId] === 'updated') this.updated.add(appId)
+        } catch (e) { report[appId] = `unreachable: ${String((e as Error)?.message ?? e)}` }
+      }))
+      return report
+    })()
+    return this.refreshing
   }
+
+  /**
+   * Whether this visit's refresh reached the channel and took the app's history:
+   * identity is offered only then. The history taken is validly signed and not
+   * behind the one held at the time, but nothing in it proves it is CURRENT.
+   * Held histories last one visit, so on a later visit a replayed older one is
+   * caught only by what this build bundles.
+   */
+  fresh(appId: string): boolean { return this.updated.has(appId) }
 }
 
 /** One executable element, as the frame turns it into a blob: script. */
 export interface PlanStep { tagStart: number; start: number; end: number; text: string; module: boolean }
 
 export type Verdict =
-  | { verdict: 'genuine'; appId: string; release: HistoryEntry; plan: PlanStep[] }
+  /** `unsafe`: the release's mark (below the security floor: its code must never run), or null */
+  | { verdict: 'genuine'; appId: string; release: HistoryEntry; plan: PlanStep[]; unsafe: UnsafeMark | null }
   | { verdict: 'unknown'; reason: string }
 
 /**
@@ -117,7 +134,7 @@ export async function judge(html: string, held: History[]): Promise<Verdict> {
   const plan = executableScripts(scanBlocks(html)).map((b) => ({
     tagStart: b.tagStart, start: b.start, end: b.end, text: b.text, module: (b.type ?? '').toLowerCase() === 'module',
   }))
-  return { verdict: 'genuine', appId: v.app!, release: v.release, plan }
+  return { verdict: 'genuine', appId: v.app!, release: v.release, plan, unsafe: v.unsafe }
 }
 
 /** Judge, and if the file is unknown to what is held, refresh once from the channel and judge again. */
@@ -165,8 +182,8 @@ export function spliceDoc(shell: string, docText: string): string | null {
 /**
  * The newest signed release of an app, as verified bytes: the signed manifest,
  * its pin over the shell, and the shell's own gate 1 verdict against the held
- * history (it must be genuine and that app's). `resolve` maps the signed
- * URL to the one fetched; trust comes from the pins, never from the URL.
+ * history (it must be genuine, that app's, unmarked, and the newest release
+ * that history holds). `resolve` maps the signed URL to the one fetched; trust comes from the pins, never from the URL.
  */
 export async function newestShell(appId: string, hs: Histories, key: Jwk, base: string, net: Net,
   resolve: (url: string) => string | null): Promise<{ html: string; version: string } | { refuse: string }> {
@@ -188,5 +205,17 @@ export async function newestShell(appId: string, hs: Histories, key: Jwk, base: 
   await hs.refresh()
   const v = await judge(html, hs.list())
   if (v.verdict !== 'genuine' || v.appId !== appId) return { refuse: `the signed shell does not verify against the history (${v.verdict === 'unknown' ? v.reason : v.appId})` }
+  // the security floor: never "the newest" if that release is itself marked
+  if (v.unsafe !== null) return { refuse: `the newest release, ${v.release.version}, is marked as having a known security problem (${v.unsafe.ref})` }
+  // and it IS the newest: an older manifest is validly signed too, and one replayed must not
+  // show (or write) a document in a release older than the newest this page holds
+  if (!isNewest(hs, appId, v.release.version)) return { refuse: `the release channel offered ${v.release.version}, which is older than the newest release, ${hs.get(appId)?.releases[0]?.version}` }
   return { html, version: v.release.version }
 }
+
+/**
+ * Is `version` the newest release in the app's held history? A mark's fix is
+ * always in that history and the newest is never marked, so the newest is
+ * at or above every mark's fix.
+ */
+export const isNewest = (hs: Histories, appId: string, version: string): boolean => hs.get(appId)?.releases[0]?.version === version
