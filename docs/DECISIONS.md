@@ -18624,3 +18624,28 @@ called from the identity resolver.
 
 Guarded by `scripts/test-identityport.ts` ([PQ seals], [PQ verifier], [PQ pins])
 and its mutant rig.
+
+## 2026-12-06 — bento/home: the identity build carries the seals and a pinned ML-DSA verifier
+
+- **The agent carries the directory's seals.** It keeps the seals from the same check-in as its countersign and its
+  chain from seq 0, and puts them in its proof. A check-in that brings none drops them. Seals that would make
+  the proof unparseable are dropped and the proof kept.
+- **The verifier.** The resolver uses the browser's WebCrypto when it verifies ML-DSA-65. Otherwise it uses
+  `@noble/post-quantum`, pinned to exactly 0.7.1 in `home/web/package.json` and its lockfile (ML-DSA only, verify
+  only). A build that resolves proofs refuses any other installed version.
+- **Pins.**
+  - A production identity build pins the kernel's `DIRECTORY_PQ_KEYS` (none yet).
+  - A development port build pins only test keys (`--directory-pq-keys`, beside `--directory-keys`). A
+    production post-quantum kid or key there is refused.
+- **Byte budget (D5).** The identity library, without bundled histories, may be at most what it was before ML-DSA
+  (122,046 bytes), plus 25 KB for the verifier, plus the pinned post-quantum keys themselves. Each pinned key is
+  about 2.6 KB of base64url, which the "+25 KB" estimate did not count.
+- **Known gaps before enforcement (for the pre-launch audit).** Pinning a post-quantum key makes seals required.
+  These two gaps must be closed or accepted before that pin ships:
+  - **Native device certificates (dev2) carry no seals.** Only the web check-in (`/v1/home/checkin`) seals. A
+    native host's proofs would be refused by every peer that requires seals, until natives have a check-in path
+    that seals.
+  - **Only the web check-in seals.** A chain is re-attested only when one of its browsers checks in. An account
+    whose browsers are all offline through the 24-hour wait is sealed at its next check-in. Until then, its proofs
+    are refused by peers that require seals. Nothing else (a link, a deletion record, an incident record) carries
+    a seal.

@@ -76,6 +76,15 @@ jobs:
           for app in slides spaces dash type form draw mail; do npm ci --prefix "$app" --no-audit --no-fund & pids+=($!); done
           for p in "${pids[@]}"; do wait "$p"; done
 
+      - name: Restore bento/home's node_modules
+        # The identity build's pinned ML-DSA verifier (home/web/package.json),
+        # installed by the check only when a step it runs builds the identity
+        # library; keyed exactly by its lockfile.
+        uses: actions/cache@v4
+        with:
+          path: home/web/node_modules
+          key: deps-home-web-${{ runner.os }}-node24-${{ hashFiles('home/web/package-lock.json') }}
+
       - name: Restore the pinned browser
         # Playwright and its Chromium, installed by the check only when a step
         # it runs drives a browser; keyed by the file that pins the version.

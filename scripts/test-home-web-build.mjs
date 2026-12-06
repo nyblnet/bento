@@ -122,6 +122,8 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
   for (const d of ['home/web', 'home/webext/src', 'kernel/src', 'scripts/lib']) {
     fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes('node_modules') && !/[/\\](dist|\.mutant-src-|\.identity-node-)/.test(s.slice(path.join(ROOT, d).length)) })
   }
+  // the identity port bundles the ML-DSA verifier home/web/package.json pins: the copy reads the tree's install
+  if (fs.existsSync(path.join(ROOT, 'home/web/node_modules'))) fs.symlinkSync(path.join(ROOT, 'home/web/node_modules'), path.join(copy, 'home/web/node_modules'))
   const pub = async () => Buffer.from(await webcrypto.subtle.exportKey('raw', (await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])).publicKey)).toString('base64url')
   const PINS = { 'dir-1': await pub(), 'dir-2': await pub() }
   const pinsFile = path.join(copy, 'kernel/src/directory-keys.ts')
@@ -198,6 +200,31 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
     refusal(portBuild({ 'test-9': other }), /the production key module cannot be read/, 'identity-port build: a malformed production key module is refused, never read as "none"')
     writePins('export const DIRECTORY_KEYS = {\n')
     refusal(portBuild({ 'test-9': other }), /the production key module cannot be read/, 'identity-port build: a production key module that does not parse is refused')
+    writePins(`export const DIRECTORY_KEYS: Readonly<Record<string, string>> = Object.freeze(${JSON.stringify(PINS)})\n`)
+  }
+  // the post-quantum pins: the kernel's DIRECTORY_PQ_KEYS in production; a port build's TEST file only beside its test P-256 keys
+  {
+    const mldsa = async () => Buffer.from(await webcrypto.subtle.exportKey('raw-public', (await webcrypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])).publicKey)).toString('base64url')
+    const PQPINS = { 'pq-1': { alg: 'ML-DSA-65', pub: await mldsa() } }
+    const withPq = (pq) => writePins(`export const DIRECTORY_KEYS: Readonly<Record<string, string>> = Object.freeze(${JSON.stringify(PINS)})\nexport const DIRECTORY_PQ_KEYS = ${JSON.stringify(pq)}\n`)
+    const prodNoPq = pbuild(['--history', REAL_HISTORY, '--identity'])
+    ok(prodNoPq.status === 0 && JSON.stringify(prodNoPq.info?.directoryPqKids) === '[]', `production, no DIRECTORY_PQ_KEYS export: builds, pinning no post-quantum key (${JSON.stringify(prodNoPq.info?.directoryPqKids)})`)
+    withPq(PQPINS)
+    const prodPq = pbuild(['--history', REAL_HISTORY, '--identity'])
+    ok(prodPq.status === 0 && JSON.stringify(prodPq.info?.directoryPqKids) === '["pq-1"]', `production: the kernel's DIRECTORY_PQ_KEYS are the build's post-quantum pins (${JSON.stringify(prodPq.info?.directoryPqKids)})`)
+    withPq({ 'pq-1': { alg: 'ML-DSA-65' } })
+    refusal(pbuild(['--history', REAL_HISTORY, '--identity']), /DIRECTORY_PQ_KEYS is not/, 'production: a malformed DIRECTORY_PQ_KEYS is refused')
+    withPq(PQPINS)
+    const other = await pub(), otherPq = await mldsa()
+    const pqPort = (pq) => pbuild(['--dev', '--history', REAL_HISTORY, '--identity', '--directory-keys', W(`port-keys-${++n}.json`, JSON.stringify({ 'test-9': other })), '--directory-pq-keys', W(`pq-keys-${++n}.json`, JSON.stringify(pq))])
+    refusal(pqPort({ 'pq-1': { alg: 'ML-DSA-65', pub: otherPq } }), /pq-1 is a production post-quantum key/, 'port build: a test post-quantum file reusing a production kid is refused')
+    refusal(pqPort({ 'pq-9': PQPINS['pq-1'] }), /pq-9 is a production post-quantum key/, 'port build: a production post-quantum key under another kid is refused')
+    const okPq = pqPort({ 'pq-9': { alg: 'ML-DSA-65', pub: otherPq } })
+    ok(okPq.status === 0 && okPq.info?.identityPort === true && JSON.stringify(okPq.info?.directoryPqKids) === '["pq-9"]' && okPq.library?.includes(otherPq),
+      `control: disjoint test post-quantum keys build the port, pinned into the library its resolver runs in (exit ${okPq.status})`)
+    refusal(pqPort({ 'pq-9': { alg: 'ML-DSA-65' } }), /is not \{"<kid>": \{alg, pub\}\}/, 'port build: a malformed test post-quantum file is refused')
+    refusal(pbuild(['--history', REAL_HISTORY, '--identity', '--directory-pq-keys', W(`pq-keys-${++n}.json`, JSON.stringify({ 'pq-9': { alg: 'ML-DSA-65', pub: otherPq } }))]), /--directory-pq-keys/, 'production: --directory-pq-keys is refused')
+    refusal(pbuild(['--dev', '--history', REAL_HISTORY, '--identity', '--directory-pq-keys', W(`pq-keys-${++n}.json`, JSON.stringify({ 'pq-9': { alg: 'ML-DSA-65', pub: otherPq } }))]), /needs --identity --directory-keys/, '--dev --identity --directory-pq-keys without a test P-256 key file: refused')
     writePins(`export const DIRECTORY_KEYS: Readonly<Record<string, string>> = Object.freeze(${JSON.stringify(PINS)})\n`)
   }
   // absent fields: a module that exports nothing, an empty set, no module

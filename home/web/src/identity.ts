@@ -60,7 +60,8 @@
 // session. The person's consent is the library's (consent.ts), never this file's.
 
 import { verifyRosterChain, verifyDeletion, accountAnchor, ROSTER_RP_ID, ROSTER_WEB_ORIGINS, type RosterLink } from '../../../kernel/src/roster.ts'
-import { G_VOUCHER, type PublicIdentity, type SignResult } from '../../../kernel/src/identity.ts'
+import { G_VOUCHER, type PqSeal, type PublicIdentity, type SignResult } from '../../../kernel/src/identity.ts'
+import { parseProof } from '../../../kernel/src/identityport.ts'
 import { verifyDevice, parseDeviceCert, parseWatt, buildWren, buildWret, CEREMONY_CAP_MS, type DeviceProof } from '../../../kernel/src/devices.ts'
 import { b64uEnc, sha256b64u, signStatement } from '../../../kernel/src/statements.ts'
 import type { Assertion } from '../../../kernel/src/webauthn.ts'
@@ -97,7 +98,7 @@ export const ROUTES = Object.freeze({
   /** POST { address } → 200 { nonce }: a single-use challenge for a wren. */
   challenge: '/v1/home/challenge',
   /**
-   * POST { wren, sig, pin? } → 200 { watt, wattSig, signer, assertion, roster, incidents },
+   * POST { wren, sig, pin? } → 200 { watt, wattSig, signer, assertion, roster, incidents, pq? },
    * or 403 { error: 'revoked' | 'retired' | 'cap' | 'unknown', incidents },
    * or 403 { error: 'deleted', deleted: { text, sig } } (the account was deleted; the challenge above answers 410 with the same body).
    */
@@ -133,6 +134,10 @@ export interface Held {
   pin?: string
   /** the roster chain FROM SEQ 0 (verified), for the proof a peer checks: absent on a record an older page wrote, until a check-in fetches it */
   chain0?: RosterLink[]
+  /** the directory's post-quantum seals (kernel pqseal.ts) from the SAME check-in as `watt` and `chain0`: over
+   *  that chain and that watt., carried in the proof unchecked (a peer checks them). Absent while the directory
+   *  sends none, and dropped whenever a check-in brings none or `chain0` is not renewed with them. */
+  pq?: PqSeal[]
 }
 
 /** The routine session's clock, kept with the sign-in (one per W): the last signature and the latest time this browser has read. */
@@ -247,7 +252,7 @@ async function post(net: Net, route: string, body: unknown): Promise<{ status: n
 }
 
 /** What a check-in brought back, before verification. */
-interface Answer { watt: string; wattSig: string; signer: string; assertion: Assertion; roster: RosterLink[]; incidents: unknown[] }
+interface Answer { watt: string; wattSig: string; signer: string; assertion: Assertion; roster: RosterLink[]; incidents: unknown[]; pq?: unknown }
 
 /**
  * Does this answer SAY the account was deleted (D-A4)? 410 or 403, with error
@@ -261,7 +266,18 @@ function saysDeleted(r: { status: number; body: unknown }): boolean {
 function answerOf(b: unknown): Answer | null {
   if (!isObj(b) || !str(b.watt) || !str(b.wattSig) || !str(b.signer) || !isObj(b.assertion) || !Array.isArray(b.roster)) return null
   return { watt: b.watt, wattSig: b.wattSig, signer: b.signer, assertion: b.assertion as unknown as Assertion,
-    roster: b.roster as RosterLink[], incidents: Array.isArray(b.incidents) ? b.incidents : [] }
+    roster: b.roster as RosterLink[], incidents: Array.isArray(b.incidents) ? b.incidents : [], ...(b.pq !== undefined ? { pq: b.pq } : {}) }
+}
+
+/**
+ * The seals to keep with a proof, or null: only when the proof they would join
+ * (this certificate, this countersign, this chain from seq 0) parses with them,
+ * so a malformed `pq` from the directory costs the seals, never the proof.
+ */
+function sealsFor(device: { cert: string; signer: string; assertion: Assertion; watt: string; wattSig: string }, chain0: RosterLink[] | null, pq: unknown): PqSeal[] | null {
+  if (pq === undefined || !chain0) return null
+  const p = parseProof({ device, chain: chain0, pq })
+  return p && p !== 'cap' && p.pq ? p.pq : null
 }
 
 // --- the agent --------------------------------------------------------------------------
@@ -448,9 +464,12 @@ export class Agent {
     if (!v.ok) return (await this.end(h.address, 'invalid', h.Wpub)) ? this.status() : this.load()
     const chain0 = await chainFromSeq0(h, a.roster, pin, this.now())
     const roster = pin === undefined && h.pin !== undefined ? a.roster.slice(await indexOfHead(a.roster, h.pin)) : a.roster
+    // the seals come from this same answer, so they are over this watt. and the chain the directory holds now
+    const pq = sealsFor({ cert: h.cert, signer: a.signer, assertion: a.assertion, watt: a.watt, wattSig: a.wattSig }, chain0, a.pq)
     const next: Held = { ...h, watt: a.watt, wattSig: a.wattSig, signer: a.signer, assertion: a.assertion,
-      expires: v.value.watt.expires, roster, ...(chain0 ? { chain0 } : {}) }
+      expires: v.value.watt.expires, roster, ...(chain0 ? { chain0 } : {}), ...(pq ? { pq } : {}) }
     if (!chain0) delete next.chain0
+    if (!pq) delete next.pq
     // in memory first: a sign-out during the write then deletes after it (IndexedDB runs them in order)
     this.held = next
     // only over the record this check-in renewed: another tab's sign-out or new sign-in stands
@@ -505,6 +524,7 @@ export class Agent {
       if (r.incidents.some((i) => covers(i, cert.ceremonyAt))) return no('incident')
       this.incidentRecs = signedIncidents(r.incidents)
 
+      const pq = sealsFor({ cert: reply.wdev, signer: a.signer, assertion: a.assertion, watt: a.watt, wattSig: a.wattSig }, a.roster, a.pq)
       const held: Held = {
         v: 1, address: cert.address, label, W: k.W, kx: k.kx, Wpub: k.Wpub, kxPub: k.kxPub,
         cert: reply.wdev, signer: a.signer, assertion: a.assertion, watt: a.watt, wattSig: a.wattSig,
@@ -512,8 +532,9 @@ export class Agent {
         // from now on the roster is read from the head the certificate names
         roster: a.roster.slice(await indexOfHead(a.roster, cert.rosHash)),
         pin: cert.rosHash,
-        // the chain from setup, verified above, for the proof a peer checks
+        // the chain from setup, verified above, for the proof a peer checks, and the seals over it
         chain0: a.roster,
+        ...(pq ? { pq } : {}),
       }
       const prev = await this.store.get().then((s) => s.held, () => null)
       await this.store.put(held)          // replaces the old record: the old keys are gone with it
@@ -545,7 +566,7 @@ export class Agent {
     if (!anchor) return null
     return {
       name: h.address, email: h.address, vouchedBy: G_VOUCHER, accountPub: anchor, devicePub: h.Wpub,
-      proof: { device: { cert: h.cert, signer: h.signer, assertion: h.assertion, watt: h.watt, wattSig: h.wattSig }, chain: h.chain0 },
+      proof: { device: { cert: h.cert, signer: h.signer, assertion: h.assertion, watt: h.watt, wattSig: h.wattSig }, chain: h.chain0, ...(h.pq ? { pq: h.pq } : {}) },
     }
   }
 

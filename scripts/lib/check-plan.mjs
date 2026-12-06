@@ -472,6 +472,9 @@ export function annotate(catalog, graph) {
       if (new RegExp(`\\b${a}/dist-single/|['"]${a}['"],\\s*['"]dist-single['"]`).test(text)) shellApps.add(a)
       if (new RegExp(`\\b${a}/node_modules\\b`).test(text) || step.wd === a || step.wd.startsWith(`${a}/`)) needs.add(`install:${a}`)
     }
+    // bento/home's IDENTITY build bundles what home/web/package.json pins (the ML-DSA verifier); its
+    // other builds import nothing from it, so only a step whose OWN script runs build.mjs with --identity installs it
+    if (/\bhome\/web\/build\.mjs\b/.test(own) && /['"`\s]--identity\b/.test(own)) needs.add('install:home/web')
     // test shells (dist-sealtest): the ones the step's own script names, else, when
     // only an imported helper's table names them (lib/sealed-boot.mjs lists all
     // four), the apps the step's own script passes it, else every one listed
