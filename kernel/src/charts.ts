@@ -13,8 +13,8 @@
 //
 // Two render paths, same API as always:
 //   - chartSnapshotSvg(el): static SVG string — editor canvas, thumbs, print.
-//   - mountChart(el, host, fromOption?): live instance — present mode
-//     (tooltips, zoom); with fromOption, animates from that option to its own.
+//   - mountChart(el, host, fromOption?, duration?): live instance — present
+//     mode (tooltips, zoom); with fromOption, animates from that option to its own.
 
 import { anim } from './anim.ts'
 
@@ -737,6 +737,8 @@ const sameShape = (a: Opt, b: Opt): boolean => {
  * Live chart for present mode. Returns a dispose handle. With `fromOption`,
  * the chart animates from that state to its own: same series types tween
  * their values in place; a type change (bar⇄pie) plays a staged sweep.
+ * `duration` (seconds) sets that animation's length; absent = 0.65 in place,
+ * 0.8 staged, as every caller that omits it has always had.
  */
 export function mountChart(
   el: ChartLike,
