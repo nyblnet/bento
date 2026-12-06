@@ -41,6 +41,8 @@ export const APPS: ReadonlyArray<{ key: string; appId: string; name: string; for
 ]
 
 /** The largest file the library reads (the extension's served-path cap). */
+/** Shared wording for a marked release (the library's byte budget) */
+export const KNOWN = 'has a known security problem'
 export const MAX_BYTES = 256 * 1024 * 1024
 
 /**

@@ -122,7 +122,7 @@ const MUTANTS = [
   { name: 'relay-in-library-csp', row: '[L3] the library\'s headers are byte-identical',
     dist: [{ build: 'live', file: 'library/_headers', from: 'frame-src ', to: `connect-src-extra ${RELAY}; frame-src `, all: true }] },
   { name: 'read-only-keeps-session', row: '[L5] read-only: the document is given no live session',
-    src: { file: 'library.ts', from: 'const spliced = spliceDoc(shell.html, withoutSession(doc.text))', to: 'const spliced = spliceDoc(shell.html, doc.text)' } },
+    src: { file: 'library.ts', from: 'const spliced = spliceDoc(newest.html, withoutSession(docText))', to: 'const spliced = spliceDoc(newest.html, docText)' } },
   { name: 'frame-kept-on-close', row: '[L7] closing the document closes the socket its frame held',
     src: { file: 'library.ts', from: '  session.frame.remove()\n', to: '  session.frame.hidden = true\n' } },
   { name: 'sync-host-any', row: '[L3] the build refuses a wildcard sync host',
