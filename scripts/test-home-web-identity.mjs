@@ -2080,18 +2080,19 @@ Object.assign(ROWS, {
   },
 
   async '[B5 I1] a file whose release is marked never runs, and no identity port is made for it'(dist) {
-    const st = await session(dist, { releases: { 'slides/history.json': FLOOR.marked } })
+    const st = await session(dist, { releases: { 'slides/history.json': FLOOR.marked, 'slides/manifest.json': FLOOR.manifest, 'slides/Bento_Slides.bento.html': futureShell } })
     await ceremony(st)
     await st.page.setInputFiles('#file', { name: 'Marked.bento.html', mimeType: 'text/html', buffer: Buffer.from(deckOf(crypto.randomUUID(), 'A marked release')) })
-    const u = await until(async () => { const v = await libraryUi(st); return v.problem || v.viewing ? v : null }, 15000)
-    const frame = await docFrameOf(st, 3000)
+    const u0 = await until(async () => { const v = await libraryUi(st); return v.problem || v.viewing ? v : null }, 15000)
+    const frame = u0?.viewing ? await docFrameOf(st) : null
     const present = frame ? await docCall(frame, () => typeof window.__bentoIdentity).catch((e) => String(e)) : 'no frame'
+    const u = await libraryUi(st)
     const [served, , , prompts] = await idCounts(st)
     await close(st)
     return [
       [st.historyAsked > 0, `the library refreshed the history this visit (${st.historyAsked} asked): the mark came from the channel`],
-      [!!u && !u.viewing && /known security problem \(BSA-TEST-03\)/.test(u.problem), `the marked 1.2.10 file does not run, and the page says why (${(u?.problem ?? '').slice(0, 100)})`],
-      [present !== 'object' && served === 0 && prompts === 0, `no identity port: the document has no __bentoIdentity (${present}), nothing served or asked (${served} served, ${prompts} prompts)`],
+      [!!frame && u.label === 'Read-only in bento/slides 1.2.99', `the marked 1.2.10 file's own code never runs: it opens read-only in the newest (${u.label || u.problem})`],
+      [present === 'undefined' && served === 0 && prompts === 0, `with no identity port: the document has no __bentoIdentity (${present}), nothing served or asked (${served} served, ${prompts} prompts)`],
     ]
   },
 
@@ -3331,6 +3332,8 @@ const MUTANTS = {
     A('library.ts', "let mark = v.verdict === 'genuine' ? v.unsafe : null", 'let mark: UnsafeMark | null = null'),
     A('library.ts', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null'),
     A('idport.ts', '  if (!h || markOf(h, release.version) !== null) { count.gated++; show(); return null }\n', '')]],
+  'm1-identity-read-only': ['[B5 I1] a file whose release is marked never runs, and no identity port is made for it', [
+    A('library.ts', 'kept: await entryFor(bytes), identity: false })', 'kept: await entryFor(bytes), identity: true })')]],
   'floor-identity-not-fresh': ['[B5 I2] the history refresh blocked: the file opens writable, with no identity port', [
     A('library.ts', 'identity: histories.fresh(v.appId) })', 'identity: true })')]],
   'floor-identity-read-only': ['[B5 I3] a file shown read-only in the newest release gets no identity port', [
