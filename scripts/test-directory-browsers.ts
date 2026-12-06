@@ -63,7 +63,7 @@ import { parseLeaf, commitOf } from '../server/directory/src/rosterlog.js'
 import { PQ_ALG, PQ_CONTEXT, chainSealText, deviceSealText } from '../server/directory/src/pqseal.js'
 import { parseProof, parsePqPins, createProofResolver } from '../kernel/src/identityport.ts'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { main as pqkeys } from '../server/directory/pqkeys.mjs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { LIMITS } = workerModule
@@ -1715,27 +1715,28 @@ const statusOf = async (address: string, text: string) => (await api('GET', `${S
   // the offline key tool (pqkeys.mjs): the maintainer's keygen, its pin line, and the secret
   const kd = mkdtempSync(join(tmpdir(), 'pqkeys-'))
   try {
-    const tool = (...a: string[]) => spawnSync(process.execPath, [new URL('../server/directory/pqkeys.mjs', import.meta.url).pathname, ...a], { encoding: 'utf8' })
+    // in process (no child Node): what it logs and what it writes to stdout, apart
+    const tool = async (...a: string[]) => { let stdout = '', out = ''; const status = await pqkeys(a, { log: (l: string) => { stdout += l + '\n' }, out: (x: string) => { out += x } }); return { status, stdout, out } }
     const kf = join(kd, 'pq-key.json')
-    const g = tool('keygen', '--out', kf, '--kid', 'pq-7')
+    const g = await tool('keygen', '--out', kf, '--kid', 'pq-7')
     const file = JSON.parse(readFileSync(kf, 'utf8'))
     ok(g.status === 0 && (statSync(kf).mode & 0o777) === 0o600 && file.alg === 'ML-DSA-65' && file.kid === 'pq-7' && b64uDec(file.seed)!.length === 32,
       `pqkeys keygen writes {kid, alg, seed} with mode 0600 (exit ${g.status})`)
-    ok(!g.stdout.includes(file.seed), 'keygen never prints the seed')
+    ok(!g.stdout.includes(file.seed) && g.out === '', 'keygen never prints the seed')
     const pinLine = g.stdout.split('\n').find((l) => l.startsWith('export const DIRECTORY_PQ_KEYS = ')) ?? ''
     const pins = parsePqPins(JSON.parse(pinLine.replace('export const DIRECTORY_PQ_KEYS = ', '') || 'null'))
     ok(pins !== null && pins['pq-7']?.alg === 'ML-DSA-65' && b64uDec(pins['pq-7'].pub)!.length === 1952, 'it prints the kernel pin line, which the kernel\'s parsePqPins takes')
-    ok(tool('keygen', '--out', kf).status === 2 && JSON.parse(readFileSync(kf, 'utf8')).seed === file.seed, 'keygen refuses to write over an existing key')
-    ok(tool('pin', '--key', kf).stdout.includes(pinLine) && pinLine !== '', 'pin prints the same pin line from the file')
-    const sec = tool('secret', '--key', kf)
-    ok(sec.status === 0 && sec.stdout === file.seed, 'secret writes the seed alone, for wrangler secret put DIR_PQ_KEY')
-    set({ DIR_PQ_KEY: sec.stdout, DIR_PQ_KID: 'pq-7' })
+    ok((await tool('keygen', '--out', kf)).status === 2 && JSON.parse(readFileSync(kf, 'utf8')).seed === file.seed, 'keygen refuses to write over an existing key')
+    ok((await tool('pin', '--key', kf)).stdout.includes(pinLine) && pinLine !== '', 'pin prints the same pin line from the file')
+    const sec = await tool('secret', '--key', kf)
+    ok(sec.status === 0 && sec.out === file.seed && sec.stdout === '', 'secret writes the seed alone, for wrangler secret put DIR_PQ_KEY')
+    set({ DIR_PQ_KEY: sec.out, DIR_PQ_KID: 'pq-7' })
     now += MIN
     const r5 = await checkin(quin, QB)
     const pubKey = await crypto.subtle.importKey('raw-public' as never, b64uDec(pins!['pq-7'].pub)! as BufferSource, { name: 'ML-DSA-65' } as never, false, ['verify'])
     const [c5, w5] = (r5.j.pq ?? []) as Array<Record<string, string>>
     ok(r5.status === 200 && c5?.kid === 'pq-7' && await verifyPq(pubKey, c5.sig, c5.text) && await verifyPq(pubKey, w5.sig, w5.text), 'the directory, given that secret, seals what the printed public key verifies')
-    ok(tool('keygen', '--out', join(kd, 'x.json'), '--kid', 'PQ-1').status === 2 && tool('secret', '--key', join(kd, 'nope.json')).status === 1, 'a bad kid or a missing key file is refused')
+    ok((await tool('keygen', '--out', join(kd, 'x.json'), '--kid', 'PQ-1')).status === 2 && (await tool('secret', '--key', join(kd, 'nope.json'))).status === 1, 'a bad kid or a missing key file is refused')
   } finally { rmSync(kd, { recursive: true, force: true }) }
   // nothing about the seals is stored
   const dump = JSON.stringify([...(await storeOf(quin)).entries()])
