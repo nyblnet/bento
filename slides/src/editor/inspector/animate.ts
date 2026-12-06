@@ -137,17 +137,18 @@ export function buildMorphProps(p: PropsPanel, el: SlideElement) {
         if (Object.keys(next).length) e.morph = next
         else delete e.morph
       }, fin)
-    const deckDur = resolveMorphDuration(doc)
-    row(p, 'Duration', number(
+    // what this element plays with no duration of its own (longer with paths on)
+    const inherited = resolveMorphDuration(doc, { animatePath: el.morph?.animatePath })
+    row(p, 'Morph (s)', number(
       resolveMorphDuration(doc, el.morph),
       0.05,
       (v, fin) => {
         const clamped = Math.round(Math.min(MORPH_DURATION_MAX, Math.max(MORPH_DURATION_MIN, v)) * 100) / 100
-        setMorph({ duration: Math.abs(clamped - deckDur) < 1e-6 ? undefined : clamped }, fin)
+        setMorph({ duration: Math.abs(clamped - inherited) < 1e-6 ? undefined : clamped }, fin)
       },
       { min: MORPH_DURATION_MIN, max: MORPH_DURATION_MAX },
     ))
-    row(p, 'Show Paths', toggle(!!el.morph?.animatePath,
+    row(p, 'Show paths', toggle(!!el.morph?.animatePath,
       (on) => setMorph({ animatePath: on || undefined }, true)))
     if (el.morph?.animatePath) {
       row(p, 'Path color', color(p, morphPathColorFor(doc, slide), (v, fin) =>
@@ -166,9 +167,9 @@ export function buildMorphProps(p: PropsPanel, el: SlideElement) {
         p.host.appendChild(reset)
       }
     }
-    const loopRow = row(p, 'Loop', toggle(!!el.morph?.infinite,
+    // 'Loop morph', not 'Loop': the media panel's playback toggle owns that word
+    row(p, 'Loop morph', toggle(!!el.morph?.infinite,
       (on) => setMorph({ infinite: on || undefined }, true)))
-    loopRow.title = t('Restart and replay this morph continuously while presenting')
   }
 
   // Scrub through the morph on the canvas — from the slide before (0%) to this

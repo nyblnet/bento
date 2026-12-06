@@ -79,6 +79,8 @@ the string `</script>` can never appear and terminate the block.
 | `fontFamily` | `string` | Default font stack. |
 | `codeFontFamily?` | `string` | Font stack for code elements without their own `fontFamily`. Absent = `fontFamily`. New decks set a monospace stack. |
 | `chartPalette?` | `string[]` | Ordered series colors for new charts. Absent = derived from `accent`. |
+| `morphPathColor?` | `string` | Colour of the drawn morph paths (`morph.animatePath`). A plain CSS colour; anything else is ignored. Absent = blueprint blue (`#1D6FA5` on a light slide, `#38BDF8` on a dark one). |
+| `morphExitColor?` | `string` | Colour of removed symbols and their frames in a drawn morph. Same rule. Absent = `#C2572D` light, `#FB923C` dark. |
 | `table?` | `Partial<TableStyle>` | Defaults for newly inserted tables. Omitted properties use the standard table style; existing tables retain their own `style`. |
 | `tokens?` | `DesignTokens` | Design tokens: `{ modes?: string[], mode?: string, set: { [name]: { type, values: { [mode]: value } } } }`, `type` one of `color`, `number` (any dimension), `fontSize`, `opacity` (0..1, shown as %), `fontFamily` (a CSS font stack), `shadow` (`{ x?, y?, blur, color }`). Values are keyed by mode (`'default'` when `modes` is absent); `mode` is the active one. An element binds a property to a token with `themeRefs[path] = '$name'` — the literal stays on the element, exactly as with palette slots, and editing a token or switching `mode` rewrites every bound literal. A literal changed by hand (in any shell) loses its binding and keeps its value. Names match `[A-Za-z][\w.-]*`, at most 64 characters. |
 
@@ -155,6 +157,15 @@ predates a tag unwraps it and keeps the words),
 `valign` (`top|middle|bottom`), `lineHeight`. Optional `letterSpacing` (px) and
 `placeholder` (a dimmed prompt shown while `html` is empty; hidden in
 present/print).
+
+`morph?` (text holding a formula, and `code`): `{ duration?, animatePath?,
+infinite? }`, how this element's symbols morph when the slide's transition is
+`morph`. `duration` is seconds, 0.1 to 30 (absent = the deck's
+`present.morphSeconds`; with that absent too, 0.65, or 1.6 with
+`animatePath`); `animatePath` draws each moving symbol's path and frames what
+was removed while presenting; `infinite` replays the morph while the slide
+stays on screen. The input gate drops values out of range or of the wrong type, and a shell clamps `duration` on read. A shell
+that predates `morph` plays an ordinary morph.
 
 Text also resolves dynamic-field tokens at render time — `{{page}}`,
 `{{pages}}`, `{{title}}`, `{{date}}`, `{{time}}` — with an optional zero-pad

@@ -755,8 +755,10 @@ runs:
       # Per-element morph settings (TextElement.morph and CodeElement.morph:
       # duration [0.1, 30], animatePath, infinite), theme.morphPathColor and
       # theme.morphExitColor defaults, reading-order stagger, Bézier curve
-      # geometry, removed-tray layout, tight untrusted gate bounds, schema and
-      # modelkeys parity, compact round-trip, and CRDT sync.
+      # geometry, removed-tray layout (inside the slide, clear of every other
+      # element, else no tray), the 1.6 s paths default, theme inks through the
+      # colour gate, tight untrusted gate bounds, schema and modelkeys parity,
+      # compact round-trip, and CRDT sync.
       shell: bento-step {0}
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-morph-config.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-morph-config.mjs"

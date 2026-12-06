@@ -5,7 +5,11 @@
 // duration, animatePath, infinite), themeable blueprint path color
 // (`theme.morphPathColor`), and reading-order spatial stagger: model helpers,
 // tight validation bounds [0.1, 30], schema parity, compact round-trip, and
-// CRDT replication.
+// CRDT replication. Also: the 1.6 s default when paths are shown and no
+// duration is named (MORPH_PATHS_DURATION_DEFAULT); the removed tray kept
+// inside the slide and off every other element (below, above, right, left,
+// then shrunk, then no tray); theme inks through the colour gate; old elements
+// without `morph`. The tray measured in a browser: test-slides-morph-tray-browser.mjs.
 //
 //   slides/node_modules/.bin/esbuild scripts/test-slides-morph-config.ts --bundle --platform=node --format=esm --outfile=/tmp/test-slides-morph-config.mjs && node /tmp/test-slides-morph-config.mjs
 
@@ -26,7 +30,10 @@ import {
   MORPH_PATH_BLUE_LIGHT,
   MORPH_PATH_EXIT_DARK,
   MORPH_PATH_EXIT_LIGHT,
+  MORPH_PATHS_DURATION_DEFAULT,
+  blueprintInks,
   blueprintLift,
+  trayObstacles,
   createDisposableScope,
   elementMorph,
   removedLayoutTray,
@@ -70,6 +77,15 @@ console.log('\n1. elementMorph & resolveMorphDuration resolution and clamping\n'
   ok(resolveMorphDuration(base, { duration: 0.02 }) === 0.1, 'per-element duration clamps below 0.1s to 0.1s')
   ok(resolveMorphDuration({ present: { morphSeconds: 2 } }, { animatePath: true }) === 2, 'element.morph without duration falls back to doc.present.morphSeconds')
   ok(resolveMorphDuration(base, { duration: Number.NaN }) === 0.65, 'NaN element duration falls back to deck default')
+
+  // paths on, no duration named anywhere: the longer default, so the paths can be followed
+  ok(MORPH_PATHS_DURATION_DEFAULT === 1.6, 'MORPH_PATHS_DURATION_DEFAULT is 1.6 s')
+  ok(resolveMorphDuration(base, { animatePath: true }) === 1.6, 'paths on, no element or deck duration: 1.6 s, not 0.65')
+  ok(resolveMorphDuration({ present: {} }, { animatePath: true, infinite: true }) === 1.6, 'paths on with an empty present block: still 1.6 s')
+  ok(resolveMorphDuration(base, { animatePath: false }) === 0.65 && resolveMorphDuration(base, { infinite: true }) === 0.65, 'paths off: the deck default 0.65 s stands')
+  ok(resolveMorphDuration({ present: { morphSeconds: 0.65 } }, { animatePath: true }) === 0.65, 'a deck that names its duration keeps it, even at 0.65 s')
+  ok(resolveMorphDuration(base, { animatePath: true, duration: 0.4 }) === 0.4, 'an element duration beats the paths default')
+  ok(resolveMorphDuration(base) === 0.65, 'the deck itself (no element) never takes the paths default')
 
   const txt = defaultText({ morph: { duration: 3.5, animatePath: true } })
   const code = defaultCode({ morph: { duration: 5, infinite: true } })
@@ -154,6 +170,37 @@ console.log('\n3. untrusted gate, modelkeys, and JSON Schema\n')
     morph: { duration: 4 },
   }))
   ok(!('morph' in (slideWithMorph ?? {})) && slideDrops.some((d) => d.path === '/morph'), 'morph on Slide is rejected by untrusted gate')
+
+  for (const bad of ['fast', 7, [], null, true]) {
+    const { result, dropped: d } = withDropReport(() => sanitizeElement({
+      ...defaultCode({ id: 'cb', content: 'x' }),
+      morph: bad,
+    }))
+    ok(!('morph' in (result ?? {})) && d.some((x) => x.path === '/morph'), `a morph that is not an object (${JSON.stringify(bad)}) is dropped`)
+  }
+  for (const bad of [Number.POSITIVE_INFINITY, Number.NaN, -1, '40', 'slow']) {
+    const r = sanitizeElement({
+      ...defaultCode({ id: 'cd', content: 'x' }),
+      morph: { duration: bad, animatePath: true },
+    }) as CodeElement | null
+    ok(r?.morph?.duration === undefined && r?.morph?.animatePath === true, `duration ${JSON.stringify(bad) ?? String(bad)} is dropped, the valid flag stays`)
+  }
+  const coerced = sanitizeElement({ ...defaultCode({ id: 'ce', content: 'x' }), morph: { duration: '2' } }) as CodeElement | null
+  ok(coerced?.morph?.duration === 2, 'a numeric-string duration in range is read as the number (the gate\'s num() rule)')
+
+  // theme inks reach svg paint and CSS custom properties: only a plain colour passes
+  const light = { background: '#FFFFFF' }
+  const dark = { background: '#0B1220' }
+  ok(blueprintInks({ theme: { morphPathColor: '#0F766E', morphExitColor: 'rgb(185, 28, 28)' } } as BentoDoc, light).path === '#0F766E' &&
+    blueprintInks({ theme: { morphExitColor: 'rgb(185, 28, 28)' } } as BentoDoc, light).exit === 'rgb(185, 28, 28)', 'a plain theme colour is the ink')
+  for (const hostile of ['url(https://example.invalid/p.svg#x)', 'var(--x)', 'red;background:url(//e.invalid)', 'image(https://e.invalid)', `#${'0'.repeat(80)}`]) {
+    const inks = blueprintInks({ theme: { morphPathColor: hostile, morphExitColor: hostile } } as BentoDoc, dark)
+    ok(inks.path === MORPH_PATH_BLUE_DARK && inks.exit === MORPH_PATH_EXIT_DARK, `hostile theme ink ${JSON.stringify(hostile.slice(0, 24))} falls back to the dark-slide defaults`)
+  }
+
+  // old files: an element without morph, and a theme without the inks, read as before
+  const plain = sanitizeElement(defaultCode({ id: 'old', content: 'x' })) as CodeElement | null
+  ok(plain !== null && !('morph' in plain) && elementMorph(plain) === undefined && resolveMorphDuration({}, elementMorph(plain)) === 0.65, 'an old element opens with no morph and the 0.65 s default')
 
   const schema = JSON.parse(readFileSync(join(process.cwd(), 'schema/slides.json'), 'utf8'))
   const textMorph = schema.$defs.text.properties.morph
@@ -292,6 +339,78 @@ console.log('\n4. morphPathColorFor and spatialStagger\n')
     trayWrap.slots[2].y > trayWrap.slots[0].y && trayWrap.slots[2].x === trayWrap.slots[0].x,
     'layoutRemovedTray wraps overflow deleted runs onto a second row cleanly',
   )
+
+  // The tray stays inside the slide and off every other element's box.
+  const chipsOf = (t: ReturnType<typeof removedLayoutTray>, bx: ReadonlyArray<{ w: number; h: number }>) =>
+    t.slots.map((s, i) => ({ x: s.x, y: s.y, w: bx[i].w * t.scale, h: bx[i].h * t.scale }))
+  const hit = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const inSlide = (c: { x: number; y: number; w: number; h: number }) =>
+    c.x >= 12 && c.y >= 12 && c.x + c.w <= 1280 - 12 && c.y + c.h <= 720 - 12
+  const chipBoxes = [{ x: 0, y: 0, w: 120, h: 30 }, { x: 0, y: 0, w: 90, h: 30 }]
+  const el = { x: 400, y: 200, w: 400, h: 200 }
+  const clearOf = (t: ReturnType<typeof removedLayoutTray>, obs: Array<typeof el>) => {
+    const chips = chipsOf(t, chipBoxes)
+    const grown = obs.map((o) => ({ x: o.x - 6, y: o.y - 6, w: o.w + 12, h: o.h + 12 }))
+    return chips.length === chipBoxes.length && chips.every((c) => inSlide(c) && !hit(c, el) && !grown.some((o) => hit(c, o)))
+  }
+
+  const under = [{ x: 380, y: 410, w: 500, h: 60 }]
+  const tUp = removedLayoutTray(chipBoxes, el, slideSize, 'left', undefined, under)
+  ok(tUp.side === 'above' && clearOf(tUp, under), `a neighbour right under the element sends the tray above (${tUp.side})`)
+
+  const both = [{ x: 380, y: 410, w: 500, h: 60 }, { x: 380, y: 130, w: 500, h: 60 }]
+  const tSide = removedLayoutTray(chipBoxes, el, slideSize, 'left', undefined, both)
+  ok(tSide.side === 'right' && clearOf(tSide, both), `neighbours above and below send it beside, to the right (${tSide.side})`)
+
+  const three = [...both, { x: 808, y: 150, w: 460, h: 360 }]
+  const tLeft = removedLayoutTray(chipBoxes, el, slideSize, 'left', undefined, three)
+  ok(tLeft.side === 'left' && clearOf(tLeft, three), `blocked below, above and right: it goes left (${tLeft.side})`)
+
+  // a slot only small chips fit: below has 30 px between the element and a neighbour
+  const tight = [
+    { x: 0, y: 432, w: 1280, h: 300 },
+    { x: 0, y: 0, w: 1280, h: 196 },
+    { x: 812, y: 0, w: 468, h: 720 },
+    { x: 0, y: 0, w: 390, h: 720 },
+  ]
+  const tShrink = removedLayoutTray(chipBoxes, el, slideSize, 'left', undefined, tight)
+  ok(tShrink.side !== 'none' && tShrink.scale < 0.82 && clearOf(tShrink, tight), `a gap too small at full size takes a shrunk tray (${tShrink.side} at ${tShrink.scale.toFixed(2)})`)
+
+  const walled = [
+    { x: 0, y: 404, w: 1280, h: 316 },
+    { x: 0, y: 0, w: 1280, h: 197 },
+    { x: 803, y: 0, w: 477, h: 720 },
+    { x: 0, y: 0, w: 398, h: 720 },
+  ]
+  const tNone = removedLayoutTray(chipBoxes, el, slideSize, 'left', undefined, walled)
+  ok(tNone.side === 'none' && tNone.slots.length === 0, `no room anywhere: no tray at all (${tNone.side})`)
+
+  const edge = removedLayoutTray(chipBoxes, { x: 20, y: 20, w: 1240, h: 680 }, slideSize, 'left')
+  ok(edge.side === 'none', `an element filling the slide leaves no tray rather than one off the canvas (${edge.side})`)
+
+  // the obstacles: neighbours count, the element's own surface does not
+  const slide = {
+    elements: [
+      { ...defaultCode({ id: 'self', content: 'x' }), x: 640, y: 226, w: 544, h: 280 },
+      { ...defaultShape('rect', { id: 'card' }), x: 600, y: 180, w: 640, h: 400 },
+      { ...defaultShape('rect', { id: 'bg' }), x: 0, y: 0, w: 1280, h: 720 },
+      { ...defaultShape('rect', { id: 'tile' }), x: 1080, y: 560, w: 140, h: 100 },
+      { ...defaultText({ id: 'cap' }), x: 640, y: 600, w: 400, h: 40 },
+      { ...defaultShape('rect', { id: 'gone' }), x: 640, y: 520, w: 100, h: 20, hidden: true },
+      { ...defaultShape('rect', { id: 'hover' }), x: 640, y: 540, w: 100, h: 20, showOnHover: 'g' },
+      { ...defaultShape('rect', { id: 'turned' }), x: 100, y: 300, w: 200, h: 20, rotation: 90 },
+    ],
+  } as unknown as Parameters<typeof trayObstacles>[0]
+  const region = { x: 640, y: 226, w: 544, h: 280 }
+  const obs = trayObstacles(slide, 'self', region)
+  const has = (x: number, y: number) => obs.some((o) => Math.abs(o.x - x) < 1e-6 && Math.abs(o.y - y) < 1e-6)
+  ok(obs.length === 3 && has(1080, 560) && has(640, 600), `obstacles: the tile, the caption and the turned bar, not self, card, backdrop, hidden or hover-only (${obs.length})`)
+  const turned = obs.find((o) => o.h > 100)
+  ok(!!turned && Math.abs(turned.w - 20) < 1e-6 && Math.abs(turned.h - 200) < 1e-6 && Math.abs(turned.x - 190) < 1e-6, 'a rotated neighbour counts by its turned bounds')
+  const deck = removedLayoutTray([{ x: 0, y: 0, w: 300, h: 26 }, { x: 0, y: 0, w: 200, h: 26 }], region, slideSize, 'left', undefined, obs)
+  const deckChips = chipsOf(deck, [{ w: 300, h: 26 }, { w: 200, h: 26 }])
+  ok(deck.side !== 'none' && deckChips.every((c) => inSlide(c) && !hit(c, region) && !obs.some((o) => hit(c, o))), `the starter deck's code slide: the tray misses the tile and the caption (${deck.side})`)
 }
 
 console.log('\n5. compact round-trip and CRDT replication\n')

@@ -984,8 +984,8 @@ export function startPresentation(
     for (const el of slide?.elements ?? []) {
       const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
       if (node) {
-        applyElementFrame(node, el)
-        resetXform(node)
+        applyElementFrame(node, el) // resets style.transform…
+        resetXform(node) // …so the engine must forget its composed state
       }
     }
   }
@@ -1422,7 +1422,9 @@ export function startPresentation(
     // Morph forward into a morph slide, and un-morph when backing out of one.
     const morphSlide = forward ? doc.slides[toIdx] : doc.slides[fromIdx]
     const morphing = !!(from && morphSlide?.transition === 'morph')
-    const deckMorphDur = morphing ? resolveMorphDuration(doc) : undefined
+    // A chart's data tween follows the deck's morph only when the deck names one:
+    // absent, mountChart keeps its own beats (0.65 s in place, 0.8 s staged).
+    const deckMorphDur = morphing && typeof doc.present?.morphSeconds === 'number' ? resolveMorphDuration(doc) : undefined
     if (morphing) {
       if (!reduceMotion) {
         cancelMorph = runMorph(doc, from!, to, fromIdx, toIdx, forward, () => exited || reduceMotion)
@@ -2375,6 +2377,7 @@ function morphMathSymbols(
   // equals this one's (and where it was skipped, a.w === b.w and the scale is
   // 1 whatever q is). Guard: test-slides-math-morph-browser.mjs.
   const applyAt = (t: number) => {
+    // the symbols' own travel is ease(MORPH_SPRING) per symbol, below
     const q = ease(MORPH_EASE, t) // where the box tween has got to
     const elapsed = t * duration
     const box: SymbolRect = {
@@ -2530,8 +2533,13 @@ function runMorph(
   ) => {
     const duration = resolveMorphDuration(doc, cfg)
 
-    // Box geometry morph (straight-line translate + scale about top-left,
-    // rotation about element centre so p=1 matches applyElementFrame).
+    // Geometry straight from the model — no DOM measuring needed (both sides'
+    // frames are in the doc), so the outgoing section's Reveal styling is
+    // irrelevant. Each matched node animates from the from-slide's frame to its
+    // own via translate+scale about the top-left corner (scale mode like
+    // PowerPoint: text scales instead of reflowing mid-morph), while rotation
+    // pivots about the element's centre so the finished frame is identical to
+    // the one applyElementFrame writes at rest.
     if (a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || (a.rotation ?? 0) !== (b.rotation ?? 0)) {
       const state = { p: 0 }
       node.style.transformOrigin = '0 0'
@@ -2547,6 +2555,15 @@ function runMorph(
           const w = a.w + (b.w - a.w) * p
           const h = a.h + (b.h - a.h) * p
           const r = (a.rotation ?? 0) + ((b.rotation ?? 0) - (a.rotation ?? 0)) * p
+          // Rotate about the element's own CENTRE, spelled out around an origin
+          // of 0 0 rather than by moving the origin. Position and scale want the
+          // top-left (PowerPoint scale mode), but the resting frame that
+          // applyElementFrame writes — a plain `rotate()` with the default centre
+          // origin — must be exactly what p=1 lands on, or a rotated element
+          // snaps the instant the tween completes and the origin flips back.
+          // Measured on the choreography scene: 7deg jumped 4.1px across and
+          // 5.1px up, -6deg the other way, on the frame the morph finished. The
+          // triplet below collapses to identity at p=1, so the two frames agree.
           const cx = b.w / 2
           const cy = b.h / 2
           node.style.transform =
@@ -2562,7 +2579,9 @@ function runMorph(
       })
     }
 
-    // Clipping-frame morph if this element lives inside a clipping frame.
+    // A child of a clipping frame stays clipped by the frame while both travel:
+    // each step maps the frame's box at that moment into the child node as the
+    // box tween above draws it. The resting clip (renderSlide) takes over at the end.
     const fb = b.parentId ? toById.get(b.parentId) : undefined
     if (isFrame(fb) && fb.layout.clip) {
       const fa = fromModel.get(morphKey(fb)) ?? fb
@@ -2585,12 +2604,16 @@ function runMorph(
       })
     }
 
-    // Symbol-level math/code morph plus optional blueprint overlay.
+    // Symbol-level math/code morph (plus the optional blueprint overlay),
+    // layered on top of the box morph above. The from-side offsets come from
+    // the cache captured while that slide was visible — measuring it now would
+    // read zeros (it has no layout).
     let blueprint: Blueprint | undefined
     if (cfg?.animatePath) {
       blueprint = createBlueprint({
         doc,
         slide: toSlide,
+        elementId: b.id,
         host: slideHost,
         fromNode: fromEls.get(id),
         toNode: node,
@@ -2609,7 +2632,7 @@ function runMorph(
 
     blueprint?.finish()
 
-    // Model-driven style morphs (opacity, shape paint, text colour, image crop).
+    // Styles morph straight from the model — exact values, no DOM sniffing.
     if (a.opacity !== b.opacity) {
       anim.fromTo(node, { opacity: a.opacity }, { opacity: b.opacity, duration, ease: MORPH_EASE })
     }
@@ -2624,6 +2647,11 @@ function runMorph(
         anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
       }
     }
+    // A picture's crop (pan + zoom inside its frame) tweens numerically when
+    // BOTH sides carry one — the house style, same as the box above. When only
+    // one side has a crop there is no honest midpoint between "the whole
+    // cover-fitted picture as `fit` says" and a window into it, so the crop
+    // snaps with the slide and only the box morphs (crop.ts lerpCrop).
     if (a.type === 'image' && b.type === 'image' && a.crop && b.crop && !isIdentityCrop(a.crop) && !isIdentityCrop(b.crop)) {
       const img = node.querySelector<HTMLImageElement>('img')
       if (img) {
@@ -2635,6 +2663,7 @@ function runMorph(
         })
         anim.to(state, {
           p: 1, duration, ease: MORPH_EASE,
+          // cssText replaces the whole style: the mirror goes back on each write
           onUpdate() { img.style.cssText = cropImgStyle(lerpCrop(a.crop!, b.crop!, state.p)); img.style.transform = flipOf(b) },
           onComplete() { img.style.cssText = cropImgStyle(b.crop!); img.style.transform = flipOf(b) },
         })

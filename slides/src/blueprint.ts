@@ -12,6 +12,14 @@ export const MORPH_DURATION_DEFAULT = 0.65
 export const MORPH_DURATION_MIN = 0.1
 export const MORPH_DURATION_DECK_MAX = 6
 export const MORPH_DURATION_MAX = 30
+/**
+ * Default seconds for a morph that draws its paths (`morph.animatePath`) when
+ * neither the element nor the deck names a duration. The blueprint staggers
+ * every token in reading order, draws each one's curve and frames what was
+ * removed: at the deck's 0.65 s all of that is over before the eye can follow a
+ * single path, which is the whole point of turning paths on.
+ */
+export const MORPH_PATHS_DURATION_DEFAULT = 1.6
 /** Minimum travel distance (slide px) before a morph has a visible path vector. */
 export const MORPH_PATH_EPSILON = 2
 /** Classic architectural blueprint blue defaults (light vs dark slide). */
@@ -46,6 +54,8 @@ const MORPH_TRAY_GAP_X = 6
 const MORPH_TRAY_GAP_Y = 5
 /** Distance (slide px) between the element bounds and the removed tray. */
 const MORPH_TRAY_OFFSET = 8
+/** Minimum space (slide px) kept between the tray and any other element. */
+const MORPH_TRAY_CLEARANCE = 6
 /** Minimum inset (slide px) from the slide canvas edges when placing the tray. */
 const MORPH_TRAY_EDGE_MARGIN = 12
 
@@ -86,7 +96,8 @@ export interface TimedBox extends StaggerWindow {
 }
 
 export interface TrayLayout {
-  side: 'below' | 'above'
+  /** Where the tray sits against the element; `'none'` = no room anywhere, no tray. */
+  side: 'below' | 'above' | 'right' | 'left' | 'none'
   scale: number
   slots: Point2D[]
 }
@@ -109,11 +120,15 @@ export interface SymbolDiff {
   avoidRect?: SymbolRect
   /** Horizontal tray alignment (`left` for code blocks, `center` for math). */
   trayAlign?: 'left' | 'center'
+  /** Slide-px boxes the removed tray must not touch (trayObstacles). */
+  obstacles?: ReadonlyArray<SymbolRect>
 }
 
 export interface BlueprintConfig {
   doc: Pick<BentoDoc, 'size' | 'theme'>
   slide: Slide | undefined
+  /** The morphing element's id on `slide`: every other element there is a tray obstacle. */
+  elementId?: string
   host: HTMLElement
   fromNode?: HTMLElement
   toNode?: HTMLElement
@@ -189,16 +204,20 @@ export function elementMorph(el?: SlideElement): Morph | undefined {
 /**
  * Resolve the morph duration (seconds) for an element or deck.
  * Per-element `morph.duration` clamps tightly to [0.1, 30]s; when absent,
- * falls back to `doc.present.morphSeconds` (clamped to [0.1, 6]s, default 0.65).
+ * falls back to `doc.present.morphSeconds` (clamped to [0.1, 6]s). With neither
+ * set, the default is 0.65 s, or MORPH_PATHS_DURATION_DEFAULT when the element
+ * draws its paths.
  */
 export function resolveMorphDuration(doc: Pick<BentoDoc, 'present'>, morph?: Morph): number {
   const own = morph?.duration
   if (typeof own === 'number' && Number.isFinite(own)) {
     return Math.min(MORPH_DURATION_MAX, Math.max(MORPH_DURATION_MIN, own))
   }
+  const deck = doc.present?.morphSeconds
+  if (morph?.animatePath && typeof deck !== 'number') return MORPH_PATHS_DURATION_DEFAULT
   return Math.min(
     MORPH_DURATION_DECK_MAX,
-    Math.max(MORPH_DURATION_MIN, doc.present?.morphSeconds ?? MORPH_DURATION_DEFAULT),
+    Math.max(MORPH_DURATION_MIN, deck ?? MORPH_DURATION_DEFAULT),
   )
 }
 
@@ -235,6 +254,23 @@ export function morphExitColorFor(
   return isLightBg(slide?.background ?? doc.theme?.background ?? '#FFFFFF')
     ? MORPH_PATH_EXIT_LIGHT
     : MORPH_PATH_EXIT_DARK
+}
+
+/**
+ * The two inks the overlay paints with, through the colour gate (render.ts
+ * cssColor): a theme colour that is not a plain colour (a url(), var() or
+ * anything longer than a colour needs) falls back to the default for the
+ * slide's background, never to a fetch.
+ */
+export function blueprintInks(
+  doc: Pick<BentoDoc, 'theme'>,
+  slide?: Pick<Slide, 'background'>,
+): { path: string; exit: string } {
+  const light = isLightBg(slide?.background ?? doc.theme?.background ?? '#FFFFFF')
+  return {
+    path: cssColor(morphPathColorFor(doc, slide), light ? MORPH_PATH_BLUE_LIGHT : MORPH_PATH_BLUE_DARK),
+    exit: cssColor(morphExitColorFor(doc, slide), light ? MORPH_PATH_EXIT_LIGHT : MORPH_PATH_EXIT_DARK),
+  }
 }
 
 /** Compare two rectangles in top-to-bottom, left-to-right reading order. */
@@ -303,28 +339,55 @@ export function layoutTokenBoxes(
   }))
 }
 
-/**
- * Arrange deleted token boxes into a quiet horizontal tray positioned cleanly
- * below `avoid` (wrapping across rows when needed), flipping automatically above
- * `avoid` whenever the bottom edge would spill past the slide canvas.
- */
-export function removedLayoutTray(
-  boxes: ReadonlyArray<SymbolRect>,
-  avoid: SymbolRect,
-  slideSize: { width: number; height: number },
-  align: 'left' | 'center' = 'left',
-  scale = MORPH_TRAY_SCALE,
-): TrayLayout {
-  if (!boxes.length) return { side: 'below', scale, slots: [] }
-  const margin = MORPH_TRAY_EDGE_MARGIN
-  const canvasSpan = Math.max(120, slideSize.width - margin * 2)
-  const maxRowW = Math.min(canvasSpan, Math.max(avoid.w, 360))
+/** True when two rectangles overlap (touching edges do not count). */
+function rectsOverlap(a: SymbolRect, b: SymbolRect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
 
-  interface RowItem { index: number; w: number; h: number }
-  interface TrayRow { items: RowItem[]; width: number; height: number }
+/** True when `outer` covers all of `inner`. */
+function rectContains(outer: SymbolRect, inner: SymbolRect): boolean {
+  return outer.x <= inner.x && outer.y <= inner.y &&
+    outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h
+}
+
+/** The axis-aligned box an element's frame covers once its rotation is applied. */
+function rotatedBounds(el: Pick<SlideElement, 'x' | 'y' | 'w' | 'h' | 'rotation'>): SymbolRect {
+  const r = ((el.rotation ?? 0) * Math.PI) / 180
+  if (!r) return { x: el.x, y: el.y, w: el.w, h: el.h }
+  const c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r))
+  const w = el.w * c + el.h * s
+  const h = el.w * s + el.h * c
+  return { x: el.x + el.w / 2 - w / 2, y: el.y + el.h / 2 - h / 2, w, h }
+}
+
+/**
+ * The boxes the removed tray must stay clear of: every other element shown on
+ * `slide`, in slide px. An element whose box covers all of `region` (the
+ * morphing element's own card, frame or backdrop) is a surface the tray sits
+ * on, not a neighbour, so it is left out; so are hidden and hover-only ones.
+ */
+export function trayObstacles(
+  slide: Pick<Slide, 'elements'> | undefined,
+  selfId: string,
+  region: SymbolRect,
+): SymbolRect[] {
+  const out: SymbolRect[] = []
+  for (const el of slide?.elements ?? []) {
+    if (el.id === selfId || el.hidden || el.showOnHover) continue
+    if (!(el.w > 0 && el.h > 0)) continue
+    const box = rotatedBounds(el)
+    if (rectContains(box, region)) continue
+    out.push(box)
+  }
+  return out
+}
+
+interface TrayRow { items: Array<{ index: number; w: number; h: number }>; width: number; height: number }
+
+/** Pack `boxes` (scaled by `scale`) into rows no wider than `maxRowW`. */
+function packTrayRows(boxes: ReadonlyArray<SymbolRect>, scale: number, maxRowW: number): TrayRow[] {
   const rows: TrayRow[] = []
   let current: TrayRow = { items: [], width: 0, height: 0 }
-
   boxes.forEach((box, index) => {
     const w = box.w * scale
     const h = box.h * scale
@@ -339,44 +402,95 @@ export function removedLayoutTray(
     }
   })
   if (current.items.length) rows.push(current)
+  return rows
+}
 
-  const totalH = rows.reduce((sum, row) => sum + row.height, 0) + Math.max(0, rows.length - 1) * MORPH_TRAY_GAP_Y
-  const belowY = avoid.y + avoid.h + MORPH_TRAY_OFFSET
-  const aboveY = avoid.y - MORPH_TRAY_OFFSET - totalH
-  const fitsBelow = belowY + totalH <= slideSize.height - margin
-  const fitsAbove = aboveY >= margin
+/** Tray scales tried in turn when the full-size tray fits nowhere. */
+const MORPH_TRAY_SHRINK = [1, 0.8, 0.6]
 
-  let side: 'below' | 'above' = 'below'
-  let startY = belowY
-  if (!fitsBelow && fitsAbove) {
-    side = 'above'
-    startY = aboveY
-  } else if (!fitsBelow && !fitsAbove) {
-    const spaceBelow = slideSize.height - (avoid.y + avoid.h)
-    const spaceAbove = avoid.y
-    side = spaceAbove > spaceBelow ? 'above' : 'below'
-    const rawY = side === 'above' ? aboveY : belowY
-    startY = Math.max(margin, Math.min(slideSize.height - margin - totalH, rawY))
-  }
+/**
+ * Arrange deleted token boxes into a quiet tray beside `avoid` (the morphing
+ * element), inside the slide and clear of every box in `obstacles` (the other
+ * elements on the slide, see trayObstacles). Tries below, then above, then
+ * right, then left; then the same again at smaller scales; and when nothing
+ * fits returns side `'none'` with no slots, so the removed tokens fade where
+ * they stand instead of landing on someone else's content.
+ */
+export function removedLayoutTray(
+  boxes: ReadonlyArray<SymbolRect>,
+  avoid: SymbolRect,
+  slideSize: { width: number; height: number },
+  align: 'left' | 'center' = 'left',
+  scale = MORPH_TRAY_SCALE,
+  obstacles: ReadonlyArray<SymbolRect> = [],
+): TrayLayout {
+  if (!boxes.length) return { side: 'below', scale, slots: [] }
+  const margin = MORPH_TRAY_EDGE_MARGIN
+  const W = slideSize.width
+  const H = slideSize.height
+  const canvasSpan = Math.max(120, W - margin * 2)
+  const gap = MORPH_TRAY_OFFSET
+  const pad = MORPH_TRAY_CLEARANCE
+  const near = obstacles.map((o) => ({ x: o.x - pad, y: o.y - pad, w: o.w + pad * 2, h: o.h + pad * 2 }))
 
-  const slots: Point2D[] = new Array(boxes.length)
-  let cursorY = startY
-  for (const row of rows) {
-    const rawLeft = align === 'center'
-      ? avoid.x + avoid.w / 2 - row.width / 2
-      : avoid.x
-    const maxLeft = Math.max(margin, slideSize.width - margin - row.width)
-    let cursorX = Math.max(margin, Math.min(maxLeft, rawLeft))
-    for (const item of row.items) {
-      slots[item.index] = {
-        x: cursorX,
-        y: cursorY + (row.height - item.h) / 2,
+  /** Place `rows` with their top at `startY`; `leftOf(row)` gives each row's x. */
+  const place = (rows: TrayRow[], startY: number, leftOf: (row: TrayRow) => number) => {
+    const slots: Point2D[] = new Array(boxes.length)
+    const chips: SymbolRect[] = []
+    let cursorY = startY
+    for (const row of rows) {
+      let cursorX = leftOf(row)
+      for (const item of row.items) {
+        const y = cursorY + (row.height - item.h) / 2
+        slots[item.index] = { x: cursorX, y }
+        chips.push({ x: cursorX, y, w: item.w, h: item.h })
+        cursorX += item.w + MORPH_TRAY_GAP_X
       }
-      cursorX += item.w + MORPH_TRAY_GAP_X
+      cursorY += row.height + MORPH_TRAY_GAP_Y
     }
-    cursorY += row.height + MORPH_TRAY_GAP_Y
+    return { slots, chips }
   }
-  return { side, scale, slots }
+  const height = (rows: TrayRow[]) =>
+    rows.reduce((sum, row) => sum + row.height, 0) + Math.max(0, rows.length - 1) * MORPH_TRAY_GAP_Y
+  /** Every chip inside the slide's margins and clear of the element and its neighbours. */
+  const clear = (chips: SymbolRect[]) => chips.every((c) =>
+    c.x >= margin - 1e-6 && c.y >= margin - 1e-6 &&
+    c.x + c.w <= W - margin + 1e-6 && c.y + c.h <= H - margin + 1e-6 &&
+    !rectsOverlap(c, avoid) && !near.some((o) => rectsOverlap(c, o)))
+
+  for (const shrink of MORPH_TRAY_SHRINK) {
+    const s = scale * shrink
+    // below / above: rows as wide as the element (at least 360), aligned to it
+    const vRows = packTrayRows(boxes, s, Math.min(canvasSpan, Math.max(avoid.w, 360)))
+    const alignedLeft = (row: TrayRow) => {
+      const raw = align === 'center' ? avoid.x + avoid.w / 2 - row.width / 2 : avoid.x
+      return Math.max(margin, Math.min(Math.max(margin, W - margin - row.width), raw))
+    }
+    const vH = height(vRows)
+    const vertical: Array<['below' | 'above', number]> = [
+      ['below', avoid.y + avoid.h + gap],
+      ['above', avoid.y - gap - vH],
+    ]
+    for (const [side, y] of vertical) {
+      const { slots, chips } = place(vRows, y, alignedLeft)
+      if (clear(chips)) return { side, scale: s, slots }
+    }
+    // right / left: rows as wide as the free strip, top-aligned with the element
+    const rightX = avoid.x + avoid.w + gap
+    const leftEdge = avoid.x - gap
+    const sideways: Array<['right' | 'left', number, (row: TrayRow) => number]> = [
+      ['right', W - margin - rightX, () => rightX],
+      ['left', leftEdge - margin, (row) => leftEdge - row.width],
+    ]
+    for (const [side, room, leftOf] of sideways) {
+      if (room <= 0) continue
+      const rows = packTrayRows(boxes, s, room)
+      const y = Math.max(margin, Math.min(H - margin - height(rows), avoid.y))
+      const { slots, chips } = place(rows, y, leftOf)
+      if (clear(chips)) return { side, scale: s, slots }
+    }
+  }
+  return { side: 'none', scale, slots: [] }
 }
 
 /**
@@ -537,19 +651,20 @@ class BlueprintOverlay implements Blueprint {
   private exitSvgTray: SVGGElement | undefined
   private ghostLayer: HTMLDivElement | undefined
   private exitGhostTray: HTMLDivElement | undefined
-  private traySide: 'below' | 'above' = 'below'
+  private traySide: TrayLayout['side'] = 'below'
   private hasExits = false
   private hasEnters = false
 
   constructor(config: BlueprintConfig) {
     this.config = config
-    this.pathInk = cssColor(morphPathColorFor(config.doc, config.slide), MORPH_PATH_BLUE_LIGHT)
-    this.exitInk = cssColor(morphExitColorFor(config.doc, config.slide), MORPH_PATH_EXIT_LIGHT)
+    const inks = blueprintInks(config.doc, config.slide)
+    this.pathInk = inks.path
+    this.exitInk = inks.exit
     this.fromNodes = buildSymbolNodeMap(config.fromNode)
     this.toNodes = buildSymbolNodeMap(config.toNode)
   }
 
-  animateBoxes({ from, to, fromOrigin, toOrigin, avoidRect, trayAlign }: SymbolDiff) {
+  animateBoxes({ from, to, fromOrigin, toOrigin, avoidRect, trayAlign, obstacles }: SymbolDiff) {
     const { duration, doc } = this.config
 
     const exitItems = unmatchedEntries(from, to, fromOrigin)
@@ -571,11 +686,14 @@ class BlueprintOverlay implements Blueprint {
         avoid,
         doc.size,
         trayAlign ?? 'center',
+        undefined,
+        obstacles ?? trayObstacles(this.config.slide, this.config.elementId ?? '', avoid),
       )
       this.traySide = tray.side
       exitRuns.forEach((box, idx) => {
         const items = exitItems.filter((i) => centerInside(i.rect, box.rect))
-        this.drawTrayExit(box, items, tray.slots[idx], tray.scale)
+        // no room for a tray: the removed tokens fade where they stand
+        this.drawTrayExit(box, items, tray.side === 'none' ? undefined : tray.slots[idx], tray.scale)
       })
     }
 
@@ -704,7 +822,8 @@ class BlueprintOverlay implements Blueprint {
     if (this.exitSvgTray || this.exitGhostTray) {
       const svgTray = this.exitSvgTray
       const ghostTray = this.exitGhostTray
-      const dir = this.traySide === 'above' ? -1 : 1
+      // a tray beside the element (or none) holds still; one below or above drifts away
+      const dir = this.traySide === 'above' ? -1 : this.traySide === 'below' ? 1 : 0
       const settle = { p: 0 }
       scope.add(() => anim.killTweensOf(settle))
       anim.to(settle, {
@@ -806,7 +925,7 @@ class BlueprintOverlay implements Blueprint {
   private drawTrayExit(
     { rect: box, delay, duration: markDur }: TimedBox,
     items: ReadonlyArray<KeyedRect>,
-    slot: Point2D,
+    slot: Point2D | undefined,
     trayScale: number,
   ) {
     const svgTray = this.ensureExitSvgTray()
@@ -837,17 +956,17 @@ class BlueprintOverlay implements Blueprint {
       const drawP = ease(MORPH_EASE, clamp01(elapsed / Math.max(markDur, 0.01)))
       const glideP = ease(MORPH_EASE, clamp01(elapsed / Math.max(glideDur, 0.01)))
 
-      const sc = 1 + (trayScale - 1) * glideP
-      const curX = box.x + (slot.x - box.x) * glideP
-      const curY = box.y + (slot.y - box.y) * glideP
+      const sc = slot ? 1 + (trayScale - 1) * glideP : 1
+      const curX = slot ? box.x + (slot.x - box.x) * glideP : box.x
+      const curY = slot ? box.y + (slot.y - box.y) * glideP : box.y
       const tx = curX - box.x * sc
       const ty = curY - box.y * sc
 
       frame.setAttribute('stroke-dashoffset', `${perim * (1 - drawP)}`)
       frame.setAttribute('transform', `translate(${tx} ${ty}) scale(${sc})`)
-      frame.style.opacity = `${0.54 * drawP}`
+      frame.style.opacity = `${0.54 * drawP * (slot ? 1 : 1 - glideP)}`
 
-      const ghostOp = 0.88 - 0.36 * glideP
+      const ghostOp = slot ? 0.88 - 0.36 * glideP : 0.88 * (1 - glideP)
       for (const { el, rect } of ghosts) {
         const relX = rect.x - box.x
         const relY = rect.y - box.y

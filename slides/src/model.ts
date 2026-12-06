@@ -657,7 +657,8 @@ export interface Comment {
 export interface Morph {
   /**
    * Seconds this element's morph takes (0.1–30s).
-   * Absent = inherits `doc.present.morphSeconds` (default 0.65).
+   * Absent = inherits `doc.present.morphSeconds`; with that absent too, 0.65,
+   * or 1.6 when `animatePath` is on (blueprint.ts MORPH_PATHS_DURATION_DEFAULT).
    */
   duration?: number
   /**
@@ -823,7 +824,7 @@ export interface BentoDoc {
      *  Defaults are architectural redline (`#C2572D` light, `#FB923C` dark). */
     morphExitColor?: string
   }
-  /** present-mode chrome; decks with built-in chrome cans turn Reveal's off */
+  /** present-mode chrome; decks with built-in chrome can turn Reveal's off */
   present?: {
     /**
      * Count hidden slides in {{page}}/{{pages}} and the presenter's counter.
