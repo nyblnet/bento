@@ -47,7 +47,7 @@ const MUTANTS = [
     // the verdict's own mark and every later check (openFile, serve): all of them, or the next one stops it
     src: [{ file: 'library.ts', from: "let mark = v.verdict === 'genuine' ? v.unsafe : null", to: 'let mark: UnsafeMark | null = null' },
       { file: 'library.ts', from: 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }', to: 'const markNow = (r: { appId: string; version: string }): UnsafeMark | null => null' }],
-    expect: '[B5] a genuine 1.2.10 file, its release marked',
+    expect: '[B5 H1] a genuine 1.2.10 file, its release marked',
   },
   {
     name: 'floor-newest-marked', why: '[B5] newestShell takes a marked release as the newest',

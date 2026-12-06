@@ -35,7 +35,7 @@
 // Pure: the histories come in as an argument, so node rigs run it unchanged.
 
 import { scanBlocks, isDataScript, markupProblems, type Block, type History } from '../../../kernel/src/gate1.ts'
-import { judge, APPS } from './verify.ts'
+import { judge, APPS, KNOWN, type PlanStep } from './verify.ts'
 
 /** What a save is for, by the picker id the kernel passes (kernel/src/save.ts pickerIdFor). */
 export const PURPOSES = ['bento-doc', 'bento-copy', 'bento-share', 'bento-backup'] as const
@@ -78,7 +78,8 @@ function parts(html: string): Parts | { refuse: string } {
 }
 
 export type Resplice =
-  | { html: string; docText: string; encrypted: boolean; previewDropped: boolean }
+  /** `plan`: the judged result's own code, for serving it (Update this file) */
+  | { html: string; docText: string; encrypted: boolean; previewDropped: boolean; plan: PlanStep[] }
   /**
    * `unsafe`: every other check passed, but the release is marked below the
    * security floor (the mark may have arrived mid-open). It is never written
@@ -141,8 +142,8 @@ export async function resplice(served: string, posted: string, held: History[], 
     return { refuse: 'the data did not survive the splice' }
   }
   // the security floor: nothing is ever written INTO a release marked as having a known security problem
-  if (v.unsafe !== null) return { refuse: `${v.release.version} has a known security problem (${v.unsafe.ref})`, unsafe: { html: out, encrypted } }
-  return { html: out, docText: P.doc.text, encrypted, previewDropped }
+  if (v.unsafe !== null) return { refuse: `${v.release.version} ${KNOWN} (${v.unsafe.ref})`, unsafe: { html: out, encrypted } }
+  return { html: out, docText: P.doc.text, encrypted, previewDropped, plan: v.plan }
 }
 
 /** The title a sealed body carries: the app's name, as the kernel writes it (kernel/src/save.ts). */

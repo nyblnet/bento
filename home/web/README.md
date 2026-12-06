@@ -21,7 +21,17 @@ Stage 1 is **open and present, nothing kept**:
   signed release of its app;
 - the security floor: a release the signed history MARKS as having a known
   security problem (an `unsafe` mark, signed at the release that fixes it)
-  never runs either, and its files are offered read-only in the newest. Once
+  never runs either. Its file opens read-only in the newest release with
+  nothing to press, its live session removed and no identity, with a notice
+  and **Update this file**. An ENCRYPTED file is not shown (its session is
+  inside the ciphertext, where it can't be removed): nothing runs, and the page
+  offers only the update. The update puts the original document exactly (live
+  session included), its language packs and other carried data blocks, and its
+  title (the generic one if encrypted) into the newest shell. It drops the
+  first-page preview, as every save here does. It writes that in place through
+  the open's handle, never over a file that changed on disk (or downloads it
+  as a new file without one), with no backup, and opens it writable.
+  Nothing is written before that click. Once
   per visit, at start, the page refreshes every app's signed history from the
   release channel, so a mark published after the build was made is known; an
   open waits for it at most 4 s, then judges against what it holds, and checks
@@ -235,9 +245,14 @@ from the list, bounded strings, rising numbers), takes one at a time, answers
 saves past a rate with a refusal, and closes a document that keeps sending what
 it does not accept. A save it does not accept gets no answer and no write.
 
-In-place writes and a relay: the production frame has no relay today. Before a
-production build gives the frame one, either the release floor for live rooms
-ships or in-place handle writes are turned off for live opens (export only).
+In-place writes and a relay: the production frame has no relay today, and the
+security floor does not make one safe. A read-only open never has a live
+session, and a release the held history marks never starts. But a release
+marked only in a history this page could not fetch in time still runs, with its
+session, and one marked after it starts keeps running (above). So no
+production build may give the frame a relay until live sessions wait for a
+fresh history, a live open closes when its release is marked, and the relay's
+frame policy has had its own review. None of these exists.
 
 ## Build and run locally
 
@@ -766,9 +781,9 @@ joins as an invited member mints a new member key on every open.
 
 ## Not built yet
 
-- Update on request: re-splicing an old file's document into the newest
-  release, keeping the original bytes as a sibling. A file runs and saves in its
-  own release.
+- Update on request for a file whose release is NOT marked: it runs and saves
+  in its own release. (A marked release's file is updated in place on request,
+  above.)
 - A recovery cache that outlives the tab (see "The document's store").
 - Persisted file handles: a handle lives for one open.
 - Keeping the newest accepted history (and so its marks) across visits: held
