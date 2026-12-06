@@ -48,6 +48,7 @@ import {
   type IdentityProof, type PublicIdentity, type ResolvedIdentity, type SignPurpose, type SignResult,
 } from './identity.ts'
 import { payloadMatchesPurpose } from './statements.ts'
+import { checkPqSeals, type PqVerify } from './pqseal.ts'
 import { verifyRosterChain, accountAnchor, rosterChangedAt, MAX_CHAIN, type RosterLink, type RosterState } from './roster.ts'
 import { verifyDevice, verifyInc, leverCovers, type DeviceProof, type Incident } from './devices.ts'
 import type { PortLike } from './docstoreport.ts'
@@ -118,8 +119,8 @@ const LINK_OPTIONAL = ['signer', 'assertion', 'sig', 'cns', 'cosign', 'voided', 
 // resolve that would not resolve without it. It is reserved now because the
 // key sets above are exact: a field added later would make every agent built
 // before it refuse the WHOLE proof. A malformed `pq` refuses the proof (null),
-// like any other malformed field; a well-formed one with an algorithm no one
-// here knows is accepted and ignored.
+// like any other malformed field; a well-formed one is accepted here, and the
+// resolver checks it only against pins of an algorithm it verifies (pqseal.ts).
 
 /** Most seals one proof carries (a chain seal and a device seal, under up to four keys). */
 export const PQ_MAX_SEALS = 8
@@ -162,9 +163,9 @@ export interface PqPin { alg: string; pub: string }
  * The post-quantum key set an agent pins beside its P-256 directory keys:
  * {"<kid>": {alg, pub}}, the algorithm named with each key so that a later
  * algorithm is a new entry, never a new shape. A key whose algorithm the agent
- * cannot verify is never trusted. This code verifies none, so every pin is
- * shape-checked and otherwise unused: a pin neither requires a seal nor makes
- * one count. Returns the set, or null when it is not one.
+ * cannot verify (pqseal.ts PQ_KNOWN_ALGS) is never trusted and requires
+ * nothing; a key it can verify makes the proof's seals REQUIRED (the resolver,
+ * step 1b). Returns the set, or null when it is not one.
  */
 export function parsePqPins(v: unknown): Readonly<Record<string, PqPin>> | null {
   try {
@@ -189,7 +190,7 @@ export function parsePqPins(v: unknown): Readonly<Record<string, PqPin>> | null 
  * key sets, strings at every leaf, a chain of 1..MAX_CHAIN links, and the
  * optional `pq` seals above), 'cap' when it is over PROOF_MAX_BYTES as UTF-8
  * JSON, or null when it is not a proof at all. Signatures are not checked here
- * (resolveProof does that), and `pq` is never checked anywhere yet.
+ * (the resolver does that, `pq` included, under pqseal.ts's rule).
  */
 export function parseProof(p: unknown): IdentityProof | 'cap' | null {
   try {
@@ -457,11 +458,16 @@ export interface SignedRecord { text: string; sig: string }
 export interface ResolverOptions {
   /** the PINNED directory keys by kid: the only keys any check uses */
   directoryKeys: Readonly<Record<string, string>>
-  /** the pinned POST-QUANTUM directory keys, {"<kid>": {alg, pub}} (parsePqPins).
-   *  Reserved: shape-checked (a malformed set throws here, once), otherwise
-   *  unused. This resolver verifies no post-quantum algorithm, so a pin
-   *  neither requires a proof's `pq` seals nor makes one count. */
+  /** the pinned POST-QUANTUM directory keys, {"<kid>": {alg, pub}} (parsePqPins;
+   *  a malformed set throws here, once). A pin whose algorithm this code
+   *  verifies (pqseal.ts PQ_KNOWN_ALGS: ML-DSA-65) makes the proof's seals
+   *  REQUIRED: a proof without both seals under one such kid resolves null.
+   *  Any other pin is never trusted and requires nothing. */
   directoryPqKeys?: unknown
+  /** the host's post-quantum verifier, used only when the runtime's WebCrypto
+   *  cannot verify the pinned algorithm (pqseal.ts). With neither, a required
+   *  seal cannot be checked and every proof is null: fail closed. */
+  pqVerify?: PqVerify
   /** the passkeys' rp id and the closed origin list (roster.ts) */
   rpId: string
   origins: readonly string[]
@@ -475,7 +481,7 @@ export interface ResolverOptions {
   own?: () => { anchor: string; revoked: false | 'signout' | 'deleted' } | null
 }
 
-export type ResolveMiss = 'no-proof' | 'proof' | 'cap' | 'chain' | 'anchor' | 'fork' | 'device' | 'pub' | 'compose' | 'error'
+export type ResolveMiss = 'no-proof' | 'proof' | 'cap' | 'chain' | 'anchor' | 'pq' | 'fork' | 'device' | 'pub' | 'compose' | 'error'
 
 export interface ProofResolver {
   /** resolve({pub, proof}) for this open: an answer, or null. Never throws. */
@@ -491,6 +497,11 @@ type Best = { hashes: string[]; state: RosterState; links: RosterLink[]; forked:
  * documents (cross-document state is refused, R3). The order is fixed:
  *   1. the chain, FROM SEQ 0, under the pinned keys only (verifyRosterChain
  *      with no pin), and its anchor;
+ *  1b. the post-quantum seals, when a pinned post-quantum key is one this code
+ *      verifies (pqseal.ts checkPqSeals): a chain seal over exactly this
+ *      chain and a device seal over exactly this watt., under one pinned kid.
+ *      Before step 2, so a chain that fails it never becomes, or forks, the
+ *      anchor's longest chain;
  *   2. the LONGEST verified chain this open holds for that anchor: a shorter
  *      one is judged against the longer, so a removal or quarantine any proof
  *      in the room carries reaches every device of that account; two chains
@@ -506,8 +517,9 @@ type Best = { hashes: string[]; state: RosterState; links: RosterLink[]; forked:
  * deletion reaches it as watt. expiry, within 24 h (R1c).
  */
 export function createProofResolver(o: ResolverOptions): ProofResolver {
-  if (o.directoryPqKeys !== undefined && parsePqPins(o.directoryPqKeys) === null)
-    throw new Error('createProofResolver: directoryPqKeys is not {"<kid>": {alg, pub}}')
+  const pqPins = o.directoryPqKeys === undefined ? {} : parsePqPins(o.directoryPqKeys)
+  if (pqPins === null) throw new Error('createProofResolver: directoryPqKeys is not {"<kid>": {alg, pub}}')
+  const pqCheck = { pins: pqPins, ...(o.pqVerify ? { verify: o.pqVerify } : {}) }
   const best = new Map<string, Best>()
   const seenPub = new Map<string, { firstSeen: number; anchor: string }>()
   const seenAddress = new Map<string, string>()
@@ -529,6 +541,9 @@ export function createProofResolver(o: ResolverOptions): ProofResolver {
     if (!ch.ok) return miss('chain')
     const anchor = accountAnchor(ch.value)
     if (anchor === null || !ACCOUNT_ANCHOR_RE.test(anchor)) return miss('anchor')
+
+    // 1b. the post-quantum seals, required under a pin this code verifies
+    if (!(await checkPqSeals(pqCheck, proof.pq, proof.chain.map((l) => l.rip), proof.device.watt))) return miss('pq')
 
     // 2. the longest chain for this anchor in this open; a fork poisons the anchor
     const hashes = ch.value.heads.map((h) => h.hash)

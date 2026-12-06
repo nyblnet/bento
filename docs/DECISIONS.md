@@ -18586,3 +18586,41 @@ is enough). This is the directory half; peers' checks come in their own change.
   the switch on; wait 24 hours; then deploy the agents that require seals.
 
 Guarded by `scripts/test-directory-browsers.ts` (section 5b).
+
+## 2026-12-06 — bento/id: a peer that pins a post-quantum key requires the directory's seals
+
+The directory can now seal each check-in with ML-DSA-65 beside its P-256
+countersign (previous entry). This is the peer half: `kernel/src/pqseal.ts`,
+called from the identity resolver.
+
+- **The rule.** When an agent pins at least one post-quantum directory key
+  (`directoryPqKeys`) whose algorithm this code verifies (today only
+  ML-DSA-65), a proof resolves only if both seals are present under ONE such
+  pinned kid, and both verify:
+  - a chain seal over exactly the proof's chain, from seq 0;
+  - a device seal over exactly the proof's `watt.`.
+  - The seals must be labelled with that kid and algorithm and signed with the
+    context `bento/id pq seal v1`.
+  - The P-256 checks still run unchanged, so the result is an AND, never an OR.
+- **Pins and seals that count for nothing.** A pin whose algorithm this code
+  does not verify is never trusted and requires nothing. A seal under an
+  unpinned kid or an unverified algorithm is ignored. With no verified pin,
+  seals are not read.
+- **Order.** The seals are checked right after the chain, before it can
+  become (or fork) the anchor's longest chain. A proof that fails them
+  cannot poison the anchor.
+- **Verifier.**
+  - Native WebCrypto is used when `SubtleCrypto.supports` says it can import
+    the key and verify with a context.
+  - Otherwise the host's injected verifier (`pqVerify`) is used. The kernel
+    bundles no post-quantum library; the web host bundles one.
+  - With neither, every proof is null. It is never P-256 alone.
+  - Key and signature lengths are checked before any verifier runs.
+- **Enforcement starts with the pin.** Nothing pins a post-quantum key yet.
+  Pinning one in `kernel/src/directory-keys.ts` is a later kernel change, and
+  it follows the deploy order: deploy the directory with seals switched on,
+  wait 24 hours so every live browser has checked in and been sealed, then
+  release the builds that pin the key.
+
+Guarded by `scripts/test-identityport.ts` ([PQ seals], [PQ verifier], [PQ pins])
+and its mutant rig.

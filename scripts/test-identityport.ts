@@ -38,12 +38,21 @@
 //                   makes no network request and lapses with the watt.
 //   [tofu]          firstSeen and changed are per open
 //   [PQ absent]     a proof without `pq` is judged as before, returned as given
-//   [PQ unknown]    well-formed seals, any algorithm name: accepted, ignored,
-//                   never rescue a proof that fails on its P-256 half
+//   [PQ unknown]    with no post-quantum pin, well-formed seals of any
+//                   algorithm: accepted, ignored, never rescue a proof that
+//                   fails on its P-256 half
 //   [PQ malformed]  a present but malformed `pq` refuses the proof
 //   [PQ duplicate]  one seal per algorithm, key and kind
 //   [PQ size]       per-seal bounds, at most PQ_MAX_SEALS, counted in the cap
-//   [PQ pins]       the post-quantum pin set's shape; a pin requires nothing yet
+//   [PQ pins]       the post-quantum pin set's shape; a pin of an algorithm
+//                   this code does not verify requires nothing
+//   [PQ seals]      a pinned ML-DSA-65 key REQUIRES both seals under one
+//                   pinned kid, over exactly this chain and this watt., with
+//                   the context, really signed (pqseal.ts); the P-256 half is
+//                   still required; a proof failing it never touches the
+//                   longest chain; the directory's own sealer agrees
+//   [PQ verifier]   native WebCrypto when SubtleCrypto.supports says so, else
+//                   the host's injected verifier; neither fails closed
 //   [PQ 1.3.1]      the bento/slides 1.3.1 kernel (git archive of the release
 //                   commit; missing is a FAIL) agrees on every proof without
 //                   `pq`, and its sessions carry one with seals unchanged
@@ -884,11 +893,162 @@ section('[PQ pins]', 'the post-quantum key set: {"<kid>": {alg, pub}}, shape-che
   ok(threw === badPins.length, `a malformed set: createProofResolver throws (${threw}/${badPins.length})`)
   const plain = await answer({ pub: W.pub, proof: clone(good) })
   ok(await answer({ pub: W.pub, proof: clone(good) }, { directoryPqKeys: {} }) === plain, 'an empty set: the same answer')
-  // this code verifies no post-quantum algorithm: a pin neither requires a seal nor makes one count
-  ok(await answer({ pub: W.pub, proof: clone(good) }, { directoryPqKeys: pins }) === plain, 'pinned ML-DSA-65: a proof WITHOUT seals resolves as before (a pin requires nothing yet)')
-  ok(await answer({ pub: W.pub, proof: withPq(good, [seal({ sig: 'A' }), wseal({ sig: 'A' })]) }, { directoryPqKeys: pins }) === plain,
-    'pinned ML-DSA-65: seals that cannot be valid change nothing (none is checked yet)')
-  ok(await answer({ pub: W.pub, proof: withPq(await proofOf(badRip), [seal(), wseal()]) }, { directoryPqKeys: pins }) === 'null', 'pinned, with seals under the pinned kid: a bad rip. is still null')
+  // a pin of an algorithm this code does not verify is never trusted and requires nothing
+  const unknownPins = { 'pq-2': pins['pq-2'], 'pq-3': { alg: 'ML-DSA-99', pub } }
+  ok(await answer({ pub: W.pub, proof: clone(good) }, { directoryPqKeys: unknownPins }) === plain, 'pinned SLH-DSA and an unknown ML-DSA-99 only: a proof WITHOUT seals resolves as before')
+  ok(await answer({ pub: W.pub, proof: withPq(good, [seal({ kid: 'pq-2', alg: 'SLH-DSA-SHA2-128s', text: 'pqc.v1.2.' + 'A'.repeat(43) + '.pq-2', sig: 'A' })]) }, { directoryPqKeys: unknownPins }) === plain,
+    'pinned unknown algorithms: a seal that cannot be valid under one changes nothing (never checked, never trusted)')
+  ok(await answer({ pub: W.pub, proof: withPq(await proofOf(badRip), [seal(), wseal()]) }, { directoryPqKeys: unknownPins }) === 'null', 'pinned unknown algorithms, with seals: a bad rip. is still null')
+  // a pinned ML-DSA-65 key is one this code verifies: seals become required ([PQ seals])
+  ok(await answer({ pub: W.pub, proof: clone(good) }, { directoryPqKeys: pins }) === 'null', 'pinned ML-DSA-65 beside SLH-DSA: a proof WITHOUT seals is null')
+}
+
+section('[PQ seals]', 'a pinned ML-DSA-65 key requires both seals, under one pinned kid, over exactly this proof')
+{
+  clock = NOW
+  const S = await import(join(KS, 'pqseal.ts'))
+  const te = new TextEncoder()
+  const ctx = te.encode(S.PQ_SEAL_CONTEXT)
+  const gen = async () => {
+    const kp = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' } as never, true, ['sign', 'verify'])) as CryptoKeyPair
+    return { kp, pub: Buffer.from(await crypto.subtle.exportKey('raw-public' as never, kp.publicKey)).toString('base64url'),
+      seed: Buffer.from(await crypto.subtle.exportKey('raw-seed' as never, kp.privateKey)).toString('base64url') }
+  }
+  const K1 = await gen(), K2 = await gen()
+  const sign = async (key: CryptoKey, text: string, context = ctx) => Buffer.from(await crypto.subtle.sign({ name: 'ML-DSA-65', context } as never, key, te.encode(text))).toString('base64url')
+  type Proofish = { device: { watt: string }; chain: Array<{ rip: string }> }
+  const sealsFor = async (p: unknown, o: { key?: CryptoKey; kid?: string; alg?: string; rips?: string[]; watt?: string; context?: Uint8Array; textKid?: string } = {}) => {
+    const q = p as Proofish, key = o.key ?? K1.kp.privateKey, kid = o.kid ?? 'pq-1', tk = o.textKid ?? kid
+    const ct = await S.chainSealText(o.rips ?? q.chain.map((l) => l.rip), tk), wt = await S.deviceSealText(o.watt ?? q.device.watt, tk)
+    return [{ alg: o.alg ?? 'ML-DSA-65', kid, text: ct, sig: await sign(key, ct, o.context) }, { alg: o.alg ?? 'ML-DSA-65', kid, text: wt, sig: await sign(key, wt, o.context) }]
+  }
+  const PINS = { 'pq-1': { alg: 'ML-DSA-65', pub: K1.pub } }
+  const good = await proofOf(base)
+  const plain = await answer({ pub: W.pub, proof: clone(good) })
+  const [cs, ws] = await sealsFor(good)
+  const pinned = (q: unknown, pins: unknown = PINS, o: Record<string, unknown> = {}) => answer(q, { directoryPqKeys: pins, ...o })
+  ok(JSON.parse(plain)?.fields === 'g1', 'positive control: the proof resolves with no pin')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ws]) }) === plain, 'pinned pq-1, both seals real: the same answer as before')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [ws, cs]) }) === plain, 'in either order')
+  const z = resolver({ directoryPqKeys: PINS })
+  ok(await z.resolve({ pub: W.pub, proof: clone(good) }) === null && z.stats.nulls.pq === 1, 'no seals at all: null, counted as pq')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs]) }) === 'null', 'the chain seal alone: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [ws]) }) === 'null', 'the device seal alone: null')
+  // over exactly this chain
+  const removedProof = await proofOf(removed, { signer: 'pk2' })
+  ok(JSON.parse(await answer({ pub: W.pub, proof: clone(removedProof) }))?.fields === 'g1', 'control: the three-link removal chain resolves with no pin')
+  const [rcs, rws] = await sealsFor(removedProof)
+  ok(await pinned({ pub: W.pub, proof: withPq(removedProof, [rcs, rws]) }) !== 'null', 'control: sealed over its own chain, it resolves pinned')
+  ok(await pinned({ pub: W.pub, proof: withPq(removedProof, [cs, rws]) }) === 'null', 'a chain seal over another chain (the two-link one): null')
+  const [pcs] = await sealsFor(removedProof, { rips: removedProof.chain.slice(0, 2).map((l: { rip: string }) => l.rip) })
+  ok(await pinned({ pub: W.pub, proof: withPq(removedProof, [pcs, rws]) }) === 'null', 'a chain seal over a prefix of the chain: null')
+  const [, ows] = await sealsFor(good, { watt: (await proofOf(base, { loggedAt: C + 1000 })).device.watt as string })
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ows]) }) === 'null', 'a device seal over another watt.: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [{ ...cs, text: cs.text + 'x' }, ws]) }) === 'null', 'a chain seal text not exactly the expected one: null')
+  // under one pinned kid, the algorithm it is pinned for
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { kid: 'pq-2' })) }) === 'null', 'seals under a kid that is not pinned (same key): null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { textKid: 'pq-2' })) }) === 'null', 'seals whose texts name another kid than their own: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { kid: 'pq-2', textKid: 'pq-1' })) }) === 'null', 'seals labelled pq-2 over texts naming pq-1: null (the label is the kid it is checked under)')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { alg: 'ML-DSA-87' })) }) === 'null', 'seals labelled with another algorithm: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { key: K2.kp.privateKey })) }) === 'null', 'seals made by another key under the pinned kid: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { context: new Uint8Array(0) })) }) === 'null', 'seals made without the context string: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, await sealsFor(good, { context: te.encode('bento/id pq seal v2') })) }) === 'null', 'seals made under another context string: null')
+  const flip = (sig: string) => { const b = Buffer.from(sig, 'base64url'); b[100] ^= 1; return b.toString('base64url') }
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [{ ...cs, sig: flip(cs.sig) }, ws]) }) === 'null', 'a chain seal with one bit flipped: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, { ...ws, sig: flip(ws.sig) }]) }) === 'null', 'a device seal with one bit flipped: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [{ ...cs, sig: Buffer.from(cs.sig, 'base64url').subarray(0, 3308).toString('base64url') }, ws]) }) === 'null', 'a signature one byte short: null')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ws]) }, { 'pq-1': { alg: 'ML-DSA-65', pub: K1.pub.slice(0, -4) } }) === 'null', 'a pinned key of the wrong length: every proof null (fail closed)')
+  // two pinned kids: either may seal (a rotation), but one kid carries both seals
+  const TWO = { ...PINS, 'pq-2': { alg: 'ML-DSA-65', pub: K2.pub } }
+  const [cs2, ws2] = await sealsFor(good, { key: K2.kp.privateKey, kid: 'pq-2' })
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs2, ws2]) }, TWO) === plain, 'pq-1 and pq-2 pinned, seals under pq-2: resolves (a rotation)')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ws, cs2, ws2]) }, TWO) === plain, 'seals under both: resolves')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ws2]) }, TWO) === 'null', 'the chain seal under pq-1 and the device seal under pq-2: null (one kid carries both)')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs2, ws2]) }) === 'null', 'seals under pq-2 when only pq-1 is pinned: null')
+  // unknown algorithms beside: ignored either way
+  const extra = [seal({ alg: 'SLH-DSA-SHA2-128s', kid: 'pq-9', sig: 'A' }), wseal({ alg: 'XQ-DSA', kid: 'pq-9', sig: 'A' })]
+  ok(await pinned({ pub: W.pub, proof: withPq(good, [cs, ws, ...extra]) }, { ...PINS, 'pq-9': { alg: 'SLH-DSA-SHA2-128s', pub: K2.pub } }) === plain, 'seals under an algorithm not verified here, beside good ones: ignored')
+  ok(await pinned({ pub: W.pub, proof: withPq(good, extra) }, { ...PINS, 'pq-9': { alg: 'SLH-DSA-SHA2-128s', pub: K2.pub } }) === 'null', 'only seals under the unverified algorithm\'s kid: null (they count for nothing)')
+  // the P-256 half is still required: the seals are an AND
+  const tampered = withPq(good, [cs, ws]) as { device: Record<string, string> }; tampered.device.cert = tampered.device.cert.replace('wdev.', 'wdev.x')
+  ok(await pinned({ pub: W.pub, proof: tampered }) === 'null', 'good seals, a tampered certificate: null')
+  const bad = await proofOf(badRip)
+  ok(await pinned({ pub: W.pub, proof: withPq(bad, await sealsFor(bad)) }) === 'null', 'good seals over a chain with a rip. by an unpinned P-256 key: null')
+  const badW = await proofOf(base, { wattBy: 'dirOther' })
+  ok(await pinned({ pub: W.pub, proof: withPq(badW, await sealsFor(badW)) }) === 'null', 'good seals over a watt. signed by another P-256 key: null')
+  ok(await pinned({ pub: W2.pub, proof: withPq(good, [cs, ws]) }) === 'null', 'good seals do not bind the proof to another pub: null')
+  // a proof failing the seals never becomes (or forks) the anchor's longest chain
+  const fork = await proofOf(withCk)
+  ok(JSON.parse(await answer({ pub: W.pub, proof: clone(fork) }))?.fields === 'g1', 'control: a chain forking from the base at seq 1 resolves alone')
+  const rv = resolver({ directoryPqKeys: PINS })
+  const r1 = await rv.resolve({ pub: W.pub, proof: clone(fork) })
+  const r2 = await rv.resolve({ pub: W.pub, proof: withPq(good, [cs, ws]) })
+  ok(r1 === null && r2 !== null && rv.stats.forks === 0 && rv.stats.nulls.pq === 1, `an unsealed fork first, then the sealed proof: the sealed one resolves, no fork recorded (${JSON.stringify(rv.stats)})`)
+  const rx = resolver()
+  await rx.resolve({ pub: W.pub, proof: clone(fork) })
+  ok(await rx.resolve({ pub: W.pub, proof: clone(good) }) === null && rx.stats.forks === 1, 'contrast, unpinned: the fork first poisons the anchor')
+  // the directory's own sealer (server/directory/src/pqseal.js) and this verifier agree
+  const DS = await import(join(ROOT, 'server/directory/src/pqseal.js'))
+  let same = 0
+  for (let n = 1; n <= 5; n++) {
+    const rips = Array.from({ length: n }, (_, i) => `rip.${i}.` + 'x'.repeat(i * 7))
+    if (await DS.chainSealText(rips, 'pq-1') === await S.chainSealText(rips, 'pq-1') && await DS.deviceSealText(rips[0], 'pq-4') === await S.deviceSealText(rips[0], 'pq-4')) same++
+  }
+  ok(same === 5 && DS.PQ_CONTEXT === S.PQ_SEAL_CONTEXT && DS.PQ_ALG === 'ML-DSA-65', 'the directory\'s seal texts and context are this verifier\'s (chains of 1 to 5 links)')
+  const made = await DS.checkinSeals({ PQ_SEALS: 'on', DIR_PQ_KEY: K1.seed, DIR_PQ_KID: 'pq-1' }, removedProof.chain.map((l: { rip: string }) => l.rip), removedProof.device.watt)
+  ok(await pinned({ pub: W.pub, proof: withPq(removedProof, made) }) !== 'null' && await pinned({ pub: W.pub, proof: withPq(removedProof, made) }) === await answer({ pub: W.pub, proof: clone(removedProof) }),
+    'seals the directory makes at a check-in resolve here, pinned, to the unpinned answer')
+}
+
+section('[PQ verifier]', 'native WebCrypto when SubtleCrypto.supports says so, else the injected verifier; neither fails closed')
+{
+  clock = NOW
+  const S = await import(join(KS, 'pqseal.ts'))
+  const te = new TextEncoder()
+  const kp = (await crypto.subtle.generateKey({ name: 'ML-DSA-65' } as never, true, ['sign', 'verify'])) as CryptoKeyPair
+  const pub = Buffer.from(await crypto.subtle.exportKey('raw-public' as never, kp.publicKey)).toString('base64url')
+  const good = await proofOf(base)
+  const sign = async (t: string) => Buffer.from(await crypto.subtle.sign({ name: 'ML-DSA-65', context: te.encode(S.PQ_SEAL_CONTEXT) } as never, kp.privateKey, te.encode(t))).toString('base64url')
+  const ct = await S.chainSealText(good.chain.map((l: { rip: string }) => l.rip), 'pq-1'), wt = await S.deviceSealText(good.device.watt as string, 'pq-1')
+  const sealed = withPq(good, [{ alg: 'ML-DSA-65', kid: 'pq-1', text: ct, sig: await sign(ct) }, { alg: 'ML-DSA-65', kid: 'pq-1', text: wt, sig: await sign(wt) }])
+  const PINS = { 'pq-1': { alg: 'ML-DSA-65', pub } }
+  const plain = await answer({ pub: W.pub, proof: clone(good) })
+  const SC = globalThis.SubtleCrypto as unknown as { supports?: unknown }
+  const realSupports = SC.supports
+  ok(typeof realSupports === 'function' && S.nativeVerifies('ML-DSA-65') === true && S.nativeVerifies('ML-DSA-99') === false, 'this Node: SubtleCrypto.supports says it verifies ML-DSA-65, and not a made-up algorithm')
+  let calls = 0
+  const spy = (r: (a: string, p: Uint8Array, m: Uint8Array, s: Uint8Array, c: Uint8Array) => unknown) =>
+    (a: string, p: Uint8Array, m: Uint8Array, s: Uint8Array, c: Uint8Array) => { calls++; return r(a, p, m, s, c) }
+  const honest = spy((a, p, m, s, c) => S.nativeVerify(a, p, m, s, c))
+  ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: honest }) === plain && calls === 0, 'native available: it is used, the injected verifier is never called')
+  try {
+    for (const [what, sup] of [['supports says no', () => false], ['no supports at all', undefined], ['supports throws', () => { throw new Error('x') }],
+      ['supports imports the key but cannot verify with a context', (op: string) => op === 'importKey']] as const) {
+      SC.supports = sup
+      calls = 0
+      ok(S.nativeVerifies('ML-DSA-65') === false, `${what}: not native`)
+      ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS }) === 'null', `${what}, nothing injected: a well-sealed proof is null (fail closed, never P-256 alone)`)
+      ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: honest }) === plain && calls === 2, `${what}: the injected verifier checks both seals (${calls} calls)`)
+    }
+    SC.supports = () => false
+    const args: unknown[][] = []
+    const record = (a: string, p: Uint8Array, m: Uint8Array, s: Uint8Array, c: Uint8Array) => { args.push([a, p.length, new TextDecoder().decode(m), s.length, new TextDecoder().decode(c)]); return S.nativeVerify(a, p, m, s, c) }
+    await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: record })
+    ok(JSON.stringify(args) === JSON.stringify([['ML-DSA-65', 1952, ct, 3309, S.PQ_SEAL_CONTEXT], ['ML-DSA-65', 1952, wt, 3309, S.PQ_SEAL_CONTEXT]]),
+      'the injected verifier gets the algorithm, the raw 1,952-byte key, the seal text, the 3,309-byte signature and the context')
+    ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: () => false }) === 'null', 'an injected verifier that says no: null')
+    ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: () => { throw new Error('boom') } }) === 'null', 'one that throws: null, never a throw out of resolve')
+    ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: () => 1 as unknown as boolean }) === 'null', 'one that answers truthy but not true: null')
+    ok(await answer({ pub: W.pub, proof: clone(good) }, { directoryPqKeys: PINS, pqVerify: () => true }) === 'null', 'even a verifier that says yes to everything cannot pass a proof WITHOUT seals')
+    const yes = () => true
+    ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: PINS, pqVerify: yes }) === plain, 'control: a yes-verifier passes the sealed proof')
+    const short = withPq(good, (sealed as { pq: Array<Record<string, string>> }).pq.map((x) => ({ ...x, sig: Buffer.from(x.sig, 'base64url').subarray(0, 3308).toString('base64url') })))
+    ok(await answer({ pub: W.pub, proof: short }, { directoryPqKeys: PINS, pqVerify: yes }) === 'null', 'a yes-verifier still never sees a 3,308-byte signature: the lengths are checked first')
+    ok(await answer({ pub: W.pub, proof: clone(sealed) }, { directoryPqKeys: { 'pq-1': { alg: 'ML-DSA-65', pub: pub.slice(0, -4) } }, pqVerify: yes }) === 'null', 'nor a pinned key of the wrong length')
+  } finally {
+    SC.supports = realSupports
+  }
+  ok(S.nativeVerifies('ML-DSA-65') === true, 'supports is put back')
 }
 
 section('[PQ 1.3.1]', 'the released kernel (bento/slides 1.3.1) and this one agree on every proof without `pq`')
