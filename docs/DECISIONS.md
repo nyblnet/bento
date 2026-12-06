@@ -18400,3 +18400,25 @@ document really is live. **Provisional:** asked of the document at runtime.
 - The line has its own element, so it never overwrites a save message.
 
 Guarded by `scripts/test-home-web-live.mjs` `[Lj]`, `[Lk]`, `[Ln]` and `[L5]`.
+
+## 2026-12-06 — slides: a deck's brand logo is a picture, never markup
+
+`doc.theme.brand` (#1082) lets a deck replace the editor top bar's mark and
+wordmark. The bar is the app's own chrome, so what a document puts there is
+held to the narrowest form that does the job.
+
+- **A logo is an image data URI** (`data:image/png|jpeg|webp|gif|avif|svg+xml`)
+  or an `asset:` reference whose stored value is one, drawn only through an
+  `<img>`. An SVG logo is a `data:image/svg+xml` URI: an image document, so
+  nothing in it reaches the app's page. Raw markup is not a logo source, even
+  sanitized, and neither is a remote URL or any other `data:` type.
+- **Field by field.** A brand whose logo fails keeps its valid name and other
+  logo. Replace from JSON, restore and loadDoc drop a bad field and report it;
+  a file that carries one keeps the value, per format additivity, and the
+  bar shows the default mark.
+- **The editor sets it** in the Deck section (Brand name, Logo, Dark logo,
+  Remove brand); the pickers use the image-insert path, so a logo gets the
+  same checks and shrinking as any picture.
+
+Guarded by `scripts/test-slides-brand.ts` and
+`scripts/test-slides-brand-browser.mjs`.

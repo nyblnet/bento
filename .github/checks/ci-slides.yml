@@ -187,6 +187,11 @@ jobs:
         # primary in both themes, and N language rebuilds leaving one set of
         # window/document listeners and bar observers.
         run: node scripts/test-slides-topbar-browser.mjs
+      - name: Deck brand in Chromium
+        # The top bar draws a brand logo only as an <img>, 20px tall, light and
+        # dark; an old file with markup opens on the default mark; the Deck
+        # section's Brand rows set, change and remove it with undo; save → reopen.
+        run: node scripts/test-slides-brand-browser.mjs
       - name: A slide can be dragged to the end of the sidebar in Chromium
         # #761: the gap after the last thumbnail and the New slide button both
         # accept a slide drag and land it last, its states travelling with it;

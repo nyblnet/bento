@@ -35,6 +35,7 @@ function ok(cond: boolean, msg: string) {
 }
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
+const SVG_URI = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E'
 const el = (o: Record<string, unknown>) => ({ id: 'e', x: 0, y: 0, w: 10, h: 10, ...o })
 const doc = (o: Partial<BentoDoc>): BentoDoc =>
   ({ format: 'bento/slides', version: 1, title: 't', slides: [], ...o } as unknown as BentoDoc)
@@ -46,7 +47,7 @@ console.log('every reference form keeps its asset')
       'img': PNG, 'poster': PNG, 'vid': PNG, 'svg': '<svg/>',
       'gram': '{}', 'thm': '{}', 'font': PNG, 'layout-img': PNG,
       'embed-view': '<svg/>', 'embed-doc': '{"rows":[]}',
-      'brand-logo': '<svg/>', 'brand-logo-dark': PNG,
+      'brand-logo': SVG_URI, 'brand-logo-dark': PNG,
     },
     theme: {
       background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif',
@@ -74,7 +75,7 @@ console.log('every reference form keeps its asset')
   // an embed or brand whose logo is INLINE names no asset at all
   const inline = doc({
     assets: { orphan: PNG },
-    theme: { background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif', brand: { logo: '<svg/>', logoDark: PNG } },
+    theme: { background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif', brand: { logo: SVG_URI, logoDark: PNG } },
     slides: [{ id: 's', elements: [
       el({ id: 'e', type: 'embed', app: 'web', view: '<svg/>', doc: { rows: [] } }) ] } as never],
   })
@@ -140,7 +141,7 @@ console.log('\na document with no assets map is handed back untouched')
 
 console.log('\nbrand assets are interned into doc.assets and deduplicated')
 {
-  const SVG = '<svg viewBox="0 0 32 32"><rect width="32" height="32" fill="#123456"/></svg>'
+  const SVG = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#123456"/></svg>')
   const already = doc({
     assets: { b: SVG },
     theme: { background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif', brand: { logo: 'asset:b', name: 'acme' } },
@@ -148,15 +149,22 @@ console.log('\nbrand assets are interned into doc.assets and deduplicated')
   ok(internBrandAssets(already) === already, 'existing asset:<key> brand logo → same object')
 
   const inline = doc({
-    assets: { existing: PNG, orphan: '<svg/>' },
+    assets: { existing: PNG, orphan: SVG_URI },
     theme: { background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif', brand: { logo: SVG, logoDark: PNG, name: 'acme' } },
   })
   const interned = internBrandAssets(inline)
   ok(interned !== inline, 'inline brand logos → returns a shallow copy')
   ok(inline.theme.brand?.logo === SVG, 'original doc is not mutated')
   const logoRef = interned.theme.brand?.logo ?? ''
-  ok(logoRef.startsWith('asset:') && interned.assets?.[logoRef.slice(6)] === SVG, 'inline SVG logo is interned into doc.assets')
+  ok(logoRef.startsWith('asset:') && interned.assets?.[logoRef.slice(6)] === SVG, 'inline data:image/svg+xml logo is interned into doc.assets')
   ok(interned.theme.brand?.logoDark === 'asset:existing', 'inline data:image logo reuses existing identical asset key')
+  // raw markup is never a logo, so it is never interned either
+  const MARKUP = '<svg viewBox="0 0 32 32"><rect width="32" height="32"/></svg>'
+  const withMarkup = doc({
+    theme: { background: '#fff', color: '#000', accent: '#f00', fontFamily: 'sans-serif', brand: { logo: MARKUP, logoDark: 'data:text/html,<svg/>' } },
+  })
+  ok(internBrandAssets(withMarkup) === withMarkup && withMarkup.assets === undefined,
+    'raw <svg> markup and a non-image data: URI are left alone, never interned into doc.assets')
   const pruned = pruneUnusedAssets(interned)
   ok(!!pruned.assets?.[logoRef.slice(6)] && !!pruned.assets?.existing && !pruned.assets?.orphan,
     'after interning + pruning, interned brand assets survive and orphans are dropped')

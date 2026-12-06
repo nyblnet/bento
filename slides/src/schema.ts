@@ -101,8 +101,8 @@ export function buildSchema(version: string): JsonSchema {
         } } },
     }, ['set']),
     brand: obj(MODEL_KEYS.themeBrand, {
-      logo: { type: 'string', maxLength: LIMITS.markup, description: 'topbar logo mark: "asset:<key>", raw "<svg…>" markup, or "data:image/…" URI' },
-      logoDark: { type: 'string', maxLength: LIMITS.markup, description: 'dark-chrome variant of logo; falls back to logo' },
+      logo: { type: 'string', maxLength: LIMITS.markup, pattern: '^(asset:|data:image/)', description: 'topbar logo picture: "asset:<key>" or a "data:image/…" URI (an SVG logo is data:image/svg+xml); drawn as an image, never as markup' },
+      logoDark: { type: 'string', maxLength: LIMITS.markup, pattern: '^(asset:|data:image/)', description: 'dark-chrome variant of logo, same forms; falls back to logo' },
       name: str(LIMITS.scalar, 'topbar wordmark label; omit for default "bento/slides", empty string for mark only'),
     }),
   }, ['background', 'color', 'accent', 'fontFamily'])

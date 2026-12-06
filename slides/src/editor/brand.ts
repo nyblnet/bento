@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Editor topbar brand rendering (`doc.theme.brand`) with strict sanitization
-// and backwards-compatible fallback to the built-in `bento/slides` mark.
+// Editor topbar brand rendering (`doc.theme.brand`), with a fallback to the
+// built-in `bento/slides` mark. A logo is only ever an <img> of an image data
+// URI (brand.ts resolveLogo): never markup inserted into the app's DOM.
 
-import { cleanSvgChildren } from '../../../kernel/src/svgsafe.ts'
-import { isValidName, resolveLogo, type Logo } from '../brand'
+import { isValidName, resolveLogo } from '../brand'
 import type { BentoDoc } from '../model'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
-const NUM_PX = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/
 
 /** Built-in bento/slides 20×20 mark — the fallback when no custom logo applies. */
 function defaultLogoMark(extraClass?: string): SVGSVGElement {
@@ -48,61 +47,6 @@ function defaultWordmark(): HTMLElement {
   return label
 }
 
-function parsePx(raw: string | null): number | undefined {
-  const match = NUM_PX.exec(raw ?? '')
-  const value = match ? Number(match[1]) : 0
-  return value > 0 ? value : undefined
-}
-
-/** Ensure an SVG logo scales cleanly to the 20px-tall topbar slot. */
-function normalizeSvgBox(svg: SVGSVGElement): void {
-  if (!svg.hasAttribute('viewBox')) {
-    const width = parsePx(svg.getAttribute('width'))
-    const height = parsePx(svg.getAttribute('height'))
-    if (width && height) svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
-  }
-  if (svg.hasAttribute('viewBox')) {
-    svg.removeAttribute('width')
-    svg.removeAttribute('height')
-  } else {
-    svg.setAttribute('width', '20')
-    svg.setAttribute('height', '20')
-  }
-}
-
-/**
- * Sanitize untrusted `<svg>` markup for the topbar slot.
- *
- * `scopeStyle: null` refuses both `<style>` blocks and inline `style="..."`
- * attributes so author CSS can never escape to the top-level page (e.g.
- * `@media`, `@keyframes`, `:root` overrides, or `position: fixed`), and
- * `refuseAttrs` strips `class` (no host `.ed-*` class hijacking) and
- * `overflow` (keeps painting inside the 20px logo box).
- */
-function buildSvgMark(src: string, extraClass?: string): SVGSVGElement | undefined {
-  const parsed = new DOMParser().parseFromString(src, 'text/html')
-  cleanSvgChildren(parsed.body, {
-    scopeStyle: null,
-    remoteHref: false,
-    strictValues: true,
-    dataAttrs: false,
-    refuseTags: ['a'],
-    refuseAttrs: ['class', 'overflow'],
-  })
-  const rawSvg = Array.from(parsed.body.children).find((el) => el.localName.toLowerCase() === 'svg')
-  if (!rawSvg) return undefined
-
-  const svg = document.importNode(rawSvg, true) as SVGSVGElement
-  normalizeSvgBox(svg)
-  svg.removeAttribute('id')
-  svg.removeAttribute('tabindex')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.setAttribute('focusable', 'false')
-  svg.classList.add('ed-logo-mark')
-  if (extraClass) svg.classList.add(extraClass)
-  return svg
-}
-
 /** Build an embedded `<img>` mark, falling back to the default mark if decoding fails. */
 function buildImgMark(src: string, extraClass?: string): HTMLImageElement {
   const img = document.createElement('img')
@@ -115,19 +59,15 @@ function buildImgMark(src: string, extraClass?: string): HTMLImageElement {
   return img
 }
 
-function buildMark(logo: Logo | undefined, extraClass?: string): Element | undefined {
-  if (!logo) return undefined
-  return logo.kind === 'svg' ? buildSvgMark(logo.src, extraClass) : buildImgMark(logo.src, extraClass)
+function buildMark(src: string | undefined, extraClass?: string): Element | undefined {
+  return src ? buildImgMark(src, extraClass) : undefined
 }
 
+/** The resolved top-bar branding: image data URIs and the wordmark text. */
 export interface Brand {
-  light?: Logo
-  dark?: Logo
+  light?: string
+  dark?: string
   name?: string
-}
-
-function isEqualLogo(current: Logo | undefined, next: Logo | undefined): boolean {
-  return current?.kind === next?.kind && current?.src === next?.src
 }
 
 /** Resolve the effective topbar branding for `doc`, for cheap change detection on `store.on('doc')`. */
@@ -144,8 +84,8 @@ export function resolveBrand(doc: BentoDoc): Brand {
 export function isEqual(current: Brand | undefined, next: Brand): boolean {
   if (!current) return false
   return current.name === next.name
-    && isEqualLogo(current.light, next.light)
-    && isEqualLogo(current.dark, next.dark)
+    && current.light === next.light
+    && current.dark === next.dark
 }
 
 /**

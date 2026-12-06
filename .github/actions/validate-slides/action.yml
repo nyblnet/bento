@@ -751,3 +751,13 @@ runs:
       # and every intake from file open to live sync. Four mutants turn it red.
       shell: bento-step {0}
       run: node scripts/test-slides-alpha-refs.ts
+    - name: Deck brand rig
+      # doc.theme.brand: a logo is an image data URI or an asset holding one,
+      # never markup (as the value, in an asset, inside another data: type).
+      # Replace from JSON, restore, file open and paste refuse or ignore it,
+      # an old file with markup falls back to the default mark, and the brand
+      # rides live sync ops and the snapshot merge.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-brand.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-brand.mjs"
+        node "$RUNNER_TEMP/test-slides-brand.mjs"

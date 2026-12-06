@@ -3566,12 +3566,14 @@
             "logo": {
               "type": "string",
               "maxLength": 4194304,
-              "description": "topbar logo mark: \"asset:<key>\", raw \"<svg…>\" markup, or \"data:image/…\" URI"
+              "pattern": "^(asset:|data:image/)",
+              "description": "topbar logo picture: \"asset:<key>\" or a \"data:image/…\" URI (an SVG logo is data:image/svg+xml); drawn as an image, never as markup"
             },
             "logoDark": {
               "type": "string",
               "maxLength": 4194304,
-              "description": "dark-chrome variant of logo; falls back to logo"
+              "pattern": "^(asset:|data:image/)",
+              "description": "dark-chrome variant of logo, same forms; falls back to logo"
             },
             "name": {
               "type": "string",

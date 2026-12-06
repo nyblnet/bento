@@ -80,19 +80,42 @@ const compact = parseDocInputReport(JSON.stringify({ compact: true, slides: [{ e
 ok(!!compact && !('evilUnknownDocKey' in (compact.doc as any)), 'a compact document passes the same gate (unknown key dropped)')
 ok(!!compact && (compact.doc as any).docId === 'LIVE-DOCID-123', 'a compact document keeps the open deck’s identity too')
 
-// theme.brand: embedded SVG (>1 KB), asset ref, data:image/* and name survive; remote URLs & unknown keys drop
+// theme.brand: an image data URI (>1 KB), an asset ref and the name survive;
+// markup, remote URLs, other data: types and unknown keys drop
 {
-  const bigSvg = `<svg viewBox="0 0 32 32">${'<rect width="1" height="1"/>'.repeat(60)}</svg>`
+  const bigSvgUri = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${'<rect width="1" height="1"/>'.repeat(60)}</svg>`)
   const d = newDoc() as any
   d.assets = { darkMark: 'data:image/png;base64,iVBORw0KGgo=' }
-  d.theme.brand = { logo: bigSvg, logoDark: 'asset:darkMark', name: 'acme/decks' }
+  d.theme.brand = { logo: bigSvgUri, logoDark: 'asset:darkMark', name: 'acme/decks' }
   const res = parseDocInputReport(JSON.stringify(d), { live, fit: false })
   const internedRef = res?.doc.theme.brand?.logo ?? ''
-  ok(!!res && internedRef.startsWith('asset:') && res.doc.assets?.[internedRef.slice(6)] === bigSvg,
-    'theme.brand.logo inline SVG >1 KB survives the gate and is interned into doc.assets')
+  ok(!!res && internedRef.startsWith('asset:') && res.doc.assets?.[internedRef.slice(6)] === bigSvgUri,
+    'theme.brand.logo data:image/svg+xml URI >1 KB survives the gate and is interned into doc.assets')
   ok(!!res && res.doc.theme.brand?.logoDark === 'asset:darkMark', 'theme.brand.logoDark asset:<key> survives the document gate')
   ok(!!res && res.doc.theme.brand?.name === 'acme/decks', 'theme.brand.name survives the document gate')
   ok(!!res && res.report.dropped.length === 0, 'valid theme.brand reports zero drops')
+
+  // raw markup is never a logo: refused at the gate, never interned
+  const markup = newDoc() as any
+  markup.theme.brand = {
+    logo: '<svg viewBox="0 0 32 32"><rect width="32" height="32"/></svg>',
+    logoDark: '<?xml version="1.0"?>\n<svg><circle r="4"/></svg>',
+    name: 'acme',
+  }
+  const mRes = parseDocInputReport(JSON.stringify(markup), { live, fit: false })
+  ok(!!mRes && mRes.doc.theme.brand?.logo === undefined && mRes.doc.theme.brand?.logoDark === undefined,
+    'raw <svg> markup in theme.brand.logo / logoDark is dropped by the gate')
+  ok(!!mRes && !Object.values(mRes.doc.assets ?? {}).some((v) => /<svg/i.test(String(v))),
+    'raw <svg> markup is never interned into doc.assets')
+  ok(!!mRes && mRes.doc.theme.brand?.name === 'acme', 'the brand name survives beside a dropped markup logo (field by field)')
+  ok(!!mRes && ['/theme/brand/logo', '/theme/brand/logoDark'].every((p) => mRes.report.dropped.some((x: any) => x.path === p)),
+    'both dropped markup logos are reported')
+
+  // markup inside a data: URI that is not image/svg+xml
+  const disguised = newDoc() as any
+  disguised.theme.brand = { logo: 'data:text/html,<svg onload=x()>', logoDark: 'data:application/xml;base64,PHN2Zy8+' }
+  const dRes = parseDocInputReport(JSON.stringify(disguised), { live, fit: false })
+  ok(!!dRes && dRes.doc.theme.brand === undefined, 'markup inside a non-image data: URI is refused (the whole brand empties and goes)')
 
   const bad = newDoc() as any
   bad.theme.brand = {

@@ -10,6 +10,7 @@ import { ROW_TIPS } from './controls'
 import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
 import { CODE_SCOPES, DEFAULT_CODE_COLORS } from '../../code'
+import { buildBrandProps } from './brand'
 
   // --- builders ---------------------------------------------------------------
 
@@ -173,6 +174,8 @@ export function buildSlidePanel(p: PropsPanel) {
   // so the visible ones do not renumber as you toggle slides during rehearsal.
   row(p, 'Number hidden slides', toggle(pres.numberHidden ?? false,
     (v) => setPresent('numberHidden', v, false)))
+  // the editor's top bar for this deck: name and logos (theme.brand)
+  buildBrandProps(p)
 
 
   // interactivity: naming, state-of, hover focus

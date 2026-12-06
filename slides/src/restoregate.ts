@@ -106,9 +106,9 @@ function tokens(v: unknown, dropped: Dropped[]): BentoDoc['theme']['tokens'] {
 }
 
 /**
- * theme.brand: inline SVG / data:image URIs exceed plainObject's 1 KB scalar
- * ceiling and must be held to offline-only embedded sources (never http(s)
- * beacons or javascript:). Each key is checked individually so one bad field
+ * theme.brand: data:image URIs exceed plainObject's 1 KB scalar ceiling and
+ * must be held to embedded pictures (brand.ts isValidRef: asset:<key> or
+ * data:image/…; never markup, remote URLs or other schemes). Each key is checked individually so one bad field
  * does not cost the others.
  */
 function brand(v: unknown, dropped: Dropped[]): Brand | undefined {
@@ -121,7 +121,7 @@ function brand(v: unknown, dropped: Dropped[]): Brand | undefined {
     }
     if (k === 'logo' || k === 'logoDark') {
       if (isValidRef(x)) out[k] = x
-      else dropped.push({ path: `/theme/brand/${k}`, reason: 'invalid logo — expected asset:<key>, data:image/…, or <svg…>' })
+      else dropped.push({ path: `/theme/brand/${k}`, reason: 'invalid logo — expected asset:<key> or data:image/…' })
     } else if (k === 'name') {
       if (isValidName(x)) out.name = x
       else dropped.push({ path: '/theme/brand/name', reason: 'invalid value — dropped' })
