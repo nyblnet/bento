@@ -106,7 +106,7 @@ import { enginesHere, missingFor } from './lib/prereqs.mjs'
 import { run as runCommand, running } from './lib/run-step.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
-import { candidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
+import { candidates as robCandidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CORES = availableParallelism()
@@ -237,7 +237,7 @@ if (opts.release) {
   if (opts.rob) {
     // --red-on-base: the rigs that must show it, in any tier, and nothing else
     chosen.length = 0; left.length = 0
-    for (const c of candidates(plan.rigs, testSide(plan.changed, plan.graph))) {
+    for (const c of robCandidates(plan.rigs, testSide(plan.changed, plan.graph), plan.graph)) {
       if (opts.robRig && !c.rig.includes(opts.robRig)) continue
       if (!runnableHere(c.step)) { left.push({ step: c.step, reason: `needs a ${c.step.platform} runner` }); continue }
       chosen.push({ step: c.step, why: 'red on base', always: true })
@@ -618,7 +618,7 @@ async function redOnBase() {
   if (skip) { note(`red on base: ${skip}`); return }
   const sides = testSide(plan.changed, plan.graph)
   if (!sides.source.length) return
-  const list = candidates(plan.rigs, sides).filter((c) => !opts.robRig || c.rig.includes(opts.robRig))
+  const list = robCandidates(plan.rigs, sides, plan.graph).filter((c) => !opts.robRig || c.rig.includes(opts.robRig))
   if (!list.length) {
     note(`red on base: ${sides.source.length} source file${sides.source.length === 1 ? '' : 's'} changed and no rig that reads ${sides.source.length === 1 ? 'it' : 'them'} changed: nothing shown red on base`)
     return

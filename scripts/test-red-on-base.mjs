@@ -61,6 +61,12 @@ console.log('\nwhich steps must show red on base')
   ], sides)
   ok(list.length === 1 && list[0].step.id === 'a', `one per rig, the plain engine run, only a changed rig that reads changed source (${list.map((c) => c.step.id).join(',')})`)
   ok(candidates([step('a', ['scripts/test-a.ts', 'kernel/src/a.ts'])], { test: ['scripts/test-a.ts'], source: [] }).length === 0, 'a change to rigs only: nothing to show')
+  // rows that are not this rig's own: a helper shared two imports down, the CI wiring, another rig read as text
+  const graph = { imports: new Map([['scripts/test-d.ts', new Set(['scripts/lib/d-helper.mjs', 'kernel/src/a.ts'])]]) }
+  const d = () => step('d', ['scripts/test-d.ts'], { reads: new Map([['scripts/test-d.ts', 0], ['kernel/src/a.ts', 1], ['scripts/lib/d-helper.mjs', 1], ['kernel/fixtures/d.json', 1], ['.github/checks/ci-x.yml', 1], ['scripts/test-other.ts', 1], ['scripts/lib/far-helper.mjs', 2]]) })
+  const only = (test) => candidates([d()], { test, source: ['kernel/src/a.ts'] }, graph).length
+  ok(only(['scripts/lib/far-helper.mjs', '.github/checks/ci-x.yml', 'scripts/test-other.ts']) === 0, 'a shared helper further down, the CI wiring or another rig changed: not this rig\'s rows')
+  ok(only(['scripts/lib/d-helper.mjs']) === 1 && only(['kernel/fixtures/d.json']) === 1, 'a helper the rig imports itself, or a fixture it names: its rows')
 }
 
 console.log('\nwhat a base run means')

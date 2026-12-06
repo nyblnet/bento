@@ -27,8 +27,8 @@ import { dirname, join, relative } from 'node:path'
 /** A push to main runs no red on base: the pull request it came from showed it, and its base is the merge's first parent. */
 export const skipHere = (env) => env.GITHUB_EVENT_NAME === 'push' ? 'shown on the pull request, not on a push to main' : null
 
-/** A file that is a rig's own (its rows, fixtures, the CI wiring), never the source under test. */
-const TEST_PATH = /^scripts\/(?:test-|qa-)|(?:^|\/)fixtures\/|(?:^|\/)tests?\/|(?:^|\/)src\/test\/|^\.github\//
+/** A file that is a rig's own (its rows, fixtures, the CI wiring and its scripts/ci helpers), never the source under test. */
+const TEST_PATH = /^scripts\/(?:test-|qa-|ci\/)|(?:^|\/)fixtures\/|(?:^|\/)tests?\/|(?:^|\/)src\/test\/|^\.github\//
 /** Neither side: prose, which no rig runs. */
 const NEITHER = /\.md$/
 
@@ -64,25 +64,30 @@ export function testSide(changed, graph) {
 }
 
 /**
- * The steps that must show red on base: each reached rig step whose own
- * script, or a test-side file it reads, changed, and which reads a changed
- * source file. One step per rig script (engine variants run once: the one
- * with the fewest env settings, so Chromium).
+ * The steps that must show red on base: each reached rig step whose OWN rows
+ * changed, and which reads a changed source file. A rig's own rows are its
+ * script, the test-side files that script imports directly (a rig helper of
+ * its own), and fixtures it names directly. Not the CI wiring, not a helper
+ * that many rigs share two imports down, not another rig it reads as text: a
+ * change there is no new row of this rig's. One step per rig script (engine
+ * variants run once: the one with the fewest settings, so Chromium).
  */
-export function candidates(steps, { test, source }) {
+export function candidates(steps, { test, source }, graph = null) {
   const T = new Set(test), S = new Set(source)
   const by = new Map()
   for (const s of steps) {
     if (s.distance === Infinity) continue
     const rig = s.scripts.find((p) => /^scripts\/(?:test-|qa-)/.test(p))
     if (!rig) continue
-    const reads = [...s.reads.keys()]
-    const rows = reads.filter((f) => T.has(f))
-    const src = reads.filter((f) => S.has(f))
-    if (!rows.length || !src.length) continue
+    const own = new Set(s.scripts.filter((p) => T.has(p)))
+    for (const p of s.scripts) for (const d of graph?.imports?.get(p) ?? []) if (T.has(d) && !/^scripts\/(?:test-|qa-)/.test(d)) own.add(d)
+    for (const [f, d] of s.reads) if (d <= 1 && T.has(f) && /(?:^|\/)fixtures\//.test(f)) own.add(f)
+    for (const f of own) if (f.startsWith('.github/')) own.delete(f)
+    const src = [...s.reads.keys()].filter((f) => S.has(f))
+    if (!own.size || !src.length) continue
     const prev = by.get(rig)
     const weight = (x) => Object.keys(x.env ?? {}).length + (/BENTO_BROWSER=|--chrome\b|--shard\b/.test(x.run) ? 10 : 0)
-    if (!prev || weight(s) < weight(prev.step)) by.set(rig, { step: s, rig, rows, source: src })
+    if (!prev || weight(s) < weight(prev.step)) by.set(rig, { step: s, rig, rows: [...own], source: src })
   }
   return [...by.values()]
 }
