@@ -677,7 +677,7 @@ async function redOnBase() {
         writeFileSync(join(tmp, 'step.sh'), s.run)
         const limit = Math.min(180_000, 2 * (times[s.signature] ?? 30_000) + 15_000)
         const r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', join(tmp, 'step.sh')], {
-          cwd: join(tree, s.wd), log: join(LOGS, `red-on-base-${stamp(s)}.log`), timeout: limit, group: true,
+          cwd: join(tree, s.wd), log: join(LOGS, `red-on-base-${stamp(s)}.log`), timeout: limit, group: true, capture: 'file',
           env: { ...env, ...s.env, ...slotEnv, ...memEnv, GITHUB_WORKSPACE: tree, RUNNER_TEMP: tmp, PATH: `${join(tree, 'scripts', 'ci')}:${process.env.PATH}` },
         })
         rmSync(tmp, { recursive: true, force: true })
