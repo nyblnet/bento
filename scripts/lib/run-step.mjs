@@ -12,22 +12,41 @@
 // check rerunning a browser rig alone). scripts/test-check.mjs holds both.
 
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /** The process groups of the commands running now (check.mjs stops them when it is stopped). */
 export const running = new Set()
 
-/** Run a command; resolves { code, ms, out, leftover, timedOut } with the output in `log`. */
-export function run(cmd, args, { cwd, env = {}, log, timeout = 0, group = false, onSpawn = null, killGrace = 10_000, pipeGrace = 5_000 } = {}) {
+/**
+ * Run a command; resolves { code, ms, out, leftover, timedOut } with the output in `log`.
+ *
+ * `capture: 'file'` writes the command's output straight to a file (`log`, or a
+ * temporary one) instead of a pipe. A rig that prints a lot and then calls
+ * process.exit() loses whatever node had not yet written to a pipe the reader
+ * had not drained: past the pipe's 64 KB, its last rows (often the FAIL rows)
+ * are gone. Writes to a file are synchronous, so nothing is lost. Red on base
+ * runs this way: a base run of test-ci-registered.ts (140 KB, then exit 1) twice
+ * reported "no row printed" on CI while its three FAIL rows were cut off.
+ */
+export function run(cmd, args, { cwd, env = {}, log, timeout = 0, group = false, onSpawn = null, killGrace = 10_000, pipeGrace = 5_000, capture = 'pipe' } = {}) {
   return new Promise((done) => {
     const t = Date.now()
+    const toFile = capture === 'file'
+    const scratch = toFile && !log ? mkdtempSync(join(tmpdir(), 'bento-run-')) : null
+    const file = toFile ? (log ?? join(scratch, 'out')) : null
+    const fd = toFile ? openSync(file, 'w') : null
     // a step runs in a process group of its own, so what it leaves running can be stopped after it
-    const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: group })
+    let child
+    try {
+      child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', toFile ? fd : 'pipe', toFile ? fd : 'pipe'], detached: group })
+    } finally { if (toFile) closeSync(fd) }
     if (onSpawn && child.pid) onSpawn(child.pid)
     if (group && child.pid) running.add(child.pid)
     const chunks = []
-    child.stdout.on('data', (d) => chunks.push(d))
-    child.stderr.on('data', (d) => chunks.push(d))
+    child.stdout?.on('data', (d) => chunks.push(d))
+    child.stderr?.on('data', (d) => chunks.push(d))
     const signal = (sig) => { try { group ? process.kill(-child.pid, sig) : child.kill(sig) } catch { /* gone */ } }
     const timers = []
     let timedOut = false
@@ -40,7 +59,7 @@ export function run(cmd, args, { cwd, env = {}, log, timeout = 0, group = false,
       }, timeout))
     }
     // exited, but a process outside its group holds its output open: stop waiting for it
-    child.on('exit', () => timers.push(setTimeout(() => { child.stdout.destroy(); child.stderr.destroy() }, pipeGrace)))
+    child.on('exit', () => timers.push(setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy() }, pipeGrace)))
     child.on('error', (e) => chunks.push(Buffer.from(`\n[check] ${e.message}\n`)))
     child.on('close', (code) => {
       for (const x of timers) clearTimeout(x)
@@ -52,8 +71,14 @@ export function run(cmd, args, { cwd, env = {}, log, timeout = 0, group = false,
       if (group) {
         try { process.kill(-child.pid, 0); leftover = true; process.kill(-child.pid, 'SIGKILL') } catch { /* nothing left */ }
       }
-      const out = Buffer.concat(chunks).toString()
-      if (log) writeFileSync(log, out)
+      let out = Buffer.concat(chunks).toString()
+      if (toFile) {
+        // the command's own output, then this function's notes (a time limit, a spawn error)
+        const own = readFileSync(file, 'utf8')
+        if (out) appendFileSync(file, out)
+        out = own + out
+        if (scratch) rmSync(scratch, { recursive: true, force: true })
+      } else if (log) writeFileSync(log, out)
       done({ code: timedOut ? 124 : code ?? 1, ms: Date.now() - t, out, leftover, timedOut })
     })
   })
