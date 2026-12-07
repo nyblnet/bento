@@ -19,12 +19,10 @@
 // is an opener page. Every other request is refused and every WebSocket is
 // closed; the rig fails if one was opened.
 //
-// The worker rows run on a copy of server/signin/ that also serves a probe
-// worker script (so a refusal is the CSP's, not a 404), and their positive
-// control on a copy whose CSP lets a worker start: the rows can see one.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+// The worker rows run on the real host with a probe worker script planted
+// beside its files (so a refusal is the CSP's, not a 404), and their positive
+// control with worker-src and Trusted Types dropped from the CSP it sends: the
+// rows can see a worker start. Nothing edits server/signin.
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
 import { offboxGuard } from './lib/offbox-guard.mjs'
@@ -42,34 +40,50 @@ let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const info = (m) => console.log(`  info  ${m}`)
 
-// ---- the sign-in host, as served, or as a variant for the worker rows -------------------
-const VARIANTS = {
-  // a worker script the site serves, so the worker rows test the CSP and not a 404
-  // (an edit with no `from` writes a new file). Every worker run is this, plus 'workers-allowed' for the control.
-  'worker-file': [['public/probe-worker.js', null, "if (typeof postMessage === 'function') postMessage('up')\n"],
-    ['src/worker.js', "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n", "  '/link.js': ['/link.js', 'text/javascript; charset=utf-8'],\n  '/probe-worker.js': ['/probe-worker.js', 'text/javascript; charset=utf-8'],\n"]],
-  // Trusted Types dropped: worker-src 'none' must still refuse workers alone; and the TT row's control
-  'no-tt': [['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
-  // framing allowed: the framing row's control
-  'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
-  // the positive control: worker-src 'none' and Trusted Types both dropped, so a worker can start
-  'workers-allowed': [['src/worker.js', `  "worker-src 'none'",\n`, ''], ['src/worker.js', `  "require-trusted-types-for 'script'",\n`, '']],
-}
-const tmp = mkdtempSync(join(tmpdir(), 'signin-pages-'))
-let tagN = 0
-async function site(variant) {
-  if (!variant) return siteHandler(ROOT)
-  const dir = join(tmp, variant.replace(/\+/g, '_') + ++tagN)
-  cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of variant.split('+').flatMap((m) => VARIANTS[m])) {
-    const f = join(dir, file)
-    if (from === null) { writeFileSync(f, to); continue }
-    const text = readFileSync(f, 'utf8')
-    const n = text.split(from).length - 1
-    if (n !== 1) throw new Error(`variant ${variant}: its edit occurs ${n} times in ${file}, not once; update the variant`)
-    writeFileSync(f, text.replace(from, () => to))
+// ---- the sign-in host, as served, and the planted inputs for the worker rows and controls -------
+// The host is always the real worker and files (server/signin, unedited). A planted input
+// edits what it SENDS, on the way out: a directive dropped from its CSP, a header dropped, or
+// a probe worker script served beside its files. A directive a plant drops must be in the
+// header, exactly once, or the rig fails: a plant that no longer applies proves nothing.
+const PROBE_WORKER = "if (typeof postMessage === 'function') postMessage('up')\n"
+const dropCsp = (...dirs) => (h) => {
+  const csp = h['content-security-policy'] ?? ''
+  const parts = csp.split(/;\s*/)
+  for (const d of dirs) {
+    const n = parts.filter((x) => x === d).length
+    if (n !== 1) throw new Error(`plant: ${d} occurs ${n} times in the sign-in host's CSP, not once; update the plant`)
   }
-  return siteHandler(dir, 'p' + tagN)
+  return { ...h, 'content-security-policy': parts.filter((x) => !dirs.includes(x)).join('; ') }
+}
+const dropHeader = (name) => (h) => {
+  if (!(name in h)) throw new Error(`plant: the sign-in host sends no ${name}; update the plant`)
+  const o = { ...h }; delete o[name]; return o
+}
+const PLANTS = {
+  // a worker script served at /probe-worker.js with the host's own headers for its scripts, so
+  // the worker rows test the CSP and not a 404. Every worker run is this, plus 'workers-allowed' for the control.
+  'worker-file': null,
+  // Trusted Types dropped: worker-src 'none' must still refuse workers alone; and the TT row's control
+  'no-tt': [dropCsp("require-trusted-types-for 'script'")],
+  // framing allowed: the framing row's control
+  'framed': [dropCsp("frame-ancestors 'none'"), dropHeader('x-frame-options')],
+  // the positive control: worker-src 'none' and Trusted Types both dropped, so a worker can start
+  'workers-allowed': [dropCsp("worker-src 'none'", "require-trusted-types-for 'script'")],
+}
+const host = await siteHandler(ROOT)
+function site(variant) {
+  const names = variant ? variant.split('+') : []
+  for (const m of names) if (!Object.hasOwn(PLANTS, m)) throw new Error(`no plant named ${m}`)
+  const plant = { probe: names.includes('worker-file'), edits: names.flatMap((m) => PLANTS[m] ?? []) }
+  return async (req) => {
+    const u = new URL(req.url)
+    const probe = plant.probe && u.pathname === '/probe-worker.js'
+    const res = await host(probe ? new Request(new URL('/link.js', u), { method: req.method }) : req)
+    let headers = Object.fromEntries(res.headers)
+    for (const e of plant.edits) headers = e(headers)
+    const body = probe ? new TextEncoder().encode(PROBE_WORKER) : new Uint8Array(await res.arrayBuffer())
+    return new Response(req.method === 'HEAD' ? null : body, { status: res.status, headers })
+  }
 }
 
 // ---- the directory: the real worker and object, and the stub beside them ---------------
@@ -666,7 +680,6 @@ try {
 } finally {
   await browser.close()
   guard.close()
-  rmSync(tmp, { recursive: true, force: true })
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
