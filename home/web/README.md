@@ -276,8 +276,7 @@ maintainer's. `--history` bundles a signed history (repeatable, one per app).
 
 A build without `--dev` is a production build, and it refuses, rather than
 warns about, every development seam: no `--history` (a release passes the
-published history of every published app), `--key` (a test key), and the
-mutant hook. It also refuses any history the library would refuse at runtime:
+published history of every published app) and `--key` (a test key). It also refuses any history the library would refuse at runtime:
 one the release key does not verify, a tampered one, or a second one for the
 same app. With `--dev` (as above) the build may bundle the frozen slides 1.2.10
 history from `home/fixtures/gate1` and take `--key`, for local runs and rigs.
@@ -504,7 +503,7 @@ code.
   `https://home.bento.page`. Until the kernel pins keys it is refused: "no
   pinned directory keys". `--directory-keys <json>` stays a development seam,
   refused in production with or without `--identity`, and every other seam
-  (`--key`, `BENTO_HOME_WEB_MUTANT`, no `--history`) is still refused with
+  (`--key`, no `--history`) is still refused with
   `--identity` added.
 - **A release opts in.** `release.mjs --home-web --home-web-identity` passes
   `--identity`; without the flag a release builds no identity, as before. With

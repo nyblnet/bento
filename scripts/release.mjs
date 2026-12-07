@@ -123,8 +123,8 @@ const published = process.env.BENTO_SITE_DIR
 // Order matters. The option refusals come first. Then the output is checked
 // (never inside or around the site or the published tree; only the site
 // folder itself may be created by then) and emptied, so an earlier development
-// or test-key build never survives a later refusal; then the key, the mutant
-// hook and esbuild are checked; the published histories are checked once the site
+// or test-key build never survives a later refusal; then the key and esbuild
+// are checked; the published histories are checked once the site
 // is seeded. All of that is before anything is signed. The one check on an
 // input left for after signing is the history this release signs, which
 // verifies whenever the signing key is the release key (checked here).
@@ -135,8 +135,6 @@ try {
   if (homeWeb) {
     prepareHomeWebOut({ site, out: homeWeb.out, published })
     homeWeb.devKey = homeWebKey({ keyPath: opt('key', null), releaseKey: releasePublicKey, dev: homeWeb.dev })
-    // home/web/build.mjs's own refusals, up front: a release never builds a mutant
-    if (process.env.BENTO_HOME_WEB_MUTANT) throw new Error('BENTO_HOME_WEB_MUTANT is set: a release never builds a home/web mutant')
     const esbuild = process.env.ESBUILD || join(root, 'slides/node_modules/.bin/esbuild')
     if (!existsSync(esbuild)) throw new Error(`home/web needs esbuild, not found at ${esbuild} (npm ci --prefix slides, or set ESBUILD)`)
     // --home-web-identity: the kernel's pinned directory keys, or nothing is signed

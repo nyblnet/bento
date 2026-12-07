@@ -84,6 +84,10 @@ keystore.properties
 home/android/build/
 home/android/*/build/
 
+# scripts/test-home-web-identity.mjs: a fixture build's copy of home/web, beside it so
+# its relative paths resolve; removed once the build is out
+home/.fixture-web-*/
+
 # per-session git worktrees (docs/PARALLEL-WORK.md §2.1). Inside the repo on
 # purpose: ~/.zshrc picks the personal gh account by directory, and /tmp gets
 # reaped — seven worktrees were lost from it in one day.

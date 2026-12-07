@@ -72,7 +72,7 @@ const LIST_PATH = '/releases/home-web/served.json'
 const SIGNIN_LIST_PATH = '/releases/id-signin/served.json'
 const A = path.join(work, 'A')
 execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', A, '--library-origin', LIB, '--frame-origin', FRM,
-  '--release-base', `${CHAN}/releases/`, '--dev'], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BENTO_HOME_WEB_MUTANT: '' } })
+  '--release-base', `${CHAN}/releases/`, '--dev'], { stdio: ['ignore', 'ignore', 'inherit'], env: process.env })
 const infoA = JSON.parse(fs.readFileSync(path.join(A, 'build.json'), 'utf8'))
 if (JSON.stringify(infoA.serviceWorkers) !== '["/sw.js"]') throw new Error('the build no longer lists /sw.js as its worker')
 // the build's own worker: release A serves it, and the stage3-* rows run with it in control
