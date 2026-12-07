@@ -20,7 +20,6 @@
 // so a row can act at the exact moment a verdict or a hash is in flight.
 //
 // Every refusal row has a control beside it that the same path accepts.
-// scripts/test-sync-proofs-mutants.ts re-runs this against weakened sources.
 
 // ---- the environment: a clock, timers, a channel, crypto hooks ---------------
 let NOW = 1_900_000_000_000

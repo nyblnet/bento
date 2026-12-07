@@ -5,7 +5,6 @@
 // Saved files never carry a raw U+0000.
 //
 //   node scripts/test-save-no-nul.mjs            (needs the slides and spaces shells built)
-//   node scripts/test-save-no-nul.mjs --mutants  (each mutant red on its row)
 //
 // WHY. Hosts refuse any file carrying a raw NUL (gate 1, kernel/src/gate1.ts).
 // Document text can hold one: it arrives through Replace from JSON, loadDoc, or
@@ -17,9 +16,9 @@
 //
 // Two layers:
 //   [harness]  kernel/src/save.ts bundled into a page (BENTO_KERNEL_SRC points it at
-//              a mutated copy): serializeWith on a minimal shell, with a preview
+//              another copy of kernel/src): serializeWith on a minimal shell, with a preview
 //              provider that writes the document's title as text, as an
-//              attribute value and as a comment. The mutation target.
+//              attribute value and as a comment.
 //   [real]     the built slides and spaces shells: a clean save gives the pins
 //              (scripts/lib/release-pins.mjs), then a document whose text holds
 //              NUL is saved through the app, and gate 1 must still judge that
@@ -28,55 +27,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const KSRC = process.env.BENTO_KERNEL_SRC || path.join(ROOT, 'kernel/src')
 const ONLY = process.env.BENTO_NUL_ONLY || ''
 const NUL = '\u0000'
-
-// ---- mutants: each loosens one write path in a copy of kernel/src -------------------------
-const MUTANTS = [
-  { name: 'the title is written raw', row: '[harness] the <title>',
-    from: '      ? noNul(doc.title) + \' — \' + appConfig().appName', to: '      ? doc.title + \' — \' + appConfig().appName' },
-  { name: 'the preview is not scrubbed', row: '[harness] preview text',
-    from: '  scrubNul(host)\n', to: '' },
-  { name: 'attribute values are not scrubbed', row: '[harness] preview attribute',
-    from: "      for (const a of Array.from((n as Element).attributes)) if (a.value.includes('\\u0000')) a.value = noNul(a.value)\n", to: '' },
-  { name: 'text and comment nodes are not scrubbed', row: '[harness] preview text',
-    from: "      if ((n as CharacterData).data.includes('\\u0000')) (n as CharacterData).data = noNul((n as CharacterData).data)\n", to: '' },
-  { name: 'comments are skipped by the walk', row: '[harness] preview comment',
-    from: 'doc.createTreeWalker(root, 0x1 | 0x4 | 0x80)', to: 'doc.createTreeWalker(root, 0x1 | 0x4)' },
-]
-const { anchors } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-save-no-nul.mjs', MUTANTS.map((m) => ({ name: m.name, edits: [{ file: 'kernel/src/save.ts', from: m.from, to: m.to }] })))
-
-if (process.argv.includes('--mutants')) {
-  let killed = 0, checks = 0
-  const run = (env) => spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', env: { ...process.env, BENTO_NUL_ONLY: 'harness', ...env }, timeout: 300_000 })
-  const control = run({})
-  const cOk = control.status === 0 && /checks passed/.test(control.stdout)
-  console.log(`${cOk ? 'ok  ' : 'FAIL'}  positive control: the unmutated harness passes (${(control.stdout.match(/\d+\/\d+ checks passed/) ?? ['no count'])[0]})`)
-  for (const m of MUTANTS) {
-    checks++
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'save-no-nul-mut-'))
-    fs.cpSync(path.join(ROOT, 'kernel/src'), path.join(d, 'kernel/src'), { recursive: true })
-    const f = path.join(d, 'kernel/src/save.ts')
-    const src = fs.readFileSync(f, 'utf8')
-    const n = src.split(m.from).length - 1
-    if (n !== 1) { console.log(`FAIL  ${m.name}: its anchor occurs ${n} times (exactly one expected)`); fs.rmSync(d, { recursive: true, force: true }); continue }
-    fs.writeFileSync(f, src.replace(m.from, () => m.to))
-    const r = run({ BENTO_KERNEL_SRC: path.join(d, 'kernel/src') })
-    fs.rmSync(d, { recursive: true, force: true })
-    const red = r.stdout.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
-    const dead = r.status !== 0 && red.length > 0 && /checks passed/.test(r.stdout)
-    if (dead) killed++
-    console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(exit ${r.status}, no FAIL on "${m.row}")`}`)
-  }
-  console.log(`\n${killed}/${checks} mutants killed`)
-  process.exit(cOk && killed === checks ? 0 : 1)
-}
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }

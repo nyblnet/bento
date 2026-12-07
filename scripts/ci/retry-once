@@ -13,8 +13,8 @@
 #
 # It hides nothing. The first failure prints in full, and a warning
 # annotation on the run says a retry happened, so a rig that needs its second
-# attempt often is visible and can be fixed. Never use it on a mutant run: a
-# mutant that survives once has survived.
+# attempt often is visible and can be fixed. Never use it on a run that must
+# go red (a positive control): red once is red.
 set -uo pipefail
 "$@" && exit 0
 first=$?

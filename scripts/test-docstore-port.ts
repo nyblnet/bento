@@ -8,7 +8,7 @@
 //
 // Real MessageChannels (node's, structured clone like a browser's), the real
 // host (serveDocStore) and the real client (PortBackend, via docStore()).
-// Rows, each with a name the mutant rig (test-docstore-port-mutants.ts) aims at:
+// Rows, each with a name:
 //   [round trip]  positive control: set, get, list, delete through docStore()
 //   [compat]      no port offered: docStore() is what it was (null, or the
 //                 extension's window protocol); the offer is taken once

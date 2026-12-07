@@ -8,8 +8,7 @@
  *
  *   node scripts/test-webext-tripwire.ts
  *
- * The rules in a real browser, with a mutant per rule:
- * scripts/test-webext-tripwire-browser.mjs and scripts/test-webext-tripwire-mutants.mjs.
+ * The rules in a real browser: scripts/test-webext-tripwire-browser.mjs.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, webcrypto } from 'node:crypto'

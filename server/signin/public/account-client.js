@@ -6,7 +6,7 @@
 // and the one place this host writes which account it is signed in to.
 // (directory-client.js is the popup's seam: the enrolment bento/home asks for.)
 //
-// The pages' rules, each pinned by a rig row with a mutant that breaks it
+// The pages' rules, each pinned by a rig row
 // (scripts/test-signin-host.mjs, scripts/test-signin-host-pages.mjs):
 //
 // - `bento-id-account` is written in ONE place, signInHere(), and only with the

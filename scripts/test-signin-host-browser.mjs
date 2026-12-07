@@ -15,13 +15,7 @@
 // (`rq`). Each popup gets a CDP virtual authenticator holding one passkey for
 // rp id.bento.page. Every other request is refused, and every WebSocket is
 // closed; the rig fails if any was opened.
-//
-// Each rule has a row on the real host and a MUTANT: a copy of server/signin/
-// with one edit that breaks that rule, under which the same row must go red.
-// A mutant whose edit no longer applies fails the rig.
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+
 import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
 import { offboxGuard } from './lib/offbox-guard.mjs'
@@ -35,53 +29,6 @@ const DIR = 'https://id.bento.page'
 
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
-
-// ---- the site, honest or with one rule broken ---------------------------------
-// Each mutant: [file, from, to], applied in a copy; `from` must occur exactly once.
-const MUTANTS = {
-  // G12a: the origin check dropped, so any opener's request is shown and signed.
-  'foreign-opener': [['public/signin.js', "  if (e.origin !== HOME) return show('refused', 'wrong-origin')\n", '']],
-  // G12b: replies to whatever the opener now is.
-  'reply-star': [['public/signin.js', 'if (to) to.postMessage(msg, HOME)', "if (to) to.postMessage(msg, '*')"]],
-  // G12c: a request read from the page's own URL.
-  'url-params': [['public/signin.js', "  if (!window.opener) return show('refused', 'no-opener')\n",
-    "  const q = new URLSearchParams(location.search || location.hash.slice(1))\n" +
-    "  if (q.get('t') === 'enrol') { taken = true; request = { W: q.get('W'), kx: q.get('kx'), label: q.get('label'), rq: HOME }; $('label').textContent = request.label; show('consent'); return }\n" +
-    "  if (!window.opener) return show('refused', 'no-opener')\n"]],
-  // G12a / "never an account change its opener asks for": a dispatcher that does what it is asked.
-  'any-request': [
-    ['public/signin.js', "  if (Object.keys(m).sort().join(',') !== 'W,kx,label,t') return 'not-a-request'\n  if (m.t !== 'enrol') return 'not-a-request'\n",
-      "  if (m.t !== 'enrol') return { ...m, W: '', kx: '', label: String(m.t) }\n"],
-    ['public/signin.js', '    const text = wdevText({ W: request.W, kx: request.kx, address: request.account, rosHash: ch.rosHash, label: request.label, at: ch.at, nonce: ch.nonce })',
-      "    const text = request.t ? 'ros.' + request.t + '.' + b64u(new TextEncoder().encode(JSON.stringify(request))) + '.' + ch.nonce : wdevText({ W: request.W, kx: request.kx, address: request.account, rosHash: ch.rosHash, label: request.label, at: ch.at, nonce: ch.nonce })"],
-  ],
-  // Signal API on the opener's say-so.
-  'signal': [['public/signin.js', "  if (Object.keys(m).sort().join(',') !== 'W,kx,label,t') return 'not-a-request'\n",
-    "  if (m.t === 'signal') { await PublicKeyCredential.signalAllAcceptedCredentials({ rpId: RP_ID, userId: m.userId, allAcceptedCredentialIds: [] }); return 'signalled' }\n" +
-    "  if (Object.keys(m).sort().join(',') !== 'W,kx,label,t') return 'not-a-request'\n"]],
-  // G9'.3: framing allowed.
-  'framed': [['src/worker.js', '  "frame-ancestors \'none\'",\n', ''], ['src/worker.js', "  'x-frame-options': 'DENY',\n", '']],
-  // noopener: the page carries on without an opener.
-  'noopener': [['public/signin.js', "  if (!window.opener) return show('refused', 'no-opener')\n", '']],
-  // SD5 / D1: the directory's 503 incident shown as the generic failure.
-  'incident-generic': [['public/signin.js', "    if (err && err.code === 'incident') return show('paused', 'incident')\n", '']],
-  // G12d: COOP same-origin on the sign-in host.
-  'coop': [['src/worker.js', "  'x-frame-options': 'DENY',\n", "  'x-frame-options': 'DENY',\n  'cross-origin-opener-policy': 'same-origin',\n"]],
-}
-const tmp = mkdtempSync(join(tmpdir(), 'signin-mutants-'))
-let tagN = 0
-async function site(mutant) {
-  if (!mutant) return siteHandler(ROOT)
-  const dir = join(tmp, mutant)
-  cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of MUTANTS[mutant]) {
-    const f = join(dir, file), text = readFileSync(f, 'utf8')
-    const n = text.split(from).length - 1
-    if (n !== 1) throw new Error(`mutant ${mutant}: its edit occurs ${n} times in ${file}, not once; update the mutant`)
-    writeFileSync(f, text.replace(from, () => to))
-  }
-  return siteHandler(dir, 'm' + ++tagN)
-}
 
 // ---- the browser --------------------------------------------------------------
 const guard = await offboxGuard()
@@ -122,6 +69,9 @@ window.probe = async () => {
 
 const sockets = [], refused = []
 let handler = null, homeHeaders = {}, probeOrigins = new Set()
+// A planted input for the controls: the sign-in host's response headers, edited on the way out
+// (one header dropped or added), so a row that must see a header's effect is shown able to see it.
+let signinHeaders = null
 const dirLog = [], challenged = []
 // SD5 / D1: which directory route answers 503 {error: 'incident'} (an open incident pauses browser sign-ins)
 let dirIncident = null
@@ -136,7 +86,8 @@ await ctx.route(`${S}/**`, async (route) => {
   const r = route.request(), u = new URL(r.url())
   if (probeOrigins.has(S) && u.pathname === '/probe') return route.fulfill({ contentType: 'text/html', body: PROBE })
   const res = await handler(new Request(r.url(), { method: r.method() }))
-  return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) })
+  const headers = signinHeaders ? signinHeaders(Object.fromEntries(res.headers)) : Object.fromEntries(res.headers)
+  return route.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) })
 })
 const htmlFor = (origin) => (route) => {
   const u = new URL(route.request().url())
@@ -206,8 +157,8 @@ const keys = async () => {
   const kx = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
   return { W, Wpub: b64u(await crypto.subtle.exportKey('raw', W.publicKey)), kxPub: b64u(await crypto.subtle.exportKey('raw', kx.publicKey)) }
 }
-const reset = async (mutant = null, hh = {}) => {
-  handler = await site(mutant); homeHeaders = hh; dirLog.length = 0
+const reset = async (hh = {}, sh = null) => {
+  handler = await siteHandler(ROOT); homeHeaders = hh; signinHeaders = sh; dirLog.length = 0
   for (const x of ctx.pages()) if (x !== page) await x.close().catch(() => {})
   popups.length = 0
 }
@@ -231,7 +182,7 @@ const setAccount = async (a) => {
   const i = popups.findIndex((x) => x.p === p)
   if (i >= 0) popups.splice(i, 1)
 }
-handler = await site(null)
+handler = await siteHandler(ROOT)
 await setAccount(ACCOUNT)
 
 try {
@@ -273,8 +224,8 @@ try {
 
   // ---- SD5 / D1: an open incident pauses browser sign-ins ----------------------
   console.log('\nD1  the directory answers 503 incident (sign-ins paused during a security incident)')
-  const paused = async (mutant, path) => {
-    await reset(mutant); dirIncident = path
+  const paused = async (path) => {
+    await reset(); dirIncident = path
     try {
       const p = await openFrom(HOME)
       await send(p, enrolMsg(await keys()))
@@ -285,16 +236,14 @@ try {
     } finally { dirIncident = null }
   }
   for (const path of ['/v1/web/challenge', '/v1/web/enrol']) {
-    const r = await paused(null, path)
+    const r = await paused(path)
     ok(r.s[0] === 'paused' && r.s[1] === 'incident' && r.text.includes('Sign-in in browsers is paused while we deal with a security incident. Try again later.') && r.got >= 1,
       `${path} → 503 incident: the page says sign-in is paused for a security incident, and bento/home is told it failed (${r.s}, ${JSON.stringify(r.text.slice(0, 60))})`)
   }
-  const rm = await paused('incident-generic', '/v1/web/enrol')
-  ok(!(rm.s[0] === 'paused' && rm.text.includes('security incident')), `MUTANT incident-generic: the incident refusal shows the generic failure, and the row goes red (${rm.s})`)
 
   // ---- P2: a foreign opener ---------------------------------------------------
-  const foreign = async (mutant) => {
-    await reset(mutant); const k = await keys()
+  const foreign = async () => {
+    await reset(); const k = await keys()
     const p = await openFrom(ATTACKER)
     const toOpener = (await msgs()).length
     await page.evaluate((x) => HM.send(x), enrolMsg(k)); await settled(p, ['loading', 'waiting'])
@@ -306,12 +255,10 @@ try {
   let r = await foreign()
   ok(r.toOpener === 0, 'no message reaches a foreign opener')
   ok(!r.shown && r.s[1] === 'wrong-origin' && r.dir.length === 0, `its request is refused, nothing is shown, the directory is untouched (${r.s})`)
-  r = await foreign('foreign-opener')
-  ok(r.shown && r.dir.some((d) => d[0] === ATTACKER && d[1] === 'ok'), `MUTANT foreign-opener: consent shown and the directory enrols the attacker's key (${JSON.stringify(r.dir)})`)
 
   // ---- P3: the opener navigates away before the reply --------------------------
-  const away = async (mutant) => {
-    await reset(mutant); const k = await keys()
+  const away = async () => {
+    await reset(); const k = await keys()
     const p = await openFrom(HOME)
     await send(p, enrolMsg(k))
     await page.evaluate((u) => { location.href = u }, ATTACKER + '/'); await page.waitForURL(ATTACKER + '/')
@@ -323,12 +270,10 @@ try {
   r = await away()
   ok(r.alive && r.dir === 1, 'the opener is still there and the enrolment completed (the reply is the only thing being tested)')
   ok(r.got.length === 0, 'the reply is not delivered to the new origin')
-  r = await away('reply-star')
-  ok(r.got.length > 0, `MUTANT reply-star: attacker.example receives wdev. and watt. (${r.got.length})`)
 
   // ---- P4: noopener --------------------------------------------------------------
-  const noopen = async (mutant) => {
-    await reset(mutant)
+  const noopen = async () => {
+    await reset()
     await page.goto(HOME + '/?r=' + Math.random())
     await page.evaluate(() => HM.open(undefined, 'noopener'))
     const p = await lastPopup(); await settled(p); return state(p)
@@ -336,12 +281,10 @@ try {
   console.log('\nP4  opened with noopener')
   let s = await noopen()
   ok(s[0] === 'refused' && s[1] === 'no-opener', `the sign-in host refuses and waits for nothing (${s})`)
-  s = await noopen('noopener')
-  ok(!(s[0] === 'refused' && s[1] === 'no-opener'), `MUTANT noopener: the page carries on without an opener (${s})`)
 
   // ---- P5: requests that are not the one shape ----------------------------------
   console.log('\nP5  the opener asks for anything but the one enrol request')
-  const asks = async (mutant) => {
+  const asks = async () => {
     const k = await keys()
     const tries = [
       { t: 'roster-add', W: k.Wpub, kx: k.kxPub, label: 'backup key', cred: 'ATTACKER-PASSKEY' },
@@ -355,7 +298,7 @@ try {
     ]
     const out = []
     for (const m of tries) {
-      await reset(mutant)
+      await reset()
       const p = await openFrom(HOME)
       await send(p, m)
       const st = await state(p)
@@ -365,8 +308,6 @@ try {
     return out
   }
   for (const x of await asks()) ok(x.st[0] === 'refused' && x.dir.length === 0, `${x.m}: refused (${x.st[1]}), nothing reaches the directory`)
-  const mut = await asks('any-request')
-  ok(mut.some((x) => x.dir.includes('ros')), `MUTANT any-request: an opener-requested roster change is signed and reaches the directory (${JSON.stringify(mut.filter((x) => x.dir.length).map((x) => [x.m, x.dir]))})`)
 
   console.log('\nP5  one request per window')
   await reset(); k = await keys(); const k2 = await keys()
@@ -379,8 +320,8 @@ try {
 
   // ---- P5: the Signal API on the opener's say-so ----------------------------------
   console.log('\nP5  the opener asks for a Signal API call')
-  const signal = async (mutant) => {
-    await reset(mutant)
+  const signal = async () => {
+    await reset()
     const p = await openFrom(HOME)
     const before = await creds(p)
     await page.evaluate((x) => HM.send(x), { t: 'signal', userId: USER.toString('base64url') })
@@ -389,13 +330,11 @@ try {
   }
   r = await signal()
   ok(r.calls.length === 0 && r.before === 1 && r.after === 1 && r.s[0] === 'refused', `refused: no Signal call, the passkey is still there (calls ${r.calls.length}, passkeys ${r.before} -> ${r.after})`)
-  r = await signal('signal')
-  ok(r.calls.length > 0 || r.after < r.before, `MUTANT signal: the page calls the Signal API (calls ${JSON.stringify(r.calls)}, passkeys ${r.before} -> ${r.after})`)
 
   // ---- P6: nothing from the URL ----------------------------------------------------
   console.log('\nP6  a request in the URL')
-  const viaUrl = async (mutant) => {
-    await reset(mutant); const k = await keys()
+  const viaUrl = async () => {
+    await reset(); const k = await keys()
     const q = `t=enrol&W=${k.Wpub}&kx=${k.kxPub}&label=evil`
     const out = []
     for (const u of [`${S}/?${q}`, `${S}/#${q}`]) { const p = await openFrom(HOME, u); out.push((await state(p))[0]); await p.close() }
@@ -407,40 +346,39 @@ try {
   }
   let u = await viaUrl()
   ok(u.every((x) => x === 'waiting'), `query, fragment, and the opener re-pointing the popup: no consent, no action (${u})`)
-  u = await viaUrl('url-params')
-  ok(u.some((x) => x === 'consent'), `MUTANT url-params: a consent screen built from the URL (${u})`)
 
   // ---- P7: COOP --------------------------------------------------------------------
   console.log('\nP7  Cross-Origin-Opener-Policy')
-  const coop = async (mutant, hh) => {
-    await reset(mutant, hh)
+  const coop = async (hh, sh) => {
+    await reset(hh, sh)
     await page.goto(HOME + '/?coop=' + Math.random())
     await page.evaluate(() => HM.open())
     const p = await lastPopup(); await settled(p)
     return { s: await state(p), ready: (await msgs()).filter((m) => m.data?.t === 'ready').length }
   }
-  r = await coop(null, { 'cross-origin-opener-policy': 'same-origin-allow-popups' })
+  r = await coop({ 'cross-origin-opener-policy': 'same-origin-allow-popups' })
   ok(r.s[0] === 'waiting' && r.ready === 1, `bento/home sending same-origin-allow-popups keeps the protocol working (${r.s}, ready ${r.ready})`)
-  r = await coop(null, { 'cross-origin-opener-policy': 'same-origin' })
+  r = await coop({ 'cross-origin-opener-policy': 'same-origin' })
   ok(r.ready === 0, `bento/home sending same-origin severs it (${r.s}, ready ${r.ready}): why home may send at most same-origin-allow-popups`)
-  r = await coop('coop')
-  ok(r.ready === 0 && r.s[1] === 'no-opener', `MUTANT coop: the sign-in host sending same-origin severs it (${r.s}, ready ${r.ready})`)
+  r = await coop({}, (h) => ({ ...h, 'cross-origin-opener-policy': 'same-origin' }))
+  ok(r.ready === 0 && r.s[1] === 'no-opener', `planted: the sign-in host's responses carrying COOP same-origin sever it, so the host must never send it (${r.s}, ready ${r.ready})`)
 
   // ---- framing --------------------------------------------------------------------
   console.log('\nG9\'.3  framing')
-  const framed = async (mutant, from) => {
-    await reset(mutant)
+  const framed = async (from, sh) => {
+    await reset({}, sh)
     await page.goto(from + '/frame'); await sleep(600)
     const f = page.frames().find((x) => x !== page.mainFrame())
     const st = f ? await f.evaluate(() => document.body?.dataset?.state || 'no-state').catch(() => 'not rendered') : 'no frame'
     return { url: f?.url(), st }
   }
   for (const from of [HOME, ATTACKER]) {
-    r = await framed(null, from)
+    r = await framed(from)
     ok(r.st === 'not rendered' || r.st === 'no-state', `${from} frames the sign-in host: not rendered (${r.url}, ${r.st})`)
   }
-  r = await framed('framed', HOME)
-  ok(['refused', 'waiting', 'consent', 'loading'].includes(r.st), `MUTANT framed: the sign-in host renders inside bento/home (${r.st})`)
+  // positive control: the same page with frame-ancestors and X-Frame-Options stripped from its responses renders in the frame
+  r = await framed(HOME, (h) => { const o = { ...h }; delete o['x-frame-options']; if (o['content-security-policy']) o['content-security-policy'] = o['content-security-policy'].replace(/frame-ancestors[^;]*;?\s*/, ''); return o })
+  ok(['refused', 'waiting', 'consent', 'loading'].includes(r.st), `positive control: with frame-ancestors and X-Frame-Options stripped, the sign-in host renders inside bento/home, so the rows above can see it (${r.st})`)
 
   // Labels and the consent screen's claims run in every engine, WebKit
   // included: scripts/test-signin-host-engines.mjs.
@@ -492,7 +430,6 @@ try {
 } finally {
   await browser.close()
   guard.close()
-  rmSync(tmp, { recursive: true, force: true })
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

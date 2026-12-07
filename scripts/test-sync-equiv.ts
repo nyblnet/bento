@@ -8,7 +8,6 @@
 //    node scripts/test-sync-equiv.ts            (Node ≥ 23.6 strips types)
 //    SEEDS=200 STEPS=60 ACTORS=4 node scripts/test-sync-equiv.ts
 //    SEED_ONLY=17 node scripts/test-sync-equiv.ts        (repro one seed)
-//    MUTANT=pos-spread node scripts/test-sync-equiv.ts   (see it fail)
 //
 //  ┌───────────────────────────────────────────────────────────────────────┐
 //  │  THE BASELINE IS A FROZEN COPY (scripts/lib/sync-baseline-frozen.ts). │
@@ -57,7 +56,7 @@
 //  scripts/test-sync.ts proves CONVERGENCE, which is strictly weaker: an
 //  engine that converges beautifully with ITSELF while minting different
 //  bytes than the shipped engine sails straight through it. (The four
-//  self-test mutants below are exactly that engine.) This rig is the
+//  self-test engines below are exactly that engine.) This rig is the
 //  missing property: the candidate must be OBSERVATIONALLY IDENTICAL to
 //  what is already on disk.
 //
@@ -986,22 +985,22 @@ function runScenarios(A: Engine, B: Engine): boolean {
 // ---------------------------------------------------------------------------
 // SELF-TEST: engines that CONVERGE but do not MATCH
 //
-// Each mutant is a legal, self-consistent, fully convergent CRDT — every one
+// Each one is a legal, self-consistent, fully convergent CRDT — every one
 // of them passes scripts/test-sync.ts — that mints different bytes than the
 // shipped engine. They are the exact failure mode parameterization risks, and
 // they are the only evidence a NO-OP run can offer that this rig works.
 // ---------------------------------------------------------------------------
 
-type MutantName = 'pos-spread' | 'lamport-skew' | 'op-field-order' | 'state-key-order'
+type PerturbName = 'pos-spread' | 'lamport-skew' | 'op-field-order' | 'state-key-order'
 
-const MUTANT_WHY: Record<MutantName, string> = {
+const PERTURB_WHY: Record<PerturbName, string> = {
   'pos-spread': 'adopt() derives different (but still order-preserving) fractional keys',
   'lamport-skew': 'one extra lamport tick per diff — same order, different stamps',
   'op-field-order': 'ops carry identical fields in a different serialization order',
   'state-key-order': 'SyncStateJSON.regs serialized in a different key order',
 }
 
-function mutantEngine(M: CrdtModule, name: MutantName): Engine {
+function perturbedEngine(M: CrdtModule, name: PerturbName): Engine {
   const Base = M.SyncState as any
   let Cls: any
   switch (name) {
@@ -1047,20 +1046,20 @@ function mutantEngine(M: CrdtModule, name: MutantName): Engine {
       break
   }
   return {
-    label: `mutant:${name}`,
+    label: `perturbed:${name}`,
     SyncState: Cls,
     // `static fromJSON` used to construct `new SyncState(actor)` literally, so
     // a subclass could not be produced through it and this returned an
-    // UNMUTATED engine — every scenario that round-trips state tested the
-    // baseline against itself while reporting mutant coverage, which is the
+    // UNPERTURBED engine — every scenario that round-trips state tested the
+    // baseline against itself while reporting self-test coverage, which is the
     // one lie a self-test must not tell. The workaround was to re-point the
     // prototype, a harness liberty taken only because that step's acceptance
     // criterion was an empty product diff.
     //
-    // The engine now says `new this(actor)`, so a mutant restores as itself
+    // The engine now says `new this(actor)`, so a perturbed engine restores as itself
     // and the liberty is gone. The FROZEN BASELINE still has the old literal
     // construction, which is exactly why this falls back rather than assuming:
-    // a mutant built on the baseline still needs the prototype repointed.
+    // one built on the baseline still needs the prototype repointed.
     fromJSON: (a, j) => {
       const made = (Cls as { fromJSON?: (a: string, j: StateJSON) => unknown }).fromJSON?.(a, j)
       if (made && Object.getPrototypeOf(made) === Cls.prototype) return made as EngineState
@@ -1105,8 +1104,8 @@ function convergesWithItself(E: Engine, seeds: number, steps: number, actors: nu
 }
 
 /**
- * Which comparator fires first on this mutant? The caller stubs console.error
- * (a mutant's diffs are expected noise), and the global divergence bookkeeping
+ * Which comparator fires first on this engine? The caller stubs console.error
+ * (its diffs are expected noise), and the global divergence bookkeeping
  * is saved and restored so a self-test never colours the real verdict.
  */
 function whatCatches(A: Engine, B: Engine, seeds: number, steps: number, actors: number): string[] {
@@ -1167,9 +1166,7 @@ if (process.env.REQUIRE_LIVE === '1' && IS_NOOP) {
   process.exit(1)
 }
 
-const MUTANT = process.env.MUTANT as MutantName | undefined
-const candidate = MUTANT ? mutantEngine(CANDIDATE_MODULE, MUTANT) : CANDIDATE
-if (MUTANT) console.log(`  MUTANT=${MUTANT} — candidate deliberately perturbed: ${MUTANT_WHY[MUTANT]}\n`)
+const candidate = CANDIDATE
 
 let failed = false
 
@@ -1203,11 +1200,11 @@ if (process.env.RANDOM !== '0') {
 }
 
 // --- self-test -------------------------------------------------------------
-if (process.env.SELFTEST !== '0' && !MUTANT) {
+if (process.env.SELFTEST !== '0') {
   console.log('')
   console.log('self-test — engines that CONVERGE but do not MATCH:')
   const suppress = console.error
-  const names: MutantName[] = ['pos-spread', 'lamport-skew', 'op-field-order', 'state-key-order']
+  const names: PerturbName[] = ['pos-spread', 'lamport-skew', 'op-field-order', 'state-key-order']
   // PERTURB THE ENGINE UNDER TEST, not the frozen baseline. Mutating the
   // baseline only ever asked "is the comparator sensitive?" — a question about
   // the rig. Mutating the CANDIDATE asks whether the comparator is sensitive
@@ -1217,9 +1214,9 @@ if (process.env.SELFTEST !== '0' && !MUTANT) {
   // testing something else.
   const MUT_MODULE = IS_NOOP ? BASELINE_MODULE : CANDIDATE_MODULE
   for (const name of names) {
-    const mut = mutantEngine(MUT_MODULE, name)
+    const mut = perturbedEngine(MUT_MODULE, name)
     const converges = convergesWithItself(mut, 4, 60, 3)
-    console.error = () => {} // the mutants' diffs are expected noise
+    console.error = () => {} // these engines' diffs are expected noise
     const caught = whatCatches(BASELINE, mut, 4, 60, 3)
     console.error = suppress
     const good = converges && caught.length > 0
@@ -1229,7 +1226,7 @@ if (process.env.SELFTEST !== '0' && !MUTANT) {
         `→ test-sync.ts would ${converges ? 'PASS' : 'fail'} it; ` +
         `this rig catches it via [${caught.join(', ') || 'NOTHING — RIG IS BLIND'}]`,
     )
-    console.log(`      (${MUTANT_WHY[name]})`)
+    console.log(`      (${PERTURB_WHY[name]})`)
   }
 }
 

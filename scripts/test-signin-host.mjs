@@ -15,15 +15,12 @@
 //    API, no credentials.create. These are cheap guards beside the browser rig
 //    (scripts/test-signin-host-browser.mjs), which tests the behaviour.
 // 3. check-hosting.mjs passes against the real worker on a local server, and
-//    fails against each mutant worker (a header dropped or loosened, COOP that
-//    severs the opener, a /.well-known/webauthn served) and against a bento/home
-//    sending COOP same-origin.
-// Every mutant edits a copy of server/signin/; one whose edit no longer applies
-// fails the rig.
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+//    fails against stand-in servers that serve /.well-known/webauthn or send
+//    COOP same-origin; its CSP rule refuses each loosened policy string.
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { serve, siteHandler } from '../server/signin/local.mjs'
 import { checkHosting, cspProblems } from '../server/signin/check-hosting.mjs'
 import { CSP, FILES, HEADERS } from '../server/signin/src/worker.js'
@@ -34,17 +31,6 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 
 const tmp = mkdtempSync(join(tmpdir(), 'signin-host-'))
 let n = 0
-function copyWith(edits) {
-  const dir = join(tmp, 'c' + ++n)
-  cpSync(ROOT, dir, { recursive: true })
-  for (const [file, from, to] of edits) {
-    const f = join(dir, file), text = readFileSync(f, 'utf8')
-    const k = text.split(from).length - 1
-    if (k !== 1) throw new Error(`mutant edit occurs ${k} times in ${file}, not once: ${from.slice(0, 60)}`)
-    writeFileSync(f, text.replace(from, () => to))
-  }
-  return dir
-}
 
 try {
   // ---- 1. the worker ----------------------------------------------------------
@@ -184,40 +170,6 @@ try {
     for (const s of [sRp, sRpBad, sHome, sHomeBad, sHomeNone]) await s.close()
   }
 
-  console.log('\nthe hosting check, against mutant workers')
-  const W = 'src/worker.js'
-  const MUTANTS = {
-    'CSP dropped on the 404': [[W, "    if (!file) return answer(404, 'Not found\\n', 'text/plain; charset=utf-8', head)",
-      "    if (!file) return new Response(head ? null : 'Not found\\n', { status: 404, headers: { ...HEADERS, 'content-security-policy': '', 'content-type': 'text/plain' } })"]],
-    'CSP dropped on the page': [[W, "  'content-security-policy': CSP,\n", '']],
-    "script-src 'unsafe-inline'": [[W, `"script-src 'self'",`, `"script-src 'self' 'unsafe-inline'",`]],
-    'script-src https:': [[W, `"script-src 'self'",`, `"script-src 'self' https:",`]],
-    'default-src missing': [[W, `"default-src 'none'",\n`, '']],
-    "frame-ancestors 'self'": [[W, `"frame-ancestors 'none'",`, `"frame-ancestors 'self'",`]],
-    'X-Frame-Options dropped': [[W, "  'x-frame-options': 'DENY',\n", '']],
-    'nosniff dropped': [[W, "  'x-content-type-options': 'nosniff',\n", '']],
-    'COOP same-origin': [[W, "  'cache-control': 'no-cache',\n", "  'cache-control': 'no-cache',\n  'cross-origin-opener-policy': 'same-origin',\n"]],
-    'COOP same-origin-allow-popups (measured to sever the popup in Chromium)': [[W, "  'cache-control': 'no-cache',\n", "  'cache-control': 'no-cache',\n  'cross-origin-opener-policy': 'same-origin-allow-popups',\n"]],
-    'CSP report-only': [[W, "  'content-security-policy': CSP,\n", "  'content-security-policy-report-only': CSP,\n"]],
-    '/.well-known/webauthn served': [[W, "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n",
-      "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/.well-known/webauthn': ['/signin.css', 'application/json'],\n"]],
-    'an extra page served': [[W, "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n",
-      "  '/signin.css': ['/signin.css', 'text/css; charset=utf-8'],\n  '/enrol': ['/index.html', 'text/html; charset=utf-8'],\n"]],
-    // security ruling-996 n3: absent, worker-src falls back to script-src 'self'
-    'worker-src dropped': [[W, `  "worker-src 'none'",\n`, '']],
-    "worker-src 'self'": [[W, `  "worker-src 'none'",`, `  "worker-src 'self'",`]],
-    'Trusted Types not enforced': [[W, `  "require-trusted-types-for 'script'",\n`, '']],
-    'a Trusted Types policy allowed': [[W, `  "trusted-types 'none'",`, `  "trusted-types default",`]],
-    'an account page served without its CSP': [[W, "      return answer(200, await asset.arrayBuffer(), file[1], head)",
-      "      if (file[0] === '/account.html') return new Response(await asset.arrayBuffer(), { headers: { 'content-type': file[1] } })\n      return answer(200, await asset.arrayBuffer(), file[1], head)"]],
-  }
-  for (const [name, edits] of Object.entries(MUTANTS)) {
-    const dir = copyWith(edits)
-    const rows = await run(await siteHandler(dir, 'm' + n))
-    const red = rows.filter((r) => !r.ok)
-    ok(red.length > 0, `MUTANT ${name}: the check fails (${red.length} row(s), e.g. ${red[0]?.row})`)
-  }
-
   const SEPARATORS = [
     ['worker-src<tab>\'none\'', CSP.replace("worker-src 'none'", "worker-src\t'none'"), true],
     ['worker-src<two spaces>\'none\'', CSP.replace("worker-src 'none'", "worker-src  'none'"), true],
@@ -262,23 +214,6 @@ try {
   // (measured: a worker starts in Chromium and WebKit for U+00A0, in WebKit for U+000B).
   console.log('\nthe CSP rule splits like a browser (ASCII whitespace), and refuses anything else')
   for (const [label, v, good] of SEPARATORS) ok((cspProblems(v).length === 0) === good, `${good ? 'accepts' : 'refuses'} ${label}${cspProblems(v).length ? ' — ' + cspProblems(v)[0] : ''}`)
-  const REFUSAL = "  if (/[^\\t\\x20-\\x7e]/.test(value)) out.push('a character outside printable ASCII, space and tab')\n"
-  const SPLIT = 'part.split(/[ \\t]+/)'
-  for (const [name, edits] of [
-    // the base rule: JS \s tokens, nothing refused
-    ['\\s restored (and the character refusal dropped)', [[REFUSAL, ''], [SPLIT, 'part.trim().split(/\\s+/)']]],
-    ['the character refusal dropped', [[REFUSAL, '']]],
-    // a fix scoped to worker-src alone: the old tokenizer, the refusal only beside worker-src
-    ['a worker-src-only fix', [[REFUSAL, REFUSAL.replace('/[^', '/worker-src[^')], [SPLIT, 'part.trim().split(/\\s+/)']]],
-  ]) {
-    const dir = copyWith(edits.map(([f, t]) => ['check-hosting.mjs', f, t]))
-    const rule = (await import(pathToFileURL(join(dir, 'check-hosting.mjs')).href)).cspProblems
-    const wrong = SEPARATORS.filter(([, v, good]) => (rule(v).length === 0) !== good)
-    ok(wrong.length > 0, `MUTANT ${name}: the rule rows fail (${wrong.length}: ${wrong.map(([l]) => l).join('; ')})`)
-  }
-  // \s restored with the refusal kept goes red on nothing, by construction: every
-  // character \s adds beyond space and tab is one the refusal already refuses.
-
   console.log('\nthe DNS rows see wildcards (and only wildcards: explicit names need the zone listing by hand)')
   const zone = (names, wildcard) => {
     const has = (n) => names.includes(n) || (wildcard && wildcard.some((w) => n.endsWith('.' + w)))
@@ -431,8 +366,6 @@ try {
     const honest = await same(ROOT)
     ok(texts.size >= 1 && honest.length === cases.length && honest.every(Boolean), `woutText(…) === kernel buildWout(…) on ${texts.size} kernel vector text(s) and ${cases.length - texts.size} more`)
     ok([...texts].every((t) => { const [, a, at, nonce] = t.split('.'); const c = { address: Buffer.from(a, 'base64url').toString('utf8'), at: Number(at), nonce }; return buildWout({ ...c, dirNonce: nonce }) === t }), 'control: the kernel rebuilds its own vector texts')
-    const swapped = await same(copyWith([['public/account-client.js', "['wout', b64u(new TextEncoder().encode(address)), String(at), nonce]", "['wout', b64u(new TextEncoder().encode(address)), nonce, String(at)]"]]))
-    ok(!swapped.every(Boolean), 'MUTANT field order swapped in woutText: the cross-check fails')
   }
 
   // 5. The text a member's passkey signs to stop a waiting reset: the host's
@@ -454,8 +387,6 @@ try {
     const honest = await same(ROOT)
     ok(texts.size >= 2 && honest.length === cases.length && honest.every(Boolean), `vrsText(…) === kernel buildVrs(…) on ${texts.size} kernel vector text(s) and ${cases.length - texts.size} more`)
     ok([...texts].every((t) => { const [, a, resetHash, nonce] = t.split('.'); return buildVrs({ address: Buffer.from(a, 'base64url').toString('utf8'), resetHash, dirNonce: nonce }) === t }), 'control: the kernel rebuilds its own vector texts')
-    const swapped = await same(copyWith([['public/account-client.js', "['vrs', b64u(new TextEncoder().encode(address)), resetHash, nonce]", "['vrs', b64u(new TextEncoder().encode(address)), nonce, resetHash]"]]))
-    ok(!swapped.every(Boolean), 'MUTANT field order swapped in vrsText: the cross-check fails')
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true })

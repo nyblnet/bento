@@ -83,7 +83,7 @@ runs:
     - name: gate 1 oracle in Android WebView
       # Gate1.kt's GENUINE verdicts loaded in Android's own WebView, which must
       # run only the release's loader and remover; and Gate1.kt diffed against
-      # the reference on kernel's mutants. Needs an emulator or device, so it
+      # the reference on kernel's generated near-miss documents. Needs an emulator or device, so it
       # skips here (scripts/lib/ci-skips.mjs); run it locally against one.
       shell: bento-step {0}
       run: node scripts/test-home-android-gate1-oracle.mjs
@@ -97,8 +97,8 @@ runs:
       # run; the channel refresh takes only a correctly signed append-only history;
       # every request is on the allow-list with a planted request seen from each
       # source; the frame page refuses to boot outside the library; the frame
-      # cannot download; a frame that navigates away is closed. WebKit, Firefox
-      # and the mutants run in ci-home.yml (home-web-engines).
+      # cannot download; a frame that navigates away is closed. WebKit and
+      # Firefox run in ci-home.yml (home-web-engines).
       shell: bento-step {0}
       run: node scripts/test-home-web.mjs
 
@@ -122,8 +122,7 @@ runs:
       # esbuild, and (once seeded) a published app without a history or with
       # one the build would refuse; a failed run leaves no earlier build in its
       # output. A rehearsal release bundles exactly the histories it signed and
-      # seeded, with nothing of home/web in the site. Mutants run in ci-home.yml
-      # (home-web-engines).
+      # seeded, with nothing of home/web in the site.
       shell: bento-step {0}
       run: node scripts/test-home-web-build.mjs
 
@@ -135,7 +134,7 @@ runs:
       # `..hw` child or the macOS /System/Volumes/Data firmlink cannot hide one
       # folder in another. The firmlink row exists only on macOS: here it
       # prints an allowed skip, and the macOS job in ci-home-ios.yml runs it,
-      # with its mutant beside it.
+      # with its positive control beside it.
       shell: bento-step {0}
       run: node scripts/test-home-web-out.mjs
     - name: bento/home in your browser (stage 3) offline worker, kill switch, install, Chromium
@@ -147,7 +146,7 @@ runs:
       # this build stops the page, unregisters the worker and deletes its
       # caches, and the next load is clean; a bad signature, another payload or
       # a replayed older status fails closed. The manifest makes it installable.
-      # WebKit, Firefox and the mutants run in ci-home.yml (home-web-offline-engines).
+      # WebKit and Firefox run in ci-home.yml (home-web-offline-engines).
       shell: bento-step {0}
       run: node scripts/test-home-web-offline.mjs
 
@@ -156,11 +155,10 @@ runs:
       # script-free 404.html and status 404, never index.html (which would run
       # the library's code at any path a link names). What the build emits, how
       # home/web/serve.mjs answers an unknown path, how the release list
-      # describes the page; then a mutant per rule.
+      # describes the page.
       shell: bento-step {0}
       run: |
         node scripts/test-home-web-404.mjs
-        node scripts/test-home-web-404.mjs --mutants
 
     - name: home status signer rig
       # The kill switch's status (sign-home-status.mjs) is signed from the
@@ -169,11 +167,6 @@ runs:
       # written. Two real development builds, throwaway keys.
       shell: bento-step {0}
       run: node scripts/test-home-status-sign.mjs
-
-    - name: home status signer mutants
-      # Each refusal turned off in a copy of the signer must turn its row red.
-      shell: bento-step {0}
-      run: node scripts/test-home-status-sign.mjs --mutants
 
     - name: bento/home in your browser (stage 2) saving, Chromium
       # The document's own save, through the frame's showSaveFilePicker and the
@@ -185,8 +178,8 @@ runs:
       # writes the served code; a language pack survives byte for byte; an
       # encrypted deck stays encrypted; no recovery copy and nothing on the
       # library origin's storage survives a write; a read-only verdict makes zero
-      # writes; the chip; saves only from the session port. WebKit, Firefox and
-      # the mutants run in ci-home.yml (home-web-writeback-engines).
+      # writes; the chip; saves only from the session port. WebKit and Firefox
+      # run in ci-home.yml (home-web-writeback-engines).
       shell: bento-step {0}
       run: node scripts/test-home-web-writeback.mjs
 
@@ -194,12 +187,6 @@ runs:
       # Page-as-app T7's crawl: nothing under site-src (a meta refresh, a script
       # redirect, a form, a Refresh or Location header, a redirect rule) moves a
       # person into home.bento.page without a click. Planted controls prove the
-      # crawl finds each kind. Its mutants are the next step.
+      # crawl finds each kind.
       shell: bento-step {0}
       run: node scripts/test-home-web-apex-crawl.mjs
-
-    - name: bento/home is opt-in, the apex crawl mutants
-      # --mutants plants a /slides auto-redirect, a meta refresh and a Refresh
-      # header in a copy; each must turn the crawl red.
-      shell: bento-step {0}
-      run: node scripts/test-home-web-apex-crawl.mjs --mutants

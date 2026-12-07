@@ -6,8 +6,7 @@
 //
 // Every row makes its own clones of a small repository over file://. Git may
 // use no other protocol here, and reads no user or system configuration.
-// The code under test is copied in, so a mutant is the same row run on an
-// edited copy, never an edit to this checkout.
+// The code under test is copied in, never run from this checkout.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -37,7 +36,7 @@ function state(dir) {
   return `shallow ${shallow}, refs ${hash(git(dir, 'for-each-ref'))}, config ${hash(readFileSync(join(common, 'config')))}, origin/main ${main} commits`
 }
 
-/** The rows, over `src` (this checkout's files, or a mutant's). Each returns { ok, got }. */
+/** The rows, over `src` (this checkout's files, or a copy's). Each returns { ok, got }. */
 function rowsOver(root, dir, src) {
   let n = 0
   const code = join(dir, 'code')
@@ -223,41 +222,4 @@ function sources(root) {
 export function cloneRows(root, dir, ok) {
   const rows = rowsOver(root, join(dir, 'rows'), sources(root))
   for (const [name, row] of Object.entries(rows)) { const r = row(); ok(r.ok, `${name}: ${r.got}`) }
-}
-
-/** Each brings one problem back; `row` is the row that must go red (and is green unmutated, above). */
-const MUTANTS = [
-  { name: 'the step fetches again', in: 'step', from: /^/, to: 'git fetch --no-tags --depth=1 origin main\n', row: 'local: the Gate parity step\'s own commands change nothing' },
-  { name: 'the dash rig fetches again', in: 'dash', from: 'const why = shallowFetch(ROOT, [\'origin\', ...r.fetch])', to: 'const why = \'\'; git(\'fetch\', \'--depth=1\', \'origin\', ...r.fetch)', row: 'local: an old commit the dash rig lacks is not fetched, and is a failure' },
-  { name: 'CI=1 counts as CI', in: 'fetch', from: 'env.GITHUB_ACTIONS !== \'true\' || !/^\\d+$/.test(env.GITHUB_RUN_ID ?? \'\')', to: '!env.CI', row: 'local: CI=1, GITHUB_WORKSPACE and RUNNER_TEMP do not make a shallow clone CI' },
-  { name: 'a full clone may be fetched into', in: 'fetch', from: '!== \'true\') return \'the clone has', to: '=== \'x\') return \'the clone has', row: 'full clone: not even the runner\'s variables make it fetch' },
-  { name: 'a shared clone may be fetched into', in: 'fetch', from: '.length !== 1)', to: '.length < 1)', row: 'shallow clone with a worktree: not even the runner\'s variables make it fetch' },
-  { name: 'a missing origin/main becomes local main', in: 'fetch', from: '  } catch {\n    throw', to: '  } catch {\n    return call(root, [\'rev-parse\', \'main\'])\n    throw', row: 'no origin/main: an error, never local main' },
-  { name: 'CI does not fetch either', in: 'fetch', from: 'if (!why) call(', to: 'if (false) call(', row: 'CI: a two-commit checkout gets main, and the commit the dash rig needs' },
-  ...['base: no common ancestor stops, though local main has one', 'base: a clone cut by a depth-1 fetch stops, and says how to fix it'].map((row) => (
-    { name: 'no common ancestor falls back to local main', in: 'plan', from: 'catch { /* none: below */ }', to: 'catch { common = git(root, [\'merge-base\', \'main\', head]).trim() }', row })),
-  { name: 'a missing origin/main falls back to local main', in: 'plan', from: 'const tip = at(name)\n', to: 'const tip = at(name) ?? at(\'main\')\n', row: 'base: no origin/main stops, though local main exists' },
-  { name: 'a given commit is never checked for a common ancestor', in: 'plan', from: '!(ref && shallow)', to: '!ref', row: 'base: a given commit with no common ancestor stops' },
-  { name: 'a shallow clone alone refuses a given commit', in: 'plan', from: '!common && !(ref && shallow)', to: '!common', row: 'base: a given, present commit is used in a cut clone, which is named' },
-  { name: 'the shallow clone is not named when it stops', in: 'plan', from: 'const fix = shallow ?', to: 'const fix = false ?', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
-  { name: 'the repair command is missing', in: 'plan', from: "  '    git fetch --unshallow origin main',\n", to: '', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
-  { name: 'the repair has no warning for other worktrees', in: 'plan', from: 'changes this clone for EVERY', to: 'changes it', row: 'base: a clone cut by a depth-1 fetch stops, and says how to fix it' },
-  { name: 'a base computed in a shallow clone is used', in: 'plan', from: 'if (!ref && shallow) throw', to: 'if (false) throw', row: 'base: a shallow clone computes no base, though one is in sight' },
-  { name: 'the changed files are not counted beside the base', in: 'check', from: ': ${plan.changed.length} changed file${', to: '${', row: 'base: the merge-base with origin/main, though local main is older' },
-  { name: 'the shallow clone is not named when it runs', in: 'check', from: 'if (base?.shallow && !ON_CI)', to: 'if (false)', row: 'base: a given, present commit is used in a cut clone, which is named' },
-  { name: 'the base is not printed', in: 'check', from: 'if (base) console.log(', to: 'if (false) console.log(', row: 'base: the merge-base with origin/main, though local main is older' },
-  { name: 'the base is always HEAD\'s', in: 'check', from: 'opts.ref, opts.head || \'HEAD\')', to: 'opts.ref)', row: 'base: --head plans from that commit\'s own merge-base, not HEAD\'s' },
-]
-
-export function cloneMutants(root, dir, ok) {
-  console.log('\nmutants: each brings a problem back, and its row goes red')
-  const src = sources(root)
-  MUTANTS.forEach((m, i) => {
-    const text = src[m.in]
-    const hits = typeof m.from === 'string' ? text.split(m.from).length - 1 : 1
-    if (hits !== 1) return ok(false, `${m.name}: its line is in ${m.in} ${hits} times, not once`)
-    const rows = rowsOver(root, join(dir, `mutant-${i}`), { ...src, [m.in]: text.replace(m.from, () => m.to) })
-    const r = rows[m.row]()
-    ok(!r.ok, `${m.name}: ${r.ok ? 'SURVIVED' : 'red'} on "${m.row}": ${r.got}`)
-  })
 }

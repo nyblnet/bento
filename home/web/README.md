@@ -160,8 +160,7 @@ would survive the tab. It plugs into the same `serveDocStore` through its
 `StoreBackend`, and waits on the security floor and the persistent-store
 conditions of its security ruling (an entry partition, an origin-wide quota and
 an eviction rule that never drops unexported edits, the member key's handling).
-Two of them the in-memory store cannot show, each needing a rig row and a
-mutant:
+Two of them the in-memory store cannot show, each needing a rig row:
 
 - **A write in flight at close does not survive the clear (S2-a).** With a
   backend that awaits (as IndexedDB does), a `set` posted before the document
@@ -426,7 +425,7 @@ sees its headers. A response kept out of the HTTP cache (`no-store`, or `Vary:
 the page's bytes from the HTTP cache, and requires them whenever webRequest saw
 the navigation, worker or not. Measured with this build's own worker in control
 (`stage3-*` rows in `scripts/test-webext-tripwire-browser.mjs`); without
-navigation preload those rows pass a hostile page, which is the C1 mutant there.
+navigation preload those rows pass a hostile page.
 Still open:
 
 - **The tripwire cannot read the installed worker's bytes.** It lists
@@ -478,19 +477,17 @@ in it yet.
 | rig | what |
 |---|---|
 | `scripts/test-home-web.mjs` | the library and frame in a real browser (`BENTO_BROWSER=chromium\|webkit\|firefox`): verification, network allow-list, frame-page standalone refusals, downloads, navigation |
-| `scripts/test-home-web-mutants.mjs` | nineteen mutants, each red on the row that guards it |
-| `scripts/test-home-web-writeback.mjs` | stage 2: saving through the handle (Chromium) and by export (every engine), the hostile frame, packs, encryption, recovery past the open (S.1a), read-only verdicts, the chip, saves only from the port; `--mutants [--shard k/n]` runs its own mutants |
+| `scripts/test-home-web-writeback.mjs` | stage 2: saving through the handle (Chromium) and by export (every engine), the hostile frame, packs, encryption, recovery past the open (S.1a), read-only verdicts, the chip, saves only from the port |
 | `scripts/test-home-web-build.mjs` | production-build refusals, the release's `--home-web` options and history choice, a rehearsal release with `--home-web` |
-| `scripts/test-home-web-build-mutants.mjs` | mutants of those refusals, each red on its row |
 | `scripts/test-home-web-out.mjs` | where a release may put the build: identity containment, the macOS firmlink row and its mutant |
-| `scripts/test-home-web-identity.mjs` | the bento/id agent with the real sign-in host and a CDP virtual authenticator; `--mutants`: one per rule |
-| `scripts/test-home-web-404.mjs` | the 404 page: what the build emits, how `serve.mjs` answers an unknown path, how the release list describes it; `--mutants` runs its own mutants |
-| `scripts/test-home-web-offline.mjs` | stage 3: the worker, offline, updates, the kill-switch drill, the status failing closed, install, the network allow-list; `--mutants` runs its own mutants |
-| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown, the frame's relay declaration read by this branch's kernel inside the real frame (`[Ld]`) and a non-host sandboxed frame staying sandboxed (`[Lt]`); `--mutants`: one per rule |
+| `scripts/test-home-web-identity.mjs` | the bento/id agent with the real sign-in host and a CDP virtual authenticator |
+| `scripts/test-home-web-404.mjs` | the 404 page: what the build emits, how `serve.mjs` answers an unknown path, how the release list describes it |
+| `scripts/test-home-web-offline.mjs` | stage 3: the worker, offline, updates, the kill-switch drill, the status failing closed, install, the network allow-list |
+| `scripts/test-home-web-live.mjs` | the `--live` build: the frame's connect-src measured with real sockets, steering refused, the routing control, released shells staying off the relay in the frame, read-only opens carrying no session, teardown, the frame's relay declaration read by this branch's kernel inside the real frame (`[Ld]`) and a non-host sandboxed frame staying sandboxed (`[Lt]`) |
 | `scripts/test-shell-standalone.mjs` | every app shell points to bento.page and never depends on it |
 
 Chromium and the build rig run in the required `validate` check; WebKit,
-Firefox and the mutant rigs in `ci-home.yml` (`home-web-engines`,
+Firefox and the engine rigs in `ci-home.yml` (`home-web-engines`,
 `home-web-offline-engines`, `home-web-writeback-engines`).
 
 ## bento/id in the library (`--identity`)
@@ -619,7 +616,7 @@ bento/home's routes on the directory (CORS to `https://home.bento.page` alone):
 
 `scripts/lib/id-web-directory-stub.mjs` is the full contract, with every check
 in order. `scripts/test-home-web-identity.mjs` drives the real library and the
-real sign-in host against it (`--chrome`, and `--mutants`: a mutant per rule).
+real sign-in host against it (`--chrome`); each rule has a row.
 
 ## Documents ask bento/id (the identity port, development builds only)
 
@@ -718,7 +715,7 @@ holding the test passkey, and the directory contract stub with test keys, its
 clock at the fixtures' time. It signs in, opens a deck, and leaves the window to
 you: the dialog, "Confirm it's you" in the bar, and `__bentoIdentity` in the
 document's console (pick the frame in DevTools). The rows are in the same rig
-(`[W1]`…`[W10]`, `[A9]`, each with mutants).
+(`[W1]`…`[W10]`, `[A9]`).
 
 ## Live sessions (`--dev --live`, development only)
 

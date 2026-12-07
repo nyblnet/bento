@@ -77,7 +77,7 @@ jobs:
         # fingerprint exist. It writes only what it was given, refuses a
         # malformed value, never emits a placeholder (the platforms cache these
         # files, so a wrong one is worse than none) and never writes into the
-        # bento.page site. A control copy passes; seven mutants must fail.
+        # bento.page site. A control copy passes.
         run: node scripts/test-well-known.ts
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its

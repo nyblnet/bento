@@ -189,8 +189,7 @@ refuses an unknown row type keeps passing until it adopts them.
 
 ## `link`: device linking, link v1
 
-Reference: `kernel/src/link.ts`. Rig: `scripts/test-link.ts` (and
-`scripts/test-link-mutants.ts`). The derivation rows are DETERMINISTIC (fixed
+Reference: `kernel/src/link.ts`. Rig: `scripts/test-link.ts`. The derivation rows are DETERMINISTIC (fixed
 codes, ephemeral scalars, ivs and account scalars), so reproduce them byte for
 byte. Only the ECDSA signatures inside msg2 and msg3 are random; those rows are
 judged by verdict, like the statement rows.
@@ -278,8 +277,7 @@ Host port notes for link v1:
 ## `webauthn-v1.json`: a WebAuthn assertion as a signature
 
 The rows for verifying a passkey assertion offline (reference
-`kernel/src/webauthn.ts`, rig `scripts/test-webauthn.ts`, mutants
-`scripts/test-webauthn-mutants.ts`, generator `scripts/gen-webauthn-vectors.mjs`).
+`kernel/src/webauthn.ts`, rig `scripts/test-webauthn.ts`, generator `scripts/gen-webauthn-vectors.mjs`).
 Verify each row with `publicKey = keys[row.key]`, the challenge bytes
 `base64url-decode(row.challenge)` (SHA-256 of `row.text`), the file's `rpId`
 and `origins`, and `storedSignCount` when the row has one. The rp id and origin
@@ -314,8 +312,7 @@ for, and regenerating with `--rp` / `--origin` produces rows for others.
 
 ## `roster-v2.json`: the bento/id roster chain (option G)
 
-Reference: `kernel/src/roster.ts`. Rig: `scripts/test-roster.ts` (and
-`scripts/test-roster-mutants.ts`). Generator: `scripts/gen-roster-vectors.ts`.
+Reference: `kernel/src/roster.ts`. Rig: `scripts/test-roster.ts`. Generator: `scripts/gen-roster-vectors.ts`.
 Keys are deterministic test keys (scalars from SHA-256 of a label); signatures
 are random, so match verdicts, not bytes. Not read by any host yet: a host
 adopts it with the `wdev.`/`dev2.` certificates that depend on it.
@@ -485,8 +482,7 @@ joined (`since`), `createdAt`, `lastResetAt` and `sinceExact`.
 
 ## `device-v1.json`: bento/id device certificates (option G)
 
-Reference: `kernel/src/devices.ts`. Rig: `scripts/test-devices.ts` (and
-`scripts/test-devices-mutants.ts`). Generator: `scripts/gen-device-vectors.ts`
+Reference: `kernel/src/devices.ts`. Rig: `scripts/test-devices.ts`. Generator: `scripts/gen-device-vectors.ts`
 (same deterministic keys and chains as `roster-v2.json`; signatures random, so
 match verdicts, not bytes). Not read by any host yet.
 

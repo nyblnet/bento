@@ -32,7 +32,6 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, posix } from 'node:path'
-import { TARGETS } from './mutant-anchors.mjs'
 import { matchTier } from './test-tiers.mjs'
 
 export const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form', 'draw', 'mail']
@@ -421,7 +420,6 @@ export const ARTIFACTS = [
   { rig: 'test-shell-standalone.mjs', builds: () => APPS, perShell: true, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read), each on its own' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
-  { rig: 'test-mutant-anchors.mjs', targets: true, why: 'checks every mutant suite\'s anchors in files the suites name by computed paths: reads mutant-anchors.mjs TARGETS' },
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
 ]
 
@@ -489,7 +487,6 @@ export function annotate(catalog, graph) {
       for (const a of named.length ? named : APPS) shellApps.add(a)
     }
     const mapped = ARTIFACTS.find((x) => step.scripts.some((p) => p.endsWith(`/${x.rig}`)))
-    if (mapped?.targets) for (const t of TARGETS) for (const f of t.endsWith('/') ? graph.dirFiles(t) : graph.has(t) ? [t] : []) if (!reads.has(f)) reads.set(f, 1)
     if (mapped?.builds) { shellApps.clear(); for (const a of mapped.builds(step)) shellApps.add(a) }
     for (const a of shellApps) { needs.add(`build:${a}`); needs.add(`install:${a}`) }
     const bares = new Set([...importClosure(graph, step.scripts)].flatMap((f) => [...(graph.bare.get(f) ?? [])]))
@@ -629,7 +626,7 @@ export function scopeToRelease({ view, graph, builds, rigs, changed, ciChanged, 
     const reads = wide.get(s.id) ?? new Map()
     const mine = tested.get(s.id) ?? new Map()
     // it reads another product's code itself (home/web, the directory, another app), or runs a rig
-    // that does (a mutant suite around it): that product's rig
+    // that does: that product's rig
     // (a scan across every app that reads this app's own files too is this app's as well)
     const ownDirect = [...s.ownReads].some(([f, x]) => x <= 1 && own.has(f))
     const direct = [...s.ownReads].some(([f, x]) => x <= 1 && isForeign(f)) && !ownDirect

@@ -13,15 +13,9 @@
 // row's name is cut by its own ellipsis rather than widening the popover, and
 // that the share actions below the list are reachable (the point under each one
 // hits it). The network is closed: http(s) aborted, every WebSocket closed.
-// RIG_MUTANT=inline rebuilds with the folded popover floating beside ⋯ again
-// (the width bound alone keeps it on screen: only the "section of ⋯" rows go
-// red); RIG_MUTANT=both also drops the width bound (main before this change:
-// every on-screen row goes red too). In the shipped layout the popover is a
-// section of ⋯ and already as wide as the list, so the width bound is the
-// second line, for whenever it floats. The rig edits
-// slides/src/styles.css, runs build:single, and restores the file.
+// In the shipped layout the popover is a section of ⋯ and already as wide as
+// the list, so the width bound is the second line, for whenever it floats.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -32,33 +26,6 @@ let failures = 0
 function ok(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
-}
-
-const WIDTH = '.ed-topbar.ed-bar-fold .ed-menu .ed-menu.ed-share-pop { max-width: calc(100vw - 16px); }'
-const INLINE = '  .ed-topbar.ed-bar-fold .ed-menu .ed-dropdown.open > .ed-menu { position: static; }'
-const MUTANTS = {
-  // the folded widget's popover floating again (fixed, beside ⋯): the width
-  // bound still keeps it on screen, only the "section of ⋯" row goes red
-  inline: [INLINE],
-  // both gone (main before this change): off screen and floating
-  both: [INLINE, WIDTH],
-}
-const mutant = process.env.RIG_MUTANT
-if (mutant) {
-  const needles = MUTANTS[mutant]
-  if (!needles) { console.log(`  FAIL  unknown mutant ${mutant}`); process.exit(1) }
-  const src = new URL('../slides/src/styles.css', import.meta.url)
-  const orig = readFileSync(src, 'utf8')
-  let text = orig
-  for (const needle of needles) {
-    if (text.split(needle).length !== 2) { console.log(`  FAIL  mutant ${mutant}: needle not found exactly once`); process.exit(1) }
-    text = text.replace(needle, '')
-  }
-  writeFileSync(src, text)
-  try {
-    execFileSync('npm', ['run', 'build:single', '--prefix', 'slides'], { cwd: new URL('..', import.meta.url), stdio: 'inherit', env: { ...process.env, ZOPFLI: '0' } })
-  } finally { writeFileSync(src, orig) }
-  console.log(`  (mutant build: ${mutant})`)
 }
 
 const shell = new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url)

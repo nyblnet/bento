@@ -8,7 +8,6 @@
  *   PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-home-web-live.mjs
  *   … --chrome                       the installed Google Chrome
  *   BENTO_BROWSER=webkit|firefox …   another engine (default chromium)
- *   … --mutants [name]               each mutant must turn its row red
  *
  * Two builds against local origins, the same as test-home-web.mjs: LIVE
  * (--live, the default relay wss://sync.bento.page) and PLAIN (no --live).
@@ -100,134 +99,6 @@ const CHROME = process.argv.includes('--chrome')
 const RELAY = 'wss://sync.bento.page'
 const RELAY_HTTP = 'https://sync.bento.page'
 
-// ---- mutants: each is a run of this rig that must FAIL on its row -----------------------
-// The frame's declaration line (home/web/src/frame.ts), the anchor of its mutants. Not a
-// mutant, on purpose: installing it synchronously right after docClose instead of first
-// is EQUIVALENT on every behaviour row (measured: [Ld] passes; only [L3]'s byte comparison
-// notices the moved line): every script of the document is a blob: src, which cannot run
-// until the handshake task that writes it in has returned. frame-declares-late is the
-// install a document's scripts can actually beat.
-const DECL = "  defineProperty(win, '__bentoHostNet', { value: freeze({ v: 1, relay: __HOST_RELAY__ }), writable: false, configurable: false, enumerable: false })\n"
-
-// source: BENTO_HOME_WEB_MUTANT (applied by build.mjs, --dev only); dist: an edit
-// to a built file of the LIVE build (BENTO_LIVE_DIST_MUTANT).
-const MUTANTS = [
-  // __WS__/__HTTP__ are the LOCAL build's relay origins, filled in at build time
-  { name: 'no-relay-in-frame-csp', row: '[L1] a socket from the frame reaches the relay',
-    dist: [{ build: 'local', file: 'frame/_headers', from: ' __WS__ __HTTP__', to: '', all: true }] },
-  { name: 'frame-csp-any-ws', row: '[L4] a socket from the frame to another port is refused',
-    dist: [{ build: 'local', file: 'frame/_headers', from: ' __WS__ __HTTP__', to: ' __WS__ __HTTP__ ws:', all: true }] },
-  { name: 'frame-csp-any-http', row: '[L4] a fetch from the frame to another origin is refused',
-    dist: [{ build: 'local', file: 'frame/_headers', from: ' __WS__ __HTTP__', to: ' __WS__ http:', all: true }] },
-  { name: 'relay-in-library-csp', row: '[L3] the library\'s headers are byte-identical',
-    dist: [{ build: 'live', file: 'library/_headers', from: 'frame-src ', to: `connect-src-extra ${RELAY}; frame-src `, all: true }] },
-  { name: 'read-only-keeps-session', row: '[L5] read-only: the document is given no live session',
-    src: { file: 'library.ts', from: 'const spliced = spliceDoc(newest.html, withoutSession(docText))', to: 'const spliced = spliceDoc(newest.html, docText)' } },
-  { name: 'frame-kept-on-close', row: '[L7] closing the document closes the socket its frame held',
-    src: { file: 'library.ts', from: '  session.frame.remove()\n', to: '  session.frame.hidden = true\n' } },
-  { name: 'sync-host-any', row: '[L3] the build refuses a wildcard sync host',
-    buildMjs: { from: 'if (!(dnsName.test(x.hostname) ||', to: 'if (false && !(dnsName.test(x.hostname) ||' } },
-  { name: 'sync-host-semicolon', row: '[L3] the build refuses a sync host carrying ";"',
-    buildMjs: { from: '(?:\\.[a-z0-9](?:[a-z0-9-]*', to: '(?:\\.[a-z0-9](?:[a-z0-9;-]*' } },
-  { name: 'sync-userinfo-kept', row: '[L3] the build refuses a sync origin with userinfo',
-    buildMjs: { from: 'if (x.username || x.password) die(', to: 'if (false) die(' } },
-  { name: 'enc-fork-offered', row: '[L5] an encrypted fork carrying a live session is never offered read-only',
-    src: { file: 'library.ts', from: "const app = 'text' in doc ? APPS.find((a) => a.format === doc.format) : undefined", to: "const app = 'text' in doc ? APPS.find((a) => a.format === doc.format || doc.format === 'bento/enc') : undefined" } },
-  { name: 'live-in-production', row: '[L3] the build refuses --live in a production build',
-    buildMjs: { from: "if (live) devOnly('--live", to: "if (false) devOnly('--live" } },
-  { name: 'frame-declares-late', row: '[Ld] the document\'s first script finds the declaration already installed',
-    src: { file: 'frame.ts', from: DECL, to: `  setTimeout(() => {\n${DECL}  }, 1500)\n` } },
-  { name: 'frame-declaration-writable', row: '[Ld] the document cannot replace or remove it',
-    src: { file: 'frame.ts', from: DECL, to: DECL.replace('writable: false', 'writable: true') } },
-  { name: 'frame-declaration-configurable', row: '[Ld] the document cannot replace or remove it',
-    src: { file: 'frame.ts', from: DECL, to: DECL.replace('configurable: false', 'configurable: true') } },
-  { name: 'frame-boots-under-planted', row: '[Ld] a declaration planted before the frame\'s script, non-configurable',
-    src: [{ file: 'frame.ts', from: '  if (planted && !planted.configurable) {\n', to: '  if (planted && !planted.configurable && false) {\n' },
-      { file: 'frame.ts', from: DECL, to: `  try {\n${DECL}  } catch { /* keep going */ }\n` }] },
-  { name: 'frame-hash-bogus', row: '[L3] each frame header\'s script-src is the sha256 of its own page\'s script',
-    dist: [{ build: 'live', file: 'frame/_headers', fromRe: "'sha256-[A-Za-z0-9+/=]+'", to: "'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='" }] },
-  { name: 'refusal-blames-connection', row: '[Ld] and the library says why',
-    src: { file: 'frame.ts', from: "    if (window.parent !== window) window.parent.postMessage(freeze({ kind: 'bento-frame-refused', why: 'declaration' }), LIBRARY)\n", to: '' } },
-  { name: 'plain-declares-relay', row: '[Ld] the plain build\'s frame declares no relay',
-    buildMjs: { from: '{ __HOST_RELAY__: live ? syncOrigins.ws : null }', to: `{ __HOST_RELAY__: live ? syncOrigins.ws : '${RELAY}' }` } },
-  { name: "notice-asks-plain-frame", plain: true, row: "[Ln] the plain build asks nothing",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
-  { name: "plain-frame-claims-relay", plain: true, row: "[Ln] the plain build asks nothing",
-    src: { file: 'frame.ts', from: "liveFrame: gp(win, '__bentoHostNet')!.value.relay !== null }", to: "liveFrame: true }" } },
-  { name: "notice-asks-readonly", row: "[L5] a read-only open is never asked",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || c.role === 'audience' || c.invite?.role === 'audience') return\n" } },
-  { name: "notice-asks-audience", row: "[Ln] an audience copy is never asked",
-    src: { file: 'library.ts', from: "  if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return\n", to: "  if (!liveFrame || !s.writable || c.invite?.role === 'audience') return\n" } },
-  { name: "notice-loose-boolean", row: "[Ln] a malformed report keeps it",
-    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', !d.live)" } },
-  { name: "notice-any-number", row: "[Ln] a report for an older question keeps it",
-    src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (s.liveTimer === null) return" } },
-  { name: "notice-unasked", plain: true, row: "[Ln] a report nobody asked for keeps it",
-    src: { file: 'library.ts', from: "if (s.liveTimer === null || d.n !== s.liveAsked) return", to: "if (d.n !== s.liveAsked) return" } },
-  { name: "notice-any-open", row: "[Ln] a report on an earlier open",
-    src: { file: 'library.ts', from: "  if (session !== s || !d || typeof d !== 'object') return\n  const kind", to: "  if (!d || typeof d !== 'object') return\n  const kind" } },
-  { name: "notice-silence-is-live", row: "[Ln] silence brings it back",
-    src: { file: 'library.ts', from: "    if (s.liveHeard !== s.liveAsked) show('live-notice', true)\n", to: "" } },
-  { name: "notice-asks-once", row: "[Ln] an open connection hides it",
-    src: { file: 'library.ts', from: "s.liveTimer = setInterval(ask, LIVE_POLL_MS)", to: "s.liveTimer = setTimeout(ask, LIVE_POLL_MS)" } },
-  { name: "notice-asks-audience-invite", row: "[Ln] a copy with an audience invite",
-    src: { file: 'library.ts', from: " || c.invite?.role === 'audience') return", to: ") return" } },
-  { name: "frame-closed-is-live", row: "[Ln] closed by the relay",
-    src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'connecting'" } },
-  { name: "notice-slow-poll", row: "[Ln] a connection that keeps dropping",
-    src: { file: 'library.ts', from: "const LIVE_POLL_MS = 2000", to: "const LIVE_POLL_MS = 5000" } },
-  { name: "notice-one-way", row: "[Ln] a drop brings it back",
-    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "if (d.live === true) show('live-notice', false)" } },
-  { name: "notice-never-hides", row: "[Lj] the notice goes",
-    src: { file: 'library.ts', from: "show('live-notice', d.live !== true)", to: "show('live-notice', true)" } },
-  { name: "notice-asks-forever", row: "[Ln] the asking stops",
-    src: { file: 'library.ts', from: "  if (session.liveTimer !== null) clearInterval(session.liveTimer)\n", to: "" } },
-  { name: "frame-says-started", row: "[Ln] started but not connected keeps it",
-    src: { file: 'frame.ts', from: ".sync.online() === 'open'", to: ".sync.online() !== 'off'" } },
-  { name: 'notice-claims-live', row: '[L5] the notice still names it a live document',
-    src: { file: 'library.ts', from: "  show('live-notice', true)\n  const c = collab", to: "  const c = collab" } },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-web-live.mjs', MUTANTS.filter((m) => m.src || m.buildMjs).map((m) => ({ name: m.name, edits: m.src ? homeWebSrc(m.src) : [{ file: 'home/web/build.mjs', ...m.buildMjs }] })))
-
-if (process.argv.includes('--mutants')) {
-  const only = process.argv[process.argv.indexOf('--mutants') + 1]
-  const list = MUTANTS.filter((m) => !only || only.startsWith('--') || m.name === only)
-  if (!list.length) { console.error(`no mutant named ${only}`); process.exit(2) }
-  let killed = 0
-  for (const m of list) {
-    const env = { ...process.env, BENTO_LIVE_ONLY_ROW: m.row }
-    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_LIVE_DIST_MUTANT; delete env.BENTO_LIVE_MUTATE_PLAIN
-    if (m.plain) env.BENTO_LIVE_MUTATE_PLAIN = '1' // its row is about the plain build
-    if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
-    if (m.dist) env.BENTO_LIVE_DIST_MUTANT = JSON.stringify(m.dist)
-    let copy = null
-    if (m.buildMjs) {
-      // a mutated build.mjs beside the real one, so its relative imports resolve
-      const real = path.join(ROOT, 'home/web/build.mjs')
-      const t = fs.readFileSync(real, 'utf8')
-      if (t.split(m.buildMjs.from).length !== 2) { console.log(`SURVIVED  ${m.name}: its edit does not apply once`); continue }
-      copy = path.join(ROOT, `home/web/.mutant-build-${process.pid}.mjs`)
-      fs.writeFileSync(copy, t.replace(m.buildMjs.from, () => m.buildMjs.to))
-      env.BENTO_LIVE_BUILD_MJS = copy
-      console.log('  mutant applied to build.mjs')
-    }
-    const args = [fileURLToPath(import.meta.url), ...(CHROME ? ['--chrome'] : [])]
-    const r = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 600_000 })
-    if (copy) fs.rmSync(copy, { force: true })
-    const out = (r.stdout || '') + (r.stderr || '')
-    const applied = !!copy || /mutant applied/.test(out)
-    const red = out.split('\n').filter((l) => l.includes('FAIL') && l.includes(m.row))
-    const dead = r.status !== 0 && applied && red.length > 0
-    if (dead) killed++
-    console.log(`${dead ? 'killed  ' : 'SURVIVED'}  ${m.name}: ${red[0]?.trim() ?? `(applied: ${applied}, exit ${r.status}, no FAIL on "${m.row}")`}`)
-    if (!dead) console.log(out.split('\n').filter((l) => /FAIL|mutant|Error/.test(l)).slice(0, 12).join('\n'))
-  }
-  console.log(`\n${killed}/${list.length} mutants killed`)
-  process.exit(killed === list.length ? 0 : 1)
-}
-
 const { startServers, freePorts } = await import(path.join(ROOT, 'home/web/serve.mjs'))
 const { spliceDoc, extractDoc } = await import(path.join(ROOT, 'home/web/src/verify.ts'))
 const { scanBlocks, executableScripts } = await import(path.join(ROOT, 'kernel/src/gate1.ts'))
@@ -315,36 +186,16 @@ const historyProbe = JSON.stringify({ ...realPayload, releases: [probeEntry, ...
 fs.writeFileSync(F('probe'), spliceDoc(probeShell, docJson))
 
 // ---- builds -----------------------------------------------------------------------------
-const distMutants = process.env.BENTO_LIVE_DIST_MUTANT ? JSON.parse(process.env.BENTO_LIVE_DIST_MUTANT) : []
-const BUILD = process.env.BENTO_LIVE_BUILD_MJS || path.join(ROOT, 'home/web/build.mjs')
-async function build(name, extra, { mutate = false, fill = {} } = {}) {
+const BUILD = path.join(ROOT, 'home/web/build.mjs')
+async function build(name, extra) {
   const [pl, pf, pr] = await freePorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
-  if (!mutate) delete env.BENTO_HOME_WEB_MUTANT
+  delete env.BENTO_HOME_WEB_MUTANT
   execFileSync(process.execPath, [BUILD, '--out', out, '--library-origin', o.library, '--frame-origin', o.frame, '--release-base', o.releaseBase,
     '--dev', '--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json'), ...extra], { stdio: ['ignore', 'ignore', 'inherit'], env })
-  for (const m0 of distMutants.filter((d) => d.build === name)) {
-    const sub = (t) => Object.entries(fill).reduce((a, [k, v]) => a.split(k).join(v), t)
-    const m = { ...m0, from: sub(m0.from ?? ''), to: sub(m0.to) }
-    const f = path.join(out, m.file)
-    const t = fs.readFileSync(f, 'utf8')
-    if (m0.fromRe) {
-      // a pattern, for text only known once built (a hash): every match is replaced
-      const re = new RegExp(m0.fromRe, 'g'), k = (t.match(re) ?? []).length
-      if (k < 1) throw new Error(`dist mutant: /${m0.fromRe}/ occurs 0 times in ${m.file}`)
-      fs.writeFileSync(f, t.replace(re, () => m.to))
-      console.log(`  mutant applied to ${name}/${m.file}`)
-      continue
-    }
-    const n = t.split(m.from).length - 1
-    if (m.all ? n < 1 : n !== 1) throw new Error(`dist mutant: "${m.from}" occurs ${n} times in ${m.file}`)
-    fs.writeFileSync(f, m.all ? t.split(m.from).join(m.to) : t.replace(m.from, () => m.to))
-    console.log(`  mutant applied to ${name}/${m.file}`)
-  }
   const info = JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8'))
-  if (info.mutant) console.log(`  mutant applied to ${name} source: ${info.mutant}`)
   const seen = []
   const s = await startServers({ dist: out, ports: { library: pl, frame: pf, release: pr }, onRequest: (r) => seen.push(`http://${r.headers.host}${r.url}`) })
   return { ...o, info, s, seen, out }
@@ -372,9 +223,9 @@ function wsServer() {
 }
 const relaySrv = await wsServer(), otherSrv = await wsServer()
 const LOCAL_WS = `ws://127.0.0.1:${relaySrv.port}`, LOCAL_HTTP = `http://127.0.0.1:${relaySrv.port}`
-const LIVE = await build('live', ['--live'], { mutate: true })
-const LOCAL = await build('local', ['--live', '--sync-origin', LOCAL_WS], { mutate: true, fill: { __WS__: LOCAL_WS, __HTTP__: LOCAL_HTTP } })
-const PLAIN = await build('plain', [], { mutate: process.env.BENTO_LIVE_MUTATE_PLAIN === '1' })
+const LIVE = await build('live', ['--live'])
+const LOCAL = await build('local', ['--live', '--sync-origin', LOCAL_WS])
+const PLAIN = await build('plain', [])
 // the two builds must differ ONLY in the frame's connect-src: rebuild PLAIN on LIVE's ports for a byte comparison
 const twin = path.join(work, 'twin')
 execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.library, '--frame-origin', LIVE.frame, '--release-base', LIVE.releaseBase,
@@ -494,8 +345,6 @@ const plantFetch = (fr, url) => fr.evaluate((u) => fetch(u).then((r) => `status 
 const watchViolations = (fr) => fr.evaluate(() => { window.__violations = []; document.addEventListener('securitypolicyviolation', (e) => window.__violations.push(e.blockedURI + ' ' + e.effectiveDirective)) })
 const violations = (fr) => fr.evaluate(() => window.__violations.slice())
 const routedTo = (pred, from = 0) => relay.log.sockets.slice(from).filter((s) => pred(s.url))
-const ONLY = process.env.BENTO_LIVE_ONLY_ROW || ''
-const want = (row) => !ONLY || ONLY.startsWith(row)
 
 // ===== [L1] [L4] the frame's policy, measured with REAL sockets ================================
 section('[L1] [L4] a socket from the frame: the relay only, and only in a live build (no routing: real sockets)')
@@ -595,7 +444,7 @@ let liveFile = null, liveRoom = null
   ok(await owner.evaluate(() => window.bento.sync.peers().length) === 0, '[Lk] the owner sees no peer from the library')
 
   // [L7] teardown: a socket the frame holds closes with the document
-  if (fr && want('[L7]')) {
+  if (fr) {
     const m2 = relay.log.sockets.length
     const r = await plantSocket(fr, `${RELAY}/d/wTEARDOWN${'C'.repeat(20)}?tok=tok0123456789abcd`)
     const s = relay.log.sockets[m2]
@@ -613,7 +462,7 @@ let liveFile = null, liveRoom = null
 
 // ===== [Lj] [L2] [L6] a release that joins: slides built from this tree ========================
 section('[Lj] [L2] [L6] a slides release that opts in to the frame\'s relay (this tree\'s shell, signed as 1.99.0)')
-if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
+{
   // The shell built from this tree (npm run build:single --prefix slides), signed into
   // the release channel under a made-up version: the library never compares it.
   const joinShellPath = process.env.BENTO_SLIDES_SHELL || path.join(ROOT, 'slides/dist-single/Bento_Slides.bento.html')
@@ -653,7 +502,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
   const peers = () => owner.evaluate(() => window.bento.sync.peers().length)
   const inRoom = (mark) => relay.log.sockets.slice(mark).filter((s) => s.name === room)
 
-  if (want('[Lj]') || want('[Ln] the plain build')) {
+  {
     // the live build: it joins, and the library does not say otherwise
     const j = await openIn(LIVE, 'join-live', F('joinLive'))
     ok(/^bento\/slides 1\.99\.0/.test(j.u?.label ?? '') && !!j.fr, `control: the file verifies as bento/slides 1.99.0 and boots in the live build's frame (${j.u?.label ?? j.u?.problem})`)
@@ -666,7 +515,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
     ok(!!gone, `[Lj] the notice goes once the document is connected ("${(await ui(j.page)).live}")`)
     // [L6] withdrawn while it is open: another tab of this build learns it, every tab stops,
     // and the document's socket closes with its frame
-    if (want('[L6]')) {
+    {
       const statusAt = '/releases/home/status.json'
       LIVE.s.files.set(statusAt, await sign(JSON.stringify({ app: 'bento-home-status', seq: 7, at: '2026-11-30T00:00:00.000Z', withdrawn: [LIVE.info.offline.build] })))
       const other = await j.ctx.newPage()
@@ -696,7 +545,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
       const nst = await n.page.evaluate(() => document.documentElement.getAttribute('data-bento-status'))
       ok(nst === 'unreachable' && !!ns, `[L6] with no status to be had (${nst}), the live document opens and joins`)
       await n.ctx.close()
-    } else await j.ctx.close()
+    }
     // the plain build: the same release, the same file, no relay through its frame
     const p = await openIn(PLAIN, 'join-plain', F('joinLive'))
     await sleep(3000)
@@ -708,7 +557,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
     ok(pu.asked === 0, `[Ln] the plain build asks nothing (asked ${pu.asked})`)
     await p.ctx.close()
   }
-  if (want('[L2]')) {
+  {
     for (const [k, file, what] of [['dormant', F('joinDormant'), 'its session switched off (collab.on false)'], ['nosession', F('joinNone'), 'no session at all']]) {
       const d = await openIn(LIVE, `join-${k}`, file)
       await sleep(3000)
@@ -720,7 +569,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
       await d.ctx.close()
     }
   }
-  if (want('[Ln]')) {
+  {
     // A relay this rig opens by hand: a routed socket stays CONNECTING until its handler returns.
     const ctx = await context('notice', { routeSockets: false })
     const socks = []
@@ -886,7 +735,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
   }
   // [L6] an unreachable relay: the joining document backs off, boundedly (kernel online.ts:
   // 0.8 s, x1.8 a try, at most 30 s), rather than hammering it from the frame
-  if (want('[L6]')) {
+  {
     const ctx = await browser.newContext()
     const tries = []
     await ctx.routeWebSocket(/.*/, (ws) => { tries.push(Date.now()); ws.close({ code: 1011, reason: 'down' }) })
@@ -906,7 +755,7 @@ if (want('[Lj]') || want('[L2]') || want('[L6]') || want('[Ln]')) {
 
 // ===== [L5] read-only in the newest release ===============================================
 section('[L5] read-only in the newest release carries no session')
-if (liveFile && want('[L5]')) {
+if (liveFile) {
   LIVE.s.files.set('/releases/slides/history.json', await sign(historyPlus))
   LIVE.s.files.set('/releases/slides/manifest.json', manifestFuture)
   LIVE.s.files.set('/releases/slides/Bento_Slides.bento.html', futureShell)
@@ -957,7 +806,7 @@ if (liveFile && want('[L5]')) {
 
 // ===== [L8] two frames share no BroadcastChannel ===========================================
 section('[L8] two documents in two frames share no BroadcastChannel')
-if (want('[L8]')) {
+{
   const ctx = await context('bc')
   const pages = [await ctx.newPage(), await ctx.newPage()]
   const frames = []
@@ -989,7 +838,7 @@ const kSock = (fr, url, how) => fr.evaluate(([u, h]) => new Promise((res) => {
 }), [url, how ?? null])
 const kFetch = (fr, url, how) => fr.evaluate(([u, h]) => window.__bentoProbeNet.netFetch(u, {}, h ?? undefined).then((r) => `status ${r.status}`, (e) => `refused ${e && e.name}`), [url, how ?? null])
 const R = { relay: true }
-if (want('[Ld]')) {
+{
   for (const b of [LOCAL, PLAIN]) b.s.files.set('/releases/slides/history.json', await sign(historyProbe))
   // LOCAL: the build's relay is a real local server, so every socket below is real
   {
@@ -1067,7 +916,7 @@ if (want('[Ld]')) {
 // a declaration planted in the frame's realm BEFORE the frame's own script runs (an
 // init script stands in for whatever could: an extension, an embedder). Refused if it
 // cannot be replaced; overwritten by the host's if it can.
-if (want('[Ld]')) {
+{
   for (const [kind, configurable] of [['non-configurable', false], ['configurable', true]]) {
     const ctx = await context(`planted-${kind}`, { routeSockets: false })
     await ctx.addInitScript(`if (self.origin === 'null' && self !== top) Object.defineProperty(window, '__bentoHostNet', { value: Object.freeze({ v: 1, relay: 'wss://evil.example' }), writable: ${configurable}, configurable: ${configurable} })`)
@@ -1095,7 +944,7 @@ if (want('[Ld]')) {
 
 // ===== [Lt] a sandboxed frame no host made: the Teams-pane case ================================
 section('[Lt] a non-host sandboxed frame: clobbering markup and a loose declaration are no declaration')
-if (want('[Lt]')) {
+{
   const ctx = await context('teams', { routeSockets: false })
   const page = await ctx.newPage()
   // no host and no policy (a plain page on the local relay's server: a loopback origin, as the

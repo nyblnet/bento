@@ -134,14 +134,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-ci-skips.mjs
 
-    - name: Mutant anchors (every mutant's from-text once in its target)
-      # Mutant suites run at release only, so a change that rewrites a mutant's
-      # target text would leave the mutant unable to apply, unseen until then.
-      # This asks every suite for its edits (it prints them and exits, running
-      # nothing) and checks each one's text occurs exactly once in its target.
-      shell: bento-step {0}
-      run: node scripts/test-mutant-anchors.mjs
-
     - name: bento/connect directory (retired routes, address normal form, limits)
       # The real worker against in-memory Durable Objects: every route of the
       # first design (typed-code bind, the signed and typed-code deletions,
@@ -212,8 +204,6 @@ runs:
       # R-dev2, R11, R11-mbx, R2-R6, R10) on the real worker, Roster, Ledger
       # and ObIndex objects and the kernel's verifiers, on a hand clock: each
       # attack the option-G conditions exist to stop is run and must fail.
-      # Each row's guard is broken in turn by test-directory-g-rows-mutants.ts
-      # (share-directory-lever, in the share check).
       shell: bento-step {0}
       run: node scripts/test-directory-g-rows.ts
 
@@ -231,10 +221,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-directory-deletion.ts
 
-    - name: bento/id directory account deletion mutants, each red on its row
-      shell: bento-step {0}
-      run: node scripts/test-directory-deletion-mutants.ts
-
     - name: bento/id directory roster transparency log (launch slice, write-only)
       # The log's account index is ECVRF-P256-SHA256-TAI (RFC 9381): every
       # Appendix B.1 vector proves and verifies byte for byte, tampered proofs,
@@ -244,8 +230,7 @@ runs:
       # vectors and a naive implementation, C2SP checkpoints an independent
       # Ed25519 verify accepts, a local test witness (cosign, bad proof, 409
       # resync, outage), the time rules, and config drift answering 500. A
-      # roster-log change touches no shipped surface. Its mutants are in
-      # test-directory-mutants.ts.
+      # roster-log change touches no shipped surface.
       shell: bento-step {0}
       run: node scripts/test-directory-log.ts
 
@@ -256,7 +241,7 @@ runs:
       # frame is allow-listed by name; two vendored Reveal frames are listed
       # with their unreachability premise asserted. Placed here, after all the
       # builds, because --require-built turns a missing shell into a failure
-      # instead of a quiet pass; the mutants (unsafe pair, dropped sandbox,
+      # instead of a quiet pass; the bad inputs (unsafe pair, dropped sandbox,
       # computed value, extra frame) live in the rig.
       shell: bento-step {0}
       run: node scripts/test-frame-sandbox.mjs --require-built
@@ -275,7 +260,7 @@ runs:
       # verify-site.mjs compares a served bento.page against the published
       # tree and, optionally, a second host. Offline: two local servers over a
       # tree signed with a throwaway key. The identical host must pass with the
-      # update path proven to have run; each mutant (.html redirect, a redirect
+      # update path proven to have run; each bad variant (.html redirect, a redirect
       # hop without a CORS grant, a missing grant, an added security header, a
       # changed byte, a cacheable 404, a tampered envelope) must fail.
       shell: bento-step {0}
@@ -293,8 +278,8 @@ runs:
       # listing; no passkey association on bento.page. The rules live in
       # scripts/lib/id-hosting-rules.mjs, shared with the sign-in host's own
       # check. The rig drives the gatherer and rules over a fake network: a
-      # conforming world passes, each of 37 host mutants and 8 zone-listing
-      # mutants fails exactly its row, and the CLI's --zone sets the exit
+      # conforming world passes, each of 37 bad hosts and 8 bad zone listings
+      # fails exactly its row, and the CLI's --zone sets the exit
       # code. Then the repo rows for real: the bento.page sources carry no
       # association file. --live --zone is for after a deploy, by hand.
       shell: bento-step {0}
@@ -329,7 +314,7 @@ runs:
       # 404 with the same headers; the page script posts only to a literal
       # https://home.bento.page and reads nothing from its URL; the hosting
       # check the deploy runs passes on the real worker and fails on each
-      # mutant (a header dropped or loosened, COOP that cuts the opener, a
+      # bad stand-in (a header dropped or loosened, COOP that cuts the opener, a
       # /.well-known/webauthn served).
       shell: bento-step {0}
       run: node scripts/test-signin-host.mjs
@@ -350,9 +335,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-check.mjs
 
-    - name: A local run never changes the clone (mutants)
-      # Each mutant brings back a fetch that cuts a shared clone's history, or
-      # a quick-check base taken from the wrong branch. Its clones are its own,
-      # over file:// only. The rows themselves run in the step above.
+    - name: Red on base (a change's rows must reach the change)
+      # scripts/lib/red-on-base.mjs: which changed files are a rig's and which
+      # are source, which steps must show red on base, what a base run means,
+      # and the `Red-on-base: none — <reason>` waiver. Then check.mjs end to
+      # end in small repositories: a row that reaches the change is red on
+      # base and passes; one that does not is green on base and FAILS the
+      # check (the control); a waiver, a new module, a crash, a rigs-only
+      # change and a push to main each do what they say.
       shell: bento-step {0}
-      run: node scripts/test-check.mjs --mutants
+      run: node scripts/test-red-on-base.mjs

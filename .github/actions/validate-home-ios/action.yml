@@ -127,7 +127,7 @@ runs:
       # bento/id B1 on iOS: whoami (per-document consent), purpose-locked
       # sign under the host's own idle and overall limits, resolve, the
       # managed-config stop and "an unknown document gets no agent", in real
-      # WebKit with the real bridge.js, plus mutants. Apple only.
+      # WebKit with the real bridge.js. Apple only.
       shell: bento-step {0}
       run: node scripts/test-home-id-bridge.mjs
 
@@ -135,7 +135,7 @@ runs:
       # Gate 1 judges text and the native hosts serve bytes with charset=utf-8,
       # which a byte-order mark overrides: only exact UTF-8 with no BOM reaches
       # the gate. The real 1.2.10 shell behind each encoding, in a real
-      # WKWebView and through ServedBytes.swift, with in-rig mutants; source
+      # WKWebView and through ServedBytes.swift, with bad-input rows; source
       # pins over both hosts' decode paths. Swift rows Apple only.
       shell: bento-step {0}
       run: node scripts/test-home-served-bytes.mjs

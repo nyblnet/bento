@@ -15,7 +15,7 @@
 // deleting one cannot quietly shrink it, and the real rows must actually
 // contain both halves of S and the extra key. The strict JSON parser is also
 // checked against JSON.parse on valid input, so it is not refusing what it
-// should read. scripts/test-webauthn-mutants.ts proves each check is needed.
+// should read.
 
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'

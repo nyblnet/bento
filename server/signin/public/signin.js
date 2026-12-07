@@ -8,7 +8,7 @@
 // screen, runs one passkey assertion when the person approves, hands it to the
 // directory, and sends the directory's answer back to bento/home.
 //
-// The rules, each pinned by a rig row with a mutant that breaks it
+// The rules, each pinned by a rig row
 // (scripts/test-signin-host-browser.mjs):
 //
 //   - A request is accepted only from event.origin === HOME AND

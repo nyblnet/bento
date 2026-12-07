@@ -21,14 +21,9 @@
 //   · load-from-disk → the disk text, writes refused until accept();
 //   · a same-mtime size change, a deleted file, and checkFileOnDisk();
 //   · a handle that reports no stamp is written as before (unchanged path).
-//
-// MUTANTS. The suite is re-run against copies of save.ts with one piece of the
-// guard removed; each must turn the suite red, or the rig is not testing it.
-// A positive control (the unmutated copy, loaded the same way) must stay green.
 
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -191,47 +186,14 @@ const inPlace = update.slice(update.indexOf('export async function applyUpdateIn
 const pinUpdate = inPlace.includes('await checkFileOnDisk()')
   && inPlace.indexOf('await checkFileOnDisk()') < inPlace.indexOf('writeBackupBeside(')
 
-// --- run: real module, then mutants -----------------------------------------
+// --- run ---------------------------------------------------------------------
 console.log('outside-edit guard (kernel/src/save.ts)')
 const real = await suite(await import('../kernel/src/save.ts'), true)
 console.log(`  ${pinUpdate ? 'ok  ' : 'FAIL'}  applyUpdateInPlace checks the disk before writing its backup`)
 
-const source = readFileSync(join(kernelSrc, 'save.ts'), 'utf8')
-const MUTANTS: Array<[string, string, string]> = [
-  ['control: unmutated copy', '', ''],
-  ['no check before write', '    await verifyUnchanged(handle)\n    await writeHandle(handle, html)', '    await writeHandle(handle, html)'],
-  ['stamp from the clock, not read back', '    await writeHandle(handle, html)\n    const s = await readStamp(handle).catch(() => null)\n    if (fileHandle === handle) diskStamp = s\n', '    await writeHandle(handle, html)\n    if (fileHandle === handle) diskStamp = { lastModified: Date.now(), size: new Blob([html]).size }\n'],
-  ['no restamp after our write', '    await writeHandle(handle, html)\n    const s = await readStamp(handle).catch(() => null)\n    if (fileHandle === handle) diskStamp = s\n', '    await writeHandle(handle, html)\n'],
-  ['mtime only, size ignored', 'now.lastModified === diskStamp.lastModified && now.size === diskStamp.size', 'now.lastModified === diskStamp.lastModified'],
-  ['conflict not sticky', '  if (diskConflict) throw new FileChangedOnDiskError(handle.name)\n', ''],
-  ['keep-mine keeps the conflict', '    diskStamp = s\n    diskConflict = false\n', '    diskStamp = s\n'],
-  ['no baseline at adopt', '  if (handle) void stampHeld()\n', ''],
-  ['unreadable file passes', '  if (now && now.lastModified', '  if (!now || now.lastModified'],
-  ['writes not serialized', 'function heldTask<T>(fn: () => Promise<T>): Promise<T> {\n  const task = heldChain.then(fn)', 'function heldTask<T>(fn: () => Promise<T>): Promise<T> {\n  const task = Promise.resolve().then(fn)'],
-]
-const dir = mkdtempSync(join(tmpdir(), 'bento-disk-change-'))
-let mutantProblems = 0
-try {
-  const absolute = source.replace(/from '\.\/([^']+)'/g, (_, p) => `from '${pathToFileURL(join(kernelSrc, p)).href}'`)
-  for (const [i, [label, from, to]] of MUTANTS.entries()) {
-    let text = absolute
-    if (from) {
-      const n = text.split(from).length - 1
-      if (n !== 1) { console.log(`  FAIL  mutant "${label}": target found ${n} times, expected 1`); mutantProblems++; continue }
-      text = text.replace(from, to)
-    }
-    const file = join(dir, `save-mutant-${i}.ts`)
-    writeFileSync(file, text)
-    const r = await suite(await import(pathToFileURL(file).href), false)
-    const control = !from
-    const good = control ? r.failures === 0 && r.checks === real.checks : r.failures > 0
-    if (!good) mutantProblems++
-    console.log(`  ${good ? 'ok  ' : 'FAIL'}  ${control ? '' : 'mutant '}${label}: ${r.failures}/${r.checks} failing${control ? ' (must be 0)' : ' (must be >0)'}`)
-  }
-} finally {
-  rmSync(dir, { recursive: true, force: true })
-}
-
-const failed = real.failures + (pinUpdate ? 0 : 1) + mutantProblems
-console.log(`\n${real.checks + 1} checks, ${MUTANTS.length - 1} mutants + control: ${failed ? `${failed} FAILED` : 'all passed'}`)
+// the suite ran (a module that loaded but returned early would pass with no rows)
+const ran = real.checks >= 30
+console.log(`  ${ran ? 'ok  ' : 'FAIL'}  the suite ran its rows (${real.checks}, at least 30)`)
+const failed = real.failures + (pinUpdate ? 0 : 1) + (ran ? 0 : 1)
+console.log(`\n${real.checks + 2} checks: ${failed ? `${failed} FAILED` : 'all passed'}`)
 process.exit(failed ? 1 : 0)

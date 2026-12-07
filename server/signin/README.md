@@ -31,7 +31,7 @@ characters, none of them a control or format character (bidi controls
 included), private-use, unassigned, a line or paragraph separator,
 default-ignorable, or the braille blank.
 
-## The rules (each has a rig row and a mutant that breaks it)
+## The rules (each has a rig row)
 
 1. A request is accepted only when `event.origin === 'https://home.bento.page'`
    **and** `event.source === window.opener`; one request per window (a second
@@ -63,7 +63,7 @@ press, never from a message. These pages answer no message and post none.
 | `/reset#v=1&e=<address>&t=<token>` | a mailed reset link: make a new passkey; the reset waits 72 hours at the directory |
 | `/account` | sign in on this host; ask for a setup or reset link; sign out every browser; stop a waiting reset; ask for the account's deletion |
 
-The rules (`public/account-client.js`; each has a rig row and a mutant):
+The rules (`public/account-client.js`; each has a rig row):
 
 1. **The fragment is the only thing read from a URL**, on the two link pages
    only, in the directory's link format (`server/directory/src/links.js`):
@@ -224,10 +224,11 @@ process instead.
 ## Rigs
 
 - `node scripts/test-signin-host.mjs`: the worker, the page-source rules, and
-  the hosting check (passes on the real worker, fails on each mutant).
+  the hosting check (passes on the real worker, fails on stand-in servers
+  that break a hosting rule).
 - `node scripts/test-signin-host-browser.mjs [--chrome]`: the popup protocol,
   the consent screen, framing, COOP and the rp rows, in Playwright's headless
-  shell and in Google Chrome, every WebSocket blocked, a mutant per rule.
+  shell and in Google Chrome, every WebSocket blocked, a row per rule.
 - `node scripts/test-signin-host-engines.mjs [--chrome]`: the rows that need
   no passkey in every engine, WebKit included: back-to-back requests, the
   refusals, every label case, and the consent screen's claims.

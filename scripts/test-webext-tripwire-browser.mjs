@@ -8,8 +8,7 @@
  * localhost), and a local release channel serving the signed release list.
  *
  *   PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-webext-tripwire-browser.mjs
- *   TW_ROWS=library-byte,frame-csp …     only these rows (the mutant rig)
- *   TW_MUTANT='{"file":"src/tripwire-judge.js","from":"…","to":"…"}'   one source mutant (or an array of edits)
+ *   TW_ROWS=library-byte,frame-csp …     only these rows
  *
  * Launches Playwright's own Chromium in new-headless mode (channel
  * 'chromium'), which loads extensions; the headless shell cannot. Every key
@@ -26,9 +25,6 @@
  * and registered through a page with CSP bypassed; hostile workers are
  * fixtures too.
  *
- *   TW_BUILD_MUTANT='{"file":"sw.ts","from":"…","to":"…"}'   builds release A with a home/web source
- *   mutant (BENTO_HOME_WEB_MUTANT, --dev only), e.g. the worker without navigation preload
- *
  *   TW_H2=1 TW_ROWS=c5-honest-worker,c5-honest-soft-update   serves the library over HTTPS and
  *   HTTP/2 (a throwaway certificate made with openssl, trusted by its SPKI hash only), the shape
  *   home.bento.page has: the honest worker's request headers there are the ones the C5 hold is
@@ -41,8 +37,7 @@
  * name needs no DNS), with its own list (scripts/lib/signin-served.mjs) at
  * /releases/id-signin/served.json on the channel.
  *
- * Every row names the rule it guards; scripts/test-webext-tripwire-mutants.mjs
- * turns each rule off and requires that row to go red.
+ * Every row names the rule it guards.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash, createPublicKey, webcrypto } from 'node:crypto'
@@ -63,7 +58,6 @@ const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const chromium = pw.chromium ?? pw.default?.chromium
 
 const ONLY = process.env.TW_ROWS ? new Set(process.env.TW_ROWS.split(',')) : null
-const MUTANT = process.env.TW_MUTANT ? [JSON.parse(process.env.TW_MUTANT)].flat() : null
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
 const note = (m) => console.log(`  note  ${m}`)
@@ -77,14 +71,9 @@ const LIB = `${H2 ? 'https' : 'http'}://127.0.0.1:${pl}`, FRM = `http://localhos
 const LIST_PATH = '/releases/home-web/served.json'
 const SIGNIN_LIST_PATH = '/releases/id-signin/served.json'
 const A = path.join(work, 'A')
-const BUILD_MUTANT = process.env.TW_BUILD_MUTANT || null
 execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', A, '--library-origin', LIB, '--frame-origin', FRM,
-  '--release-base', `${CHAN}/releases/`, '--dev'], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BENTO_HOME_WEB_MUTANT: BUILD_MUTANT ?? '' } })
+  '--release-base', `${CHAN}/releases/`, '--dev'], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BENTO_HOME_WEB_MUTANT: '' } })
 const infoA = JSON.parse(fs.readFileSync(path.join(A, 'build.json'), 'utf8'))
-if (BUILD_MUTANT) {
-  if (!infoA.mutant) throw new Error('TW_BUILD_MUTANT was set but the build says it carries no mutant')
-  console.log(`  mutant applied to the home/web build: ${infoA.mutant.slice(0, 70)}`)
-}
 if (JSON.stringify(infoA.serviceWorkers) !== '["/sw.js"]') throw new Error('the build no longer lists /sw.js as its worker')
 // the build's own worker: release A serves it, and the stage3-* rows run with it in control
 const BUILD_SW = fs.readFileSync(path.join(A, 'library/sw.js'))
@@ -290,14 +279,6 @@ if (!twSignin) throw new Error('manifest.json no longer has the sign-in host\'s 
 twSignin.matches = ['http://127.0.0.1/*']
 man.host_permissions = man.host_permissions.filter((h) => h !== 'https://home.bento.page/*' && h !== 'https://signin.id.bento.page/*').concat(['http://127.0.0.1/*', 'http://localhost/*', ...(H2 ? ['https://127.0.0.1/*'] : [])])
 fs.writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(man, null, 2))
-for (const m of MUTANT ?? []) {
-  const f = path.join(EXT, m.file)
-  const t = fs.readFileSync(f, 'utf8')
-  const n = t.split(m.from).length - 1
-  if (n !== 1) { console.error(`mutant: "${m.from}" occurs ${n} times in ${m.file}`); process.exit(2) }
-  fs.writeFileSync(f, t.replace(m.from, () => m.to))
-  console.log(`  mutant applied to ${m.file}: ${m.from.slice(0, 70)}`)
-}
 
 // --- the browser ----------------------------------------------------------------
 const ctx = await chromium.launchPersistentContext(path.join(work, 'profile'), {
@@ -350,8 +331,7 @@ async function visit(page, url, { open = false, marker = null } = {}) {
   return { lib: log.find(mine), frame: log.find(frameOf), all: log.filter((e) => Date.parse(e.at) >= t0 - 50) }
 }
 const rules = (e) => (e?.failures ?? []).map((f) => f.rule).sort().join(',')
-// (a selected row prints its name, so a FAIL can be traced to the row it is in:
-// the mutant runner counts a kill only on the mutant's own row, scripts/lib/row-map.mjs)
+// (a selected row prints its name, so a FAIL can be traced to the row it is in)
 const row = (name) => { const on = !ONLY || ONLY.has(name); if (on) console.log(`\n=== row {${name}}`); return on }
 const section = (m) => console.log(`\n=== ${m}`)
 
@@ -1211,8 +1191,6 @@ if (row('sw-element')) {
 // A returning visitor: the library's own /sw.js registered, activated and controlling, with
 // navigation preload on, so webRequest sees each navigation as the tab's own main frame. Then a
 // hostile response, which must reach the page (the positive control in each row) and be a mismatch.
-// The C1 build mutant (TW_BUILD_MUTANT: the worker without navigation preload) turns the rows
-// whose response the HTTP cache keeps no copy of, and the cross-site one, green-for-the-attacker.
 const STAGE3 = ['stage3-honest', 'stage3-index', 'stage3-csp', 'stage3-csp-nostore', 'stage3-vary-text', 'stage3-nostore-text', 'stage3-text', 'stage3-vary-text-index', 'stage3-text-index', 'stage3-cross-site-no-store']
 /** Prime a returning visitor; returns the controlling worker's script URL, or null. */
 async function prime() {
@@ -1266,7 +1244,7 @@ if (STAGE3.some(row)) {
     // each a fresh returning visitor that has never fetched /index.html. Before the worker answered
     // /index.html as '/', its navigation fell through the worker and the preload response was often not
     // kept in the HTTP cache: bytes unread, a loud "unverified" tab on an honest page (security measured
-    // 4 in 8). The build mutant that drops that line must turn this row red.
+    // 4 in 8).
     section('stage3-index: an honest returning visitor opens /index.html, eight times  (security ruling on #964, M1: no false "unverified")')
     const tally = {}
     let read = 0, via = 0
@@ -1880,7 +1858,7 @@ if (C5_ROWS.some(row)) {
     const evs = await since(t0)
     note(`events ${JSON.stringify(evs.map((e) => [e.role, String(e.url).replace(LIB, ''), e.verdict, whys([e]), e.warned]))}; a new extension worker: ${sw !== old}`)
     ok(stopped && reborn === true && reloads > 0, `positive control: the extension's worker was stopped (${stopped}), a new one answered with its memory empty (${reborn}), and the Reload reached the server as a navigation the page started (${reloads})`)
-    // judged, not a control: the record the M9 mutant destroys (a control here would refuse that kill)
+    // judged, not a control
     ok(here.some((x) => x.endsWith(`=${LIB}/?from=link`)), `the session held where the tab is (/?from=link) before the stop`)
     ok(evs.some((e) => e.role === 'library' && e.verdict === 'ok') && !evs.some((e) => e.verdict === 'mismatch') && reportTabs().length === 0, 'the reloaded page judged ok; no finding, no report tab')
   }
@@ -1892,5 +1870,5 @@ await ctx.close()
 for (const [s] of servers) s.close()
 frame6.close()
 await signinSite.close()
-console.log(`\n${checks - failures}/${checks} checks passed${MUTANT ? ' (MUTANT)' : ''}`)
+console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

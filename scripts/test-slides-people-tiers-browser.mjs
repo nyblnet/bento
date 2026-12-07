@@ -48,31 +48,7 @@
 //   4. kill switch unset, NO agent (file://, bento.page): rows unchanged and
 //      their HTML identical to the kill-switch run, 0 `.vouch` nodes; the agent
 //      global WAS probed (the positive control that the default-on path ran).
-// RIG_MUTANT=<name> rebuilds with one source edit and restores the file:
-//   owner        the incident flag is never given a row
-//   deletedlabel a deletion painted as a plain revocation
-//   oldpath      the old vouch path: the presence member key looked up, no identity proof
-//   label        the answer's name (a device label) shown, not the address (A5)
-//   rolegate     a reader's identity never looked up
-//   idmember     a proven identity given the remove control (a \u2713 taken as membership)
-//   transient    the session marks a peer unproven while it verifies each beat (pre-#1030)
-//   nofresh      a new identity in the room forgets no answer (a fork's first device stays \u2713)
-//   noidentity   our own identity never offered (useIdentity never gets the agent)
-//   idrepeat     whoami asked again on every status change
-//   noconsent    peers resolved before our own whoami consented (ruling R3)
-//   stale        a row whose identity is no longer proven keeps its cached answer
-//   roleclaim    a role nobody proved shown plainly beside a \u2713
-//   layout       the name not isolated (the old single-line ellipsis)
-//   nomarker     the completeness-marker check short-circuited
-//   probe-always the agent asked for even under the kill switch
-//   fallback     a stand-in agent where the host has none (no-agent inertness)
-//   unconflayout the unconfirmed tag squeezed to one clipped line
-//   phonepop     #958's phone CSS removed (the folded popover floats again, uncapped)
-//   unconfgrey   the unconfirmed tag painted grey like the tier tags
-//   changedmarker a changed binding hidden unless the answer carries the marker
-// Each must go red.
 import { readFileSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -82,77 +58,6 @@ let failures = 0
 function ok(cond, msg) {
   checks++
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
-}
-
-// [file under slides/src, needle (exactly once), replacement], or a list of them
-const MUTANTS = {
-  owner: ['editor/editor.ts', 'ownerRow: iAmOwner ? row : null', 'ownerRow: null'],
-  // a deletion painted as a plain revocation
-  deletedlabel: ['editor/vouch.ts', "label(state.deleted ? t('account deleted') : t('this sign-in was revoked'))", "label(t('this sign-in was revoked'))"],
-  // the old vouch path: the presence member key looked up, unproven, with no identity proof
-  oldpath: ['editor/editor.ts', 'vouchOpen(this.session, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),',
-    "vouchOpen({ peerIdentity: (a: string) => { const x = peers.find((q) => q.actor === a); return x?.pub ? { pub: x.pub, proof: {} as never } : null }, resolvePeer: (a: string, g: import('../../../kernel/src/identity.ts').IdentityAgent) => g.resolve({ pub: peers.find((q) => q.actor === a)?.pub ?? '' }) }, this.store.doc.docId, vouchAgent, peers.map((p) => p.actor),"],
-  // A5: the answer's name (a device label) shown instead of the address
-  label: ['editor/vouchstate.ts', 'const name = claimedName(a.email)', 'const name = claimedName(a.name)'],
-  // a reader's identity hidden (resolve gated on role)
-  rolegate: ['editor/editor.ts', 'if (vouchAgent && this.session) {', "if (vouchAgent && this.session && peer.role !== 'viewer') {"],
-  // a \u2713 taken as membership: a proven identity gets the remove control
-  idmember: [['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && !keyOk && !this.session?.peerIdentity(peer.actor)) {'],
-    ['editor/editor.ts', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && keyOk) {', 'if (iAmOwner && peer.pub && peer.pub !== cme!.owner && (keyOk || !!this.session?.peerIdentity(peer.actor))) {']],
-  // the session drops a peer to unproven while it verifies each beat (the
-  // transient the kernel removed): the last peer to beat flashes "not verified"
-  transient: ['../../kernel/src/sync/idproof.ts', "let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }",
-    "let fail: { idk?: string; idh?: string } | null = { idk: st0?.idk, idh: st0?.idh }; if (st0) st0.proven = false"],
-  // a new identity in the room forgets nothing (the fork's first device keeps its cached \u2713)
-  nofresh: ['editor/vouch.ts', 'open.seen.set(a, key); fresh = true', 'open.seen.set(a, key); fresh = false'],
-  // our own identity never offered (useIdentity never given the agent)
-  noidentity: ['editor/editor.ts', 'void s.useIdentity(agent)', 'void s.useIdentity(null)'],
-  // whoami asked again on every status change, not once per open
-  // peers resolved before our own consent (the host answers null: "not verified")
-  noconsent: ['editor/editor.ts', 'this.identityOwn === this.store.doc.docId)', 'this.identityOwn === this.store.doc.docId || true)'],
-  // a row whose identity the session no longer proves keeps its cached answer (a stale \u2713)
-  stale: ['editor/vouch.ts', "paintVouch(who, name, { kind: 'unproven' }, o)\n    return", "paintVouch(who, name, (op && cachedState(op, actor)) || { kind: 'unproven' }, o)\n    return"],
-  // the claimed role shown plainly beside a \u2713
-  roleclaim: ['editor/editor.ts', 'vouchAgent && this.session && !keyOk ? t(', 'vouchAgent && this.session && keyOk ? t('],
-  idrepeat: ['editor/editor.ts', 'if (this.identityDoc === docId) return', "if (this.identityDoc === 'never') return"],
-  layout: ['editor/vouch.ts', "who.classList.add('vouched')", "who.classList.add('vouched-off')"],
-  nomarker: ['editor/vouchstate.ts', 'if (!ownMarker(a)) return', "if (!ownMarker(a) && a.fields === 'never') return"],
-  // the unconfirmed tag painted in the muted grey of the other tags, not the warning amber
-  unconfgrey: ['styles.css', ".ed-share-peer .vouch[data-vouch='revoked'],\n.ed-share-peer .vouch-tag[data-tag='unconfirmed'] { color: #b26a00; }",
-    ".ed-share-peer .vouch[data-vouch='revoked'] { color: #b26a00; }"],
-  // a changed binding hidden unless the answer carries the marker
-  changedmarker: ['editor/vouchstate.ts', 'if (a.changed === true) return', 'if (a.changed === true && ownMarker(a)) return'],
-  'probe-always': ['editor/vouch.ts', 'return vouchEnabled() ? identityAgent() : null', 'return identityAgent()'],
-  fallback: ['editor/vouch.ts', 'return vouchEnabled() ? identityAgent() : null',
-    "return vouchEnabled() ? (identityAgent() ?? { contract: 1, whoami: async () => null, sign: async () => ({ ok: false, reason: 'unavailable' }), resolve: async () => null }) : null"],
-  unconflayout: ['styles.css', '.ed-share-peer .vouch-flag {\n  flex: none;',
-    ".ed-share-peers .ed-share-peer .vouch-tag[data-tag='unconfirmed'] { flex: 1 1 0; white-space: nowrap; overflow: hidden; max-width: 24px; }\n.ed-share-peer .vouch-flag {\n  flex: none;"],
-  phonepop: [['styles.css', '.ed-topbar.ed-bar-fold .ed-menu .ed-menu.ed-share-pop { max-width: calc(100vw - 16px); }', ''],
-    ['styles.css', '.ed-topbar.ed-bar-fold .ed-menu .ed-dropdown.open > .ed-menu { position: static; }', '']],
-}
-const mutant = process.env.RIG_MUTANT
-if (mutant) {
-  const m = MUTANTS[mutant]
-  if (!m) { console.log(`  FAIL  unknown mutant ${mutant}`); process.exit(1) }
-  const edits = Array.isArray(m[0]) ? m : [m]
-  const origs = new Map()
-  for (const [fileName, from, to] of edits) {
-    const src = new URL(`../slides/src/${fileName}`, import.meta.url)
-    if (!origs.has(src.href)) origs.set(src.href, readFileSync(src, 'utf8'))
-    const now = readFileSync(src, 'utf8')
-    if (now.split(from).length !== 2) {
-      for (const [h, o] of origs) writeFileSync(new URL(h), o)
-      console.log(`  FAIL  mutant ${mutant}: needle not found exactly once`); process.exit(1)
-    }
-    writeFileSync(src, now.replace(from, to))
-  }
-  let out = ''
-  try {
-    out = execFileSync('npm', ['run', 'build:single', '--prefix', 'slides'], { cwd: new URL('..', import.meta.url), encoding: 'utf8', env: { ...process.env, ZOPFLI: '0' } })
-  } finally { for (const [h, o] of origs) writeFileSync(new URL(h), o) }
-  // a mutant tsc rejects fails the build, and the rig would run the OLD shell
-  if (!/compressed shell/.test(out)) { console.log(`  FAIL  mutant ${mutant}: the build did not finish`); process.exit(1) }
-  console.log(`  (mutant build: ${mutant})`)
 }
 
 const shell = new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url)

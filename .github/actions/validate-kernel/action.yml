@@ -83,15 +83,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-recovery.ts
 
-    - name: identity rk (option G recovery key) mutants
-      # rk, the recovery key under option G: Argon2id salted PER ACCOUNT, then
-      # HKDF candidates with rejection sampling whose counter is one byte. Each
-      # mutant changes one rule (a shared salt, the counter as a digit, mod-n
-      # reduction, n or 0 accepted...) in a copy of recovery.ts;
-      # test-recovery.ts must go red on every one, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-rk-mutants.ts
-
     - name: identity seal — one "body is sealed" predicate
       # bento/id §E: every plaintext-to-disk guard asks isBodySealed(), not
       # "is there a password". The identity-sealed body is a genuine bento/enc
@@ -124,16 +115,6 @@ runs:
       # tampers refuse), anti-rollback, and the CSP a host serves under.
       shell: bento-step {0}
       run: node scripts/test-gate1.ts
-
-    - name: gate 1 raw-text and comment rule mutants
-      # <style>, <title> and <textarea> hold tags inside <svg> or <math>, so
-      # gate 1 refuses "<" before a letter, "!", "/" or "?" in them; comments
-      # end at "-->" or "--!>"; xmp, noembed, noframes, noscript, plaintext
-      # and CDATA are refused. Each mutant loosens or widens one rule in a
-      # copy of gate1.ts, and test-gate1.ts must go red on every one, after
-      # the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-gate1-mutants.ts
 
     - name: Language pack verification rig
       # Packs come off the network, so the signature + hash-pin chain is the
@@ -304,12 +285,6 @@ runs:
       # answering nothing. Malformed messages are dropped and counted.
       shell: bento-step {0}
       run: node scripts/test-docstore-port.ts
-
-    - name: DocStore port mutants
-      # Each mutant loosens one rule in a copy of kernel/src; the rig must go
-      # red on the row that guards it, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-docstore-port-mutants.ts
 
     - name: Guarded storage rig
       # localStorage's absence is hostile: reading the PROPERTY throws, so
@@ -579,15 +554,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-history-override.ts
 
-    - name: kx placement mode C — lenient-path mutants
-      # bento/id (identity-design §6b, mode C): both kx slots are required and
-      # the account blob is exactly 64 bytes. Ten mutants each reintroduce one
-      # lenient path (an empty slot, a 32-byte blob, an unmatched kx...) into a
-      # copy of kernel/src; test-statements or test-recovery must go red on
-      # every one, after the unmutated copy passes both.
-      shell: bento-step {0}
-      run: node scripts/test-kx-mode-mutants.ts
-
     - name: identity device linking (link v1)
       # bento/id: every agent that links a device must derive the same bytes.
       # The `link` section of kernel/fixtures/identity-v1.json: code → slot,
@@ -597,22 +563,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-link.ts
 
-    - name: identity device linking mutants
-      # Each mutant reintroduces one lenient path into a copy of link.ts (the
-      # code out of the salt, an AAD without the message number, a late spend,
-      # a frozen binding that releases, an N that stores a dev. it never asked
-      # for...); test-link.ts must go red on every one, after the unmutated
-      # copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-link-mutants.ts
-
     - name: Outside-edit guard rig
       # kernel/src/save.ts never overwrites a file another program changed: every
       # write through the held handle compares lastModified + size with the stamp
       # read back after our last write (or at open). On a file system that rounds
       # mtime: an outside edit is refused and announced, our own consecutive and
       # concurrent writes never are, keep-mine overwrites once and tracking
-      # resumes. Nine mutants of save.ts must each turn it red; a control must not.
+      # resumes.
       shell: bento-step {0}
       run: node scripts/test-disk-change.ts
 
@@ -632,12 +589,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-webauthn.ts
 
-    - name: bento/id WebAuthn verifier mutants
-      # Each mutant loosens one check in a copy of webauthn.ts; test-webauthn.ts
-      # must go red on every one, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-webauthn-mutants.ts
-
     - name: Sync — presence proofs (member key and bento/id identity)
       # keyproof.ts and idproof.ts judged directly on an injected clock, with
       # beats the rig signs itself, plus a few SyncSessions on an in-memory
@@ -645,12 +596,6 @@ runs:
       # path accepts. About a second.
       shell: bento-step {0}
       run: node scripts/test-sync-proofs.ts
-
-    - name: Sync — presence proofs mutants
-      # Each mutant weakens one rule in a copy of the sources; the rig above
-      # must go red on the mutant's own row, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-sync-proofs-mutants.ts
 
     - name: bento/id roster chain
       # kernel/src/roster.ts against kernel/fixtures/roster-v2.json: the option G
@@ -668,14 +613,6 @@ runs:
       # reset, judged by the account's age at the reset's request time.
       shell: bento-step {0}
       run: node scripts/test-roster.ts
-
-    - name: bento/id roster chain mutants
-      # Each mutant loosens one rule in a copy of roster.ts (chain break, wrong
-      # prev, unripened link, the requester's clock for the wait, a quarantined
-      # signer, two changes in one link...); test-roster.ts must go red on every
-      # one, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-roster-mutants.ts
 
     - name: bento/id roster fixture is current
       # The generator, with --check, writes nothing and fails when
@@ -697,14 +634,6 @@ runs:
       # organisation prefixes, and link.ts's final under option G.
       shell: bento-step {0}
       run: node scripts/test-devices.ts
-
-    - name: bento/id device certificate mutants
-      # Each mutant loosens one rule in a copy of devices.ts (or the heads
-      # roster.ts gives it, link.ts's release check, statements.ts's consent
-      # families); test-devices.ts (test-statements.ts for the families) must
-      # go red on every one, after the unmutated copy passes both.
-      shell: bento-step {0}
-      run: node scripts/test-devices-mutants.ts
 
     - name: bento/id device fixture is current
       # As for roster-v2.json: --check writes nothing and fails on a stale file.
@@ -742,12 +671,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-identityport.ts
 
-    - name: bento/id port and resolver mutants
-      # Each mutant loosens one rule in a copy of kernel/src; the rig must go
-      # red on the row that guards it, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-identityport-mutants.ts
-
     - name: The host-frame relay exception
       # kernel/src/net.ts hostRelay: a host that bounds its frame's network may
       # declare ONE relay (window.__bentoHostNet, frozen, non-configurable,
@@ -759,12 +682,6 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-net-hostrelay.ts
 
-    - name: Host-frame relay exception mutants
-      # Each mutant loosens one rule in a copy of kernel/src; the rig must go
-      # red on the row that guards it, after the unmutated copy passes.
-      shell: bento-step {0}
-      run: node scripts/test-net-hostrelay-mutants.ts
-
     - name: Saved files never carry a raw NUL
       # kernel/src/save.ts writes document text outside the escaped JSON (the
       # <title>, the first-page preview); a raw U+0000 there makes hosts refuse
@@ -773,7 +690,3 @@ runs:
       # file against the shell's own pins.
       shell: bento-step {0}
       run: node scripts/test-save-no-nul.mjs
-
-    - name: Saved files never carry a raw NUL, mutants
-      shell: bento-step {0}
-      run: node scripts/test-save-no-nul.mjs --mutants

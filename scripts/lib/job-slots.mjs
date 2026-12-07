@@ -4,15 +4,10 @@
 //
 // scripts/check.mjs (a release or full run) makes the folder, sized to the
 // cores, and hands it to every step it runs (BENTO_JOB_SLOTS, BENTO_JOB_SLOTS_N);
-// each step holds one slot while it runs. A mutant suite inside a step runs its
-// first mutant on that step's slot and draws a slot from the same folder for
-// every further one it runs at once, waiting while none is free. So while the
-// queue of steps is long the suites run one mutant at a time, and as it drains
-// the long suites widen into the slots the finished steps gave back: never
-// steps × mutants at once, which slowed every run (measured 2026-11-28).
+// each step holds one slot while it runs.
 //
 // A slot is a directory `slot-<i>` made with mkdir (atomic), holding the owner's
-// pid; a slot whose owner died is taken back. Without BENTO_JOB_SLOTS (a suite
+// pid; a slot whose owner died is taken back. Without BENTO_JOB_SLOTS (a rig
 // run by hand) there is no shared budget and the caller's own limit applies.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -25,8 +20,7 @@ function alive(pid) { try { process.kill(pid, 0); return true } catch { return f
 
 /**
  * Take a free slot (waiting while none is), resolving its release function, or
- * null once stillNeeded() says the caller no longer needs one (a mutant pool's
- * worker whose items another worker finished: it must not wait on forever).
+ * null once stillNeeded() says the caller no longer needs one.
  */
 export async function acquireSlot(dir = slotsDir(), n = slotsN(), stillNeeded = () => true) {
   for (;;) {

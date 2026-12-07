@@ -26,13 +26,9 @@
  *     only after consent
  *   - resolve: only a binding the host already holds; an email never leaves
  *   - lock(): sceneDidEnterBackground and applicationProtectedDataWillBecomeUnavailable still call it
- *     (source pins, each with a delete-the-line mutant)
+ *     (source pins; the pin is shown to see the line deleted from the callback)
  *   - O1 deferred: any identity managed-config key stops every identity op, even
  *     one added after load; CONTROL: key absent proceeds
- *
- * MUTANTS: each deletes or weakens one line of IdentityBridge.swift; the rig must
- * go red on the row that line exists for. A replacement that does not apply
- * exactly once fails the rig (a mutant that was never applied proves nothing).
  *
  * Apple platforms only (WebKit, CryptoKit); skips elsewhere.
  */
@@ -77,53 +73,6 @@ const names = Object.keys(base.rows)
 ok(base.done && names.length >= 40, `the rig ran to the end and reported ${names.length} rows`)
 for (const n of names) ok(base.rows[n], n)
 
-// [name, exact text in IdentityBridge.swift, replacement, rows that must go red]
-const MUTANTS = [
-  ['session gate removed', `guard session.live() else { raiseReauth(); return .refuse("reauth") }`, `_ = session.live()`,
-    ['sign.nosession.reauth', 'sign.idle.past.reauth', 'sign.overall.at-limit.reauth', 'sign.lock.reauth', 'realtime.idle.past.reauth']],
-  ['idle boundary off by one', `t - w.last < policy.idleMs`, `t - w.last <= policy.idleMs`, ['sign.idle.at-limit.reauth']],
-  ['idle limit ignored', `t - w.last < policy.idleMs, `, ``, ['sign.idle.past.reauth', 'realtime.idle.past.reauth']],
-  ['overall limit ignored', `, t - w.start < policy.overallMs`, ``, ['sign.overall.at-limit.reauth']],
-  ['overall boundary off by one', `t - w.start < policy.overallMs`, `t - w.start <= policy.overallMs`, ['sign.overall.at-limit.reauth']],
-  ['clock moved backwards stays live', `t >= w.last, `, ``, ['sign.clock.back-one-ms.reauth']],
-  ['use renews the overall clock', `window = (w.start, clock())`, `window = (clock(), clock())`, ['sign.overall.at-limit.reauth']],
-  ['use does not renew idle', `if let w = window { window = (w.start, clock()) }`, `_ = window`, ['sign.idle.again.ok']],
-  ['unknown document served', `guard genuine, !docKey.isEmpty else`, `guard !docKey.isEmpty else`,
-    ['agent.unknown.forged-sign', 'agent.unknown.forged-sign-live-session', 'agent.unknown.forged-whoami']],
-  ['identity declared for every load', `genuine ? ["store", "identity"] : ["store"]`, `["store", "identity"]`, ['agent.unknown.none']],
-  ['purpose lock removed', `guard IdentityStatements.payloadMatchesPurpose(purpose, payload) else { return .refuse("purpose") }`, ``,
-    // IdentityAgent.sign checks the shape again, so with a live session the answer is the same: what this line
-    // owns is ORDER, a mismatch is refused before the session is consulted
-    ['purpose.mismatch.no-session-needed']],
-  ['routine-only gate removed', `guard Self.routinePurposes.contains(purpose) else { return .refuse("unavailable") }`,
-    `guard Self.routinePurposes.contains(purpose) || purpose == "invite" else { return .refuse("unavailable") }`,
-    // the agent would refuse an invite anyway (no verifier), but only AFTER minting a consent key
-    ['purpose.invite.mints-no-consent-key']],
-  ['mismatch consults the session first', `// the shape first: a mismatch is refused before any key or session is looked at`,
-    `if !session.live() { raiseReauth() }`, ['purpose.mismatch.no-session-needed']],
-  ['whoami without consent', `switch consent.state(docKey) {\n        case .granted: reply(whoamiReply(p))`,
-    `switch ConsentBook.State.granted {\n        case .granted: reply(whoamiReply(p))`, ['whoami.declined.null', 'whoami.per-document']],
-  ['a no is asked again', `consent.record(docKey, allow: allow)`, `if allow { consent.record(docKey, allow: allow) }`, ['whoami.declined.not-asked-again']],
-  ['one prompt per call', `if waitingConsent != nil { waitingConsent!.append(reply); return }`, ``, ['whoami.concurrent.one-prompt']],
-  ['own key resolves without consent', `guard consent.state(docKey) == .granted, let p = profile() else { return .okNull }`,
-    `guard let p = profile() else { return .okNull }`, ['whoami.before-consent.resolve-own-nothing', 'whoami.declined.resolve-own-nothing']],
-  ['managed key ignored', `guard !managed() else {`, `guard !managed() || true else {`,
-    ['managed.present.sign-refused', 'managed.present.whoami-null', 'managed.present.resolve-null']],
-  ['reauth prompts not coalesced', `if reauthPending { return }`, ``, ['reauth.coalesced']],
-  ['reauth cancel re-raised at once', `if let c = reauthCancelledAt, now() - c < Self.reauthCooldownMs { return }`, ``, ['reauth.cancel.cooldown']],
-  ['reauth never opens a session', `if ok { reauthCancelledAt = nil; session.begin() }`, `if ok { reauthCancelledAt = nil }`,
-    ['sign.after-reauth.ok', 'reauth.confirmed.opens-session']],
-  ['resolve returns anything asked', `guard let k = known(pub) else { return .okNull }`, `let k = known(pub) ?? Known(name: "x", email: "x@x", vouchedBy: "x", accountPub: pub, firstSeen: 0, changed: false)`, ['resolve.unknown-key.null']],
-]
-for (const [name, from, to, expect] of MUTANTS) {
-  const n = text.split(from).length - 1
-  if (n !== 1) { ok(false, `mutant "${name}": the line to mutate occurs ${n} times (must be exactly 1)`); continue }
-  let r
-  try { r = run(build('m-' + name.replace(/\W+/g, '-'), text.replace(from, () => to))) } catch (e) { ok(false, `mutant "${name}" did not build: ${(e.stderr || e.message).toString().split('\n').filter((l) => /error/.test(l)).slice(0, 3).join(' | ')}`); continue }
-  const red = expect.filter((row) => r.rows[row] === false)
-  ok(red.length === expect.length, `mutant "${name}" goes red on ${expect.join(', ')}${red.length === expect.length ? '' : ` (red: ${red.join(', ') || 'none'})`}`)
-}
-
 // The editor's wiring (a shape check: the app itself is built and driven by the simulator job).
 // The order is the point: gate 1 judges, THEN the bridge is re-installed with the caps that verdict
 // allows, THEN the document loads; and the caps come from the one function the rig above exercised.
@@ -137,7 +86,7 @@ ok(/IdentityBridgeHost\.ops\.contains\(op\)/.test(evc) && /genuine: isGenuine, d
 
 // lock() has a host caller (security §2e B): backgrounding and a device lock end the signing session.
 // The behaviour is UIKit's to trigger, so the pin is on source: the named callback must still contain
-// the call, and deleting that line must turn the pin red (a mutant applied exactly once, then re-judged).
+// the call, and the pin must see that line deleted (the source text without it, re-judged in memory).
 const LOCK_CALL = /EditorViewController\.identitySession\.lock\(\)/
 function bodyOf(src, sig) {
   const i = src.indexOf(sig)
@@ -161,11 +110,11 @@ for (const [file, sig, label] of LOCK_SITES) {
   const lines = src.split('\n')
   const hits = lines.map((l, i) => (LOCK_CALL.test(l) ? i : -1)).filter((i) => i >= 0)
   const inBody = body ? hits.filter((i) => body.includes(lines[i].trim())) : []
-  ok(inBody.length === 1, `lock mutant "${label} stops calling lock()": the call occurs ${inBody.length} times in the callback (must be exactly 1)`)
+  ok(inBody.length === 1, `lock: ${label} calls lock() exactly once in the callback: the call occurs ${inBody.length} times in the callback (must be exactly 1)`)
   if (inBody.length === 1) {
     const mutated = lines.filter((_, i) => i !== inBody[0]).join('\n')
     const mb = bodyOf(mutated, sig)
-    ok(mb !== null && !LOCK_CALL.test(mb), `lock mutant "${label} stops calling lock()" turns the pin red`)
+    ok(mb !== null && !LOCK_CALL.test(mb), `bad input: ${label} with that line deleted is seen by the pin`)
   }
 }
 

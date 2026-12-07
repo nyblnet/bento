@@ -6,7 +6,7 @@
 # its zone's validate action or here, and needs a tier (scripts/lib/test-tiers.mjs).
 #
 # CI, home security: the library-host security rigs of bento/home in your
-# browser, run in every engine with their mutants. Validate, never release.
+# browser, run in every engine. Validate, never release.
 #
 # Keep each job's id unchanged: the id IS the check name. Its own file so it
 # never collides with edits to ci-home.yml.
@@ -52,9 +52,7 @@ jobs:
     needs: home-security-gate
     if: needs.home-security-gate.outputs.run == 'true'
     # The library-host rows (T8 isolation, the embed gate, D5 a/b/g, D7b) and
-    # the D5(c) kill-switch drill, in Chromium, WebKit and Firefox, then each
-    # rig's mutants: every mutant breaks one rule and must turn the row that
-    # guards it red.
+    # the D5(c) kill-switch drill, in Chromium, WebKit and Firefox.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -69,7 +67,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit firefox
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-      # each engine and each mutant run reports on its own: one failing does not
+      # each engine reports on its own: one failing does not
       # skip the others (the job still fails), and a hang ends its step
       - name: host rows in Chromium
         timeout-minutes: 8
@@ -82,10 +80,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: DEBUG=pw:browser BENTO_BROWSER=firefox scripts/ci/retry-once node scripts/test-home-web-host.mjs
-      - name: host mutants (Chromium)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: node scripts/test-home-web-host.mjs --mutants
       - name: kill drill in Chromium
         if: ${{ !cancelled() }}
         timeout-minutes: 6
@@ -98,20 +92,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 6
         run: BENTO_BROWSER=firefox scripts/ci/retry-once node scripts/test-home-web-kill-drill.mjs
-      # one step per engine, so each engine's mutants keep their own tier
+      # one step per engine, so each engine keeps its own tier
       # (Firefox is deep: it does not launch on the sweep's Mac)
-      - name: kill drill mutants in Chromium
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: node scripts/test-home-web-kill-drill.mjs --mutants
-      - name: kill drill mutants in WebKit
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: BENTO_BROWSER=webkit node scripts/test-home-web-kill-drill.mjs --mutants
-      - name: kill drill mutants in Firefox
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: BENTO_BROWSER=firefox node scripts/test-home-web-kill-drill.mjs --mutants
       - name: On failure, the kernel's word on crashed browser threads
         if: failure()
         run: sudo dmesg -T | grep -iE 'segfault|oom|killed process' | tail -20 || echo "no segfault or OOM in the kernel log"

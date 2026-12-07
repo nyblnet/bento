@@ -7,7 +7,6 @@
  *
  *   PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-home-web-offline.mjs
  *   BENTO_BROWSER=webkit|firefox …     another engine (default chromium)
- *   … --mutants [name…]                 each mutant must turn ITS row red (Chromium); a `green` one must leave the rig green
  *
  * Builds home/web twice with a throwaway key against the same local origins
  * (build X, and build Y: the same code with a differently spelled history, so a
@@ -28,7 +27,7 @@
  * page call has a time limit, and a watchdog fails a run that hangs, naming
  * the section it was in.
  *
- * Sections (BENTO_HW3_ONLY=a,b runs some; the mutant runner uses it):
+ * Sections (BENTO_HW3_ONLY=a,b runs some):
  *   build    the built files: worker shape and budget, CSPs, headers [T7]
  *   sw       first visit: the worker, its one cache, network first, nothing else cached, no other worker
  *   offline  a returning visit offline: the library from the cache; a document says it needs a connection [T2 offline half]
@@ -46,158 +45,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const SELF = fileURLToPath(import.meta.url)
-
-// --- mutants -------------------------------------------------------------------
-// src: edits to home/web/src (BENTO_HOME_WEB_MUTANT, applied by build.mjs, which
-// refuses unless `from` occurs exactly once). dist: edits to the built files
-// (re: a regular expression, all occurrences, at least one required).
-const MUTANTS = [
-  { name: 'sw-cache-first', why: 'the worker answers from its cache before the network', only: 'sw',
-    src: { file: 'sw.ts', from: '  e.respondWith(net.catch(async () => {\n    const hit = await (await caches.open(CACHE)).match(url.pathname)\n    return hit ?? Response.error()\n  }))',
-      to: '  e.respondWith((async () => (await (await caches.open(CACHE)).match(url.pathname)) ?? fetch(e.request))())' },
-    expect: 'online, the library comes from the server even with the worker in control' },
-  { name: 'sw-no-preload', why: 'the worker answers navigations with its own fetch, which an observer outside the page cannot see as the tab\'s navigation', only: 'sw',
-    src: { file: 'sw.ts', from: '    try { await self.registration.navigationPreload?.enable() } catch { /* no navigation preload: navigations fetch from here */ }\n', to: '' },
-    expect: 'with the worker in control, an online navigation is the browser\'s navigation preload' },
-  { name: 'sw-caches-what-it-sees', why: 'the worker caches whatever passes through it', only: 'sw',
-    src: { file: 'sw.ts', from: "  if (e.request.method !== 'GET' || url.origin !== self.location.origin || !PATHS.has(url.pathname)) return\n",
-      to: "  if (e.request.method !== 'GET') return\n  if (!PATHS.has(url.pathname)) { e.respondWith(fetch(e.request).then(async (r) => { await (await caches.open(CACHE)).put(e.request, r.clone()); return r })); return }\n" },
-    expect: 'after the session, the cache still holds exactly the build\'s files' },
-  { name: 'sw-no-pin-check', why: 'the worker caches files without checking them against their pins', only: 'update',
-    src: { file: 'sw.ts', from: "      if (sum !== p.sha256) throw new Error(`precache: ${p.path} is not the build's bytes`)\n", to: '      void sum\n' },
-    expect: 'a library whose page is not the bytes its worker pins caches nothing' },
-  { name: 'sw-keeps-old-caches', why: 'activating a new worker leaves the old build\'s cache', only: 'update',
-    src: { file: 'sw.ts', from: '    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k)\n', to: '' },
-    expect: 'after a new deploy, only the new build\'s cache is left' },
-  { name: 'sw-page-not-precached', why: 'the precache list loses the library page', only: 'offline',
-    dist: [{ file: 'library/sw.js', re: '\\{path:"/",sha256:"[0-9a-f]{64}"\\},', to: '' }],
-    expect: 'offline, a returning visit opens the library from the worker\'s cache' },
-  { name: 'sw-update-via-cache', why: 'the worker script may come from the HTTP cache', only: 'sw',
-    src: { file: 'offline.ts', from: "{ scope: '/', updateViaCache: 'none' }", to: "{ scope: '/', updateViaCache: 'all' }" },
-    expect: 'one worker, scope /, script /sw.js, updateViaCache none' },
-  { name: 'worker-anywhere', why: 'the library page may register any worker script (CSP and Trusted Types widened)', only: 'sw',
-    dist: [
-      { file: 'library/index.html', re: "require-trusted-types-for 'script'; ", to: '' },
-      { file: 'library/index.html', re: 'worker-src [^;]+', to: 'worker-src *' },
-      { file: 'library/_headers', re: "require-trusted-types-for 'script'; ", to: '' },
-      { file: 'library/_headers', re: 'worker-src [^;]+', to: 'worker-src *' },
-    ],
-    expect: 'the library page cannot register any other worker script' },
-  { name: 'offline-silent', why: 'a frame page that never answers leaves the person looking at nothing', only: 'offline',
-    src: { file: 'library.ts', from: '    if (session !== s || s.port) return\n    fail(navigator.onLine', to: '    if (session === s || s.port) return\n    fail(navigator.onLine' },
-    expect: 'offline, opening a document says it needs a connection' },
-  { name: 'kill-ignored', why: 'a withdrawn build carries on', only: 'kill',
-    src: { file: 'offline.ts', from: "status: p.withdrawn.includes(build) ? 'withdrawn' : 'current'", to: "status: 'current'" },
-    expect: 'the withdrawn build stops and says so' },
-  { name: 'kill-keeps-worker', why: 'withdrawing leaves the worker registered', only: 'kill',
-    src: { file: 'offline.ts', from: '  try { for (const r of await navigator.serviceWorker?.getRegistrations() ?? []) await r.unregister() } catch { /* no worker API */ }\n', to: '' },
-    expect: 'the withdrawn build\'s worker is unregistered' },
-  { name: 'kill-keeps-caches', why: 'withdrawing leaves the caches', only: 'kill',
-    src: { file: 'offline.ts', from: '  try { for (const k of await caches.keys()) await caches.delete(k) } catch { /* no caches API */ }\n', to: '' },
-    expect: 'the withdrawn build\'s caches are deleted' },
-  { name: 'kill-forgotten', why: 'a withdrawn build served again while the status cannot be fetched carries on', only: 'kill',
-    src: { file: 'offline.ts', from: "  if (goneList().includes(build)) return { status: 'withdrawn', answered: true }\n", to: '' },
-    expect: 'a withdrawn build served again while its status cannot be fetched still stops' },
-  { name: 'open-before-check', why: 'a file opens before the kill switch has answered', only: 'kill',
-    src: { file: 'library.ts', from: '  if (!(await ready)) return // withdrawn: the page has stopped\n', to: '' },
-    expect: 'a file dropped before a slow status answers never runs in a withdrawn build' },
-  { name: 'status-unverified', why: 'the status is taken without checking its signature', only: 'status',
-    src: { file: 'offline.ts', from: "p = await verifySigned(raw, 'bento/home status', key) as Record<string, unknown>", to: 'p = JSON.parse(JSON.parse(raw).payload)' },
-    expect: 'a status with a bad signature fails closed' },
-  { name: 'status-fail-open', why: 'a status that cannot be trusted is treated as no answer', only: 'status',
-    src: { file: 'offline.ts', from: "    const { status, answered } = await k.ask()\n", to: "    let { status, answered } = await k.ask()\n    if (status === 'refused') status = 'unreachable'\n" },
-    expect: 'a status with a bad signature fails closed' },
-  { name: 'status-any-app', why: 'a signed payload for another app is taken as the status', only: 'status',
-    src: { file: 'offline.ts', from: "  if (p.app !== STATUS_APP) return { status: 'refused', why: `a payload for ${String(p.app)}` }\n", to: '' },
-    expect: 'a signed payload for another app, in the status\'s shape, fails closed' },
-  { name: 'status-replay', why: 'an older status than one already seen is taken', only: 'status',
-    src: { file: 'offline.ts', from: '  if (seq < seen) return { status: \'refused\', why: `older than one already seen (${seq} < ${seen})` }\n', to: '' },
-    expect: 'an older status than one this browser has seen fails closed' },
-  { name: 'sw-register-hangs', why: 'the library page\'s register() never settles (the diagnosis must name it, not time out generically)', only: 'sw',
-    src: { file: 'offline.ts', from: "  sw.register(url as string, { scope: '/', updateViaCache: 'none' }).then(", to: "  new Promise<unknown>(() => { void url }).then(" },
-    expect: 'register never settled (status unreachable, sw null' },
-  { name: 'sw-drops-cache', why: 'the worker loses its cache mid-session (what WebKit\'s "0 cache(s)" failure looked like): the row must see a real loss', only: 'sw',
-    src: { file: 'sw.ts', from: "  const url = new URL(e.request.url)\n", to: "  const url = new URL(e.request.url)\n  if (url.pathname === '/probe-sw.js') e.waitUntil(caches.delete(CACHE))\n" },
-    expect: 'after the session, the cache still holds exactly the build\'s files' },
-  // must STAY GREEN: a slow install is not a broken one. The rig waits for the worker to
-  // activate, not for the cache's name (which install creates before it puts a file).
-  { name: 'sw-slow-put', green: true, why: 'install puts its files slowly (300 ms apart): the rig must wait for a full cache, not read a half-filled one', only: 'sw',
-    src: { file: 'sw.ts', from: '    for (const [path, r] of got) await c.put(path, r)\n', to: '    for (const [path, r] of got) { await c.put(path, r); await new Promise((d) => setTimeout(d, 300)) }\n' },
-    expect: 'the cache holds the build\'s files, each byte for byte its pin' },
-  { name: 'tripwire-no-worker', why: 'the build does not tell the tripwire\'s release list its worker', only: 'build',
-    dist: [{ file: 'build.json', re: '"serviceWorkers": \\[\\s*"/sw\\.js"\\s*\\]', to: '"serviceWorkers": []' }],
-    expect: 'the tripwire\'s release list for this build names /sw.js as its worker' },
-  { name: 'manifest-blocked', why: 'the library CSP blocks its own manifest', only: 'install',
-    dist: [
-      { file: 'library/index.html', re: 'manifest-src [^;]+', to: "manifest-src 'none'" },
-      { file: 'library/_headers', re: 'manifest-src [^;]+', to: "manifest-src 'none'" },
-    ],
-    expect: 'the engine loads the manifest under the library\'s CSP' },
-]
-// the anchors, for scripts/test-mutant-anchors.mjs (does nothing unless BENTO_MUTANT_ANCHORS)
-const { anchors, homeWebSrc } = await import('./lib/mutant-anchors.mjs')
-anchors('scripts/test-home-web-offline.mjs', MUTANTS.filter((m) => m.src).map((m) => ({ name: m.name, edits: homeWebSrc(m.src) })))
-
-if (process.argv.includes('--mutants')) {
-  const only = process.argv.slice(process.argv.indexOf('--mutants') + 1)
-  // the release check reruns only what changed (scripts/lib/mutant-scope.mjs; off by hand)
-  const { mutantScope } = await import('./lib/mutant-scope.mjs')
-  const scope = await mutantScope({ suite: 'scripts/test-home-web-offline.mjs' })
-  // several at once, with the false-kill guard (scripts/lib/mutant-guard.mjs): a
-  // kill (or, for a green mutant, a tolerated run) counts after two runs side by
-  // side agree, and anything else is decided by a run alone
-  const { guardedKills, mutantJobs } = await import('./lib/mutant-guard.mjs')
-  const { spawn } = await import('node:child_process')
-  const todo = []
-  for (const m of MUTANTS.filter((x) => !only.length || only.includes(x.name))) {
-    const d = scope.decide(m, m.src ? [`home/web/src/${m.src.file}`] : [])
-    if (d.skip) { scope.notRerun(m.name, d.why); continue }
-    todo.push({ m, d })
-  }
-  const runOnce = (env) => new Promise((resolve) => {
-    const c = spawn(process.execPath, [SELF], { env })
-    let out = ''
-    c.stdout.on('data', (x) => { out += x }); c.stderr.on('data', (x) => { out += x })
-    const t = setTimeout(() => c.kill('SIGKILL'), 600_000)
-    c.on('close', (status) => { clearTimeout(t); resolve({ status, out }) })
-  })
-  async function once(m) {
-    const env = { ...process.env, BENTO_BROWSER: 'chromium', NODE_NO_WARNINGS: '1', BENTO_HW3_ONLY: m.only }
-    delete env.BENTO_HOME_WEB_MUTANT; delete env.BENTO_HW3_DIST_MUTANT
-    if (m.src) env.BENTO_HOME_WEB_MUTANT = JSON.stringify(m.src)
-    if (m.dist) env.BENTO_HW3_DIST_MUTANT = JSON.stringify(m.dist)
-    const { status, out } = await runOnce(env)
-    const applied = (m.src ? /mutant applied to x source/.test(out) && /mutant applied to y source/.test(out) : true) &&
-      (m.dist ? m.dist.every((d) => out.includes(`mutant applied to x/${d.file}`)) : true)
-    // a kill is a COMPLETED run (its summary printed) with a FAIL on the guarding row: a crash is not a kill
-    const completed = /^\d+\/\d+ checks passed \(chromium\)/m.test(out) && !/the browser crashed/.test(out)
-    const caught = out.split('\n').some((l) => l.includes('FAIL') && l.includes(m.expect))
-    // a green mutant is one the rig must TOLERATE: applied, completed, and every row passed
-    const killed = m.green ? applied && completed && status === 0 && out.includes(`ok    ${m.expect}`) : applied && completed && status !== 0 && caught
-    const verdict = m.green ? (!applied ? 'NOT APPLIED' : !completed ? 'the run did not complete' : killed ? 'stays green, its row passing' : 'went RED (the rig is racing it)')
-      : !applied ? 'NOT APPLIED' : !completed ? 'the run did not complete (a crash is not a kill)' : caught ? 'red on its row' : status === 0 ? 'SURVIVED' : 'red, but not on its row'
-    return { killed, verdict, out }
-  }
-  const jobs = mutantJobs(4)
-  const t0 = Date.now()
-  const verdicts = await guardedKills(todo.map((x) => x.m), once, { jobs })
-  let n = 0, bad = 0
-  todo.forEach(({ m, d }, i) => {
-    const v = verdicts[i]
-    const last = v.runs.at(-1)
-    n++
-    scope.record(d, v.killed)
-    if (!v.killed) bad++
-    const runs = v.runs.length > 1 ? ` (${v.how})` : ''
-    console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${last.verdict}${runs}`)
-    if (!v.killed) console.log(last.out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
-  })
-  console.log(`  note  ${n} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((k, v) => k + v.runs.length, 0)} runs`)
-  console.log(`\n${n - bad}/${n} mutants killed (a green mutant counts when the rig tolerated it)`)
-  if (scope.summary()) console.log(scope.summary())
-  process.exit(bad ? 1 : 0)
-}
 
 // --- the rig ---------------------------------------------------------------------
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
@@ -263,23 +110,13 @@ function status(args) {
 }
 
 // --- builds ----------------------------------------------------------------------------
-const distMutants = process.env.BENTO_HW3_DIST_MUTANT ? JSON.parse(process.env.BENTO_HW3_DIST_MUTANT) : []
 const [PL, PF, PR] = await freePorts(3)
 const O = { library: `http://127.0.0.1:${PL}`, frame: `http://localhost:${PF}`, releaseBase: `http://127.0.0.1:${PR}/releases/` }
 function build(name, history) {
   const out = path.join(work, name)
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', O.library, '--frame-origin', O.frame,
     '--release-base', O.releaseBase, '--dev', '--key', PUB, '--history', history], { stdio: ['ignore', 'ignore', 'inherit'] })
-  for (const m of distMutants) {
-    const f = path.join(out, m.file)
-    const t = fs.readFileSync(f, 'utf8')
-    const re = new RegExp(m.re, 'g')
-    if (!re.test(t)) throw new Error(`dist mutant: /${m.re}/ does not occur in ${m.file}`)
-    fs.writeFileSync(f, t.replace(new RegExp(m.re, 'g'), () => m.to))
-    console.log(`  mutant applied to ${name}/${m.file}`)
-  }
   const info = JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8'))
-  if (info.mutant) console.log(`  mutant applied to ${name} source: ${info.mutant}`)
   return { out, info }
 }
 section(`builds (${ENGINE})`)
@@ -437,7 +274,7 @@ async function lib(page) {
  * one at a time, so the name is listed before the entries are in it (CI,
  * Firefox: the byte-for-byte row read a half-filled cache in 2 of 40 jobs).
  * Install's waitUntil covers every put, so an activated worker means a full
- * cache. The sw-slow-put mutant holds this.
+ * cache.
  */
 const cached = (page, cache, ms = 15000) => until(() => page.evaluate(async (c) => {
   const k = await caches.keys()

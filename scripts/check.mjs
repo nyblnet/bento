@@ -30,6 +30,21 @@
 //                      to the release check. One headless load per built app.
 //                    Each step prints its time; a step over 5 s is named for
 //                    the full tier. Everything else is the release check's.
+//                    Then RED ON BASE (scripts/lib/red-on-base.mjs): each rig
+//                    the change edits that reads source the change edits runs
+//                    again, its head version against the base's source, and
+//                    must go red there on a row. Green there, or a crash that
+//                    proves nothing, fails the check, unless a commit carries
+//                    `Red-on-base: none — <reason>` (or `Red-on-base: <rig>
+//                    none — <reason>`; on CI only the pull request's last
+//                    commit is fetched): printed, never counted as shown. A rig
+//                    this run did not run, or whose base needs a shell build
+//                    past the budget, is listed NOT RUN with the command below.
+//                    Not on a push to main: the pull request showed it.
+// --red-on-base [RIG]  with the base as for --affected: only red on base, for
+//                    every rig the change edits that reads changed source (or
+//                    the one named), in any tier, building base shells as
+//                    needed; prints the lines for the PR body
 // --release APP      the release check (scripts/sweep.mjs --release runs it in a
 //                    worktree of its own): every step, in EVERY tier, that tests
 //                    what APP ships and that the diff since APP's previous
@@ -48,16 +63,11 @@
 //                    is listed NOT RUN; an unreached one does not run.
 //                    Release.mjs's own conformance gate always runs.
 // --since REF        with --release: the base, instead of the previous tag
-//                    In a release run a mutant suite reruns only the mutants
-//                    whose targets or rig changed since that base, or that were
-//                    never killed under the same content (scripts/lib/mutant-scope.mjs);
-//                    the rest print NOT RERUN, never as a pass. --no-cache reruns all.
 // --dry-run          with --affected or --release: print the plan, run nothing
 // --head REV         with --dry-run: plan REF...REV on REV's tree (no working tree)
 // --no-cache         run every step (passes are still remembered)
 // --jobs N           steps at once (default: the cores, at most 4). In a release or full run
-//                    this is ONE budget of slots shared with the mutants inside
-//                    the steps (scripts/lib/job-slots.mjs).
+//                    this is ONE budget of slots (scripts/lib/job-slots.mjs).
 // --memory MB        the memory budget of a release or full run (default: 3/4 of the
 //                    available memory, capped at half the machine's; BENTO_CHECK_MEMORY_MB): each step holds its
 //                    measured peak against it (scripts/lib/job-memory.mjs)
@@ -82,6 +92,7 @@
 // parallel); a step for another platform (Linux desktop, Windows, Android) is
 // reported as "not here" with the workflow to dispatch.
 
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
@@ -96,6 +107,7 @@ import { enginesHere, missingFor } from './lib/prereqs.mjs'
 import { run as runCommand, running } from './lib/run-step.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
+import { candidates as robCandidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CORES = availableParallelism()
@@ -105,7 +117,7 @@ const HERE = process.platform === 'darwin' ? 'macos' : process.platform === 'win
 // ---------------------------------------------------------------- options
 
 const argv = process.argv.slice(2)
-const opts = { affected: false, ref: '', dryRun: false, head: '', deep: false, cache: true, jobs: 0, memory: 0, only: '', logs: '', json: '', rerun: false, release: '', since: '' }
+const opts = { rob: false, robRig: '', affected: false, ref: '', dryRun: false, head: '', deep: false, cache: true, jobs: 0, memory: 0, only: '', logs: '', json: '', rerun: false, release: '', since: '' }
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]
   if (a === '--affected') {
@@ -123,10 +135,14 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--rerun-failed') opts.rerun = true
   else if (a === '--release') { opts.release = argv[++i] ?? usage('--release needs an app'); opts.affected = true }
   else if (a === '--since') opts.since = argv[++i] ?? usage('--since needs a tag or commit')
+  else if (a === '--red-on-base') {
+    opts.rob = true; opts.affected = true
+    if (argv[i + 1] && !argv[i + 1].startsWith('-')) opts.robRig = argv[++i]
+  }
   else if (a === '-h' || a === '--help') usage()
   else usage(`unknown option ${a}`)
 }
-// at most 4 at once unless --jobs says otherwise: steps and the mutant runs inside them together
+// at most 4 steps at once unless --jobs says otherwise
 const JOBS = opts.jobs || Math.min(CORES, 4)
 if ((opts.dryRun || opts.head) && !opts.affected) usage('--dry-run and --head go with --affected')
 if (opts.head && !opts.dryRun) usage('--head plans a commit\'s tree: it needs --dry-run')
@@ -219,6 +235,16 @@ if (opts.release) {
   }
   // build only what a chosen step reads
   builds = new Set(chosen.flatMap((c) => c.step.builds))
+  if (opts.rob) {
+    // --red-on-base: the rigs that must show it, in any tier, and nothing else
+    chosen.length = 0; left.length = 0
+    for (const c of robCandidates(plan.rigs, testSide(plan.changed, plan.graph), plan.graph)) {
+      if (opts.robRig && !c.rig.includes(opts.robRig)) continue
+      if (!runnableHere(c.step)) { left.push({ step: c.step, reason: `needs a ${c.step.platform} runner` }); continue }
+      chosen.push({ step: c.step, why: 'red on base', always: true })
+    }
+    builds = new Set(chosen.flatMap((c) => c.step.builds))
+  }
 } else {
   for (const s of plan.rigs) {
     // never silently: a step this run does not take is listed as NOT RUN
@@ -357,8 +383,6 @@ const stepKey = async (s) => {
     sig: s.signature,
     tier: RUN_TIER === 'fast' ? 'fast' : 'full',
     env: RUN_TIER === 'fast' ? {} : s.tier.sweepEnv,
-    // (a release run's mutant suites skip by its base: its passes are its own)
-    since: opts.release ? ref : null,
     builds: shells ? [] : ns.filter((p) => p.startsWith('build:')).map((p) => buildKey(p.slice(6))),
     tools: { node: TOOLS.node, locks: ns.filter((p) => p.startsWith('install:')).map((p) => TOOLS.locks[p.slice(8)]), browser: ns.includes('browser') ? browserVersion : null, jsdom: ns.includes('jsdom') ? jsdomVersion : null },
   })
@@ -492,13 +516,7 @@ async function runStepOnce(c, key) {
   const log = join(LOGS, `${stamp(s)}.log`)
   const stepEnv = {
     ...env, ...s.env, ...(RUN_TIER === 'fast' ? {} : s.tier.sweepEnv),
-    // mutant suites rerun only what changed (scripts/lib/mutant-scope.mjs): the
-    // kill cache in a release or full run, the since-tag rule in a release run
-    ...(opts.affected && !opts.release || !opts.cache ? {} : { BENTO_MUTANT_CACHE: join(CACHE, 'mutants') }),
-    ...(opts.release && opts.cache ? { BENTO_MUTANT_SINCE: ref, BENTO_MUTANT_SINCE_LABEL: opts.ref } : {}),
     ...slotEnv, ...memEnv,
-    ...(memEnv.BENTO_JOB_MEMORY ? { BENTO_JOB_RUN_MB: String(Math.ceil(stepMb(s))) } : {}),
-    BENTO_JOB_RUNS_FILE: join(tmp, 'runs'),
     // the app a release check is for: a rig's --require-built then demands that
     // app's shell, the only one the release builds for it (lib/required-shells.mjs)
     ...(opts.release ? { BENTO_RELEASE_APP: opts.release } : {}),
@@ -516,12 +534,9 @@ async function runStepOnce(c, key) {
       r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', script], { cwd: join(ROOT, s.wd), env: stepEnv, log, timeout: limitOf(s), group: true, onSpawn: (pid) => { watch = sampling.watch(pid) } })
     } finally { freeMem(); freeSlot() }
     if (watch) {
-      // its peak, per run of the mutant runs it had going at once (BENTO_JOB_RUNS_FILE)
       const peak = watch.stop()
-      let runs = 1
-      try { runs = Number(readFileSync(join(tmp, 'runs'), 'utf8')) || 1 } catch { /* not a mutant pool */ }
-      if (recordsWeight(r.code, peak)) memoryUpdate[s.signature] = measured(memory[s.signature], peak, runs)
-      r.peakMb = peak; r.runs = runs
+      if (recordsWeight(r.code, peak)) memoryUpdate[s.signature] = measured(memory[s.signature], peak)
+      r.peakMb = peak
     }
   } finally { release() }
   if (r.leftover) leftovers.push(label(s))
@@ -534,10 +549,11 @@ async function runStepOnce(c, key) {
   }
   if (status === 'ok') {
     try { remember(CACHE, key, { id: s.id, ms: r.ms, commit: LABEL }) } catch { /* cache is best-effort */ }
+    headOut.set(s.id, r.out)
   }
   // (a stopped step's time is its limit, not its time)
   if (!r.timedOut) timesUpdate[s.signature] = r.ms
-  return report(c, { status, ms: r.ms, note, out: r.out, log, peakMb: r.peakMb, runs: r.runs, timedOut: r.timedOut })
+  return report(c, { status, ms: r.ms, note, out: r.out, log, peakMb: r.peakMb, timedOut: r.timedOut })
 }
 
 /**
@@ -555,15 +571,13 @@ function limitOf(s) {
 
 const deadline = () => Number(process.env.BENTO_QUICK_DEADLINE || (opts.affected && !opts.release ? 45 : 1e9)) * 1000
 // ONE MACHINE-WIDE JOB BUDGET (a release or full run): SLOTS slots, the cores (at
-// most 4) by default (--jobs sets it). Each step holds one while it runs, and a mutant suite
-// inside a step draws one for every further mutant it runs at once
-// (scripts/lib/job-slots.mjs, scripts/lib/mutant-guard.mjs pool): no more
-// steps-times-mutants at once.
+// most 4) by default (--jobs sets it). Each step holds one while it runs
+// (scripts/lib/job-slots.mjs).
 const SLOTS = JOBS
 const slotEnv = opts.affected && !opts.release ? {} : makeSlots(join(CACHE, 'slots', `run-${process.pid}`), SLOTS)
 process.on('exit', () => { if (slotEnv.BENTO_JOB_SLOTS) rmSync(slotEnv.BENTO_JOB_SLOTS, { recursive: true, force: true }) })
-// ...and memory: each step holds its measured per-run peak against MEMORY_MB, as
-// does every further mutant run inside it (scripts/lib/job-memory.mjs). Every
+// ...and memory: each step holds its measured peak against MEMORY_MB
+// (scripts/lib/job-memory.mjs). Every
 // run measures every step's process tree, so the weights are what was seen.
 const MEMORY_MB = opts.memory || Number(process.env.BENTO_CHECK_MEMORY_MB) || defaultBudgetMb()
 const memEnv = opts.affected && !opts.release ? {} : makeMemory(join(CACHE, 'slots', `mem-${process.pid}`), MEMORY_MB)
@@ -571,18 +585,16 @@ process.on('exit', () => { if (memEnv.BENTO_JOB_MEMORY) rmSync(memEnv.BENTO_JOB_
 const memory = readJson(join(CACHE, 'memory.json')) ?? {}
 const memoryUpdate = {}
 const sampling = sampler()
-/** What a step holds per run, in MB: its measured weight, or an equal share until it is measured. */
+/** What a step holds, in MB: its measured weight, or an equal share until it is measured. */
 const stepMb = (s) => weightOf(memory[s.signature]) ?? MEMORY_MB / SLOTS
 const timesUpdate = {}
-// BENTO_MUTANT_ANCHORS makes a mutant suite print its anchors and stop (exit 64,
-// scripts/lib/mutant-anchors.mjs): never in a step's environment, where it would
-// turn every mutant suite into a run of no mutants
-delete process.env.BENTO_MUTANT_ANCHORS
 const leftovers = []
+/** The output of each step that passed on the head this run (red on base names a row's head result). */
+const headOut = new Map()
 
 function report(c, r) {
   const s = c.step
-  const res = { id: s.id, job: s.job, name: s.name, label: label(s), tier: s.tier.tier, status: r.status, ms: r.ms, note: r.note || '', log: r.log || null, ...(r.timedOut ? { timedOut: true } : {}), typecheck: /(?:^|\s)(?:\S*\/)?tsc\s/.test(s.run), load: !!s.tier.entries?.some((e) => /headless load/.test(e.why)), ...(r.peakMb ? { peakMb: r.peakMb, runs: r.runs } : {}) }
+  const res = { id: s.id, job: s.job, name: s.name, label: label(s), tier: s.tier.tier, status: r.status, ms: r.ms, note: r.note || '', log: r.log || null, ...(r.timedOut ? { timedOut: true } : {}), typecheck: /(?:^|\s)(?:\S*\/)?tsc\s/.test(s.run), load: !!s.tier.entries?.some((e) => /headless load/.test(e.why)), ...(r.peakMb ? { peakMb: r.peakMb } : {}) }
   results.push(res)
   if (r.status === 'FAIL' && !c.rerun) failed++
   const t = r.status === 'cached' || r.status === 'not here' || r.status === 'left' ? '' : secs(r.ms)
@@ -594,6 +606,95 @@ function report(c, r) {
     if (ON_CI) console.log('::endgroup::')
   }
   return res
+}
+
+// ---------------------------------------------------------------- red on base
+
+/** What red on base found: summary lines, PR-body lines, and its counts. */
+const rob = { lines: [], proof: [], shown: 0, waived: 0, notRun: 0, failed: 0 }
+async function redOnBase() {
+  if (!opts.affected || opts.release) return
+  const note = (l) => rob.lines.push(l)
+  const skip = skipHere(process.env)
+  if (skip) { note(`red on base: ${skip}`); return }
+  const sides = testSide(plan.changed, plan.graph)
+  if (!sides.source.length) return
+  const list = robCandidates(plan.rigs, sides, plan.graph).filter((c) => !opts.robRig || c.rig.includes(opts.robRig))
+  if (!list.length) {
+    note(`red on base: ${sides.source.length} source file${sides.source.length === 1 ? '' : 's'} changed and no rig that reads ${sides.source.length === 1 ? 'it' : 'them'} changed: nothing shown red on base`)
+    return
+  }
+  let messages = ''
+  try { messages = execFileSync('git', ['-C', ROOT, 'log', '--format=%B', `${ref}..HEAD`], { encoding: 'utf8', maxBuffer: 1 << 26 }) } catch { /* no history: no waivers */ }
+  const ws = waivers(messages)
+  const cmd = (c) => `node scripts/check.mjs --red-on-base ${c.rig.split('/').pop()}${opts.ref ? ` --affected ${opts.ref}` : ''}`
+  const todo = []
+  let shellBudget = opts.rob ? Infinity : 1
+  for (const c of list) {
+    const name = c.rig.split('/').pop()
+    const w = waiverFor(ws, c.rig)
+    if (w) { rob.waived++; note(`WAIVED  ${name}: red on base waived by a commit: ${w.reason}`); continue }
+    const res = results.find((r) => r.id === c.step.id)
+    if (!res) {
+      const why = left.find((l) => l.step.id === c.step.id)?.reason ?? 'not run here'
+      rob.notRun++; note(`NOT RUN red on base: ${name} (${why}); show it by hand: ${cmd(c)}`); continue
+    }
+    if (res.status !== 'ok' && res.status !== 'cached') continue // red on the head already fails the run
+    if (needsOf(c.step).some((p) => p.startsWith('sealtest:'))) { rob.notRun++; note(`NOT RUN red on base: ${name} (needs the base's sealed test shell); show it by hand: ${cmd(c)}`); continue }
+    if (c.step.builds.length) {
+      const late = Date.now() - T0 > deadline() / 2
+      if (c.step.builds.length > shellBudget || (late && !opts.rob)) { rob.notRun++; note(`NOT RUN red on base: ${name} (needs a base build of ${c.step.builds.join(', ')}, past this run's budget); show it by hand: ${cmd(c)}`); continue }
+      shellBudget -= c.step.builds.length
+    }
+    // its base run must end within the quick check's minute: its time on the head, twice, from now
+    const need = 2 * (res.ms || times[c.step.signature] || 10_000) + 5_000
+    if (!opts.rob && Date.now() - T0 + need > deadline() + 15_000) { rob.notRun++; note(`NOT RUN red on base: ${name} (about ${Math.round(need / 1000)} s on base, past this run's minute); show it by hand: ${cmd(c)}`); continue }
+    todo.push(c)
+  }
+  const summary = () => note(`red on base: ${rob.shown} shown, ${rob.waived} waived, ${rob.notRun} not run, ${rob.failed} failed`)
+  if (!todo.length) return summary()
+  const tree = mkdtempSync(join(tmpdir(), 'bento-base-'))
+  try {
+    const added = materialize(ROOT, ref, tree, { test: sides.test, changed: plan.changed })
+    for (const a of new Set(todo.flatMap((c) => c.step.builds))) {
+      const store = join(CACHE, 'red-on-base', `${a}-${ref}`)
+      const dist = join(tree, a, 'dist-single')
+      if (opts.cache && existsSync(join(store, '.complete'))) { cpSync(store, dist, { recursive: true, filter: (f) => !f.endsWith('.complete') }); continue }
+      const r = await run('npm', ['run', 'build:single'], { cwd: join(tree, a), log: join(LOGS, `red-on-base-build-${a}.log`) })
+      if (r.code !== 0) { for (const c of todo.filter((x) => x.step.builds.includes(a))) c.buildFailed = a; continue }
+      try { rmSync(store, { recursive: true, force: true }); cpSync(dist, store, { recursive: true }); writeFileSync(join(store, '.complete'), LABEL) } catch { /* best-effort */ }
+    }
+    await pool(todo, JOBS, async (c) => {
+      const s = c.step, name = c.rig.split('/').pop()
+      if (c.buildFailed) { rob.failed++; failed++; note(`FAIL red on base: ${name}: the base build of ${c.buildFailed} failed (log ${join(LOGS, `red-on-base-build-${c.buildFailed}.log`)})`); return }
+      const key = createHash('sha256').update(JSON.stringify([ref, s.signature, [...s.reads.keys()].filter((f) => sides.test.includes(f)).map((f) => [f, blobs.get(f) ?? null])])).digest('hex').slice(0, 32)
+      const hit = opts.cache ? readJson(join(CACHE, 'red-on-base', 'results', `${key}.json`)) : null
+      let v = hit
+      if (!v) {
+        const env = {}
+        for (const p of needsOf(s)) if (!p.startsWith('build:') && !p.startsWith('install:')) Object.assign(env, (await provide(p)).env ?? {})
+        const tmp = mkdtempSync(join(tmpdir(), 'bento-base-step-'))
+        writeFileSync(join(tmp, 'step.sh'), s.run)
+        const limit = Math.min(180_000, 2 * (times[s.signature] ?? 30_000) + 15_000)
+        const r = await run('bash', ['--noprofile', '--norc', '-eo', 'pipefail', join(tmp, 'step.sh')], {
+          cwd: join(tree, s.wd), log: join(LOGS, `red-on-base-${stamp(s)}.log`), timeout: limit, group: true,
+          env: { ...env, ...s.env, ...slotEnv, ...memEnv, GITHUB_WORKSPACE: tree, RUNNER_TEMP: tmp, PATH: `${join(tree, 'scripts', 'ci')}:${process.env.PATH}` },
+        })
+        rmSync(tmp, { recursive: true, force: true })
+        v = verdict(r, { added, source: c.source, tree })
+        if (v.kind === 'red') try { writeJson(join(CACHE, 'red-on-base', 'results', `${key}.json`), v) } catch { /* best-effort */ }
+      }
+      if (v.kind === 'red') {
+        rob.shown++
+        note(`RED  ${name}: ${v.why}${hit ? ' (cached)' : ''}${v.rows.length ? `: ${v.rows.slice(0, 3).join('; ')}${v.rows.length > 3 ? '; …' : ''}` : ''}`)
+        rob.proof.push(...proofLines(name, ref, v, headOut.get(s.id)))
+      } else {
+        rob.failed++; failed++
+        note(`FAIL red on base: ${name}: ${v.why}. Make a changed row reach the change, or, for a change with no behaviour change, add a commit line: Red-on-base: ${name} none — <reason>`)
+      }
+    })
+  } finally { rmSync(tree, { recursive: true, force: true }) }
+  summary()
 }
 
 // ---------------------------------------------------------------- run
@@ -660,7 +761,7 @@ async function pool(items, n, fn) {
 if (!chosen.length) {
   console.log(`\nnothing to run${opts.affected ? ': the diff reaches no fast step' : ''} (${since()})`)
 } else {
-  // (a release or full run: one budget of SLOTS for steps and the mutants inside them)
+  // (a release or full run: one budget of SLOTS for its steps)
   const workers = opts.affected && !opts.release ? JOBS : SLOTS
   // Playwright just installed: its engines are checked before any step starts
   if (!enginesKnown && chosen.some((c) => c.step.needs.includes('browser'))) {
@@ -711,6 +812,7 @@ if (!chosen.length) {
       if (again.status === 'ok') { before.note = `flaky: failed in the run, passed alone${before.note ? `; ${before.note}` : ''}`; before.flaky = true }
     }
   }
+  await redOnBase()
   try { writeTimes(CACHE, timesUpdate) } catch { /* best-effort */ }
   try { if (Object.keys(memoryUpdate).length) writeJson(join(CACHE, 'memory.json'), { ...(readJson(join(CACHE, 'memory.json')) ?? {}), ...memoryUpdate }) } catch { /* best-effort */ }
   prune()
@@ -739,12 +841,14 @@ if (!chosen.length) {
       for (const [why, ids] of byReason) console.log(`  NOT RUN ${ids.length} × ${why}: ${ids.join(', ')}`)
     }
   }
+  if (rob.lines.length) console.log(rob.lines.join('\n'))
+  if (rob.proof.length) console.log(`for the pull request:\n${rob.proof.map((l) => `  ${l}`).join('\n')}`)
   console.log(`${failed ? 'FAIL' : 'ok'}: ${count('ok')} passed, ${count('cached')} cached, ${count('FAIL')} failed, ${count('SKIP')} skipped, ${count('not here')} not here, ${count('left')} past the deadline${opts.affected && !opts.release ? `, ${left.length} left to the release check` : ''}; ${since()}${ON_CI ? '' : `; logs ${LOGS}`}`)
 }
 
 if (memEnv.BENTO_JOB_MEMORY) {
-  const heavy = results.filter((r) => r.peakMb).sort((x, y) => y.peakMb / y.runs - x.peakMb / x.runs)[0]
-  console.log(`memory: a budget of ${MEMORY_MB} MB for steps and their mutant runs${heavy ? `; heaviest ${Math.round(heavy.peakMb / heavy.runs)} MB per run (${heavy.label})` : ''}`)
+  const heavy = results.filter((r) => r.peakMb).sort((x, y) => y.peakMb - x.peakMb)[0]
+  console.log(`memory: a budget of ${MEMORY_MB} MB for steps${heavy ? `; heaviest ${Math.round(heavy.peakMb)} MB (${heavy.label})` : ''}`)
 }
 if (opts.json) {
   writeJson(opts.json, {

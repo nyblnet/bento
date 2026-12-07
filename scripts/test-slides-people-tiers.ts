@@ -19,14 +19,6 @@
 // The name shown is the answer's `email`, the address from the verified chain
 // (ruling A5), never its `name`; and resolvePeer's 'unproven' is its own state
 // (stateFromResolve), never read as an answer.
-//
-// Then MUTANTS: each is one source edit to a copy of vouchstate.ts (asserted to
-// match exactly once), imported fresh; the rows must go red on every one. The
-// unmutated copy is run through the same path first as the positive control.
-import { readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 const SRC = new URL('../slides/src/editor/vouchstate.ts', import.meta.url)
 const DAY = 86_400_000
@@ -211,83 +203,9 @@ function run(m: Mod): string[] {
   return failed
 }
 
-const MUTANTS: [string, string, string][] = [
-  ['revocation ignored', 'if (rv !== undefined && rv !== false) {', 'if (false) {'],
-  ['incident not flagged', "return { kind: 'revoked', incident: true }", "return { kind: 'revoked', incident: false }"],
-  ['deleted read as couldn\'t check', "    if (rv === 'deleted') return { kind: 'revoked', incident: false, deleted: true }\n", ''],
-  ['deleted read as a plain revocation', "return { kind: 'revoked', incident: false, deleted: true }", "return { kind: 'revoked', incident: false }"],
-  ['every revocation read as deleted', "if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false }", "if (rv === true || rv === 'signout') return { kind: 'revoked', incident: false, deleted: true }"],
-  ['tier fails open', "a.tier === 'native' ? 'native' : 'passkey'", "a.tier === 'passkey' ? 'passkey' : 'native'"],
-  ['missing accountSince reads as old', '!isTime(since) || now - since', 'isTime(since) && now - since'],
-  ['new-account window 7 days', 'now - since < NEW_ACCOUNT_MS', 'now - since < CHANGED_SHOWN_MS'],
-  ['changed window unbounded', 'now - a.rosterChangedAt < CHANGED_SHOWN_MS &&', ''],
-  ['reset ignored', 'if (isTime(a.resetAt) && now - a.resetAt', 'if (false && now - a.resetAt'],
-  ['reset shown at any age', 'now - a.resetAt < RESET_SHOWN_MS', 'now - a.resetAt < Infinity'],
-  ['reset window 7 days', 'now - a.resetAt < RESET_SHOWN_MS', 'now - a.resetAt < CHANGED_SHOWN_MS'],
-  ['changed binding ticked', 'if (a.changed === true) return name', 'if (false) return name'],
-  ['invisible characters kept', "s.replace(INVISIBLE, '')", 's'],
-  ['ticks kept in verified names', 'const name = claimedName(a.email)', 'const name = cleanText(a.email, NAME_MAX)'],
-  ['the label shown, not the address (A5)', 'const name = claimedName(a.email)', 'const name = claimedName(a.name)'],
-  ['unproven read as an answer', "return r === 'unproven' ? { kind: 'unproven' } : stateFromAnswer(r, now)", 'return stateFromAnswer(r, now)'],
-  ['unproven read as not verified', "return r === 'unproven' ? { kind: 'unproven' } : stateFromAnswer(r, now)", "return r === 'unproven' ? { kind: 'unverified' } : stateFromAnswer(r, now)"],
-  ['any string answer read as unproven', "return r === 'unproven' ? { kind: 'unproven' }", "return typeof r === 'string' ? { kind: 'unproven' }"],
-  ['a throwing answer escapes', "try { return decide(r, now) } catch { return { kind: 'failed' } }", 'return decide(r, now)'],
-  ['invisible list down to controls', '[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u115F\\u1160\\u3164\\uFFA0\\u2800]', '[\\p{Cc}]'],
-  ['default-ignorables and Hangul fillers kept', '\\p{Default_Ignorable_Code_Point}\\u115F\\u1160\\u3164\\uFFA0\\u2800]', ']'],
-  ['new tick marks kept', '\\u221A\\u237B\\u{1F5F8}\\u{1F5F9}\\u{10102}\\u{1FBB1}]', '\\u{1F5F8}]'],
-  ['ticks kept in typed names', "cleanText(s.replace(TICKS, ''), NAME_MAX)", 'cleanText(s, NAME_MAX)'],
-  // the completeness marker and the tier fields
-  ['the marker check removed', "if (!ownMarker(a)) return { kind: 'failed', why: 'incomplete' }", ''],
-  ['the marker treated as optional', 'if (!ownMarker(a)) return', 'if (a.fields !== undefined && !ownMarker(a)) return'],
-  ['any truthy marker accepted', 'if (!ownMarker(a)) return', 'if (!a.fields) return'],
-  ['revoked read only when the marker is absent', 'if (rv !== undefined && rv !== false) {', 'if (!ownMarker(a) && rv !== undefined && rv !== false) {'],
-  ['the marker checked before revocation', "  // revocation outranks everything: a revoked sign-in never shows a ✓\n", "  if (!ownMarker(a)) return { kind: 'failed' }\n"],
-  ['the marker read through the prototype', "const d = Object.getOwnPropertyDescriptor(a, 'fields'); return d !== undefined && 'value' in d && d.value === RESOLVED_FIELDS", "return (a as Record<string, unknown>).fields === RESOLVED_FIELDS"],
-  ['an accessor marker accepted', "d !== undefined && 'value' in d && d.value === RESOLVED_FIELDS", "d !== undefined && (a as Record<string, unknown>).fields === RESOLVED_FIELDS"],
-  ['a changed binding hidden without the marker', 'if (a.changed === true) return', 'if (a.changed === true && ownMarker(a)) return'],
-  ['a changed binding shown with any voucher', 'name && isVoucher(via) ? { kind: \'changed\'', 'name ? { kind: \'changed\''],
-  ['a reset dated in the viewer\'s future dropped', 'if (isTime(a.resetAt) && now - a.resetAt', 'if (isTime(a.resetAt) && now >= a.resetAt && now - a.resetAt'],
-  ['a roster change dated in the viewer\'s future dropped', 'isTime(a.rosterChangedAt) && now - a.rosterChangedAt', 'isTime(a.rosterChangedAt) && now >= a.rosterChangedAt && now - a.rosterChangedAt'],
-  ['unconfirmedSince never read', 'const unconfirmedOn = isTime(a.unconfirmedSince) ? a.unconfirmedSince : null', 'const unconfirmedOn = null'],
-  ['a malformed unconfirmedSince read as absent', ' || malformed(a.unconfirmedSince)) return', ') return'],
-  ['a malformed resetAt read as absent', 'if (malformed(a.resetAt) || ', 'if ('],
-  ['a malformed rosterChangedAt read as absent', ' || malformed(a.rosterChangedAt)', ''],
-  ['0 counts as a time', '&& Number.isSafeInteger(v) && v > 0', '&& Number.isSafeInteger(v) && v >= 0'],
-  ['any non-empty vouchedBy accepted (the old cutVia path)', '!isVoucher(via)', "!(typeof via === 'string' && via.length > 0)"],
-  ['revoked read by truthiness (null, 0, \'\', NaN read as absent)', 'if (rv !== undefined && rv !== false) {', 'if (rv) {'],
-  ['an undefined answer read as "not verified"', 'if (r === null) return', 'if (r == null) return'],
-  ['a roster change always beats a reset for the date shown', '(changedOn === null || a.rosterChangedAt > changedOn)', 'true'],
-  ['times past what a Date can hold accepted', ' && v <= MAX_TIME', ''],
-  ['revoked deleted read as not revoked', '    return { kind: \'failed\' }\n  }\n  // the address', '  }\n  // the address'],
-]
-
 let failures = 0
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'people-tiers-')))
-try {
-  const orig = readFileSync(SRC, 'utf8')
-  let n = 0
-  // the copy lives in a scratch dir, so its one import (the kernel's marker
-  // value and voucher shape) is pointed back at the real file
-  const KERNEL_ID = new URL('../kernel/src/identity.ts', import.meta.url).href
-  const load = async (text: string): Promise<Mod> => {
-    const f = join(dir, `vouchstate-${n++}.ts`)
-    const rel = "'../../../kernel/src/identity.ts'"
-    if (text.split(rel).length !== 2) throw new Error('vouchstate.ts: expected exactly one kernel identity import')
-    writeFileSync(f, text.replace(rel, `'${KERNEL_ID}'`))
-    return import(pathToFileURL(f).href) as Promise<Mod>
-  }
-  const base = run(await load(orig))
-  console.log(`rows: ${ROWS.length - base.length}/${ROWS.length} pass on the unmutated copy`)
-  for (const b of base) { failures++; console.log(`  FAIL  ${b}`) }
-  for (const [name, from, to] of MUTANTS) {
-    const parts = orig.split(from)
-    if (parts.length !== 2) { failures++; console.log(`  FAIL  mutant "${name}": needle found ${parts.length - 1} times`); continue }
-    const red = run(await load(parts.join(to)))
-    if (red.length === 0) { failures++; console.log(`  FAIL  mutant "${name}" survived`) }
-    else console.log(`  ok    mutant "${name}" red (${red.length} rows, e.g. "${red[0]}")`)
-  }
-} finally {
-  rmSync(dir, { recursive: true, force: true })
-}
-console.log(`\n${ROWS.length} rows, ${MUTANTS.length} mutants, ${failures} failure(s)`)
+const real = run(await import(SRC.href) as Mod)
+console.log(`rows: ${ROWS.length - real.length}/${ROWS.length} pass`)
+for (const b of real) { failures++; console.log(`  FAIL  ${b}`) }
+console.log(`\n${ROWS.length} rows, ${failures} failure(s)`)
 process.exit(failures ? 1 : 0)

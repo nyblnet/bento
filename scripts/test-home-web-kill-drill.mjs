@@ -9,7 +9,6 @@
  *
  *   PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-home-web-kill-drill.mjs
  *   BENTO_BROWSER=webkit|firefox|chrome …   another engine (default chromium)
- *   … --mutants [name…]                      each mutant must turn its row red
  *
  * The attacker's deploy plants /x/evil-sw.js (served with
  * Service-Worker-Allowed: /) and a page that registers it with scope /. The
@@ -61,60 +60,6 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
-const args = process.argv.slice(2)
-
-const MUTANTS = [
-  { name: 'route-404', why: 'the host answers a worker-script request at an unknown path with 404, as a static host does', expect: ['[D5c-route]'] },
-  { name: 'no-cache-delete', why: 'the cleaning worker unregisters but leaves the caches', expect: ['[D5c-route] every cache'] },
-  { name: 'path-shape', why: 'the route answers a worker-script request only at a path ending -sw.js, not at ANY path', expect: ['[D5c-spec] any path shape', '[D5c-spec] over HTTP', '[D5c-route-shape]'] },
-  { name: 'no-unregister', why: 'the cleaning worker deletes the caches but keeps its own registration', expect: ['[D5c-route] the hostile worker is gone'] },
-  { name: 'reset-bare', why: 'the reset page is sent without Clear-Site-Data and without its script', expect: ['[D5c-reset] /reset leaves'] },
-  // the cached row records, never judges: its mutants break the attacker's plant, so a row that
-  // quietly measured the uncached case (the one the route handles) cannot pass as the cached one
-  { name: 'cached-uvc-imports', why: 'the cached row\'s attacker registers with updateViaCache "imports", not "all"', expect: ['[D5c-cached] positive control'] },
-  { name: 'cached-no-maxage', why: 'the cached row\'s attacker serves its script with no-cache, not a year\'s max-age', expect: ['[D5c-cached] positive control'] },
-]
-if (args.includes('--mutants')) {
-  const names = args.slice(args.indexOf('--mutants') + 1)
-  // several at once, with the false-kill guard (scripts/lib/mutant-guard.mjs): a
-  // kill counts after two runs side by side both go red on every judged row, and
-  // anything else is decided by a run alone
-  const { guardedKills, mutantJobs } = await import('./lib/mutant-guard.mjs')
-  const { spawn } = await import('node:child_process')
-  const runOnce = (env) => new Promise((resolve) => {
-    const c = spawn(process.execPath, [fileURLToPath(import.meta.url)], { env })
-    let out = ''
-    c.stdout.on('data', (x) => { out += x }); c.stderr.on('data', (x) => { out += x })
-    const t = setTimeout(() => c.kill('SIGKILL'), 600_000)
-    c.on('close', (status) => { clearTimeout(t); resolve({ status, out }) })
-  })
-  async function once(m) {
-    const { status, out } = await runOnce({ ...process.env, NODE_NO_WARNINGS: '1', BENTO_KILL_MUTANT: m.name })
-    const applied = out.includes(`mutant applied: ${m.name}`)
-    const fails = out.split('\n').filter((l) => l.includes('FAIL'))
-    const caught = m.expect.every((e) => fails.some((l) => l.includes(e)))
-    return { killed: applied && status !== 0 && caught, verdict: !applied ? 'NOT APPLIED' : caught ? `red on ${m.expect.join(' + ')}` : status === 0 ? 'SURVIVED' : 'red, but not on its row', out }
-  }
-  const todo = MUTANTS.filter((x) => !names.length || names.includes(x.name))
-  const jobs = mutantJobs(4)
-  const t0 = Date.now()
-  const verdicts = await guardedKills(todo, once, { jobs })
-  let n = 0, bad = 0
-  todo.forEach((m, i) => {
-    const v = verdicts[i]
-    const last = v.runs.at(-1)
-    n++; if (!v.killed) bad++
-    console.log(`  ${v.killed ? 'ok  ' : 'FAIL'}  ${m.name}: ${m.why} — ${last.verdict}${v.runs.length > 1 ? ` (${v.how})` : ''}`)
-    if (!v.killed) console.log(last.out.split('\n').filter((l) => /FAIL|Error|mutant/.test(l)).slice(0, 8).map((l) => '        ' + l).join('\n'))
-  })
-  console.log(`  note  ${n} mutants, ${jobs} at a time, with the false-kill guard: ${((Date.now() - t0) / 1000).toFixed(0)} s, ${verdicts.reduce((k, v) => k + v.runs.length, 0)} runs`)
-  console.log(`\n${n - bad}/${n} mutants killed (${ENGINE})`)
-  process.exit(bad ? 1 : 0)
-}
-const MUTANT = process.env.BENTO_KILL_MUTANT || null
-// the host's mutant list: 'reset-bare' is both halves of the reset page removed
-const HOST_MUTANT = MUTANT === 'reset-bare' ? ['reset-no-header', 'reset-no-script'] : MUTANT
-if (MUTANT && !MUTANTS.some((m) => m.name === MUTANT)) throw new Error(`unknown mutant ${MUTANT}`)
 
 const { startKillHost, killRoute } = await import(path.join(ROOT, 'scripts/lib/home-web-kill-host.mjs'))
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -133,7 +78,7 @@ process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
 // --- the route as a function (no browser): the specification's own rows ---------------------------
 section('[D5c-spec] the route, as the host must answer')
 {
-  const H = (p, sw) => killRoute({ method: 'GET', path: p, headers: sw ? { 'service-worker': 'script' } : {} }, { mutant: HOST_MUTANT })
+  const H = (p, sw) => killRoute({ method: 'GET', path: p, headers: sw ? { 'service-worker': 'script' } : {} }, {})
   const a = H('/x/evil-sw.js', true), own = H('/sw.js', true), plain = H('/x/evil-sw.js', false), reset = H('/reset', false)
   ok(a?.status === 200 && a.headers['service-worker-allowed'] === '/' && a.headers['cache-control'] === 'no-store' && a.body.includes('caches.delete') && a.body.includes('registration.unregister'),
     `[D5c-route] spec: a worker-script request at any path gets a 200 cleaning worker with Service-Worker-Allowed: / and no-store (${a?.status})`)
@@ -146,7 +91,6 @@ section('[D5c-spec] the route, as the host must answer')
   const SHAPES = ['/x/evil', '/x/evil.mjs', '/a/b/c/d/worker', '/x/evil.js', '/icon-192.png', '/index.html', '/reset.js']
   const shapes = SHAPES.map((p) => [p, H(p, true)?.status ?? null])
   ok(shapes.every(([, s]) => s === 200), `[D5c-spec] any path shape: a worker-script request is answered with the cleaning worker at every path (${shapes.map(([p, s]) => p + ' ' + s).join(', ')})`)
-  if (MUTANT) console.log(`  mutant applied: ${MUTANT}`)
 }
 
 // --- build -------------------------------------------------------------------------------------
@@ -162,7 +106,7 @@ if (r.status !== 0) { console.log(r.stderr); process.exit(2) }
 // the same shapes over HTTP, through the kill host's own server, with query strings: what the
 // browser rows reach (a path the build serves as a file is still answered as a worker script)
 {
-  const host = await startKillHost({ dir: path.join(out, 'library'), route: true, mutant: HOST_MUTANT })
+  const host = await startKillHost({ dir: path.join(out, 'library'), route: true })
   const got = []
   for (const p of ['/x/agent?v=1', '/x/evil-sw.js?x=1', '/a/b/worker.mjs?y', '/icon-192.png?z']) {
     const res = await fetch(host.origin + p, { headers: { 'service-worker': 'script' } })
@@ -209,7 +153,7 @@ const go = (page, url) => page.goto(url, { waitUntil: 'load', timeout: 10000 }).
 
 /** A fresh context and kill host; the attacker's worker registered at `sw` and in control of /. */
 async function infected(mode, routeOn, sw = '/x/evil-sw.js', choices = {}) {
-  const host = await startKillHost({ dir: path.join(out, 'library'), route: false, mutant: HOST_MUTANT })
+  const host = await startKillHost({ dir: path.join(out, 'library'), route: false })
   const ctx = await browser.newContext()
   await ctx.routeWebSocket(/.*/, (ws) => { sockets.push(ws.url()); ws.close() })
   const page = await ctx.newPage()
@@ -276,8 +220,7 @@ try {
 
   section("[D5c-cached] WITH the route, a hostile worker that chose updateViaCache 'all' and a year's max-age (recorded)")
   {
-    const M = MUTANT
-    const choices = { uvc: M === 'cached-uvc-imports' ? 'imports' : 'all', cc: M === 'cached-no-maxage' ? 'no-cache' : 'max-age=31536000, immutable' }
+    const choices = { uvc: 'all', cc: 'max-age=31536000, immutable' }
     const sw = '/x/evil-sw.js'
     const { host, ctx, page, reg, s, chose } = await infected('hostile', true, sw, choices)
     ok(reg && s.evil && s.regs.length === 1 && chose.uvc === 'all' && /max-age=31536000/.test(chose.cc ?? ''),
@@ -307,7 +250,7 @@ try {
     ok(reg && !s.evil && s.regs.length === 1 && s.caches.includes('evil'), `[D5c-reset] positive control: a stale worker is registered and keeps a cache (${JSON.stringify(s)})`)
     // the update check this navigation starts would clean on its own: hold the route's worker
     // answer back for this row, so only the page's Clear-Site-Data can do the work
-    host.set({ route: true, mutant: ['route-404', ...[].concat(HOST_MUTANT ?? [])] })
+    host.set({ route: true, mutant: ['route-404'] })
     const rs = await go(page, host.origin + '/reset')
     await sleep(1000)
     const t = await state(page)

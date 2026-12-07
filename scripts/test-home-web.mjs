@@ -46,8 +46,6 @@
  *        release the channel's history MARKS as having a known security
  *        problem never runs its own code, and is offered read-only in the
  *        newest; a newest release that is itself marked is refused.
- * Mutants: scripts/test-home-web-mutants.mjs (BENTO_HOME_WEB_MUTANT for source,
- * BENTO_HOME_WEB_DIST_MUTANT for built files).
  */
 import { execFileSync } from 'node:child_process'
 import { createHash, webcrypto } from 'node:crypto'
@@ -58,9 +56,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ENGINE = process.env.BENTO_BROWSER || 'chromium'
-// BENTO_HW_ONLY=t2,s7 runs only those sections (the builds always run): the
-// mutant runner judges each mutant in the section of its row
-// (scripts/lib/row-map.mjs). A key this rig does not have is refused here,
+// BENTO_HW_ONLY=t2,s7 runs only those sections (the builds always run;
+// scripts/lib/row-map.mjs). A key this rig does not have is refused here,
 // before anything is built, and a requested section that did not run fails the
 // run at the end: a wrong map can never pass quietly.
 const SECTIONS = ['builds', 't4a', 't4b', 'floor', 't2', 'b2t9', 'b2header', 'framesrc', 's7']
@@ -151,23 +148,13 @@ const manifestFuture = await sign(JSON.stringify({ app: 'bento-slides', version:
 const manifestMarked = await sign(JSON.stringify({ app: 'bento-slides', version: '1.2.10', sha256: hex(shell1210), url: SHELL_URL, at: e0.at }))
 
 // --- builds ------------------------------------------------------------------
-const distMutants = process.env.BENTO_HOME_WEB_DIST_MUTANT ? JSON.parse(process.env.BENTO_HOME_WEB_DIST_MUTANT) : []
 async function build(name, extra) {
   const [pl, pf, pr] = await freePorts(3)
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   execFileSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
     '--release-base', o.releaseBase, '--dev', ...extra], { stdio: ['ignore', 'ignore', 'inherit'] })
-  for (const m of distMutants) {
-    const f = path.join(out, m.file)
-    const t = fs.readFileSync(f, 'utf8')
-    const n = t.split(m.from).length - 1
-    if (m.all ? n < 1 : n !== 1) throw new Error(`dist mutant: "${m.from}" occurs ${n} times in ${m.file}`)
-    fs.writeFileSync(f, m.all ? t.split(m.from).join(m.to) : t.replace(m.from, () => m.to))
-    console.log(`  mutant applied to ${name}/${m.file}`)
-  }
   const info = JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8'))
-  if (info.mutant) console.log(`  mutant applied to ${name} source: ${info.mutant}`)
   const seen = []
   const s = await startServers({ dist: out, ports: { library: pl, frame: pf, release: pr }, onRequest: (r) => seen.push({ method: r.method, url: `http://${r.headers.host}${r.url}` }) })
   return { ...o, info, s, seen, out }

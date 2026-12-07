@@ -98,13 +98,10 @@ jobs:
     needs: home-gate
     if: needs.home-gate.outputs.run == 'true'
     # bento/home in your browser (home/web) in the two engines the required
-    # validate job does not run (WebKit, Firefox), and its mutants in Chromium:
-    # each mutant breaks one rule and must turn the rig red on the row that
-    # guards it.
+    # validate job does not run (WebKit, Firefox).
     runs-on: ubuntu-latest
-    # Engines about 4 minutes, mutants about 16, then the production-build
-    # mutants: at 30 the job was cancelled in that last step on two runs.
-    timeout-minutes: 50
+    # Engines about 4 minutes.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -127,12 +124,6 @@ jobs:
       - name: home/web in Firefox
         timeout-minutes: 6
         run: DEBUG=pw:browser BENTO_BROWSER=firefox scripts/ci/retry-once node scripts/test-home-web.mjs
-      - name: home/web mutants
-        run: node scripts/test-home-web-mutants.mjs
-      - name: Build the slides shell (a build mutant that lets a refused release go on must reach signing)
-        run: npm run build:single --prefix slides
-      - name: home/web production-build mutants
-        run: node scripts/test-home-web-build-mutants.mjs
       - name: On failure, the kernel's word on crashed browser threads
         # WebKit's Mesa llvmpipe segfaulted on a few runner hosts (2026-11);
         # only the kernel log names the thread. Diagnostic only, never a verdict.
@@ -146,8 +137,7 @@ jobs:
     # into Playwright's Chromium (channel 'chromium', new headless: the
     # headless shell cannot load extensions), against a local home/web build,
     # the build's own service worker (and fixture workers) and a local release
-    # channel. Then a mutant per rule (and per home/web build seam the stage-3
-    # rows depend on), each of which must turn the row that guards it red.
+    # channel.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -168,16 +158,12 @@ jobs:
       # headers there (priority) that must not read as the worker's
       - name: Tripwire C5 rows over HTTPS and HTTP/2
         run: TW_H2=1 TW_ROWS=c5-honest-worker,c5-honest-soft-update,worker-cookie,worker-referer,worker-header,worker-header-held,preload-header,sw-cloak,c5-honest-manifest,c5-honest-own-url,page-manifest-query,nav-meta-refresh,c5-honest-reload,nav-sw-redirect,nav-sw-redirect-chain,c5-honest-server-redirect,nav-sw-redirect-cap,nav-sw-redirect-pad,nav-sw-redirect-pad-evict,c5-honest-reload-301 node scripts/test-webext-tripwire-browser.mjs
-      - name: Tripwire mutants
-        run: node scripts/test-webext-tripwire-mutants.mjs
 
   home-web-writeback-engines:
     needs: home-gate
     if: needs.home-gate.outputs.run == 'true'
     # bento/home in your browser, stage 2 (saving) in the two engines the
-    # required validate job does not run, and its mutants in Chromium, in three
-    # shards: each breaks one rule and must turn the rig red on the row that
-    # guards it, in a run that completed (a crash is not a kill). WebKit and
+    # required validate job does not run. WebKit and
     # Firefox have no file handle, so they run the export path, the chip, the
     # read-only verdicts and the port rows; the handle rows are Chromium's.
     runs-on: ubuntu-latest
@@ -201,18 +187,6 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         run: DEBUG=pw:browser BENTO_BROWSER=firefox scripts/ci/retry-once node scripts/test-home-web-writeback.mjs
-      - name: home/web stage 2 mutants (1/3)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: node scripts/test-home-web-writeback.mjs --mutants --shard 1/3
-      - name: home/web stage 2 mutants (2/3)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: node scripts/test-home-web-writeback.mjs --mutants --shard 2/3
-      - name: home/web stage 2 mutants (3/3)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: node scripts/test-home-web-writeback.mjs --mutants --shard 3/3
       - name: On failure, the kernel's word on crashed browser threads
         # Diagnostic only, never a verdict (as home-web-engines).
         if: failure()
@@ -222,9 +196,7 @@ jobs:
     needs: home-gate
     if: needs.home-gate.outputs.run == 'true'
     # bento/home in your browser, stage 3 (offline worker, kill switch,
-    # install) in the two engines the required validate job does not run, and
-    # its mutants in Chromium: each breaks one rule and must turn the rig red on
-    # the row that guards it, in a run that completed (a crash is not a kill).
+    # install) in the two engines the required validate job does not run.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -239,7 +211,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
           "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium webkit firefox
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-      # each engine and the mutants report on their own: one failing does not
+      # each engine reports on its own: one failing does not
       # skip the others (the job still fails), and a hang ends its step, not the job
       # WebKit keeps retry-once for one named engine fault: about 1 run in 30,
       # Playwright's WebKit drops the origin's worker registration AND its
@@ -256,7 +228,3 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: BENTO_BROWSER=firefox node scripts/test-home-web-offline.mjs
-      - name: home/web stage 3 mutants
-        if: ${{ !cancelled() }}
-        timeout-minutes: 12
-        run: node scripts/test-home-web-offline.mjs --mutants

@@ -543,8 +543,8 @@ later dynamic import) is not seen.
 
 The rigs: `scripts/test-webext-tripwire.ts` (no browser),
 `scripts/test-webext-tripwire-browser.mjs` (the unpacked extension in
-Chromium, with the build's own worker and fixture workers) and `scripts/test-webext-tripwire-mutants.mjs`
-(a mutant per rule, each red on its row).
+Chromium, with the build's own worker and fixture workers); each rule has a
+rig row.
 
 ## What is unverified
 

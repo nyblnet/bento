@@ -9,8 +9,7 @@
 // WHAT THIS PROVES. Every row's roster chain verifies (roster.ts), then every
 // certificate reaches its stated verdict for its stated reason, and every
 // accepted one its stated tier, which the generator writes by hand. The rows
-// the contract depends on must EXIST. scripts/test-devices-mutants.ts proves
-// each check in devices.ts is needed.
+// the contract depends on must EXIST.
 
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'

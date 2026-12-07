@@ -25,10 +25,7 @@
 //   · CONTROL: the genuine document's own call (whoami) DOES arrive on the host's port;
 //   · the embed received NOTHING back from anyone, and could not read the agent;
 //   · the host's port saw 0 messages from the embed (QA-only counter, as in
-//     qa-webext-serve.mjs);
-// and each MUTANT must make the same checks go red:
-//   · sandbox relays window messages onto the port;
-//   · host answers window messages as if they were the port's.
+//     qa-webext-serve.mjs).
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import https from 'node:https'
@@ -85,19 +82,17 @@ const serveDoc = join(mkdtempSync(join(tmpdir(), 'embed-gate-doc-')), 'Real deck
 writeFileSync(serveDoc, readFileSync(docPath))
 const history = JSON.parse(JSON.parse(readFileSync(join(root, 'home/fixtures/gate1/real/slides-1.2.10/history.json'), 'utf8')).payload)
 
-function mutate(file, from, to, why) {
+function patch(file, from, to, why) {
   const src = readFileSync(file, 'utf8')
   const out = src.replace(from, to)
   if (out === src) throw new Error(`${why}: the line moved; update the replace`)
   writeFileSync(file, out)
 }
 
-async function scenario(label, mutant) {
+async function scenario(label) {
   const ext = join(work, 'ext-' + label); cpSync(join(root, 'home/webext'), ext, { recursive: true })
   // host-side counter: every message that reaches the port handler (QA copy only)
-  mutate(join(ext, 'src/serve/serve.js'), '      const req = parseRequest(e.data)', '      ;(window.__qaPort ??= []).push(e.data?.op ?? null)\n      const req = parseRequest(e.data)', 'host counter')
-  if (mutant === 'sandbox-relay') mutate(join(ext, 'src/serve/sandbox.js'), '    docClose(doc)\n', '    docClose(doc)\n    listen(win, \'message\', (ev) => { portPost(port, evData(ev)) }) // document.open() erases window listeners, so it goes in AFTER\n', 'sandbox mutant')
-  if (mutant === 'host-window') mutate(join(ext, 'src/serve/serve.js'), "    frame.contentWindow.postMessage({ kind: 'bento-serve', html,", "    addEventListener('message', port1.onmessage)\n    frame.contentWindow.postMessage({ kind: 'bento-serve', html,", 'host mutant')
+  patch(join(ext, 'src/serve/serve.js'), '      const req = parseRequest(e.data)', '      ;(window.__qaPort ??= []).push(e.data?.op ?? null)\n      const req = parseRequest(e.data)', 'host counter')
 
   const ctx = await chromium.launchPersistentContext(join(work, 'profile-' + label), {
     executablePath: chromePath(), headless: true, ignoreHTTPSErrors: true, // the fixture's own self-signed cert
@@ -160,21 +155,11 @@ function checks(r) {
 }
 
 console.log('real extension:')
-const real = await scenario('real', null)
+const real = await scenario('real')
 if (real.error) console.log('  error:', real.error)
 for (const [c, m] of checks(real)) ok(c, m)
 ok(served.length > 0 && served.every((u) => u === '/embed.html' || u === '/favicon.ico'), `the local server saw only the fixture (${[...new Set(served)].join(', ')})`)
 
-for (const m of ['sandbox-relay', 'host-window']) {
-  console.log(`MUTANT ${m}:`)
-  const r = await scenario(m, m)
-  if (r.error) { ok(false, `the mutant scenario did not run: ${r.error}`); continue }
-  const cs = checks(r)
-  const [, , , control] = cs
-  ok(control[0], 'the controls still hold under the mutant (so the red below is the mutant, not a broken rig)')
-  const red = cs.slice(4).filter(([c]) => !c)
-  ok(red.length > 0 && r.portNew.length > 0, `the gate goes RED: ${r.portNew.length} embed messages reached the port (${[...new Set(r.portNew)].join(', ')}); ${red.length} of the embed rows fail`)
-}
 server.close()
 await new Promise((r) => setTimeout(r, 50))
 console.log(failures ? `\n${failures} FAILED` : '\nall passed')
