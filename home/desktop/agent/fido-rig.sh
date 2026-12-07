@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The PRF interop rig (security §34), Linux. One virtual OpenSK key
 # (agent-testkit, test-only), an independent WebAuthn client (python-fido2),
-# and the agent's libfido2 layer must agree byte for byte; then each mutant
-# build must FAIL that test ON THE COMPARISON.
+# and the agent's libfido2 layer must agree byte for byte.
 #
 # BENTO_RIG_IN_CONTAINER=1: a privileged container (mount devtmpfs, start
 # udevd, run as root). Otherwise a CI VM with sudo: load uhid, run only the
@@ -38,8 +37,3 @@ export BENTO_FIDO_RIG=/tmp/rig.json
 out=$(cargo test --features fido --test fido_interop 2>&1) || { echo "$out"; exit 1; }
 echo "$out" | grep -qE "test result: ok\. 1 passed" || { echo "$out"; echo "FAIL: the interop test did not run"; exit 1; }
 echo "interop: PASS (agent == python-fido2)"
-for m in rig-mutant-double-hash rig-mutant-raw-hash; do
-  mout=$(cargo test --features "$m" --test fido_interop 2>&1) && { echo "FAIL: mutant $m was NOT caught"; exit 1; }
-  echo "$mout" | grep -q "equals the independent WebAuthn client" || { echo "$mout" | tail -20; echo "FAIL: mutant $m failed for the wrong reason"; exit 1; }
-  echo "mutant $m: caught on the PRF comparison"
-done

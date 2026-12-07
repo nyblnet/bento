@@ -114,13 +114,13 @@ runs:
 
     - name: bento/home in your browser, production build and release wiring
       # home/web/build.mjs without --dev refuses, instead of warning about, each
-      # development seam: no --history, --key (a test key), the mutant hook, and
-      # any history the library would refuse (another key, tampered, two for one
-      # app); the good release build is the positive control. release.mjs
+      # development seam: no --history, --key (a test key), and any history the
+      # library would refuse (another key, tampered, two for one app); the good
+      # release build is the positive control. release.mjs
       # --home-web refuses with nothing signed: no --frame-origin, output inside
-      # the site, a non-release key without --home-web-dev, the mutant hook, no
-      # esbuild, and (once seeded) a published app without a history or with
-      # one the build would refuse; a failed run leaves no earlier build in its
+      # the site, a non-release key without --home-web-dev, no esbuild, and
+      # (once seeded) a published app without a history or with one the build
+      # would refuse; a failed run leaves no earlier build in its
       # output. A rehearsal release bundles exactly the histories it signed and
       # seeded, with nothing of home/web in the site.
       shell: bento-step {0}

@@ -6,9 +6,6 @@
 // WebAuthn client (python-fido2, which applies the PRF transform itself, as a
 // browser does) and through the agent's libfido2 layer. The two outputs must be
 // byte-equal, or a blob made on the web could never be opened here.
-//
-// Mutants (run by fido-rig.sh, each must FAIL this test): the agent built with
-// `rig-mutant-double-hash` or `rig-mutant-raw-hash`.
 #![cfg(all(target_os = "linux", feature = "fido"))]
 
 use bento_id_agent::fido_linux;

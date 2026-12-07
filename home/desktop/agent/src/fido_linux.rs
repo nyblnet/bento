@@ -221,18 +221,10 @@ pub struct Assertion {
     pub prf: Zeroizing<Vec<u8>>,
 }
 
-/// The hmac-secret salt for a raw PRF input: prf_salt, ONCE. The two
-/// `rig-mutant-*` features exist only so the interop rig can prove it catches
-/// the two easy mistakes; a shipped build never enables them.
+/// The hmac-secret salt for a raw PRF input: prf_salt, ONCE (hashing twice,
+/// or hashing the raw input without the WebAuthn prefix, gives a different
+/// PRF output than a browser; tests/fido_interop.rs compares the two).
 fn salt_for(prf_input: &[u8]) -> [u8; 32] {
-    #[cfg(feature = "rig-mutant-double-hash")]
-    return prf_salt(&prf_salt(prf_input));
-    #[cfg(all(feature = "rig-mutant-raw-hash", not(feature = "rig-mutant-double-hash")))]
-    {
-        use sha2::{Digest, Sha256};
-        return Sha256::digest(prf_input).into();
-    }
-    #[allow(unreachable_code)]
     prf_salt(prf_input)
 }
 

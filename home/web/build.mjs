@@ -18,9 +18,8 @@
 //                            (scripts/release.mjs --home-web does).
 //   --dev                    a DEVELOPMENT build. Only with it may --history be
 //                            left out (the frozen slides 1.2.10 history in
-//                            home/fixtures/gate1 is bundled instead), --key be
-//                            passed, or BENTO_HOME_WEB_MUTANT apply. Without
-//                            it each of those REFUSES the build.
+//                            home/fixtures/gate1 is bundled instead), or --key be
+//                            passed. Without it each of those REFUSES the build.
 //   --key <jwk.json>         TEST SEAM, --dev only: verify with this public key
 //                            instead of the release key. Rigs only.
 //   --save-cap <bytes>       TEST SEAM, --dev only: the largest save the library
@@ -83,10 +82,6 @@
 // ever appended to another: two CSP headers are two policies, both enforced).
 // The frame's protection lives in its HEADER (a meta CSP cannot sandbox, and
 // cannot set frame-ancestors), so whatever host serves it must send them.
-//
-// BENTO_HOME_WEB_MUTANT='{"file":"verify.ts","from":"…","to":"…"}' builds a
-// mutant for the mutant rig: the build fails unless `from` occurs exactly once.
-// An array of such edits is one mutant made of several.
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -126,7 +121,6 @@ const SIGNED_BASE = 'https://bento.page/releases/'
 // histories, and nothing else: each development seam below refuses it.
 const dev = args.includes('--dev')
 const devOnly = (what) => { if (!dev) die(`${what}: refused in a production build (a development build passes --dev)`) }
-if (process.env.BENTO_HOME_WEB_MUTANT) devOnly('BENTO_HOME_WEB_MUTANT is set')
 if (opt('key')) devOnly('--key replaces the release key')
 const saveCap = opt('save-cap') === undefined ? 0 : Number(opt('save-cap'))
 if (opt('save-cap') !== undefined) {
@@ -283,25 +277,8 @@ if (args.includes('--check')) {
 
 // --- bundle ---------------------------------------------------------------
 
-const mutant = process.env.BENTO_HOME_WEB_MUTANT ? JSON.parse(process.env.BENTO_HOME_WEB_MUTANT) : null
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bento-home-web-'))
-let srcDir = path.join(here, 'src')
-if (mutant) {
-  // a copy of src/ beside the real one, so relative imports still resolve
-  const copy = path.join(here, `.mutant-src-${process.pid}`)
-  fs.rmSync(copy, { recursive: true, force: true })
-  fs.cpSync(srcDir, copy, { recursive: true })
-  // one edit, or several (an array) that together break one rule
-  for (const m of Array.isArray(mutant) ? mutant : [mutant]) {
-    const f = path.join(copy, m.file)
-    const text = fs.readFileSync(f, 'utf8')
-    const n = text.split(m.from).length - 1
-    if (n !== 1) { fs.rmSync(copy, { recursive: true, force: true }); die(`mutant: "${m.from}" occurs ${n} times in ${m.file} (exactly one required)`) }
-    fs.writeFileSync(f, text.replace(m.from, () => m.to))
-  }
-  srcDir = copy
-  process.on('exit', () => fs.rmSync(copy, { recursive: true, force: true }))
-}
+const srcDir = path.join(here, 'src')
 
 const defines = {
   __LIBRARY_ORIGIN__: libraryOrigin,
@@ -468,7 +445,7 @@ fs.writeFileSync(path.join(out, 'frame/_headers'),
 
 const historyBytes = historyTexts.reduce((n, t) => n + Buffer.byteLength(JSON.stringify(t)), 0)
 const info = {
-  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, mutant: mutant ? [].concat(mutant).map((m) => m.from).join(' + ') : null, identity, identityPort,
+  libraryOrigin, frameOrigin, releaseBase, dev, testKey: !!keyFile, saveCap, identity, identityPort,
   // where the pinned directory keys came from (the kernel's module, or a --dev file) and their kids
   ...(identity ? { directoryKeySource, directoryKids: Object.keys(directoryKeys), directoryPqKids: Object.keys(directoryPqKeys) } : {}),
   live, syncOrigin: live ? syncOrigins.ws : null,

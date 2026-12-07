@@ -40,7 +40,7 @@
 // none, the bundled noble verifier. The identity build's byte budget is
 // checked on the honest build.
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,12 +137,33 @@ writeFileSync(historyFile, await signEnvelope(JSON.parse(readFileSync(join(ROOT,
 let statusSeq = 0
 /** A status signed with the rig's release key: `withdrawn` lists build ids (offline.ts). */
 const signedStatus = (withdrawn) => signEnvelope(JSON.stringify({ app: 'bento-home-status', seq: ++statusSeq, at: new Date(T0).toISOString(), withdrawn }))
-/** A build of the library; `edits` (home/web/src) make a fixture build: the planting build, the one without the page's close. */
+/**
+ * A build of the library. `edits` (to home/web/src) make a fixture build, the
+ * planting build: build.mjs run from a copy of home/web beside the real one
+ * (home/.fixture-web-*, so every relative path it and its sources use still
+ * resolves), with each edit applied exactly once. The product's build has no
+ * hook for this; the copy is removed once its build is out.
+ */
 function build(name, edits) {
   const out = join(tmp, name)
-  const r = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', keysFile, '--directory-pq-keys', pqKeysFile,
-    '--key', relKeyFile, '--history', historyFile, '--frame-origin', 'https://frame.example', '--out', out], { encoding: 'utf8', env: { ...process.env, ...(edits ? { BENTO_HOME_WEB_MUTANT: JSON.stringify(edits) } : {}) } })
-  if (r.status !== 0) throw new Error(`build ${name} failed: ${r.stderr}`)
+  let web = join(ROOT, 'home/web'), copy = null
+  if (edits) {
+    copy = web = join(ROOT, `home/.fixture-web-${process.pid}-${name}`)
+    rmSync(copy, { recursive: true, force: true })
+    cpSync(join(ROOT, 'home/web'), copy, { recursive: true, filter: (f) => !/[/\\](node_modules|dist|\.[^/\\]*-\d+[^/\\]*)$/.test(f) })
+    if (existsSync(join(ROOT, 'home/web/node_modules'))) symlinkSync(join(ROOT, 'home/web/node_modules'), join(copy, 'node_modules'), 'dir')
+    for (const e of edits) {
+      const f = join(copy, 'src', e.file), text = readFileSync(f, 'utf8')
+      const n = text.split(e.from).length - 1
+      if (n !== 1) { rmSync(copy, { recursive: true, force: true }); throw new Error(`fixture build ${name}: "${e.from}" occurs ${n} times in ${e.file} (exactly one required)`) }
+      writeFileSync(f, text.replace(e.from, () => e.to))
+    }
+  }
+  try {
+    const r = spawnSync(process.execPath, [join(web, 'build.mjs'), '--dev', '--identity', '--directory-keys', keysFile, '--directory-pq-keys', pqKeysFile,
+      '--key', relKeyFile, '--history', historyFile, '--frame-origin', 'https://frame.example', '--out', out], { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`build ${name} failed: ${r.stderr}`)
+  } finally { if (copy) rmSync(copy, { recursive: true, force: true }) }
   return out
 }
 // ---- the sign-in host, honest or with one edit ------------------------------------------
@@ -1668,7 +1689,7 @@ function identityAgentProbe() {
 function buildPlain(name) {
   const out = join(tmp, name)
   const r = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--key', relKeyFile, '--history', historyFile, '--frame-origin', FRAME, '--out', out],
-    { encoding: 'utf8', env: { ...process.env, BENTO_HOME_WEB_MUTANT: '' } })
+    { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`build ${name} failed: ${r.stderr}`)
   return out
 }

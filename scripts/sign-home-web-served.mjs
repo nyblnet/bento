@@ -53,7 +53,7 @@ if (first === !!opt('held')) die('pass --held <the published list>, or --first f
 if (first && withdraw.length) die('--withdraw needs a held list')
 
 const info = JSON.parse(readFileSync(join(build, 'build.json'), 'utf8'))
-if (!dev && (info.dev || info.testKey || info.mutant)) die('the build is a development, test-key or mutant build: a release lists only a production build (rehearsals pass --dev)')
+if (!dev && (info.dev || info.testKey)) die('the build is a development or test-key build: a release lists only a production build (rehearsals pass --dev)')
 if (!dev && info.libraryOrigin !== 'https://home.bento.page') die(`the build's library origin is ${info.libraryOrigin}: a release lists only https://home.bento.page (rehearsals pass --dev)`)
 const keyFile = JSON.parse(readFileSync(keyPath, 'utf8'))
 const rk = releasePublicKey()

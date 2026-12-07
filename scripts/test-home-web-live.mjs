@@ -192,7 +192,6 @@ async function build(name, extra) {
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
-  delete env.BENTO_HOME_WEB_MUTANT
   execFileSync(process.execPath, [BUILD, '--out', out, '--library-origin', o.library, '--frame-origin', o.frame, '--release-base', o.releaseBase,
     '--dev', '--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json'), ...extra], { stdio: ['ignore', 'ignore', 'inherit'], env })
   const info = JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8'))
@@ -229,7 +228,7 @@ const PLAIN = await build('plain', [])
 // the two builds must differ ONLY in the frame's connect-src: rebuild PLAIN on LIVE's ports for a byte comparison
 const twin = path.join(work, 'twin')
 execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.library, '--frame-origin', LIVE.frame, '--release-base', LIVE.releaseBase,
-  '--dev', '--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json')], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BENTO_HOME_WEB_MUTANT: '' } })
+  '--dev', '--key', path.join(work, 'test-key.json'), '--history', path.join(work, 'history-test.json')], { stdio: ['ignore', 'ignore', 'inherit'], env: process.env })
 {
   const directive = (policy, name) => policy.split(';').map((d) => d.trim()).find((d) => d.startsWith(name + ' '))
   const fp = fs.readFileSync(path.join(LIVE.out, 'frame/_headers'), 'utf8')
@@ -260,7 +259,7 @@ execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.l
     ok(served.every((p) => p.includes(d)), `[L3] the frame policy still carries ${d}`)
   const refused = (args, env = {}) => {
     const r = spawnSync(process.execPath, [BUILD, '--out', path.join(work, 'x'), '--frame-origin', 'http://localhost:1', '--library-origin', 'http://127.0.0.1:2', ...args],
-      { encoding: 'utf8', env: { ...process.env, BENTO_HOME_WEB_MUTANT: '', ...env } })
+      { encoding: 'utf8', env: { ...process.env, ...env } })
     return r.status !== 0 ? (r.stderr.trim().split('\n').pop() ?? '') : ''
   }
   const dev = ['--dev']
@@ -276,7 +275,7 @@ execFileSync(process.execPath, [BUILD, '--out', twin, '--library-origin', LIVE.l
     [[...dev, '--live', '--sync-origin', 'wss://x,y', '--check'], 'a sync host carrying "," (a second CSP policy)', /host must be a plain DNS name/],
     [[...dev, '--live', '--sync-origin', 'wss://user@x.example', '--check'], 'a sync origin with userinfo', /must not carry userinfo/],
   ]) { const e = refused(args); ok(why.test(e), `[L3] the build refuses ${what} (${e.slice(0, 90)})`) }
-  const passes = (u) => spawnSync(process.execPath, [BUILD, '--out', path.join(work, 'y'), '--frame-origin', 'http://localhost:1', '--library-origin', 'http://127.0.0.1:2', '--dev', '--live', '--sync-origin', u, '--check'], { encoding: 'utf8', env: { ...process.env, BENTO_HOME_WEB_MUTANT: '' } }).status
+  const passes = (u) => spawnSync(process.execPath, [BUILD, '--out', path.join(work, 'y'), '--frame-origin', 'http://localhost:1', '--library-origin', 'http://127.0.0.1:2', '--dev', '--live', '--sync-origin', u, '--check'], { encoding: 'utf8', env: process.env }).status
   for (const u of ['ws://127.0.0.1:8787', 'ws://[::1]:8787', 'wss://relay-2.example.com'])
     ok(passes(u) === 0, `[L3] control: --live with ${u} passes the checks`)
 }

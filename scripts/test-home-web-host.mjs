@@ -117,7 +117,6 @@ async function build(name, extra = []) {
   const out = path.join(work, name)
   const o = { library: `http://127.0.0.1:${pl}`, frame: `http://localhost:${pf}`, releaseBase: `http://127.0.0.1:${pr}/releases/` }
   const env = { ...process.env }
-  delete env.BENTO_HOME_WEB_MUTANT
   const r = spawnSync(process.execPath, [path.join(ROOT, 'home/web/build.mjs'), '--out', out, '--library-origin', o.library, '--frame-origin', o.frame,
     '--release-base', o.releaseBase, '--dev', ...extra], { encoding: 'utf8', env })
   console.log(`  build ${name}: exit ${r.status}`)
