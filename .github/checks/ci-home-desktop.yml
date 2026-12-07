@@ -143,8 +143,7 @@ jobs:
         # One virtual FIDO2 key (Google OpenSK, Apache-2.0, test-only, over
         # uhid), an independent WebAuthn client (Yubico python-fido2, BSD-2,
         # hash-pinned) and the agent's libfido2 layer must produce the SAME PRF
-        # output for the same credential; two mutant builds (double hash, raw
-        # input hash) must each fail that comparison.
+        # output for the same credential.
         working-directory: home/desktop/agent
         run: |
           sudo apt-get install -y -qq libfido2-dev python3-cryptography python3-venv >/dev/null
