@@ -190,5 +190,21 @@ const toksOf = (states: State[] | undefined) =>
   check('related tokens should keep their identity', matched)
 }
 
+// 11. UN-FUSED DELIMITERS MORPH APART — adding an argument inside `foo()`
+//     keeps both `(` and `)` alive so they travel apart instead of dying as
+//     a fused `()` token.
+{
+  const states = new HeckelDiff(codeDoc(['foo()', 'foo(x)'])).computeDiffs('g')
+  const t0 = toksOf(states.get(0))
+  const t1 = toksOf(states.get(1))
+  const open0 = t0.find((t: any) => t.content === '(')
+  const close0 = t0.find((t: any) => t.content === ')')
+  const open1 = t1.find((t: any) => t.content === '(')
+  const close1 = t1.find((t: any) => t.content === ')')
+  check('foo() -> foo(x): both ( and ) keep their morph ids',
+    !!open0 && !!close0 && !!open1 && !!close1 &&
+    open0.morphId() === open1.morphId() && close0.morphId() === close1.morphId())
+}
+
 console.log(FAILS.length ? `\n${FAILS.length} FAILED` : '\nall passed')
 process.exit(FAILS.length ? 1 : 0)
