@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { candidates, rowsIn, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
+import { run } from './lib/run-step.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 let checks = 0
@@ -81,6 +82,27 @@ console.log('\nwhat a base run means')
   ok(verdict({ code: 1, out: "Error: Cannot find module '/t/base/kernel/src/z.ts'\n" }, { added: ['kernel/src/c.ts'], tree: '/t/base' }).kind === 'inconclusive', 'a missing module the change does not add: inconclusive')
   ok(verdict({ code: 1, out: "SyntaxError: The requested module '../kernel/src/a.ts' does not provide an export named 'twice'\n" }, { source: ['kernel/src/a.ts'] }).kind === 'red', 'an export the base lacks, from changed source: red')
   ok(rowsIn('✓ a\n✗ b\n  [webkit] FAIL c\nnot ok 4 d\n').fail.join() === 'b,c,4 d', 'FAIL, ✗ and not ok rows are read as red')
+}
+
+console.log('\na base run is read in full')
+{
+  // A rig that prints a lot and then calls process.exit(1), its FAIL row last (as
+  // test-ci-registered.ts does on base: 140 KB, then exit 1). While the reader is
+  // busy, output node had not yet handed to a pipe is dropped at the exit: twice on
+  // CI the base run read as "exit 1, no row printed". Base runs write to a file.
+  const dir = mkdtempSync(join(tmpdir(), 'bento-rob-capture-'))
+  const rig = join(dir, 'loud.mjs')
+  writeFileSync(rig, "for (let i = 0; i < 4000; i++) console.log('  ok    row ' + i + ' ' + 'x'.repeat(40))\nconsole.log('  FAIL  the last row')\nprocess.exit(1)\n")
+  // the reader is busy for a while, as check.mjs is while it plans or runs other base runs
+  const busy = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+  const viaFile = run(process.execPath, [rig], { cwd: dir, log: join(dir, 'file.log'), capture: 'file', onSpawn: busy })
+  const f = await viaFile
+  const v = verdict(f)
+  ok(f.code === 1 && f.out.includes('row 3999') && v.kind === 'red' && v.rows.join() === 'the last row', `written to a file, the whole output is read: its last row red, so the verdict is red (${v.kind}: ${v.why}; ${f.out.length} bytes)`)
+  // the control: the same run through a pipe, with the reader as busy, loses its end
+  const p = await run(process.execPath, [rig], { cwd: dir, capture: 'pipe', onSpawn: busy })
+  ok(p.code === 1 && !p.out.includes('the last row') && verdict(p).kind === 'inconclusive', `positive control: through a pipe, with the reader busy, the end is lost and the run reads as a crash (${verdict(p).why}; ${p.out.length} bytes)`)
+  rmSync(dir, { recursive: true, force: true })
 }
 
 console.log('\nwhere it runs')
