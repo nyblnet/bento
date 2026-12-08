@@ -209,7 +209,7 @@ export function t(en: string, vars?: Record<string, string | number>): string {
   const cur = activeLocale()
   let out = cur === 'x-pseudo' ? pseudo(en) : (lookup(en, cur) ?? en)
   if (vars) {
-    for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, String(v))
+    for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, () => String(v))
   }
   return out
 }
