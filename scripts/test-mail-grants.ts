@@ -99,7 +99,7 @@ H('every way out of the app is known');
   const KNOWN = [
     'cal-ui.ts: createObjectURL',          // download(): its one caller is calview.ts
     'mail-ui.ts: createObjectURL',         // download(): its callers are the three below
-    'mailview.ts: download(',              // a message as .eml, through exportOut()
+    'mailview.ts: download(',              // a message as .eml and the mailbox as .mbox, through exportOut()
     'mail-compose.ts: download(',          // a draft as .eml, through exportOut()
     'mail-reader.ts: download(',           // an attachment, through exportOut()
     'mail-import.ts: postMessage(',        // not a way out: a private channel, only to let the page draw

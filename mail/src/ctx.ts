@@ -6,6 +6,7 @@
 
 import type { Store } from './store.ts';
 import type { Chrome } from './chrome.ts';
+import type { Commands } from './commands.ts';
 
 export type ViewName = 'mail' | 'calendar';
 
@@ -18,6 +19,10 @@ export interface AppContext {
   show(view: ViewName): void;
   /** the IANA zone the viewer reads times in (viewer state, never in the file) */
   viewerTz(): string;
+  /** every keyed action; views add theirs (commands.ts) */
+  commands: Commands;
+  /** a viewer preference changed (time zone): repaint what shows it */
+  prefsChanged(): void;
 }
 
 /** What a view gives back. */
@@ -26,4 +31,7 @@ export interface View {
   shown?(): void;
   /** a key the app did not use; return true when handled */
   key?(e: KeyboardEvent): boolean;
+  /** true while one of the view's own dialogs or popovers is open: the
+   *  app's single-key commands stay off until it closes */
+  busy?(): boolean;
 }

@@ -12,6 +12,9 @@ import type { Store } from './store.ts';
 import type { Chrome } from './chrome.ts';
 import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
+import { Commands, withKey } from './commands.ts';
+import { overlayOpen } from './mail-ui.ts';
+import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
 
@@ -26,7 +29,7 @@ export function viewerTz(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-export function mountViews(store: Store, chrome: Chrome): AppContext {
+export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: boolean) => void | Promise<void>): AppContext {
   const key = `bento-mail-view-${store.doc.docId}`;
   const boxes = {} as Record<ViewName, HTMLElement>;
   const tabs = {} as Record<ViewName, HTMLButtonElement>;
@@ -38,8 +41,10 @@ export function mountViews(store: Store, chrome: Chrome): AppContext {
   toastBox.hidden = true;
   let toastTimer = 0;
 
+  const commands = new Commands();
   const ctx: AppContext = {
-    store, chrome, viewerTz,
+    store, chrome, viewerTz, commands,
+    prefsChanged() { views[current].shown?.(); },
     toast(text) {
       toastBox.textContent = text;
       toastBox.hidden = false;
@@ -63,6 +68,7 @@ export function mountViews(store: Store, chrome: Chrome): AppContext {
   for (const n of NAMES) {
     const b = button('m-segbtn', () => ctx.show(n));
     b.textContent = label(n);
+    b.title = withKey(label(n), n === 'mail' ? '1' : '2');
     b.dataset.view = n;
     tabs[n] = b;
     seg.append(b);
@@ -76,18 +82,46 @@ export function mountViews(store: Store, chrome: Chrome): AppContext {
   views.mail = mountMailView(boxes.mail, ctx);
   views.calendar = mountCalendarView(boxes.calendar, ctx);
 
+  // The app's own commands. The views add theirs when they mount.
+  commands.add(
+    { id: 'view.mail', group: 'go', label: () => t('Go to mail'), keys: ['1'], run: () => ctx.show('mail') },
+    { id: 'view.calendar', group: 'go', label: () => t('Go to the calendar'), keys: ['2'], run: () => ctx.show('calendar') },
+    { id: 'file.save', group: 'file', label: () => t('Save'), shown: '⌘S', run: () => void save() },
+    { id: 'file.save-as', group: 'file', label: () => t('Save as…'), shown: '⇧⌘S', run: () => void save(true) },
+    { id: 'app.undo', group: 'app', label: () => t('Undo'), shown: '⌘Z', enabled: () => store.canUndo, run: () => { store.undo(); } },
+    { id: 'app.redo', group: 'app', label: () => t('Redo'), shown: '⇧⌘Z', enabled: () => store.canRedo, run: () => { store.redo(); } },
+    { id: 'app.shortcuts', group: 'app', label: () => t('Keyboard shortcuts'), keys: ['?'], run: () => openShortcuts(ctx) },
+    { id: 'app.preferences', group: 'app', label: () => t('Preferences'), shown: '⌘,', run: () => openPreferences(ctx) },
+    { id: 'app.about', group: 'app', label: () => t('About bento/mail'), run: () => openAbout() },
+  );
+
+  chrome.logo.addEventListener('click', () => openFileMenu(ctx, chrome.logo));
+  chrome.saveMore.addEventListener('click', () => openSaveMenu(ctx, chrome.saveMore));
+  chrome.keysBtn.addEventListener('click', () => commands.run('app.shortcuts'));
+  chrome.helpBtn.addEventListener('click', () => openHelpMenu(ctx, chrome.helpBtn));
+  chrome.prefsBtn.addEventListener('click', () => commands.run('app.preferences'));
+
   addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement | null;
     const typing = !!target && (target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       if (e.shiftKey) store.redo(); else store.undo();
       return;
     }
-    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === '1') { ctx.show('mail'); e.preventDefault(); return; }
-    if (e.key === '2') { ctx.show('calendar'); e.preventDefault(); return; }
-    if (views[current].key?.(e)) e.preventDefault();
+    if (mod && !e.altKey && !e.shiftKey && e.key === ',') {
+      e.preventDefault();
+      if (!overlayOpen() && !views[current].busy?.()) commands.run('app.preferences');
+      return;
+    }
+    if (typing || mod || e.altKey) return;
+    // The view's own hand-coded keys first: the arrows and Esc branch on what
+    // is open, and an open dialog keeps every other key for itself.
+    if (views[current].key?.(e)) { e.preventDefault(); return; }
+    if (overlayOpen() || views[current].busy?.()) return;
+    const c = commands.forKey(e.key, current);
+    if (c && (!c.enabled || c.enabled())) { e.preventDefault(); c.run(); }
   });
 
   ctx.show(current);

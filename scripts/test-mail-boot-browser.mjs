@@ -7,6 +7,10 @@
 //   npm run build:single --prefix mail && node scripts/test-mail-boot-browser.mjs
 //
 // Every request is aborted and recorded, and any is a failure.
+//
+// Then the bar, on the starter mailbox: the File menu on the wordmark, the
+// shortcut sheet against the commands list, a single key doing what the sheet
+// says, undo from the bar, Preferences on ⌘, and the title field.
 import { summarize } from '../mail/src/mime.ts'
 import { hostileRaw, greenPixels } from './lib/mail-hostile.mjs'
 
@@ -44,6 +48,46 @@ try {
   await p.waitForTimeout(300)
   ok(requests.length === 0, `and nothing was requested (${JSON.stringify(requests)})`)
   ok(errors.length === 0 && await p.evaluate(() => typeof window.PWNED) === 'undefined', `nothing in it ran, and no page error (${JSON.stringify(errors)})`)
+
+  // ── the bar
+  const q = await context.newPage()
+  q.on('pageerror', (e) => errors.push(e.message))
+  await q.goto(SHELL)
+  await q.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
+  await q.click('.m-logo')
+  const fileRows = await q.locator('.mv-menu .mv-menu-label').allTextContents()
+  ok(fileRows.some((r) => /\.mbox/.test(r) && /^Export/.test(r)) && fileRows.some((r) => /\.ics/.test(r) && /^Import/.test(r)) && fileRows.some((r) => /^About/.test(r)),
+    `the wordmark opens the File menu: import, export .mbox, about (${JSON.stringify(fileRows)})`)
+  await q.keyboard.press('Escape')
+  ok(await q.locator('.mv-menu').count() === 0, 'Esc closes it')
+  await q.keyboard.press('?')
+  const sheet = await q.evaluate(() => [...document.querySelectorAll('.m-sheet-row .m-sheet-label')].map((n) => n.textContent))
+  const keyed = await q.evaluate(() => window.bento.commands.all().filter((c) => c.keys?.length || c.shown).map((c) => c.label()))
+  ok(keyed.length >= 25 && keyed.every((l) => sheet.includes(l)), `? opens the sheet, and it lists every keyed command (${keyed.length} commands, ${sheet.length} rows)`)
+  ok(await q.locator('.m-sheet-op', { hasText: 'has:attachment' }).count() === 1, 'and the search words')
+  await q.keyboard.press('Escape')
+  ok(await q.locator('.m-sheet').count() === 0, 'Esc closes the sheet')
+  ok(await q.locator('.m-bar button[aria-label^="Nothing to undo"]').isDisabled(), 'Undo is off with nothing to undo')
+  const before = await q.locator('.mv-row').count()
+  await q.keyboard.press('j')
+  await q.keyboard.press('e')
+  const after = await q.locator('.mv-row').count()
+  ok(after === before - 1, `j then e archives the conversation under the cursor (${before} → ${after})`)
+  const undo = q.locator('.m-history button').first()
+  ok(await undo.isEnabled() && /Archive/.test(await undo.getAttribute('title')), `Undo turns on and names what it undoes (${await undo.getAttribute('title')})`)
+  ok(await q.evaluate(() => document.querySelector('.m-dirty').classList.contains('on')), 'Save carries the unsaved dot')
+  await undo.click()
+  ok(await q.locator('.mv-row').count() === before, 'and the bar\'s Undo brings it back')
+  await q.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+  ok(await q.locator('.m-prefs').count() === 1, '⌘, opens Preferences')
+  const pick = await q.evaluate(() => document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')
+  await q.click(`.m-prefs [data-theme="${pick}"]`)
+  ok(await q.evaluate(() => document.documentElement.dataset.theme) === pick, `and choosing ${pick} sets the theme`)
+  await q.keyboard.press('Escape')
+  await q.fill('.m-title', 'Case 2041')
+  await q.keyboard.press('Enter')
+  ok(await q.evaluate(() => window.bento.doc.title === 'Case 2041' && document.title.includes('Case 2041')), 'the title field renames the mailbox, and the tab follows')
+  ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
 } finally {
   await browser.close()
 }
