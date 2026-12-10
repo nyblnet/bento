@@ -87,6 +87,11 @@ export class El {
       add: (...xs: string[]) => write([...new Set([...read(), ...xs])]),
       remove: (...xs: string[]) => write(read().filter((c) => !xs.includes(c))),
       contains: (x: string) => read().includes(x),
+      toggle: (x: string, force?: boolean): boolean => {
+        const on = force ?? !read().includes(x)
+        write(on ? [...new Set([...read(), x])] : read().filter((c) => c !== x))
+        return on
+      },
     }
   }
 

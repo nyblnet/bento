@@ -87,6 +87,7 @@ import { mountHelp } from './help.ts'
 // so can never be imported by a rig — and a context menu whose items nothing
 // asserts is exactly how findings 5 and 8 shipped. See gridmenu.ts's header.
 import { popover, installGridMenus, type MenuHooks } from './gridmenu.ts'
+import { formatStripHtml, installFormatStrip } from './formatstrip.ts'
 import { keyToAction, normalize } from './select.ts'
 import {
   appearancePatch, overrideKeys, ridAt, toggleTarget,
@@ -170,7 +171,9 @@ const dev3d = (): boolean => {
 }
 
 const barBtn = (act: string, icon: string, label: string, tip: string, extra = ''): string =>
-  `<button class="dx-btn${extra}" data-act="${act}" title="${esc(tip)}">${icon}<span>${esc(label)}</span></button>`
+  // aria-label: in the bar the insert tools hide their word (icon-only, as in
+  // slides), and a display:none word is no accessible name
+  `<button class="dx-btn${extra}" data-act="${act}" title="${esc(tip)}" aria-label="${esc(label)}">${icon}<span>${esc(label)}</span></button>`
 
 /** An icon-only bar button; the tooltip is its name (and its caption in ⋯). */
 const iconBtn = (act: string, icon: string, tip: string): string =>
@@ -398,6 +401,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // had undo alone — so a mouse user who over-undid had no way back at all.
     iconBtn('redo', ICON.redo, t('Redo (⇧⌘Z)')) +
     `</div></div>` +
+    // THE FORMAT STRIP (formatstrip.ts): bold to borders, one click from the
+    // cell, icon-only as slides' tools are. It folds away on a phone, where
+    // the Format button below opens the panel that has every control.
+    formatStripHtml() +
     `<div class="dx-group dx-insert">` +
     barBtn('formula', ICON.fx, t('Formula'), t('Add a formula column')) +
     barBtn('chart', ICON.chart, t('Chart'), t('Chart the selected columns')) +
@@ -763,6 +770,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
   }
 
+  const fmtStrip = installFormatStrip(app, store, grid, {
+    notice: (msgs) => showFindings(findingsEl, msgs.map((message) => ({ message }))),
+  })
+
   // --- the formula bar and the status bar, both driven by the selection
   grid.onSelectionChange = (summary, ref, value) => {
     refEl.textContent = ref
@@ -770,6 +781,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     sumEl.textContent = summary
     // The label names the RANGE, so it is wrong the moment the selection moves.
     syncBridge()
+    fmtStrip.refresh()
   }
   // A formula the grid will not take keeps the bar OPEN with the reason under
   // it (finding 3.4) — the same refusal the in-cell editor makes. Escape

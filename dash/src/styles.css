@@ -1844,3 +1844,53 @@ button.dx-pitem:hover { background: var(--hover); }
    against a real mouse where it stands; this one has the strip to itself. */
 .dg-canvas .dg-grip { right: 0; width: 6px; }
 .dg-canvas .dg-gutter { position: sticky; }
+
+/* ── the format strip (formatstrip.ts) ─────────────────────────────────────
+   Slides' tool strip, applied to formatting: icon-only buttons with the name
+   in the tooltip, in the bar and never on a second row. Tight 2px gaps inside
+   a cluster, a hairline between clusters. A pressed toggle (bold on, the
+   alignment in force) wears slides' active-tool wash. */
+.dx-fmt { gap: 2px; margin-inline-start: 6px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); }
+.dx-fmt-sep { width: 1px; height: 18px; background: var(--line); margin-inline: 5px; flex: 0 0 auto; }
+.dx-fmt-btn { position: relative; padding: 6px 5px; min-width: 27px; justify-content: center; gap: 1px; }
+.dx-fmt-ico { display: inline-flex; }
+/* the divider between the strip and the insert tools, as slides draws one
+   between its history pair and its tools */
+.dx-fmt + .dx-insert { margin-inline-start: 6px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); }
+.dx-fmt-btn.dx-on { background: var(--accent-wash); color: var(--accent-ink); }
+.dx-fmt-txt { font-size: 12px; font-weight: 600; letter-spacing: -0.02em; line-height: 15px; min-width: 15px; text-align: center; }
+/* the colour under A and the bucket: what a click on a swatch last set here */
+.dx-fmt-bar { position: absolute; inset-inline: 7px; bottom: 3px; height: 3px; border-radius: 1px; }
+/* automatic text is ink; no fill is an outline */
+[data-fmt="color-menu"] .dx-fmt-bar.dx-fmt-bar-none { background: var(--ink-2); }
+[data-fmt="bg-menu"] .dx-fmt-bar.dx-fmt-bar-none { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.dx-caret-i { opacity: 0.7; }
+/* The insert tools are icon-only in the bar, as slides' are: the description
+   is the tooltip and the word is the accessible name. The word comes back
+   inside the phone's ＋ menu, where the buttons are reparented. */
+.dx-bar .dx-insert > .dx-btn > span { display: none; }
+.dx-bar .dx-insert > .dx-btn { padding: 6px 7px; }
+.dx-bar .dx-insert { gap: 2px; }
+/* A phone gets the panel (the Format button), not a strip it cannot fit. */
+.dx-bar.dx-bar-fold .dx-fmt { display: none; }
+/* The slim tier (topbar.ts): the strip drops its rarer half before the
+   wordmark goes. Every one of these is still in the properties panel. */
+.dx-bar.dx-bar-slim .dx-fmt [data-fmt="comma"],
+.dx-bar.dx-bar-slim .dx-fmt [data-fmt="dec-down"],
+.dx-bar.dx-bar-slim .dx-fmt [data-fmt="dec-up"],
+.dx-bar.dx-bar-slim .dx-fmt [data-fmt="clear"],
+.dx-bar.dx-bar-slim .dx-fmt [data-fmt="underline"] { display: none; }
+.dx-fmt-row.dx-on { background: var(--accent-wash); color: var(--accent-ink); }
+
+.dx-fmt-menu {
+  position: fixed; z-index: 9999; min-width: 176px;
+  display: flex; flex-direction: column; gap: 1px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
+}
+.dx-fmt-sws { display: grid; grid-template-columns: repeat(8, 20px); gap: 5px; padding: 4px 4px 8px; }
+.dx-fmt-sw { width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgb(0 0 0 / 0.12); padding: 0; cursor: pointer; }
+.dx-fmt-sw:hover { transform: scale(1.12); }
+.dx-fmt-row { width: 100%; justify-content: flex-start; }
+.dx-fmt-custom { position: relative; }
+.dx-fmt-custom input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
