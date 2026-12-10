@@ -134,7 +134,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .fm-collect-risk { margin: 0; font-weight: 600; border-inline-start: 4px solid var(--bad); }
 .fm-collect-risk[hidden] { display: none; }
 .fm-collect-count { font-size: 13px; color: var(--muted); }
-.fm-fillmain { flex: 1; min-width: 0; }
+.fm-fillmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* the form's own themed area fills what the page has below its bar */
+.fm-fillmain > .fm-fill { flex: 1; }
 /* the language choice: the one control a form copy's header has. 16px so iOS
    does not zoom the page when it is focused. */
 .fm-lang {

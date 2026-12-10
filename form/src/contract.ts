@@ -258,3 +258,7 @@ export type Unmount = () => void
 //   fill.ts          export function mountFill(root: HTMLElement, o: FillOpts): Unmount
 //   builder.ts       export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount
 //   resultsview.ts   export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount
+//   theme.ts         export const THEMES: readonly ThemePreset[]   (built-in looks, by stable id)
+//                    export function themeName(id: string): string  (a preset's name, translated)
+//                    export function applyTheme(root: HTMLElement, theme: unknown, scheme?): ResolvedTheme
+//                    (fill.ts calls it on its own root; a builder sets doc.theme and previews)
