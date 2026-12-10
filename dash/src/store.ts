@@ -297,6 +297,51 @@ export interface Touched {
   all?: boolean
 }
 
+/**
+ * One cell a document change wrote, for an incremental recalculation.
+ *
+ * `key` is the key as stored in the sheet's `cells` map — liverecalc.ts reads
+ * the cell back from the document, so this says WHERE, never what.
+ */
+export interface CellChange { sheet: string; key: string }
+
+/**
+ * The cells a list of patches wrote, or `null` when any of them did something
+ * a cell list cannot describe.
+ *
+ * DELIBERATELY SHORT. Only a spreadsheet cell write is precise; a patch that
+ * changes no value a formula can read (a column width, a comment, the title)
+ * contributes nothing; every other patch — every structural edit, every
+ * dataset edit, every sheet and name change — is `null`, and `null` means the
+ * full recalculation. Adding an op here is a claim that it moves no formula
+ * input except the cells listed, and a wrong claim is a stale number on screen.
+ */
+export function cellsWritten(list: readonly Patch[]): CellChange[] | null {
+  const out: CellChange[] = []
+  for (const p of list) {
+    switch (p.op) {
+      case 'setCanvasCells':
+        for (const key of Object.keys(p.cells)) out.push({ sheet: p.sheet, key })
+        break
+      case 'setCanvasSizes':
+      case 'setComment':
+      case 'setTitle':
+        break
+      default:
+        return null
+    }
+  }
+  return out
+}
+
+/**
+ * How many document changes the journal remembers. A reader further behind
+ * than this recomputes from scratch, which is always correct.
+ */
+const JOURNAL_MAX = 256
+/** A change writing more cells than this is journalled as "everything". */
+const JOURNAL_CELLS = 200_000
+
 interface Entry {
   /** the patches that undo this step, in reverse application order */
   inverse: Patch[]
@@ -1010,6 +1055,49 @@ export class Store {
    */
   revision = 0
 
+  /**
+   * How many document changes there have been, and what each one wrote — the
+   * journal an incremental recalculation (liverecalc.ts) reads to learn which
+   * cells to start from.
+   *
+   * EVERY path that changes the document appends exactly one entry: commit,
+   * a typing-run edit, undo and redo, a collaborator's change, a wholesale
+   * replacement, and a direct write announced through `touch`. An entry is
+   * the cells written, or `null` for "something no cell list describes". A
+   * path that changed the document and appended nothing would leave the
+   * recalculation one edit behind, so the entry is written in the same place
+   * the document is stamped.
+   */
+  changeSeq = 0
+  private journal: Array<CellChange[] | null> = []
+  private journalStart = 0
+
+  /**
+   * Every cell written since change `seq`, or `null` when that cannot be
+   * said — a change since then was not a cell write, or the journal no longer
+   * reaches back that far. `null` means "recompute everything".
+   */
+  changesSince(seq: number): CellChange[] | null {
+    if (seq < this.journalStart || seq > this.changeSeq) return null
+    const out: CellChange[] = []
+    for (let i = seq - this.journalStart; i < this.journal.length; i++) {
+      const e = this.journal[i]
+      if (!e) return null
+      for (const c of e) out.push(c)
+    }
+    return out
+  }
+
+  private record(cells: CellChange[] | null): void {
+    this.journal.push(cells && cells.length > JOURNAL_CELLS ? null : cells)
+    this.changeSeq++
+    if (this.journal.length > JOURNAL_MAX) {
+      const drop = this.journal.length - JOURNAL_MAX
+      this.journal.splice(0, drop)
+      this.journalStart += drop
+    }
+  }
+
   private emit(ev: StoreEvent): void {
     if (ev === 'doc') this.revision++
     for (const fn of this.listeners.get(ev) ?? []) fn()
@@ -1029,8 +1117,11 @@ export class Store {
    * was to reach through `unknown` and call the PRIVATE `emit`. That works
    * until the day the event names change, and nothing tells you.
    */
-  changedRemotely(touched: Touched = { all: true }): void {
+  changedRemotely(touched: Touched = { all: true }, cells?: CellChange[]): void {
     this.doc.modified = new Date().toISOString()
+    // `cells` is the sync session's word that the change wrote exactly these
+    // spreadsheet cells and nothing else; without it, everything is suspect.
+    this.record(cells ?? null)
     this.lastTouched = touched
     // NOT a barrier reset: somebody else's edit is not the reader's last
     // action, exactly as it is not an entry in their undo history.
@@ -1104,14 +1195,17 @@ export class Store {
     const inverse: Patch[] = []
     const touched: Touched = {}
     let bytes = 0
-    for (const p of list) {
-      const r = applyPatch(this.doc, p)
-      inverse.unshift(r.inverse) // undo in reverse application order
-      bytes += patchBytes(r.inverse)
-      merge(touched, r.touched)
-    }
+    try {
+      for (const p of list) {
+        const r = applyPatch(this.doc, p)
+        inverse.unshift(r.inverse) // undo in reverse application order
+        bytes += patchBytes(r.inverse)
+        merge(touched, r.touched)
+      }
+    } catch (err) { this.record(null); throw err }   // some of it may have landed
     this.push({ inverse, touched, bytes })
-    this.touch()
+    this.stamp()
+    this.record(cellsWritten(list))
     this.lastTouched = touched
     // The reader's last action is a document edit again, so undo has something
     // of theirs to reverse and no reason to hesitate.
@@ -1146,19 +1240,22 @@ export class Store {
     if (!list.length) return
     const inverses: Patch[] = []
     const r = { touched: {} as Touched }
-    for (const p of list) {
-      const one = applyPatch(this.doc, p)
-      if (first) inverses.push(one.inverse)
-      merge(r.touched, one.touched)
-      this.lastTouched = one.touched
-    }
+    try {
+      for (const p of list) {
+        const one = applyPatch(this.doc, p)
+        if (first) inverses.push(one.inverse)
+        merge(r.touched, one.touched)
+        this.lastTouched = one.touched
+      }
+    } catch (err) { this.record(null); throw err }   // some of it may have landed
     if (first) {
       inverses.reverse()
       this.pending!.inverse.push(...inverses)
       this.pending!.bytes = inverses.reduce((n, p) => n + patchBytes(p), 0)
     }
     merge(this.pending!.touched, r.touched)
-    this.touch()
+    this.stamp()
+    this.record(cellsWritten(list))
     this.viewBarrier = false
     this.inDocChange++
     try {
@@ -1242,8 +1339,18 @@ export class Store {
     this.emit('unsaved')
   }
 
-  /** Model changed without a new undo entry (mid-run). */
+  /**
+   * The document was changed OUTSIDE the patch vocabulary — a direct write —
+   * and this announces it. Journalled as "everything", because nothing says
+   * what the write touched.
+   */
   touch(): void {
+    this.stamp()
+    this.record(null)
+  }
+
+  /** Stamp a change the caller journals itself. */
+  private stamp(): void {
     this.revision++
     this.doc.modified = new Date().toISOString()
   }
@@ -1269,13 +1376,16 @@ export class Store {
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
     this.runBefore(e.inverse, false)
-    for (const p of e.inverse) {
-      const r = applyPatch(this.doc, p)
-      inverse.unshift(r.inverse)
-      bytes += patchBytes(r.inverse)
-      merge(touched, r.touched)
-    }
-    this.touch()
+    try {
+      for (const p of e.inverse) {
+        const r = applyPatch(this.doc, p)
+        inverse.unshift(r.inverse)
+        bytes += patchBytes(r.inverse)
+        merge(touched, r.touched)
+      }
+    } catch (err) { this.record(null); throw err }   // some of it may have landed
+    this.stamp()
+    this.record(cellsWritten(e.inverse))
     this.lastTouched = touched
     this.inDocChange++
     try {
@@ -1339,6 +1449,7 @@ export class Store {
     this.redoStack.length = 0
     this.order = {}
     this.viewBarrier = false
+    this.record(null)
     this.lastTouched = { all: true }
     this.emit('doc')
     this.emit('view')

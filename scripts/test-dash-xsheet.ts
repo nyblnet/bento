@@ -331,8 +331,14 @@ console.log('\nthe dataset grid actually recalculates through the workbook')
   // So without this, all 31 checks above pass over a feature that is still
   // #REF! on screen. That failure has happened three times in this codebase in
   // one week, which is why it gets its own check rather than a comment.
+  //
+  // Since the recalculation became incremental the grid asks `this.calc`
+  // (liverecalc.ts) for a sheet's results, and that assembles the WHOLE
+  // workbook (`workbookSources`) — so both halves are checked.
   const grid = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
-  ok(grid.includes('recalcSheetCells('),
+  const live = readFileSync(new URL('../dash/src/liverecalc.ts', import.meta.url), 'utf8')
+  ok(/this\.cellValues = this\.hasCellFormulas\(\) \? this\.calc\.sheet\(s\.id\)/.test(grid) &&
+    /workbookSources\(doc,/.test(live),
     'grid.ts recalculates the dataset kind through the workbook, so a cross-sheet reference resolves on screen')
   ok(!/\brecalcCells\(/.test(grid),
     'and the one-sheet recalc is gone from it entirely — leaving it is how the two kinds drift apart again')

@@ -348,7 +348,7 @@ export class SyncSession {
     this.applying = true
     try {
       const res = this.state.apply(this.store.doc, ops)
-      if (res.changed) this.afterRemoteChange()
+      if (res.changed) this.afterRemoteChange(res.cells)
     } finally {
       this.applying = false
     }
@@ -363,14 +363,16 @@ export class SyncSession {
    * deliberately NOT routed through `store.commit`: a collaborator's edit is
    * not an entry in your undo history.
    */
-  private afterRemoteChange() {
+  private afterRemoteChange(cells?: Array<{ sheet: string; key: string }>) {
     // `store.changedRemotely()` is the public verb for exactly this: stamp
     // modified, invalidate everything, emit what an edit emits — without
     // touching the undo stack, because a collaborator's change is not an entry
     // in your history. This used to reach through `unknown` for the PRIVATE
     // `emit`, which works right up until the event names change.
-    const store = this.store as Store & { changedRemotely?: (t?: unknown) => void }
-    if (typeof store.changedRemotely === 'function') { store.changedRemotely(); return }
+    // `cells` — when the batch wrote only spreadsheet cells, which ones — lets
+    // the recalculation start from them instead of from everything.
+    const store = this.store as Store & { changedRemotely?: (t?: unknown, c?: unknown) => void }
+    if (typeof store.changedRemotely === 'function') { store.changedRemotely(undefined, cells); return }
     const legacy = this.store as unknown as {
       doc: DashDoc; lastTouched: unknown; emit?: (ev: string) => void
     }

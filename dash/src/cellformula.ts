@@ -616,6 +616,64 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
 export const cellDeps = (src: string, scope?: RefScope): ScopedRef[] =>
   bindRefs(src, scope).deps.flatMap((d) => d.cells)
 
+/**
+ * The rectangles a formula's references NAME, as written — not clipped to what
+ * the sheet holds, and not expanded into cells.
+ *
+ * `cellDeps` answers "what does this formula read RIGHT NOW", which is what
+ * ordering needs. An incremental recalculation needs the other question: "which
+ * edits could change what this formula reads?" A range is clipped to the cells
+ * its sheet occupies, so `SUM(A1:A1000)` over ten filled rows reads ten cells
+ * — and typing into A500 must still reach it. So the dependency index keeps the
+ * rectangle as written, and a cell written anywhere inside it dirties the sum.
+ *
+ * Names are expanded first, exactly as `bindRefs` does, so a defined name's
+ * cells are dependencies too. A reference to a sheet that does not exist is
+ * reported here and dropped by the caller, which knows the sheets.
+ *
+ * ONE MORE PROPERTY, and the incremental ordering rests on it: a FORMULA cell
+ * inside a rectangle as written is always inside its clip, because the clip
+ * only trims the tail past the last occupied row of the band, and the formula
+ * occupies its own row. So between formula cells, "names this rectangle" and
+ * "reads this cell" are the same edge. `range` is false for a single reference: a single
+ * cell is read directly and never clipped, while even a one-cell RANGE binds
+ * through the clip (and a clip moves when the column grows).
+ *
+ * `volatile` = the formula calls NOW() or TODAY(), whose answer is the
+ * document's modified time and so changes on every edit. Read off the expanded
+ * text; a string that happens to contain "now(" over-reports, which costs a
+ * re-evaluation and never a wrong answer.
+ */
+export function formulaReach(
+  src: string,
+  names?: NameScope,
+): { refs: Array<{ sheet?: string; r0: number; c0: number; r1: number; c1: number; range: boolean }>; volatile: boolean } {
+  const named = expandNames(formulaBody(src), names)
+  const refs: Array<{ sheet?: string; r0: number; c0: number; r1: number; c1: number; range: boolean }> = []
+  // EXACTLY the references `bindRefs` binds cells for, and no others: a name
+  // that never settles and a `#REF!` already in the text bind nothing, and a
+  // range over the cap binds nothing. liverecalc.ts orders formulas by these,
+  // so one reference too many could invent a cycle the full pass never sees.
+  if (named.cycle !== undefined || named.expr.includes(REF_ERR)) {
+    return { refs, volatile: VOLATILE.test(named.expr) }
+  }
+  mapRefs(named.expr, (u) => {
+    if (u.to && rectSize(u.from, u.to) > RANGE_CELL_MAX) return u.text
+    const to = u.to ?? u.from
+    refs.push({
+      sheet: u.sheet,
+      r0: Math.min(u.from.row, to.row), c0: Math.min(u.from.col, to.col),
+      r1: Math.max(u.from.row, to.row), c1: Math.max(u.from.col, to.col),
+      range: !!u.to,
+    })
+    return u.text
+  })
+  return { refs, volatile: VOLATILE.test(named.expr) }
+}
+
+/** The functions whose answer is the clock rather than the cells. */
+const VOLATILE = /\b(?:NOW|TODAY)\s*\(/i
+
 // --- evaluation -------------------------------------------------------------
 
 const ERR_REF = (why = 'the referenced cell was deleted'): FormulaError =>
@@ -870,6 +928,252 @@ export const SPILL_CELL_MAX = 100_000
 /** Iterations before a spill that resizes itself is called circular. */
 const SPILL_PASSES = 6
 
+/** One formula in the workbook graph: where it is, and its source once
+ *  structured references are desugared. */
+export interface FormulaNode { at: number; row: number; col: number; src: string }
+
+/** A workbook graph node: the sheet's POSITION in the list, then `col,row`. */
+export const workbookNode = (at: number, row: number, col: number): string =>
+  `${at}${NODE_SEP}${cellKey(row, col)}`
+
+/** A node's sheet position and its cell key. */
+export function splitNode(id: string): { at: number; key: string } {
+  const i = id.indexOf(NODE_SEP)
+  return { at: Number(id.slice(0, i)), key: id.slice(i + 1) }
+}
+
+/** name → the sheet POSITION a reference to that name resolves to: the first. */
+export function sheetPositions(sheets: SheetSource[]): Map<string, number> {
+  const byName = new Map<string, number>()
+  sheets.forEach((s, i) => {
+    const k = sheetKey(s.name)
+    if (!byName.has(k)) byName.set(k, i)
+  })
+  return byName
+}
+
+/** Which sheet a reference lands on: the one it named, or the one it is on. */
+export const refTarget = (byName: ReadonlyMap<string, number>, ref: { sheet?: string }, self: number): number =>
+  ref.sheet === undefined ? self : byName.get(sheetKey(ref.sheet)) ?? -1
+
+/**
+ * Everything one evaluation pass resolves a reference THROUGH: the scope a
+ * formula binds against, what a reference reads, the column vectors a sheet's
+ * own formulas name, and which other formulas a formula has to wait for.
+ *
+ * ONE DEFINITION FOR BOTH RECALCULATIONS. `recalcWorkbook` builds one per pass;
+ * the incremental update (liverecalc.ts) builds one per edit over the values it
+ * already holds. If the two built their own, the incremental answer could drift
+ * from the full one in exactly the corners nobody re-tests — a spill's reach, a
+ * missing sheet, a pivot read as `#N/A` — and the drift would be a plausible
+ * number. So both call this, and the rig holds the two to the same answer.
+ *
+ * `values` is read LIVE: it is the map the caller is filling in as it goes.
+ */
+export interface WorkbookFrame {
+  scopeOf(at: number): RefScope
+  readerOf(at: number): (r: ScopedRef) => Cell
+  vectorsOf(at: number): Map<string, Vec> | undefined
+  /**
+   * The formula nodes `k` must wait for: the formula at a position it reads,
+   * or the anchor of a spill covering it. `k` itself when it reads itself — a
+   * cycle of one, which the caller's drain catches.
+   */
+  needsOf(k: string, f: FormulaNode): Set<string>
+  /** One formula's result, read through this frame. */
+  evaluate(f: FormulaNode): CellResult
+}
+
+export function workbookFrame(
+  sheets: SheetSource[],
+  byName: ReadonlyMap<string, number>,
+  now: string | undefined,
+  prior: ReadonlyMap<string, SpillClaim>,
+  values: ReadonlyMap<string, Cell>,
+  formulas: ReadonlyMap<string, FormulaNode>,
+): WorkbookFrame {
+  const node = workbookNode
+  // How far each sheet reaches once the PREVIOUS pass's spills are counted.
+  // A range over spilled cells must bind them — `SUM(A1:A20)` under a spill
+  // that fills A1:A10 on a sheet that stores only A1 would otherwise clip to
+  // one cell and total one number. The head of a range is never moved, only
+  // its tail, so this can only over-include, and an over-included empty cell
+  // reads as empty.
+  const reach = new Map<number, { rows: number; cols: number }>()
+  for (const key of prior.keys()) {
+    const sep = key.indexOf(NODE_SEP)
+    const at = Number(key.slice(0, sep))
+    const p = posOf(key.slice(sep + 1))
+    if (!p) continue
+    const r = reach.get(at) ?? { rows: 0, cols: 0 }
+    if (p.row + 1 > r.rows) r.rows = p.row + 1
+    if (p.col + 1 > r.cols) r.cols = p.col + 1
+    reach.set(at, r)
+  }
+
+  const clipOn = (at: number, r: RangeRef): RangeRef | null => {
+    const s = sheets[at]
+    if (!s) return null
+    const base = clipTo(s.source, r)
+    const far = reach.get(at)
+    if (!far || s.source.unavailable) return base
+    const c0 = Math.min(r.from.col, r.to.col)
+    const c1 = Math.max(r.from.col, r.to.col)
+    const r0 = Math.min(r.from.row, r.to.row)
+    const r1 = Math.max(r.from.row, r.to.row)
+    if (c0 < 0 || r0 < 0) return base
+    const lastRow = Math.min(r1, far.rows - 1)
+    const lastCol = Math.min(c1, far.cols - 1)
+    if (lastRow < r0 || lastCol < c0) return base
+    const abs = { absCol: false, absRow: false }
+    if (base === null) {
+      return { from: { col: c0, row: r0, ...abs }, to: { col: lastCol, row: lastRow, ...abs } }
+    }
+    return {
+      from: base.from,
+      to: {
+        col: Math.max(base.to.col, lastCol),
+        row: Math.max(base.to.row, lastRow),
+        ...abs,
+      },
+    }
+  }
+
+  const scopeFor = (self: number): RefScope => ({
+    workbook: !sheets[self]?.detached,
+    has: (name) => byName.has(sheetKey(name)),
+    clip: (r, name) => {
+      const at = name === undefined ? self : byName.get(sheetKey(name)) ?? -1
+      return at < 0 ? null : clipOn(at, r)
+    },
+    names: sheets[self]?.names,
+  })
+
+  const scopes = new Map<number, RefScope>()
+  const scopeOf = (at: number): RefScope => {
+    let sc = scopes.get(at)
+    if (!sc) { sc = scopeFor(at); scopes.set(at, sc) }
+    return sc
+  }
+
+  /**
+   * What a reference sees: a computed value if we have one, else what is
+   * stored.
+   *
+   * The COMPUTED lookup happens before the bounds check, and only when this
+   * pass knows about spills: a spilled cell is routinely past the sheet's
+   * stored extent (that is what an unbounded sheet is for), so a bounds check
+   * first would answer "empty" for a cell that is plainly showing a number.
+   *
+   * The unqualified case is otherwise the hot one — a range over ten thousand
+   * cells on this sheet is ten thousand calls — so it resolves without a
+   * lookup.
+   */
+  const spillsKnown = prior.size > 0
+  const readFrom = (self: number) => {
+    const own = sheets[self]
+    return (r: ScopedRef): Cell => {
+      const at = r.sheet === undefined ? self : byName.get(sheetKey(r.sheet)) ?? -1
+      const s = r.sheet === undefined ? own : sheets[at]
+      if (!s) return ERR_SHEET(r.sheet ?? '', !own?.detached)
+      if (s.source.unavailable) return new FormulaError('#N/A', s.source.unavailable)
+      if (r.row < 0 || r.col < 0) return null
+      if (spillsKnown) {
+        const sk = node(at, r.row, r.col)
+        if (values.has(sk)) return values.get(sk)!
+      }
+      if (r.row >= s.source.rows || r.col >= s.source.cols) return null
+      const k = node(at, r.row, r.col)
+      if (values.has(k)) return values.get(k)!
+      // BACKSTOP, and currently unreachable: every formula dependency is an
+      // edge, so Kahn settles it before this cell is dequeued, and a formula
+      // inside a cycle is never dequeued at all. It stays because the failure
+      // it prevents is silent — a future change to the edge rules would
+      // otherwise let a reference read a stored value that a formula was
+      // about to overwrite, and the result would be a plausible number nobody
+      // could tell was stale. Deliberately not covered by the rig: a check
+      // that cannot fail is worse than no check, and this line's job is
+      // redundancy.
+      if (formulas.has(k)) return ERR_CYCLE()
+      return s.source.valueAt(r.row, r.col)
+    }
+  }
+
+  // The column vectors a sheet's own formulas can name (`SUM(amount)`), built
+  // at most once per sheet and only for a sheet that computes something.
+  const vecs = new Map<number, Map<string, Vec> | undefined>()
+  const vectorsOf = (at: number): Map<string, Vec> | undefined => {
+    if (!vecs.has(at)) vecs.set(at, sheets[at]?.vectors?.())
+    return vecs.get(at)
+  }
+  const readers = new Map<number, (r: ScopedRef) => Cell>()
+  const readerOf = (at: number): (r: ScopedRef) => Cell => {
+    let rd = readers.get(at)
+    if (!rd) { rd = readFrom(at); readers.set(at, rd) }
+    return rd
+  }
+
+  // Edges, counted between cells that hold formulas — and also from a SPILL
+  // ANCHOR to whoever reads a cell it covers. Without that edge the reader is
+  // ordered before the anchor and sees the stored (empty) cell.
+  const needsOf = (k: string, f: FormulaNode): Set<string> => {
+    const n = new Set<string>()
+    for (const ref of cellDeps(formulaBody(f.src), scopeOf(f.at))) {
+      const at = refTarget(byName, ref, f.at)
+      if (at < 0) continue
+      const dk = node(at, ref.row, ref.col)
+      const owner = formulas.has(dk) ? dk : prior.get(dk)?.anchor
+      if (owner === undefined) continue
+      // A self-reference is a cycle of one, and so is a formula reading its
+      // own spill. Neither can be an edge (Kahn would never dequeue it and it
+      // would look like an unrelated cycle), so it is recorded as a dependency
+      // on itself and caught by the drain.
+      n.add(owner === k ? k : owner)
+    }
+    return n
+  }
+
+  const evaluate = (f: FormulaNode): CellResult =>
+    evalCellArray(f.src, readerOf(f.at), { now, cols: vectorsOf(f.at), scope: scopeOf(f.at) })
+
+  return { scopeOf, readerOf, vectorsOf, needsOf, evaluate }
+}
+
+/** Every formula in a workbook, keyed by graph node. */
+export function workbookFormulas(sheets: SheetSource[]): Map<string, FormulaNode> {
+  const formulas = new Map<string, FormulaNode>()
+  sheets.forEach((s, i) => {
+    for (const f of formulasOf(s.source)) {
+      formulas.set(workbookNode(i, f.row, f.col), {
+        at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src,
+      })
+    }
+  })
+  return formulas
+}
+
+/** Where an ARRAY result wanted to land — spilled or blocked alike. */
+export interface ArrayAttempt { k: string; at: number; row: number; col: number; rows: number; cols: number }
+
+/**
+ * Everything a full recalculation learned, for a caller that will keep it up
+ * to date incrementally afterwards (liverecalc.ts). `recalcWorkbook` returns
+ * only `out`.
+ */
+export interface WorkbookRun {
+  out: Map<string, CellRecalc>
+  formulas: Map<string, FormulaNode>
+  byName: Map<string, number>
+  /** the final pass, by graph node */
+  values: Map<string, Cell>
+  claims: Map<string, SpillClaim>
+  cycles: string[]
+  /** every array result on a sheet that spills, in the final pass */
+  arrays: ArrayAttempt[]
+  /** false when a spill never found a footprint that held still */
+  settled: boolean
+}
+
 /**
  * Compute every formula cell in a WORKBOOK, in dependency order.
  *
@@ -890,31 +1194,24 @@ const SPILL_PASSES = 6
  * SPILLED OUTPUT IS PART OF THE GRAPH, which is why the whole thing may run
  * more than once — see the SPILL block above.
  *
+ * THIS IS THE FULL RECALCULATION, and the oracle the incremental one
+ * (liverecalc.ts) is held to: an edit there must produce exactly what this
+ * produces for the edited document.
+ *
  * Returns one result per sheet, keyed by `id` where it has one and by `name`
  * otherwise.
  */
 export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
-  /** name → the sheet POSITION a reference to that name resolves to. */
-  const byName = new Map<string, number>()
-  sheets.forEach((s, i) => {
-    const k = sheetKey(s.name)
-    if (!byName.has(k)) byName.set(k, i)
-  })
+  return runWorkbook(sheets, now).out
+}
 
-  const node = (at: number, row: number, col: number): string =>
-    `${at}${NODE_SEP}${cellKey(row, col)}`
-
-  /** Which sheet a reference lands on: the one it named, or the one it is on. */
-  const targetAt = (ref: ScopedRef, self: number): number =>
-    ref.sheet === undefined ? self : byName.get(sheetKey(ref.sheet)) ?? -1
+/** `recalcWorkbook`, keeping what it learned. */
+export function runWorkbook(sheets: SheetSource[], now?: string): WorkbookRun {
+  const byName = sheetPositions(sheets)
+  const node = workbookNode
 
   // every formula in the workbook, and the one graph they all live in
-  const formulas = new Map<string, { at: number; row: number; col: number; src: string }>()
-  sheets.forEach((s, i) => {
-    for (const f of formulasOf(s.source)) {
-      formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src })
-    }
-  })
+  const formulas = workbookFormulas(sheets)
 
   /**
    * Is there something at this position that a spill must not write over?
@@ -932,174 +1229,38 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     return v !== null && v !== undefined && v !== ''
   }
 
-  interface Attempt {
-    k: string; at: number; row: number; col: number
-    rows: number; cols: number; cells: Vec
-  }
+  interface Attempt extends ArrayAttempt { cells: Vec }
   interface Pass {
     values: Map<string, Cell>
     order: string[]
     cycles: string[]
     claims: Map<string, SpillClaim>
+    arrays: ArrayAttempt[]
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
 
   const runPass = (prior: Map<string, SpillClaim>): Pass => {
-    // How far each sheet reaches once the PREVIOUS pass's spills are counted.
-    // A range over spilled cells must bind them — `SUM(A1:A20)` under a spill
-    // that fills A1:A10 on a sheet that stores only A1 would otherwise clip to
-    // one cell and total one number. The head of a range is never moved, only
-    // its tail, so this can only over-include, and an over-included empty cell
-    // reads as empty.
-    const reach = new Map<number, { rows: number; cols: number }>()
-    for (const key of prior.keys()) {
-      const sep = key.indexOf(NODE_SEP)
-      const at = Number(key.slice(0, sep))
-      const p = posOf(key.slice(sep + 1))
-      if (!p) continue
-      const r = reach.get(at) ?? { rows: 0, cols: 0 }
-      if (p.row + 1 > r.rows) r.rows = p.row + 1
-      if (p.col + 1 > r.cols) r.cols = p.col + 1
-      reach.set(at, r)
-    }
+    const values = new Map<string, Cell>()
+    const frame = workbookFrame(sheets, byName, now, prior, values, formulas)
 
-    const clipOn = (at: number, r: RangeRef): RangeRef | null => {
-      const s = sheets[at]
-      if (!s) return null
-      const base = clipTo(s.source, r)
-      const far = reach.get(at)
-      if (!far || s.source.unavailable) return base
-      const c0 = Math.min(r.from.col, r.to.col)
-      const c1 = Math.max(r.from.col, r.to.col)
-      const r0 = Math.min(r.from.row, r.to.row)
-      const r1 = Math.max(r.from.row, r.to.row)
-      if (c0 < 0 || r0 < 0) return base
-      const lastRow = Math.min(r1, far.rows - 1)
-      const lastCol = Math.min(c1, far.cols - 1)
-      if (lastRow < r0 || lastCol < c0) return base
-      const abs = { absCol: false, absRow: false }
-      if (base === null) {
-        return { from: { col: c0, row: r0, ...abs }, to: { col: lastCol, row: lastRow, ...abs } }
-      }
-      return {
-        from: base.from,
-        to: {
-          col: Math.max(base.to.col, lastCol),
-          row: Math.max(base.to.row, lastRow),
-          ...abs,
-        },
-      }
-    }
-
-    const scopeFor = (self: number): RefScope => ({
-      workbook: !sheets[self]?.detached,
-      has: (name) => byName.has(sheetKey(name)),
-      clip: (r, name) => {
-        const at = name === undefined ? self : byName.get(sheetKey(name)) ?? -1
-        return at < 0 ? null : clipOn(at, r)
-      },
-      names: sheets[self]?.names,
-    })
-
-    const scopes = new Map<number, RefScope>()
-    const scopeOf = (at: number): RefScope => {
-      let sc = scopes.get(at)
-      if (!sc) { sc = scopeFor(at); scopes.set(at, sc) }
-      return sc
-    }
-
-    // Edges, counted between cells that hold formulas — and now also from a
-    // SPILL ANCHOR to whoever reads a cell it covers. Without that edge the
-    // reader is ordered before the anchor and sees the stored (empty) cell.
     const needs = new Map<string, Set<string>>()
     const feeds = new Map<string, Set<string>>()
     for (const [k, f] of formulas) {
-      const n = new Set<string>()
-      for (const ref of cellDeps(formulaBody(f.src), scopeOf(f.at))) {
-        const at = targetAt(ref, f.at)
-        if (at < 0) continue
-        const dk = node(at, ref.row, ref.col)
-        const owner = formulas.has(dk) ? dk : prior.get(dk)?.anchor
-        if (owner === undefined) continue
-        if (owner === k) {
-          // A self-reference is a cycle of one, and so is a formula reading its
-          // own spill. Neither can be an edge (Kahn would never dequeue it and
-          // it would look like an unrelated cycle), so it is recorded as a
-          // dependency on itself and caught by the drain below.
-          n.add(k)
-          continue
-        }
-        n.add(owner)
+      const n = frame.needsOf(k, f)
+      for (const owner of n) {
+        if (owner === k) continue
         if (!feeds.has(owner)) feeds.set(owner, new Set())
         feeds.get(owner)!.add(k)
       }
       needs.set(k, n)
     }
 
-    const values = new Map<string, Cell>()
     const left = new Map<string, number>()
     const queue: string[] = []
     for (const [k, n] of needs) {
       left.set(k, n.size)
       if (n.size === 0) queue.push(k)
-    }
-
-    /**
-     * What a reference sees: a computed value if we have one, else what is
-     * stored.
-     *
-     * The COMPUTED lookup happens before the bounds check, and only when this
-     * pass knows about spills: a spilled cell is routinely past the sheet's
-     * stored extent (that is what an unbounded sheet is for), so a bounds check
-     * first would answer "empty" for a cell that is plainly showing a number.
-     *
-     * The unqualified case is otherwise the hot one — a range over ten thousand
-     * cells on this sheet is ten thousand calls — so it resolves without a
-     * lookup.
-     */
-    const spillsKnown = prior.size > 0
-    const readFrom = (self: number) => {
-      const own = sheets[self]
-      return (r: ScopedRef): Cell => {
-        const at = r.sheet === undefined ? self : byName.get(sheetKey(r.sheet)) ?? -1
-        const s = r.sheet === undefined ? own : sheets[at]
-        if (!s) return ERR_SHEET(r.sheet ?? '', !own?.detached)
-        if (s.source.unavailable) return new FormulaError('#N/A', s.source.unavailable)
-        if (r.row < 0 || r.col < 0) return null
-        if (spillsKnown) {
-          const sk = node(at, r.row, r.col)
-          if (values.has(sk)) return values.get(sk)!
-        }
-        if (r.row >= s.source.rows || r.col >= s.source.cols) return null
-        const k = node(at, r.row, r.col)
-        if (values.has(k)) return values.get(k)!
-        // BACKSTOP, and currently unreachable: every formula dependency is an
-        // edge, so Kahn settles it before this cell is dequeued, and a formula
-        // inside a cycle is never dequeued at all. It stays because the failure
-        // it prevents is silent — a future change to the edge rules would
-        // otherwise let a reference read a stored value that a formula was
-        // about to overwrite, and the result would be a plausible number nobody
-        // could tell was stale. Deliberately not covered by the rig: a check
-        // that cannot fail is worse than no check, and this line's job is
-        // redundancy.
-        if (formulas.has(k)) return ERR_CYCLE()
-        return s.source.valueAt(r.row, r.col)
-      }
-    }
-
-    // The column vectors a sheet's own formulas can name (`SUM(amount)`), built
-    // at most once per sheet and only for a sheet that computes something.
-    const vecs = new Map<number, Map<string, Vec> | undefined>()
-    const vectorsOf = (at: number): Map<string, Vec> | undefined => {
-      if (!vecs.has(at)) vecs.set(at, sheets[at]?.vectors?.())
-      return vecs.get(at)
-    }
-    const readers = new Map<number, (r: ScopedRef) => Cell>()
-    const readerOf = (at: number): (r: ScopedRef) => Cell => {
-      let rd = readers.get(at)
-      if (!rd) { rd = readFrom(at); readers.set(at, rd) }
-      return rd
     }
 
     /** Why this array result cannot land here, or `null` if it can. */
@@ -1128,6 +1289,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const attempts: Attempt[] = []
+    const arrays: ArrayAttempt[] = []
     const write = (a: Attempt, claims: Map<string, SpillClaim>): void => {
       const shape = { anchor: a.k, rows: a.rows, cols: a.cols }
       claims.set(a.k, shape)
@@ -1147,14 +1309,13 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const k = queue.shift()!
       const f = formulas.get(k)!
       order.push(k)
-      const res = evalCellArray(f.src, readerOf(f.at), {
-        now, cols: vectorsOf(f.at), scope: scopeOf(f.at),
-      })
+      const res = frame.evaluate(f)
       values.set(k, res.value)
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
         }
+        arrays.push({ k, at: a.at, row: a.row, col: a.col, rows: a.rows, cols: a.cols })
         const why = blocked(a)
         if (why) values.set(k, spillError(why))
         else { attempts.push(a); write(a, live) }
@@ -1214,7 +1375,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims }
+    return { values, order, cycles, claims, arrays }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1228,6 +1389,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   }
 
   let pass = runPass(new Map())
+  let settledAll = true
   if (anySpill && pass.claims.size) {
     let settled = false
     for (let i = 0; i < SPILL_PASSES; i++) {
@@ -1236,6 +1398,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       pass = next
     }
     if (!settled) {
+      settledAll = false
       // A spill whose footprint depends on its own output. Told, not guessed
       // at: the alternative is handing the reader whichever size the last
       // iteration happened to hold, which is a different number on a different
@@ -1269,7 +1432,11 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   for (const [id, c] of pass.claims) {
     bucket(id)?.spills.set(cellOf(id), { anchor: cellOf(c.anchor), rows: c.rows, cols: c.cols })
   }
-  return out
+  return {
+    out, formulas, byName,
+    values: pass.values, claims: pass.claims, cycles: pass.cycles, arrays: pass.arrays,
+    settled: settledAll,
+  }
 }
 
 /**
@@ -1466,6 +1633,178 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource 
   }
 }
 
+/**
+ * A spreadsheet sheet as a `CellSource` that can be KEPT UP TO DATE, one stored
+ * key at a time — what liverecalc.ts reads a grid through, so a keystroke on a
+ * 250k-cell sheet does not re-walk the whole map.
+ *
+ * It answers every question exactly as `canvasCellSource` does for the same
+ * cells (the differential rig holds it to that), including the rule that a
+ * position stored under two keys — `B7` and `1,6` — reads the LAST one the map
+ * enumerates. That case is too rare to update precisely, so `set` reports it as
+ * `ambiguous` and the caller recomputes from scratch.
+ */
+export interface LiveCanvasSource extends CellSource {
+  rows: number
+  cols: number
+  /**
+   * Re-read what is stored under `key` (`undefined` = nothing any more). Call
+   * `settle` once after a batch.
+   *
+   * Returns the position the key names, `null` for a key that names none (the
+   * source ignores those, as `canvasCellSource` does), or `'ambiguous'`.
+   */
+  set(key: string, cell: CanvasCell | undefined): { row: number; col: number } | null | 'ambiguous'
+  /**
+   * Finish a batch of `set`s: recompute what a removal made stale. Returns the
+   * columns whose REACH (last occupied row) moved — a range's clip reads it —
+   * and whether the sheet's column count moved.
+   */
+  settle(): { reach: number[]; cols: boolean }
+}
+
+export function liveCanvasSource(sheet: Pick<CanvasSheet, 'cells'>): LiveCanvasSource {
+  const cells = new Map<string, CanvasCell>()
+  /** position → the key it is stored under */
+  const keyOf = new Map<string, string>()
+  /** positions stored under more than one key */
+  const dup = new Set<string>()
+  const formulas = new Map<string, { row: number; col: number; src: string }>()
+  /** column → how many cells it holds, and the last row it reaches */
+  const count = new Map<number, number>()
+  const reach = new Map<number, number>()
+  /** columns a batch touched, and their reach when it started */
+  const before = new Map<number, number | undefined>()
+  /** columns whose last cell a batch removed: their new reach needs a look */
+  const rescan = new Set<number>()
+
+  const isF = (f: unknown): f is string => typeof f === 'string' && f.trim() !== ''
+
+  for (const [key, cell] of Object.entries(sheet.cells ?? {})) {
+    const p = posOf(key)
+    if (!p || !cell) continue
+    const ck = cellKey(p.row, p.col)
+    const had = keyOf.get(ck)
+    if (had !== undefined && had !== key) dup.add(ck)
+    keyOf.set(ck, key)
+    if (!cells.has(ck)) count.set(p.col, (count.get(p.col) ?? 0) + 1)
+    cells.set(ck, cell)
+    const far = reach.get(p.col)
+    if (far === undefined || p.row > far) reach.set(p.col, p.row)
+    if (isF(cell.f)) formulas.set(ck, { row: p.row, col: p.col, src: cell.f })
+    else formulas.delete(ck)
+  }
+
+  const extent = (): { rows: number; cols: number } => {
+    let rows = 0
+    let cols = 0
+    for (const [col, far] of reach) {
+      if (far + 1 > rows) rows = far + 1
+      if (col + 1 > cols) cols = col + 1
+    }
+    return { rows, cols }
+  }
+
+  const src: LiveCanvasSource = {
+    ...extent(),
+    spill: true,
+    formulaAt: (r, c) => {
+      const f = cells.get(cellKey(r, c))?.f
+      return isF(f) ? f : undefined
+    },
+    valueAt: (r, c) => {
+      const cell = cells.get(cellKey(r, c))
+      return cell === undefined || cell.v === undefined ? null : (cell.v as Cell)
+    },
+    formulaCells: () => formulas.values(),
+    clipRange: (r) => {
+      const { rows, cols } = src
+      const c0 = Math.min(r.from.col, r.to.col)
+      const c1 = Math.max(r.from.col, r.to.col)
+      const r0 = Math.min(r.from.row, r.to.row)
+      const r1 = Math.max(r.from.row, r.to.row)
+      if (c0 < 0 || r0 < 0 || c0 >= cols || r0 >= rows) return null
+      let last = -1
+      for (const [col, far] of reach) {
+        if (col >= c0 && col <= c1 && far > last) last = far
+      }
+      if (last < r0) return null
+      return {
+        from: { col: c0, row: r0, absCol: false, absRow: false },
+        to: { col: Math.min(c1, cols - 1), row: Math.min(r1, last), absCol: false, absRow: false },
+      }
+    },
+    set: (key, cell) => {
+      const p = posOf(key)
+      if (!p) return null
+      const ck = cellKey(p.row, p.col)
+      if (dup.has(ck)) return 'ambiguous'
+      const owner = keyOf.get(ck)
+      if (owner !== undefined && owner !== key) {
+        // Another spelling of this position. Writing it makes two; removing a
+        // key that was never stored changes nothing.
+        return cell ? 'ambiguous' : p
+      }
+      if (cell) {
+        if (!cells.has(ck)) {
+          if (!before.has(p.col)) before.set(p.col, reach.get(p.col))
+          count.set(p.col, (count.get(p.col) ?? 0) + 1)
+          const far = reach.get(p.col)
+          if (far === undefined || p.row > far) reach.set(p.col, p.row)
+        }
+        cells.set(ck, cell)
+        keyOf.set(ck, key)
+        if (isF(cell.f)) formulas.set(ck, { row: p.row, col: p.col, src: cell.f })
+        else formulas.delete(ck)
+      } else if (cells.has(ck)) {
+        if (!before.has(p.col)) before.set(p.col, reach.get(p.col))
+        cells.delete(ck)
+        keyOf.delete(ck)
+        formulas.delete(ck)
+        const n = (count.get(p.col) ?? 1) - 1
+        if (n <= 0) {
+          count.delete(p.col)
+          reach.delete(p.col)
+          rescan.delete(p.col)
+        } else {
+          count.set(p.col, n)
+          if (reach.get(p.col) === p.row) rescan.add(p.col)
+        }
+      }
+      return p
+    },
+    settle: () => {
+      // A removal from the bottom of a column: find its new last row. One walk
+      // over the cells for every such column together, and only when one
+      // happened — removing a cell from the middle of a column costs nothing.
+      if (rescan.size) {
+        const want = rescan
+        const far = new Map<number, number>()
+        for (const ck of cells.keys()) {
+          const i = ck.indexOf(',')
+          const col = Number(ck.slice(0, i))
+          if (!want.has(col)) continue
+          const row = Number(ck.slice(i + 1))
+          if (row > (far.get(col) ?? -1)) far.set(col, row)
+        }
+        for (const [col, row] of far) reach.set(col, row)
+      }
+      const moved: number[] = []
+      for (const [col, was] of before) {
+        if (reach.get(col) !== was) moved.push(col)
+      }
+      before.clear()
+      rescan.clear()
+      const colsWas = src.cols
+      const e = extent()
+      src.rows = e.rows
+      src.cols = e.cols
+      return { reach: moved, cols: e.cols !== colsWas }
+    },
+  }
+  return src
+}
+
 /** Row index → rid, walking the run-length runs rather than expanding them. */
 const ridAtRow = (sheet: TableSheet, row: number): number => {
   let seen = 0
@@ -1611,6 +1950,12 @@ export const unaddressableSource = (why: string): CellSource => ({
 export function workbookSources(
   doc: { sheets?: Sheet[]; names?: Record<string, DefinedName>; modified?: string },
   computed?: (sheet: TableSheet) => Map<string, Vec> | undefined,
+  /**
+   * OPTIONAL. The source to read a spreadsheet sheet through, in place of a
+   * fresh `canvasCellSource`. liverecalc.ts hands over the one it keeps up to
+   * date edit by edit, so a keystroke does not re-walk a 250k-cell map.
+   */
+  canvasSource?: (sheet: CanvasSheet) => CellSource | undefined,
 ): SheetSource[] {
   // The document's defined names, per sheet, with that sheet's own column
   // names removed — a column wins, see the DEFINED NAMES block in model.ts.
@@ -1682,7 +2027,8 @@ export function workbookSources(
       return {
         id: s.id,
         name: s.name,
-        source: overlaySource(canvasCellSource(s as CanvasSheet), placedReads(s.id)),
+        source: overlaySource(
+          canvasSource?.(s as CanvasSheet) ?? canvasCellSource(s as CanvasSheet), placedReads(s.id)),
         structured: structuredOn(s.id),
         names: namesFor(),
         kind: 'spreadsheet',

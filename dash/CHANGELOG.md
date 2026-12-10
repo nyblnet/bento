@@ -408,6 +408,12 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **Big sheets edit fast.** An edit recalculates only the formulas that
+  depend on it, instead of every formula in the workbook. On a spreadsheet of
+  250,000 cells an edit used to take over two seconds to show; the
+  recalculation now takes a few milliseconds. Anything it cannot follow
+  precisely — inserting rows, renaming a sheet, an array result — still
+  recalculates everything, with the same answers as before.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

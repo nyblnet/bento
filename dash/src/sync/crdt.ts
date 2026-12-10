@@ -669,6 +669,14 @@ export interface ApplyResult {
   changed: boolean
   /** rows/columns/sheets appeared or moved — the grid must relayout, not repaint */
   structure: boolean
+  /**
+   * `apply` only: the spreadsheet cells this batch wrote, present ONLY when
+   * every effect it had was a spreadsheet cell write (or a size). An
+   * incremental recalculation starts from these; absent means "anything may
+   * have changed". Counted at the effect, not from the incoming ops, because a
+   * batch also releases gap-buffered and parked ops of any kind.
+   */
+  cells?: Array<{ sheet: string; key: string }>
 }
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T)
@@ -1225,12 +1233,22 @@ export class DashSync {
 
   apply(doc: DashDoc, ops: Op[]): ApplyResult {
     const res: ApplyResult = { changed: false, structure: false }
-    for (const op of ops) this.applyOne(doc, op, res)
-    this.reconcileParked(doc)
-    if (res.structure) this.rematerialize(doc)
-    this.snapRids(doc)
+    this.wrote = []
+    try {
+      for (const op of ops) this.applyOne(doc, op, res)
+      // Parked row values can land in a dataset here, with no op of their own
+      // in this batch — so any row stash at all makes the batch imprecise.
+      if (Object.keys(this.stash).some((n) => n[0] === 'r')) this.wrote = null
+      this.reconcileParked(doc)
+      if (res.structure) { this.wrote = null; this.rematerialize(doc) }
+      this.snapRids(doc)
+      if (this.wrote) res.cells = this.wrote
+    } finally { this.wrote = null }
     return res
   }
+
+  /** What `apply`'s effects wrote so far — see ApplyResult.cells. */
+  private wrote: Array<{ sheet: string; key: string }> | null = null
 
   private applyOne(doc: DashDoc, op: Op, res: ApplyResult): void {
     if (op.a === this.actor) return // our own ops are pre-applied at mint time
@@ -1261,6 +1279,10 @@ export class DashSync {
     // Delivered (the sequence advanced, so no gap and no `need` storm) but
     // without effect. Gap-buffered and parked ops replay through here too.
     if (isUnsafeOp(op)) return
+    if (this.wrote) {
+      if (op.op === 'cvc') for (const key of op.keys) this.wrote.push({ sheet: op.sh, key })
+      else if (op.op !== 'cvz') this.wrote = null
+    }
     switch (op.op) {
       case 'set': this.applySet(doc, op, res); break
       case 'cell': this.applyCell(doc, op, res); break

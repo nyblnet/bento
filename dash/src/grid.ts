@@ -37,9 +37,10 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
 import {
-  cellKey, isFormula, recalcSheetCells, recalcWorkbook, spillExtent, translateCellFormula,
-  shiftSheetFormulas, shiftDefinedNames, workbookSources,
+  cellKey, isFormula, spillExtent, translateCellFormula,
+  shiftSheetFormulas, shiftDefinedNames,
 } from './cellformula.ts'
+import { LiveRecalc } from './liverecalc.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
 import { readEntryNumber } from './import.ts'
@@ -573,6 +574,13 @@ export class Grid {
   cycles: string[] = []
   /** per-cell formula results, keyed by CANONICAL position (see cellformula.ts) */
   private cellValues: ReadonlyMap<string, unknown> = EMPTY_CELLS
+  /**
+   * The workbook's cell formulas, kept current edit by edit (liverecalc.ts):
+   * a keystroke recomputes what depends on it rather than the whole workbook.
+   * main.ts reads the same one, so an edit is computed once, not once per
+   * reader.
+   */
+  calc!: LiveRecalc
   /** the selection model — visible positions, never rids (see select.ts) */
   sel!: Selection
   filters: ColumnFilter[] = []
@@ -640,6 +648,10 @@ export class Grid {
     this.host = opts.el
     this.store = opts.store
     this.sheetId = opts.sheetId
+    // The sheet on screen hands over its already-computed columns, so a
+    // calculated column is not evaluated twice; every other sheet's are
+    // computed lazily, and only if a formula reads them.
+    this.calc = new LiveRecalc(this.store, (tb) => (tb.id === this.sheetId ? this.computed : undefined))
     this.sel = this.freshSelection()
     this.build()
     // FIND IS THE GRID'S, and it is mounted here rather than from main.ts for
@@ -1460,9 +1472,7 @@ export class Grid {
     // spreadsheet in the same workbook. Two call sites, never two kinds.
     // `own` hands back this sheet's already-computed columns so a calculated
     // column is not evaluated twice.
-    this.cellValues = this.hasCellFormulas()
-      ? recalcSheetCells(this.store.doc, s.id, (tb) => (tb.id === s.id ? this.computed : undefined)).values
-      : EMPTY_CELLS
+    this.cellValues = this.hasCellFormulas() ? this.calc.sheet(s.id).values : EMPTY_CELLS
 
     // Conditional formats are evaluated over the WHOLE column, not the painted
     // window: a colour scale needs the real min and max, and top-N needs every
@@ -2670,12 +2680,10 @@ export class Grid {
    * the SPARSE `canvasCellSource`, which walks the cell map once and hands over
    * its formulas rather than being scanned rows × cols for them.
    *
-   * A table sheet's COLUMN formulas are not supplied, so a cross-sheet
-   * reference into a calculated column reads blank rather than its number.
-   * That is a gap in this call site, not in the engine: `workbookSources` takes
-   * a `computed` callback, and it is eager per sheet, so filling it means
-   * running formula.ts's `recalc` over every table sheet in the workbook on
-   * every keystroke. It wants a cache that does not exist yet.
+   * THROUGH `this.calc` (liverecalc.ts), which keeps the workbook's results
+   * between edits: a keystroke re-evaluates the formulas downstream of the
+   * cells it wrote, and anything it cannot follow precisely falls back to
+   * the full recalculation.
    *
    * CACHED, because `paint` runs on every scroll event and a recalculation does
    * not depend on where the window is.
@@ -2688,9 +2696,10 @@ export class Grid {
     // cell as well. The frontier is only +20 rows past the used range, so a
     // 100-row spill would otherwise paint 40 rows and stop, with no sign
     // that the rest of the answer exists.
-    const rc = canvasHasFormulas(s)
-      ? recalcWorkbook(workbookSources(this.store.doc), this.store.doc.modified).get(s.id)
-      : undefined
+    //
+    // INCREMENTAL (liverecalc.ts): an edit recomputes the formulas that depend
+    // on it, and anything it cannot follow precisely recomputes them all.
+    const rc = canvasHasFormulas(s) ? this.calc.sheet(s.id) : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
     const used = canvasUsed(s)
     const sp = rc ? spillExtent(rc) : { rows: 0, cols: 0 }

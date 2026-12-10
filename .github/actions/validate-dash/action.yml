@@ -790,3 +790,12 @@ runs:
       # escaping hold at the paint site. Every row has a control.
       shell: bento-step {0}
       run: node scripts/test-dash-attrs.ts
+
+    - name: dash — an edit recalculates only what depends on it
+      # Over seeded edit sequences (cross-sheet refs, ranges, spills, IF
+      # branches, errors, cycles, undo/redo, a collaborator's edits through a
+      # real sync session), the incremental recalculation equals the full one
+      # at every step; an edit re-evaluates only its dependents; one edit on a
+      # 250k-cell grid recomputes in under 50 ms.
+      shell: bento-step {0}
+      run: node scripts/test-dash-recalc.ts

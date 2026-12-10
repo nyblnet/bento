@@ -76,7 +76,7 @@ import {
   promoteRange, flattenToSpreadsheet, describeBox, detectHeader, trimBox, currentRegion,
   type CellBox, type CanvasView, type PromoteFinding,
 } from './promote.ts'
-import { cellKey, isFormula, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { starterDoc } from './starter.ts'
 import { inferComputedType, retypePatch } from './computedtype.ts'
@@ -607,23 +607,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   let cvValues: { id: string; values: ReadonlyMap<string, unknown> } | null = null
   const canvasView = (cv: CanvasSheet): CanvasView => {
     if (cvValues?.id !== cv.id) {
-      // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
-      // `Grid.cvRefresh` is guarded, and for a sharper reason here: this runs
-      // on every keystroke, and `workbookSources` scans a DATASET sheet rows ×
-      // columns for its cell formulas. A workbook with a 100k-row dataset in it
-      // would pay that scan to re-letter a label.
-      const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-      cvValues = !live ? { id: cv.id, values: new Map() } : {
-        id: cv.id,
-        values: recalcWorkbook(
-          // The dataset on screen supplies its computed columns, so
-          // `=Sales!C2` into a calculated column promotes as its number. The
-          // other sheets' are a cache this build does not have — the same gap
-          // `Grid.cvRefresh` documents, and the same one call site.
-          workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-          store.doc.modified,
-        ).get(cv.id)?.values ?? new Map(),
-      }
+      // THE GRID'S OWN RESULTS (liverecalc.ts), which this edit has already
+      // brought up to date by the time this listener runs. This runs on every
+      // keystroke, and it used to run a second full recalculation of its own
+      // — and walk every key of the sheet to decide whether to.
+      cvValues = { id: cv.id, values: grid.calc.sheet(cv.id).values }
     }
     return { cells: cv.cells, computed: cvValues.values }
   }
@@ -2102,11 +2090,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // dataset rows × columns, and a 100k-row sheet must not pay that to copy
     // four cells.
     const live = !!s.cells && Object.keys(s.cells).some((k) => isFormula(s.cells![k]?.f))
-    const results = live
-      ? recalcWorkbook(
-        workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-        store.doc.modified,
-      ).get(s.id)?.values ?? new Map<string, unknown>()
+    const results: ReadonlyMap<string, unknown> = live
+      ? grid.calc.sheet(s.id).values
       : new Map<string, unknown>()
     const rows: ClipCell[][] = []
     for (let r = b.top; r <= b.bottom; r++) {
