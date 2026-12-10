@@ -52,6 +52,10 @@
 //      encrypted drawing has none, before or after it is opened again.
 //   M. THE AUDIT LANGUAGE ELSEWHERE. The same for the dialogs, the import and
 //      password toasts, the outline and the password screen.
+//   R. SMART GUIDES. A dragged shape lands on another's edge rather than the
+//      grid when it is that close, with a guide drawn where they meet; in a
+//      row it lands with equal gaps, marked; Alt suspends it all; the drag is
+//      still one undo step.
 //   O. SHAPES. Found by name, group or English name and placed by keyboard
 //      alone; every new kind is drawn as itself, turns, and is in the saved
 //      file, its still, and an SVG that becomes a PNG.
@@ -1789,6 +1793,76 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────────────────── R. smart guides
+  if (section('R. smart guides')) {
+    const { ctx, p, errors, requests } = await fresh()
+    const rect = (id, x, y) => ({ id, kind: 'rect', x, y, w: 120, h: 80, text: id })
+    const put = async (shapes) => {
+      await p.evaluate((shapes) => {
+        const d = JSON.parse(window.bento.serialize())
+        d.pages = [{ id: 'p-1', name: 'R', shapes }]
+        window.bento.loadDoc(JSON.stringify(d))
+      }, shapes)
+      await frames(p); await frames(p)
+      await p.evaluate(() => window.bento.canvas.setCamera({ x: -100, y: -100, z: 1 }))
+      await frames(p)
+    }
+    /** Press on `id`, move it by (dx, dy) page units at zoom 1, look, then let go. */
+    const hold = async (id, dx, dy, alt = false) => {
+      const m = await midOf(p, id)
+      await p.mouse.move(m.x, m.y)
+      await p.mouse.down()
+      if (alt) await p.keyboard.down('Alt')
+      for (let i = 1; i <= 6; i++) await p.mouse.move(m.x + (dx * i) / 6, m.y + (dy * i) / 6)
+      await frames(p)
+      const seen = await p.evaluate(() => {
+        const c = window.bento.canvas
+        const r = c.root.getBoundingClientRect()
+        return {
+          lines: [...document.querySelectorAll('.d-overlay .d-guide')].map((n) => { const b = n.getBoundingClientRect(); return { x: b.x - r.left, y: b.y - r.top, w: b.width, h: b.height } }),
+          gaps: [...document.querySelectorAll('.d-overlay .d-gap')].map((n) => { const b = n.getBoundingClientRect(); return { x: b.x - r.left, w: b.width } }),
+        }
+      })
+      const screenX = (x) => p.evaluate((x) => window.bento.canvas.toScreen({ x, y: 0 }).x, x)
+      await p.mouse.up()
+      if (alt) await p.keyboard.up('Alt')
+      await frames(p)
+      return { ...seen, screenX }
+    }
+    const depthR = () => p.evaluate(() => window.bento.store.undoDepth)
+
+    // a left edge dragged to within a few units of another's lines up with it,
+    // off the grid; the other has a heavy line, so padded boxes would miss
+    await put([{ ...rect('a', 5, 7), sw: 8 }, rect('b', 300, 300)])
+    const d0 = await depthR()
+    const h1 = await hold('b', -293, 0)
+    const b1 = await item(p, 'b')
+    const x5 = await h1.screenX(5)
+    ok(b1.x === 5 && h1.lines.some((l) => near(l.x, x5, 1) && l.w <= 1.5 && l.h > 80) && await depthR() === d0 + 1,
+      `dragged to x 7, the shape lands on the other's left edge at 5 (not the grid's 0), a guide is drawn there while it holds, and the drag is one step (${JSON.stringify([b1.x, b1.y, h1.lines, x5])})`)
+    const r1 = await rectOf(p, 'b'), ra = await rectOf(p, 'a')
+    ok(near(r1.x, ra.x, 0.5), `the drawn shapes' left edges meet on screen (${r1.x} and ${ra.x})`)
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await item(p, 'b')).x === 300 && (await p.evaluate(() => document.querySelectorAll('.d-overlay .d-guide').length)) === 0, 'one undo puts it back, and no guide is left on screen')
+
+    // Alt suspends the guides as it does the grid
+    const h2 = await hold('b', -293, 0, true)
+    const b2 = await item(p, 'b')
+    ok(b2.x === 7 && h2.lines.length === 0, `with Alt held it lands where it was dropped, with no guide (${JSON.stringify([b2.x, h2.lines.length])})`)
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+
+    // in a row of two, near the middle: equal gaps, both marked, and the tops meet
+    await put([rect('a', 5, 7), rect('c', 405, 7), rect('b', 300, 300)])
+    const h3 = await hold('b', -93, -291)
+    const b3 = await item(p, 'b')
+    ok(b3.x === 205 && b3.y === 7 && h3.gaps.length === 2 && h3.gaps.every((g) => near(g.w, 80, 1)),
+      `between two in a row it lands with 80 on each side and its top on theirs, the two gaps marked (${JSON.stringify([b3.x, b3.y, h3.gaps])})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

@@ -103,5 +103,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **Smart guides.** A shape dragged close to another's edge or middle lands
+  on it, with a guide drawn where they meet, even off the grid; dragged into
+  a row it lands with equal gaps on both sides, or carries on the gap the row
+  already has, and the gaps are marked. They line up the shapes' own outlines,
+  whatever their line weight. Hold Alt to drop a shape exactly where it is.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.
