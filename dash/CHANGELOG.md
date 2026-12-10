@@ -408,6 +408,15 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **A spreadsheet sheet has right-click menus, and rows and columns can be
+  inserted and deleted.** Right-click a cell, a row number or a column letter
+  for Cut, Copy and Paste, Insert rows above or below, Insert columns left or
+  right, Delete, Fill down, Clear contents and Paste special; the labels count
+  the selection ("Delete 2 rows"). Every formula and name in the workbook that
+  points at the sheet moves with the cells, a table placed on the sheet rides
+  along, and one Undo puts it all back. An insert or delete that would cut
+  through a placed table is refused with the reason. Right-clicking a grid
+  used to open the browser's own menu, and there was no way to insert a row.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 
