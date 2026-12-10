@@ -1119,6 +1119,10 @@ try {
       const raw = zlib.inflateSync(Buffer.concat(chunks))
       return '#' + [...raw.subarray(1, 4)].map((b) => b.toString(16).padStart(2, '0')).join('')
     }
+    // An action that cannot be done (a build without this feature) is noted,
+    // not thrown, so every row below still reports for itself.
+    const missed = []
+    const act = async (f) => { try { await f() } catch (e) { missed.push(String(e.message).split('\n')[0]) } }
     const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 3)
     const OCEAN = { accent: '#0a6a94', background: '#e8f2f8', header: 'solid' }
     const loaded = await owner.evaluate((theme) => window.bento.loadDoc({
@@ -1139,6 +1143,7 @@ try {
     writeFileSync(oneFile, await owner.evaluate(() => window.bento.serializeCopy()))
 
     const page = await context.newPage()
+    page.setDefaultTimeout(3000)
     watch(page, 'one at a time')
     await page.goto(pathToFileURL(oneFile).href)
     await page.waitForFunction(() => window.bento?.doc)
@@ -1163,13 +1168,14 @@ try {
       `the owner's default opens it one question at a time, the hidden question not counted (${JSON.stringify({ view: s0.view, shown: s0.shown, progress: s0.progress })})`)
     // geometry: measured boxes, never a style read back
     const vw = page.viewportSize().width
-    ok(s0.root.w >= vw - 1 && s0.head.w <= 721 && Math.abs((s0.head.x + s0.head.w / 2) - vw / 2) < 2 && s0.head.h > 60
+    ok(!!(s0.root && s0.head && s0.bar && s0.card && s0.label) && s0.root.w >= vw - 1 && s0.head.w <= 721 && Math.abs((s0.head.x + s0.head.w / 2) - vw / 2) < 2 && s0.head.h > 60
       && s0.bar.y > s0.head.y + s0.head.h && s0.card.y > s0.bar.y && s0.card.h > 40 && s0.label.x - s0.card.x >= 12 && s0.label.y - s0.card.y >= 12,
     `the themed root spans the page, the header card is a centred column, the bar under it and the question a padded card under that (${JSON.stringify({ root: s0.root, head: s0.head, bar: s0.bar, card: s0.card, label: s0.label })})`)
-    ok(s0.bar.h >= 4 && Math.abs(s0.fill.w - s0.bar.w / 5) <= 2 && s0.fill.x === s0.bar.x,
-      `the progress bar is drawn, a fifth full on question 1 of 5 (${s0.fill.w.toFixed(1)} of ${s0.bar.w.toFixed(1)} px)`)
-    const bg = await pixel(page, 4, s0.head.y + 20)
-    const headPx = await pixel(page, s0.head.x + s0.head.w - 6, s0.head.y + s0.head.h / 2)
+    ok(!!(s0.bar && s0.fill) && s0.bar.h >= 4 && Math.abs(s0.fill.w - s0.bar.w / 5) <= 2 && s0.fill.x === s0.bar.x,
+      `the progress bar is drawn, a fifth full on question 1 of 5 (${s0.fill?.w} of ${s0.bar?.w} px)`)
+    const hb = s0.head ?? { x: 296, y: 65, w: 688, h: 160 }
+    const bg = await pixel(page, 4, hb.y + 20)
+    const headPx = await pixel(page, hb.x + hb.w - 6, hb.y + hb.h / 2)
     const plainPage = await context.newPage()
     await plainPage.goto(pathToFileURL(copyFile).href)
     await plainPage.waitForFunction(() => window.bento?.doc)
@@ -1179,8 +1185,7 @@ try {
       `the theme's colours are the ones on the screen: page ${bg}, solid header ${headPx}; an unthemed copy's page ${plainBg} (the control)`)
 
     // Enter on a note goes on; a required answer stops Enter, in words, with the summary focused
-    await page.locator('.fm-fill-nav .fm-primary:not([type="submit"])').focus()
-    await page.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click()
+    await act(() => page.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click())
     const s1 = await state()
     await page.keyboard.press('Enter')
     const s2 = await page.evaluate(() => ({
@@ -1190,14 +1195,14 @@ try {
     }))
     ok(JSON.stringify(s1.shown) === '["q-a"]' && s1.focus === 'q-a' && JSON.stringify(s2.shown) === '["q-a"]' && s2.summary && s2.focus && /^Error: /.test(s2.err),
       `Next shows the next question with focus in it; Enter on an empty required one stays, with the error summary focused (${JSON.stringify({ s1: s1.shown, s2 })})`)
-    await page.locator('[data-item="q-a"] input').fill('Ada')
+    await act(() => page.locator('[data-item="q-a"] input').fill('Ada'))
     await page.keyboard.press('Enter')
     const anim = await page.evaluate(() => document.getAnimations().length)
     // the card's arrival and the bar's growth run their course before anything is measured
     await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished)))
     const s3 = await state()
-    ok(JSON.stringify(s3.shown) === '["q-b"]' && s3.progress === 'Question 3 of 5' && Math.abs(s3.fill.w - s3.bar.w * 3 / 5) <= 2 && s3.focus === 'q-b',
-      `Enter in a filled field goes on, and the bar follows (${JSON.stringify({ shown: s3.shown, progress: s3.progress, fill: s3.fill.w, bar: s3.bar.w })})`)
+    ok(JSON.stringify(s3.shown) === '["q-b"]' && s3.progress === 'Question 3 of 5' && !!(s3.fill && s3.bar) && Math.abs(s3.fill.w - s3.bar.w * 3 / 5) <= 2 && s3.focus === 'q-b',
+      `Enter in a filled field goes on, and the bar follows (${JSON.stringify({ shown: s3.shown, progress: s3.progress, fill: s3.fill?.w, bar: s3.bar?.w })})`)
 
     // letters pick; a choice that shows a question adds it to the count
     const checked = () => page.evaluate(() => [...document.querySelectorAll('[data-fill] .fm-fill-q input:checked')].map((i) => i.closest('label')?.textContent ?? ''))
@@ -1215,14 +1220,16 @@ try {
     await page.keyboard.type('ab')
     await page.keyboard.press('Shift+Enter')
     await page.keyboard.type('c')
-    const para = await page.locator('[data-item="q-p"] textarea').inputValue()
+    let para = ''
+    await act(async () => { para = await page.locator('[data-item="q-p"] textarea').inputValue() })
     const stillB = await page.evaluate(() => !document.querySelector('[data-item="q-b"]'))
     await page.keyboard.press('Enter')
     const s5 = await state()
     ok(para === 'ab\nc' && stillB && JSON.stringify(s5.shown) === '["q-m"]' && s5.submit && !s5.next && s5.back,
       `a hidden question is skipped; letters type in a paragraph, Shift+Enter is a new line, Enter goes on to the last, which offers Submit (${JSON.stringify({ para, shown: s5.shown })})`)
-    await page.locator('.fm-fill-nav .fm-btn:not(.fm-primary)').click()
-    const back = { shown: (await state()).shown, text: await page.locator('[data-item="q-p"] textarea').inputValue() }
+    await act(() => page.locator('.fm-fill-nav .fm-btn:not(.fm-primary)').click())
+    const back = { shown: (await state()).shown, text: '' }
+    await act(async () => { back.text = await page.locator('[data-item="q-p"] textarea').inputValue() })
     await page.keyboard.press('Enter')
     ok(JSON.stringify(back.shown) === '["q-p"]' && back.text === 'ab\nc', `Back returns to the question before, answer kept (${JSON.stringify(back)})`)
     await page.keyboard.press('b')
@@ -1238,13 +1245,14 @@ try {
 
     // the respondent's switch, motion and reflow
     const again = await context.newPage()
+    again.setDefaultTimeout(3000)
     watch(again, 'one at a time (2)')
     await again.emulateMedia({ reducedMotion: 'reduce' })
     await again.goto(pathToFileURL(oneFile).href)
     await again.waitForFunction(() => window.bento?.doc)
-    await again.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click()
+    await act(() => again.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click())
     const still = await again.evaluate(() => document.getAnimations().length)
-    await again.locator('[data-one-at-a-time]').click()
+    await act(() => again.locator('[data-one-at-a-time]').click())
     const all = await again.evaluate(() => ({
       view: document.querySelector('form[data-fill]')?.dataset.view,
       shown: [...document.querySelectorAll('[data-fill] .fm-fill-q')].map((c) => c.dataset.item),
@@ -1255,7 +1263,7 @@ try {
     ok(anim > 0 && still === 0, `a step is a transition (${anim} running), and none under reduced motion (${still})`)
     ok(all.view === 'pages' && JSON.stringify(all.shown) === '["n1","q-a","q-b","q-p"]' && all.pressed === 'false' && all.focus && all.progress === 'Page 1 of 2',
       `the respondent switches to all of a page at once, focus staying on the switch (${JSON.stringify(all)})`)
-    await again.locator('[data-one-at-a-time]').click()
+    await act(() => again.locator('[data-one-at-a-time]').click())
     await again.setViewportSize({ width: 320, height: 640 })
     const narrow = await again.evaluate(() => ({
       view: document.querySelector('form[data-fill]')?.dataset.view,
@@ -1285,6 +1293,7 @@ try {
     await yp.close()
     ok(note.length === 1 && /accent colour is not used/.test(note[0]) && told === 0,
       `a yellow accent on white is refused; the owner's preview says so and the form copy does not (${JSON.stringify(note)})`)
+    ok(missed.length === 0, `every action of this section could be done (${JSON.stringify(missed)})`)
   }
 
   // ---- 8. the reader's language, and a file that never learns it
