@@ -94,14 +94,32 @@
 .mv-list-count { margin-inline-start: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .mv-rows { flex: 1; min-height: 0; overflow-y: auto; outline: 0; overscroll-behavior: contain; }
 .mv-row {
-  display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px; align-items: start;
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) 26px; align-items: start;
   padding: 9px 8px 9px 4px; border-bottom: 1px solid var(--line);
   cursor: default; position: relative;
 }
 .mv-row:hover { background: var(--hover); }
 .mv-row.mv-open { background: var(--sel); }
 .mv-row.mv-cursor::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--blue); }
-.mv-row-dot { width: 8px; height: 8px; margin: 5px 0 0 5px; border-radius: 50%; }
+.mv-row-lead { position: relative; width: 24px; height: 18px; }
+.mv-row-dot { position: absolute; top: 5px; inset-inline-start: 8px; width: 8px; height: 8px; border-radius: 50%; }
+/* the pick box: on hover, and on every row once anything is picked; it takes the dot's place */
+.mv-pick {
+  position: absolute; top: 0; inset-inline-start: 2px; width: 18px; height: 18px; padding: 0;
+  display: grid; place-items: center; color: transparent; background: var(--field);
+  border: 1.5px solid var(--muted); border-radius: 5px; cursor: pointer; opacity: 0;
+}
+.mv-row:hover .mv-pick, .mv-picking .mv-pick, .mv-pick:focus-visible { opacity: 1; }
+.mv-row:hover .mv-row-dot, .mv-picking .mv-row-dot { opacity: 0; }
+.mv-pick[aria-pressed="true"] { color: #fff; background: var(--blue); border-color: var(--blue); }
+.mv-pick svg { stroke-width: 3; }
+.mv-row.mv-picked { background: color-mix(in srgb, var(--blue) 12%, transparent); }
+/* the bulk bar takes the list head's place */
+.mv-bulk { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; margin-inline-start: -8px; }
+.mv-bulk[hidden] { display: none; }
+.mv-list-head:has(.mv-bulk:not([hidden])) { padding-block: 2px 3px; align-items: center; }
+.mv-bulk-count { font-weight: 650; white-space: nowrap; }
+.mv-list-title[hidden], .mv-list-count[hidden] { display: none; }
 .mv-unread .mv-row-dot { background: var(--blue); }
 .mv-row-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mv-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
