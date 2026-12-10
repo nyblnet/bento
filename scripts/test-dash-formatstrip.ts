@@ -142,6 +142,8 @@ console.log('\n2 · number formats: Excel\'s buttons, read against the workbook'
   ok(fs && fs.workbookSymbol({ sheets: [] }, 'de-DE') === '€' && fs.workbookSymbol({ sheets: [] }, 'en-GB') === '£',
     'a workbook with no currency yet falls back to the viewer\'s locale')
   ok(fs && fs.stripFormat('dec-down', '0', 5, '$') === '0', 'fewer decimals stops at zero places')
+  ok(btn(app, 'currency')?.querySelector('.dx-fmt-txt')?.textContent === '£',
+    `the currency button wears the workbook's currency (${btn(app, 'currency')?.querySelector('.dx-fmt-txt')?.textContent})`)
 }
 
 console.log('\n3 · colours, alignment, wrap and borders')

@@ -375,7 +375,18 @@ export function installFormatStrip(root: HTMLElement, store: Store, grid: Grid, 
       run(cmd as StripCmd)
     })
   }
-  store.on('doc', refresh)
+  // The ¤ button wears the currency it will write — the workbook's own (£ in
+  // a £ book), else the viewer's. Re-read when the document changes, not per
+  // selection move: it is a scan, bounded, but a scan.
+  const showSymbol = (): void => {
+    const g = strip?.querySelector<HTMLElement>('[data-fmt="currency"] .dx-fmt-txt')
+    if (!g) return
+    const sym = workbookSymbol(store.doc, typeof navigator === 'undefined' ? undefined : navigator.language).trim()
+    const face = sym.length <= 2 ? sym : sym.slice(0, 2)
+    if (g.textContent !== face) g.textContent = face
+  }
+  store.on('doc', () => { showSymbol(); refresh() })
+  showSymbol()
   refresh()
   return { refresh, run }
 }
