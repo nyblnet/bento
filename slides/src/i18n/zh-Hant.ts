@@ -1221,6 +1221,8 @@ export const zhHant: Catalog = {
   "Save without password": "不使用密碼儲存",
   "Save with password…": "使用密碼儲存…",
   "Print or save as PDF…": "列印或存成 PDF…",
+  "Print with click steps…": "依點擊步驟列印…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "每張投影片一頁,每個點擊步驟再增加一頁 — 瀏覽器列印對話框可儲存為 PDF。",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "每張投影片各佔一頁 — 瀏覽器的列印對話框可存成 PDF。",
   "Document properties…": "文件屬性…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "標題、作者、公司、主旨、活動和關鍵字 — {{author}} 等由此填入。",

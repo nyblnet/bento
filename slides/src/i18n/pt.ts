@@ -1219,6 +1219,8 @@ export const pt: Catalog = {
   "Save without password": "Salvar sem senha",
   "Save with password…": "Salvar com senha…",
   "Print or save as PDF…": "Imprimir ou salvar como PDF…",
+  "Print with click steps…": "Imprimir com passos de clique…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Cada slide na sua própria página, mais uma página por passo de clique — a caixa de impressão do navegador guarda um PDF.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Cada slide na própria página — a janela de impressão do navegador salva um PDF.",
   "Document properties…": "Propriedades do documento…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Título, autor, empresa, assunto, evento e palavras-chave — {{author}} e os outros vêm daqui.",

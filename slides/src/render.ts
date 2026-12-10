@@ -8,6 +8,7 @@ import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/
 import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement } from './model'
 import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
 import { chartSnapshotSvg } from './charts'
+import { shownAt } from './steps'
 import { renderMath as mathsLite, mathError } from './maths/index.ts'
 import { resolveMathHtml } from './maths/delimiters.ts'
 import { renderCodeInto } from './code'
@@ -37,6 +38,9 @@ export interface RenderOpts {
    *  "spaces" for `$ x^2 $`). Thumbnails, present, print and the static
    *  preview never pass it, so the hint never leaves the editor. */
   mathHint?: (what: string) => string
+  /** PRINT only: draw the slide at this click step (elements above it
+   *  hidden). Absent draws every element — the final state. */
+  step?: number
 }
 
 /** Values dynamic field tokens resolve against, computed per slide. */
@@ -1057,6 +1061,7 @@ export function renderSlide(slide: Slide, doc: BentoDoc, opts: RenderOpts = {}):
   const hidden = flagged(slide, 'hidden') // a hidden frame hides what is inside it
   for (const el of slide.elements) {
     if (hidden.has(el.id)) continue
+    if (opts.step !== undefined && !shownAt(el, opts.step)) continue
     const node = renderElement(el, doc, { ...opts, fields })
     // a child of a clipping frame (layout.ts) shows only what lies inside it
     const clip = frameClip(el, byId)

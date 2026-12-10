@@ -1357,6 +1357,8 @@ export const strings: Catalog = {
   "Save without password": "Açar sözsüz ýatda sakla",
   "Save with password…": "Açar söz bilen ýatda sakla…",
   "Print or save as PDF…": "Çap et ýa-da PDF hökmünde sakla…",
+  "Print with click steps…": "Basym ädimleri bilen çap et…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Her slaýd öz sahypasynda, goşmaça her basym ädimi üçin bir sahypa — brauzeriň çap dialogy PDF ýazýar.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Her slaýd öz sahypasynda — brauzeriň çap penjiresi PDF saklaýar.",
   "Document properties…": "Resminamanyň aýratynlyklary…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Ady, awtor, kompaniýa, tema, çäre we açar sözler — {{author}} we beýlekiler şu ýerden doldurylýar.",

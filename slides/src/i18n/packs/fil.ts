@@ -1354,6 +1354,8 @@ export const strings: Catalog = {
   "Save without password": "I-save nang walang password",
   "Save with password…": "I-save nang may password…",
   "Print or save as PDF…": "I-print o i-save bilang PDF…",
+  "Print with click steps…": "I-print kasama ng mga hakbang ng pag-click…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Bawat slide sa sariling pahina, dagdag ang isang pahina sa bawat hakbang ng pag-click — nagse-save ng PDF ang print dialog ng browser.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Bawat slide sa sariling pahina — nagse-save ng PDF ang print dialog ng browser.",
   "Document properties…": "Mga katangian ng dokumento…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Pamagat, may-akda, kumpanya, paksa, event at mga keyword — dito kinukuha ang {{author}} at iba pa.",
