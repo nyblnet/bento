@@ -143,6 +143,12 @@ export interface KeySpec {
    * cannot be expressed with `mod`.
    */
   ctrl?: boolean;
+  /**
+   * What the shortcut does, in words, for a list of shortcuts (a "?" overlay,
+   * a menu's hint). Pass `() => t('…')`, as for every other label here.
+   * Unlabelled keys still work; they just do not appear in such a list.
+   */
+  label?: Label;
   run(ctx: FeatureContext): void;
 }
 
@@ -195,11 +201,47 @@ export const panels = (side: 'left' | 'right' = 'left'): PanelSpec[] =>
   byOrder(PANELS.filter(p => (p.side ?? 'left') === side));
 export const keys = (): KeySpec[] => KEYS;
 
+const onMac = (): boolean =>
+  typeof navigator !== 'undefined'
+  && /mac/i.test((navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform
+                 ?? navigator.platform ?? '');
+
+/**
+ * Is `k` the key this event pressed?
+ *
+ * Usually by `e.key`. But Option on a Mac and Shift everywhere change the
+ * CHARACTER a key types: ⌘⌥1 reports "¡", ⌘⇧7 "&" (or "/" on a German
+ * layout), so a shortcut on a digit or a letter with those modifiers never
+ * matched by name. For those the physical key (`e.code`) decides. Not for Alt
+ * off the Mac: there Ctrl+Alt is AltGr on most European layouts, and AltGr+7
+ * is how a German keyboard types "{". A layout that turns the key into
+ * another character is typing, never a shortcut.
+ */
+function sameKey(k: KeySpec, e: KeyboardEvent): boolean {
+  if (k.key === e.key.toLowerCase()) return true;
+  if (!/^[a-z0-9]$/.test(k.key)) return false;
+  if (e.code !== (/[0-9]/.test(k.key) ? 'Digit' : 'Key') + k.key.toUpperCase()) return false;
+  return onMac() ? e.altKey || e.shiftKey : e.shiftKey && !e.altKey;
+}
+
+/** How a shortcut is written for this platform: ⌘⌥1 on a Mac, Ctrl+Alt+1 elsewhere. */
+export function keyText(k: KeySpec): string {
+  const name = k.key === 'enter' ? '⏎' : k.key === 'arrowup' ? '↑' : k.key === 'arrowdown' ? '↓' : k.key.toUpperCase();
+  if (onMac()) {
+    return (k.ctrl ? '⌃' : '') + (k.alt ? '⌥' : '') + (k.shift ? '⇧' : '') + (k.mod ? '⌘' : '') + name;
+  }
+  return [k.ctrl || k.mod ? 'Ctrl' : '', k.alt ? 'Alt' : '', k.shift ? 'Shift' : '', name].filter(Boolean).join('+');
+}
+
+/** Every shortcut that says what it does, in registration order: label and keys. */
+export const shortcutList = (): Array<{ label: string; keys: string }> =>
+  KEYS.filter(k => k.label).map(k => ({ label: text(k.label!), keys: keyText(k) }));
+
 /** Does this event match a registered shortcut? Returns the first match. */
 export function matchKey(e: KeyboardEvent): KeySpec | undefined {
   const mod = e.metaKey || e.ctrlKey;
   return KEYS.find(k => {
-    if (k.key !== e.key.toLowerCase()) return false;
+    if (!sameKey(k, e)) return false;
     if (!!k.shift !== e.shiftKey || !!k.alt !== e.altKey) return false;
     // `ctrl` asks for Control SPECIFICALLY — and not Command, or a Mac user
     // pressing ⌘⇧↑ (select to the start of the document) would move a block.
