@@ -3,7 +3,7 @@
   "$id": "https://bento.page/schema/slides.json",
   "title": "bento/slides document",
   "description": "The #bento-doc JSON of a Bento Slides file, generated from the app's validation tables. Guide: https://bento.page/agents.md",
-  "x-bento-version": "1.3.1",
+  "x-bento-version": "1.3.2",
   "$ref": "#/$defs/doc",
   "$defs": {
     "prop-fx": {
@@ -944,6 +944,11 @@
         "hidden": {
           "type": "boolean"
         },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
+        },
         "id": {
           "type": "string",
           "maxLength": 200,
@@ -1553,6 +1558,11 @@
         "hidden": {
           "type": "boolean"
         },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
+        },
         "id": {
           "type": "string",
           "maxLength": 200,
@@ -1791,6 +1801,11 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
         },
         "id": {
           "type": "string",
@@ -2032,6 +2047,11 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
         },
         "id": {
           "type": "string",
@@ -2396,6 +2416,11 @@
         "hidden": {
           "type": "boolean"
         },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
+        },
         "id": {
           "type": "string",
           "maxLength": 200,
@@ -2636,6 +2661,11 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
         },
         "id": {
           "type": "string",
@@ -2905,6 +2935,11 @@
         "hidden": {
           "type": "boolean"
         },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
+        },
         "id": {
           "type": "string",
           "maxLength": 200,
@@ -3171,6 +3206,11 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "html": {
+          "type": "string",
+          "maxLength": 65536,
+          "description": "kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn"
         },
         "id": {
           "type": "string",

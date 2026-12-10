@@ -1379,4 +1379,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Áp dụng cho cả bản trình bày. Hiện trên thanh trên cùng của trình soạn thảo thay cho bento/slides. Để trống để chỉ hiện logo.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Áp dụng cho cả bản trình bày. Hình ảnh hiện trên thanh trên cùng của trình soạn thảo thay cho dấu bento/slides. Được lưu trong tệp.",
   "Optional. Used instead of Logo when the editor is dark.": "Không bắt buộc. Dùng thay cho Logo khi trình soạn thảo ở chế độ tối.",
+  "Kept because someone else changed it": "Đã giữ lại vì người khác đã thay đổi nó",
 }

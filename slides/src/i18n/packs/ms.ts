@@ -1382,4 +1382,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Untuk seluruh dek. Dipaparkan di bar atas editor menggantikan bento/slides. Biarkan kosong untuk memaparkan logo sahaja.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Untuk seluruh dek. Gambar yang dipaparkan di bar atas editor menggantikan tanda bento/slides. Ia disimpan dalam fail.",
   "Optional. Used instead of Logo when the editor is dark.": "Pilihan. Digunakan menggantikan Logo apabila editor gelap.",
+  "Kept because someone else changed it": "Dikekalkan kerana orang lain telah mengubahnya",
 }

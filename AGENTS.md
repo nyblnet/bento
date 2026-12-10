@@ -92,6 +92,11 @@ are in `docs/DECISIONS.md` — don't reopen them.
 
 ## Authoring a deck as an agent: the compact form
 
+A deck that has been shared live (`collab.sync` in its `#bento-doc` block) is
+not edited in place: use `scripts/bento-edit.ts` (published as
+`https://bento.page/tools/bento-edit.mjs`), or a later open can put the old
+text back. `docs/agents.md` (File harness) has the commands.
+
 The JSON in `#bento-doc` is the full document: every element carries every
 field, including a dozen defaults no author chose. Write the **compact** form
 instead — `"compact": true` at the top level, and leave out every field that
