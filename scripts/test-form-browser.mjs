@@ -1100,7 +1100,10 @@ try {
   // ---- 6b. the builder: an outline, the form as a canvas, an inspector, and
   //      the insert tools in the bar (on the "Every type" form section 6 loaded)
   {
-    await owner.locator('[data-tab="build"]').click()
+    // every gesture is time-limited and its failure left to the row that reads
+    // the result: on a build without this builder each row fails, none hangs
+    const tap = (loc) => loc.click({ timeout: 3000 }).catch(() => {})
+    await tap(owner.locator('[data-tab="build"]'))
     const geo = await owner.evaluate(() => {
       const r = (s) => document.querySelector(s)?.getBoundingClientRect()
       const o = r('.fmb-outline'), c = r('.fmb-canvas'), i = r('.fmb-insp')
@@ -1109,7 +1112,7 @@ try {
     ok(!!geo && geo.o[2] > 150 && geo.c[2] > 300 && geo.i[2] > 200 && geo.o[1] <= geo.c[0] + 1 && geo.c[1] <= geo.i[0] + 1,
       `the builder lays out an outline, the canvas and an inspector side by side (${JSON.stringify(geo)})`)
 
-    await owner.locator('[data-item="t-rt"] .fmb-card-hit').click()
+    await tap(owner.locator('[data-item="t-rt"] .fmb-card-hit'))
     const picked = await owner.evaluate(() => ({
       on: [...document.querySelectorAll('.fmb-card.on')].map((c) => c.dataset.item).join(','),
       focus: document.activeElement?.dataset?.k ?? '',
@@ -1119,7 +1122,7 @@ try {
     ok(picked.on === 't-rt' && picked.focus === 't-rt|label' && picked.who === 'Question 2' && picked.row === 'true',
       `a click on a card selects it everywhere: the card, its outline row and the inspector, with the caret in its label (${JSON.stringify(picked)})`)
 
-    await owner.locator('.fm-tool[data-add="date"]').click()
+    await tap(owner.locator('.fm-tool[data-add="date"]'))
     const added = await owner.evaluate(() => {
       const items = window.bento.doc.pages[0].items
       return { types: items.slice(0, 3).map((i) => i.type).join(','), id: items[2]?.id, on: document.querySelector('.fmb-card.on')?.dataset.item, focus: document.activeElement?.dataset?.k ?? '' }
@@ -1127,17 +1130,17 @@ try {
     ok(added.types === 'yesno,rating,date' && added.on === added.id && added.focus === `${added.id}|label`,
       `the bar's Date tool adds a date question right after the selected one, selected, with the caret in its label (${JSON.stringify(added)})`)
 
-    await owner.evaluate(() => { document.activeElement.__same = true })
+    await owner.evaluate(() => { if (document.activeElement) document.activeElement.__same = true })
     await owner.keyboard.type('When')
     const typed = await owner.evaluate((id) => ({
-      label: window.bento.doc.pages[0].items[2].label,
+      label: window.bento.doc.pages[0].items[2]?.label,
       row: document.querySelector(`[data-row="${id}"] .fmb-row-label`)?.textContent,
       same: document.activeElement?.__same === true,
     }), added.id)
     ok(typed.label === 'When' && typed.row === 'When' && typed.same,
       `typing in a card renames its outline row as it goes, and never redraws the field being typed in (${JSON.stringify(typed)})`)
 
-    await owner.locator(`[data-row="${added.id}"]`).focus()
+    await owner.locator(`[data-row="${added.id}"]`).focus({ timeout: 3000 }).catch(() => {})
     await owner.keyboard.press('Alt+ArrowUp')
     const moved = await owner.evaluate(() => window.bento.doc.pages[0].items.slice(0, 3).map((i) => i.type).join(','))
     const stillOn = await owner.evaluate(() => document.activeElement?.dataset?.row ?? '')
@@ -1146,9 +1149,9 @@ try {
     ok(moved === 'yesno,date,rating' && stillOn === added.id && undone === 'yesno,rating,date',
       `Alt+Up on an outline row moves the question up and keeps focus on its row; undo puts it back (${moved} → ${undone}, focus ${stillOn})`)
 
-    await owner.locator(`[data-row="${added.id}"]`).click()
-    await owner.locator('.fmb-tab', { hasText: 'Logic' }).click()
-    await owner.locator('.fmb-insp .fm-build-cond > button').first().click()
+    await tap(owner.locator(`[data-row="${added.id}"]`))
+    await tap(owner.locator('.fmb-tab', { hasText: 'Logic' }))
+    await tap(owner.locator('.fmb-insp .fm-build-cond > button').first())
     const cond = await owner.evaluate((id) => ({
       showIf: window.bento.doc.pages[0].items.find((i) => i.id === id)?.showIf,
       badge: !!document.querySelector(`[data-row="${id}"] .fmb-badge-branch`),
