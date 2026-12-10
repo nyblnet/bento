@@ -46,6 +46,16 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. a theme and one question at a time: the theme's colours are the ones
+//      on the screen (read from rendered pixels, against an unthemed control);
+//      the header, the cards and the progress bar are drawn where they belong
+//      (measured boxes, never a style read back); one at a time, Enter goes
+//      on, a required answer stops it with the error summary focused, a letter
+//      picks an option and never while typing, Shift+Enter is a new line, a
+//      hidden question is skipped, Back keeps answers, the transition runs and
+//      is gone under reduced motion, nothing scrolls sideways at 320px, the
+//      respondent can switch to all at once, and the response is sealed and
+//      read by the owner file; a theme the owner's preview cannot use says so.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1093,6 +1103,199 @@ try {
     ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
       'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
   }
+  // ---- 12. a theme, and one question at a time
+  {
+    const zlib = await import('node:zlib')
+    /** The colour on the screen at (x, y): one rendered pixel, decoded. A 1×1
+     *  PNG's single row is its own pixel under every filter type. */
+    const pixel = async (page, x, y) => {
+      const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 }, scale: 'css' })
+      const chunks = []
+      for (let i = 8; i < png.length;) {
+        const len = png.readUInt32BE(i), type = png.toString('ascii', i + 4, i + 8)
+        if (type === 'IDAT') chunks.push(png.subarray(i + 8, i + 8 + len))
+        i += 12 + len
+      }
+      const raw = zlib.inflateSync(Buffer.concat(chunks))
+      return '#' + [...raw.subarray(1, 4)].map((b) => b.toString(16).padStart(2, '0')).join('')
+    }
+    // An action that cannot be done (a build without this feature) is noted,
+    // not thrown, so every row below still reports for itself.
+    const missed = []
+    const act = async (f) => { try { await f() } catch (e) { missed.push(String(e.message).split('\n')[0]) } }
+    const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 3)
+    const OCEAN = { accent: '#0a6a94', background: '#e8f2f8', header: 'solid' }
+    const loaded = await owner.evaluate((theme) => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000001a7', title: 'One at a time',
+      collect: { ...window.bento.doc.collect }, theme, settings: { oneAtATime: true },
+      pages: [{ id: 'p1', items: [
+        { id: 'n1', type: 'note', label: 'Hello there.' },
+        { id: 'q-a', type: 'text', label: 'Name', required: true },
+        { id: 'q-b', type: 'choice', label: 'Pick', required: true, options: [{ id: 'o1', label: 'Alpha' }, { id: 'o2', label: 'Bravo' }, { id: 'o3', label: 'Charlie' }] },
+        { id: 'q-h', type: 'text', label: 'Why Charlie', showIf: { all: [{ q: 'q-b', op: 'is', v: 'o3' }] } },
+        { id: 'q-p', type: 'paragraph', label: 'Notes' },
+      ] }, { id: 'p2', items: [
+        { id: 'q-m', type: 'multi', label: 'Extras', options: [{ id: 'x', label: 'Xray' }, { id: 'y', label: 'Yankee' }] },
+      ] }],
+    }), OCEAN)
+    ok(loaded === true, 'loadDoc takes a form with a theme and settings.oneAtATime')
+    const oneFile = join(tmp, 'one-at-a-time.bento.html')
+    writeFileSync(oneFile, await owner.evaluate(() => window.bento.serializeCopy()))
+
+    const page = await context.newPage()
+    page.setDefaultTimeout(3000)
+    watch(page, 'one at a time')
+    await page.goto(pathToFileURL(oneFile).href)
+    await page.waitForFunction(() => window.bento?.doc)
+    const state = () => page.evaluate(() => {
+      const box = (el) => { const r = el?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null }
+      const cards = [...document.querySelectorAll('[data-fill] .fm-fill-q')]
+      return {
+        view: document.querySelector('form[data-fill]')?.dataset.view,
+        shown: cards.map((c) => c.dataset.item),
+        progress: document.querySelector('.fm-fill-progress-text')?.textContent ?? '',
+        bar: box(document.querySelector('.fm-fill-bar')), fill: box(document.querySelector('.fm-fill-bar-fill')),
+        root: box(document.querySelector('.fm-fill')), head: box(document.querySelector('.fm-fill-head')),
+        card: box(cards[0]), label: box(cards[0]?.querySelector('.fm-fill-label, .fm-fill-note-text')),
+        focus: document.activeElement?.closest('[data-item]')?.dataset.item ?? document.activeElement?.className ?? '',
+        next: !document.querySelector('.fm-fill-nav .fm-primary:not([type="submit"])')?.hidden,
+        submit: !document.querySelector('.fm-fill-nav [type="submit"]')?.hidden,
+        back: !document.querySelector('.fm-fill-nav .fm-btn:not(.fm-primary)')?.hidden,
+      }
+    })
+    const s0 = await state()
+    ok(s0.view === 'one' && JSON.stringify(s0.shown) === '["n1"]' && s0.progress === 'Question 1 of 5' && !s0.back && s0.next && !s0.submit,
+      `the owner's default opens it one question at a time, the hidden question not counted (${JSON.stringify({ view: s0.view, shown: s0.shown, progress: s0.progress })})`)
+    // geometry: measured boxes, never a style read back
+    const vw = page.viewportSize().width
+    ok(!!(s0.root && s0.head && s0.bar && s0.card && s0.label) && s0.root.w >= vw - 1 && s0.head.w <= 721 && Math.abs((s0.head.x + s0.head.w / 2) - vw / 2) < 2 && s0.head.h > 60
+      && s0.bar.y > s0.head.y + s0.head.h && s0.card.y > s0.bar.y && s0.card.h > 40 && s0.label.x - s0.card.x >= 12 && s0.label.y - s0.card.y >= 12,
+    `the themed root spans the page, the header card is a centred column, the bar under it and the question a padded card under that (${JSON.stringify({ root: s0.root, head: s0.head, bar: s0.bar, card: s0.card, label: s0.label })})`)
+    ok(!!(s0.bar && s0.fill) && s0.bar.h >= 4 && Math.abs(s0.fill.w - s0.bar.w / 5) <= 2 && s0.fill.x === s0.bar.x,
+      `the progress bar is drawn, a fifth full on question 1 of 5 (${s0.fill?.w} of ${s0.bar?.w} px)`)
+    const hb = s0.head ?? { x: 296, y: 65, w: 688, h: 160 }
+    const bg = await pixel(page, 4, hb.y + 20)
+    const headPx = await pixel(page, hb.x + hb.w - 6, hb.y + hb.h / 2)
+    const plainPage = await context.newPage()
+    await plainPage.goto(pathToFileURL(copyFile).href)
+    await plainPage.waitForFunction(() => window.bento?.doc)
+    const plainBg = await pixel(plainPage, 4, 200)
+    await plainPage.close()
+    ok(near(bg, OCEAN.background) && near(headPx, OCEAN.accent) && near(plainBg, '#f5f7fa'),
+      `the theme's colours are the ones on the screen: page ${bg}, solid header ${headPx}; an unthemed copy's page ${plainBg} (the control)`)
+
+    // Enter on a note goes on; a required answer stops Enter, in words, with the summary focused
+    await act(() => page.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click())
+    const s1 = await state()
+    await page.keyboard.press('Enter')
+    const s2 = await page.evaluate(() => ({
+      shown: [...document.querySelectorAll('[data-fill] .fm-fill-q')].map((c) => c.dataset.item),
+      summary: !document.querySelector('.fm-fill-summary')?.hidden, focus: document.activeElement?.classList.contains('fm-fill-summary'),
+      err: document.querySelector('[data-item="q-a"] .fm-fill-err')?.textContent ?? '',
+    }))
+    ok(JSON.stringify(s1.shown) === '["q-a"]' && s1.focus === 'q-a' && JSON.stringify(s2.shown) === '["q-a"]' && s2.summary && s2.focus && /^Error: /.test(s2.err),
+      `Next shows the next question with focus in it; Enter on an empty required one stays, with the error summary focused (${JSON.stringify({ s1: s1.shown, s2 })})`)
+    await act(() => page.locator('[data-item="q-a"] input').fill('Ada'))
+    await page.keyboard.press('Enter')
+    const anim = await page.evaluate(() => document.getAnimations().length)
+    // the card's arrival and the bar's growth run their course before anything is measured
+    await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished)))
+    const s3 = await state()
+    ok(JSON.stringify(s3.shown) === '["q-b"]' && s3.progress === 'Question 3 of 5' && !!(s3.fill && s3.bar) && Math.abs(s3.fill.w - s3.bar.w * 3 / 5) <= 2 && s3.focus === 'q-b',
+      `Enter in a filled field goes on, and the bar follows (${JSON.stringify({ shown: s3.shown, progress: s3.progress, fill: s3.fill?.w, bar: s3.bar?.w })})`)
+
+    // letters pick; a choice that shows a question adds it to the count
+    const checked = () => page.evaluate(() => [...document.querySelectorAll('[data-fill] .fm-fill-q input:checked')].map((i) => i.closest('label')?.textContent ?? ''))
+    await page.keyboard.press('b')
+    const b = await checked()
+    await page.keyboard.press('c')
+    const c = { picked: await checked(), progress: (await state()).progress }
+    await page.keyboard.press('a')
+    const a = { picked: await checked(), progress: (await state()).progress }
+    ok(JSON.stringify(b) === '["BBravo"]' && JSON.stringify(c.picked) === '["CCharlie"]' && c.progress === 'Question 3 of 6'
+      && JSON.stringify(a.picked) === '["AAlpha"]' && a.progress === 'Question 3 of 5',
+    `a letter picks the option beside it, and a choice that shows a question counts it (${JSON.stringify({ b, c, a })})`)
+    await page.keyboard.press('Enter')
+    // in a paragraph a letter is typed, Shift+Enter is a new line, and Enter goes on
+    await page.keyboard.type('ab')
+    await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type('c')
+    let para = ''
+    await act(async () => { para = await page.locator('[data-item="q-p"] textarea').inputValue() })
+    const stillB = await page.evaluate(() => !document.querySelector('[data-item="q-b"]'))
+    await page.keyboard.press('Enter')
+    const s5 = await state()
+    ok(para === 'ab\nc' && stillB && JSON.stringify(s5.shown) === '["q-m"]' && s5.submit && !s5.next && s5.back,
+      `a hidden question is skipped; letters type in a paragraph, Shift+Enter is a new line, Enter goes on to the last, which offers Submit (${JSON.stringify({ para, shown: s5.shown })})`)
+    await act(() => page.locator('.fm-fill-nav .fm-btn:not(.fm-primary)').click())
+    const back = { shown: (await state()).shown, text: '' }
+    await act(async () => { back.text = await page.locator('[data-item="q-p"] textarea').inputValue() })
+    await page.keyboard.press('Enter')
+    ok(JSON.stringify(back.shown) === '["q-p"]' && back.text === 'ab\nc', `Back returns to the question before, answer kept (${JSON.stringify(back)})`)
+    await page.keyboard.press('b')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const code = await page.evaluate(() => document.querySelector('[data-response-code]')?.value ?? '')
+    const got = await owner.evaluate((x) => window.bento.importResponses([x]), code)
+    // rows end in CRLF; the new line typed in the paragraph is a bare LF inside quotes
+    const csvLines = (await owner.evaluate(() => window.bento.toCSV())).split('\r\n')
+    const row = csvLines.find((l) => l.includes(',Ada,Alpha,')) ?? ''
+    ok(code.length > 40 && got.added === 1 && csvLines[0].endsWith(',Notes,Extras: Xray,Extras: Yankee') && row.endsWith(',Ada,Alpha,,"ab\nc",FALSE,TRUE'),
+      `on the last question a letter ticks a box and Enter submits; the sealed response reads in the owner file (${JSON.stringify(got)} ${JSON.stringify(row.slice(-60))})`)
+
+    // the respondent's switch, motion and reflow
+    const again = await context.newPage()
+    again.setDefaultTimeout(3000)
+    watch(again, 'one at a time (2)')
+    await again.emulateMedia({ reducedMotion: 'reduce' })
+    await again.goto(pathToFileURL(oneFile).href)
+    await again.waitForFunction(() => window.bento?.doc)
+    await act(() => again.locator('.fm-fill-nav .fm-primary:not([type="submit"])').click())
+    const still = await again.evaluate(() => document.getAnimations().length)
+    await act(() => again.locator('[data-one-at-a-time]').click())
+    const all = await again.evaluate(() => ({
+      view: document.querySelector('form[data-fill]')?.dataset.view,
+      shown: [...document.querySelectorAll('[data-fill] .fm-fill-q')].map((c) => c.dataset.item),
+      pressed: document.querySelector('[data-one-at-a-time]')?.getAttribute('aria-pressed'),
+      focus: document.activeElement?.hasAttribute('data-one-at-a-time'),
+      progress: document.querySelector('.fm-fill-progress-text')?.textContent,
+    }))
+    ok(anim > 0 && still === 0, `a step is a transition (${anim} running), and none under reduced motion (${still})`)
+    ok(all.view === 'pages' && JSON.stringify(all.shown) === '["n1","q-a","q-b","q-p"]' && all.pressed === 'false' && all.focus && all.progress === 'Page 1 of 2',
+      `the respondent switches to all of a page at once, focus staying on the switch (${JSON.stringify(all)})`)
+    await act(() => again.locator('[data-one-at-a-time]').click())
+    await again.setViewportSize({ width: 320, height: 640 })
+    const narrow = await again.evaluate(() => ({
+      view: document.querySelector('form[data-fill]')?.dataset.view,
+      wide: document.documentElement.scrollWidth,
+      rows: [...document.querySelectorAll('.fm-fill-head button, .fm-fill-nav button:not([hidden])')].map((b) => Math.round(b.getBoundingClientRect().height)),
+    }))
+    ok(narrow.view === 'one' && narrow.wide <= 320 && narrow.rows.every((h) => h >= 44),
+      `and back; at 320px nothing scrolls sideways and every button is at least 44px tall (${JSON.stringify(narrow)})`)
+    await again.close()
+    await page.close()
+
+    // the owner's preview says when a theme's colour is not used; a respondent is not told
+    await owner.evaluate(() => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.theme = { accent: '#ffff00' }
+      window.bento.loadDoc(d)
+    })
+    await owner.locator('[data-tab="preview"]').click()
+    const note = await owner.evaluate(() => [...document.querySelectorAll('.fm-fill-themenote')].filter((e) => !e.hidden && e.getClientRects().length).map((e) => e.textContent))
+    const yellowFile = join(tmp, 'yellow.bento.html')
+    writeFileSync(yellowFile, await owner.evaluate(() => window.bento.serializeCopy()))
+    await owner.locator('[data-tab="build"]').click()
+    const yp = await context.newPage()
+    await yp.goto(pathToFileURL(yellowFile).href)
+    await yp.waitForFunction(() => window.bento?.doc)
+    const told = await yp.evaluate(() => [...document.querySelectorAll('.fm-fill-themenote')].filter((e) => !e.hidden).length)
+    await yp.close()
+    ok(note.length === 1 && /accent colour is not used/.test(note[0]) && told === 0,
+      `a yellow accent on white is refused; the owner's preview says so and the form copy does not (${JSON.stringify(note)})`)
+    ok(missed.length === 0, `every action of this section could be done (${JSON.stringify(missed)})`)
+  }
+
   // ---- 8. the reader's language, and a file that never learns it
   const openIn = async (ctx, url, name) => {
     const page = await ctx.newPage()
