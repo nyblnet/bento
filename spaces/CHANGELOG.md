@@ -1406,6 +1406,18 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   date. The line above the grid states the order, for example "Dated by the
   journal date, then Due, Start."
 
+- **Every menu row is one line, as in slides.** The `/` menu drew each kind
+  of block on two lines, its name over a sentence, so a laptop screen showed
+  ten kinds; it shows nearly twice that now. The name stands alone, a Markdown
+  trigger (`#`, `1.`, `---`) sits at the row's end where the kind has one, and
+  the sentence is the row's tooltip and its screen-reader description. Typing
+  in the filter still matches it, so "warning" finds Callout. The page's ⋯
+  menu, a view's source and filter menus and the design picker follow the same
+  rule. Where a row reports something rather than describing itself (the
+  design a page wears, which way a view is sorted, a field's type), that value
+  sits at the row's end. A sorted row now shows the direction it IS sorted,
+  where it used to show the direction a click would switch to.
+
 ## [0.1.0] — 2026-08-03
 
 First release.
