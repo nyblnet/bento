@@ -19,6 +19,10 @@
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
+// Undo gives back the same document, not the same text: a slide or element it
+// re-creates may list its keys in another order, and `modified` keeps the time
+// of the last change. So rows about what undo restores compare the content.
+const content = (json) => { const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v; const d = JSON.parse(json); if (d && !Array.isArray(d)) delete d.modified; return JSON.stringify(canon(d)) }
 let failures = 0
 function ok(cond, msg) {
   checks++
@@ -86,7 +90,7 @@ try {
   list = await els()
   ok(!at(list, f.id) && !at(list, 'b') && !list.length, 'deleting the frame deletes what is in it (Figma); Remove auto layout is how to unwrap')
   for (let i = 0; i < 4; i++) { await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(100) }
-  ok(JSON.stringify(await els()) === before, 'undoing back past ⇧A restores the slide exactly')
+  ok(content(JSON.stringify(await els())) === content(before), 'undoing back past ⇧A restores the slide exactly')
 
   // a clip frame, from a file: the overflowing child is clipped on the canvas
   await p.evaluate((els) => {
