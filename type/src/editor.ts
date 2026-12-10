@@ -20,12 +20,13 @@
 
 import { renderBody, renderBlock, readBlock, isNoteAtom, TAG } from './render.ts';
 import { fillFields } from './fields.ts';
-import { toggleMark, activeAt, setFont, fontAcross, type MarkType, type FontAttrs } from './inline.ts';
+import { toggleMark, activeAt, setFont, fontAcross, normalize, type Mark, type MarkType, type FontAttrs } from './inline.ts';
 import { isList, uid, spliceText, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
 import type { Store } from './store.ts';
 import { commentsOnEdit, commentsOnSplit, commentsOnMerge } from './comments.ts';
 import { knownAuthor } from './comments.ts';
 import { tracking, trackEdit, editSpan, caretAfter } from './track.ts';
+import { readTransfer, accepted, toClipboard, CLIP_MIME, type Frag } from './paste.ts';
 
 export interface Caret { id: string; at: number; to?: number }
 
@@ -50,6 +51,9 @@ export class Editor {
     host.addEventListener('beforeinput', this.#beforeInput);
     host.addEventListener('input', this.#input);
     host.addEventListener('keydown', this.#keydown);
+    host.addEventListener('paste', this.#paste);
+    host.addEventListener('copy', this.#copy);
+    host.addEventListener('cut', this.#cut);
     document.addEventListener('selectionchange', this.#selectionChange);
   }
 
@@ -216,6 +220,27 @@ export class Editor {
    * split is intercepted and the new block gets a fresh id here.
    */
   #beforeInput = (e: InputEvent): void => {
+    // Paste and drop are model edits, always (see #insertTransfer). A paste
+    // normally never gets here — the `paste` event takes it first — so this
+    // is the drop, and any paste a browser delivers only as an input event.
+    if (e.inputType.startsWith('insertFromPaste') || e.inputType === 'insertFromDrop') {
+      e.preventDefault();
+      if (this.store.locked) return;
+      if (e.inputType === 'insertFromDrop') {
+        // the drop point, not wherever the selection was when the drag began
+        const t = e.getTargetRanges?.()[0];
+        if (t) {
+          const r = document.createRange();
+          r.setStart(t.startContainer, t.startOffset);
+          r.setEnd(t.endContainer, t.endOffset);
+          const sel = getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(r);
+        }
+      }
+      this.#insertTransfer(e.dataTransfer);
+      return;
+    }
     // A selection the single-block path cannot follow — one that crosses
     // blocks, or one with an end outside every block (Select All over a
     // document that starts or ends with a table) — is
@@ -228,21 +253,11 @@ export class Editor {
     if (span) {
       const kind = e.inputType;
       const text = kind === 'insertText' || kind === 'insertReplacementText' ? e.data ?? e.dataTransfer?.getData('text/plain') ?? ''
-        : kind === 'insertFromPaste' || kind === 'insertFromDrop' ? e.dataTransfer?.getData('text/plain') ?? ''
         : '';
       if (kind.startsWith('delete') || kind === 'insertParagraph' || kind === 'insertLineBreak'
           || kind === 'insertText' || kind === 'insertReplacementText') {
         e.preventDefault();
         this.#replaceSpan(span.a, span.b, text, kind === 'insertParagraph');
-        return;
-      }
-      if (kind === 'insertFromPaste' || kind === 'insertFromDrop') {
-        // The range goes in the model first; the pasted text then takes the
-        // same road as a paste at a caret (one block, read back by `input`), so
-        // a paste over a range behaves exactly like a paste anywhere else.
-        e.preventDefault();
-        this.#replaceSpan(span.a, span.b, '', false);
-        if (text) document.execCommand('insertText', false, text);
         return;
       }
       // Anything else (composition, formatting commands) is not ours to take
@@ -289,6 +304,90 @@ export class Editor {
       }
     }
   };
+
+  // ─────────────────────────────────────────────────────────── clipboard
+
+  /**
+   * Paste is a MODEL edit. Left to contentEditable, a paste of several
+   * paragraphs became one block on screen and something else in the model,
+   * HTML never reached the model at all, and a one-line paste right before a
+   * space lost the space. Here the clipboard is read into fragments
+   * (paste.ts) and put into the document in one commit, one undo step.
+   */
+  #paste = (e: ClipboardEvent): void => {
+    if (fieldTarget(e) || !this.#selectionEnds()) return;
+    e.preventDefault();
+    if (this.store.locked) return;
+    this.#insertTransfer(e.clipboardData);
+  };
+
+  #copy = (e: ClipboardEvent): void => {
+    const ends = this.#selectionEnds();
+    if (fieldTarget(e) || !ends || ends.collapsed || !e.clipboardData) return;
+    e.preventDefault();
+    this.#write(e.clipboardData, ends.a, ends.b);
+  };
+
+  #cut = (e: ClipboardEvent): void => {
+    const ends = this.#selectionEnds();
+    if (fieldTarget(e) || !ends || ends.collapsed || !e.clipboardData) return;
+    e.preventDefault();
+    this.#write(e.clipboardData, ends.a, ends.b);
+    if (this.store.locked) return;
+    this.#replaceSpan(ends.a, ends.b, '', false);
+  };
+
+  /**
+   * Both ends of the selection in model coordinates, ordered — across blocks
+   * or inside one, collapsed or not. Null when the selection is not on the
+   * paper.
+   */
+  #selectionEnds(): { a: { id: string; at: number }; b: { id: string; at: number }; collapsed: boolean } | null {
+    const span = this.#span();
+    if (span) return { ...span, collapsed: false };
+    const c = this.caret();
+    if (!c) return null;
+    const lo = Math.min(c.at, c.to ?? c.at), hi = Math.max(c.at, c.to ?? c.at);
+    return { a: { id: c.id, at: lo }, b: { id: c.id, at: hi }, collapsed: lo === hi };
+  }
+
+  /** Put the selection on a clipboard: plain text, HTML, and type's own fragment. */
+  #write(dt: DataTransfer, a: { id: string; at: number }, b: { id: string; at: number }): void {
+    const frags = this.#fragments(a, b);
+    const out = toClipboard(frags);
+    dt.setData('text/plain', out.plain);
+    dt.setData('text/html', out.html);
+    dt.setData(CLIP_MIME, out.clip);
+  }
+
+  /** The blocks from `a` to `b`, sliced at both ends, as a reader sees them. */
+  #fragments(a: { id: string; at: number }, b: { id: string; at: number }): Frag[] {
+    const body = this.store.doc.body;
+    const i = body.findIndex(x => x.id === a.id), j = body.findIndex(x => x.id === b.id);
+    if (i < 0 || j < i) return [];
+    const out: Frag[] = [];
+    for (let n = i; n <= j; n++) {
+      const blk = body[n];
+      if (!TEXT_KINDS.has(blk.kind)) { if (blk.kind === 'image') out.push(accepted(blk)); continue; }
+      const from = n === i ? Math.min(a.at, blk.text.length) : 0;
+      const to = n === j ? Math.min(b.at, blk.text.length) : blk.text.length;
+      const f = accepted(spliceKeep(blk, from, Math.max(from, to)));
+      // the empty end of a selection that starts at a block's end, or ends at
+      // the next one's start, is not a paragraph anybody copied
+      if (!f.text && f.kind !== 'cell' && (n === i || n === j) && i !== j) continue;
+      out.push(f);
+    }
+    return out;
+  }
+
+  /** Read a clipboard or a drop and put it in place of the selection. */
+  #insertTransfer(dt: DataTransfer | null): void {
+    const ends = this.#selectionEnds();
+    if (!ends) return;
+    const { frags, plain } = readTransfer(dt);
+    if (!frags.length && ends.collapsed) return;
+    this.#replaceSpan(ends.a, ends.b, '', false, frags, plain);
+  }
 
   // ───────────────────────────────────────────────────── ranges across blocks
 
@@ -344,10 +443,12 @@ export class Editor {
    * paragraph would break the grid) and a tracked document (the deletion is
    * recorded as struck-through text, and a paragraph break cannot be).
    */
-  #replaceSpan(a: { id: string; at: number }, b: { id: string; at: number }, text: string, split: boolean): void {
+  #replaceSpan(a: { id: string; at: number }, b: { id: string; at: number }, text: string, split: boolean,
+               frags?: Frag[], plain = false): void {
     const body = this.store.doc.body;
     const i = body.findIndex(x => x.id === a.id), j = body.findIndex(x => x.id === b.id);
     if (i < 0 || j < 0 || j < i) return;
+    const collapsed = i === j && a.at === b.at;
     const tracked = tracking(this.store.doc);
     const keep = tracked || body.slice(i, j + 1).some(x => x.kind === 'cell');
     // pasted or dropped text arrives here as one line; a line break would need a split
@@ -365,7 +466,10 @@ export class Editor {
         return out;
       };
       let at: number, k: number;
-      if (keep) {
+      if (collapsed) {
+        // a caret: nothing to remove (a paste at a caret comes through here)
+        k = i; at = Math.min(a.at, d.body[i].text.length);
+      } else if (keep) {
         k = -1; at = 0;
         for (let n = i; n <= j; n++) {
           const blk = d.body[n];
@@ -412,6 +516,7 @@ export class Editor {
         at += line.length;
       }
       caret = { id: d.body[k].id, at };
+      if (frags?.length) caret = insertIn(d, k, at, frags, { plain, tracked, put });
       if (split) {
         const tailId = splitIn(d, k, at);
         if (tailId) caret = { id: tailId, at: 0 };
@@ -726,6 +831,9 @@ export class Editor {
     this.host.removeEventListener('beforeinput', this.#beforeInput);
     this.host.removeEventListener('input', this.#input);
     this.host.removeEventListener('keydown', this.#keydown);
+    this.host.removeEventListener('paste', this.#paste);
+    this.host.removeEventListener('copy', this.#copy);
+    this.host.removeEventListener('cut', this.#cut);
     document.removeEventListener('selectionchange', this.#selectionChange);
   }
 }
@@ -773,6 +881,115 @@ function splitIn(d: TypeDoc, i: number, at: number): string | null {
   d.body.splice(i, 1, head, tail);
   commentsOnSplit(d, src.id, at, src.text.length, tail.id);
   return tail.id;
+}
+
+/** A clipboard event aimed at a form field on the paper (a dialog, an editor box) is that field's. */
+const fieldTarget = (e: Event): boolean =>
+  !!(e.target as Element | null)?.closest?.('input, textarea, select');
+
+/** A fragment that can share a block with the text around the caret. */
+const joinable = (f: Frag): boolean => f.kind !== 'cell' && f.kind !== 'image' && TEXT_KINDS.has(f.kind);
+
+/**
+ * Put pasted fragments into `d.body[k]` at `at`, inside the caller's commit.
+ * Returns where the caret goes: just after what was pasted.
+ *
+ * One line of text, or anything pasted into a heading, a table cell or a
+ * caption, or into a tracked document, goes in INLINE: the fragments' text
+ * (joined by spaces) and their marks, spliced into the block, so no new
+ * structure appears where there can be none — and in a tracked document the
+ * insertion is recorded the way typing is (`put` runs trackEdit), because a
+ * paragraph break cannot be. Otherwise the block is split at the caret, as
+ * Enter splits it: the first fragment joins the head, the last joins the
+ * tail, and the ones between become blocks of their own with fresh ids.
+ * Marks, atoms and comment threads on the split block follow splitIn's rules.
+ */
+function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
+                  o: { plain: boolean; tracked: boolean; put: (k: number, next: Block) => Block }): Caret {
+  const host = d.body[k];
+  if (!host || !TEXT_KINDS.has(host.kind)) return { id: host?.id ?? '', at };
+  let fs = frags.filter(f => f.kind === 'image' ? !!f.image : true);
+  if (!fs.length) return { id: host.id, at };
+  const intoInline = o.tracked || host.kind === 'cell' || host.kind === 'caption' || /^h[1-3]$/.test(host.kind);
+  if (intoInline || (fs.length === 1 && joinable(fs[0]))) {
+    let text = '';
+    const marks: Mark[] = [];
+    for (const f of fs) {
+      if (f.kind === 'image') continue;
+      if (text && f.text) text += ' ';
+      for (const m of f.marks ?? []) marks.push({ ...m, from: m.from + text.length, to: m.to + text.length });
+      text += f.text;
+    }
+    if (!text) return { id: host.id, at };
+    let next = insertInline(host, at, text, marks);
+    // a heading, quote or list item pasted into an EMPTY paragraph becomes one
+    const f = fs[0];
+    if (!o.plain && !intoInline && host.kind === 'para' && host.text === '' && f.kind !== 'para') {
+      next = { ...next, kind: f.kind };
+      if (f.level) next.level = f.level;
+    }
+    o.put(k, next);
+    return { id: host.id, at: at + text.length };
+  }
+  // Plain lines continue the block they land in, the way Enter continues it:
+  // in a list they are items at its level, in a quote more of the quote.
+  if (o.plain) {
+    const kind: Block['kind'] = host.kind === 'quote' || isList(host.kind) ? host.kind : 'para';
+    fs = fs.map(f => ({ ...f, kind, ...(isList(kind) && host.level ? { level: host.level } : {}) }));
+  }
+  const blocks: Block[] = fs.map(f => ({ ...f, id: uid() }) as Block);
+  const wasEmpty = host.text === '' && host.kind === 'para';
+  const tailId = splitIn(d, k, at);
+  if (!tailId) return { id: host.id, at };
+  let head = d.body[k], tail = d.body[k + 1];
+  // the first fragment joins the head (which keeps its id)
+  if (joinable(blocks[0])) {
+    const first = blocks.shift()!;
+    let joined = joinBlocks(head, first);
+    if (head.text === '' && head.kind === 'para' && first.kind !== 'para') {
+      joined = { ...joined, kind: first.kind };
+      if (first.level) joined.level = first.level; else delete joined.level;
+    }
+    commentsOnEdit(d, head.id, head.text, joined.text);
+    head = joined;
+  }
+  // the last joins the tail, which takes its kind: it is the pasted paragraph,
+  // continued by the words that were after the caret
+  let caret: Caret = { id: tail.id, at: 0 };
+  if (blocks.length && joinable(blocks[blocks.length - 1])) {
+    const last = blocks.pop()!;
+    const joined = joinBlocks({ ...last, id: tail.id }, tail);
+    commentsOnEdit(d, tail.id, tail.text, joined.text);
+    caret = { id: tail.id, at: last.text.length };
+    tail = joined;
+  }
+  // a table or a picture pasted into an empty paragraph takes its place
+  const keepHead = !(wasEmpty && head.text === '' && !joinable(fs[0])
+                     && !ATOM_KEYS.some(key => head[key]?.length));
+  d.body.splice(k, 2, ...(keepHead ? [head] : []), ...blocks, tail);
+  return caret;
+}
+
+/**
+ * `text` (with its own `marks`) spliced into `b` at `at`. Formatting that
+ * strictly surrounds the caret carries over the pasted words, as it would
+ * over typed ones; formatting that merely ends or starts at the caret does
+ * not. A tracked change is never stretched over the pasted words.
+ */
+function insertInline(b: Block, at: number, text: string, marks: Mark[]): Block {
+  const out = spliceText(b, at, 0, text);
+  const n = text.length;
+  const kept: Mark[] = [];
+  for (const m of b.marks ?? []) {
+    if (m.to <= at) kept.push({ ...m });
+    else if (m.from >= at) kept.push({ ...m, from: m.from + n, to: m.to + n });
+    else if (m.t === 'ins' || m.t === 'del') kept.push({ ...m, to: at }, { ...m, from: at + n, to: m.to + n });
+    else kept.push({ ...m, to: m.to + n });
+  }
+  for (const m of marks) kept.push({ ...m, from: m.from + at, to: m.to + at });
+  const ms = normalize(kept, out.text.length);
+  if (ms.length) out.marks = ms; else delete out.marks;
+  return out;
 }
 
 /** Offset-anchored atoms on a block: each entry has an `at` into `text`. */
