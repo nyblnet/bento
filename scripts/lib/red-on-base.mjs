@@ -15,13 +15,14 @@
 //   - candidates: which planned steps must show red on base;
 //   - verdict: what a base run's output means (red, green or inconclusive);
 //   - waivers: the `Red-on-base: none — <reason>` trailer, for a change with
-//     no behaviour change (a refactor, a rig for behaviour that already held);
+//     no behaviour change (a refactor, a rig for behaviour that already held),
+//     read from every commit of the change (waiverMessages);
 //   - materialize: the base tree, with the head's rig side laid on top.
 // check.mjs runs the steps and reports; it never counts a waiver or a step it
 // could not run as shown.
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 
 /** A push to main runs no red on base: the pull request it came from showed it, and its base is the merge's first parent. */
@@ -148,6 +149,50 @@ export function waivers(messages) {
 }
 /** The waiver that covers `rig`, if any. */
 export const waiverFor = (list, rig) => list.find((w) => !w.rig || rig.endsWith(w.rig) || rig.split('/').pop() === w.rig)
+
+/**
+ * The messages a waiver may come from: every commit of the change itself, from
+ * `base` to the change's tip along first parents, merge commits left out. So a
+ * waiver in an earlier commit still holds after a later commit, or after main is
+ * merged in as a catch-up; and nothing main brings in (its commits, or the
+ * merge's own message) can waive the change's rigs.
+ *
+ * The tip is `head`, except when `head` merges something into `base` (CI's
+ * checkout of a pull request: GitHub's merge commit, first parent main's tip),
+ * where it is that merge's second parent, the pull request's own tip. In a
+ * shallow clone (CI fetches depth 2) the history is deepened a little at a time
+ * until the walk reaches the base side; `fetch` is the deepening, injectable.
+ * `info` gets { commits, deepened, shallow } for the check's report.
+ */
+export function waiverMessages(root, base, head = 'HEAD', { fetch = deepen, rounds = 6, info = {} } = {}) {
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).trim()
+  const sha = (r) => { try { return git('rev-parse', '--verify', '--quiet', `${r}^{commit}`) } catch { return '' } }
+  const baseSha = sha(base)
+  let tip = sha(head)
+  if (!baseSha || !tip) return ''
+  const parents = git('rev-list', '--parents', '-n', '1', tip).split(' ').slice(1)
+  if (parents.length === 2 && parents[0] === baseSha) tip = parents[1]
+  const shallow = () => { try { return new Set(readShallow(root)) } catch { return new Set() } }
+  const own = () => git('rev-list', '--first-parent', `${baseSha}..${tip}`).split('\n').filter(Boolean)
+  info.deepened = 0
+  for (let i = 0; ; i++) {
+    const list = own()
+    info.commits = list.length
+    // the walk ends at a commit whose parents this clone lacks: the history goes deeper
+    info.shallow = !!list.length && shallow().has(list.at(-1))
+    if (!info.shallow || i >= rounds) break
+    try { fetch(root, tip); info.deepened++ } catch { break }
+  }
+  try { return git('log', '--first-parent', '--no-merges', '--format=%B', `${baseSha}..${tip}`) } catch { return '' }
+}
+function readShallow(root) {
+  const file = execFileSync('git', ['-C', root, 'rev-parse', '--path-format=absolute', '--git-path', 'shallow'], { encoding: 'utf8' }).trim()
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+}
+/** One deepening of a shallow clone, through the commit the walk starts from. */
+function deepen(root, tip) {
+  execFileSync('git', ['-C', root, 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--deepen=50', 'origin', tip], { stdio: 'ignore', timeout: 30_000 })
+}
 
 /**
  * The base tree for a run: `base`'s files (git archive) in `dir`, the head's
