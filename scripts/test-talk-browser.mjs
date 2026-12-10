@@ -210,15 +210,17 @@ try {
   // second line under a row.
   {
     const geo = await p.evaluate(() => {
-      const r = (s) => document.querySelector(s).getBoundingClientRect()
+      // null-safe: on a build without these controls the rows go red, not the rig
+      const none = { height: 0, width: 0, left: 0, right: -1 }
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect() ?? none
+      const bg = (s) => { const n = document.querySelector(s); return n ? getComputedStyle(n).backgroundColor : 'none' }
       const probe = document.body.appendChild(document.createElement('div'))
       probe.style.background = 'var(--ink)'
       const ink = getComputedStyle(probe).backgroundColor
       probe.remove()
       return {
         bar: r('.tk-bar').height, keys: [r('#tkKeys').width, r('#tkKeys').height], prefs: [r('#tkPrefs').width, r('#tkPrefs').height],
-        ink, save: getComputedStyle(document.querySelector('#tkSave')).backgroundColor,
-        caret: getComputedStyle(document.querySelector('#tkSaveMore')).backgroundColor,
+        ink, save: bg('#tkSave'), caret: bg('#tkSaveMore'),
         joined: Math.abs(r('#tkSave').right - r('#tkSaveMore').left) < 1,
       }
     })
