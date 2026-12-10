@@ -1398,4 +1398,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Para sa buong deck. Ipinapakita sa itaas na bar ng editor kapalit ng bento/slides. Iwanang walang laman para logo lang ang ipakita.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para sa buong deck. Larawang ipinapakita sa itaas na bar ng editor kapalit ng marka ng bento/slides. Naka-save ito sa file.",
   "Optional. Used instead of Logo when the editor is dark.": "Opsyonal. Ginagamit sa halip ng Logo kapag madilim ang editor.",
+  "Kept because someone else changed it": "Pinanatili dahil may ibang nagbago nito",
 }

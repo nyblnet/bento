@@ -1316,4 +1316,5 @@ export const ja: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "デッキ全体の設定。エディターの上部バーで bento/slides の代わりに表示されます。空にするとロゴだけを表示します。",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "デッキ全体の設定。エディターの上部バーで bento/slides のマークの代わりに表示される画像です。ファイルに保存されます。",
   "Optional. Used instead of Logo when the editor is dark.": "任意。エディターがダークのときに「ロゴ」の代わりに使われます。",
+  "Kept because someone else changed it": "他の人が変更したため、そのまま残しました",
 }

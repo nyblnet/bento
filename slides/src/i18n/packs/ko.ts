@@ -1373,4 +1373,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "프레젠테이션 전체에 적용됩니다. 편집기 상단 바에서 bento/slides 대신 표시됩니다. 비워 두면 로고만 표시됩니다.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "프레젠테이션 전체에 적용됩니다. 편집기 상단 바에서 bento/slides 마크 대신 표시되는 이미지입니다. 파일에 저장됩니다.",
   "Optional. Used instead of Logo when the editor is dark.": "선택 사항. 편집기가 어두울 때 로고 대신 사용됩니다.",
+  "Kept because someone else changed it": "다른 사람이 변경해서 그대로 두었습니다",
 }

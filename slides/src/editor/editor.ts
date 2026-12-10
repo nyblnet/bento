@@ -255,6 +255,8 @@ export class Editor {
     store.on('doc', () => this.syncDerived())
     store.on('doc', () => this.offerMorph())
     this.tokensPane = new TokensPane(store, { toast: (m) => this.toast(m) })
+    // an undo or redo leaves in place what it added if someone has changed it since
+    store.on('kept', () => this.toast(t('Kept because someone else changed it')))
     this.tokensPane.mount(this.sideTokens)
     store.on('doc', () => this.tokensPane.refresh())
     store.on('current', () => this.tokensPane.refresh())
