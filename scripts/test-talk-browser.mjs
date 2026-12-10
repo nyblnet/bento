@@ -201,6 +201,109 @@ try {
   ok(await p.evaluate(() => window.bento.live()) === 'off', 'and reports itself not live')
   ok(await p.evaluate(() => !document.documentElement.outerHTML.includes('data-theme') || true), 'theme is applied after the pristine capture')
 
+  // ---- 1b. the bar, as slides has it --------------------------------------------------
+  // Slides is the reference for every app's chrome (look, organisation AND
+  // wording). Measured from slides' own bar: 47px tall, 30px icon buttons,
+  // Save and its caret one ink-filled unit. Then the three kinds: the
+  // wordmark's File menu acts on the talk, Save's caret only saves, Share
+  // holds what goes to other people. A description is a tooltip, never a
+  // second line under a row.
+  {
+    const geo = await p.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect()
+      const probe = document.body.appendChild(document.createElement('div'))
+      probe.style.background = 'var(--ink)'
+      const ink = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return {
+        bar: r('.tk-bar').height, keys: [r('#tkKeys').width, r('#tkKeys').height], prefs: [r('#tkPrefs').width, r('#tkPrefs').height],
+        ink, save: getComputedStyle(document.querySelector('#tkSave')).backgroundColor,
+        caret: getComputedStyle(document.querySelector('#tkSaveMore')).backgroundColor,
+        joined: Math.abs(r('#tkSave').right - r('#tkSaveMore').left) < 1,
+      }
+    })
+    ok(Math.round(geo.bar) === 47 && geo.keys.join() === '30,30' && geo.prefs.join() === '30,30',
+      `the bar is slides' height with slides' 30px icon buttons (bar ${geo.bar}; keys ${geo.keys}; prefs ${geo.prefs})`)
+    ok(geo.save === geo.ink && geo.caret === geo.ink && geo.joined,
+      `Save and its caret are one ink-filled unit, side by side (ink ${geo.ink}; save ${geo.save}; caret ${geo.caret})`)
+    const shut = async () => { await p.keyboard.press('Escape'); await p.click('#tkList') }
+    const menuOf = async (trigger) => {
+      await p.click(trigger)
+      const box = p.locator(trigger).locator('xpath=..')
+      const rows = await box.locator('.bkm-item').evaluateAll((ns) => ns.map((n) => ({ text: n.querySelector('.bkm-text').textContent, tip: n.title })))
+      const hints = await box.locator('.bkm-hint').count()
+      await shut()
+      return { rows, names: rows.map((r) => r.text), hints }
+    }
+    const file = await menuOf('#tkMark'), save = await menuOf('#tkSaveMore'), share = await menuOf('#tkLive')
+    ok(JSON.stringify(file.names) === JSON.stringify(['Export as Markdown…', 'Copy talk JSON', 'Replace from JSON…', 'About bento/talk']),
+      `the wordmark opens the File menu: what acts on the talk (${file.names.join(' | ')})`)
+    ok(JSON.stringify(save.names) === JSON.stringify(['Save a copy…', 'Start a fresh talk from this one…', 'Set a password…']),
+      `Save's caret holds only the ways to save it (${save.names.join(' | ')})`)
+    ok(JSON.stringify(share.names) === JSON.stringify(['Start live session', 'Save an invite copy…', 'Save a view-only copy…', 'Save a reading copy…']),
+      `Share holds going live and the copies for other people (${share.names.join(' | ')})`)
+    ok(file.hints + save.hints + share.hints === 0 && [...file.rows, ...save.rows, ...share.rows].filter((r) => r.tip).length >= 6,
+      `no row draws a description under its label; they are tooltips (${file.hints + save.hints + share.hints} second lines)`)
+
+    // keys: ? opens the shortcut sheet outside a field, and is just a character in one
+    await p.click('#tkList')
+    await p.keyboard.press('?')
+    const sheet = await p.$eval('.bkd-title', (n) => n.textContent).catch(() => '')
+    const listed = await p.$$eval('.tk-keyrow', (ns) => ns.length)
+    await p.keyboard.press('Escape')
+    await p.click('#tkInput')
+    await p.keyboard.press('?')
+    const typed = await p.$eval('#tkInput', (n) => n.value)
+    const sheetOverInput = await p.$$('.bkd-overlay').then((x) => x.length)
+    await p.fill('#tkInput', '')
+    ok(sheet === 'Keyboard shortcuts' && listed >= 8 && typed === '?' && sheetOverInput === 0,
+      `? opens the shortcut sheet (${listed} keys), and in the composer it is only a question mark (${JSON.stringify(typed)})`)
+    await p.keyboard.press('Control+,')
+    const prefs = await p.$eval('.bkd-title', (n) => n.textContent).catch(() => '')
+    await p.click('.tk-seg-opt[data-v="dark"]')
+    const dark = await p.evaluate(() => document.documentElement.dataset.theme)
+    await p.click('.tk-seg-opt[data-v="auto"]')
+    const checked = await p.$$eval('.tk-seg-opt', (ns) => ns.map((n) => n.getAttribute('aria-checked')).join())
+    await p.keyboard.press('Escape')
+    ok(prefs === 'Preferences' && dark === 'dark' && checked === 'true,false,false',
+      `Ctrl+, opens Preferences, whose Appearance switch themes the app and says which choice is on (${prefs}; ${dark}; ${checked})`)
+    ok(await p.evaluate(() => !window.bento.serialize().includes('data-theme="dark"')), 'and the choice never reaches the file')
+
+    // a phone: the bar's menus stay on the screen, and the channel drawer is
+    // out of reach until it is opened, and put away by a tap beside it
+    const ph = await ctx.newPage()
+    await ph.setViewportSize({ width: 360, height: 740 })
+    await ph.goto(ORIGIN + '/fresh.html')
+    await ph.waitForFunction(() => window.bento && window.bento.doc)
+    const inside = []
+    for (const trigger of ['#tkLive', '#tkSaveMore']) {
+      await ph.click(trigger)
+      inside.push(await ph.locator(trigger).locator('xpath=..').locator('.bkm-menu').evaluate((m) => {
+        const r = m.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && r.width > 200 ? 'in' : `${Math.round(r.left)}..${Math.round(r.right)} of ${innerWidth}`
+      }))
+      await ph.keyboard.press('Escape')
+      await ph.mouse.click(200, 600)
+    }
+    ok(inside.every((x) => x === 'in'), `on a phone the Share and Save menus are wholly on the screen (${inside.join(', ')})`)
+    const drawer = () => ph.evaluate(() => {
+      const n = document.querySelector('#tkNav')
+      return { right: Math.round(n.getBoundingClientRect().right), vis: getComputedStyle(n).visibility, shadow: getComputedStyle(n).boxShadow, expanded: document.querySelector('#tkSide').getAttribute('aria-expanded') }
+    })
+    const closed = await drawer()
+    ok(closed.right <= 0 && closed.vis === 'hidden' && closed.shadow === 'none' && closed.expanded === 'false',
+      `shut, the drawer is off the screen, out of Tab's reach and casts no shadow onto it (right ${closed.right}; ${closed.vis}; ${closed.shadow})`)
+    await ph.click('#tkSide')
+    await ph.waitForTimeout(350)
+    const opened = await drawer()
+    await ph.mouse.click(340, 400) // beside the drawer, over the talk
+    await ph.waitForTimeout(350)
+    const after = await drawer()
+    ok(opened.right > 200 && opened.vis === 'visible' && opened.expanded === 'true' && after.right <= 0 && after.expanded === 'false',
+      `the drawer opens from its button and a tap beside it puts it away (open right ${opened.right}; after ${after.right})`)
+    await ph.close()
+  }
+
   // ---- 2. writing ---------------------------------------------------------------
   await send(p, 'hello **world**')
   await p.waitForSelector('.bkd-card input')
@@ -212,7 +315,7 @@ try {
   ok(last.name === 'Ana' && last.by.startsWith('u'), `the message is in the document under the chosen name (${last.name})`)
   ok(await p.$eval('#tkList .tk-msg:last-of-type .tk-text strong', (n) => n.textContent) === 'world', 'markdown bold shows as bold')
   ok(await p.$eval('#tkInput', (n) => n.value) === '', 'and the composer is empty again')
-  ok(await p.$eval('#tkSave', (n) => n.textContent.includes('•')), 'the talk is marked unsaved')
+  ok(await p.$eval('#tkSave', (n) => n.dataset.dirty === '1' && !!n.querySelector('.tk-dirty.on')), 'the talk is marked unsaved (the amber dot on Save)')
 
   // ---- 3. a message is text, whatever it says -------------------------------------
   const nasty = '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=2</scr' + 'ipt> [x](javascript:window.__pwned=3) javascript:alert(1)'
@@ -410,16 +513,28 @@ try {
     const [dl] = await Promise.all([pg.waitForEvent('download'), act()])
     return readFileSync(await dl.path(), 'utf8')
   }
+  // The bar's three kinds, as slides has them: which menu holds each row.
+  // A row the table does not know is a rig mistake, not a missing row.
+  const MENU_OF = {
+    'Start live session': '#tkLive', 'Stop sharing': '#tkLive', 'Save an invite copy…': '#tkLive',
+    'Save a view-only copy…': '#tkLive', 'Save a reading copy…': '#tkLive',
+    'Save a copy…': '#tkSaveMore', 'Start a fresh talk from this one…': '#tkSaveMore',
+    'Set a password…': '#tkSaveMore', 'Change password…': '#tkSaveMore', 'Remove password': '#tkSaveMore',
+    'Export as Markdown…': '#tkMark', 'Copy talk JSON': '#tkMark', 'Replace from JSON…': '#tkMark', 'About bento/talk': '#tkMark',
+    'Keyboard shortcuts': '#tkHelp', 'Ask or report a problem': '#tkHelp',
+  }
   const menuItem = async (pg, label) => {
-    await pg.click('#tkRight .bkm-trigger')
-    await pg.getByRole('menuitem', { name: label }).or(pg.locator('.bkm-item', { hasText: label })).first().click()
+    const trigger = MENU_OF[label]
+    if (!trigger) throw new Error(`no menu in the rig's table holds "${label}"`)
+    await pg.click(trigger)
+    await pg.locator(trigger).locator('xpath=..').locator('.bkm-item', { hasText: label }).first().click()
   }
 
   const anaCtx = await person()
   const ana = await openIn(anaCtx, '/fresh.html')
   await named(ana, 'Ana Example')
   ok(world.log.sockets.length === 0, 'before Start live session, no socket')
-  await ana.click('#tkLive')
+  await menuItem(ana, 'Start live session')
   await ana.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
   ok(await ana.evaluate(() => window.bento.live()) === 'open' && world.log.sockets.length === 1,
     `Start live session connects to the relay (state ${await ana.evaluate(() => window.bento.live())}, sockets ${world.log.sockets.length}, refused ${JSON.stringify(world.log.refused)})`)
@@ -447,7 +562,8 @@ try {
   ok((await texts(ben)).at(-1) === 'welcome, ben', 'and the owner\'s reply reaches them')
   await ana.waitForFunction(() => [...document.querySelectorAll('#tkPeople .tk-person-name')].some((n) => n.textContent === 'Ben Example'), null, { timeout: 8000 }).catch(() => {})
   ok(await ana.$$eval('#tkPeople .tk-person-name', (ns) => ns.map((n) => n.textContent)).then((n) => n.includes('Ben Example')), 'each sees the other under Here now, by name')
-  ok(await ana.$eval('#tkLive', (n) => /Live/.test(n.textContent) && /2/.test(n.textContent)), 'and the bar says how many are here')
+  ok(await ana.$eval('#tkLive', (n) => n.dataset.state === 'open' && n.querySelector('.tk-count')?.textContent === '2' && /2/.test(n.title)),
+    'and Share says how many are here: its count, and its tip')
 
   // typing: Ben starts a message, Ana is told, and it clears when he sends
   await ben.locator('#tkInput').pressSequentially('thinking')
@@ -499,8 +615,7 @@ try {
   // the owner's saved file is now armed; stopping disarms it
   const armedFile = docOf(await ana.evaluate(() => window.bento.serialize()))
   ok(armedFile.collab.on === true && !!armedFile.collab.sync, 'a talk that is live saves armed, with its sync state, so its copies rejoin')
-  await ana.click('#tkLive')
-  await ana.click('.bkd-card .tk-danger')
+  await menuItem(ana, 'Stop sharing')
   await ana.waitForFunction(() => window.bento.live() === 'off')
   ok(docOf(await ana.evaluate(() => window.bento.serialize())).collab.on === false, 'Stop sharing takes this copy offline and saves it dormant')
   ok(outside.length === 0 && world.log.other.length === 0, `no request left the page and no socket went anywhere but the relay (requests ${outside.length}, other sockets ${world.log.other.length})`)
@@ -527,10 +642,6 @@ try {
         return row ? row.json : null
       } finally { db.close() }
     }, docId)
-    const aboutButton = async (pg, label) => {
-      await pg.click('#tkMark')
-      await pg.locator('.bkd-card button', { hasText: label }).click()
-    }
     // (long needles: a short word turns up in base64 by chance)
     const ONE = 'the launch code is PERSIMMON-ORCHARD-17', TWO = 'written while sealed QUINCE-LANTERN-42', THREE = 'after unlocking MEDLAR-HARBOUR-93'
     const CLEAR = /PERSIMMON-ORCHARD|QUINCE-LANTERN|MEDLAR-HARBOUR|"channels"|"messages"|m-starter-1/
@@ -544,7 +655,7 @@ try {
     await w.waitForTimeout(3200) // the snapshot is written 2.5 s after the last change
     ok((await recoveryOf(w, docId))?.includes('PERSIMMON-ORCHARD') === true, 'before a password, the browser keeps a recovery snapshot (the probe sees one)')
 
-    await aboutButton(w, 'Set a password…')
+    await menuItem(w, 'Set a password…')
     await w.locator('.bkd-card input[type=password]').nth(0).fill(PASS)
     await w.locator('.bkd-card input[type=password]').nth(1).fill(PASS + ' typo')
     await w.locator('.bkd-actions .tk-primary').click()
@@ -554,7 +665,7 @@ try {
     await w.locator('.bkd-card input[type=password]').nth(1).fill(PASS)
     await w.locator('.bkd-actions .tk-primary').click()
     await w.waitForFunction(() => window.bento.sealed === true)
-    ok(await w.title() === 'bento/talk' && await w.$eval('#tkSave', (n) => n.textContent.includes('•')), 'with a password set, the tab drops the talk\'s name and the talk is marked unsaved')
+    ok(await w.title() === 'bento/talk' && await w.$eval('#tkSave', (n) => n.dataset.dirty === '1'), 'with a password set, the tab drops the talk\'s name and the talk is marked unsaved')
     await w.waitForTimeout(400)
     ok(await recoveryOf(w, docId) === null, 'setting a password deletes the plaintext snapshot the browser was keeping')
     const plain = await w.evaluate(() => { try { return String(window.bento.serialize()).length } catch (e) { return e.message } })
@@ -602,7 +713,7 @@ try {
     const again = await saveOf(g)
     ok(JSON.parse(blockOf(again)).format === 'bento/enc' && !CLEAR.test(again) && blockOf(again) !== blockOf(sealed), 'a save after unlocking is still an envelope, sealed afresh')
 
-    await aboutButton(g, 'Remove password')
+    await menuItem(g, 'Remove password')
     await g.locator('.bkd-actions .tk-danger').click()
     await g.waitForFunction(() => window.bento.sealed === false)
     const open2 = await saveOf(g)
@@ -711,7 +822,7 @@ try {
     const ana9Ctx = await person()
     const ana9 = await openIn(ana9Ctx, '/fresh.html')
     await named(ana9, 'Ana Example')
-    await ana9.click('#tkLive')
+    await menuItem(ana9, 'Start live session')
     await ana9.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
     await send(ana9, 'kickoff')
     await ana9.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'kickoff')
@@ -784,39 +895,47 @@ try {
     await lp.waitForFunction(() => window.bento && window.bento.doc)
 
     const bar = await lp.evaluate(() => ({
-      save: document.querySelector('#tkSave').textContent,
-      live: document.querySelector('#tkLive .tk-long').textContent,
+      save: document.querySelector('#tkSave .tk-label').textContent,
+      live: document.querySelector('#tkLive .tk-label').textContent,
       composer: document.querySelector('#tkInput').placeholder,
-      more: document.querySelector('#tkRight .bkm-trigger').title,
+      prefs: document.querySelector('#tkPrefs').getAttribute('aria-label'),
     }))
-    ok(bar.save === word(first9, 'Save') && bar.live === word(first9, 'Start live session') && bar.more === word(first9, 'More'),
-      `with ${first9} chosen in this browser, the bar is in that language (${bar.save} / ${bar.live})`)
+    ok(bar.save === word(first9, 'Save') && bar.live === word(first9, 'Share') && bar.prefs === word(first9, 'Preferences'),
+      `with ${first9} chosen in this browser, the bar is in that language (${bar.save} / ${bar.live} / ${bar.prefs})`)
     ok(bar.composer === word(first9, 'Message #{name}', { name: 'general' }), `and so is the composer's prompt (${bar.composer})`)
-    await lp.click('#tkRight .bkm-trigger')
-    const rows = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
+    // every menu off the bar: File, Save's caret, Share and Help
+    const BAR_MENUS = ['#tkMark', '#tkSaveMore', '#tkLive', '#tkHelp']
+    const rowsOf = async (pg, trigger) => {
+      await pg.click(trigger)
+      const out = await pg.locator(trigger).locator('xpath=..').locator('.bkm-item').allTextContents()
+      await pg.keyboard.press('Escape')
+      await pg.click('#tkList') // and shut it
+      return out
+    }
+    const rows = (await rowsOf(lp, '#tkSaveMore')).concat(await rowsOf(lp, '#tkMark'))
     ok(rows.some((r) => r.includes(word(first9, 'Save a copy…'))) && rows.some((r) => r.includes(word(first9, 'About bento/talk'))) && !rows.some((r) => r.includes('Save a copy…')),
-      `and so are the menu's rows (${rows.length} rows)`)
+      `and so are the menus' rows (${rows.length} rows)`)
 
-    // the picker, in About: every packed language, each under its own code
-    await lp.locator('#tkRight .bkm-menu').getByText(word(first9, 'About bento/talk'), { exact: true }).click()
+    // the picker, in Preferences: every packed language, each under its own code
+    await lp.click('#tkPrefs')
     await lp.waitForSelector('#tkLang')
     const offered = await lp.$$eval('#tkLang option', (os) => os.map((o) => o.value))
     ok(JSON.stringify(offered) === JSON.stringify(['en', ...PACKED_LOCALES]) && await lp.$eval('#tkLang', (s) => s.value) === first9,
-      `About offers English and every packed language, with the current one chosen (${offered.join(' ')})`)
+      `Preferences offers English and every packed language, with the current one chosen (${offered.join(' ')})`)
     await lp.selectOption('#tkLang', last9)
-    await lp.waitForFunction((w) => document.querySelector('#tkSave').textContent === w, word(last9, 'Save'), { timeout: 5000 }).catch(() => {})
+    await lp.waitForFunction((w) => document.querySelector('#tkSave .tk-label').textContent === w, word(last9, 'Save'), { timeout: 5000 }).catch(() => {})
     const after = await lp.evaluate(() => ({
-      save: document.querySelector('#tkSave').textContent,
-      more: document.querySelector('#tkRight .bkm-trigger').title,
+      save: document.querySelector('#tkSave .tk-label').textContent,
+      prefs: document.querySelector('#tkPrefs').getAttribute('aria-label'),
       composer: document.querySelector('#tkInput').placeholder,
       about: document.querySelector('.bkd-title')?.textContent,
       dialogs: document.querySelectorAll('.bkd-card').length,
       stored: localStorage.getItem('bento-lang'),
       picked: document.querySelector('#tkLang')?.value,
     }))
-    ok(after.save === word(last9, 'Save') && after.more === word(last9, 'More') && after.composer === word(last9, 'Message #{name}', { name: 'general' }),
-      `choosing ${last9} repaints the bar, the ⋯ tip and the composer at once (${after.save} / ${after.more})`)
-    ok(after.about === word(last9, 'About') && after.dialogs === 1 && after.picked === last9 && after.stored === last9,
+    ok(after.save === word(last9, 'Save') && after.prefs === word(last9, 'Preferences') && after.composer === word(last9, 'Message #{name}', { name: 'general' }),
+      `choosing ${last9} repaints the bar, its tips and the composer at once (${after.save} / ${after.prefs})`)
+    ok(after.about === word(last9, 'Preferences') && after.dialogs === 1 && after.picked === last9 && after.stored === last9,
       `the dialog itself is in the new language, and the choice is kept in this browser (${after.about}; stored ${after.stored})`)
 
     // the file never learns the reader's language
@@ -855,7 +974,8 @@ try {
     // is written in its own language on purpose). A day divider counts unless
     // it is a date (digits): "Today", "Yesterday" and "New" are chrome.
     const plain = () => lp.evaluate(() => {
-      const SKIP = 'script, style, .tk-word, .tk-name, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
+      // kbd: a key's cap, as printed on the keyboard (Enter, Esc, ⌘K), not a phrase
+      const SKIP = 'script, style, kbd, .tk-word, .tk-name, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
       const bad = []
       let seen = 0
       const check = (s, what = '') => { if (!/\p{L}/u.test(s)) return; if (s.includes('⟦')) seen++; else bad.push(what + s) }
@@ -879,15 +999,24 @@ try {
     ok(await lp.$eval('#tkReplying', (n) => n.textContent.includes('⟦')) && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-edited`, (n) => n.textContent.includes('⟦'))
       && await lp.$eval(`#tkList .tk-msg[data-id="${mine}"] .tk-act`, (n) => n.title.includes('⟦')),
       'including what is built once: the reply bar, "(edited)" and a message\'s own controls')
-    await lp.click('#tkRight .bkm-trigger')
-    const menu9 = await plain()
-    const rows9 = await lp.$$eval('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item', (ns) => ns.map((n) => n.textContent))
-    ok(menu9.bad.length === 0 && rows9.length === rows.length && rows9.every((r) => r.includes('⟦')),
-      `nor in the ⋯ menu's ${rows9.length} rows (plain: ${JSON.stringify(menu9.bad.slice(0, 5))})`)
-    await lp.locator('#tkRight .bkm-menu [role="menuitem"], #tkRight .bkm-menu .bkm-item').last().click()
+    for (const trigger of BAR_MENUS) {
+      await lp.click(trigger)
+      const menu9 = await plain()
+      const rows9 = await lp.locator(trigger).locator('xpath=..').locator('.bkm-item').allTextContents()
+      const caps9 = await lp.locator(trigger).locator('xpath=..').locator('.tk-menu-cap, .tk-share-note').allTextContents()
+      ok(menu9.bad.length === 0 && rows9.length > 1 && rows9.every((r) => r.includes('⟦')) && caps9.every((c) => c.includes('⟦')),
+        `nor in the ${trigger} menu's ${rows9.length} rows and ${caps9.length} captions (plain: ${JSON.stringify(menu9.bad.slice(0, 5))})`)
+      await lp.keyboard.press('Escape')
+      await lp.click('#tkList')
+    }
+    await lp.click('#tkPrefs')
     await lp.waitForSelector('#tkLang')
     const about9 = await plain()
-    ok(about9.bad.length === 0 && await lp.$eval('.bkd-title', (n) => n.textContent.includes('⟦')), `nor in About (plain: ${JSON.stringify(about9.bad.slice(0, 5))})`)
+    ok(about9.bad.length === 0 && await lp.$eval('.bkd-title', (n) => n.textContent.includes('⟦')), `nor in Preferences (plain: ${JSON.stringify(about9.bad.slice(0, 5))})`)
+    await lp.keyboard.press('Escape')
+    await lp.click('#tkKeys')
+    const keys9 = await plain()
+    ok(keys9.bad.length === 0 && await lp.$eval('.bkd-title', (n) => n.textContent.includes('⟦')), `nor in the shortcut sheet (plain: ${JSON.stringify(keys9.bad.slice(0, 5))})`)
     await lp.close()
 
     // a banner is said once, when the file opens: it too follows a change
@@ -1023,8 +1152,7 @@ try {
     const b64 = Buffer.from(NEEDLE).toString('base64').slice(0, 60)
     const clear = await f.evaluate(() => window.bento.serialize())
     ok(clear.includes(b64) && clear.includes('persimmon-ledger'), 'before a password the saved file holds both (the needles are real)')
-    await f.click('#tkMark')
-    await f.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    await menuItem(f, 'Set a password…')
     for (const i of [0, 1]) await f.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
     await f.locator('.bkd-actions .tk-primary').click()
     await f.waitForFunction(() => window.bento.sealed === true)
@@ -1044,7 +1172,7 @@ try {
     }
     const ac = await peer('ana'), a2 = await openIn(ac, '/fresh.html')
     await named(a2, 'Ana Example')
-    await a2.click('#tkLive')
+    await menuItem(a2, 'Start live session')
     await a2.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite12.html', await downloadOf(a2, () => menuItem(a2, 'Save an invite copy…')))
     const bc = await peer('ben'), b2 = await openIn(bc, '/invite12.html')
@@ -1171,7 +1299,7 @@ try {
 
     // Ben's pin reaches Ana
     const room = await a.evaluate(() => window.bento.addChannel('standup'))
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite14.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer14(), b = await openIn(bc, '/invite14.html')
@@ -1298,7 +1426,7 @@ try {
       await arrives(two, key)
       await one.close() // before its own recovery snapshot, 2.5 s after the change
       await two.waitForTimeout(5500) // the quiet save fires 2.5 s after the change
-      const quiet = await two.evaluate(() => ({ writes: window.__disk.writes, dirty: document.querySelector('#tkSave').textContent.includes('•') }))
+      const quiet = await two.evaluate(() => ({ writes: window.__disk.writes, dirty: document.querySelector('#tkSave').dataset.dirty === '1' }))
       ok(first && !(await holds(two, key, 10)) && quiet.writes === 1 && quiet.dirty,
         `a tab that lacks a file's bytes never quietly saves over the file, and stays unsaved (${JSON.stringify({ first, ...quiet })})`)
       await two.click('#tkSave')
@@ -1407,7 +1535,7 @@ try {
         return c
       }
       const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
-      await a.click('#tkLive')
+      await menuItem(a, 'Start live session')
       await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
       pages.set('/invite16.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
       const bc = await mk('ben', 'Ben Example'), b = await openIn(bc, '/invite16.html')
@@ -1595,8 +1723,7 @@ try {
       d.channels[0].messages.push({ id: 'm-lacks', by: 'u-x', name: 'Ben', at: Date.now(), text: '', files: [{ key: 'sLACKS', name: 'lost.bin', mime: '', size: 5 }] })
       window.bento.loadDoc(d)
     })
-    await y.click('#tkMark')
-    await y.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    await menuItem(y, 'Set a password…')
     for (const i of [0, 1]) await y.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
     await y.locator('.bkd-actions .tk-primary').click()
     await y.waitForFunction(() => window.bento.sealed === true)

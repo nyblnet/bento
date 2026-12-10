@@ -17,7 +17,7 @@ export const STARTER_AUTHOR = 'bento'
 const LINES = [
   'Welcome. This file is a talk: the conversation, the viewer and the composer in one HTML file. It opens with no network, and what is written here is saved in the file itself.',
   'Write below and press **Enter**. Text takes a little markdown: `**bold**`, `*italic*`, `> quote`, `- list`, and backticks around code. Hover a message to react, reply, edit or delete.',
-  'To talk with someone else, press **Start live session**, then **⋯ → Save an invite copy…** and send them that file. Every open copy joins the same talk, end-to-end encrypted: the relay only ever carries sealed messages.',
+  'To talk with someone else, press **Share → Start live session**, then **Share → Save an invite copy…** and send them that file. Every open copy joins the same talk, end-to-end encrypted: the relay only ever carries sealed messages.',
   'Press **Save** (⌘S) to keep the conversation in this file. Delete these messages whenever you like — they are just messages.',
 ]
 
