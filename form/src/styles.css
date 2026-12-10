@@ -24,6 +24,19 @@
   --good: #1c7a45;
   --bad: #c0392b;
   --hover: rgb(30 42 58 / 0.06);
+  /* slides' chrome roles, value for value (slides/src/styles.css) */
+  --accent-on: #3a2a00;
+  --field-line: var(--line);
+  --field-line-hot: var(--muted);
+  --tab-track: var(--chrome-2);
+  --tab-on: var(--surface);
+  --tab-on-line: #d5dbe4;
+  --tip-bg: #1b1f26;
+  --tip-ink: #f3f5f8;
+  --danger: #b4232a;
+  --danger-tint: rgb(180 35 42 / 0.12);
+  --grid-dot: #d5dbe4;
+  --paper-shadow: 0 1px 2px rgb(20 30 45 / 0.06), 0 6px 24px rgb(20 30 45 / 0.07);
 }
 
 :root[data-theme="dark"] {
@@ -42,7 +55,22 @@
   --good: #5fb87a;
   --bad: #e06c5c;
   --hover: rgb(231 234 240 / 0.07);
+  --accent-on: #3a2a00;
+  --field-line: #3a414d;
+  --field-line-hot: #6b7585;
+  --tab-track: #12151a;
+  --tab-on: #363d49;
+  --tab-on-line: #4b5465;
+  --tip-bg: #1b1f26;
+  --tip-ink: #f3f5f8;
+  --danger: #f08a8f;
+  --danger-tint: rgb(240 138 143 / 0.14);
+  --grid-dot: #2b313b;
+  --paper-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 28px rgb(0 0 0 / 0.35);
 }
+
+/* the kernel's tooltip takes slides' dark tip in both themes */
+:root { --bkt-bg: var(--tip-bg); --bkt-ink: var(--tip-ink); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
@@ -60,53 +88,88 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .fm-root { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
 .fm-bar {
-  display: flex; align-items: center; gap: 8px;
-  min-height: 46px; padding: 6px 10px; flex: none;
-  padding-inline-start: max(10px, env(safe-area-inset-left));
-  padding-inline-end: max(10px, env(safe-area-inset-right));
-  background: var(--chrome); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: 8px 14px; flex: none;
+  padding-inline-start: max(14px, env(safe-area-inset-left));
+  padding-inline-end: max(14px, env(safe-area-inset-right));
+  background: var(--surface); border-bottom: 1px solid var(--line);
   /* above the panels, so the menu that hangs off the bar is never under them */
   position: relative; z-index: 60;
 }
 .fm-mark { display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 4px 2px; }
-.fm-word { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.fm-word { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .fm-word span { color: var(--accent); margin: 0 1px; }
 .fm-title {
-  flex: 0 1 auto; min-width: 0; max-width: 28ch;
-  font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: block; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The form's name, as slides' ghost title: no box at rest, an edge under the
+   pointer. A click takes you to the title field on the form itself. */
+.fm-title-btn {
+  flex: 0 1 auto; min-width: 0; max-width: 26ch;
+  padding: 5px 8px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; font-size: 14px; text-align: start; cursor: text;
+}
+.fm-title-btn:hover { border-color: var(--line); }
+.fm-title-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.fm-history { display: flex; align-items: center; gap: 2px; flex: none; }
+/* The insert tools, in the middle of the bar: icons, names in tooltips. */
+.fm-tools { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.fm-tools:empty { visibility: hidden; }
+.fm-tools-group { display: flex; align-items: center; gap: 2px; }
+.fm-tools-sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+.fm-tool {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--ink-2); cursor: pointer;
+}
+.fm-tool:hover:not(:disabled) { background: var(--chrome-2); color: var(--ink); }
+.fm-tool:active:not(:disabled) { background: var(--line); }
+.fm-tool:disabled { opacity: 0.4; cursor: default; }
+.fm-tool:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.fm-tool svg { display: block; }
 
 .fm-tabs {
-  display: flex; flex: none; gap: 2px; padding: 2px; margin-inline-start: 6px;
-  background: var(--chrome-2); border-radius: 10px;
+  display: flex; flex: none; gap: 2px; padding: 3px;
+  background: var(--tab-track); border-radius: 10px;
 }
 .fm-tab {
-  min-height: 28px; padding: 3px 12px; border: 0; border-radius: 8px;
-  background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 3px 12px; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--ink-2); cursor: pointer; white-space: nowrap; font-size: 13px;
 }
-.fm-tab:hover { background: var(--hover); }
-.fm-tab.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.fm-tab svg { flex: none; }
+.fm-tab:hover { color: var(--ink); }
+.fm-tab.on { background: var(--tab-on); border-color: var(--tab-on-line); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(20 30 45 / 0.08); }
 .fm-tab:focus-visible, .fm-bar-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 
 .fm-status {
-  flex: 1 1 0; min-width: 0; text-align: end;
+  flex: 0 1 auto; min-width: 0; max-width: 32ch; text-align: end;
   color: var(--muted); font-size: 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.fm-right { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+.fm-right { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
 
 .fm-bar-btn {
+  position: relative;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 30px; padding: 4px 11px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--surface); cursor: pointer; white-space: nowrap;
+  min-height: 32px; padding: 6px 10px; border-radius: 8px; font-size: 13px;
+  border: 1px solid transparent; background: transparent; color: var(--ink-2); cursor: pointer; white-space: nowrap;
 }
-.fm-bar-btn:hover:not(:disabled) { background: var(--chrome-2); }
-.fm-bar-btn:disabled { opacity: 0.5; cursor: default; }
-.fm-bar-btn.fm-icon { padding: 4px; min-width: 30px; }
-.fm-bar-btn.fm-primary { background: var(--accent); border-color: var(--accent); color: #3a2a00; font-weight: 600; }
-.fm-bar-btn.fm-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.05); }
-/* unsaved work: a dot on Save, so the mark survives the label collapsing */
-.fm-bar-btn.fm-dirty::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.fm-bar-btn:hover:not(:disabled) { background: var(--chrome-2); color: var(--ink); }
+.fm-bar-btn:active:not(:disabled) { background: var(--line); }
+.fm-bar-btn:disabled { opacity: 0.4; cursor: default; }
+.fm-bar-btn.fm-icon, .fm-bar-btn.fm-icon-only { padding: 6px; min-width: 32px; }
+.fm-bar-btn.fm-icon-only .fm-label { display: none; }
+.fm-bar-btn svg { display: block; width: 18px; height: 18px; }
+/* Save is ink-filled, the inverse of the bar, as slides' primary button. */
+.fm-bar-btn.fm-primary { background: var(--ink); border-color: var(--ink); color: var(--surface); font-weight: 600; padding: 6px 14px; }
+.fm-bar-btn.fm-primary:hover:not(:disabled) { background: var(--ink-2); color: var(--surface); }
+/* unsaved work: slides' amber dot on Save's corner */
+.fm-bar-btn.fm-dirty::after {
+  content: ''; position: absolute; top: 3px; inset-inline-end: 3px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px #16273e;
+}
 
 /* ————— notices ————— */
 .fm-notices { flex: none; }
@@ -120,6 +183,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 /* ————— panels ————— */
 .fm-panels { flex: 1; min-height: 0; display: flex; }
 .fm-panel { flex: 1; min-width: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+.fm-panel.fm-panel-build { overflow: hidden; display: flex; }
 
 /* ————— the form copy: the page is the form ————— */
 .fm-fillpage { min-height: 100dvh; display: flex; flex-direction: column; }
@@ -186,15 +250,34 @@ button, input, textarea, select { font: inherit; color: inherit; }
    three words do not fit beside four buttons at 320px and tabs cannot lose
    their words. The status line gets its own row too, only while it says
    something. */
+/* The bar sheds words before it sheds tools, as slides' does: the wordmark,
+   then the names of the views not chosen, then the rarer insert tools (all of
+   them stay in the + menu). */
+@media (max-width: 1240px) {
+  .fm-word { display: none; }
+  .fm-tab:not(.on) > span { display: none; }
+  .fm-tab:not(.on) { padding-inline: 8px; }
+}
+@media (max-width: 980px) {
+  .fm-tools-group .fm-tool:nth-child(n+5) { display: none; }
+  .fm-status { display: none; }
+}
+@media (max-width: 760px) {
+  .fm-tools-group { display: none; }
+  .fm-tools-sep { display: none; }
+}
 @media (max-width: 560px) {
   .fm-bar { flex-wrap: wrap; row-gap: 6px; }
   .fm-word { display: none; }
-  .fm-title { flex: 1 1 0; max-width: none; }
+  .fm-title-btn { flex: 1 1 0; max-width: none; }
+  .fm-tools { flex: 0 0 auto; }
+  .fm-tab:not(.on) > span { display: inline; }
+  .fm-status { display: block; }
   .fm-bar-btn .fm-label { display: none; }
   .fm-right .fm-bar-btn { padding: 4px; min-width: 34px; min-height: 34px; }
   .fm-right { margin-inline-start: 0; }
   .fm-tabs { order: 5; flex: 1 0 100%; margin-inline-start: 0; }
-  .fm-tab { flex: 1 1 0; min-width: 0; padding: 3px 4px; min-height: 34px; overflow: hidden; text-overflow: ellipsis; }
+  .fm-tab { flex: 1 1 0; justify-content: center; min-width: 0; padding: 3px 4px; min-height: 34px; overflow: hidden; text-overflow: ellipsis; }
   .fm-status { order: 6; flex: 1 0 100%; text-align: start; white-space: normal; }
   .fm-status:empty { display: none; }
   .fm-refusal { margin: 8vh auto; padding: 0 1rem; }
