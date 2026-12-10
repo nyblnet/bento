@@ -99,7 +99,7 @@ async function save(forcePicker = false): Promise<void> {
 }
 
 const chrome = mountChrome(store, save);
-const ctx = mountViews(store, chrome);
+const ctx = mountViews(store, chrome, save);
 
 addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -117,6 +117,8 @@ addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault();
   get doc() { return store.doc; },
   store, chrome,
   show: ctx.show,
+  // every keyed action (commands.ts): `bento.commands.run('mail.archive')`
+  commands: ctx.commands,
   save: (picker = false) => save(picker),
   serialize: () => JSON.stringify(outgoing('doc', store.doc)),
   loadDoc: (json: string) => {
