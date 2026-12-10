@@ -228,13 +228,14 @@ try {
   }
   const said = (n, re) => re.test(runs[n].out)
   if (process.env.BENTO_ROB_SHOW) for (const n of names) console.log(`----- ${n}\n${runs[n].out}`)
-  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
+  const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l) && !/waivers read/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
   ok(runs.reaches.code === 0 && said('reaches', /^RED {2}test-a\.ts: 1 row red on base: a adds two/m) && said('reaches', /red on base: 2 shown, 0 waived, 0 not run, 0 failed/), `a changed row that reaches the change: red on base, the check passes (${show('reaches')})`)
   ok(said('reaches', /for the pull request:\n {2}test-a\.ts: base \w+: FAIL a adds two/), 'and it prints the line for the pull request')
   ok(runs.misses.code === 1 && said('misses', /FAIL red on base: test-a\.ts: passed on base/) && said('misses', /Red-on-base: test-a\.ts none — <reason>/), `a changed row that does not reach the change: green on base, the check FAILS and says how to waive (${show('misses')})`)
   ok(runs.waived.code === 0 && said('waived', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && said('waived', /0 shown, 1 waived/), `the same with a waiver commit: passes, printed as waived, never as shown (${show('waived')})`)
   ok(!said('reaches', /WAIVED/) && !said('reaches', /main's own commit|the catch-up merge/), `a waiver only in main's commits or in the catch-up merge's message: not read, the rigs are shown red on base (${show('reaches')})`)
   ok(runs.ci.code === 0 && said('ci', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && !said('ci', /FAIL red on base/), `a waiver in an earlier commit, then a plain commit, then a catch-up merge of main as the tip, on CI's depth-2 merge commit: waived (${show('ci')})`)
+  ok(said('ci', /waivers read from the change's 3 commits \(the shallow clone deepened 1×\)/), `and it says it deepened the clone to read them (${runs.ci.out.split('\n').find((l) => /waivers read/.test(l))?.trim()})`)
   ok(runs.reaches.code === 0 && said('reaches', /RED {2}test-c\.ts: it needs kernel\/src\/c\.ts, which the change adds/), `a new rig for a new module: red on base (${show('reaches')})`)
 } finally {
   rmSync(work, { recursive: true, force: true })

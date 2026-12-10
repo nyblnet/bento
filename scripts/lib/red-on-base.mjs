@@ -162,8 +162,9 @@ export const waiverFor = (list, rig) => list.find((w) => !w.rig || rig.endsWith(
  * where it is that merge's second parent, the pull request's own tip. In a
  * shallow clone (CI fetches depth 2) the history is deepened a little at a time
  * until the walk reaches the base side; `fetch` is the deepening, injectable.
+ * `info` gets { commits, deepened, shallow } for the check's report.
  */
-export function waiverMessages(root, base, head = 'HEAD', { fetch = deepen, rounds = 6 } = {}) {
+export function waiverMessages(root, base, head = 'HEAD', { fetch = deepen, rounds = 6, info = {} } = {}) {
   const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).trim()
   const sha = (r) => { try { return git('rev-parse', '--verify', '--quiet', `${r}^{commit}`) } catch { return '' } }
   const baseSha = sha(base)
@@ -173,11 +174,14 @@ export function waiverMessages(root, base, head = 'HEAD', { fetch = deepen, roun
   if (parents.length === 2 && parents[0] === baseSha) tip = parents[1]
   const shallow = () => { try { return new Set(readShallow(root)) } catch { return new Set() } }
   const own = () => git('rev-list', '--first-parent', `${baseSha}..${tip}`).split('\n').filter(Boolean)
-  for (let i = 0; i < rounds; i++) {
+  info.deepened = 0
+  for (let i = 0; ; i++) {
     const list = own()
+    info.commits = list.length
     // the walk ends at a commit whose parents this clone lacks: the history goes deeper
-    if (!list.length || !shallow().has(list.at(-1))) break
-    try { fetch(root, tip) } catch { break }
+    info.shallow = !!list.length && shallow().has(list.at(-1))
+    if (!info.shallow || i >= rounds) break
+    try { fetch(root, tip); info.deepened++ } catch { break }
   }
   try { return git('log', '--first-parent', '--no-merges', '--format=%B', `${baseSha}..${tip}`) } catch { return '' }
 }

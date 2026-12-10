@@ -626,7 +626,9 @@ async function redOnBase() {
     note(`red on base: ${sides.source.length} source file${sides.source.length === 1 ? '' : 's'} changed and no rig that reads ${sides.source.length === 1 ? 'it' : 'them'} changed: nothing shown red on base`)
     return
   }
-  const ws = waivers(waiverMessages(ROOT, ref, opts.head || 'HEAD'))
+  const wi = {}
+  const ws = waivers(waiverMessages(ROOT, ref, 'HEAD', { info: wi }))
+  note(`red on base: waivers read from the change's ${wi.commits ?? 0} commit${wi.commits === 1 ? '' : 's'}${wi.deepened ? ` (the shallow clone deepened ${wi.deepened}×)` : ''}${wi.shallow ? '; older ones are past the clone\'s history' : ''}`)
   const cmd = (c) => `node scripts/check.mjs --red-on-base ${c.rig.split('/').pop()}${opts.ref ? ` --affected ${opts.ref}` : ''}`
   const todo = []
   let shellBudget = opts.rob ? Infinity : 1
