@@ -82,6 +82,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Add field…": ["フィールドを追加…","添加字段…","新增欄位…","Añadir campo…","Ajouter un champ…","Feld hinzufügen…","Aggiungi campo…","Adicionar campo…"],
   "Add sheets from an .xlsx workbook": [".xlsx ブックからシートを追加","从 .xlsx 工作簿添加工作表","從 .xlsx 活頁簿新增工作表","Añadir hojas desde un libro .xlsx","Ajouter des feuilles depuis un classeur .xlsx","Blätter aus einer .xlsx-Arbeitsmappe hinzufügen","Aggiungi fogli da una cartella di lavoro .xlsx","Adicionar planilhas de uma pasta .xlsx"],
   "Align": ["配置","对齐","對齊","Alineación","Alignement","Ausrichtung","Allineamento","Alinhamento"],
+  "Align and wrap": ["配置と折り返し","对齐和换行","對齊與換行","Alinear y ajustar","Aligner et renvoyer à la ligne","Ausrichten und umbrechen","Allinea e manda a capo","Alinhar e quebrar"],
   "Align centre": ["中央揃え","居中","置中","Centrar","Centrer","Zentriert","Centra","Centralizar"],
   "Align left": ["左揃え","左对齐","靠左對齊","Alinear a la izquierda","Aligner à gauche","Linksbündig","Allinea a sinistra","Alinhar à esquerda"],
   "Align right": ["右揃え","右对齐","靠右對齊","Alinear a la derecha","Aligner à droite","Rechtsbündig","Allinea a destra","Alinhar à direita"],
