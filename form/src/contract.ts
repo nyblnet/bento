@@ -232,6 +232,9 @@ export interface CollectorHost {
 
 export interface BuilderOpts {
   store: Store
+  /** A slot in the app bar for the builder's insert tools: filled on mount,
+   *  emptied on unmount. */
+  tools?: HTMLElement
 }
 
 export interface ImportReport {

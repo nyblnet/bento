@@ -22,6 +22,10 @@
 //      ranking, grid, time, email, web address, phone, consent, and "Other")
 //      is answered through its real controls, the ranking by keyboard alone,
 //      and the row comes out of the owner's CSV as typed.
+//  6b. the builder on that form: outline, canvas and inspector side by side;
+//      a card click selects it everywhere; the bar adds after the selection;
+//      typing renames the outline row without redrawing the field; Alt+Up on a
+//      row moves the question and undo puts it back; Logic adds a condition.
 //   7. a collector: two people answer on one device; the confirmation shows no
 //      code and no answer; a change of language keeps what is being typed and
 //      never what was cleared; no storage of any kind holds anything typed (with a
@@ -1092,6 +1096,65 @@ try {
     const summary = await owner.locator('[data-results]').innerText()
     ok(/Coffee\s*\(average 1\)/.test(summary) && /Food/.test(summary) && /Something else/.test(summary) && /Agreed/.test(summary),
       'the summary shows the average rank, the grid rows, the "Other" text and the consent count')
+  }
+  // ---- 6b. the builder: an outline, the form as a canvas, an inspector, and
+  //      the insert tools in the bar (on the "Every type" form section 6 loaded)
+  {
+    await owner.locator('[data-tab="build"]').click()
+    const geo = await owner.evaluate(() => {
+      const r = (s) => document.querySelector(s)?.getBoundingClientRect()
+      const o = r('.fmb-outline'), c = r('.fmb-canvas'), i = r('.fmb-insp')
+      return o && c && i ? { o: [o.left, o.right, o.width], c: [c.left, c.right, c.width], i: [i.left, i.right, i.width] } : null
+    })
+    ok(!!geo && geo.o[2] > 150 && geo.c[2] > 300 && geo.i[2] > 200 && geo.o[1] <= geo.c[0] + 1 && geo.c[1] <= geo.i[0] + 1,
+      `the builder lays out an outline, the canvas and an inspector side by side (${JSON.stringify(geo)})`)
+
+    await owner.locator('[data-item="t-rt"] .fmb-card-hit').click()
+    const picked = await owner.evaluate(() => ({
+      on: [...document.querySelectorAll('.fmb-card.on')].map((c) => c.dataset.item).join(','),
+      focus: document.activeElement?.dataset?.k ?? '',
+      who: document.querySelector('.fmb-who-name')?.textContent ?? '',
+      row: document.querySelector('[data-row="t-rt"]')?.getAttribute('aria-selected'),
+    }))
+    ok(picked.on === 't-rt' && picked.focus === 't-rt|label' && picked.who === 'Question 2' && picked.row === 'true',
+      `a click on a card selects it everywhere: the card, its outline row and the inspector, with the caret in its label (${JSON.stringify(picked)})`)
+
+    await owner.locator('.fm-tool[data-add="date"]').click()
+    const added = await owner.evaluate(() => {
+      const items = window.bento.doc.pages[0].items
+      return { types: items.slice(0, 3).map((i) => i.type).join(','), id: items[2]?.id, on: document.querySelector('.fmb-card.on')?.dataset.item, focus: document.activeElement?.dataset?.k ?? '' }
+    })
+    ok(added.types === 'yesno,rating,date' && added.on === added.id && added.focus === `${added.id}|label`,
+      `the bar's Date tool adds a date question right after the selected one, selected, with the caret in its label (${JSON.stringify(added)})`)
+
+    await owner.evaluate(() => { document.activeElement.__same = true })
+    await owner.keyboard.type('When')
+    const typed = await owner.evaluate((id) => ({
+      label: window.bento.doc.pages[0].items[2].label,
+      row: document.querySelector(`[data-row="${id}"] .fmb-row-label`)?.textContent,
+      same: document.activeElement?.__same === true,
+    }), added.id)
+    ok(typed.label === 'When' && typed.row === 'When' && typed.same,
+      `typing in a card renames its outline row as it goes, and never redraws the field being typed in (${JSON.stringify(typed)})`)
+
+    await owner.locator(`[data-row="${added.id}"]`).focus()
+    await owner.keyboard.press('Alt+ArrowUp')
+    const moved = await owner.evaluate(() => window.bento.doc.pages[0].items.slice(0, 3).map((i) => i.type).join(','))
+    const stillOn = await owner.evaluate(() => document.activeElement?.dataset?.row ?? '')
+    await owner.keyboard.press('ControlOrMeta+z')
+    const undone = await owner.evaluate(() => window.bento.doc.pages[0].items.slice(0, 3).map((i) => i.type).join(','))
+    ok(moved === 'yesno,date,rating' && stillOn === added.id && undone === 'yesno,rating,date',
+      `Alt+Up on an outline row moves the question up and keeps focus on its row; undo puts it back (${moved} → ${undone}, focus ${stillOn})`)
+
+    await owner.locator(`[data-row="${added.id}"]`).click()
+    await owner.locator('.fmb-tab', { hasText: 'Logic' }).click()
+    await owner.locator('.fmb-insp .fm-build-cond > button').first().click()
+    const cond = await owner.evaluate((id) => ({
+      showIf: window.bento.doc.pages[0].items.find((i) => i.id === id)?.showIf,
+      badge: !!document.querySelector(`[data-row="${id}"] .fmb-badge-branch`),
+    }), added.id)
+    ok(cond.showIf?.all?.length === 1 && cond.showIf.all[0].q === 't-rt' && cond.badge,
+      `the Logic tab adds a condition on the nearest earlier question, and the outline marks the row (${JSON.stringify(cond)})`)
   }
   // ---- 8. the reader's language, and a file that never learns it
   const openIn = async (ctx, url, name) => {
