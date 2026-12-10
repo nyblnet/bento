@@ -154,6 +154,15 @@ ok(tail.split('\n').filter((l) => /^\s+Content-Type:/.test(l)).length === tail.s
 let threwType = false
 try { workersHeaders(['font.woff2']) } catch { threwType = true }
 ok(threwType, 'refuses a file kind with no known Content-Type (it would be served as text/html)')
+// tools/: Node scripts served as plain text with nosniff, never as script
+const tools = (files) => { try { return workersHeaders(files) } catch (e) { return `threw: ${e.message}` } }
+const oneTool = tools(['index.html', 'tools/x.mjs', 'agents.md'])
+ok(oneTool.includes('/tools/x.mjs\n  ! Content-Type\n  Content-Type: text/plain; charset=utf-8\n  X-Content-Type-Options: nosniff\n'),
+  `tools/x.mjs is served as text/plain with nosniff (${oneTool.slice(HEADERS_MARKER.length + 1, HEADERS_MARKER.length + 140).replace(/\n/g, ' | ')})`)
+const twoTools = tools(['tools/x.mjs', 'tools/y.mjs'])
+ok(/^\/tools\/:file\n  ! Content-Type\n  Content-Type: text\/plain; charset=utf-8\n  X-Content-Type-Options: nosniff$/m.test(twoTools), 'a tools/ directory rule (/tools/:file) carries nosniff too')
+ok(!/nosniff/.test(oneTool.split('/tools/')[0]) && /^\/agents\.md\n  ! Content-Type\n  Content-Type: text\/markdown; charset=utf-8$/m.test(oneTool) && !/nosniff/.test(workersHeaders(FILES)),
+  'nothing outside tools/ gets nosniff (control)')
 let threwCount = false
 try { workersHeaders(Array.from({ length: 95 }, (_, i) => `d${i}/a.json`)) } catch { threwCount = true }
 ok(threwCount, 'refuses a rule count near the 100-rule limit')
