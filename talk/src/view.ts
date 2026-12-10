@@ -126,6 +126,20 @@ const BAR = `
     <aside class="tk-thread" id="tkThread" hidden></aside>
   </div>`
 
+/**
+ * One message in a list takes Tab (a roving tabindex): the one focused now if
+ * it is still there, else the one that had it, else the newest. Rows are
+ * reused across paints, so this runs after every placement.
+ */
+function rove(list: HTMLElement): void {
+  const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
+  if (!msgs.length) return
+  const focused = document.activeElement as HTMLElement | null
+  const cur = (focused && msgs.includes(focused) ? focused : undefined)
+    ?? msgs.find((m) => m.tabIndex === 0) ?? msgs[msgs.length - 1]
+  for (const m of msgs) m.tabIndex = m === cur ? 0 : -1
+}
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const n = document.createElement(tag)
   if (cls) n.className = cls
@@ -338,6 +352,7 @@ export class View {
 
     const scroll = this.$('tkScroll')
     followImages(scroll)
+    this.wireRove(this.$('tkList'))
     scroll.addEventListener('scroll', () => { if (this.atEnd()) { this.clearNewPill(); this.maybeRead() } }, { passive: true })
     this.$('tkNew').onclick = () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() }
 
@@ -382,6 +397,29 @@ export class View {
         const field = !!on?.closest?.('input, textarea')
         if (!field || this.$('tkThread').contains(on)) { e.preventDefault(); this.closeThread() }
       }
+    })
+  }
+
+  /** The arrows walk a list's messages; Esc goes back to the composer. */
+  private wireRove(list: HTMLElement): void {
+    list.addEventListener('keydown', (e) => {
+      const on = e.target as HTMLElement
+      if (!on.classList?.contains('tk-msg') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (list.id === 'tkThreadList') this.$<HTMLTextAreaElement>('tkThreadInput').focus()
+        else this.focusInput()
+        return
+      }
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+      e.preventDefault()
+      const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
+      const i = msgs.indexOf(on)
+      const to = e.key === 'ArrowUp' ? msgs[i - 1] : e.key === 'ArrowDown' ? msgs[i + 1]
+        : e.key === 'Home' ? msgs[0] : msgs.at(-1)
+      if (!to) return
+      for (const m of msgs) m.tabIndex = m === to ? 0 : -1
+      to.focus()
     })
   }
 
@@ -807,6 +845,7 @@ export class View {
       list.insertBefore(node, at)
     }
     while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
+    rove(list)
 
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
@@ -895,10 +934,16 @@ export class View {
     const own = m.by === self
     const art = el('article', 'tk-msg' + (cont ? ' cont' : '') + (own ? ' own' : '') + (mentionsOf(m).includes(self) ? ' mention-me' : ''))
     art.dataset.id = m.id
+    // reachable from the keyboard: one message in a list takes Tab, the
+    // arrows move between them (rove), and a focused message shows its
+    // controls, as a hovered one does
+    art.tabIndex = -1
     const gutter = el('div', 'tk-gutter')
     if (cont) {
       const tm = el('time', 'tk-time-mini', clock(m.at))
       gutter.appendChild(tm)
+      // a follow-on message draws no name; a screen reader still says whose it is
+      gutter.appendChild(el('span', 'tk-sr tk-name', m.name || t('Someone')))
     } else gutter.appendChild(this.avatar(m.by, m.name))
     art.appendChild(gutter)
 
@@ -1142,6 +1187,7 @@ export class View {
     scroll.id = 'tkThreadScroll'
     const list = el('div', 'tk-list')
     list.id = 'tkThreadList'
+    this.wireRove(list)
     scroll.appendChild(list)
     const form = el('form', 'tk-composer')
     form.id = 'tkThreadComposer'
@@ -1246,6 +1292,7 @@ export class View {
     })
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
     place(this.$('tkThreadList'), want)
+    rove(this.$('tkThreadList'))
     if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
   }
 
