@@ -49,8 +49,10 @@ try {
   ok(requests.length === 0, `and nothing was requested (${JSON.stringify(requests)})`)
   ok(errors.length === 0 && await p.evaluate(() => typeof window.PWNED) === 'undefined', `nothing in it ran, and no page error (${JSON.stringify(errors)})`)
 
-  // ── the bar
+  // ── the bar. A missing control fails its row in seconds, not at the 30 s default.
   const q = await context.newPage()
+  q.setDefaultTimeout(4000)
+  try {
   q.on('pageerror', (e) => errors.push(e.message))
   await q.goto(SHELL)
   await q.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
@@ -87,6 +89,7 @@ try {
   await q.fill('.m-title', 'Case 2041')
   await q.keyboard.press('Enter')
   ok(await q.evaluate(() => window.bento.doc.title === 'Case 2041' && document.title.includes('Case 2041')), 'the title field renames the mailbox, and the tab follows')
+  } catch (e) { ok(false, `the bar: ${String(e.message).split('\n')[0]}`) }
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
 } finally {
   await browser.close()
