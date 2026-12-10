@@ -16,16 +16,16 @@
 //     (the positive control of the whole mechanism: without it, a check that
 //     never fails would pass every row here)
 //   - the same with a waiver commit: passes, and says it was waived
-//   - a waiver in an earlier commit of the change, a plain commit after it:
-//     still waived (the check reads every commit of the change)
-//   - a waiver only in main, merged in, or in that merge's message: NOT
-//     waived, so main's history cannot waive the change's rigs
-//   - CI's shape: a depth-2 clone of GitHub's merge commit, the pull request's
-//     tip a catch-up merge of main, the waiver two commits below it: waived
-//     (the clone is deepened to read it)
+//   - a waiver in main, merged in, or in that merge's message: NOT read, so
+//     main's history cannot waive the change's rigs (on the first scenario)
+//   - CI's shape: a depth-2 clone of GitHub's merge commit; the pull request
+//     has the waiver, then a plain commit, then a catch-up merge of main as its
+//     tip: waived (the check reads every commit of the change, and deepens the
+//     clone to reach them)
 //   - a new rig for a new module: red on base, the module being absent there
 // (a crash, a rigs-only change and a push to main are rows on the decisions;
-// four end-to-end runs at once keep this rig in the fast tier)
+// four end-to-end runs at once keep this rig in the fast tier: a fifth
+// scenario is a second round, so fold a new row into one of the four)
 
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -167,10 +167,22 @@ const check = (r, env = {}) => new Promise((done) => {
   c.on('close', (code) => done({ code, out }))
 })
 const scenarios = {
-  // the change: a adds two; the rig's row now says so
+  // the change: a adds two, and the rig's row now says so; a new rig for a
+  // new module c. On a branch: main meanwhile gains a commit carrying a
+  // waiver, merged in by a catch-up whose own message carries one too
   reaches(r) {
+    r.git('checkout', '-qb', 'pr')
     r.put('kernel/src/a.ts', 'export const a = (x: number) => x + 2\n')
     r.put('scripts/test-a.ts', RIG("import { a } from '../kernel/src/a.ts'\nok(a(1) === 3, 'a adds two')"))
+    r.put('kernel/src/c.ts', 'export const c = 3\n')
+    r.put('scripts/test-c.ts', RIG("import { c } from '../kernel/src/c.ts'\nok(c === 3, 'c is three')"))
+    r.put('.github/checks/ci-x.yml', STEPS(['test-a.ts', 'test-c.ts']))
+    r.commit('a adds two; c')
+    r.git('checkout', '-q', 'main')
+    r.put('docs/main.md', 'main moves on\n')
+    r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
+    r.git('checkout', '-q', 'pr')
+    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
   },
   // the change is real, but the new row tests what held before
   misses(r) {
@@ -180,24 +192,6 @@ const scenarios = {
   waived(r) {
     scenarios.misses(r)
     r.commit('Tidy a\n\nRed-on-base: none — the new row covers behaviour that held before')
-  },
-  // the waiver, then a later commit that carries none
-  earlier(r) {
-    scenarios.waived(r)
-    r.put('docs/notes.md', 'a later commit\n')
-    r.commit('A later commit, no waiver')
-  },
-  // the change on a branch; main gains a commit with a waiver, merged in by a
-  // catch-up whose own message carries one too: neither is the change's
-  fromMain(r) {
-    r.git('checkout', '-qb', 'pr')
-    scenarios.misses(r)
-    r.commit('Tidy a, no waiver')
-    r.git('checkout', '-q', 'main')
-    r.put('docs/main.md', 'main moves on\n')
-    r.commit('Main moves on\n\nRed-on-base: none — main\'s own commit')
-    r.git('checkout', '-q', 'pr')
-    r.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', '-m', 'Catch up with main\n\nRed-on-base: none — the catch-up merge', 'main')
   },
   // CI: GitHub's merge commit of the pull request into main, fetched at depth 2
   ci(r) {
@@ -221,11 +215,6 @@ const scenarios = {
     r.dir = clone
     r.ref = 'HEAD^1'
   },
-  added(r) {
-    r.put('kernel/src/c.ts', 'export const c = 3\n')
-    r.put('scripts/test-c.ts', RIG("import { c } from '../kernel/src/c.ts'\nok(c === 3, 'c is three')"))
-    r.put('.github/checks/ci-x.yml', STEPS(['test-a.ts', 'test-c.ts']))
-  },
 }
 try {
   const runs = {}
@@ -240,14 +229,13 @@ try {
   const said = (n, re) => re.test(runs[n].out)
   if (process.env.BENTO_ROB_SHOW) for (const n of names) console.log(`----- ${n}\n${runs[n].out}`)
   const show = (n) => `exit ${runs[n].code}; ${(runs[n].out.split('\n').find((l) => /red on base|RED |WAIVED/.test(l)) ?? runs[n].out.trim().split('\n').slice(-3).join(' | ')).trim().slice(0, 200)}`
-  ok(runs.reaches.code === 0 && said('reaches', /^RED {2}test-a\.ts: 1 row red on base: a adds two/m) && said('reaches', /red on base: 1 shown, 0 waived, 0 not run, 0 failed/), `a changed row that reaches the change: red on base, the check passes (${show('reaches')})`)
+  ok(runs.reaches.code === 0 && said('reaches', /^RED {2}test-a\.ts: 1 row red on base: a adds two/m) && said('reaches', /red on base: 2 shown, 0 waived, 0 not run, 0 failed/), `a changed row that reaches the change: red on base, the check passes (${show('reaches')})`)
   ok(said('reaches', /for the pull request:\n {2}test-a\.ts: base \w+: FAIL a adds two/), 'and it prints the line for the pull request')
   ok(runs.misses.code === 1 && said('misses', /FAIL red on base: test-a\.ts: passed on base/) && said('misses', /Red-on-base: test-a\.ts none — <reason>/), `a changed row that does not reach the change: green on base, the check FAILS and says how to waive (${show('misses')})`)
   ok(runs.waived.code === 0 && said('waived', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && said('waived', /0 shown, 1 waived/), `the same with a waiver commit: passes, printed as waived, never as shown (${show('waived')})`)
-  ok(runs.earlier.code === 0 && said('earlier', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/), `a waiver in an earlier commit, a plain commit after it: still waived (${show('earlier')})`)
-  ok(runs.fromMain.code === 1 && said('fromMain', /FAIL red on base: test-a\.ts: passed on base/) && !said('fromMain', /WAIVED/), `a waiver only in main's commits or the catch-up merge: not waived, the check FAILS (${show('fromMain')})`)
-  ok(runs.ci.code === 0 && said('ci', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/), `CI's depth-2 merge commit, a catch-up merge as the tip, the waiver below it: waived (${show('ci')})`)
-  ok(runs.added.code === 0 && said('added', /RED {2}test-c\.ts: it needs kernel\/src\/c\.ts, which the change adds/), `a new rig for a new module: red on base (${show('added')})`)
+  ok(!said('reaches', /WAIVED/) && !said('reaches', /main's own commit|the catch-up merge/), `a waiver only in main's commits or in the catch-up merge's message: not read, the rigs are shown red on base (${show('reaches')})`)
+  ok(runs.ci.code === 0 && said('ci', /WAIVED {2}test-a\.ts: .*the new row covers behaviour that held before/) && !said('ci', /FAIL red on base/), `a waiver in an earlier commit, then a plain commit, then a catch-up merge of main as the tip, on CI's depth-2 merge commit: waived (${show('ci')})`)
+  ok(runs.reaches.code === 0 && said('reaches', /RED {2}test-c\.ts: it needs kernel\/src\/c\.ts, which the change adds/), `a new rig for a new module: red on base (${show('reaches')})`)
 } finally {
   rmSync(work, { recursive: true, force: true })
 }
