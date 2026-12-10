@@ -110,7 +110,7 @@ console.log('\nno cutting through a table')
 {
   const d0 = book() // T covers rows 8..10 (0-based 7..9), columns C (2)
   const inside = planShift(d0, 'g', 'row', 8, 1)
-  ok(!inside.ok && /cut through the table "T"/.test(inside.message), 'an insert between a table\'s rows is refused, by name')
+  ok(!inside.ok && /cut through the table “T”/.test(inside.message), 'an insert between a table\'s rows is refused, by name')
   const partial = planShift(d0, 'g', 'row', 8, -5)
   ok(!partial.ok, 'a delete that takes part of a table is refused')
   const edge = planShift(d0, 'g', 'row', 7, 1)

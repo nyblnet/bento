@@ -16,16 +16,18 @@
 // the table's own rows are added and removed from the table, so a sheet-wide
 // cut cannot half-delete one.
 //
-// SYNC: `shiftCanvas` has no op of its own in the CRDT yet. It falls through the
-// engine's default arm, which ships a whole-state snapshot — "slower and always
-// correct", in the engine's own words. A real shift op is an engine change of
-// its own (crdt.ts explains why cell moves cannot be minted as cell writes).
+// SYNC: `shiftCanvas` is expressed to the CRDT as the position writes it
+// amounts to (crdt.ts `case 'shiftCanvas'`). It must NEVER fall to the
+// engine's snapshot arm: that snapshot does not carry a cell move, measured —
+// a replica got the rewritten formulas without the moved cells, and a
+// concurrent edit diverged the two for good (test-dash-gridshift-sync.ts).
 
 import { colToLetters, formatRef, lettersToCol } from './a1.ts'
 import { shiftDefinedNames, shiftSheetFormulas } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, DashDoc, TableSheet } from './model.ts'
 import { contains, judgePlacements, tableRect, type Rect } from './placement.ts'
 import type { Patch } from './store.ts'
+import { t } from './i18n.ts'
 
 export interface CanvasShift {
   op: 'shiftCanvas'
@@ -118,7 +120,8 @@ export function planShift(doc: DashDoc, sheetId: string, axis: 'row' | 'col', at
     if (cut) {
       return {
         ok: false,
-        message: `That would cut through the table "${j.table.name}". Add or remove its rows from the table itself.`,
+        message: t('That would cut through the table “{name}”. Add or remove its rows from the table itself.')
+          .replace('{name}', j.table.name),
       }
     }
   }
