@@ -18,7 +18,13 @@
 //   2. after pagination a `page` field far down a long document shows the page
 //      it is on (not 1), and `pages` shows the page count: the measurement
 //      fieldwire.ts hooks up still runs;
-//   3. ⋯ → "Turn {{…}} tokens into fields" still binds a {{title}} token.
+//   3. File (the wordmark) → "Turn {{…}} tokens into fields" still binds a
+//      {{title}} token;
+//   4. the bar, slides' arrangement: the style picker and B in the bar change
+//      the MODEL; File ▸ Start from scratch empties the body and one ⌘Z brings
+//      it back; ⌘/ opens the shortcut sheet, ⚙ opens Settings with a language
+//      picker; Save ▾ offers a copy; and at 1024 and 390px no bar control
+//      overlaps another or leaves the screen, with ⋯ naming every row it holds.
 //
 // Mutation (run, judged by exit code): restore the dynamic import of toc.ts
 // in place of fieldwire.ts's measurement → 1 goes red.
@@ -69,11 +75,82 @@ try {
     window.bento.loadDoc(JSON.stringify(d))
   })
   await p.waitForTimeout(300)
-  await p.click('#more')
+  await p.click('#mark')            // the File menu, on the wordmark
   await p.getByRole('button', { name: /Turn \{\{…\}\} tokens into fields/ }).or(p.getByRole('menuitem', { name: /Turn \{\{…\}\} tokens into fields/ })).first().click()
   await p.waitForTimeout(400)
   const b = await p.evaluate(() => { const b = window.bento.doc.body[0]; return { text: b.text, fields: (b.fields || []).map((x) => x.name) } })
   ok(b.fields.join() === 'title' && !b.text.includes('{{'), `"Turn {{…}} tokens into fields" binds the token (text ${JSON.stringify(b.text)}, fields ${b.fields})`)
+
+  // 4. the bar
+  await p.evaluate(() => {
+    const d = JSON.parse(JSON.stringify(window.bento.doc))
+    d.body = [{ id: 'a', kind: 'para', text: 'Alpha line here' }, { id: 'b', kind: 'para', text: 'Beta line here' }]
+    window.bento.loadDoc(JSON.stringify(d))
+  })
+  await p.waitForTimeout(300)
+  const clickIn = async (id, at) => {
+    await p.evaluate(([id, at]) => {
+      const el = document.querySelector(`#paper [data-id="${id}"]`)
+      const r = document.createRange(); r.setStart(el.firstChild, at); r.collapse(true)
+      el.closest('#paper').focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r)
+    }, [id, at])
+    await p.waitForTimeout(100)
+  }
+  await clickIn('a', 3)
+  await p.selectOption('#styleSel', 'h2')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => window.bento.doc.body[0].kind) === 'h2', 'the bar\'s style picker makes the caret\'s paragraph a heading in the model')
+  await clickIn('b', 0)
+  await p.evaluate(() => { const el = document.querySelector('#paper [data-id="b"]'); const r = document.createRange(); r.setStart(el.firstChild, 0); r.setEnd(el.firstChild, 4); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })
+  await p.click('#mark-b')
+  await p.waitForTimeout(200)
+  const bm = await p.evaluate(() => window.bento.doc.body[1].marks ?? [])
+  ok(bm.some((m) => m.t === 'b' && m.from === 0 && m.to === 4), `B in the bar bolds the selection in the model (${JSON.stringify(bm)})`)
+  ok(await p.evaluate(() => document.querySelector('#mark-b').classList.contains('on')), 'B shows as on while the selection is bold')
+  await p.click('#mark')
+  await p.getByRole('menuitem', { name: /Start from scratch/ }).click()
+  await p.waitForTimeout(300)
+  const blank = await p.evaluate(() => window.bento.doc.body.map((b) => b.text))
+  ok(blank.length === 1 && blank[0] === '', `File ▸ Start from scratch leaves one blank paragraph (${JSON.stringify(blank)})`)
+  await p.keyboard.press('Meta+z')
+  await p.waitForTimeout(300)
+  const back = await p.evaluate(() => window.bento.doc.body.map((b) => b.text))
+  ok(back.length === 2 && back[1] === 'Beta line here', `…and one ⌘Z brings the text back (${JSON.stringify(back)})`)
+  await p.keyboard.press('Meta+/')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => document.querySelectorAll('.t-keys .t-keys-row').length) >= 10, '⌘/ opens the keyboard-shortcut sheet')
+  await p.keyboard.press('Escape')
+  await p.click('#prefs')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => (document.querySelector('#settingsLang')?.options.length ?? 0) > 1), '⚙ opens Settings with a language picker')
+  await p.keyboard.press('Escape')
+  await p.click('#saveMore')
+  ok(await p.getByRole('menuitem', { name: /Save a copy/ }).isVisible(), 'Save ▾ offers "Save a copy…"')
+  await p.keyboard.press('Escape')
+
+  for (const [w, h] of [[1024, 768], [390, 844]]) {
+    await p.setViewportSize({ width: w, height: h })
+    await p.waitForTimeout(400)
+    const geo = await p.evaluate(() => {
+      const els = [...document.querySelectorAll('.t-bar button, .t-bar select, .t-bar input')]
+        .filter((e) => e.offsetParent && !e.closest('.t-menu'))
+        .map((e) => ({ id: e.id || e.className, r: e.getBoundingClientRect() }))
+        .filter((e) => e.r.width > 0)
+      const off = els.filter((e) => e.r.left < -1 || e.r.right > innerWidth + 1).map((e) => e.id)
+      const hit = []
+      for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+        const a = els[i].r, b = els[j].r
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+            && !els[i].id.includes?.('t-split-caret') && !els[j].id.includes?.('t-split-caret')) hit.push(`${els[i].id}×${els[j].id}`)
+      }
+      return { off, hit }
+    })
+    ok(!geo.off.length && !geo.hit.length, `at ${w}px no bar control leaves the screen or overlaps another (off ${JSON.stringify(geo.off)}, overlaps ${JSON.stringify(geo.hit)})`)
+  }
+  await p.click('#more')
+  await p.waitForTimeout(150)
+  const rows = await p.evaluate(() => [...document.querySelectorAll('#moreMenu > button')].map((b) => b.textContent.trim()))
+  ok(rows.length >= 3 && rows.every(Boolean), `at 390px ⋯ holds the folded controls, each with a visible name (${JSON.stringify(rows)})`)
   await p.close()
 } finally {
   await browser.close()
