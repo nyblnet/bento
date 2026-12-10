@@ -103,5 +103,17 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **A Format panel.** What is selected is styled in a panel at the window's
+  edge, laid out like bento/slides' own: a line saying what is selected, then
+  Arrange, Fill, Outline, Connector and Text, each folding away. Position,
+  size and turn can be typed, or dragged by their labels; any colour can be
+  picked, beside the named ones; a connector's route is one of three buttons.
+  With nothing selected it holds the page's name, its background colour and
+  snapping. Its width is dragged and kept, and its chevron shuts it. On a
+  phone the Style button is unchanged. Choosing a kind's own colour or route
+  stores nothing in the file.
+- **The bar looks like the rest of the suite:** the bento/draw wordmark (it
+  opens About), each tool's key letter in its corner, and the tool in hand
+  marked as bento/slides marks it.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.

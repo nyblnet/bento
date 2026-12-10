@@ -1322,18 +1322,48 @@ export class Canvas {
   }
 
   /** Set (or with `undefined`, clear) properties on every selected item that
-   *  the property applies to. */
-  setProps(props: Record<string, unknown>, only?: (it: Item) => boolean): void {
+   *  the property applies to. A look property set to what the item's kind
+   *  already says is cleared instead: defaults are omitted from the file.
+   *  `key` joins a run of changes (a colour dragged in a picker) into one undo. */
+  setProps(props: Record<string, unknown>, only?: (it: Item) => boolean, key?: string): void {
     const sel = this.store.selection
+    const same = (a: unknown, b: unknown): boolean => a === b || (typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase())
     this.store.change(() => {
       for (const it of this.page.shapes) {
         if (!sel.has(it.id) || (only && !only(it))) continue
+        const plain = lookOf({ id: '', kind: it.kind }) as unknown as Record<string, unknown>
         for (const [k, v] of Object.entries(props)) {
-          if (v === undefined) delete (it as Record<string, unknown>)[k]
+          if (v === undefined || (k in plain && same(plain[k], v))) delete (it as Record<string, unknown>)[k]
           else (it as Record<string, unknown>)[k] = v
         }
       }
-    })
+    }, key)
+  }
+
+  /** Place the one selected shape exactly: what the Format panel's X, Y, W
+   *  and H fields do. A frame carries its members when it moves. `key` joins
+   *  the steps of one scrub into one undo. */
+  setBox(box: Partial<Box>, key?: string): void {
+    const one = this.single()
+    if (!one || !isShape(one) || one.locked) return
+    const num = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+    this.store.change(() => {
+      const dx = num(box.x) ? Math.round(box.x * 100) / 100 - one.x : 0
+      const dy = num(box.y) ? Math.round(box.y * 100) / 100 - one.y : 0
+      if (dx || dy) moveItems(this.page, this.withMembers(new Set([one.id])), dx, dy)
+      if (num(box.w)) one.w = Math.max(GRID, Math.round(box.w * 100) / 100)
+      if (num(box.h)) one.h = Math.max(GRID, Math.round(box.h * 100) / 100)
+    }, key)
+  }
+
+  /** Turn each selected shape to exactly `deg` (frames are never turned). */
+  setRotation(deg: number, key?: string): void {
+    const ids = this.store.selection
+    this.store.change(() => {
+      for (const s of this.page.shapes) {
+        if (isShape(s) && ids.has(s.id) && !s.locked && s.kind !== 'frame') this.setRot(s, deg)
+      }
+    }, key)
   }
 
   selectAll(): void {
