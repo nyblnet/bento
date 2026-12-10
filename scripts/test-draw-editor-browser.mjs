@@ -52,6 +52,10 @@
 //      encrypted drawing has none, before or after it is opened again.
 //   M. THE AUDIT LANGUAGE ELSEWHERE. The same for the dialogs, the import and
 //      password toasts, the outline and the password screen.
+//   Q. THE FORMAT PANEL. It shows the page, or the selection's sections; a
+//      typed size and a scrubbed position each move what is drawn, as one
+//      undo step; the kind's own colour and route are stored as no key; the
+//      chevron gives the canvas the panel's room.
 //   O. SHAPES. Found by name, group or English name and placed by keyboard
 //      alone; every new kind is drawn as itself, turns, and is in the saved
 //      file, its still, and an SVG that becomes a PNG.
@@ -829,7 +833,8 @@ try {
 
     // ── the toolbar buttons, by keyboard
     const toolbar = async (label) => {
-      const b = p.locator('.d-props').getByRole('button', { name: label, exact: true })
+      // wider than a phone, the selection's controls are in the Format panel
+      const b = p.locator('.d-format').getByRole('button', { name: label, exact: true })
       const n = await b.count()
       return { b, n, title: n ? await b.getAttribute('title') : null }
     }
@@ -1061,7 +1066,7 @@ try {
     const fr = await names()
     const held = await p.evaluate(() => ({
       dialogs: document.querySelectorAll('[role="dialog"]').length, typed: document.querySelector('[role="dialog"] input')?.value,
-      props: document.querySelector('.d-props .d-caption')?.textContent, zoom: document.querySelector('.d-pct').title,
+      props: [...document.querySelectorAll('.d-format .d-section')].map((n) => n.textContent).find((x) => /^Rempl/.test(x)), zoom: document.querySelector('.d-pct').title,
     }))
     ok(held.dialogs === 1 && held.typed === 'half typed' && fr.lang === 'fr' && /Annuler/.test(fr.undo) && fr.save === 'Enregistrer' && fr.shapes === 'Formes'
       && fr.canvas === 'Zone de dessin' && /Processus/.test(fr.item) && held.props === 'Remplissage' && held.zoom === 'Zoom à 100 %',
@@ -1085,10 +1090,12 @@ try {
         for (const n of document.querySelectorAll('#app *')) {
           // a closed menu keeps its last rows, and is filled again when it opens
           if (n.closest('.d-world, svg') || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+          // the wordmark is a name, and a tool's corner letter is its key (aria-hidden; the tip says it)
+          if (n.closest('.d-logo > b, .d-key')) continue
           for (const a of ['title', 'aria-label', 'placeholder']) if (n.getAttribute(a)) said.push(n.getAttribute(a))
           for (const c of n.childNodes) if (c.nodeType === 3 && c.data.trim()) said.push(c.data.trim())
         }
-        const plain = (x) => !x.includes('⟦') && !own.has(x) && !/^(A−|A\+|↻|\+◦|[−+×]|\d+%)$/.test(x)
+        const plain = (x) => !x.includes('⟦') && !own.has(x) && !/^(A−|A\+|↻|\+◦|[−+×]|\d+%|[XYWH∠])$/.test(x)
         return { n: said.length, rows: [...document.querySelectorAll('.bkm-item')].filter((n) => n.checkVisibility({ visibilityProperty: true, opacityProperty: true })).length, bad: said.filter(plain) }
       })
       heard += got.n
@@ -1789,6 +1796,82 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ───────────────────────────────────────────────────────────── Q. the Format panel
+  if (section('Q. the Format panel')) {
+    const { ctx, p, errors, requests } = await fresh()
+    const depthQ = () => p.evaluate(() => window.bento.store.undoDepth)
+    const panel = p.locator('.d-format')
+    const heads = () => p.evaluate(() => [...document.querySelectorAll('.d-format .d-section')].map((n) => n.textContent))
+    const field = (name) => panel.getByRole('textbox', { name, exact: true })
+    const none = await heads()
+    await p.evaluate(() => { window.bento.select(['check']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const one = await heads()
+    const floating = await p.evaluate(() => { const n = document.querySelector('.d-props'); return !!n && !n.hidden && n.offsetHeight > 0 })
+    ok(none.includes('Page') && none.includes('View') && one.join() === 'Arrange,Fill,Outline,Text' && !floating && await field('Position from the left').inputValue() === '96',
+      `the panel shows the page with nothing selected and the shape's sections with one, and no style bar floats over the drawing (${JSON.stringify([none, one, floating])})`)
+
+    // typed sizes resize what is drawn, as one undo step
+    const r0 = await rectOf(p, 'check')
+    const d0 = await depthQ()
+    await field('Width').fill('304')
+    await field('Width').press('Enter')
+    await frames(p)
+    const r1 = await rectOf(p, 'check')
+    const z = await p.evaluate(() => window.bento.canvas.cam.z)
+    ok((await item(p, 'check')).w === 304 && near(r1.w - r0.w, 152 * z) && near(r1.x, r0.x) && await depthQ() === d0 + 1,
+      `W in the panel sets the width, and the drawn shape is that much wider (${JSON.stringify([r0, r1, z])})`)
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await item(p, 'check')).w === 152 && near((await rectOf(p, 'check')).w, r0.w), 'one undo puts the width back')
+
+    // a scrub of the X label is one step, and keeps the pointer for the whole drag
+    const lab = await panel.locator('.d-mini', { hasText: 'X' }).first().locator('.d-scrub').boundingBox()
+    const d1 = await depthQ()
+    await drag(p, { x: lab.x + lab.width / 2, y: lab.y + lab.height / 2 }, { x: lab.x + lab.width / 2 + 40, y: lab.y + lab.height / 2 }, 8)
+    const moved = await item(p, 'check')
+    const r2 = await rectOf(p, 'check')
+    ok(moved.x === 136 && near(r2.x - r0.x, 40 * z) && await depthQ() === d1 + 1 && await field('Position from the left').inputValue() === '136',
+      `dragging the X label moves the shape all the way, in one undo step (${JSON.stringify([moved.x, r2.x - r0.x, await depthQ() - d1])})`)
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await item(p, 'check')).x === 96, 'and one undo puts it back')
+
+    // colours: a swatch sets one; the kind's own colour is no key at all
+    await panel.getByRole('button', { name: 'Fill: Pink', exact: true }).click()
+    await frames(p)
+    const pink = (await item(p, 'check')).fill
+    await panel.getByRole('button', { name: 'Fill: Grey', exact: true }).click()
+    await frames(p)
+    const plain = await item(p, 'check')
+    ok(pink === '#FFC2D9' && !('fill' in plain), `a fill swatch sets the fill, and choosing the kind's own colour leaves no fill key in the file (${JSON.stringify([pink, plain.fill])})`)
+    await panel.getByRole('button', { name: 'Bold', exact: true }).click()
+    await frames(p)
+    ok((await item(p, 'check')).bold === true && await panel.getByRole('button', { name: 'Bold', exact: true }).getAttribute('aria-pressed') === 'true', 'Bold sets bold and shows it pressed')
+
+    // a connector: the route is one choice of three
+    await p.evaluate(() => window.bento.select(['e3']))
+    await frames(p)
+    const eh = await heads()
+    await panel.getByRole('radio', { name: 'Curve', exact: true }).click()
+    await frames(p)
+    const curved = (await item(p, 'e3')).route
+    await panel.getByRole('radio', { name: 'Elbow', exact: true }).click()
+    await frames(p)
+    const elbow = await item(p, 'e3')
+    ok(eh.includes('Connector') && !eh.includes('Fill') && curved === 'curve' && !('route' in elbow),
+      `a connector shows its own sections, and its route is chosen there; elbow, the default, is no key (${JSON.stringify([eh, curved, elbow.route])})`)
+
+    // shutting the panel gives the drawing the room
+    const c0 = await p.evaluate(() => window.bento.canvas.root.getBoundingClientRect().width)
+    await p.locator('.bkp-toggle').click()
+    await p.waitForTimeout(300)
+    const c1 = await p.evaluate(() => window.bento.canvas.root.getBoundingClientRect().width)
+    ok(c1 - c0 > 200, `the panel's chevron shuts it and the canvas widens by its width (${c0} → ${c1})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {
