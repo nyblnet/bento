@@ -1,6 +1,6 @@
 # Bento
 
-> Bento is a self-contained office suite: one HTML file is the document, the viewer and the editor. Bento Slides is the presentation app. The document is plain JSON inside the file's `<script type="application/bento+json" id="bento-doc">` block; an AI agent edits that block in place, or hands the running app a JSON string. Every saved deck names its schema in a top-level `$schema` key.
+> Bento is a self-contained office suite: one HTML file is the document, the viewer and the editor. Bento Slides is the presentation app. The document is plain JSON inside the file's `<script type="application/bento+json" id="bento-doc">` block; an AI agent edits that block in place, or hands the running app a JSON string. A deck that has been shared live (`collab.sync` in that block) is the exception: edit it with [bento-edit](https://bento.page/tools/bento-edit.mjs) (`node bento-edit.mjs extract` / `apply`), which writes the document and its sync state together, or a later open can put the old text back; with no `collab.sync`, edit in place. Every saved deck names its schema in a top-level `$schema` key.
 
 ## Docs
 

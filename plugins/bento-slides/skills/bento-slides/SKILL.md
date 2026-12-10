@@ -81,6 +81,16 @@ looked at is not finished.
    was (a file without it drops out of its room). If keys are present, tell the
    user the deck is shared live. If it has already gone somewhere, the remedy
    is *Share → Reset access…*; removing the keys afterwards does not retract them.
+
+   **If `collab` has a `sync` field, don't edit the block in place.** The deck
+   has been shared live, and the text you change must also go into that sync
+   state, or a later open can put the old text back. Use the edit tool, which
+   writes both together (Node, no dependencies):
+   `curl -fsSO https://bento.page/tools/bento-edit.mjs`, then
+   `node bento-edit.mjs extract deck.bento.html > doc.json`, edit `doc.json`,
+   and `node bento-edit.mjs apply deck.bento.html doc.json`. It keeps the
+   file's identity and keys as they were; if it refuses a box, change that box
+   in Bento. With no `collab.sync`, edit in place as above.
 2. **Read the source material the user gave you** and classify each piece —
    is it a stat? a table? a process? a definition to expand? a photo?
 3. **Map material → feature (do NOT default to bullet text).** This is the

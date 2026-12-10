@@ -97,6 +97,23 @@ Two ways to work with it:
    so the block can never contain a literal `</script>`. Leave everything else in the
    file untouched, and handle `collab` as the box above says: read without it,
    write it back exactly as it was.
+
+   **A deck that has been shared live is the exception.** If `collab` holds a
+   `sync` field (check by name, as above), don't edit the block by hand: the
+   text you change must also go into that sync state, or a later open can put
+   the old text back. Use the edit tool, which writes the document and its
+   sync state together. It is one file with no dependencies; run it with Node:
+
+   ```sh
+   curl -fsSO https://bento.page/tools/bento-edit.mjs
+   node bento-edit.mjs extract deck.bento.html > doc.json   # the document, sharing keys left out
+   # edit doc.json
+   node bento-edit.mjs apply deck.bento.html doc.json       # or --out <new file>
+   ```
+
+   `apply` keeps the file's identity and sharing keys as they were. If it
+   refuses a box, change that box in Bento instead. With no `collab.sync`,
+   edit in place as above.
 2. **Chat round-trip** (any chatbot): the user copies the JSON out via
    *Save → Copy document JSON*, you return a full replacement document,
    they paste it back via *Save → Replace from JSON…* (undoable).

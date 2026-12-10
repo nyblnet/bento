@@ -539,6 +539,17 @@ if (app.ownsSiteContent) {
   cpSync(skillSrc, join(site, 'skills/bento-deck/SKILL.md'))
   execFileSync('zip', ['-q', '-X', '-o', 'bento-slides.zip', 'bento-slides/SKILL.md'], { cwd: join(site, 'skills') })
 
+  // /tools/bento-edit.mjs: the supported way to edit a shared deck's file
+  // outside Bento (docs/agents.md, File harness). scripts/bento-edit.ts and
+  // the engine it uses, bundled into one dependency-free file for Node, so an
+  // agent without this repo can fetch and run it.
+  const toolEsbuild = process.env.ESBUILD || join(root, 'slides/node_modules/.bin/esbuild')
+  if (!existsSync(toolEsbuild)) { console.error(`✗ bento-edit needs esbuild, not found at ${toolEsbuild} (npm ci --prefix slides, or set ESBUILD)`); process.exit(1) }
+  mkdirSync(join(site, 'tools'), { recursive: true })
+  execFileSync(toolEsbuild, [join(root, 'scripts/bento-edit.ts'), '--bundle', '--platform=node', '--format=esm', '--log-level=warning',
+    `--banner:js=// bento-edit ${tagFor(app, version)}: edit a saved bento/slides file outside Bento (MIT; source: scripts/bento-edit.ts)`,
+    `--outfile=${join(site, 'tools/bento-edit.mjs')}`], { stdio: 'inherit' })
+
   // MIT license — travels to the public site repo so the published tree carries it.
   cpSync(join(root, 'LICENSE'), join(site, 'LICENSE'))
 

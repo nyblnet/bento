@@ -1405,4 +1405,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Tutuş prezentasiýa üçin. Redaktoryň ýokarky zolagynda bento/slides-iň ýerine görkezilýär. Diňe logotipi görkezmek üçin boş goýuň.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tutuş prezentasiýa üçin. Redaktoryň ýokarky zolagynda bento/slides belgisiniň ýerine görkezilýän surat. Ol faýlda saklanýar.",
   "Optional. Used instead of Logo when the editor is dark.": "Hökmany däl. Redaktor garaňky bolanda Logotipiň ýerine ulanylýar.",
+  "Kept because someone else changed it": "Başga biri üýtgedendigi sebäpli saklandy",
 }

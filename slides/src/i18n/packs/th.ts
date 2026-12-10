@@ -1383,4 +1383,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "ใช้กับทั้งงานนำเสนอ แสดงในแถบด้านบนของตัวแก้ไขแทน bento/slides เว้นว่างไว้เพื่อแสดงเฉพาะโลโก้",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "ใช้กับทั้งงานนำเสนอ รูปภาพที่แสดงในแถบด้านบนของตัวแก้ไขแทนเครื่องหมาย bento/slides จะถูกเก็บไว้ในไฟล์",
   "Optional. Used instead of Logo when the editor is dark.": "ไม่บังคับ ใช้แทนโลโก้เมื่อตัวแก้ไขเป็นแบบมืด",
+  "Kept because someone else changed it": "เก็บไว้ เพราะมีคนอื่นเปลี่ยนแปลงแล้ว",
 }

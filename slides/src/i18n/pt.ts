@@ -1314,4 +1314,5 @@ export const pt: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Para toda a apresentação. Aparece na barra superior do editor no lugar de bento/slides. Deixe vazio para mostrar só o logotipo.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para toda a apresentação. Uma imagem mostrada na barra superior do editor no lugar da marca bento/slides. Fica salva no arquivo.",
   "Optional. Used instead of Logo when the editor is dark.": "Opcional. Usado no lugar do Logotipo quando o editor está escuro.",
+  "Kept because someone else changed it": "Mantido porque outra pessoa o alterou",
 }

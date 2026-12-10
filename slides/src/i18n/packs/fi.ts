@@ -1386,4 +1386,5 @@ export const strings: Catalog = {
   "Deck-wide. Shown in the editor’s top bar in place of bento/slides. Leave it empty to show the logo alone.": "Koko esitykselle. Näkyy editorin yläpalkissa bento/slides-tekstin tilalla. Jätä tyhjäksi, niin näkyy vain logo.",
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Koko esitykselle. Kuva, joka näkyy editorin yläpalkissa bento/slides-merkin tilalla. Se tallennetaan tiedostoon.",
   "Optional. Used instead of Logo when the editor is dark.": "Valinnainen. Käytetään Logon sijaan, kun editori on tumma.",
+  "Kept because someone else changed it": "Säilytetty, koska joku muu muutti sitä",
 }

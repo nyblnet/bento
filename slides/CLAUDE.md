@@ -483,8 +483,10 @@ anim, charts, i18n, sync), shared by every app.
   missed. The relay change is backward-compatible (old clients never ping), so
   deploy the relay BEFORE shipping a pinging client or the client would falsely
   reconnect-storm against a non-ponging relay.
-  Undo under collab is snapshot-based and may revert concurrent remote
-  edits to the same properties (documented LWW compromise).
+  Undo takes back only this copy's own step (store.ts + undodelta.ts): a
+  value goes back only if it is still as the step left it, and what the step
+  added stays if someone else changed it since (the "Kept because someone
+  else changed it" toast). Guard: scripts/test-slides-undo.ts.
   **Fine-grained access v2 (v1.0.3, collab.v=2)**: the room id commits to an
   OWNER pubkey; `mintCollab` mints owner keys; "Invite to edit…" saves a copy
   carrying an owner-signed INVITE keypair (`mintInvite`); each device mints its
@@ -740,7 +742,11 @@ anim, charts, i18n, sync), shared by every app.
   1MB+ files). Save → "Copy document JSON" / "Replace from JSON…"
   (File ▸ Advanced; store.replaceDoc, undoable); `window.bento.loadDoc(json)` for scripts; the
   shell carries a Tooling-note comment pointing AIs at #bento-doc + the API.
-  Agent harnesses edit files in place; chat AIs round-trip the JSON. A plain
+  Agent harnesses edit files in place, except a shared deck (`collab.sync`
+  present): edit it with `scripts/bento-edit.ts` (published as
+  bento.page/tools/bento-edit.mjs), which writes the document and its sync
+  state together; an in-place edit leaves them disagreeing, and a later open
+  can put the old text back. Chat AIs round-trip the JSON. A plain
   save writes the document on ONE line and, when it has pictures, `"assets":`
   LAST on its OWN line (kernel `docText`), so an agent can stop before the
   base64 — the Tooling note says so. No assets = exactly JSON.stringify(doc).
