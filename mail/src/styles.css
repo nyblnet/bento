@@ -183,3 +183,40 @@ html, body {
 }
 .m-alert[hidden] { display: none; }
 .m-alert-x { flex: none; color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
+
+/* ⌘K: slides' palette, value for value */
+.m-cmdk-overlay {
+  position: fixed; inset: 0; z-index: 1500; background: rgb(15 23 36 / 0.25);
+  display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh;
+}
+.m-cmdk {
+  width: min(560px, calc(100vw - 24px)); background: var(--surface); color: var(--ink);
+  border-radius: 12px; box-shadow: 0 18px 50px rgb(15 23 36 / 0.3); overflow: hidden;
+  display: flex; flex-direction: column; border: 1px solid var(--line);
+}
+.m-cmdk-input {
+  font: 15px system-ui, sans-serif; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); outline: none;
+}
+.m-cmdk-list { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow-y: auto; }
+.m-cmdk-list li {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 7px;
+  font-size: 13px; cursor: pointer;
+}
+.m-cmdk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-cmdk-list li[aria-selected="true"] { background: var(--chrome-2); }
+.m-cmdk-list .m-cmdk-empty { color: var(--muted); cursor: default; }
+.m-cmdk-list .m-cmdk-search { color: var(--ink-2); border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.m-cmdk-keys { display: inline-flex; gap: 4px; flex: none; }
+.m-cmdk-list kbd {
+  font: 11px system-ui, sans-serif; padding: 1px 6px; min-width: 18px; text-align: center;
+  color: var(--muted); background: var(--chrome); border: 1px solid var(--line); border-radius: 4px;
+}
+.m-toast { display: flex; align-items: center; gap: 14px; }
+.m-toast[hidden] { display: none; }
+.m-toast-undo {
+  min-height: 24px; padding: 2px 8px; color: inherit; font-weight: 600;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent); border-radius: 6px;
+}
+.m-toast-undo:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.m-toast-undo[hidden] { display: none; }

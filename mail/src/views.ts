@@ -14,6 +14,7 @@ import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
+import { openPalette } from './palette.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -39,17 +40,30 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   const toastBox = el('div', 'm-toast');
   toastBox.setAttribute('role', 'status');
   toastBox.hidden = true;
+  const toastText = el('span', 'm-toast-text');
+  // Undo on the toast takes back the change the toast announced, and only
+  // that one: a later change retires the button (the rev check below).
+  let toastRev = -1;
+  const toastUndo = button('m-toast-undo', () => {
+    if (store.rev === toastRev && store.canUndo) store.undo();
+    toastBox.hidden = true;
+  });
+  toastBox.append(toastText, toastUndo);
   let toastTimer = 0;
 
   const commands = new Commands();
   const ctx: AppContext = {
     store, chrome, viewerTz, commands,
     prefsChanged() { views[current].shown?.(); },
-    toast(text) {
-      toastBox.textContent = text;
+    toast(text, undoable = false) {
+      toastText.textContent = text;
+      toastUndo.textContent = t('Undo');
+      toastUndo.title = t('Undo (⌘Z)');
+      toastUndo.hidden = !undoable;
+      toastRev = undoable ? store.rev : -1;
       toastBox.hidden = false;
       clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => { toastBox.hidden = true; }, 4000);
+      toastTimer = window.setTimeout(() => { toastBox.hidden = true; }, undoable ? 6000 : 4000);
     },
     show(view) {
       current = view;
@@ -95,6 +109,9 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     { id: 'app.about', group: 'app', label: () => t('About bento/mail'), run: () => openAbout() },
   );
 
+  commands.add({ id: 'app.palette', group: 'app', label: () => t('Command palette'), shown: '⌘K', run: () => openPalette(ctx, current, (q) => { ctx.show('mail'); views.mail.search?.(q); }) });
+  store.on(() => { if (toastRev >= 0 && store.rev !== toastRev) toastUndo.hidden = true; });
+
   chrome.logo.addEventListener('click', () => openFileMenu(ctx, chrome.logo));
   chrome.saveMore.addEventListener('click', () => openSaveMenu(ctx, chrome.saveMore));
   chrome.keysBtn.addEventListener('click', () => commands.run('app.shortcuts'));
@@ -108,6 +125,11 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     if (mod && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       if (e.shiftKey) store.redo(); else store.undo();
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (!overlayOpen() && !views[current].busy?.()) commands.run('app.palette');
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && e.key === ',') {
