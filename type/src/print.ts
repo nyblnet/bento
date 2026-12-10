@@ -93,6 +93,7 @@ h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; color: #3a3d44; hyph
 p { margin: 0 0 10px; text-align: justify; orphans: 2; widows: 2; text-wrap: pretty; }
 p + p { text-indent: 1.4em; margin-top: -10px; padding-top: 10px; }
 .t-hang { position: relative; }   /* optical margin alignment — see micro.ts */
+[data-id] { white-space: pre-wrap; }   /* spaces are kept, as on screen (styles.css) */
 .t-figure { margin: 12px 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
 .t-figure img { max-width: 100%; height: auto; }
 .t-figure[data-align="left"] { text-align: left; }

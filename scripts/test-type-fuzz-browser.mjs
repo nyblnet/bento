@@ -26,7 +26,7 @@
 //   HOLDS   — op classes the editor gets right today. A fuzz over all of them
 //             must be clean. Any divergence is a regression.
 //   BROKEN  — op classes known to desync (bold across blocks, paste, typing
-//             after Insert ▸ Table, whitespace). Each must STILL be caught:
+//             after Insert ▸ Table). Each must STILL be caught:
 //             this is the rig's positive control, proving the comparison has
 //             teeth. The PR that fixes one sees its row go red
 //             ("no longer diverges") and moves the op into HOLDS, so the fuzz
@@ -56,12 +56,10 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 // ─────────────────────────────────────────────────────────── op classes
 
 /** Op classes the editor handles correctly today; the fuzz must stay clean. */
-const HOLDS = ['type', 'enter', 'backspace', 'delete', 'deljoin', 'overtype', 'xdelete', 'xtype', 'xedge', 'selall', 'bold', 'paste1', 'undo', 'redo', 'undoredo']
+const HOLDS = ['type', 'enter', 'backspace', 'delete', 'deljoin', 'overtype', 'xdelete', 'xtype', 'xedge', 'selall', 'bold', 'paste1', 'undo', 'redo', 'undoredo', 'spaces', 'autoformat', 'pastesp']
 /** Known divergences, and the roadmap PR that owns each. */
 const BROKEN = {
-  spaces: 'whitespace: a space at the edge of a block, or two in a row, is collapsed on screen and lost on the next edit',
   xbold: 'A2 marks over ranges: bold over a selection that crosses blocks',
-  pastesp: 'A3 paste: a one-line paste right before a space drops that space (inside a mark that ends in it, it also adds a paragraph)',
   pasteN: 'A3 paste: multi-paragraph plain-text paste',
   table: 'A6 caret after Insert: Insert ▸ Table, then type into its first cell',
 }
@@ -96,6 +94,8 @@ function rng(seed) {             // mulberry32: small, seedable, the same everyw
   }
 }
 const WORDS = ['and', 'the', 'notice', 'x', 'clause', 'fee', 'a b', 'term', 'zq']
+/** Markdown-style markers that restyle a paragraph, and the kind each asks for. */
+const MARKERS = [['# ', 'h1'], ['## ', 'h2'], ['### ', 'h3'], ['- ', 'ul'], ['* ', 'ul'], ['1. ', 'ol'], ['1) ', 'ol'], ['> ', 'quote']]
 
 /**
  * An op is a class plus raw random numbers. Positions are resolved against
@@ -235,7 +235,9 @@ function install() {
   let last = JSON.stringify(body())
   /** Did the document change since the last ask? Proof that a step did something. */
   const changed = () => { const now = JSON.stringify(body()); const c = now !== last; last = now; return c }
-  window.__fz = { picture, blocks, shapes, select, text, cells, boldOver, changed, rerender: () => window.bento.editor.render() }
+  /** The kind of each editable text block, in the order `blocks()` lists them. */
+  const kinds = () => body().filter((b) => textKinds.has(b.kind)).map((b) => b.kind)
+  window.__fz = { picture, blocks, kinds, shapes, select, text, cells, boldOver, changed, rerender: () => window.bento.editor.render() }
 }
 
 // ─────────────────────────────────────────────────────────── driving
@@ -320,7 +322,6 @@ async function apply(p, { op, r }) {
         intent: docIs(edit(idx, 1, txt.slice(0, at) + word + txt.slice(at))) }
     }
     case 'enter': {
-      if (txt[at - 1] === ' ' || txt[at] === ' ') return { what: `enter: would leave an edge space at ${id}:${at}: no-op` }
       const listExit = len === 0 && /^(ul|ol)$/.test(await p.evaluate((x) => window.bento.store.block(x)?.kind, id))
       await caret([id, at]); await p.keyboard.press('Enter')
       return { what: `Enter at ${id}:${at}`,
@@ -328,7 +329,6 @@ async function apply(p, { op, r }) {
     }
     case 'backspace': {
       const k = r[3] < 0.3 ? 0 : at
-      if (k > 0 && spaceLeft(txt, k - 1)) return { what: `backspace: would leave an edge or double space at ${id}:${k}: no-op` }
       const want = k > 0 ? edit(idx, 1, txt.slice(0, k - 1) + txt.slice(k))
         : idx > 0 ? edit(idx - 1, 2, texts[idx - 1] + txt) : texts
       await caret([id, k]); await p.keyboard.press('Backspace')
@@ -343,7 +343,6 @@ async function apply(p, { op, r }) {
         await caret([id, k]); await p.keyboard.press('Delete')
         return { what: `Delete at ${id}:${k}, before a footnote marker`, intent: docIs(texts) }
       }
-      if (spaceLeft(txt, k)) return { what: `delete: would leave an edge or double space at ${id}:${k}: no-op` }
       await caret([id, k]); await p.keyboard.press('Delete')
       return { what: `Delete at ${id}:${k}`, intent: docIs(edit(idx, 1, txt.slice(0, k) + txt.slice(k + 1))) }
     }
@@ -357,6 +356,22 @@ async function apply(p, { op, r }) {
         const t = await textOf(id)
         return t === head + word ? null : `${id} should read ${JSON.stringify(head + word)}: ${JSON.stringify(t)}`
       } }
+    }
+    case 'autoformat': {        // Enter at the end of a block, then a marker and a word
+      const kind = await p.evaluate((x) => window.bento.store.block(x)?.kind, id)
+      if (len === 0 || !/^(para|h1|h2|h3|ul|ol|quote)$/.test(kind)) return { what: `autoformat: ${kind} block ${id}: no-op` }
+      const [mark, want] = MARKERS[pick(r[2], MARKERS.length)]
+      // Enter after a paragraph or a heading opens a paragraph, and the marker
+      // restyles it; after a list item or a quote it opens another of those,
+      // which a marker never restyles (it is typed as text)
+      const fires = /^(para|h1|h2|h3)$/.test(kind)
+      await caret([id, len]); await p.keyboard.press('Enter'); await p.keyboard.type(mark + word)
+      return { what: `Enter at the end of ${id}, type ${JSON.stringify(mark + word)}`,
+        intent: all(docIs(edit(idx, 1, txt, fires ? word : mark + word)), async () => {
+          const got = await p.evaluate((k) => window.__fz.kinds()[k], idx + 1)
+          const expect = fires ? want : kind
+          return got === expect ? null : `the new block should be ${expect}: ${got}`
+        }) }
     }
     case 'deljoin': {           // forward Delete at the END of a block joins the next one onto it
       await caret([id, len]); await p.keyboard.press('Delete')
@@ -385,7 +400,6 @@ async function apply(p, { op, r }) {
       const k = pick(r[0], blocks.length)
       if (k + 1 >= blocks.length) return { what: 'xedge: last block: no-op' }
       const a = Math.round(r[1] * len), want = edit(k, 2, texts[k].slice(0, a) + texts[k + 1])
-      if (badSpaces(want[k])) return { what: `xedge: would leave an edge or double space: no-op` }
       await p.evaluate(([x, y]) => window.__fz.select(x, y, true), [[blocks[k][0], a], [blocks[k + 1][0], 0]])
       await p.keyboard.press('Backspace')
       return { what: `Backspace over ${blocks[k][0]}:${a}…<${blocks[k + 1][0]}>:0`,
@@ -397,9 +411,6 @@ async function apply(p, { op, r }) {
       // what the range leaves behind: the first block's head joined to the last block's tail
       const i = blocks.findIndex(([x]) => x === a[0]), j = blocks.findIndex(([x]) => x === b[0])
       const joined = (mid) => edit(i, j - i + 1, texts[i].slice(0, a[1]) + mid + texts[j].slice(b[1]))
-      if (op !== 'xbold' && badSpaces(joined(op === 'xtype' ? word : '')[i])) {
-        return { what: `${op}: would leave an edge or double space at ${a.join(':')}…${b.join(':')}: no-op` }
-      }
       const before = op === 'xbold' ? await p.evaluate(([x, y]) => window.__fz.boldOver(x, y), [a, b]) : null
       await range(a, b)
       const span = `${a.join(':')}…${b.join(':')}`
@@ -428,7 +439,10 @@ async function apply(p, { op, r }) {
       }
       await caret([id, k]); await paste(p, text)
       return { what: `paste ${JSON.stringify(text)} at ${id}:${k}`,
-        intent: op === 'pasteN' ? null : docIs(edit(idx, 1, txt.slice(0, k) + text + txt.slice(k))) }
+        // three lines are three paragraphs (with spaces kept, the browser's
+        // own paste agrees with the model, as ONE paragraph holding newlines)
+        intent: docIs(op === 'pasteN' ? edit(idx, 1, txt.slice(0, k) + `one ${word}`, 'two', 'three' + txt.slice(k))
+          : edit(idx, 1, txt.slice(0, k) + text + txt.slice(k))) }
     }
     case 'undo': await caret([id, at]); await p.keyboard.press(`${MOD}+z`); return { what: 'undo' }
     case 'redo': await caret([id, at]); await p.keyboard.press(`${MOD}+Shift+z`); return { what: 'redo' }
@@ -466,16 +480,6 @@ async function paste(p, text) {
   await p.evaluate((t) => navigator.clipboard.writeText(t), text)
   await p.keyboard.press(`${MOD}+v`)
 }
-
-/**
- * Would deleting the character at k leave a space at either edge of the
- * block, or two in a row? The paper collapses those (see BROKEN.spaces), so
- * the HOLDS ops steer around them; the 'spaces' class tests them head on.
- */
-function spaceLeft(t, k) {
-  return badSpaces(t.slice(0, k) + t.slice(k + 1))
-}
-const badSpaces = (t) => t.startsWith(' ') || t.endsWith(' ') || t.includes('  ')
 
 const frame = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())))
 
@@ -750,6 +754,152 @@ try {
       await p.keyboard.press(`${MOD}+z`); await frame(p)
       const undone = await state()
       ok(undone === before, `one ⌘Z restores the blocks and every thread${undone === before ? '' : `: ${undone}, expected ${before}`}`)
+      await p.close()
+    }
+
+    // Autoformat, with real keys. Each marker typed into an empty paragraph
+    // restyles it and leaves it empty; typing goes on in the restyled block;
+    // ⌘Z takes back the typing, the next ⌘Z gives back the marker as plain
+    // text in a paragraph with the caret after it, and the next removes the
+    // typed marker. The screen matches the model at every step.
+    {
+      const { p, errors } = await boot()
+      const state = (id) => p.evaluate((x) => { const b = window.bento.store.block(x); return b ? `${b.kind}:${b.text}` : 'gone' }, id)
+      const step = async (what, id, want) => {
+        await frame(p)
+        const diffs = await compare(p)
+        const got = await state(id)
+        ok(got === want && !diffs && !errors.length,
+          `${what}: ${JSON.stringify(got)}${got === want ? '' : `, expected ${JSON.stringify(want)}`}${diffs ? ` (${diffs.join('; ')})` : ''}${errors.length ? ` (${errors.join(' | ')})` : ''}`)
+      }
+      // an empty paragraph at the end to type into
+      await p.evaluate(() => window.__fz.select(['p3', window.bento.store.block('p3').text.length]))
+      await p.keyboard.press('Enter'); await frame(p)
+      const n = await p.evaluate(() => window.bento.doc.body.at(-1).id)
+      for (const [mark, kind] of MARKERS) {
+        await p.evaluate((x) => window.__fz.select([x, 0]), n)
+        await p.keyboard.type(mark); await frame(p)
+        const restyled = await state(n)
+        ok(restyled === `${kind}:`, `"${mark}" restyles the paragraph as ${kind} and takes the marker out: ${JSON.stringify(restyled)}`)
+        // no caret placed by the rig: the typing lands where the autoformat left it
+        await p.keyboard.type('Word')
+        await step(`  typing goes on at the start of the ${kind}`, n, `${kind}:Word`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z takes the typing back', n, `${kind}:`)
+        // (each step's screen check re-renders, which drops the selection: the
+        // caret after this ⌘Z is the one the undo itself puts back)
+        await p.keyboard.press(`${MOD}+z`); await frame(p)
+        await p.keyboard.type('Q')
+        await step('  ⌘Z gives the marker back as text, the caret after it', n, `para:${mark}Q`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z takes that typing back', n, `para:${mark}`)
+        await p.keyboard.press(`${MOD}+z`)
+        await step('  ⌘Z removes the typed marker', n, 'para:')
+      }
+      // Where a marker is only text: not at the start, inside a heading, a
+      // list item or a quote (they have a kind already), after a word.
+      for (const [what, id, at, mark, want] of [
+        ['inside a heading', 'h', 0, '# ', 'h1:# Terms of the agreement'],
+        ['inside a list item', 'l1', 0, '- ', 'ul:- First point'],
+        ['inside a quote', 'q', 0, '> ', 'quote:> Notices are given in writing.'],
+        ['after the start of a paragraph', 'p3', 6, '# ', 'para:Signed#  on behalf of both parties.'],
+      ]) {
+        await p.evaluate(([x, k]) => window.__fz.select([x, k]), [id, at])
+        await p.keyboard.type(mark)
+        await step(`"${mark}" ${what} stays text`, id, want)
+      }
+      await p.close()
+    }
+    // ...and not in a table cell, a caption, or a tracked document.
+    {
+      const cell = (id, head) => ({ id, kind: 'cell', text: '', cell: { table: 't1', cols: 2, ...(head ? { head: true } : {}) } })
+      for (const [what, extra, id] of [
+        ['a table cell', { body: [{ id: 'a', kind: 'para', text: 'Before' }, cell('c1', 1), cell('c2', 1)] }, 'c1'],
+        ['a caption', { body: [{ id: 'a', kind: 'para', text: 'Before' }, { id: 'cap', kind: 'caption', text: '', caption: { kind: 'table' } }] }, 'cap'],
+        ['a tracked document', { track: true, body: [{ id: 'a', kind: 'para', text: 'Before' }, { id: 'e', kind: 'para', text: '' }] }, 'e'],
+      ]) {
+        const { p, errors } = await boot(await seedFile({ title: 'Fuzz', ...extra }, `af-${id}`))
+        await p.evaluate((x) => window.__fz.select([x, 0]), id)
+        await p.keyboard.type('# ')
+        await frame(p)
+        const b = await p.evaluate((x) => { const b = window.bento.store.block(x); return [b.kind, b.text] }, id)
+        const kind = extra.body.find((x) => x.id === id).kind
+        ok(b[0] === kind && b[1] === '# ' && !errors.length, `"# " in ${what} stays text: ${JSON.stringify(b)}`)
+        await p.close()
+      }
+    }
+
+    // Style shortcuts, with real keys: each restyles and is one ⌘Z.
+    {
+      const { p, errors } = await boot()
+      const kinds = (ids) => p.evaluate((xs) => xs.map((x) => window.bento.store.block(x)?.kind).join(','), ids)
+      const press = async (keys, ids, want, what) => {
+        await p.keyboard.press(keys); await frame(p)
+        const diffs = await compare(p)
+        const got = await kinds(ids)
+        ok(got === want && !diffs && !errors.length,
+          `${what} (${keys.replace('ControlOrMeta', 'mod')}): ${got}${got === want ? '' : `, expected ${want}`}${diffs ? ` (${diffs.join('; ')})` : ''}`)
+      }
+      const at = (id) => p.evaluate((x) => window.__fz.select([x, 3]), id)
+      await at('p1')
+      await press(`${MOD}+Alt+Digit1`, ['p1'], 'h1', 'Heading 1')
+      await at('p1'); await press(`${MOD}+Alt+Digit2`, ['p1'], 'h2', 'Heading 2')
+      await at('p1'); await press(`${MOD}+Alt+Digit3`, ['p1'], 'h3', 'Heading 3')
+      await at('p1'); await press(`${MOD}+z`, ['p1'], 'h2', 'one ⌘Z undoes one restyle')
+      await at('p1'); await press(`${MOD}+Alt+Digit0`, ['p1'], 'para', 'Body')
+      await at('p1'); await press(`${MOD}+Shift+Digit8`, ['p1'], 'ul', 'Bulleted list')
+      await at('p1'); await press(`${MOD}+Shift+Digit8`, ['p1'], 'para', 'Bulleted list again: back to body')
+      await at('p1'); await press(`${MOD}+Shift+Digit7`, ['p1'], 'ol', 'Numbered list')
+      await at('l1'); await press(`${MOD}+Shift+Digit7`, ['l1'], 'ol', 'Numbered list on a bulleted item')
+      // a selection across blocks: every paragraph in it, one undo step
+      await p.evaluate(() => window.__fz.select(['p2', 2], ['p3', 4]))
+      await press(`${MOD}+Shift+Digit8`, ['p2', 'l1', 'l2', 'h2', 'q', 'p3'], 'ul,ul,ul,ul,ul,ul', 'Bulleted list over a selection across six blocks')
+      await press(`${MOD}+z`, ['p2', 'l1', 'l2', 'h2', 'q', 'p3'], 'para,ol,ul,h2,quote,para', 'one ⌘Z puts all six back')
+      // strikethrough over a selection, and its undo
+      const struck = () => p.evaluate(() => JSON.stringify((window.bento.store.block('p3').marks ?? []).filter((m) => m.t === 's').map((m) => [m.from, m.to])))
+      await p.evaluate(() => window.__fz.select(['p3', 0], ['p3', 6]))
+      await p.keyboard.press(`${MOD}+Shift+x`); await frame(p)
+      const s1 = await struck()
+      await p.keyboard.press(`${MOD}+z`); await frame(p)
+      const s2 = await struck()
+      ok(s1 === '[[0,6]]' && s2 === '[]' && !(await compare(p)), `⌘⇧X strikes the selection through (${s1}), one ⌘Z clears it (${s2})`)
+      // every shortcut says what it does, for a list of shortcuts
+      const list = await p.evaluate(() => window.bento.shortcuts?.() ?? null)
+      const want = ['Heading 1', 'Heading 2', 'Heading 3', 'Body', 'Numbered list', 'Bulleted list', 'Strikethrough']
+      ok(Array.isArray(list) && want.every((w) => list.some((x) => x.label === w && x.keys)),
+        `the registry lists the new shortcuts with their keys: ${JSON.stringify(list?.filter((x) => want.includes(x.label)))}`)
+      // A typing run is per block: type in one paragraph, then in another,
+      // and ⌘Z takes back the second paragraph's words, not the first's.
+      const texts = () => p.evaluate(() => ['p1', 'p2'].map((x) => window.bento.store.block(x).text.slice(0, 6)).join('|'))
+      await p.evaluate(() => window.__fz.select(['p1', 0])); await p.keyboard.type('AA'); await frame(p)
+      await p.evaluate(() => window.__fz.select(['p2', 0])); await p.keyboard.type('BB'); await frame(p)
+      const typed = await texts()
+      await p.keyboard.press(`${MOD}+z`); await frame(p)
+      const undone = await texts()
+      ok(typed === 'AAThe |BBPaym' && undone === 'AAThe |Paymen' && !(await compare(p)),
+        `typing in two paragraphs is two undo steps: ⌘Z after "AA" in one and "BB" in the next gives ${JSON.stringify(undone)} (typed ${JSON.stringify(typed)})`)
+      await p.close()
+    }
+    // How a key is matched, by platform. Synthetic events, as the operating
+    // system would deliver them: a Mac's ⌘⌥1 reports "¡" and must still
+    // restyle; off the Mac, Ctrl+Alt+2 that a layout turns into "²" (AltGr)
+    // is typing and must not.
+    for (const [platform, ev, want, what] of [
+      ['MacIntel', { key: '¡', code: 'Digit1', metaKey: true, altKey: true }, 'h1', 'Mac: ⌘⌥1 arrives as "¡" and still makes a heading'],
+      ['MacIntel', { key: '*', code: 'Digit8', metaKey: true, shiftKey: true }, 'ul', 'Mac: ⌘⇧8 by its physical key'],
+      ['Win32', { key: '²', code: 'Digit2', ctrlKey: true, altKey: true }, 'para', 'Windows: AltGr+2 types "²" and does not restyle'],
+      ['Win32', { key: '2', code: 'Digit2', ctrlKey: true, altKey: true }, 'h2', 'Windows: Ctrl+Alt+2 makes a heading'],
+    ]) {
+      const { p, errors } = await boot()
+      await p.evaluate((pl) => {
+        Object.defineProperty(Navigator.prototype, 'platform', { get: () => pl, configurable: true })
+        Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: pl === 'MacIntel' ? 'macOS' : 'Windows' }), configurable: true })
+      }, platform)
+      await p.evaluate(() => window.__fz.select(['p1', 3]))
+      await p.evaluate((e) => document.getElementById('paper').dispatchEvent(new KeyboardEvent('keydown', { ...e, bubbles: true, cancelable: true })), ev)
+      await frame(p)
+      const got = await p.evaluate(() => window.bento.store.block('p1').kind)
+      ok(got === want && !errors.length, `${what}: ${got}`)
       await p.close()
     }
 

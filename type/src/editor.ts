@@ -149,8 +149,17 @@ export class Editor {
   // ─────────────────────────────────────────────────────────── input
 
   #runId: string | null = null;
+  /** the block the open typing run belongs to */
+  #runBlock: string | null = null;
+  /**
+   * Where the caret goes when the NEXT ⌘Z undoes an autoformat: after the
+   * marker it put back, where the person's hands were. Valid only while the
+   * undo stack is as deep as the autoformat left it and the block is as the
+   * autoformat left it.
+   */
+  #undoCaret: { depth: number; caret: Caret; block: string } | null = null;
 
-  #input = (): void => {
+  #input = (e: Event): void => {
     const c = this.caret();
     if (!c) return;
     const el = this.#el(c.id);
@@ -178,8 +187,13 @@ export class Editor {
           || JSON.stringify(tracked.marks) !== JSON.stringify(next.marks));
     const caretAt = rerender ? caretAfter(editSpan(prev, next)) : undefined;
 
-    // one undo step per typing run, per block
+    // One undo step per typing run, PER BLOCK. The run id was kept until a
+    // structural edit cleared it, so typing in one paragraph and then in
+    // another was one run: the second block's words got no snapshot of their
+    // own, and ⌘Z took back the first block's typing and left the second's.
+    if (this.#runBlock !== c.id) this.#runId = null;
     this.#runId ??= `type:${c.id}:${Date.now()}`;
+    this.#runBlock = c.id;
     this.store.commit(d => {
       const i = d.body.findIndex(b => b.id === c.id);
       if (i >= 0) d.body[i] = tracked;
@@ -204,8 +218,57 @@ export class Editor {
       fillFields(fresh, this.store.doc);
       if (caretAt !== undefined) this.setCaret({ id: c.id, at: caretAt });
     }
+    const ie = e as InputEvent;
+    if (!rerender && ie.inputType === 'insertText' && !ie.isComposing
+        && (ie.data === ' ' || ie.data === '\u00a0') && this.#autoformat(c)) return;
     this.onChange?.();
   };
+
+  /**
+   * Markdown-style autoformat: `# ` at the start of a paragraph makes it a
+   * heading, `- ` or `* ` a bulleted list, `1. ` or `1) ` a numbered one, `> `
+   * a quote. Fired by the space that completes the marker, and only when the
+   * marker is everything before the caret.
+   *
+   * Its own undo step, AFTER the typing run that wrote the marker: one ⌘Z
+   * gives back the paragraph with the marker as typed (so `# ` can be written
+   * literally), a second takes the typing back.
+   *
+   * Only from a plain paragraph: a heading, list item or quote already has a
+   * kind, and a table cell or caption must keep its own. Not in a tracked
+   * document: the restyle is not a change the track can record, and the typed
+   * marker is already there as a tracked insertion, so removing it would leave
+   * an insertion nobody can see.
+   */
+  #autoformat(c: Caret): boolean {
+    const doc = this.store.doc;
+    const blk = this.store.block(c.id);
+    if (!blk || blk.kind !== 'para' || tracking(doc)) return false;
+    const kind = autoformatKind(blk.text.slice(0, c.at));
+    if (!kind) return false;
+    // a footnote, reference or field INSIDE the marker would be deleted with it
+    if (ATOM_KEYS.some(key => (blk[key] ?? []).some(x => x.at > 0 && x.at < c.at))) return false;
+    this.store.breakRun();
+    this.#runId = null;
+    this.store.commit(d => {
+      const i = d.body.findIndex(b => b.id === c.id);
+      if (i < 0) return;
+      const prev = d.body[i];
+      const next = spliceText(prev, 0, c.at, '');
+      next.kind = kind;
+      delete next.level;
+      d.body[i] = next;
+      commentsOnEdit(d, c.id, prev.text, next.text);
+    }, { scope: { block: c.id } });
+    // valid while the undo stack is as deep as this left it AND the block is as
+    // this left it (a full stack keeps its depth while it takes new steps)
+    const after = this.store.block(c.id);
+    this.#undoCaret = { depth: this.store.undoDepth, caret: { id: c.id, at: c.at }, block: JSON.stringify(after) };
+    this.render();
+    this.setCaret({ id: c.id, at: 0 });
+    this.onChange?.();
+    return true;
+  }
 
   /**
    * Structural edits are done in the MODEL, not by contentEditable.
@@ -652,6 +715,54 @@ export class Editor {
     return true;
   }
 
+  /**
+   * The keyboard's restyle (⌘⌥0–3, ⌘⇧7, ⌘⇧8): every paragraph the selection
+   * touches becomes `kind`, as ONE undo step. With `toggle`, a selection that
+   * is already all `kind` goes back to body text, so ⌘⇧8 takes a list away
+   * again. Table cells, captions and pictures keep their own kind. Returns
+   * whether anything changed.
+   */
+  restyle(kind: Block['kind'], toggle = false): boolean {
+    const c = this.caret();
+    if (!c) return false;
+    const span = this.#span();
+    const body = this.store.doc.body;
+    const from = body.findIndex(b => b.id === (span ? span.a.id : c.id));
+    const to = span ? body.findIndex(b => b.id === span.b.id) : from;
+    if (from < 0 || to < from) return false;
+    const ids = body.slice(from, to + 1).filter(b => RESTYLE_KINDS.has(b.kind)).map(b => b.id);
+    if (!ids.length) return false;
+    const all = ids.every(id => this.store.block(id)!.kind === kind);
+    const want: Block['kind'] = toggle && all ? 'para' : kind;
+    if (!toggle && all) return false;
+    this.store.breakRun();
+    this.#runId = null;
+    this.store.commit(d => {
+      for (const b of d.body) {
+        if (!ids.includes(b.id)) continue;
+        b.kind = want;
+        if (!isList(want)) delete b.level;
+      }
+    }, ids.length === 1 ? { scope: { block: ids[0] } } : {});
+    this.render();
+    if (span) this.#select(span.a, span.b); else this.setCaret(c);
+    this.onChange?.();
+    return true;
+  }
+
+  /** A selection from one block's offset to another's. */
+  #select(a: { id: string; at: number }, b: { id: string; at: number }): void {
+    const ea = this.#el(a.id), eb = this.#el(b.id);
+    const p = ea && this.#pointAt(ea, a.at), q = eb && this.#pointAt(eb, b.at);
+    if (!p || !q) return;
+    const r = document.createRange();
+    r.setStart(p.node, p.offset);
+    r.setEnd(q.node, q.offset);
+    const sel = getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
   setKind(kind: Block['kind']): void {
     const c = this.caret();
     if (!c) return;
@@ -686,8 +797,15 @@ export class Editor {
     const k = e.key.toLowerCase();
     if (k === 'z') {
       e.preventDefault();
-      const c = this.caret();
+      let c = this.caret();
+      const hint = this.#undoCaret;
+      if (!e.shiftKey && hint && hint.depth === this.store.undoDepth
+          && JSON.stringify(this.store.block(hint.caret.id)) === hint.block) {
+        c = hint.caret;
+        this.#undoCaret = null;
+      }
       if (e.shiftKey) this.store.redo(); else this.store.undo();
+      this.#runId = null;
       this.render();
       if (c && this.#el(c.id)) this.setCaret(c);
       this.onChange?.();
@@ -728,6 +846,22 @@ export class Editor {
     this.host.removeEventListener('keydown', this.#keydown);
     document.removeEventListener('selectionchange', this.#selectionChange);
   }
+}
+
+/** Blocks the keyboard may restyle: not a table cell, a caption or an atom. */
+const RESTYLE_KINDS: ReadonlySet<Block['kind']> = new Set<Block['kind']>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol']);
+
+/**
+ * The kind a typed marker asks for: the text before the caret, which ends in
+ * the space that completed it (a non-breaking one too: a browser types one at
+ * the end of a line where a plain space would collapse).
+ */
+export function autoformatKind(before: string): Block['kind'] | null {
+  const m = /^(#{1,3}|[-*]|1[.)]|>)[ \u00a0]$/.exec(before);
+  if (!m) return null;
+  const k = m[1];
+  return k === '#' ? 'h1' : k === '##' ? 'h2' : k === '###' ? 'h3'
+    : k === '-' || k === '*' ? 'ul' : k === '>' ? 'quote' : 'ol';
 }
 
 /** Blocks whose text the caret edits; the rest (picture, formula, contents) are atoms. */
