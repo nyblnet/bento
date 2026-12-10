@@ -37,6 +37,8 @@ const SHELL = process.env.TYPE_SHELL || new URL('../type/dist-single/Bento_Type.
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  // a control that is not there fails in seconds, not at the runner's limit
+  p.setDefaultTimeout(5000)
   const errors = []
   p.on('pageerror', (e) => errors.push(e.message))
   await p.route(/^https?:/, (r) => r.abort())
