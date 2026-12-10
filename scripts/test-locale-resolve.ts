@@ -39,5 +39,14 @@ store.set('bento-lang', 'pt-BR') // an override written by an older build
 boot()
 ok(i18n.locale() === 'pt', 'a stored alias is canonicalised too')
 
+
+console.log('\ninterpolated values are literal')
+{
+  const room = i18n.t('Room {name}', { name: 'A$&B' })
+  ok(room === 'Room A$&B', `a $& in a value stays literal (got ${room})`)
+  const note = i18n.t('Note {text}', { text: "x$'y$$z$`w" })
+  ok(note === "Note x$'y$$z$`w", `other dollar patterns stay literal (got ${note})`)
+}
+
 if (failed) { console.log(`\n${failed} check(s) failed`); process.exit(1) }
 console.log('\nall checks passed')
