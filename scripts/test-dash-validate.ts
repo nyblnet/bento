@@ -295,6 +295,17 @@ caught('a column formula that references itself',
   ok(!fs.some((f) => f.code === 'unknown-formula-ref'),
     'and it is not reported as a missing column')
 }
+// A WHOLE column reaches the sheet's far edge by definition (`A:A` is clipped to
+// what the sheet holds), so it is not "off the bottom" — while a whole column
+// past the sheet's last column still is.
+{
+  const fs = run((d) => { sheetOf(d, 'sales').cells['amount:2'].f = '=SUM(A:A)' })
+  ok(!fs.some((f) => f.code === 'cell-ref-out-of-range') && !fs.some((f) => f.code === 'unknown-formula-ref'),
+    '=SUM(A:A) in a cell is neither off the sheet nor an unknown name')
+  const far = run((d) => { sheetOf(d, 'sales').cells['amount:2'].f = '=SUM(Q:Q)' })
+  ok(far.some((f) => f.code === 'cell-ref-out-of-range' && f.rid === 2),
+    'but =SUM(Q:Q) on a 3-column sheet is still a column that is not there')
+}
 caught('a cell formula pointing off the bottom of the sheet',
   (d) => { sheetOf(d, 'sales').cells['amount:2'].f = '=A99*2' },
   'cell-ref-out-of-range', { sheet: 'sales', column: 'amount', rid: 2, severity: 'suspicious' },

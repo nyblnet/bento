@@ -83,6 +83,14 @@ export const RANGE_CELL_MAX = 1_000_000
 const MAX_LETTERS = 3
 const MAX_DIGITS = 7
 
+/**
+ * Excel's sheet: 1,048,576 rows by 16,384 columns (XFD). The far edge a
+ * whole-column (`A:A`) or whole-row (`1:1`) reference reaches before it is
+ * clipped to the cells a sheet actually holds.
+ */
+export const SHEET_ROWS = 1_048_576
+export const SHEET_COLS = 16_384
+
 export interface CellRef {
   /** 0-based. A = 0. */
   col: number
@@ -168,6 +176,42 @@ export function parseRange(s: string): RangeRef | null {
 }
 
 export const formatRange = (r: RangeRef): string => `${formatRef(r.from)}:${formatRef(r.to)}`
+
+// --- Whole columns and rows -------------------------------------------------
+//
+// `=AVERAGE(A:A)` and `=SUM(1:1)` are the most-typed Excel idioms there are,
+// and they were refused at entry ("“:” cannot go there"). A whole column is a
+// RANGE whose corners are the sheet's edges — `A:A` is `A1:A1048576` — and it
+// reaches the binder as one: the binder already clips every range to the cells
+// a sheet holds before anything is allocated (cellformula.ts `clipRange`), so
+// `A:A` on a sheet with 25,000 numbers in A binds 25,000 cells, the same work
+// as `A1:A25000`. It is NOT expanded into that spelling in the text: a whole
+// column survives a row insert untouched (there is no last row to move), and
+// it is copied and filled as the author wrote it.
+
+/** `A:C` or `$B:$B` — a whole-column range, with the `$` the author wrote. */
+const formatWholeCols = (a: CellRef, b: CellRef): string => {
+  const x = colToLetters(a.col)
+  const y = colToLetters(b.col)
+  if (!x || !y || a.col >= SHEET_COLS || b.col >= SHEET_COLS) return REF_ERR
+  return `${a.absCol ? '$' : ''}${x}:${b.absCol ? '$' : ''}${y}`
+}
+
+/** `1:1` or `$2:$5` — a whole-row range. */
+const formatWholeRows = (a: CellRef, b: CellRef): string => {
+  const ok = (r: number): boolean => Number.isInteger(r) && r >= 0 && r < SHEET_ROWS
+  if (!ok(a.row) || !ok(b.row)) return REF_ERR
+  return `${a.absRow ? '$' : ''}${a.row + 1}:${b.absRow ? '$' : ''}${b.row + 1}`
+}
+
+/** A range as it must be written back: whole-column, whole-row, or `A1:B2`. */
+export const formatSpan = (from: CellRef, to: CellRef, whole?: 'col' | 'row'): string => {
+  if (whole === 'col') return formatWholeCols(from, to)
+  if (whole === 'row') return formatWholeRows(from, to)
+  const a = formatRef(from)
+  const b = formatRef(to)
+  return a === REF_ERR || b === REF_ERR ? REF_ERR : `${a}:${b}`
+}
 
 // --- Sheet qualifiers -------------------------------------------------------
 
@@ -265,6 +309,14 @@ export function translateRef(ref: string, dRow: number, dCol: number): string {
 interface Unit {
   from: CellRef
   to?: CellRef
+  /**
+   * `'col'` for a whole-column range (`A:A`, `$B:D`), `'row'` for a whole-row
+   * one (`1:1`, `$2:5`). The corners are then the sheet's own edges — row 0 to
+   * `SHEET_ROWS - 1`, or column 0 to `SHEET_COLS - 1` — and whoever binds the
+   * range clips them to what the sheet occupies, exactly as it clips
+   * `A1:A1048576`. See WHOLE COLUMNS AND ROWS below.
+   */
+  whole?: 'col' | 'row'
   /** The sheet named before `!`, unquoted. Absent = this formula's own sheet. */
   sheet?: string
   /** Exactly what the author wrote, qualifier included — for a mapper that
@@ -438,7 +490,71 @@ function rewrite(
    * what is there is not one. The lookahead guards are the same three as
    * below: a name followed by `(`, `!` or `[` qualifies something else.
    */
+  /**
+   * A WHOLE-COLUMN (`A:A`, `$B:D`) or WHOLE-ROW (`1:1`, `$2:$5`) range at `j`,
+   * or null. Each end is a bare run of letters (columns) or of digits (rows),
+   * both ends the same kind, and neither glued to more of a word — `A1:B2`
+   * and `REV:X` are not this. `:` has no other meaning in the grammar, so
+   * letters-colon-letters can only be columns.
+   */
+  const wholeAt = (j: number): { unit: Unit; end: number } | null => {
+    const digits = isDigit(src[src[j] === '$' ? j + 1 : j] ?? '')
+    const run = (p: number): number => {
+      let q = src[p] === '$' ? p + 1 : p
+      const s = q
+      while (q < n && (digits ? isDigit(src[q]) : isAlpha(src[q]))) q++
+      if (q === s || (q < n && (isWord(src[q]) || src[q] === '$'))) return -1
+      return q
+    }
+    const e1 = run(j)
+    if (e1 < 0) return null
+    const k = skipSpace(e1)
+    if (src[k] !== ':') return null
+    const m = skipSpace(k + 1)
+    const e2 = run(m)
+    if (e2 < 0) return null
+    const after = skipSpace(e2)
+    if (src[after] === '(' || src[after] === '!' || src[after] === '[') return null
+    const a = src.slice(j, e1)
+    const b = src.slice(m, e2)
+    const absA = a.startsWith('$')
+    const absB = b.startsWith('$')
+    const bareA = absA ? a.slice(1) : a
+    const bareB = absB ? b.slice(1) : b
+    const text = src.slice(j, e2)
+    if (digits) {
+      if (bareA.length > MAX_DIGITS || bareB.length > MAX_DIGITS) return null
+      const r0 = Number(bareA) - 1
+      const r1 = Number(bareB) - 1
+      if (r0 < 0 || r1 < 0 || r0 >= SHEET_ROWS || r1 >= SHEET_ROWS) return null
+      return {
+        unit: {
+          from: { row: r0, col: 0, absRow: absA, absCol: false },
+          to: { row: r1, col: SHEET_COLS - 1, absRow: absB, absCol: false },
+          whole: 'row',
+          text,
+        },
+        end: e2,
+      }
+    }
+    if (bareA.length > MAX_LETTERS || bareB.length > MAX_LETTERS) return null
+    const c0 = lettersToCol(bareA)
+    const c1 = lettersToCol(bareB)
+    if (c0 < 0 || c1 < 0 || c0 >= SHEET_COLS || c1 >= SHEET_COLS) return null
+    return {
+      unit: {
+        from: { row: 0, col: c0, absRow: false, absCol: absA },
+        to: { row: SHEET_ROWS - 1, col: c1, absRow: false, absCol: absB },
+        whole: 'col',
+        text,
+      },
+      end: e2,
+    }
+  }
+
   const refAt = (j: number): { unit: Unit; end: number } | null => {
+    const whole = wholeAt(j)
+    if (whole) return whole
     const e = word(j)
     const from = parseRef(src.slice(j, e))
     if (!from) return null
@@ -544,6 +660,13 @@ function rewrite(
     // A number, and anything glued to it. Keeps `2024A1` from contributing a
     // reference nobody wrote.
     if (isDigit(c)) {
+      // …unless it is a whole-row range, `1:1` or `2:5`.
+      const rows = wholeAt(i)
+      if (rows) {
+        out += map ? map(rows.unit) : src.slice(i, rows.end)
+        i = rows.end
+        continue
+      }
       let j = i
       while (j < n && isWord(src[j])) j++
       out += src.slice(i, j)
@@ -636,6 +759,15 @@ function rewrite(
  */
 export function rewriteFormulaRefs(src: string, dRow: number, dCol: number): string {
   return rewrite(src, (u) => {
+    // A whole column moves sideways only, a whole row only up and down — `A:A`
+    // filled a row down is still `A:A`; filled a column right it is `B:B`.
+    if (u.whole && u.to) {
+      const mv = (r: CellRef): CellRef => (u.whole === 'col'
+        ? { ...r, col: r.absCol ? r.col : r.col + dCol }
+        : { ...r, row: r.absRow ? r.row : r.row + dRow })
+      const s = formatSpan(mv(u.from), mv(u.to), u.whole)
+      return s === REF_ERR ? REF_ERR : qualify(u.sheet, s)
+    }
     const a = shifted(u.from, dRow, dCol)
     if (!u.to) return a === REF_ERR ? REF_ERR : qualify(u.sheet, a)
     const b = shifted(u.to, dRow, dCol)
@@ -706,6 +838,11 @@ export function shiftRefsForInsert(
       // `Pipeline!D4` and read as a change to whoever diffs the two.
       return u.text
     }
+    // A whole column has no last ROW to move, and a whole row no last column:
+    // inserting rows leaves `A:A` exactly as written. Along its own axis it
+    // moves and shrinks like any range (deleting column A turns `A:A` into
+    // `#REF!`, and `A:C` into `A:B`).
+    if (u.whole && (u.whole === 'col') !== (axis === 'col')) return u.text
     const a = moved(val(u.from))
     if (!u.to) return a === null ? REF_ERR : qualify(u.sheet, formatRef(put(u.from, a)))
     const b = moved(val(u.to))
@@ -718,6 +855,7 @@ export function shiftRefsForInsert(
     const fa = a ?? (lowFirst ? at : at - 1)
     const fb = b ?? (lowFirst ? at - 1 : at)
     if (fa < 0 || fb < 0) return REF_ERR
-    return qualify(u.sheet, `${formatRef(put(u.from, fa))}:${formatRef(put(u.to, fb))}`)
+    const span = formatSpan(put(u.from, fa), put(u.to, fb), u.whole)
+    return span === REF_ERR ? REF_ERR : qualify(u.sheet, span)
   })
 }
