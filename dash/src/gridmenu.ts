@@ -44,6 +44,7 @@ import type { Store, Patch } from './store.ts'
 import type { Column, ColumnType, TableSheet } from './model.ts'
 import { TYPE_LABEL } from './format.ts'
 import type { Grid } from './grid.ts'
+import { planShift } from './gridshift.ts'
 import {
   blankCondFmtRule, condFmtPatch, describeCondFmtRule, readCondFmt, readOperand,
 } from './condfmtui.ts'
@@ -491,6 +492,72 @@ function deleteColumns(store: Store, grid: Grid, ids: string[]): void {
 }
 
 /**
+ * A SPREADSHEET's menu — cell, row gutter or column letter.
+ *
+ * Built on gridshift's `planShift`, which moves the cells, sizes, every
+ * formula and name in the workbook, and the tables placed on the grid, as ONE
+ * patch list — so one commit, one ⌘Z. A cut that would go through a placed
+ * table is refused with planShift's reason in the notice strip, never half
+ * done.
+ *
+ * The counts come off the selection (the grid selects what was clicked before
+ * this opens), so "Insert 3 rows above" says what it will do. NO hide, no
+ * conditional formats and no sort here: a grid has none of them yet, and a
+ * menu item that cannot work is the failure this file is organised against.
+ */
+export function openCanvasMenu(
+  store: Store, grid: Grid, where: 'cell' | 'row' | 'col', x: number, y: number, hooks: MenuHooks,
+): void {
+  const sheet = grid.canvas
+  if (!sheet) return
+  const b = grid.sel.bounds()
+  const rows = b.bottom - b.top + 1
+  const cols = b.right - b.left + 1
+  const rn = rowsWord(rows)
+  const cn = colsWord(cols)
+  const item = (a: string, label: string): string => `<button data-a="${a}">${esc(label)}</button>`
+  const rowItems = (both: boolean): string =>
+    item('row-above', t('Insert {n} above').replace('{n}', rn)) +
+    (both ? item('row-below', t('Insert {n} below').replace('{n}', rn)) : '') +
+    item('row-del', t('Delete {n}').replace('{n}', rn))
+  const colItems = (both: boolean): string =>
+    item('col-left', t('Insert {n} to the left').replace('{n}', cn)) +
+    (both ? item('col-right', t('Insert {n} to the right').replace('{n}', cn)) : '') +
+    item('col-del', t('Delete {n}').replace('{n}', cn))
+  const body = where === 'row'
+    ? rowItems(true) + sep + item('clear', t('Clear contents'))
+    : where === 'col'
+      ? colItems(true) + sep + item('clear', t('Clear contents'))
+      : rowItems(false) + sep + colItems(false) + sep +
+        item('fill', t('Fill down')) + item('clear', t('Clear contents')) + sep +
+        item('paste-special', t('Paste special…'))
+  const el = popover(x, y, clipboardItems() + sep + body)
+  onPick(el, (a) => {
+    if (runClipboard(a, hooks)) return
+    if (a === 'row-above') shiftGrid(store, sheet.id, 'row', b.top, rows, hooks)
+    else if (a === 'row-below') shiftGrid(store, sheet.id, 'row', b.bottom + 1, rows, hooks)
+    else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', b.top, -rows, hooks)
+    else if (a === 'col-left') shiftGrid(store, sheet.id, 'col', b.left, cols, hooks)
+    else if (a === 'col-right') shiftGrid(store, sheet.id, 'col', b.right + 1, cols, hooks)
+    else if (a === 'col-del') shiftGrid(store, sheet.id, 'col', b.left, -cols, hooks)
+    else if (a === 'fill') grid.fillDownSelection()
+    else if (a === 'clear') grid.clearSelection()
+    else if (a === 'paste-special') hooks.pasteSpecial(x, y)
+  })
+}
+
+/** One insert or delete on a grid, committed whole or refused with its reason. */
+export function shiftGrid(
+  store: Store, sheetId: string, axis: 'row' | 'col', at: number, count: number, hooks: Pick<MenuHooks, 'notice'>,
+): boolean {
+  if (store.readOnly) return false
+  const plan = planShift(store.doc, sheetId, axis, at, count)
+  if (!plan.ok) { hooks.notice([plan.message]); return false }
+  store.commit(plan.patches)
+  return true
+}
+
+/**
  * THE WIRING, and it lives here rather than in main.ts on purpose.
  *
  * A menu nobody hooked up is the failure mode this whole file is organised
@@ -502,6 +569,7 @@ export function installGridMenus(store: Store, grid: Grid, hooks: MenuHooks): vo
   grid.onContextMenu = (row, ci, x, y) => openCellMenu(store, grid, row, ci, x, y, hooks)
   grid.onRowMenu = (row, x, y) => openRowMenu(store, grid, row, x, y, hooks)
   grid.onColMenu = (colId, x, y) => openColMenu(store, grid, colId, x, y, hooks)
+  grid.onCanvasMenu = (where, x, y) => openCanvasMenu(store, grid, where, x, y, hooks)
   // The header's `+`. It appends at the END, which is the only position the
   // control's position on screen could mean.
   grid.onAddColumn = () => {

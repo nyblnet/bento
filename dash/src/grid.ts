@@ -608,6 +608,14 @@ export class Grid {
   onRowMenu?: (row: number, x: number, y: number) => void
   onColMenu?: (colId: string, x: number, y: number) => void
   /**
+   * A SPREADSHEET's right-click — cell, row gutter or column letter. One hook
+   * with a `where`, not the three above: those carry dataset coordinates (a
+   * canonical row, a column ID) that a grid does not have. By the time it
+   * fires, the selection already covers what was clicked, so the menu reads
+   * its rows and columns straight off `sel.bounds()`.
+   */
+  onCanvasMenu?: (where: 'cell' | 'row' | 'col', x: number, y: number) => void
+  /**
    * The `+` at the right end of the header strip — the column counterpart of
    * the appender row. Routed out rather than handled here because a new column
    * needs a NAME, and asking for one is the app's dialog, not the grid's.
@@ -3017,19 +3025,40 @@ export class Grid {
     // The whole letter cell selects the column, shift extends, ⌘ adds — the
     // same gesture as a dataset header (see `wire`).
     this.head.querySelectorAll<HTMLElement>('.dg-h[data-ci]').forEach((el) => {
+      const ci = Number(el.dataset.ci)
       el.onmousedown = (e) => {
         if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.cgrip !== undefined) return
-        this.headerSelect(Number(el.dataset.ci), e)
+        this.headerSelect(ci, e)
+      }
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        const b = this.sel.bounds()
+        if (!(ci >= b.left && ci <= b.right && b.top === 0)) {
+          this.sel.selectCol(ci); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('col', e.clientX, e.clientY)
       }
     })
     const corner = this.head.querySelector<HTMLElement>('.dg-corner')
     if (corner) corner.onclick = () => { this.sel.selectAll(); this.paint(); this.announce() }
     this.table.querySelectorAll<HTMLElement>('[data-rowhead]').forEach((el) => {
+      const row = Number(el.dataset.rowhead)
       el.onmousedown = (e) => {
+        // a right button must not collapse a selection the menu is about to
+        // describe — the dataset gutter's rule (see `wire`)
+        if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.rgrip !== undefined) return
-        this.sel.selectRow(Number(el.dataset.rowhead))
+        this.sel.selectRow(row)
         this.paint(); this.announce(); this.focusGrid()
+      }
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        const b = this.sel.bounds()
+        if (!(row >= b.top && row <= b.bottom && b.left === 0)) {
+          this.sel.selectRow(row); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('row', e.clientX, e.clientY)
       }
     })
     // COLUMN WIDTH and ROW HEIGHT: live on the DOM through the drag, one commit
@@ -3112,12 +3141,16 @@ export class Grid {
         document.addEventListener('mousemove', move)
         document.addEventListener('mouseup', up)
       }
-      // NO `onContextMenu` HERE, deliberately. The cell menu (main.ts
-      // `openCellMenu`) is a menu about a DATASET — insert row, delete row,
-      // add a note keyed by rid — and it opens by reading `grid.sheet`, which
-      // throws on this kind. Handing it a spreadsheet would crash the menu;
-      // pretending with a menu of items that cannot work would be worse. The
-      // browser's own menu is left in place until this kind has one of its own.
+      // NOT `onContextMenu`: that menu is about a DATASET (it reads
+      // `grid.sheet`, which throws on this kind). A grid has its own,
+      // gridmenu.ts `openCanvasMenu`, built on gridshift's row/column ops.
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        if (!this.sel.ranges().some((rg) => contains(rg, row, ci))) {
+          this.sel.moveTo(row, ci); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('cell', e.clientX, e.clientY)
+      }
       el.ondblclick = () => this.editCanvas(row, ci, el)
     })
   }
