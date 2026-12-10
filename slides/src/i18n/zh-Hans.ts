@@ -1221,6 +1221,8 @@ export const zhHans: Catalog = {
   "Save without password": "不带密码保存",
   "Save with password…": "带密码保存…",
   "Print or save as PDF…": "打印或存为 PDF…",
+  "Print with click steps…": "按点击步骤打印…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "每张幻灯片一页,每个点击步骤再增加一页 — 浏览器打印对话框可保存为 PDF。",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "每张幻灯片单独一页 — 浏览器的打印对话框可保存 PDF。",
   "Document properties…": "文档属性…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "标题、作者、公司、主题、活动和关键词 — {{author}} 等由此填入。",

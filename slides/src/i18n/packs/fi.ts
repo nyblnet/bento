@@ -1342,6 +1342,8 @@ export const strings: Catalog = {
   "Save without password": "Tallenna ilman salasanaa",
   "Save with password…": "Tallenna salasanalla…",
   "Print or save as PDF…": "Tulosta tai tallenna PDF:nä…",
+  "Print with click steps…": "Tulosta napsautusvaiheittain…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Jokainen dia omalla sivullaan ja yksi sivu jokaista napsautusvaihetta kohden — selaimen tulostusvalinta tallentaa PDF:n.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Jokainen dia omalle sivulleen — selaimen tulostusikkuna tallentaa PDF:n.",
   "Document properties…": "Asiakirjan ominaisuudet…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Otsikko, tekijä, yritys, aihe, tapahtuma ja avainsanat — {{author}} ja muut täyttyvät täältä.",

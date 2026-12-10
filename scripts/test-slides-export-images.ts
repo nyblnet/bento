@@ -22,7 +22,8 @@ import {
   IMAGE_FORMATS, IMAGE_SCALES, exportBase, exportFileName, exportableSlides, matteFor, mimeOf, pixelSize,
 } from '../slides/src/exportimages.ts'
 import { fileBase, suggestedFileName } from '../kernel/src/save.ts'
-import type { BentoDoc, Slide } from '../slides/src/model.ts'
+import { printPages } from '../slides/src/printpages.ts'
+import type { BentoDoc, Slide, SlideElement } from '../slides/src/model.ts'
 
 let failures = 0
 let checks = 0
@@ -46,6 +47,29 @@ ok(exportableSlides(doc('x', [])).length === 0, 'an empty deck exports nothing')
 const allLinear = doc('x', [slide('1'), slide('2'), slide('3')])
 ok(exportableSlides(allLinear).length === 3, 'three plain slides → three pages')
 ok(exportableSlides(d).every((s) => d.slides.includes(s)), 'the pages are the deck\'s own slide objects, not copies')
+
+const stepped = (id: string, step: number): SlideElement =>
+  ({ id, type: 'text', x: 0, y: 0, w: 10, h: 10, html: id, fx: { step } }) as SlideElement
+const printDeck = doc('Deck', [
+  slide('p1', { elements: [stepped('a', 1), stepped('b', 2), stepped('c', 2), stepped('d', 5)] }),
+  slide('hidden', { hidden: true, elements: [stepped('h', 1)] }),
+  slide('p2', { elements: [stepped('x', 3)] }),
+])
+
+console.log('\nprint pages and click steps\n')
+const plainPages = printPages(printDeck)
+ok(plainPages.map((p) => p.slide.id).join() === 'p1,p2', 'default print: one page per linear slide, hidden slides out')
+ok(plainPages.every((p) => p.step === undefined), 'default print: every element, the final state')
+const stepPages = printPages(printDeck, true)
+ok(stepPages.map((p) => `${p.slide.id}:${p.step}`).join() === 'p1:0,p1:1,p1:2,p1:5,p2:0,p2:3',
+  'expanded print: initial state, then one page per distinct click step')
+ok(stepPages.length === plainPages.length + 4, 'N steps add N pages (4 distinct steps → 4 more pages)')
+ok(stepPages.filter((p) => p.slide.id === 'p1').at(-1)?.step === 5, 'the last page of a stepped slide is its final state')
+ok(printPages(doc('x', [slide('a', { elements: [stepped('one', 1)] })]), true).map((p) => p.step).join() === '0,1',
+  'a one-step slide prints its initial state and its one revealed state')
+ok(printPages(doc('x', [slide('a')]), true).map((p) => p.step).join() === '0',
+  'a slide with no steps still prints once, at step 0')
+ok(printPages(doc('x', [])).length === 0, 'an empty deck prints no pages')
 
 console.log('\nfile names\n')
 ok(exportFileName('Deck', 1, 'png') === 'Deck-page-01.png', 'page 1 → -page-01.png')
@@ -78,6 +102,13 @@ ok(/SecurityError/.test(ed), 'a tainted canvas (an image on the web) is a messag
 ok(/keepHandle|adoptFileHandle/.test(ed) === false, 'never touches the deck\'s own file handle')
 const editor = read('slides/src/editor/editor.ts')
 ok(/openExportImagesDialog\(this\.store\.doc, this\.store\.slide/.test(editor) && /t\('Export slides as images…'\)/.test(editor), 'the Save menu carries the entry')
+ok(/printPages\(this\.store\.doc, expandSteps\)/.test(editor) && /renderSlide\(slide, this\.store\.doc, \{ svgAsImage: true, hidePlaceholders: true, step \}\)/.test(editor),
+  'Print draws printPages, passing each page\'s step to renderSlide')
+ok(/t\('Print with click steps…'\)/.test(editor) && /exportPdf\(true\)/.test(editor),
+  'the File menu exposes expanded print; the default ⌘P path stays one page per slide')
+const renderSrc = read('slides/src/render.ts')
+ok(/opts\.step !== undefined && !shownAt\(el, opts\.step\)/.test(renderSrc),
+  'renderSlide omits elements above the requested step')
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

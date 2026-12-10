@@ -1337,6 +1337,8 @@ export const strings: Catalog = {
   "Save without password": "Сохранить без пароля",
   "Save with password…": "Сохранить с паролем…",
   "Print or save as PDF…": "Печать или сохранение в PDF…",
+  "Print with click steps…": "Печать с шагами щелчка…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Каждый слайд на отдельной странице плюс страница для каждого шага щелчка — диалог печати браузера сохраняет PDF.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Каждый слайд на отдельной странице — окно печати браузера сохраняет PDF.",
   "Document properties…": "Свойства документа…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Название, автор, компания, тема, событие и ключевые слова — {{author}} и прочие заполняются отсюда.",
