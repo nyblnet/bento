@@ -257,8 +257,10 @@ console.log('\ncoerceInput — what a cell IS after somebody types into it')
     'rule 5: a currency symbol stamps a currency format at the decimals typed')
   ok(formatValue(money?.v, { type: 'number', format: money?.format }) === '$1,200.50',
     'and it too round-trips — what was typed is what is shown')
-  ok(coerceInput(undefined, '1,200')?.format === undefined,
-    'rule 5: but a plain separator stamps NOTHING — a comma is how a person types, not a statement about meaning')
+  ok(coerceInput(undefined, '1,200')?.format === '#,##0',
+    'rule 5: a thousands separator keeps its grouping — 1,200 typed shows 1,200, as in Excel')
+  ok(coerceInput(undefined, '1200')?.format === undefined,
+    'rule 5: and plain digits stamp nothing — there is no mark to keep')
   ok(coerceInput({ format: '#,##0' }, '$5')?.format === '#,##0',
     'rule 5: typing never overwrites a format somebody chose')
   ok(coerceInput({ format: '0.00%' }, '50')?.v === 0.5,

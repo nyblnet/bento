@@ -408,6 +408,17 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **Formulas give Excel's answers in more places.** `=AVERAGE(A:A)`,
+  `=SUM(1:1)` and `=SUM(Data!B:B)` work: whole columns and rows were refused
+  with "“:” cannot go there", and now cost the same as the range of cells the
+  sheet actually fills; they stay `A:A` when rows are inserted or a formula is
+  filled down. `=CONCAT(B1:B3)` joins the three cells into one, as Excel does
+  — it spilled one value per cell. New: FILTER, SORT, UNIQUE and SEQUENCE,
+  which spill like TRANSPOSE; XMATCH; ROW, COLUMN, ROWS and COLUMNS; PI, NA,
+  ISERR and MROUND; and the dotted names newer workbooks use (STDEV.S,
+  STDEV.P, VAR.S, VAR.P, MODE.SNGL, PERCENTILE.INC, QUARTILE.INC, RANK.EQ).
+  `TRUE&"x"` is "TRUEx", not "truex". Typing `1,000,000` keeps its grouping
+  and shows 1,000,000 (it showed 1000000), and `1,234.5` shows 1,234.5.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

@@ -81,7 +81,11 @@ console.log('\n1. what typing stores — value and format (findings 3.1, 3.2)')
     ['($1,200.50)', -1200.5, '$#,##0.00'],
     ['(5)', -5, undefined],                // accounting negative, no mark → no format
     ['-$5', -5, '$#,##0'],
-    ['1,200', 1200, undefined],            // a separator is not a mark (rule 5)
+    ['1,200', 1200, '#,##0'],              // the grouping typed is kept (rule 5, as Excel)
+    ['1,000,000', 1000000, '#,##0'],
+    ['1,234.5', 1234.5, '#,##0.0'],        // …with the decimals typed
+    ['-1,234', -1234, '#,##0'],
+    ['1234.50', 1234.5, undefined],        // no separator, no mark: nothing to keep
     ['1e3', 1000, undefined],
     ['2026-03-04', '2026-03-04', 'yyyy-mm-dd'],
     ['Mar 4 2026', '2026-03-04', 'yyyy-mm-dd'],
@@ -100,6 +104,11 @@ console.log('\n1. what typing stores — value and format (findings 3.1, 3.2)')
     const c = coerceInput(undefined, typed)
     ok(c !== null && c.v === v && c.format === fmt,
       `"${typed}" → v=${show(v)} format=${show(fmt)}   (got v=${show(c?.v)} format=${show(c?.format)})`)
+  }
+  // …and what the cell then SHOWS is what was typed (Excel shows 1,000,000)
+  for (const typed of ['1,000,000', '1,234.5', '£1,234.50']) {
+    const c = coerceInput(undefined, typed)!
+    ok(canvasShown(c, c.v) === typed, `typed "${typed}", the cell shows "${typed}"   (got "${canvasShown(c, c.v)}")`)
   }
   // a cell that already SAYS what it is
   ok(coerceInput({ format: 'yyyy-mm-dd' }, '13/4/2026')?.v === '2026-04-13',
@@ -122,6 +131,11 @@ console.log('\n2. the viewer\'s decimal convention — only where the field cann
   ok(coerceInput(undefined, '3,50 €')?.v === 3.5 && coerceInput(undefined, '3,50 €')?.format === '€#,##0.00',
     'de: "3,50 €" is 3.5 euros, the symbol kept')
   ok(coerceInput(undefined, '1.5')?.v === 1.5, 'de: "1.5" reads under only one convention, so it is 1.5')
+  {
+    const c = coerceInput(undefined, '1.234.567')
+    ok(c?.v === 1234567 && c?.format === '#,##0' && canvasShown(c, c.v) === '1.234.567',
+      `de: "1.234.567" is 1234567, keeps its grouping, and shows "1.234.567"   (got ${show(c?.format)} "${c ? canvasShown(c, c.v) : ''}")`)
+  }
   setViewerLocale('en-GB')
   ok(coerceInput(undefined, '1,234')?.v === 1234, 'en: "1,234" is 1234')
   ok(coerceInput(undefined, '3,50')?.v === 3.5, 'en: "3,50" is still 3.5 — it fits only the comma convention, as on import')
@@ -205,7 +219,7 @@ console.log('\n5. the formula bar shows what was ENTERED (finding 2.8), and it r
       ? [['100%', '100%', '100%'], ['15%', '15%', '15%'], ['12.5%', '12.5%', '12.5%'], ['7%', '7%', '7%'],
         ['$300.50', '$300.50', '$300.50'], ['$5', '$5', '$5'], ['($1,200.50)', '-$1200.50', '($1,200.50)'],
         ['2026-03-04', '2026-03-04', '2026-03-04'], ['Mar 4 2026', '2026-03-04', '2026-03-04'],
-        ['1,234.5', '1234.5', '1,234.5'], ['0.1', '0.1', '0.1'], ["'15%", "'15%", '15%'],
+        ['1,234.5', '1234.5', '1,234.5'], ['1,000,000', '1000000', '1,000,000'], ['0.1', '0.1', '0.1'], ["'15%", "'15%", '15%'],
         ['TRUE', 'TRUE', '✓'], ['north', 'north', 'north']]
       : [['12,5%', '12,5%', '12,5 %'], ['1,234', '1,234', '1,234'], ['1.234', '1234', '1.234'], ['3,50 €', '€3,50', '€3,50']]
     for (const [typed, bar] of cases) {

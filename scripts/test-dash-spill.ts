@@ -390,6 +390,55 @@ console.log('\nwhat a painter needs to know')
     'and a scalar allocates no array at all')
 }
 
+// --- 9b. Excel's dynamic arrays, and the one that must NOT spill ----------------
+//
+// Every expected rectangle is what Excel 365 spills for the same sheet. The
+// fixture is chosen so the easy wrong answers differ: CONCAT spilling one cell
+// per value (what it did), FILTER or SORT handing back the input unchanged,
+// UNIQUE comparing case-sensitively, SEQUENCE filling down instead of across.
+
+console.log('\nExcel\'s dynamic arrays')
+{
+  const base: Lit = {
+    A1: 30, A2: 10, A3: 50, A4: 20, A5: 40,
+    B1: 'north', B2: 'South', B3: 'NORTH', B4: 'east', B5: 'south',
+    C1: 'x', C2: 'y', C3: 'z',
+  }
+  const r = one({
+    ...base,
+    E1: '=CONCAT(C1:C3)', F1: '=CONCAT(C1:C3,"-",A1)',
+    E10: '=FILTER(A1:A5,A1:A5>25)',
+    G10: '=FILTER(A1:B5,B1:B5="south")',
+    J10: '=FILTER(A1:A5,A1:A5>100,"none")', K10: '=FILTER(A1:A5,A1:A5>100)',
+    E20: '=SORT(A1:A5)', G20: '=SORT(A1:B5,1,-1)',
+    J20: '=UNIQUE(B1:B5)', K20: '=UNIQUE(B1:B5,FALSE,TRUE)',
+    E30: '=SEQUENCE(2,3,10,5)', J30: '=ROW(A2:A4)', K30: '=XMATCH(A4:A5,A1:A5)',
+  })
+  const col = (a: string, n: number): Cell[] => {
+    const p = A1(a)
+    return Array.from({ length: n }, (_, i) => r.values.get(cellKey(p.row + i, p.col)) ?? null)
+  }
+  const same = (got: Cell[], want: Cell[]): boolean => got.length === want.length && got.every((v, i) => v === want[i])
+  ok(val(r, 'E1') === 'xyz' && val(r, 'E2') === null,
+    `=CONCAT(C1:C3) is "xyz" in ONE cell (Excel) — it spilled x, y, z down the column (got ${JSON.stringify(col('E1', 3))})`)
+  ok(val(r, 'F1') === 'xyz-30', '=CONCAT(C1:C3,"-",A1) is "xyz-30" (Excel)')
+  ok(same(col('E10', 4), [30, 50, 40, null]), `=FILTER(A1:A5,A1:A5>25) spills 30, 50, 40 (Excel) (got ${JSON.stringify(col('E10', 4))})`)
+  ok(same(col('G10', 3), [10, 40, null]) && same(col('H10', 3), ['South', 'south', null]),
+    '=FILTER(A1:B5,B1:B5="south") spills the two "south" rows, case ignored, two columns wide (Excel)')
+  ok(val(r, 'J10') === 'none', 'FILTER with nothing kept shows its third argument (Excel)')
+  ok(code(val(r, 'K10')) === '#CALC!', 'and with no third argument it is #CALC! (Excel), not a blank')
+  ok(same(col('E20', 5), [10, 20, 30, 40, 50]), `=SORT(A1:A5) spills 10, 20, 30, 40, 50 (Excel)`)
+  ok(same(col('G20', 5), [50, 40, 30, 20, 10]) && same(col('H20', 5), ['NORTH', 'south', 'north', 'east', 'South']),
+    '=SORT(A1:B5,1,-1) sorts whole ROWS by the first column, descending — each word stays beside its number (Excel)')
+  ok(same(col('J20', 4), ['north', 'South', 'east', null]),
+    `=UNIQUE(B1:B5) spills north, South, east — case ignored, first spelling kept (Excel) (got ${JSON.stringify(col('J20', 4))})`)
+  ok(same(col('K20', 2), ['east', null]), '=UNIQUE(B1:B5,FALSE,TRUE) keeps only the value that occurs once: east (Excel)')
+  ok(same(col('E30', 2), [10, 25]) && same(col('F30', 2), [15, 30]) && same(col('G30', 2), [20, 35]),
+    '=SEQUENCE(2,3,10,5) spills 10 15 20 / 25 30 35 — across first, then down (Excel)')
+  ok(same(col('J30', 4), [2, 3, 4, null]), '=ROW(A2:A4) spills 2, 3, 4 (Excel)')
+  ok(same(col('K30', 3), [4, 5, null]), '=XMATCH(A4:A5,A1:A5) spills one position per value looked up: 4, 5 (Excel)')
+}
+
 // --- 10. THE OUTCOME: what the grid paints ----------------------------------
 //
 // Everything above is the engine. This is the app. `Grid.cvValueAt` decides

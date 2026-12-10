@@ -665,7 +665,10 @@ function checkFormulas(
     let rest: string
     try { rest = mapRefs(src, (u) => { refs.push(u); return A1_BOUND }) } catch { continue }
     for (const u of refs) {
-      for (const end of [u.from, u.to]) {
+      // A whole column or row (`A:A`, `1:1`) reaches the sheet's far edge by
+      // definition and is clipped to what the sheet holds — only its first
+      // corner is a position that can be off the sheet.
+      for (const end of u.whole ? [u.from] : [u.from, u.to]) {
         if (!end) continue
         if (outside(end, cols, rids.rows)) {
           add({ ...where, code: 'cell-ref-out-of-range', severity: 'suspicious',

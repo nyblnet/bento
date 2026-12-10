@@ -551,6 +551,52 @@ const grid = (v: Vec, cols: number): Vec => {
   ok(ev('SUBTOTAL(103, v)', bad) === 3, 'while COUNTA counts it, exactly as COUNTA does elsewhere')
 }
 
+// ------------------------------------------ Excel's answers: the third pack
+// Dotted names, PI/NA/ISERR/MROUND, XMATCH, and text of a boolean. Every
+// expected value is Excel's own for the same inputs; the fixture is chosen so
+// the obvious wrong answer differs (sample vs population, nearest vs exact,
+// "true" vs "TRUE").
+{
+  const x = { x: [2, 4, 4, 4, 5, 5, 7, 9] as Vec }
+  ok(near(ev('STDEV.P(x)', x), 2), 'STDEV.P is the population deviation: 2 (Excel), not the sample 2.138')
+  ok(near(ev('STDEV.S(x)', x), 2.138089935), 'STDEV.S is the sample deviation: 2.138089935 (Excel)')
+  ok(near(ev('VAR.P(x)', x), 4), 'VAR.P is 4 (Excel)')
+  ok(near(ev('VAR.S(x)', x), 4.571428571), 'VAR.S is 4.571428571 (Excel)')
+  ok(ev('MODE.SNGL(x)', x) === 4, 'MODE.SNGL is 4 (Excel)')
+  ok(near(ev('QUARTILE.INC(x, 3)', x), 5.5), 'QUARTILE.INC(x, 3) is 5.5 (Excel)')
+  ok(near(ev('PERCENTILE.INC(x, 0.9)', x), 7.6), 'PERCENTILE.INC(x, 0.9) is 7.6 (Excel)')
+  ok(ev('RANK.EQ(7, x)', x) === 2, 'RANK.EQ(7, x) is 2 (Excel)')
+
+  ok(ev('PI()') === Math.PI, 'PI() is 3.14159265358979')
+  ok(code(ev('NA()')) === '#N/A', 'NA() is the #N/A error')
+  ok(ev('ISERR(NA())') === false, 'ISERR does NOT count #N/A (Excel) — the one thing it exists to leave out')
+  ok(ev('ISERR(1/0)') === true, 'ISERR counts #DIV/0!')
+  ok(ev('ISERR(5)') === false, 'and a number is not an error')
+
+  ok(ev('MROUND(10, 3)') === 9, 'MROUND(10, 3) is 9 (Excel)')
+  ok(ev('MROUND(7.5, 5)') === 10, 'MROUND(7.5, 5) is 10: a half rounds away from zero (Excel)')
+  ok(ev('MROUND(-7.5, -5)') === -10, 'MROUND(-7.5, -5) is -10 (Excel)')
+  ok(ev('MROUND(1.3, 0.2)') === 1.4, 'MROUND(1.3, 0.2) is 1.4, not 1.4000000000000001 (Excel)')
+  ok(code(ev('MROUND(5, -2)')) === '#NUM!', 'MROUND of opposite signs is #NUM! (Excel)')
+
+  const h = { h: [30, 10, 50, 20, 40] as Vec, d: [30, 10, 30] as Vec, w: ['apple', 'banana', 'cherry'] as Vec }
+  ok(ev('XMATCH(20, h)', h) === 4, 'XMATCH(20, h) is 4 (Excel)')
+  ok(ev('XMATCH(25, h, -1)', h) === 4, 'XMATCH(25, h, -1) is 4 — exact or next SMALLER is 20 (Excel)')
+  ok(ev('XMATCH(25, h, 1)', h) === 1, 'XMATCH(25, h, 1) is 1 — exact or next LARGER is 30 (Excel)')
+  ok(code(ev('XMATCH(60, h, 1)', h)) === '#N/A', 'nothing larger than 60 is #N/A (Excel)')
+  ok(ev('XMATCH(30, d, 0, -1)', h) === 3, 'search_mode -1 finds the LAST 30: 3 (Excel), not 1')
+  ok(ev('XMATCH("b*", w, 2)', h) === 2, 'match_mode 2 reads a wildcard: "b*" is banana, 2 (Excel)')
+  ok(code(ev('XMATCH("b*", w)', h)) === '#N/A', 'and without it "b*" is literal text: #N/A (Excel)')
+
+  ok(ev('TRUE&"x"') === 'TRUEx', 'TRUE&"x" is "TRUEx" (Excel), not "truex"')
+  ok(ev('CONCAT(1=1, 2)') === 'TRUE2', 'CONCAT prints a boolean as Excel does: "TRUE2"')
+  // the CONTROL: in a column expression CONCAT is still one row at a time
+  const p = { a: ['x', 'y'] as Vec, b: ['1', '2'] as Vec }
+  const col = evaluate('CONCAT(a, b)', { cols: new Map(Object.entries(p)), n: 2 })
+  ok(col[0] === 'x1' && col[1] === 'y2', 'a COLUMN expression CONCAT(a, b) stays per row (x1, y2), not "xy12"')
+  ok(code(ev('ROW()')) === '#VALUE!', 'ROW() in a column expression is #VALUE! — there is no one cell — never a made-up 1')
+}
+
 // ---------------------------------------------------------- registration
 {
   for (const f of ['XLOOKUP', 'VLOOKUP', 'MATCH', 'INDEX', 'SUMIFS', 'COUNTIFS',
@@ -561,7 +607,10 @@ const grid = (v: Vec, cols: number): Vec => {
     // xlsx.ts's liveness gate reads — a function that works and is not
     // registered is a function an imported workbook is still refused for.
     'SUBTOTAL', 'TEXT', 'VALUE', 'DATEVALUE', 'SEARCH', 'SUMPRODUCT', 'LARGE',
-    'SMALL', 'CHOOSE', 'HLOOKUP', 'TRANSPOSE', 'REPLACE']) {
+    'SMALL', 'CHOOSE', 'HLOOKUP', 'TRANSPOSE', 'REPLACE',
+    // the third pack
+    'FILTER', 'SORT', 'UNIQUE', 'SEQUENCE', 'XMATCH', 'ROW', 'COLUMN', 'ROWS', 'COLUMNS',
+    'PI', 'NA', 'ISERR', 'MROUND', 'STDEV.S', 'STDEV.P', 'VAR.S', 'VAR.P']) {
     ok(FUNCTIONS.includes(f), `${f} is in FUNCTIONS, so the editor can offer it`)
   }
   ok(new Set(FUNCTIONS).size === FUNCTIONS.length, 'and no name is registered twice')
