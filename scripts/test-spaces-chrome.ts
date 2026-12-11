@@ -472,6 +472,14 @@ async function browser(chrome: string, html: string): Promise<void> {
     }
     await tap(`document.querySelector('.sp-bar .sp-live')`); drawn.push(...(await js<string[]>(DRAWN)).map((x) => `Share ${x}`)); await key('Escape', 0, 'Escape')
     ok(drawn.length === 0, `no surface opened from the bar draws a second-line description — Text, Image, Save, Language, Share (${drawn.join('; ') || 'none'})`)
+    // …and the page's own ⋯ (2026-12-10): its consequences and widths were
+    // kernel hints, drawn as second lines; now each is the row's tooltip
+    await tap(`document.querySelector('.sp-treelink.sp-here .sp-rowmore')`)
+    const pageDrawn = await js<string[]>(DRAWN)
+    const pageRows = await js<any>(`(() => { const m = [...document.querySelectorAll('.bkm-open > .bkm-menu')].find(e => e.getBoundingClientRect().height > 0); const rs = m ? [...m.querySelectorAll('.bkm-item')] : []; return { n: rs.length, tall: rs.filter(r => Math.round(r.getBoundingClientRect().height) > 32).map(r => r.textContent.slice(0, 24)), titled: rs.filter(r => r.title).length } })()`)
+    await key('Escape', 0, 'Escape')
+    ok(pageRows.n >= 6 && pageDrawn.length === 0 && pageRows.tall.length === 0 && pageRows.titled >= 4,
+      `the page's ⋯ menu is one line per row, its descriptions tooltips (${pageRows.n} rows, ${pageRows.titled} with a tooltip; drawn: ${pageDrawn.join('; ') || 'none'}; taller than one line: ${pageRows.tall.join(', ') || 'none'})`)
 
     await tap(SAVEM)
     await tap(`document.querySelector('.sp-group-insert .bkm-trigger')`)
@@ -543,9 +551,18 @@ async function browser(chrome: string, html: string): Promise<void> {
     await key('/', 0, 'Slash', 191)
     await sleep(300)
     const slash = await js<any>(`(() => { const p = [...document.querySelectorAll('.sp-pop')].find(x => x.getBoundingClientRect().height > 0); if (!p) return null
-      return { keys: [...p.querySelectorAll('.sp-result')].map(b => b.dataset.insert), names: Object.fromEntries([...p.querySelectorAll('.sp-result')].map(b => [b.dataset.insert, b.querySelector('strong').textContent])),
+      return { keys: [...p.querySelectorAll('.sp-result')].map(b => b.dataset.insert), names: Object.fromEntries([...p.querySelectorAll('.sp-result')].map(b => [b.dataset.insert, b.querySelector('.sp-result-name, strong').textContent])),
         caps: [...p.querySelectorAll('.sp-results-cap')].map(c => c.textContent) } })()`)
+    // ONE LINE PER ROW (2026-12-10): the name, a Markdown trigger right-aligned
+    // where the kind has one, and any sentence as the tooltip + hidden description
+    const slashRows = await js<any>(`(() => { const p = [...document.querySelectorAll('.sp-pop')].find(x => x.getBoundingClientRect().height > 0); const rs = p ? [...p.querySelectorAll('.sp-result')] : []
+      return { n: rs.length, tall: rs.filter(r => Math.round(r.getBoundingClientRect().height) > 32).map(r => r.dataset.insert),
+        bare: rs.filter(r => !r.querySelector('.sp-mkbd') && !r.title).map(r => r.dataset.insert),
+        drawnDesc: rs.filter(r => { const d = document.getElementById(r.getAttribute('aria-describedby') || ''); const b = d?.getBoundingClientRect(); return !!b && (b.width > 1 || b.height > 1) }).map(r => r.dataset.insert),
+        font: rs[0] ? getComputedStyle(rs[0]).fontSize + '/' + getComputedStyle(rs[0]).fontWeight : '' } })()`)
     await key('Escape', 0, 'Escape')
+    ok(slashRows.n > 10 && !slashRows.tall.length && !slashRows.bare.length && !slashRows.drawnDesc.length && slashRows.font === `${SLIDES_INS.font}/400`,
+      `the / menu's rows are one line at ${SLIDES_INS.font}/400 — a trigger or a tooltip on each, no drawn description (${slashRows.n} rows, ${slashRows.font}; two-line: ${slashRows.tall.join(',') || 'none'}; neither: ${slashRows.bare.join(',') || 'none'}; drawn: ${slashRows.drawnDesc.join(',') || 'none'})`)
     for (let i = 0; i < 6 && (await js<string>(`JSON.stringify(${pageBlocks}.map(b => b.id))`)) !== pristine; i++) await js(`window.bento.undo(); 1`)
     const sameNames = Object.entries(famRows).every(([, names]) => names.every((n) => Object.values(slash?.names ?? {}).includes(n)))
     ok(!!slash && JSON.stringify(slash.keys) === JSON.stringify(barSeq) && JSON.stringify(slash.caps) === JSON.stringify(barCaps) && sameNames,

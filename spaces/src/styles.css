@@ -1894,8 +1894,9 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   .sp-dditem { padding-block: 11px; }
   /* D5: a menu row is a 44px target under a finger, like every other one */
   .sp-mn-pop .bkm-item { min-height: var(--tap); }
-  /* …and a shortcut is noise where there is no keyboard to press it on */
-  .sp-mkbd { display: none; }
+  /* …and a shortcut is noise where there is no keyboard to press it on; a
+     row's VALUE is state, and stays */
+  .sp-mkbd:not(.sp-mval) { display: none; }
 }
 
 /* WHILE A FINGER IS DRAGGING. The press that starts a touch drag is also the
@@ -3097,6 +3098,21 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 }
 .sp-results-cap:first-child { border-top: 0; margin-top: 0; padding-top: 4px; }
 .sp-results-rule { height: 1px; background: var(--line); margin: 4px 2px; }
+/* THE / MENU'S ROWS ARE THE MENUS' ROWS: one line, slides' 13px/400 in
+   --ink-2 with a 16px icon in the same ink, 6px 9px inside, at least the
+   control height. The description is the tooltip (title + a hidden
+   aria-describedby), and a Markdown trigger sits right-aligned in the
+   shortcut slot. Before this each row was two lines, 38px tall, and the list
+   showed ten kinds where it now shows nearly twice that. */
+.sp-slash .sp-result {
+  gap: 6px; padding: 6px 9px; min-height: var(--ctl-h);
+  font-size: 13px; font-weight: 400; color: var(--ink-2); line-height: 16px;
+}
+.sp-slash .sp-result .sp-result-ico { color: inherit; display: flex; }
+.sp-slash .sp-result-ico svg { width: 16px; height: 16px; }
+.sp-slash .sp-result-name { display: block; flex: 1 1 auto; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font-size: inherit; }
+.sp-slash .sp-results { margin-top: 4px; }
 
 /* the page list's ＋ ▾: New page, and the caret for the other ways a page
    arrives. Two ghost halves that touch, like the Save split's two halves. */

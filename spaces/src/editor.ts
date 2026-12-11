@@ -2204,8 +2204,9 @@ export class Editor {
         // separate direction control for a one-key sort is a control nobody
         // finds
         const dir: 'asc' | 'desc' = mine && cur?.dir !== 'desc' ? 'desc' : 'asc'
-        const hint = mine ? (cur?.dir === 'desc' ? t('Ascending') : t('Descending')) : ''
-        row(m, { icon: ICONS.arrowDown, label: f.label, hint: hint || undefined, selected: mine,
+        // the row it is sorted by SAYS which way, at its end — state, drawn
+        const now = mine ? (cur?.dir === 'desc' ? t('Descending') : t('Ascending')) : ''
+        row(m, { icon: ICONS.arrowDown, label: f.label, value: now || undefined, selected: mine,
           run: () => this.editView(blockId, 'sort', [dir === 'asc' ? { key: f.key } : { key: f.key, dir }]) })
       }
     })
@@ -4337,7 +4338,7 @@ export class Editor {
       const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key))
       if (spare.length) {
         caption(m, t('Add a property'))
-        for (const f of spare) row(m, { icon: ICONS.tag, label: f.label, hint: fieldTypeLabel(f.vt), run: () => put(f) })
+        for (const f of spare) row(m, { icon: ICONS.tag, label: f.label, value: fieldTypeLabel(f.vt), run: () => put(f) })
       }
 
       caption(m, t('New property'))
@@ -4554,7 +4555,7 @@ export class Editor {
    */
   private openSlash(blockId: string, anchor?: HTMLElement): void {
     this.closeOverlay()
-    const pop = el('div', 'sp-pop')
+    const pop = el('div', 'sp-pop sp-slash')
     pop.setAttribute('role', 'listbox')
     const find = document.createElement('input')
     find.className = 'sp-find'
@@ -4596,10 +4597,19 @@ export class Editor {
         b.type = 'button'
         b.setAttribute('role', 'option')
         b.dataset.insert = item.key
+        // ONE LINE PER ROW, as slides' menus and the bar's Insert rows: the
+        // name, then the Markdown trigger right-aligned where the hint IS one.
+        // A hint that is a sentence is the row's tooltip and its hidden
+        // description, never a second line (the 2026-12-10 chrome pass).
+        const md = mdTrigger(t(item.hint))
+        const desc = md ? '' : t(item.hint)
+        const descId = `sp-sdesc-${item.key.replace(/[^\w-]/g, '-')}`
         b.innerHTML =
           `<span class="sp-result-ico">${ICONS[item.icon]}</span>` +
-          `<span class="sp-result-txt"><strong>${escapeHtml(t(item.label))}</strong>` +
-          `<span>${escapeHtml(t(item.hint))}</span></span>`
+          `<span class="sp-result-name">${escapeHtml(t(item.label))}</span>` +
+          (md ? `<kbd class="sp-mkbd">${escapeHtml(md)}</kbd>` : '') +
+          (desc ? `<span class="sp-vh" id="${descId}">${escapeHtml(desc)}</span>` : '')
+        if (desc) { b.title = desc; b.setAttribute('aria-describedby', descId) }
         b.addEventListener('click', () => commit(item))
         li.append(b)
         list.append(li)
@@ -4608,7 +4618,10 @@ export class Editor {
     }
     find.addEventListener('input', () => {
       const q = find.value.trim().toLowerCase()
-      items = q ? all.filter((i) => t(i.label).toLowerCase().includes(q) || i.type.includes(q)) : all
+      // the description is matched too, now that it is a tooltip and not on
+      // screen: "warning" still finds Callout
+      items = q ? all.filter((i) => t(i.label).toLowerCase().includes(q) || i.type.includes(q)
+        || t(i.hint).toLowerCase().includes(q)) : all
       sel = 0
       paint()
     })
@@ -5128,7 +5141,7 @@ export class Editor {
         const r = resolvePageDesign(s.doc, pageId)
         const wears = designLabel(s.doc, r?.name ?? null)
         const item = row(m, { icon: ICONS.palette, label: t('Design'),
-          hint: page.design !== undefined ? wears : t('Inherited · {name}', { name: wears }),
+          value: page.design !== undefined ? wears : t('Inherited · {name}', { name: wears }),
           run: () => this.openPageDesign(pageId, anchor) })
         item.setAttribute('aria-haspopup', 'menu')
       }
