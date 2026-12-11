@@ -25,6 +25,7 @@ import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, min
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
+import { BAR_ICONS } from './icons.ts'
 import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
@@ -397,6 +398,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
     },
     about: () => openAbout(),
+    preferences: () => openPreferences(),
+    passwordState: () => isEncryptionActive() ? 'on' : isBodySealed() ? 'sealed' : 'none',
+    setPassword: (changing) => openPassword(changing),
+    removePassword: () => openRemovePassword(),
   })
 
   // (functions, so a banner is said again when the reader changes language)
@@ -527,7 +532,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     ta.focus()
   }
 
-  function openAbout(atLanguage = false): void {
+  /** About is only about: the version, what is in this file, updates. */
+  function openAbout(): void {
     const body = document.createElement('div')
     body.className = 'tk-form tk-about'
     const p = (text: string, cls = ''): HTMLElement => {
@@ -540,45 +546,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     p(t('bento/talk {v}', { v: APP_VERSION }), 'tk-about-v')
     p(t('This file is the conversation, the viewer and the composer. It opens with no network, and the messages in it are yours.'))
     p(t('{n} message(s) in {c} channel(s).', { n: messageCount(store.doc), c: store.doc.channels.length }), 'tk-dim')
-
-    const themeRow = document.createElement('label')
-    themeRow.textContent = t('Theme')
-    const sel = document.createElement('select')
-    const labels: Record<ThemeChoice, string> = { auto: t('Match the system'), light: t('Light'), dark: t('Dark') }
-    for (const c of THEME_CHOICES) {
-      const o = document.createElement('option')
-      o.value = c
-      o.textContent = labels[c]
-      o.selected = c === themeChoice()
-      sel.append(o)
-    }
-    sel.onchange = () => setTheme(sel.value as ThemeChoice)
-    themeRow.append(sel)
-    body.append(themeRow)
-
-    // The language is the READER's (this browser's), like the theme: it is
-    // never written into the talk. Each choice is labelled in its own language.
-    const langRow = document.createElement('label')
-    langRow.textContent = t('Language')
-    const lang = document.createElement('select')
-    lang.id = 'tkLang'
-    for (const c of localeChoices()) {
-      const o = document.createElement('option')
-      o.value = c.code
-      o.lang = c.code
-      o.textContent = c.label
-      o.selected = c.code === locale()
-      lang.append(o)
-    }
-    lang.onchange = () => {
-      setLocale(lang.value)
-      view.relabel()
-      // this dialog's own words are rebuilt by opening it again
-      d.close()
-      openAbout(true)
-    }
-    langRow.append(lang)
-    body.append(langRow)
+    if (isEncryptionActive()) p(t('This talk is password-protected. Every save and every copy is written encrypted.'), 'tk-dim')
 
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
@@ -598,25 +566,93 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     body.insertBefore(upd, result)
 
-    // The password. Not on a copy that cannot be written to, and only where a
-    // PASSWORD is what seals the file (isEncryptionActive, not isBodySealed).
-    if (!store.readOnly) {
-      if (isEncryptionActive()) {
-        p(t('This talk is password-protected. Every save and every copy is written encrypted.'), 'tk-dim')
-        const change = button(t('Change password…'))
-        change.onclick = () => { d.close(); openPassword(true) }
-        const remove = button(t('Remove password'), 'tk-btn tk-danger')
-        remove.onclick = () => { d.close(); openRemovePassword() }
-        body.append(change, remove)
-      } else if (!isBodySealed()) {
-        const set = button(t('Set a password…'))
-        set.onclick = () => { d.close(); openPassword(false) }
-        body.append(set)
-      }
-    }
-
     const close = button(t('Done'), 'tk-btn tk-primary')
     const d = createDialog({ title: t('About'), content: body, actions: [close] })
+    close.onclick = () => d.close()
+    d.open()
+  }
+
+  /** The reader's own settings for this browser: never written into the talk. */
+  function openPreferences(atLanguage = false): void {
+    const body = document.createElement('div')
+    body.className = 'tk-form tk-prefs'
+
+    // Appearance, as slides words and draws it: three choices in one row,
+    // the system's first because it is what most people want
+    const themeRow = document.createElement('div')
+    themeRow.className = 'tk-pref-row'
+    const themeCap = document.createElement('span')
+    themeCap.id = 'tkThemeCap'
+    themeCap.textContent = t('Appearance')
+    const seg = document.createElement('div')
+    seg.className = 'tk-seg'
+    seg.setAttribute('role', 'radiogroup')
+    seg.setAttribute('aria-labelledby', themeCap.id)
+    const labels: Record<ThemeChoice, string> = { auto: t('Match my system'), light: t('Light mode'), dark: t('Dark mode') }
+    const icons: Record<ThemeChoice, string> = { auto: BAR_ICONS.window, light: BAR_ICONS.sun, dark: BAR_ICONS.moon }
+    const opts: HTMLButtonElement[] = []
+    const mark = (): void => {
+      for (const o of opts) {
+        const on = o.dataset.v === themeChoice()
+        o.setAttribute('aria-checked', String(on))
+        o.tabIndex = on ? 0 : -1
+      }
+    }
+    for (const c of THEME_CHOICES) {
+      const o = document.createElement('button')
+      o.type = 'button'
+      o.className = 'tk-seg-opt'
+      o.dataset.v = c
+      o.setAttribute('role', 'radio')
+      o.title = labels[c]
+      o.setAttribute('aria-label', labels[c])
+      o.innerHTML = icons[c] // a constant
+      o.onclick = () => { setTheme(c); mark() }
+      o.onkeydown = (e) => {
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+        if (!step) return
+        e.preventDefault()
+        const i = (opts.indexOf(o) + step + opts.length) % opts.length
+        opts[i].click()
+        opts[i].focus()
+      }
+      opts.push(o)
+      seg.append(o)
+    }
+    mark()
+    themeRow.append(themeCap, seg)
+    body.append(themeRow)
+
+    // The language is the READER's (this browser's), like the theme: it is
+    // never written into the talk. Each choice is labelled in its own language.
+    const langRow = document.createElement('div')
+    langRow.className = 'tk-pref-row'
+    const langCap = document.createElement('span')
+    langCap.id = 'tkLangCap'
+    langCap.textContent = t('Language')
+    const lang = document.createElement('select')
+    lang.id = 'tkLang'
+    lang.setAttribute('aria-labelledby', langCap.id)
+    for (const c of localeChoices()) {
+      const o = document.createElement('option')
+      o.value = c.code
+      o.lang = c.code
+      o.textContent = c.label
+      o.selected = c.code === locale()
+      lang.append(o)
+    }
+    lang.onchange = () => {
+      setLocale(lang.value)
+      view.relabel()
+      // this dialog's own words are rebuilt by opening it again
+      d.close()
+      openPreferences(true)
+    }
+    langRow.append(langCap, lang)
+    body.append(langRow)
+
+    const close = button(t('Done'), 'tk-btn tk-primary')
+    const d = createDialog({ title: t('Preferences'), content: body, actions: [close] })
     close.onclick = () => d.close()
     d.open()
     if (atLanguage) lang.focus()
