@@ -132,11 +132,18 @@ section('home/web/build.mjs: a production IDENTITY build, in a scratch copy whos
       { encoding: 'utf8', env: { ...process.env, ESBUILD: ESB, ...env } })
     const info = fs.existsSync(path.join(out, 'build.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'build.json'), 'utf8')) : null
     const read = (f) => fs.existsSync(path.join(out, f)) ? fs.readFileSync(path.join(out, f), 'utf8') : ''
-    return { status: r.status, err: r.stderr, out, wrote: fs.existsSync(out), info, library: read('library/index.html'), headers: read('library/_headers') }
+    return { status: r.status, err: r.stderr, out, wrote: fs.existsSync(out), info, library: read('library/index.html'), frame: read('frame/frame.html'), headers: read('library/_headers') }
   }
   const p = pbuild(['--history', REAL_HISTORY, '--identity'])
-  ok(p.status === 0 && p.info?.dev === false && p.info?.testKey === false && p.info?.identity === true,
-    `production --identity with the kernel's pinned keys builds: dev:false, testKey:false, identity:true (exit ${p.status}${p.status ? ': ' + p.err.trim().split('\n').pop() : ''})`)
+  ok(p.status === 0 && p.info?.dev === false && p.info?.testKey === false && p.info?.identity === true && p.info?.identityPort === true,
+    `production --identity with the kernel's pinned keys builds with the identity port: dev:false, testKey:false, identity:true, identityPort:true (exit ${p.status}${p.status ? ': ' + p.err.trim().split('\n').pop() : ''})`)
+  ok(p.frame.includes('__bentoIdentity') && !fs.readFileSync(path.join(good.out, 'frame/frame.html'), 'utf8').includes('__bentoIdentity') && good.info?.identityPort === false,
+    'production --identity frame carries __bentoIdentity; plain production build carries none')
+  const pl = pbuild(['--history', REAL_HISTORY, '--identity', '--live'])
+  ok(pl.status === 0 && pl.info?.dev === false && pl.info?.identity === true && pl.info?.identityPort === true && pl.info?.live === true && pl.info?.syncOrigin === 'wss://sync.bento.page',
+    `production --identity --live builds with the identity port and wss://sync.bento.page (exit ${pl.status}${pl.status ? ': ' + pl.err.trim().split('\n').pop() : ''})`)
+  refusal(pbuild(['--history', REAL_HISTORY, '--live', '--sync-origin', 'wss://other.example']), /--sync-origin[^\n]*refused in a production build/,
+    'production --live with --sync-origin: refused without --dev')
   ok(p.info?.directoryKeySource === 'kernel/src/directory-keys.ts' && JSON.stringify(p.info?.directoryKids) === JSON.stringify(Object.keys(PINS)),
     `build.json records the kernel's module as the key source and its kids (${p.info?.directoryKeySource}: ${p.info?.directoryKids})`)
   ok(p.library.includes(JSON.stringify(PINS)) && Object.values(PINS).every((k) => p.library.split(k).length === 2),
@@ -364,14 +371,18 @@ section('release.mjs --home-web: refusals before signing that empty the output f
   const reh = call(['--home-web', '--home-web-dev', '--frame-origin', FRAME], THROWAWAY)
   ok(reh && reh.dev === true && reh.devKey?.x === JSON.parse(fs.readFileSync(THROWAWAY, 'utf8')).public.x && !('d' in reh.devKey),
     'a rehearsal key with --home-web-dev: a development build carrying only the PUBLIC half')
-  // bento/id: an explicit opt-in, never a default (absent flag: no identity)
+  // bento/id and live: explicit opt-ins, never defaults (absent flags: no identity, no live)
   const hasIdentity = (o) => homeWebBuildArgs({ root: ROOT, opts: o, histories: [] }).includes('--identity')
-  ok(noKey && noKey.identity === false && !hasIdentity(noKey), 'without --home-web-identity, the home/web build has no --identity (absent flag)')
-  const idp = call(['--home-web', '--frame-origin', FRAME, '--home-web-identity'], null)
-  ok(idp && idp.identity === true && hasIdentity(idp) && idp.libraryOrigin === 'https://home.bento.page', '--home-web-identity adds --identity to the home/web build, for https://home.bento.page')
+  const hasLive = (o) => homeWebBuildArgs({ root: ROOT, opts: o, histories: [] }).includes('--live')
+  ok(noKey && noKey.identity === false && !hasIdentity(noKey) && noKey.live === false && !hasLive(noKey), 'without --home-web-identity or --home-web-live, the home/web build has neither')
+  const idp = call(['--home-web', '--frame-origin', FRAME, '--home-web-identity', '--home-web-live'], null)
+  ok(idp && idp.identity === true && hasIdentity(idp) && idp.live === true && hasLive(idp) && idp.libraryOrigin === 'https://home.bento.page', '--home-web-identity and --home-web-live add --identity and --live to the home/web build, for https://home.bento.page')
   let stray = ''
   try { call(['--app', 'slides', '--home-web-identity']) } catch (e) { stray = e.message }
   ok(/only mean something with --home-web/.test(stray), '--home-web-identity without --home-web: refused')
+  let strayLive = ''
+  try { call(['--app', 'slides', '--home-web-live']) } catch (e) { strayLive = e.message }
+  ok(/only mean something with --home-web/.test(strayLive), '--home-web-live without --home-web: refused')
 }
 
 section('release.mjs --home-web: refusals after seeding, before anything is signed')

@@ -55,6 +55,7 @@ export const MAX_BYTES = 256 * 1024 * 1024
 export class Histories {
   private held = new Map<string, History>()
   private refreshing: Promise<Record<string, string>> | null = null
+  private rechecking: Record<string, Promise<string> | undefined> = {}
   private readonly updated = new Set<string>()
   private readonly key: Jwk
   private readonly base: string
@@ -83,6 +84,16 @@ export class Histories {
   list(): History[] { return [...this.held.values()] }
   get(appId: string): History | undefined { return this.held.get(appId) }
 
+  private async fetchOne(key: string, appId: string): Promise<string> {
+    try {
+      const r = await this.net(`${this.base}${key}/history.json`, { cache: 'no-store', credentials: 'omit' })
+      if (!r.ok) return `http ${r.status}`
+      const why = await this.take(await r.text(), appId)
+      if (!why) this.updated.add(appId)
+      return why ?? 'updated'
+    } catch (e) { return `unreachable: ${String((e as Error)?.message ?? e)}` }
+  }
+
   /**
    * Fetch every app's history from the signed release channel, ONCE per visit:
    * the library starts it at boot (the security floor: a mark published after
@@ -92,17 +103,16 @@ export class Histories {
   refresh(): Promise<Record<string, string>> {
     this.refreshing ??= (async () => {
       const report: Record<string, string> = {}
-      await Promise.all(APPS.map(async ({ key, appId }) => {
-        try {
-          const r = await this.net(`${this.base}${key}/history.json`, { cache: 'no-store', credentials: 'omit' })
-          if (!r.ok) { report[appId] = `http ${r.status}`; return }
-          report[appId] = (await this.take(await r.text(), appId)) ?? 'updated'
-          if (report[appId] === 'updated') this.updated.add(appId)
-        } catch (e) { report[appId] = `unreachable: ${String((e as Error)?.message ?? e)}` }
-      }))
+      await Promise.all(APPS.map(async ({ key, appId }) => { report[appId] = await this.fetchOne(key, appId) }))
       return report
     })()
     return this.refreshing
+  }
+
+  /** Fetch one app's history afresh from the release channel (live-open floor recheck; deduplicated). */
+  recheck(appId: string): Promise<string> {
+    const app = APPS.find((a) => a.appId === appId)
+    return !app ? Promise.resolve('no such app') : (this.rechecking[appId] ??= this.fetchOne(app.key, appId).finally(() => { delete this.rechecking[appId] }))
   }
 
   /**

@@ -245,8 +245,8 @@ const B = await build('b', ['--key', path.join(work, 'test-key.json'), '--histor
 const SAVE_CAP = 3_000_000
 const C = await build('c', ['--history', path.join(work, 'history-130.json'), '--save-cap', String(SAVE_CAP)])
 if (C) ok(C.info.saveCap === SAVE_CAP && A.info.saveCap === 0, `[T8-m] build c lowers the save cap to ${C.info.saveCap} B; build a keeps the default (${A.info.saveCap})`)
-// [T7] the library's budget (stage 1 set 32 KB; saving adds the write-back: 40 KB; the security floor, B5: 44 KB)
-const BUDGET = { library: 44 * 1024, frame: 4 * 1024 }
+// [T7] the library's budget (stage 1 set 32 KB; saving adds the write-back: 40 KB; B5 security floor: 44 KB; B5 live-open floor: 46 KB)
+const BUDGET = { library: 46 * 1024, frame: 4 * 1024 }
 ok(A.info.bytes.libraryWithoutHistories <= BUDGET.library, `[T7] library page ${A.info.bytes.libraryWithoutHistories} B (without bundled histories) is within ${BUDGET.library} B`)
 ok(A.info.bytes.frame <= BUDGET.frame, `[T7] frame page ${A.info.bytes.frame} B, with the save polyfill, is within ${BUDGET.frame} B`)
 

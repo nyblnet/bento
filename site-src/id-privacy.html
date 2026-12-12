@@ -159,8 +159,8 @@ own services were ever misused, we could find the changes it made and
 offer you a way to undo them. It is not public.
 <b>How long:</b> for the life of the account.</p>
 
-<h2 data-planned><span class="planned">Planned</span> Signing in bento/home in a browser</h2>
-<p data-planned><span class="planned">Planned</span> bento/home in a browser
+<h2>Signing in bento/home in a browser</h2>
+<p>bento/home in a browser
 makes two keys of its own, which cannot be copied out of that browser, and
 keeps them in that browser's storage for home.bento.page, with your address
 and its certificate. To sign it in, you approve with one of your passkeys on
@@ -168,16 +168,14 @@ the sign-in page. The directory then records the sign-in (in the record
 above) and issues a certificate that is valid for <b>24 hours</b>. bento/home
 renews it while you use it, but never beyond <b>7 days</b> after you
 approved. After that you approve again, and fresh keys are made. Signing out
-deletes the keys from that browser. A later option will sign out every
-browser at once.</p>
+deletes the keys from that browser, and the account page on signin.id.bento.page
+can sign out every browser at once.</p>
 
 <h2>What the sign-in page keeps in your browser</h2>
 <p>The sign-in page sets no cookies. It keeps one item in your browser's
 storage for signin.id.bento.page: your account's address, under the name
 <code>bento-id-account</code>, so that it asks the directory about the
-right account. It stays in that browser until you clear the site's data.
-<span class="planned">Planned</span> The pages that save it are not running
-yet.</p>
+right account. It stays in that browser until you clear the site's data.</p>
 
 <h2 data-planned><span class="planned">Planned</span> Confirming your address once a year</h2>
 <p data-planned><span class="planned">Planned</span> The ✓ that others see

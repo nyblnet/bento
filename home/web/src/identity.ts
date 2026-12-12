@@ -75,7 +75,7 @@ export const SIGNIN_ORIGIN: string = ID_ORIGINS.SIGNIN_ORIGIN
 /** The directory. */
 export const DIRECTORY: string = ID_ORIGINS.DIRECTORY_ORIGIN
 /** The directory's signing keys, by kid, pinned in this build. */
-const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
+export const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
 
 const HOUR = 3_600_000
 /**

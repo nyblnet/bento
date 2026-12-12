@@ -38,10 +38,9 @@
 // to write a file is a download, and the frame has no allow-downloads:
 // downloads go through the library only.
 //
-// bento/id (an identity-port build only: build.mjs, never production until the
-// security floor exists). The library may send a THIRD port, the document's
-// identity session (kernel/src/identityport.ts). This script, and only when that
-// port came, defines `window.__bentoIdentity` BEFORE the document is written: a
+// bento/id (an --identity build only: build.mjs). The library may send a THIRD
+// port, the document's identity session (kernel/src/identityport.ts). This
+// script, and only when that port came, defines `window.__bentoIdentity` BEFORE the document is written: a
 // data property, non-writable and non-configurable, a frozen object whose
 // methods are closures over the port and the built-ins captured above (never
 // `this`), the shape kernel/src/identity.ts identityAgent() captures. The

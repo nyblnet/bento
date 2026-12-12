@@ -102,10 +102,12 @@ export async function main(argv, io = {}) {
     const p256 = () => crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
     const raw = async (kp) => b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)))
     const dir = await p256(), lev = await p256()
+    const pq = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])
     const vars = {
       DEV: '1', MAILER: 'log', DIR_KID: 'dev-1',
       DIR_KEY_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', dir.privateKey)),
       DIR_PUBKEYS: JSON.stringify([{ kid: 'dev-1', pub: await raw(dir) }]),
+      DIR_PQ_KEY: b64uEnc(new Uint8Array(await crypto.subtle.exportKey('raw-seed', pq.privateKey))),
       CHALLENGE_KEY: b64uEnc(crypto.getRandomValues(new Uint8Array(32))),
       LEVER_PUBKEY: await raw(lev),
       // the minimum countersign date (src/floor.js): 2026-01-01, before any local clock

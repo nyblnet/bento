@@ -116,6 +116,11 @@ const dirKp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-25
 const DIR_KEY_JWK = JSON.stringify((({ kty, crv, x, y, d }) => ({ kty, crv, x, y, d }))(await crypto.subtle.exportKey('jwk', dirKp.privateKey)))
 const dirKeysFile = join(work, 'directory-keys.json')
 writeFileSync(dirKeysFile, JSON.stringify({ 'dev-1': b64u(await crypto.subtle.exportKey('raw', dirKp.publicKey)) }))
+// post-quantum ML-DSA-65 seal key (wrangler.toml ships PQ_SEALS = "on" from day 1; test key)
+const dirPqKp = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify'])
+const DIR_PQ_KEY = b64u(await crypto.subtle.exportKey('raw-seed', dirPqKp.privateKey))
+const dirPqKeysFile = join(work, 'directory-pq-keys.json')
+writeFileSync(dirPqKeysFile, JSON.stringify({ 'pq-1': { alg: 'ML-DSA-65', pub: b64u(await crypto.subtle.exportKey('raw-public', dirPqKp.publicKey)) } }))
 // the roster log: the directory signs nothing without its keys and the minimum countersign date (test values)
 const rosterLog = (await mintLogKeys('id.bento.page/roster-log/v1')).secrets
 const MIN_COUNTERSIGN_AT = String(Date.parse('2026-01-01T00:00:00Z'))
@@ -133,7 +138,7 @@ async function startDirectory(skew = 0) {
   dir.skew = skew
   dir.log = []
   const args = ['dev', '--port', String(dir.port), '--ip', '127.0.0.1', '--persist-to', join(work, 'directory-state'),
-    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
+    '--var', 'DEV:1', '--var', 'MAILER:log', '--var', 'DIR_KID:dev-1', '--var', `DIR_KEY_JWK:${DIR_KEY_JWK}`, '--var', `DIR_PQ_KEY:${DIR_PQ_KEY}`, '--var', `CHALLENGE_KEY:${CHALLENGE_KEY}`,
     '--var', `MIN_COUNTERSIGN_AT:${MIN_COUNTERSIGN_AT}`, '--var', `LOG_KEY_JWK:${rosterLog.LOG_KEY_JWK}`, '--var', `VRF_KEY:${rosterLog.VRF_KEY}`,
     ...(skew ? ['--var', `DEV_CLOCK_SKEW_MS:${skew}`] : [])]
   const child = spawn(wranglerBin(), args, { cwd: join(ROOT, 'server/directory'), stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' } })
@@ -205,7 +210,7 @@ const { relayWorld } = await import(join(ROOT, 'scripts/lib/relay-route.mjs'))
   globalThis.Response = Either
 }
 const relay = relayWorld({ origin: RELAY, onOther: (u) => sockets.push(u) })
-let lib = null, signin = null, deckBytes = null, deckName = 'Team plan.bento.html'
+let lib = null, signin = null, deckBytes = null, deckName = 'Team plan.bento.html', historyJson = ''
 const creds = { alice: new Map(), bob: new Map() } // a person's passkeys, synced across their browsers (like a platform keychain)
 const people = [] // { who, name, ctx, page, auths: Map<page, {c, id}> }
 
@@ -238,7 +243,13 @@ async function person(who, name, browser) {
   await ctx.clock.install()
   await ctx.route('**/*', (route) => { refused.push(route.request().url()); return route.abort() })
   await relay.attach(ctx, name)
-  await ctx.route('https://bento.page/**', (route) => route.fulfill({ status: 404, body: '' })) // the kill switch's status: unanswered
+  await ctx.route('https://bento.page/**', (route) => {
+    const p = new URL(route.request().url()).pathname
+    if (p === '/releases/slides/history.json' && historyJson) {
+      return route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: historyJson })
+    }
+    return route.fulfill({ status: 404, body: '' }) // the kill switch's status: unanswered
+  })
   // each site serves exactly the paths its _headers names, with those headers (as the host would)
   const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' }
   const serveSite = (site) => (route) => {
@@ -498,10 +509,11 @@ try {
   const real = JSON.parse(JSON.parse(readFileSync(join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/history.json'), 'utf8')).payload)
   const entry = { version: '1.99.0', sha256: hex(shell), at: new Date().toISOString(), pins }
   const historyFile = join(work, 'history.json')
-  writeFileSync(historyFile, await signEnvelope(JSON.stringify({ ...real, releases: [entry, ...real.releases] })))
+  historyJson = await signEnvelope(JSON.stringify({ ...real, releases: [entry, ...real.releases] }))
+  writeFileSync(historyFile, historyJson)
 
   const out = join(work, 'home-web')
-  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--key', relKeyFile,
+  const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--directory-pq-keys', dirPqKeysFile, '--key', relKeyFile,
     '--history', historyFile, '--live', '--frame-origin', FRAME, '--out', out], { encoding: 'utf8' })
   ok(b.status === 0, `bento/home builds (--dev --identity --live, test directory and release keys)${b.status ? ': ' + b.stderr.slice(-400) : ''}`)
   if (b.status !== 0) throw new Error('no build')

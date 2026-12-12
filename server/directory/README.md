@@ -91,10 +91,9 @@ op read and what it stores. Per-account leaves are salted with a
 secret the account's deletion destroys; the deletion record keeps its own
 leaf's salt. An account's index is a VRF over its address and its
 generation (the hash of its first chain link), so an account set up again at
-a deleted address gets a new index. **That index input is PROVISIONAL until
-the maintainer confirms it, which must happen before the first deploy. From
-the first deploy on it is PERMANENT:** every leaf carries an index made from
-it, so it can never change in this log.
+a deleted address gets a new index (confirmed by maintainer, 2026-12-12;
+**PERMANENT from the first deploy on:** every leaf carries an index made from
+it, so it can never change in this log).
 
 Every answer, an unexpected failure included, is JSON with the full header
 set: an exception is caught at the top and answered as a 500
@@ -108,10 +107,9 @@ agent verify with one implementation. `src/address.js` only adds the storage
 name. The rig runs kernel's address vectors
 (`kernel/fixtures/identity-v1.json`) through the directory's normal form.
 
-Phase 1 accepts **ASCII addresses only** (recommended, pending the
-maintainer's decision on international addresses): the platforms disagree on
-internationalised domains, so one address could otherwise mean one mailbox on
-one host and another elsewhere.
+Phase 1 accepts **ASCII addresses only** (confirmed by maintainer, 2026-12-12):
+the platforms disagree on internationalised domains, so one address could
+otherwise mean one mailbox on one host and another elsewhere.
 
 **Not here yet:**
 - the route that serves a roster chain to peers (every link is countersigned
