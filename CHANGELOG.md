@@ -44,6 +44,11 @@ pre-1.0.
   picture (PNG, JPEG, WebP, GIF, AVIF or SVG) of up to 256 KB, stored in the
   file and always shown as an image. Older versions of Bento ignore the brand
   and keep it when they save. Thanks to tikurahul.
+- **Print a stepped slide one page per click.** File ▸ Export now has Print
+  with click steps… (also in ⌘K): a slide with reveal steps prints its initial
+  state plus one page per click step, so the build-up order survives in a PDF.
+  Plain Print or save as PDF… (⌘P) still prints one page per slide. Thanks to
+  alphan3231.
 
 ## [1.3.1] — 2026-12-05
 

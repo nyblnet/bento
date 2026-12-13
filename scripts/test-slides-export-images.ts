@@ -69,6 +69,15 @@ ok(printPages(doc('x', [slide('a', { elements: [stepped('one', 1)] })]), true).m
   'a one-step slide prints its initial state and its one revealed state')
 ok(printPages(doc('x', [slide('a')]), true).map((p) => p.step).join() === '0',
   'a slide with no steps still prints once, at step 0')
+ok(printPages(doc('x', [slide('a', {
+  elements: [
+    stepped('shown', 1),
+    { ...stepped('hidden-el', 2), hidden: true } as SlideElement,
+    { id: 'hf', type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 100, hidden: true, layout: { dir: 'row', gap: 0, pad: [0, 0, 0, 0], align: 'start', justify: 'start' } } as SlideElement,
+    { ...stepped('in-hidden-frame', 3), parentId: 'hf' } as SlideElement,
+  ],
+})]), true).map((p) => p.step).join() === '0,1',
+  'hidden elements and children of hidden frames do not emit duplicate step pages')
 ok(printPages(doc('x', [])).length === 0, 'an empty deck prints no pages')
 
 console.log('\nfile names\n')

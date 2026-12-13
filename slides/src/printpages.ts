@@ -13,6 +13,7 @@
  * slides are material the audience was not handed, so neither becomes a page.
  */
 
+import { flagged } from './layout.ts'
 import { inLinearFlow, type BentoDoc, type Slide } from './model.ts'
 import { stepsOf } from './steps.ts'
 
@@ -31,7 +32,11 @@ export function printPages(doc: BentoDoc, expandSteps = false): PrintPage[] {
       pages.push({ slide })
       continue
     }
-    for (const step of [0, ...stepsOf(slide.elements)]) pages.push({ slide, step })
+    // Hidden elements (and children of hidden frames) are never drawn by
+    // renderSlide, so their steps must not produce duplicate unchanged pages.
+    const hidden = flagged(slide, 'hidden')
+    const visible = slide.elements.filter((el) => !hidden.has(el.id))
+    for (const step of [0, ...stepsOf(visible)]) pages.push({ slide, step })
   }
   return pages
 }
