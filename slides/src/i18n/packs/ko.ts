@@ -1329,6 +1329,8 @@ export const strings: Catalog = {
   "Save without password": "암호 없이 저장",
   "Save with password…": "암호를 걸어 저장…",
   "Print or save as PDF…": "인쇄 또는 PDF로 저장…",
+  "Print with click steps…": "클릭 단계별로 인쇄…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "각 슬라이드를 한 페이지에, 클릭 단계마다 한 페이지씩 추가 — 브라우저 인쇄 대화상자에서 PDF로 저장할 수 있습니다.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "슬라이드마다 한 페이지씩 — 브라우저 인쇄 대화상자에서 PDF로 저장합니다.",
   "Document properties…": "문서 속성…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "제목, 작성자, 회사, 주제, 행사, 키워드 — {{author}} 등이 여기서 채워집니다.",

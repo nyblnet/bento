@@ -1338,6 +1338,8 @@ export const strings: Catalog = {
   "Save without password": "שמירה ללא סיסמה",
   "Save with password…": "שמירה עם סיסמה…",
   "Print or save as PDF…": "הדפסה או שמירה כ־PDF…",
+  "Print with click steps…": "הדפסה עם שלבי לחיצה…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "כל שקופית בעמוד משלה, ועוד עמוד לכל שלב לחיצה — תיבת ההדפסה של הדפדפן שומרת PDF.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "כל שקופית בעמוד משלה — חלון ההדפסה של הדפדפן שומר PDF.",
   "Document properties…": "מאפייני המסמך…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "כותרת, מחבר, חברה, נושא, אירוע ומילות מפתח — {{author}} ושאר השדות מתמלאים מכאן.",

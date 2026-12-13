@@ -1335,6 +1335,8 @@ export const strings: Catalog = {
   "Save without password": "Lưu không có mật khẩu",
   "Save with password…": "Lưu có mật khẩu…",
   "Print or save as PDF…": "In hoặc lưu thành PDF…",
+  "Print with click steps…": "In theo từng bước nhấp…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Mỗi trang chiếu trên một trang riêng, cộng thêm một trang cho mỗi bước nhấp — hộp thoại in của trình duyệt lưu thành PDF.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Mỗi trang chiếu một trang — hộp thoại in của trình duyệt lưu được PDF.",
   "Document properties…": "Thuộc tính tài liệu…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Tiêu đề, tác giả, công ty, chủ đề, sự kiện và từ khóa — {{author}} và các trường khác lấy từ đây.",

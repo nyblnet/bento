@@ -1336,6 +1336,8 @@ export const strings: Catalog = {
   "Save without password": "Parolasız kaydet",
   "Save with password…": "Parolayla kaydet…",
   "Print or save as PDF…": "Yazdır veya PDF olarak kaydet…",
+  "Print with click steps…": "Tıklama adımlarıyla yazdır…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Her slayt kendi sayfasında, ayrıca her tıklama adımı için bir sayfa — tarayıcının yazdırma iletişim kutusu PDF olarak kaydeder.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Her slayt kendi sayfasında — tarayıcının yazdırma penceresi PDF kaydeder.",
   "Document properties…": "Belge özellikleri…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Başlık, yazar, şirket, konu, etkinlik ve anahtar sözcükler — {{author}} ve diğerleri buradan dolar.",

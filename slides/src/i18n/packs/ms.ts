@@ -1338,6 +1338,8 @@ export const strings: Catalog = {
   "Save without password": "Simpan tanpa kata laluan",
   "Save with password…": "Simpan dengan kata laluan…",
   "Print or save as PDF…": "Cetak atau simpan sebagai PDF…",
+  "Print with click steps…": "Cetak dengan langkah klik…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Setiap slaid pada halamannya sendiri, ditambah satu halaman bagi setiap langkah klik — dialog cetak pelayar menyimpan PDF.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Setiap slaid pada halamannya sendiri — dialog cetak pelayar menyimpan PDF.",
   "Document properties…": "Sifat dokumen…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Tajuk, pengarang, syarikat, subjek, acara dan kata kunci — {{author}} dan lain-lain diisi dari sini.",

@@ -1333,6 +1333,8 @@ export const strings: Catalog = {
   "Save without password": "Opslaan zonder wachtwoord",
   "Save with password…": "Opslaan met wachtwoord…",
   "Print or save as PDF…": "Afdrukken of opslaan als pdf…",
+  "Print with click steps…": "Afdrukken met klikstappen…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "Elke dia op een eigen pagina, plus één pagina per klikstap — het afdrukvenster van de browser slaat een PDF op.",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "Elke dia op een eigen pagina — het afdrukvenster van de browser bewaart een pdf.",
   "Document properties…": "Documenteigenschappen…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "Titel, auteur, bedrijf, onderwerp, evenement en trefwoorden — {{author}} en de rest worden hier ingevuld.",

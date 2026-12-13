@@ -1348,6 +1348,8 @@ export const strings: Catalog = {
   "Save without password": "পাসওয়ার্ড ছাড়া সেভ করুন",
   "Save with password…": "পাসওয়ার্ডসহ সেভ করুন…",
   "Print or save as PDF…": "প্রিন্ট বা PDF হিসেবে সেভ করুন…",
+  "Print with click steps…": "ক্লিক ধাপে মুদ্রণ করুন…",
+  "Every slide on its own page, plus one page per click step — your browser’s print dialog saves a PDF.": "প্রতিটি স্লাইড আলাদা পাতায়, সাথে প্রতিটি ক্লিক ধাপের জন্য একটি পাতা — ব্রাউজারের প্রিন্ট ডায়ালগ PDF সংরক্ষণ করে।",
   "Every slide on its own page — your browser’s print dialog saves a PDF.": "প্রতিটি স্লাইড আলাদা পৃষ্ঠায় — ব্রাউজারের প্রিন্ট ডায়ালগ PDF সেভ করে।",
   "Document properties…": "নথির বৈশিষ্ট্য…",
   "Title, author, company, subject, event and keywords — {{author}} and friends fill in from here.": "শিরোনাম, লেখক, প্রতিষ্ঠান, বিষয়, ইভেন্ট ও কীওয়ার্ড — {{author}} ইত্যাদি এখান থেকে ভরে।",
