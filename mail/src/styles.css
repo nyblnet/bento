@@ -24,6 +24,10 @@
   --good: #1c7a45;
   --bad: #c0392b;
   --warnc: #a06a12;
+  --surface: #ffffff;        /* the bar, panels, dialogs, menus (slides' token) */
+  --tab-track: var(--chrome-2);
+  --tab-on: var(--surface);
+  --tab-on-line: #d5dbe4;
 }
 
 :root[data-theme="dark"] {
@@ -41,6 +45,10 @@
   --good: #5fb87a;
   --bad: #e06c5c;
   --warnc: #e0a33c;
+  --surface: #21262e;
+  --tab-track: #12151a;
+  --tab-on: #363d49;
+  --tab-on-line: #4b5465;
 }
 
 * { box-sizing: border-box; }
@@ -55,22 +63,37 @@ html, body {
 #app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
 
 .m-bar {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-  background: var(--chrome); border-bottom: 1px solid var(--line);
-  min-width: 0;
+  display: flex; align-items: center; gap: 10px;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  min-width: 0; position: relative; z-index: 50;
 }
-.m-mark {
-  font-weight: 700; font-size: 14px; letter-spacing: -0.01em;
-  white-space: nowrap; padding: 4px 6px; user-select: none;
+
+/* The wordmark is a button (it opens the File menu), dressed as the wordmark. */
+.m-logo {
+  display: flex; align-items: center; gap: 7px; flex: none;
+  font: inherit; font-size: 15px; white-space: nowrap; color: var(--ink);
+  background: none; border: 0; padding: 2px 4px; margin-inline-start: -4px; border-radius: 6px; cursor: pointer;
 }
-.m-mark span { color: #FF9E8A; }
+.m-logo:hover { background: var(--chrome-2); }
+.m-logo:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.m-logo-mark { display: block; flex: none; border-radius: 5px; }
+.m-logo-word { font-weight: 700; letter-spacing: -0.01em; }
+.m-slash { color: #FF9E8A; }
+
+/* The mailbox title is a ghost field: no box at rest, the field's border on
+   hover, its fill once focused. Slides' deck title, value for value. */
 .m-title {
-  flex: 0 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--ink-2);
+  flex: 0 1 220px; min-width: 60px; width: 220px;
+  font: inherit; font-size: 14px; color: var(--ink);
+  padding: 5px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent;
+  text-overflow: ellipsis;
 }
-.m-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 4px; }
+.m-title:hover { border-color: var(--line); }
+.m-title:focus { border-color: var(--line); background: var(--field); outline: none; }
+
+.m-group { display: flex; align-items: center; gap: 2px; }
+.m-tools { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; }
 
 .m-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -82,15 +105,66 @@ html, body {
 .m-btn:hover { background: var(--chrome-2); }
 .m-btn:active { background: var(--line); }
 .m-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-.m-primary { background: var(--ink); color: var(--chrome); padding: 6px 12px; }
+.m-btn:disabled { opacity: .4; cursor: default; background: transparent; }
+.m-btn svg { display: block; flex: none; }
+.m-icon { padding: 6px; min-width: 32px; }
+.m-primary { background: var(--ink); color: var(--surface); padding: 6px 12px; }
 .m-primary:hover { background: var(--ink-2); }
+
+/* Save and its caret: one ink-filled unit (slides' ruling D1). */
+.m-split { display: inline-flex; align-items: stretch; }
+.m-save {
+  position: relative; padding: 6px 12px;
+  background: var(--ink); color: var(--surface); border-color: var(--ink);
+  border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: none;
+}
+.m-save-caret {
+  padding: 6px 7px; min-width: 0;
+  background: var(--ink); color: var(--surface); border-color: var(--ink);
+  border-inline-start-color: color-mix(in srgb, var(--surface) 35%, var(--ink));
+  border-start-start-radius: 0; border-end-start-radius: 0;
+}
+.m-save:hover, .m-save-caret:hover { background: var(--ink-2); border-color: var(--ink-2); }
+/* the unsaved-changes dot, amber, ringed in the mark's navy so it reads on
+   the ink fill in both themes */
+.m-dirty { position: absolute; top: 3px; inset-inline-end: 3px; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; }
+.m-dirty.on { background: var(--accent); box-shadow: 0 0 0 1.5px #16273e; }
+
+/* Narrow bars: labels go first (icons and tooltips carry them), then the
+   word of the wordmark (the mark stays: it is the brand). */
+@media (max-width: 1100px) { .m-btn-label { display: none; } .m-save { padding-inline: 8px; } }
+@media (max-width: 760px) { .m-logo-word, .m-history { display: none; } .m-title { width: auto; flex-basis: 120px; } }
+@media (max-width: 520px) { .m-title { display: none; } }
 
 .m-main { min-width: 0; min-height: 0; overflow: auto; }
 
 /* the view switch */
-.m-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--chrome-2); margin-inline-start: 8px; }
-.m-segbtn { min-height: 28px; padding: 4px 12px; }
-.m-segbtn[aria-pressed="true"] { background: var(--field); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.m-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--tab-track); }
+.m-bar > .m-seg { margin-inline: auto; }
+.m-segbtn { min-height: 28px; padding: 4px 14px; border-radius: 7px; }
+.m-segbtn[aria-pressed="true"], .m-segbtn[aria-checked="true"] { background: var(--tab-on); color: var(--ink); box-shadow: 0 0 0 1px var(--tab-on-line); }
+
+/* the shortcut sheet */
+.mv-dialog.m-sheet-dialog { width: min(100%, 760px); }
+.m-sheet { columns: 2 300px; column-gap: 28px; }
+.m-sheet-sec { break-inside: avoid; margin-bottom: 14px; }
+.m-sheet-head { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.m-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.m-sheet-label { color: var(--ink-2); }
+.m-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.m-keys-or { color: var(--muted); font-size: 11px; }
+.m-kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px;
+  font: 600 11.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink);
+  background: var(--chrome); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px;
+}
+.m-sheet-op { flex: none; font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--chrome); padding: 4px 6px; border-radius: 5px; }
+
+/* preferences */
+.mv-dialog.m-prefs { width: min(100%, 480px); }
+.m-pref { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; }
+.m-pref-k { color: var(--ink-2); }
+.m-pref-zone { width: 240px; }
 .m-view { height: 100%; min-height: 0; }
 .m-view[hidden] { display: none; }
 .m-main { overflow: hidden; }

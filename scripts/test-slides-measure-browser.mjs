@@ -28,6 +28,10 @@
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
+// Undo gives back the same document, not the same text: a slide or element it
+// re-creates may list its keys in another order, and `modified` keeps the time
+// of the last change. So rows about what undo restores compare the content.
+const content = (json) => { const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v; const d = JSON.parse(json); if (d && !Array.isArray(d)) delete d.modified; return JSON.stringify(canon(d)) }
 let failures = 0
 function ok(cond, msg) {
   checks++
@@ -137,9 +141,9 @@ try {
   // 5. inspection only
   ok(await p.evaluate(() => JSON.stringify(window.bento.doc)) === loaded, 'the doc JSON is identical after all that measuring')
   await p.evaluate(() => window.bento.undo()); await p.waitForTimeout(200)
-  ok(await p.evaluate(() => JSON.stringify(window.bento.doc)) === before, 'one undo takes back the load — measuring pushed nothing')
+  ok(content(await p.evaluate(() => JSON.stringify(window.bento.doc))) === content(before), 'one undo takes back the load — measuring pushed nothing')
   await p.evaluate(() => window.bento.redo()); await p.waitForTimeout(300)
-  ok(await p.evaluate(() => JSON.stringify(window.bento.doc)) === loaded, '...and redo restores it')
+  ok(content(await p.evaluate(() => JSON.stringify(window.bento.doc))) === content(loaded), '...and redo restores it')
 
   // 6. Alt-click still digs; a plain drag still moves (and hides the overlay while pressed)
   await p.keyboard.press('Escape')

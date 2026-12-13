@@ -38,6 +38,8 @@ import {
 import { createReader, showSource, type MessageAction } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
 import { readMailFiles } from './mail-import.ts';
+import { buildMbox, exportedFolders } from './mail-export.ts';
+import type { Command } from './commands.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -931,6 +933,38 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   buildToolbar();
   refresh();
 
+  // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
+  // tooltips all read this list.
+  const mail = (id: string, group: Command['group'], label: () => string, keys: string[], run: () => void): Command =>
+    ({ id, group, label, keys, view: 'mail', run });
+  ctx.commands.add(
+    mail('mail.next', 'go', () => t('Next conversation'), ['j'], () => moveCursor(1)),
+    mail('mail.prev', 'go', () => t('Previous conversation'), ['k'], () => moveCursor(-1)),
+    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = cursorThread(); if (th) openThread(th); }),
+    mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
+    mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
+    mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
+    mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),
+    mail('mail.unread', 'triage', () => t('Mark as unread'), ['u'], () => markUnread()),
+    mail('mail.compose', 'write', () => t('New message'), ['c'], () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' })),
+    mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
+    mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
+    mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
+    { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
+    { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
+  );
+
+  function exportMailbox() {
+    const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);
+    if (!msgs.length) { ctx.toast(t('There is no mail to export.')); return; }
+    // byte for byte what was received; decoded parts are checked too
+    const out = exportOut(ctx, { raws: msgs.map((m) => m.raw), decoded: msgs.map((m) => decoded(parseMessage(m.raw))) }, 'mailbox');
+    if (!out) return;
+    const mbox = buildMbox(msgs.map((m, i) => ({ ...m, raw: out.raws[i] })));
+    download(binaryToBytes(mbox), `${safeName(store.doc.title, t('mail'))}.mbox`, 'application/mbox');
+    ctx.toast(t('Exported {n} messages', { n: count(msgs.length) }));
+  }
+
   return {
     shown() {
       // dates are relative to now, and the viewer's zone may have changed
@@ -946,18 +980,6 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         // the arrow keys scroll an open conversation; j and k always move
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;
         case 'ArrowUp': if (openMsg) return false; moveCursor(-1); return true;
-        case 'j': moveCursor(1); return true;
-        case 'k': moveCursor(-1); return true;
-        case 'Enter': case 'o': { const th = cursorThread(); if (th) openThread(th); return !!th; }
-        case '/': search.focus(); search.select(); setPane('list'); return true;
-        case 'c': openComposer(ctx, { to: [], cc: [], subject: '', text: '' }); return true;
-        case 'e': archive(); return true;
-        case '#': remove(); return true;
-        case 's': { const th = target(); if (th) toggleStar(th); return !!th; }
-        case 'u': markUnread(); return true;
-        case 'r': actOnFocused('reply'); return true;
-        case 'a': actOnFocused('replyAll'); return true;
-        case 'f': actOnFocused('forward'); return true;
         case 'Escape':
           if (openMsg) { closeThread(); return true; }
           if (query) { search.value = ''; runSearch(); return true; }

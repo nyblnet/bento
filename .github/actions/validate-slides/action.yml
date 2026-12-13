@@ -772,3 +772,24 @@ runs:
       run: |
         slides/node_modules/.bin/esbuild scripts/test-slides-brand.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-brand.mjs"
         node "$RUNNER_TEMP/test-slides-brand.mjs"
+    - name: A box keeps its text field when its type changes
+      # The store fills an empty text field on an element whose local change
+      # (a fence, a layout, Replace from JSON, a version restore, undo, redo)
+      # took it away, so the change reaches collaborators as text edits. Rows
+      # drive the real Store and engine; RECEIVER_CRDT runs the receivers on
+      # another tree's engine.
+      shell: bento-step {0}
+      run: node scripts/test-slides-textfield.ts
+    - name: Editing a saved file outside Bento (scripts/bento-edit.ts)
+      # the tool writes the edited document and its live-sync state together;
+      # rows open, reload and merge the result with live peers in every order,
+      # and run the copies on another tree's engine with RECEIVER_CRDT
+      shell: bento-step {0}
+      run: node scripts/test-bento-edit.ts
+    - name: Undo takes back only this person's step
+      # each value the step changed goes back only if it is still as the step
+      # left it; what the step added stays if someone changed it since; a
+      # slide brought back gets what others added to it. RECEIVER_CRDT runs
+      # the other copies on another tree's engine.
+      shell: bento-step {0}
+      run: node scripts/test-slides-undo.ts

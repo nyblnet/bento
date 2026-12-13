@@ -13,6 +13,7 @@
 //      5,000-deep multipart, and 500 seeded mutations of valid messages.
 
 import assert from 'node:assert';
+import { buildMbox, exportedFolders } from '../mail/src/mail-export.ts';
 import {
   parseMessage, summarize, splitMbox, looksLikeMbox, bytesToBinary, binaryToBytes,
   decodeWords, parseAddressList, buildMessage, type Outgoing,
@@ -464,6 +465,25 @@ Second.
   eq(splitMbox(m[1]), [m[1]], 'a single message that is not an mbox comes back whole');
   eq(splitMbox(' \n'), [], 'blank input is no messages');
   eq(parseMessage(lf).subject, 'one', 'parseMessage tolerates a leading From_ line');
+}
+
+H('mbox export: what splitMbox reads back is the source, byte for byte');
+{
+  const sources = [
+    'From: alice@x.org\nSubject: one\nDate: Mon, 30 Nov 2026 10:00:00 +0000\n\nLine.\n\nFrom the start of a paragraph\n>From quoted once\n>>From twice\n',
+    crlf('From: "Bob" <bob@x.org>\nSubject: two\n\n\nFrom after a blank line\n'),
+    'From: c@x.org\nSubject: three\n\nBytes: \u00e9\u00ff\u0000 and no newline at the end',
+  ];
+  const stored = sources.map((raw, i) => ({ id: `m${i}`, raw, sum: { ...summarize(raw), date: 1_800_000_000_000 - i * 1000 }, flags: {}, labels: [], added: 0 }));
+  const mbox = buildMbox(stored);
+  eq(looksLikeMbox(mbox), true, 'the export reads as an mbox');
+  const back = splitMbox(mbox);
+  eq(back.length, 3, 'three messages come back');
+  // oldest first, so the third source comes back first
+  eq(back[0], sources[2] + '\n', 'a source with no final newline gains exactly one');
+  eq(back.slice(1), [sources[1], sources[0]], 'every other source comes back exactly, ">From" and CRLF included');
+  eq(mbox.split('\n').filter((l) => l.startsWith('From ')).map((l) => l.split(' ')[1]), ['c@x.org', 'bob@x.org', 'alice@x.org'], 'each From_ line carries the sender\'s bare address');
+  eq(exportedFolders({ folders: [{ id: 'a', name: 'Inbox', role: 'inbox', messages: [] }, { id: 'b', name: 'Trash', role: 'trash', messages: [] }, { id: 'c', name: 'Spam', role: 'spam', messages: [] }, { id: 'd', name: 'Mine', messages: [] }] } as never).map((f) => f.id), ['a', 'd'], 'the whole-mailbox export leaves out Trash and Spam');
 }
 
 H('buildMessage round-trips');

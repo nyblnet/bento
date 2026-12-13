@@ -64,6 +64,9 @@ function elementSchema(type: string, $defs: Record<string, JsonSchema>): JsonSch
   const s = objectSchema(keys, ELEMENT_CHECKS, ['type', 'id', ...(REQUIRED_KEYS[type] ?? [])])
   const props = s.properties as Record<string, JsonSchema>
   props.type = { const: type }
+  if (type !== 'text' && props.html) {
+    props.html = { ...props.html, description: 'kept by a type change (a text box that became this element keeps an empty text field); empty unless the element is text; never drawn' }
+  }
   for (const key of HOISTED) {
     if (!(key in props)) continue
     const name = `prop-${key}`

@@ -1772,6 +1772,43 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * After a LOCAL diff (re)inserted these slides: elements another copy added
+   * to one of them while it was deleted here wait in `limbo`, and only an
+   * incoming structural change ran the restore that brings them back. Every
+   * other copy runs it when this insert arrives, so run it here too: same
+   * parent and duplicate checks as rematerialize, then that slide's order by
+   * position key. No op is minted. A limbo entry that is not an element object
+   * (saved state is kept raw) is left where it is. Returns whether `doc` changed.
+   */
+  restoreLimbo(doc: BentoDoc, slideIds: readonly string[]): boolean {
+    if (this.S.children === null || !slideIds.length) return false
+    const want = new Set(slideIds)
+    const slideById = new Map(P(this.S, doc).filter((s) => want.has(s.id)).map((s) => [s.id, s]))
+    const touched = new Set<Slide>()
+    for (const [key, el] of Object.entries(this.limbo)) {
+      if (!isObj(el) || typeof (el as { id?: unknown }).id !== 'string') continue
+      const p = this.pos[key]?.p
+      if (!p || !slideById.has(p) || this.dead(p) || this.dead(key)) continue
+      if (key !== elKey(p, (el as SlideElement).id)) continue
+      const dest = slideById.get(p)!
+      if (!C(this.S, dest).some((e) => e.id === el.id)) { C(this.S, dest).push(el); touched.add(dest) }
+      delete this.limbo[key]
+      this.drainPending(doc, key)
+    }
+    if (!touched.size) return false
+    const ord = (id: string) => (this.pos[id] ? this.pos[id].o : '')
+    for (const sl of touched) {
+      C(this.S, sl).sort((e1, e2) => {
+        const a = ord(elKey(sl.id, e1.id))
+        const b = ord(elKey(sl.id, e2.id))
+        if (a !== b) return a < b ? -1 : 1
+        return elKey(sl.id, e1.id) < elKey(sl.id, e2.id) ? -1 : 1
+      })
+    }
+    return true
+  }
+
   // --- state-based merge (snapshots, file forks, catch-up beyond the log) --
 
   /**

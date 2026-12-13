@@ -215,6 +215,15 @@ export interface ElementBase {
    */
   flipX?: true
   flipY?: true
+  /**
+   * A text element's text (TextElement.html). On any other type it is the
+   * text field a box keeps when its type changes under the same id (a fence
+   * turning a text box into code, a layout, an undo): the store empties it
+   * rather than removing it (store.ts carryTextFields), so a type change and
+   * its undo travel to collaborators as ordinary text edits. Drawn only on a
+   * text element. A shell that predates the key ignores it.
+   */
+  html?: string
 }
 
 export interface ElementSizing {

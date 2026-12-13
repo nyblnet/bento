@@ -311,6 +311,13 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
           }
         }
       }
+      // text kept on a box that is not text: never drawn, and nothing in the
+      // editor shows or clears it, so whoever wrote it should know
+      const kept = (el as { html?: unknown }).html
+      if (el.type !== 'text' && typeof kept === 'string' && kept.trim() !== '') {
+        add({ ...at, code: 'hidden-text', severity: 'warning', path: 'html',
+          message: `This ${el.type} element carries text in "html", which is never drawn on a ${el.type}: nobody sees it in the editor and nothing there can clear it, but it stays in the file. Remove it, or put the text in a text element.` })
+      }
       if (el.fx) {
         for (const k of Object.keys(el.fx)) {
           if (!(MODEL_KEYS.fx as readonly string[]).includes(k)) {

@@ -786,6 +786,12 @@ export class SyncSession {
       return
     }
     this.shadow = JSON.stringify(this.store.doc)
+    // A slide this copy just (re)inserted gets back the elements others added
+    // to it while it was deleted here (crdt.ts restoreLimbo). They are other
+    // copies' content, already theirs everywhere else: no op, a remote-style
+    // redraw, and the shadow moves with them so no later flush sends them.
+    const reborn = ops.flatMap((o) => (o.op === 'ins' && o.kind === 'slide' ? [o.id] : []))
+    if (reborn.length) this.restoreReborn(reborn)
     // Any large asset the differ just skipped needs its bytes offloaded; the
     // resulting reference syncs on the next flush like an ordinary change.
     void this.offloadAssets()
@@ -794,6 +800,16 @@ export class SyncSession {
     this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
     if (this.showCfg) this.projectToAudience(ops)
+  }
+
+  private restoreReborn(ids: string[]) {
+    const view = this.host.captureView?.()
+    let changed = false
+    // if it stopped partway, what it did restore must still reach the shadow
+    try { changed = this.state.restoreLimbo(this.store.doc, ids) } catch (err) { changed = true; console.error('[bento-sync] limbo restore failed', err) }
+    if (!changed) return
+    this.applying = true
+    try { this.afterRemoteChange(true, view) } finally { this.applying = false }
   }
 
   /**

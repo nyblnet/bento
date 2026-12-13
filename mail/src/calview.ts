@@ -22,6 +22,7 @@ import './calview.css';
 import { el, button } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext, View } from './ctx.ts';
+import type { Command } from './commands.ts';
 import type { Calendar, MailDoc } from './model.ts';
 import { DEFAULT_CALENDAR_COLOR, uid } from './model.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
@@ -1100,8 +1101,27 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     if (mode === 'week' || mode === 'month') render();
   }, 60000);
 
+  // Keys are commands (commands.ts).
+  const cal = (id: string, label: () => string, keys: string[], run: () => void): Command =>
+    ({ id, group: 'calendar', label, keys, view: 'calendar', run });
+  ctx.commands.add(
+    cal('cal.today', () => t('Go to today'), ['t'], () => go(today())),
+    cal('cal.month', () => t('Month'), ['m'], () => setMode('month')),
+    cal('cal.week', () => t('Week'), ['w'], () => setMode('week')),
+    cal('cal.agenda', () => t('Agenda'), ['a'], () => setMode('agenda')),
+    cal('cal.new', () => t('New event'), ['n'], () => newEvent()),
+    { id: 'cal.prev', group: 'calendar', label: () => t('Previous period'), shown: '←', view: 'calendar', run: () => step(-1) },
+    { id: 'cal.next', group: 'calendar', label: () => t('Next period'), shown: '→', view: 'calendar', run: () => step(1) },
+    { id: 'file.import-ics', group: 'file', label: () => t('Import calendar'), run: () => { ctx.show('calendar'); fileIn.click(); } },
+    { id: 'file.export-ics', group: 'file', label: () => t('Export calendars'), run: () => {
+      const visible = store.doc.calendars.filter((c) => !hidden.has(c.id));
+      exportEvents(store.doc.title || t('Calendar'), visible.flatMap((c) => c.events));
+    } },
+  );
+
   return {
     shown() { render(); },
+    busy: () => overlayOpen(),
     key(e) {
       if (e.key === 'Escape') {
         if (closeTop()) return true;
@@ -1110,11 +1130,6 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       }
       if (overlayOpen()) return false;
       switch (e.key) {
-        case 't': go(today()); return true;
-        case 'm': setMode('month'); return true;
-        case 'w': setMode('week'); return true;
-        case 'a': setMode('agenda'); return true;
-        case 'n': newEvent(); return true;
         case 'ArrowLeft': step(-1); return true;
         case 'ArrowRight': step(1); return true;
         default: return false;

@@ -14,7 +14,7 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
 //   yet; scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
@@ -228,6 +228,7 @@ try {
   }
   const saveEml = () => made(async () => { await p.locator('.mv-msg-side button').last().click(); await p.locator('.mv-menu-item', { hasText: 'Export .eml' }).click() })
   const saveFile = () => made(() => p.click('.mv-att'))
+  const saveMbox = () => made(async () => { await p.click('.m-logo'); await p.locator('.mv-menu-item', { hasText: 'Export all mail' }).click() })
   const saveDraftEml = (text) => made(async () => {
     await p.locator('.mv-subject').click()
     await p.keyboard.press('c')
@@ -238,9 +239,10 @@ try {
   await hold(p)
   await openEml(eml('clean body', 'clean file'))
   ok((await saveEml()).made === 1 && (await saveFile()).made === 1, 'control: a clean message and a clean attachment are saved')
+  ok((await saveMbox()).made === 1, 'control: File ▸ Export all mail saves a clean mailbox')
   await openEml(eml(`body ${TOKEN}`, `file ${TOKEN}`))
   const hidden = await p.evaluate((t) => !window.bento.doc.folders.some((f) => f.messages.some((m) => m.raw.includes(t))), TOKEN)
-  for (const [what, r, place] of [['a message as .eml', await saveEml(), 'message.decoded'], ['an attachment', await saveFile(), 'attachment.content']]) {
+  for (const [what, r, place] of [['a message as .eml', await saveEml(), 'message.decoded'], ['an attachment', await saveFile(), 'attachment.content'], ['the mailbox as .mbox', await saveMbox(), 'mailbox.decoded']]) {
     ok(hidden && r.made === 0 && r.alert.up && r.alert.text.includes(place) && !PIECES.some((x) => r.alert.text.includes(x)),
       `${what}: the token is only there once decoded, and nothing is saved (${place})`)
   }

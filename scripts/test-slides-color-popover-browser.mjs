@@ -22,6 +22,10 @@
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
+// Undo gives back the same document, not the same text: a slide or element it
+// re-creates may list its keys in another order, and `modified` keeps the time
+// of the last change. So rows about what undo restores compare the content.
+const content = (json) => { const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v; const d = JSON.parse(json); if (d && !Array.isArray(d)) delete d.modified; return JSON.stringify(canon(d)) }
 let failures = 0
 function ok(cond, msg) {
   checks++
@@ -129,7 +133,7 @@ try {
   ok(kept !== '#123456' && await p.locator('.ed-cpop').count() === 0, `Esc closes the popover and keeps the previewed colour (${kept})`)
   ok(await p.evaluate(() => document.activeElement?.matches('.ed-props .ed-section[data-key="Fill"] + .ed-section-body input[type=color]')), 'focus is back on the swatch')
   await undo()
-  ok((await el('q')).fill === '#123456' && await p.evaluate(() => JSON.stringify(window.bento.doc)) === stack0, 'ONE undo restores the colour and the document exactly')
+  ok((await el('q')).fill === '#123456' && content(await p.evaluate(() => JSON.stringify(window.bento.doc))) === content(stack0), 'ONE undo restores the colour and the document exactly')
   await undo()
   ok((await el('r')).themeRefs?.fill === undefined, 'the undo after it is the edit before — the pick was one step')
 
