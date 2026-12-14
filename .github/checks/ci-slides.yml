@@ -722,4 +722,13 @@ jobs:
         # clipped frame child exports clipped, a hidden selection cannot be
         # exported to an image; alt is role="img" only where it is a picture.
         run: node scripts/test-slides-render-fixes-browser.mjs
+      - name: Vector path morph in Chromium
+        if: ${{ !cancelled() }}
+        # #1113: Pen / path shapes morph point-to-point across different vertex
+        # counts and pathBoxes alongside fill/stroke/box morphs, open tipped
+        # curves stay open without touching <marker> tips in <defs>, multi-layer
+        # paint stacks and aligned-stroke clipPaths stay in sync, reduced motion
+        # snaps immediately, and the editor Preview scrubber restores cleanly
+        # across repeated scrubs.
+        run: node scripts/test-slides-path-morph-browser.mjs
 
