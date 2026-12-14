@@ -44,8 +44,8 @@ import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, l
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
 import { keepSpaces } from './markdown'
-import { openSpeakerWindow, speakerIdleBody, speakerWindow } from '../screens'
-import { neutralWindowTitle, speakerWindowTitle, titleSealed } from '../wintitle'
+import { audienceWindow, openAudienceWindow, openSpeakerWindow, speakerIdleBody, speakerWindow } from '../screens'
+import { audienceWindowTitle, neutralWindowTitle, speakerWindowTitle, titleSealed } from '../wintitle'
 import { ICONS } from '../icons'
 import { segmented } from './inspector/fields'
 import { t, setLocale, locale, localeChoices, LOCALE_CHOICES, applyDirection, isRtl } from '../i18n'
@@ -694,6 +694,7 @@ export class Editor {
       pmenu.appendChild(b)
     }
     pItem(ICONS.window, t('Present in this tab'), t('Fills this tab instead of going fullscreen — handy for testing or sharing a window'), () => this.present(false, false))
+    pItem(ICONS.audienceWindow, t('Present in audience window'), t('Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.'), () => this.presentInAudienceWindow())
     pItem(ICONS.presenter, t('Open speaker view'), t('Notes, controls and slide thumbnails in a separate window — drag it to a second screen. On macOS, open it before going fullscreen.'), () => this.openSpeakerView())
     pill.append(showB, caret, pmenu)
     document.addEventListener('pointerdown', (ev) => {
@@ -2844,6 +2845,28 @@ export class Editor {
     }, { fullscreen, broadcast: this.presenterBroadcast() })
   }
 
+  /** Dual-monitor presenter mode (#959): open a clean Audience popup window
+   *  for the projector/external display, and run Speaker View in this window.
+   *  Must be called synchronously inside a user gesture so window.open succeeds. */
+  presentInAudienceWindow(fromStart = false, at = fromStart ? 0 : this.store.currentIndex) {
+    if (this.presenting) return null
+    const audienceWin = openAudienceWindow(audienceWindowTitle(this.store.doc.title))
+    if (!audienceWin) {
+      this.toast(t('Couldn’t open the audience window — allow pop-ups for this site.'))
+      return null
+    }
+    lsSet('bento-slideshow-started', '1')
+    document.querySelector('.ed-hint-pulse')?.classList.remove('ed-hint-pulse')
+    this.canvas.commitTextEdit()
+    document.querySelector('.ed-toast')?.remove()
+    this.presenting = true
+    return startPresentation(this.store.doc, at, (last) => {
+      this.presenting = false
+      this.store.goTo(last)
+      this.canvas.render()
+    }, { fullscreen: false, audienceWindow: audienceWin, broadcast: this.presenterBroadcast() })
+  }
+
   /** Check a transition without presenting the deck: start on the slide the
    *  show arrives from and step once into this one. */
   playTransition() {
@@ -3317,6 +3340,8 @@ export class Editor {
         : `${this.store.doc.title} — ${appConfig().appName}`
     const sw = speakerWindow()
     if (sw) sw.document.title = speakerWindowTitle(this.store.doc.title)
+    const aw = audienceWindow()
+    if (aw) aw.document.title = audienceWindowTitle(this.store.doc.title)
     if (!this.fileChip) return
     // out of the bar only until there IS a file; after that the chip keeps its
     // slot and goes quiet when it would repeat the title (styles.css, #546)
@@ -3916,6 +3941,7 @@ export class Editor {
       { id: 'copy', label: 'Copy', keys: `${MOD}C`, scope: 'canvas', when: () => sel().length > 0, run: () => this.copySelection() },
       { id: 'delete', label: 'Delete', keys: '⌫', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.deleteSelection() },
       { id: 'slideshow', label: 'Slideshow', scope: 'always', run: () => this.present(false, true) },
+      { id: 'present-audience-window', label: 'Present in audience window', scope: 'always', run: () => this.presentInAudienceWindow() },
       { id: 'use-morph', label: 'Use Morph', scope: 'always', when: () => writable() && this.store.slide.transition !== 'morph' && !!walkSource(this.store.doc, this.store.slide), run: () => { const sl = this.store.slide; this.store.commit(() => { sl.transition = 'morph' }) } },
       // ⌘A: every top-level element on the slide (a frame's children come with
       // it) — or, with focus in the slide list, every slide

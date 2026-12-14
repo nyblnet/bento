@@ -793,3 +793,10 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Dual-window audience presentation rig
+      # #959: pure dual-window coordination (black/white curtain, speaker &
+      # stage key classifiers, popup-blocked & close lifecycle, fullscreen
+      # leave policy) plus privacy/wiring pins (no Window Management API, no
+      # speaker notes in audience popup DOM, sealed window titles).
+      shell: bento-step {0}
+      run: node scripts/test-slides-audience-window.ts

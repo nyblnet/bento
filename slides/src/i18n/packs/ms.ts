@@ -1385,4 +1385,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Untuk seluruh dek. Gambar yang dipaparkan di bar atas editor menggantikan tanda bento/slides. Ia disimpan dalam fail.",
   "Optional. Used instead of Logo when the editor is dark.": "Pilihan. Digunakan menggantikan Logo apabila editor gelap.",
   "Kept because someone else changed it": "Dikekalkan kerana orang lain telah mengubahnya",
+  "Present in audience window": "Bentangkan dalam tetingkap hadirin",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Membuka slaid dalam tetingkap berasingan untuk projektor atau skrin kedua, dan mengekalkan paparan pembentang di sini.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Tidak dapat membuka tetingkap hadirin — benarkan pop-up untuk tapak ini.",
+  "Audience view": "Paparan hadirin",
+  "White screen (W)": "Skrin putih (W)",
+  "White screen — and back": "Skrin putih — dan kembali",
+  "Fullscreen": "Skrin penuh",
+  "End the show (Esc)": "Tamatkan persembahan (Esc)",
 }

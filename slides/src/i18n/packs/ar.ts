@@ -1392,4 +1392,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "على مستوى العرض كله. صورة تظهر في الشريط العلوي للمحرر بدلًا من شعار bento/slides. تُحفظ في الملف.",
   "Optional. Used instead of Logo when the editor is dark.": "اختياري. يُستخدم بدلًا من الشعار عندما يكون المحرر داكنًا.",
   "Kept because someone else changed it": "تم الإبقاء عليه لأن شخصًا آخر غيّره",
+  "Present in audience window": "العرض في نافذة الجمهور",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "يفتح الشرائح في نافذة منفصلة لجهاز العرض أو الشاشة الثانية، ويُبقي عرض المُقدِّم هنا.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "تعذّر فتح نافذة الجمهور — اسمح بالنوافذ المنبثقة لهذا الموقع.",
+  "Audience view": "عرض الجمهور",
+  "White screen (W)": "شاشة بيضاء (W)",
+  "White screen — and back": "شاشة بيضاء — والعودة",
+  "Fullscreen": "ملء الشاشة",
+  "End the show (Esc)": "إنهاء العرض (Esc)",
 }

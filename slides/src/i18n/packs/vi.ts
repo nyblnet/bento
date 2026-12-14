@@ -1382,4 +1382,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Áp dụng cho cả bản trình bày. Hình ảnh hiện trên thanh trên cùng của trình soạn thảo thay cho dấu bento/slides. Được lưu trong tệp.",
   "Optional. Used instead of Logo when the editor is dark.": "Không bắt buộc. Dùng thay cho Logo khi trình soạn thảo ở chế độ tối.",
   "Kept because someone else changed it": "Đã giữ lại vì người khác đã thay đổi nó",
+  "Present in audience window": "Trình chiếu trong cửa sổ khán giả",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Mở trang chiếu trong cửa sổ riêng cho máy chiếu hoặc màn hình thứ hai, đồng thời giữ chế độ người trình bày ở đây.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Không mở được cửa sổ khán giả — hãy cho phép cửa sổ bật lên cho trang này.",
+  "Audience view": "Chế độ khán giả",
+  "White screen (W)": "Màn hình trắng (W)",
+  "White screen — and back": "Màn hình trắng — và quay lại",
+  "Fullscreen": "Toàn màn hình",
+  "End the show (Esc)": "Kết thúc buổi trình chiếu (Esc)",
 }

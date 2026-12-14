@@ -1401,4 +1401,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para sa buong deck. Larawang ipinapakita sa itaas na bar ng editor kapalit ng marka ng bento/slides. Naka-save ito sa file.",
   "Optional. Used instead of Logo when the editor is dark.": "Opsyonal. Ginagamit sa halip ng Logo kapag madilim ang editor.",
   "Kept because someone else changed it": "Pinanatili dahil may ibang nagbago nito",
+  "Present in audience window": "I-present sa window ng audience",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Binubuksan ang mga slide sa hiwalay na window para sa projector o pangalawang screen, at pinapanatili ang speaker view dito.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Hindi mabuksan ang window ng audience — payagan ang mga pop-up para sa site na ito.",
+  "Audience view": "View ng audience",
+  "White screen (W)": "Puting screen (W)",
+  "White screen — and back": "White screen — at bumalik",
+  "Fullscreen": "Fullscreen",
+  "End the show (Esc)": "Tapusin ang palabas (Esc)",
 }

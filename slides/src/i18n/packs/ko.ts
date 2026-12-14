@@ -1376,4 +1376,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "프레젠테이션 전체에 적용됩니다. 편집기 상단 바에서 bento/slides 마크 대신 표시되는 이미지입니다. 파일에 저장됩니다.",
   "Optional. Used instead of Logo when the editor is dark.": "선택 사항. 편집기가 어두울 때 로고 대신 사용됩니다.",
   "Kept because someone else changed it": "다른 사람이 변경해서 그대로 두었습니다",
+  "Present in audience window": "청중 창에서 발표",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "프로젝터나 보조 화면용으로 슬라이드를 별도 창에 열고 이 창에는 발표자 보기를 유지합니다.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "청중 창을 열 수 없습니다 — 이 사이트의 팝업을 허용하세요.",
+  "Audience view": "청중 보기",
+  "White screen (W)": "흰 화면 (W)",
+  "White screen — and back": "흰 화면 — 그리고 복귀",
+  "Fullscreen": "전체 화면",
+  "End the show (Esc)": "프레젠테이션 종료 (Esc)",
 }

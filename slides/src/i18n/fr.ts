@@ -1319,4 +1319,12 @@ export const fr: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Pour toute la présentation. Une image affichée dans la barre supérieure de l’éditeur à la place du logo bento/slides. Elle est enregistrée dans le fichier.",
   "Optional. Used instead of Logo when the editor is dark.": "Facultatif. Utilisé à la place du Logo quand l’éditeur est sombre.",
   "Kept because someone else changed it": "Conservé, car quelqu’un d’autre l’a modifié",
+  "Present in audience window": "Présenter dans une fenêtre public",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Ouvre les diapositives dans une fenêtre séparée pour un projecteur ou un second écran, et garde la vue présentateur ici.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Impossible d’ouvrir la fenêtre public — autorisez les pop-ups pour ce site.",
+  "Audience view": "Vue public",
+  "White screen (W)": "Écran blanc (W)",
+  "White screen — and back": "Écran blanc — et retour",
+  "Fullscreen": "Plein écran",
+  "End the show (Esc)": "Terminer la présentation (Esc)",
 }

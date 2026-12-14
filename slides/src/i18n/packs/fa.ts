@@ -1388,4 +1388,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "برای کل ارائه. تصویری که در نوار بالای ویرایشگر به‌جای نشان bento/slides نمایش داده می‌شود. در فایل ذخیره می‌شود.",
   "Optional. Used instead of Logo when the editor is dark.": "اختیاری. وقتی ویرایشگر تیره است به‌جای لوگو به کار می‌رود.",
   "Kept because someone else changed it": "نگه داشته شد، چون شخص دیگری آن را تغییر داده است",
+  "Present in audience window": "ارائه در پنجرهٔ مخاطب",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "اسلایدها را در پنجره‌ای جداگانه برای پروژکتور یا نمایشگر دوم باز می‌کند و نمای ارائه‌دهنده را اینجا نگه می‌دارد.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "پنجرهٔ مخاطب باز نشد — پنجره‌های بازشو را برای این سایت اجازه دهید.",
+  "Audience view": "نمای مخاطب",
+  "White screen (W)": "صفحهٔ سفید (W)",
+  "White screen — and back": "صفحه سفید — و بازگشت",
+  "Fullscreen": "تمام‌صفحه",
+  "End the show (Esc)": "پایان نمایش (Esc)",
 }

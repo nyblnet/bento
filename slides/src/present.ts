@@ -29,7 +29,15 @@ import { fillLayers, strokeLayers } from './stacks'
 import { isFrame, morphClip } from './layout'
 import { applyElementFrame, cssColor, fetchFreeOption, flipContent, flipOf, gradientLineCoords, paintSafeShape, radialGeom, renderSlide } from './render'
 import { cropImgStyle, isIdentityCrop, lerpCrop } from './crop'
-import { hintWindow, paintSpeaker, setSpeakerWindow, speakerIdleBody, speakerWindow } from './screens'
+import { copyStylesToWindow, hintWindow, paintSpeaker, setAudienceWindow, setSpeakerWindow, speakerIdleBody, speakerWindow } from './screens'
+import {
+  classifySpeakerKey,
+  classifyStageKey,
+  shouldExitOnFullscreenLeave,
+  shouldShowAudienceFsHint,
+  toggleCurtain,
+  type CurtainMode,
+} from './audiencewindow'
 import { speakerWindowTitle } from './wintitle'
 import { setupSpeakerLayout } from './speakerlayout'
 import { ICONS } from './icons'
@@ -89,6 +97,10 @@ export function startPresentation(
   onExit: (lastIndex: number) => void,
   opts: {
     fullscreen?: boolean
+    /** Dual-window presenter mode (#959): an already-opened popup window that
+     *  hosts the clean audience slide stage while the main window runs
+     *  Speaker View. */
+    audienceWindow?: Window
     /** hosted-client live sync: invoked once at init with the pieces needed to
      *  re-render the deck on remote doc changes (slidesEl, deck, buildSection) */
     onDocChange?: (ctx: {
@@ -101,7 +113,15 @@ export function startPresentation(
 ): PresentSession {
   TYPE_WRITER_DURATION = Math.min(1, Math.max(0.08, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
 
-  const overlay = document.createElement('div')
+  const stageWin = opts.audienceWindow ?? window
+  const stageDoc = stageWin.document
+  const isAudiencePopup = stageWin !== window
+  if (isAudiencePopup) {
+    setAudienceWindow(stageWin)
+    ;(window as unknown as Record<string, unknown>).__bentoAudience = stageWin // diagnostics
+  }
+
+  const overlay = stageDoc.createElement('div')
   overlay.className = 'bento-present-overlay'
   // a document colour, so it is gated like every other (render.ts cssColor)
   overlay.style.setProperty('--bento-accent', cssColor(doc.theme.accent, '#f7a600'))
@@ -109,9 +129,9 @@ export function startPresentation(
   // on an editor input (title, notes…) when the show starts, arrows go dead.
   ;(document.activeElement as HTMLElement | null)?.blur?.()
 
-  const revealEl = document.createElement('div')
+  const revealEl = stageDoc.createElement('div')
   revealEl.className = 'reveal'
-  const slidesEl = document.createElement('div')
+  const slidesEl = stageDoc.createElement('div')
   slidesEl.className = 'slides'
   revealEl.appendChild(slidesEl)
   overlay.appendChild(revealEl)
@@ -127,7 +147,7 @@ export function startPresentation(
   // section when the presenter's document changes underneath it. The index
   // is the loop's: `morphNext` looks one slide ahead.
   const buildSection = (slide: BentoDoc['slides'][number], i: number) => {
-    const section = document.createElement('section')
+    const section = stageDoc.createElement('section')
     // Morph slides swap instantly; the Flip animation supplies the motion.
     //
     // A slide that PRECEDES a morph must not fade OUT either. Reveal takes the
@@ -155,9 +175,10 @@ export function startPresentation(
     for (const a of Array.from(surface.querySelectorAll<HTMLAnchorElement>('a[href]'))) a.rel = 'noopener noreferrer'
     // reveal slides start with only the default hover set visible
     if (slide.hover?.type === 'reveal') applyRevealSet(surface, slide.hover.default ?? null, slide.hover.default)
-    section.appendChild(surface)
-    if (slide.notes) {
-      const aside = document.createElement('aside')
+    section.appendChild(isAudiencePopup ? stageDoc.adoptNode(surface) : surface)
+    // Never leak speaker notes into an audience-only popup window DOM.
+    if (slide.notes && !isAudiencePopup) {
+      const aside = stageDoc.createElement('aside')
       aside.className = 'notes'
       aside.textContent = slide.notes
       section.appendChild(aside)
@@ -166,7 +187,7 @@ export function startPresentation(
   }
   doc.slides.forEach((slide, i) => slidesEl.appendChild(buildSection(slide, i)))
 
-  document.body.appendChild(overlay)
+  stageDoc.body.appendChild(overlay)
 
   // ——— state-aware linear navigation ———
   // Slides with stateOf are interactive states: linked-to, never walked-to.
@@ -215,6 +236,7 @@ export function startPresentation(
   const goNext = () => {
     const r = steps.next()
     if (r.kind === 'step') return revealStep(r)
+    if (!deckReady) return
     const cur = deck.getIndices().h
     for (let i = (isState(cur) ? anchorOf(cur) : cur) + 1; i < doc.slides.length; i++) {
       if (!isState(i)) return deck.slide(i, 0)
@@ -223,6 +245,7 @@ export function startPresentation(
   const goPrev = () => {
     const r = steps.prev()
     if (r.kind === 'step') return hideStep(r)
+    if (!deckReady) return
     const cur = deck.getIndices().h
     if (isState(cur)) return deck.slide(anchorOf(cur), 0)
     for (let i = cur - 1; i >= 0; i--) {
@@ -230,6 +253,7 @@ export function startPresentation(
     }
   }
   const hasNext = () => {
+    if (!deckReady) return false
     if (steps.hasNext()) return true
     const cur = deck.getIndices().h
     for (let i = (isState(cur) ? anchorOf(cur) : cur) + 1; i < doc.slides.length; i++) {
@@ -238,6 +262,7 @@ export function startPresentation(
     return false
   }
   const hasPrev = () => {
+    if (!deckReady) return false
     if (steps.hasPrev()) return true
     const cur = deck.getIndices().h
     if (isState(cur)) return true // right-swipe returns to the parent slide
@@ -251,12 +276,13 @@ export function startPresentation(
   // real slide indices that appear in linear navigation (states are excluded) —
   // the presenter-view thumbnail rail and grid iterate this.
   const railIndices = doc.slides.map((_, i) => i).filter((i) => !isState(i))
-  const goFirst = () => deck.slide(railIndices[0] ?? 0, 0)
-  const goLast = () => deck.slide(railIndices[railIndices.length - 1] ?? 0, 0)
+  const goFirst = () => { if (deckReady) deck.slide(railIndices[0] ?? 0, 0) }
+  const goLast = () => { if (deckReady) deck.slide(railIndices[railIndices.length - 1] ?? 0, 0) }
 
-  // ——— black-screen (audience blackout; presenter keeps notes) ———
-  let blacked = false
-  const blackout = document.createElement('div')
+  // ——— black/white screen curtain (audience cover; presenter keeps notes) ———
+  let curtain: CurtainMode = 'none'
+  const isCurtainOn = () => curtain !== 'none'
+  const blackout = stageDoc.createElement('div')
   blackout.className = 'bento-blackout'
   blackout.hidden = true
   overlay.appendChild(blackout)
@@ -266,28 +292,28 @@ export function startPresentation(
   // is observed from the overlay's capture phase. Links, hover states, charts
   // and media therefore keep receiving their normal pointer events. Blackout
   // and toasts intentionally paint above the laser visuals.
-  const laserLayer = document.createElement('div')
+  const laserLayer = stageDoc.createElement('div')
   laserLayer.className = 'bento-laser-layer'
   laserLayer.setAttribute('aria-hidden', 'true')
   // Until a real pointer event supplies screen coordinates, let the browser
   // paint the laser at the OS cursor. The DOM dot and trail take over on the
   // first move, when `laser-over-slide` hides this native cursor.
-  const laserCursorStyle = document.createElement('style')
+  const laserCursorStyle = stageDoc.createElement('style')
   laserCursorStyle.textContent =
     `.bento-present-overlay.laser-enabled:not(.laser-over-slide) .bento-slide,` +
     `.bento-present-overlay.laser-enabled:not(.laser-over-slide) .bento-slide *{` +
     `cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23000' fill-opacity='.55'/%3E%3Ccircle cx='8' cy='8' r='6' fill='%23fff'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%23ef252f'/%3E%3C/svg%3E") 8 8,crosshair!important}`
-  const laserTrail = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  const laserTrail = stageDoc.createElementNS('http://www.w3.org/2000/svg', 'svg')
   laserTrail.classList.add('bento-laser-trail')
   laserTrail.setAttribute('width', '100%')
   laserTrail.setAttribute('height', '100%')
   laserTrail.setAttribute('focusable', 'false')
-  const laserTrailHalo = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-  const laserTrailCore = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+  const laserTrailHalo = stageDoc.createElementNS('http://www.w3.org/2000/svg', 'g')
+  const laserTrailCore = stageDoc.createElementNS('http://www.w3.org/2000/svg', 'g')
   laserTrail.append(laserTrailHalo, laserTrailCore)
-  const laserDot = document.createElement('div')
+  const laserDot = stageDoc.createElement('div')
   laserDot.className = 'bento-laser-dot'
-  const remoteLaserDot = document.createElement('div')
+  const remoteLaserDot = stageDoc.createElement('div')
   remoteLaserDot.className = 'bento-laser-dot bento-remote'
   laserLayer.append(laserTrail, laserDot, remoteLaserDot)
 
@@ -312,9 +338,9 @@ export function startPresentation(
     overlay.insertBefore(laserCursorStyle, blackout)
     overlay.insertBefore(laserLayer, blackout)
     for (let i = 0; i < LASER_TRAIL_SEGMENTS; i++) {
-      const halo = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      const halo = stageDoc.createElementNS('http://www.w3.org/2000/svg', 'path')
       halo.classList.add('bento-laser-trail-segment', 'halo')
-      const core = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      const core = stageDoc.createElementNS('http://www.w3.org/2000/svg', 'path')
       core.classList.add('bento-laser-trail-segment', 'core')
       if (i === 0) {
         halo.classList.add('tail-tip')
@@ -513,7 +539,7 @@ export function startPresentation(
   const paintLaser = (now: number) => {
     laserFrame = 0
     const point = laserPoint
-    if (!laserEnabled || blacked || !deckReady || !point || !laserDrawing) {
+    if (!laserEnabled || isCurtainOn() || !deckReady || !point || !laserDrawing) {
       resetLaserPointer()
       return
     }
@@ -579,7 +605,7 @@ export function startPresentation(
   let remoteTrailFrame = 0
   const sampleRemoteTrail = (now: number) => {
     remoteTrailFrame = 0
-    if (laserDrawing || reduceMotion || blacked || !remoteLaserDot.classList.contains('visible')) return
+    if (laserDrawing || reduceMotion || isCurtainOn() || !remoteLaserDot.classList.contains('visible')) return
     addLaserTrailPoint(remoteLaserDot.offsetLeft, remoteLaserDot.offsetTop, now)
     if (laserTrailLength > 1) {
       if (laserTrailFrame) cancelAnimationFrame(laserTrailFrame)
@@ -595,7 +621,7 @@ export function startPresentation(
   }
 
   const setRemoteLaser = (p: string | null) => {
-    if (blacked) {
+    if (isCurtainOn()) {
       clearRemoteLaser()
       return
     }
@@ -653,7 +679,12 @@ export function startPresentation(
     if (on) buildLaser()
     laserEnabled = on
     overlay.classList.toggle('laser-enabled', on)
-    if (!on) resetLaserPointer()
+    speakerHost?.classList.toggle('laser-enabled', on)
+    if (!on) {
+      resetLaserPointer()
+      clearRemoteLaser()
+      hideSpeakerLaserDot()
+    }
     if (feedback) flashPresentMsg(on ? t('Laser pointer: on') : t('Laser pointer: off'))
     updateSpeakerControls()
   }
@@ -690,21 +721,27 @@ export function startPresentation(
     releaseLaser()
   })
   overlay.addEventListener('pointerleave', resetLaserPointer)
-  const onWindowBlur = () => resetLaserPointer()
-  window.addEventListener('blur', onWindowBlur)
+  const onWindowBlur = () => { resetLaserPointer(); hideSpeakerLaserDot() }
+  stageWin.addEventListener('blur', onWindowBlur)
+  if (isAudiencePopup) window.addEventListener('blur', onWindowBlur)
 
-  const setBlack = (on: boolean) => {
-    blacked = on
+  const setCurtain = (mode: CurtainMode) => {
+    curtain = mode
+    const on = mode !== 'none'
     if (on) {
       resetLaserPointer()
       sendLaserPoint(null)
       setRemoteLaser(null)
+      hideSpeakerLaserDot()
     }
     blackout.hidden = !on
+    blackout.classList.toggle('bento-curtain-white', mode === 'white')
     sendBlackPoint(on)
     updateSpeakerControls()
   }
-  const toggleBlack = () => setBlack(!blacked)
+  const setBlack = (on: boolean) => setCurtain(on ? 'black' : 'none')
+  const toggleBlack = () => setCurtain(toggleCurtain(curtain, 'black'))
+  const toggleWhite = () => setCurtain(toggleCurtain(curtain, 'white'))
 
   // ——— reduced motion (a VIEWER/PRESENTER preference, never in the doc) ———
   // Defaults to the OS 'prefers-reduced-motion'; an explicit toggle (M, or the
@@ -777,20 +814,35 @@ export function startPresentation(
     // Reveal uses distance < viewDistance; 2 is the minimum that keeps adjacent
     // sections mounted so fade/slide/zoom transitions can animate.
     viewDistance: 2,
+    // In dual-window mode Reveal's global document/window listeners belong to
+    // the opener (Speaker View), not the audience popup — disable them so our
+    // own per-window key and cursor handlers stay authoritative.
+    keyboard: !isAudiencePopup,
     keyboardCondition: null,
+    hideInactiveCursor: !isAudiencePopup,
+    postMessage: !isAudiencePopup,
     plugins: [],
   })
 
-  const onResize = () => { resetLaserPointer(); deck.layout() }
+  const onResize = () => {
+    resetLaserPointer()
+    if (!stageWin.closed) deck.layout()
+  }
 
-  // ——— speaker view (S) ———
+  // ——— speaker view (S, or main window in dual-window audience mode) ———
   // Reveal's stock speaker window reloads the presentation URL in iframes —
-  // which in a Bento file boots the EDITOR. Instead: our own popup, rendered
+  // which in a Bento file boots the EDITOR. Instead: our own view, rendered
   // with the same renderer from this one app instance and synced directly.
   let speaker: Window | null = null
+  let speakerHost: HTMLElement | null = null
+  let speakerOverlay: HTMLElement | null = null
   let speakerTimer = 0
   let cleanupSpeakerLayout: (() => void) | undefined
+  let cleanupSpeakerEvents: (() => void) | undefined
   let speakerStart = 0
+  let speakerLaserActive = false
+  let lastSpeakerLaserSend = 0
+  let currentIdx = startIndex
   // opening the speaker popup drops the main window out of OS fullscreen on most
   // browsers; this guards the fullscreenchange handler so that bounce doesn't
   // end the show (see onFsChange).
@@ -861,30 +913,54 @@ export function startPresentation(
     }
     return frame
   }
+  const hideSpeakerLaserDot = () => {
+    if (speakerLaserActive) {
+      speakerLaserActive = false
+      setRemoteLaser(null)
+      sendLaserPoint(null)
+    }
+    const dot = speakerHost?.querySelector<HTMLElement>('.sv-laser-dot')
+    if (dot) dot.hidden = true
+  }
+
+  const syncSpeakerStep = (cur: number) => {
+    const curBox = speakerHost?.querySelector<HTMLElement>('.sv-current')
+    const slide = doc.slides[cur]
+    if (!curBox || !slide) return
+    for (const el of slide.elements ?? []) {
+      if (!stepOf(el)) continue
+      const node = curBox.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+      node?.classList.toggle('bento-step-pending', !shownAt(el, steps.step))
+    }
+  }
+
   // Cheap, one-shot update of just the controls (highlight, counter, button
-  // states) — called on every slidechange AND on black toggle without re-rendering
-  // the (expensive) current/next slides or the thumbnail rail.
+  // states) — called on every slidechange AND on curtain/step toggles without
+  // re-rendering the (expensive) current/next slides or the thumbnail rail.
   const updateSpeakerControls = () => {
-    if (!speaker || speaker.closed || !deckReady) return
-    const d = speaker.document
+    if (!speaker || !speakerHost || speaker.closed || !deckReady) return
     const cur = deck.getIndices().h
     const anchor = isState(cur) ? anchorOf(cur) : cur
-    const count = d.querySelector('.sv-count')
+    const count = speakerHost.querySelector('.sv-count')
     if (count) {
       const max = doc.slides[cur] ? Math.max(0, ...doc.slides[cur].elements.map(stepOf)) : 0
       count.textContent = `${visibleIndex(cur)} / ${visibleTotal}` + (max ? ` · ${steps.step}/${max}` : '')
     }
-    d.querySelectorAll<HTMLElement>('.sv-thumb').forEach((th) => {
+    syncSpeakerStep(cur)
+    speakerHost.querySelectorAll<HTMLElement>('.sv-thumb').forEach((th) => {
       const on = Number(th.dataset.idx) === anchor
       th.classList.toggle('current', on)
       if (on && th.closest('.sv-rail')) th.scrollIntoView({ block: 'nearest', inline: 'center' })
     })
-    const nav = (k: string) => d.querySelector<HTMLButtonElement>(`.sv-btn[data-nav="${k}"]`)
+    const nav = (k: string) => speakerHost!.querySelector<HTMLButtonElement>(`.sv-btn[data-nav="${k}"]`)
     nav('prev')?.toggleAttribute('disabled', !hasPrev())
     nav('first')?.toggleAttribute('disabled', !hasPrev())
     nav('next')?.toggleAttribute('disabled', !hasNext())
     nav('last')?.toggleAttribute('disabled', !hasNext())
-    nav('black')?.classList.toggle('active', blacked)
+    nav('black')?.classList.toggle('active', curtain === 'black')
+    nav('black')?.setAttribute('aria-pressed', String(curtain === 'black'))
+    nav('white')?.classList.toggle('active', curtain === 'white')
+    nav('white')?.setAttribute('aria-pressed', String(curtain === 'white'))
     nav('laser')?.classList.toggle('active', laserEnabled)
     nav('laser')?.setAttribute('aria-pressed', String(laserEnabled))
     nav('reduce')?.classList.toggle('active', reduceMotion)
@@ -899,7 +975,7 @@ export function startPresentation(
       lockBtn.setAttribute('aria-pressed', String(showLock))
       lockBtn.toggleAttribute('disabled', !showOn)
     }
-    const badge = d.querySelector<HTMLElement>('.sv-bcast')
+    const badge = speakerHost.querySelector<HTMLElement>('.sv-bcast')
     if (badge) {
       badge.hidden = !showOn
       badge.textContent = showOn ? String(showCount) : ''
@@ -907,12 +983,15 @@ export function startPresentation(
     }
   }
 
-  // A brief centred pill so a keypress (M) gives visible confirmation — the
-  // audience overlay otherwise changes silently.
+  // A brief centred pill so a keypress (M, L) gives visible confirmation.
+  // In dual-window mode it paints inside Speaker View, never on the audience
+  // projector window.
   let toastTimer = 0
   const flashPresentMsg = (text: string) => {
-    let el = overlay.querySelector<HTMLElement>('.bento-present-toast')
-    if (!el) { el = document.createElement('div'); el.className = 'bento-present-toast'; overlay.appendChild(el) }
+    const host = isAudiencePopup && speakerHost ? speakerHost : overlay
+    const hostDoc = host.ownerDocument ?? document
+    let el = host.querySelector<HTMLElement>('.bento-present-toast')
+    if (!el) { el = hostDoc.createElement('div'); el.className = 'bento-present-toast'; host.appendChild(el) }
     el.textContent = text
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show') // restart the fade
     clearTimeout(toastTimer)
@@ -948,7 +1027,7 @@ export function startPresentation(
       showOn = true
       updateSpeakerControls()
       sendNav(deck.getIndices().h)
-      if (blacked) sendBlackPoint(true)
+      if (isCurtainOn()) sendBlackPoint(true)
       flashPresentMsg(t('Live — audience copies now follow you'))
     } catch (err) {
       console.error('[bento-broadcast] go live failed', err)
@@ -1021,23 +1100,240 @@ export function startPresentation(
   reduceQuery.addEventListener?.('change', onMotionQuery)
 
   const updateSpeaker = () => {
-    if (!speaker || speaker.closed) return
+    if (!speaker || !speakerHost || speaker.closed) return
     if (!deckReady) return // opened pre-init — populated on ready
     const d = speaker.document
     const cur = deck.getIndices().h
     const nxt = nextVisibleIndex(cur)
-    const curBox = d.querySelector('.sv-current')
-    const nxtBox = d.querySelector('.sv-nextbox')
+    const curBox = speakerHost.querySelector('.sv-current')
+    const nxtBox = speakerHost.querySelector('.sv-nextbox')
     if (!curBox || !nxtBox) return
     curBox.innerHTML = ''
-    curBox.appendChild(d.importNode(svSlide(cur), true))
+    const curFrame = d.importNode(svSlide(cur), true)
+    const svDot = d.createElement('div')
+    svDot.className = 'sv-laser-dot'
+    svDot.hidden = true
+    curFrame.appendChild(svDot)
+    curBox.appendChild(curFrame)
     nxtBox.innerHTML = ''
     nxtBox.appendChild(d.importNode(svSlide(nxt), true))
-    const notes = d.querySelector('.sv-notes')
+    const notes = speakerHost.querySelector('.sv-notes')
     if (notes) notes.textContent = doc.slides[cur]?.notes || t('— no notes for this slide —')
     updateSpeakerControls()
   }
+
+  const mountSpeakerUI = (win: Window, host: HTMLElement, isMainWindow: boolean) => {
+    cleanupSpeakerEvents?.()
+    cleanupSpeakerEvents = undefined
+    speaker = win
+    speakerHost = host
+    const d = win.document
+    const navBtn = (k: string, glyph: string, label: string, pressed = false) =>
+      `<button class="sv-btn" data-nav="${k}" title="${label}" aria-label="${label}"${pressed ? ' aria-pressed="false"' : ''}>${glyph}</button>`
+    const exitBtn = isMainWindow
+      ? `<button class="sv-btn sv-btn-exit" data-nav="exit" title="${t('End the show (Esc)')}" aria-label="${t('End the show')}">✕ ${t('End the show')}</button>`
+      : ''
+    host.classList.toggle('laser-enabled', laserEnabled)
+    host.innerHTML =
+      `<div class="sv-top">` +
+        `<div class="sv-timer" title="${t('Click to reset')}">00:00</div>` +
+        `<div class="sv-clock"></div>` +
+        `<div class="sv-count"></div>` +
+        `<div class="sv-ctrls">` +
+          navBtn('first', '⇤', t('First slide')) +
+          navBtn('prev', '‹', t('Previous')) +
+          navBtn('next', '›', t('Next')) +
+          navBtn('last', '⇥', t('Last slide')) +
+          navBtn('black', '■', t('Black screen (B)'), true) +
+          navBtn('white', '□', t('White screen (W)'), true) +
+          navBtn('laser', ICONS.laser, t('Laser pointer (L)'), true) +
+          navBtn('grid', '▦', t('All slides (G)')) +
+          navBtn('reduce', '⏸', t('Reduce motion (M)')) +
+          navBtn('live', ICONS.broadcast, t('Go live — audience copies follow your slides')) +
+          navBtn('lock', '🔒', t('Lock keeps the audience on your slide. It does not hide the rest of the deck, which they already have.')) +
+          `<details class="sv-view"><summary class="sv-btn" title="${t('View')}" aria-label="${t('View')}">${ICONS.eye}</summary>` +
+            `<div class="sv-view-menu">` +
+              `<label><input type="checkbox" value="current" checked>${t('Current slide')}</label>` +
+              `<label><input type="checkbox" value="next" checked>${t('Next')}</label>` +
+              `<label><input type="checkbox" value="notes" checked>${t('Notes')}</label>` +
+              `<label><input type="checkbox" value="rail" checked>${t('Slide thumbnails')}</label>` +
+            `</div></details>` +
+          exitBtn +
+        `</div>` +
+        `<span class="sv-bcast" hidden title="${t('N viewers')}"></span>` +
+      `</div>` +
+      `<div class="sv-main">` +
+        `<div class="sv-current" id="sv-current"></div>` +
+        `<div class="sv-side" id="sv-side">` +
+          `<div class="sv-next-wrap" id="sv-next"><div class="sv-label">${t('Next')}</div><div class="sv-nextbox"></div></div>` +
+          `<div class="sv-notes-wrap" id="sv-notes"><div class="sv-label">${t('Notes')}</div><div class="sv-notes"></div></div>` +
+        `</div>` +
+      `</div>` +
+      `<div class="sv-rail"></div>` +
+      `<div class="sv-grid" hidden><div class="sv-grid-inner"></div></div>`
+
+    cleanupSpeakerLayout?.()
+    cleanupSpeakerLayout = setupSpeakerLayout(win, host)
+
+    const bcastStyle = d.createElement('style')
+    bcastStyle.textContent =
+      // a display property on the rule would override the UA's [hidden]{display:none},
+      // so the [hidden] variant must restate it explicitly
+      `.sv-bcast { display:inline-block; min-width:1.6em; text-align:center; background:rgba(255,255,255,0.15); border-radius:999px; padding:0.15em 0.5em; margin-left:0.5em; font-size:0.85em; line-height:1; }` +
+      `.sv-bcast[hidden] { display:none; }`
+    // the head persists across openSpeaker calls — never append a second copy
+    if (!d.head.querySelector('style[data-bento-bcast]')) {
+      bcastStyle.dataset.bentoBcast = '1'
+      d.head.appendChild(bcastStyle)
+    }
+
+    speakerStart = performance.now()
+    host.querySelector('.sv-timer')?.addEventListener('click', () => { speakerStart = performance.now() })
+    clearInterval(speakerTimer)
+    const updateClock = () => {
+      if (!speaker || !speakerHost || speaker.closed) { clearInterval(speakerTimer); return }
+      const el = speakerHost.querySelector('.sv-timer')
+      if (el) {
+        const s = Math.floor((performance.now() - speakerStart) / 1000)
+        el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+      }
+      const clock = speakerHost.querySelector('.sv-clock')
+      if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }
+    updateClock()
+    speakerTimer = window.setInterval(updateClock, 1000)
+
+    // a clickable thumbnail: an imported slide render inside a button, badged
+    // with its slide number; clicking jumps the live show there.
+    const thumb = (idx: number, w: number): HTMLElement => {
+      const b = d.createElement('button')
+      b.className = 'sv-thumb'
+      b.dataset.idx = String(idx)
+      b.appendChild(d.importNode(svSlide(idx, w), true))
+      const num = d.createElement('span')
+      num.className = 'sv-thumb-n'
+      num.textContent = String(visibleIndex(idx))
+      b.appendChild(num)
+      b.addEventListener('click', () => { if (!deckReady) return; deck.slide(idx, 0); toggleGrid(false) })
+      return b
+    }
+
+    const rail = host.querySelector('.sv-rail')!
+    for (const idx of railIndices) rail.appendChild(thumb(idx, 150))
+
+    // all-slides grid overlay — built lazily on first open (cheap for small decks,
+    // but a big deck shouldn't pay for it unless the presenter asks).
+    const grid = host.querySelector('.sv-grid') as HTMLElement
+    const gridInner = host.querySelector('.sv-grid-inner')!
+    let gridBuilt = false
+    const toggleGrid = (on?: boolean) => {
+      const show = on ?? grid.hasAttribute('hidden')
+      if (show && !gridBuilt) { for (const idx of railIndices) gridInner.appendChild(thumb(idx, 240)); gridBuilt = true }
+      grid.toggleAttribute('hidden', !show)
+      if (show) updateSpeakerControls()
+    }
+    grid.addEventListener('click', (ev) => { if (ev.target === grid) toggleGrid(false) })
+
+    const doNav = (k: string) => {
+      if (k === 'exit') { exit(); return }
+      if (!deckReady) return
+      if (k === 'first') goFirst()
+      else if (k === 'prev') goPrev()
+      else if (k === 'next') goNext()
+      else if (k === 'last') goLast()
+      else if (k === 'black') toggleBlack()
+      else if (k === 'white') toggleWhite()
+      else if (k === 'laser') toggleLaser()
+      else if (k === 'grid') toggleGrid()
+      else if (k === 'reduce') toggleReduceMotion()
+      else if (k === 'live') void toggleShow()
+      else if (k === 'lock') toggleLock()
+    }
+    host.querySelectorAll<HTMLButtonElement>('.sv-btn[data-nav]').forEach((b) => {
+      b.addEventListener('click', () => doNav(b.dataset.nav!))
+    })
+
+    // the previews (current, next, rail, grid) render real anchors: a click on
+    // one must never navigate this window, which holds the presenter's notes
+    const onSpeakerClick = (ev: MouseEvent) => {
+      if ((ev.target as HTMLElement).closest?.('a[href]')) ev.preventDefault()
+    }
+    host.addEventListener('click', onSpeakerClick, true)
+
+    // Laser drag on the current-slide preview inside Speaker View: lets the
+    // presenter point at the external audience screen without leaving their laptop.
+    const curPane = host.querySelector<HTMLElement>('.sv-current')
+    const paintSpeakerLaser = (ev: PointerEvent) => {
+      if (!laserEnabled || !speakerLaserActive || isCurtainOn() || !deckReady) return
+      const frame = curPane?.querySelector<HTMLElement>('.sv-frame')
+      if (!frame) return
+      const rect = frame.getBoundingClientRect()
+      if (!rect.width || !rect.height) return
+      const inside = ev.clientX >= rect.left && ev.clientX <= rect.right &&
+        ev.clientY >= rect.top && ev.clientY <= rect.bottom
+      const dot = frame.querySelector<HTMLElement>('.sv-laser-dot')
+      if (!inside) {
+        if (dot) dot.hidden = true
+        setRemoteLaser(null)
+        sendLaserPoint(null)
+        return
+      }
+      const fx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
+      const fy = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
+      if (dot) {
+        dot.style.left = `${fx * 100}%`
+        dot.style.top = `${fy * 100}%`
+        dot.hidden = false
+      }
+      const now = performance.now()
+      if (now - lastSpeakerLaserSend >= 16) {
+        const pt = `${fx.toFixed(4)},${fy.toFixed(4)}`
+        setRemoteLaser(pt)
+        sendLaserPoint(pt)
+        lastSpeakerLaserSend = now
+      }
+    }
+    const onCurDown = (ev: PointerEvent) => {
+      if (!laserEnabled || isCurtainOn() || ev.pointerType === 'touch' || !ev.isPrimary || !deckReady) return
+      const frame = curPane?.querySelector<HTMLElement>('.sv-frame')
+      if (!frame) return
+      const rect = frame.getBoundingClientRect()
+      if (ev.clientX < rect.left || ev.clientX > rect.right || ev.clientY < rect.top || ev.clientY > rect.bottom) return
+      speakerLaserActive = true
+      lastSpeakerLaserSend = 0
+      paintSpeakerLaser(ev)
+    }
+    const onCurUp = () => { if (speakerLaserActive) hideSpeakerLaserDot() }
+    curPane?.addEventListener('pointerdown', onCurDown)
+    curPane?.addEventListener('pointermove', paintSpeakerLaser)
+    curPane?.addEventListener('pointerup', onCurUp)
+    curPane?.addEventListener('pointerleave', onCurUp)
+
+    // drive the show FROM the speaker view (bubble phase so focused splitters
+    // and the View menu intercept their own arrow/Space/Escape keys first)
+    const onSpeakerKeydown = (ev: KeyboardEvent) => {
+      const action = classifySpeakerKey(ev, { gridOpen: !grid.hasAttribute('hidden'), isMainWindow })
+      if (!action) return
+      ev.preventDefault()
+      if (action === 'grid') toggleGrid(!grid.hasAttribute('hidden') ? false : undefined)
+      else doNav(action)
+    }
+    d.addEventListener('keydown', onSpeakerKeydown)
+
+    cleanupSpeakerEvents = () => {
+      host.removeEventListener('click', onSpeakerClick, true)
+      curPane?.removeEventListener('pointerdown', onCurDown)
+      curPane?.removeEventListener('pointermove', paintSpeakerLaser)
+      curPane?.removeEventListener('pointerup', onCurUp)
+      curPane?.removeEventListener('pointerleave', onCurUp)
+      d.removeEventListener('keydown', onSpeakerKeydown)
+    }
+
+    updateSpeaker()
+  }
+
   const openSpeaker = () => {
+    if (isAudiencePopup) return // main window is already Speaker View
     if (speaker && !speaker.closed) {
       speaker.focus()
       return
@@ -1063,146 +1359,10 @@ export function startPresentation(
     ;(window as unknown as Record<string, unknown>).__bentoSpeaker = speaker // diagnostics
     const d = speaker.document
     d.title = speakerWindowTitle(doc.title)
-    if (!d.head.querySelector('style')) { // already styled when adopting an editor window
-      for (const st of document.querySelectorAll('style')) d.head.appendChild(d.importNode(st, true))
-    }
+    copyStylesToWindow(speaker)
     d.body.className = 'bento-speaker'
     hintWindow(speaker)
-    const navBtn = (k: string, glyph: string, label: string, pressed = false) =>
-      `<button class="sv-btn" data-nav="${k}" title="${label}" aria-label="${label}"${pressed ? ' aria-pressed="false"' : ''}>${glyph}</button>`
-    d.body.innerHTML =
-      `<div class="sv-top">` +
-        `<div class="sv-timer" title="${t('Click to reset')}">00:00</div>` +
-        `<div class="sv-clock"></div>` +
-        `<div class="sv-count"></div>` +
-        `<div class="sv-ctrls">` +
-          navBtn('first', '⇤', t('First slide')) +
-          navBtn('prev', '‹', t('Previous')) +
-          navBtn('next', '›', t('Next')) +
-          navBtn('last', '⇥', t('Last slide')) +
-          navBtn('black', '■', t('Black screen (B)')) +
-          navBtn('laser', ICONS.laser, t('Laser pointer (L)'), true) +
-          navBtn('grid', '▦', t('All slides (G)')) +
-          navBtn('reduce', '⏸', t('Reduce motion (M)')) +
-          navBtn('live', ICONS.broadcast, t('Go live — audience copies follow your slides')) +
-          navBtn('lock', '🔒', t('Lock keeps the audience on your slide. It does not hide the rest of the deck, which they already have.')) +
-          `<details class="sv-view"><summary class="sv-btn" title="${t('View')}" aria-label="${t('View')}">${ICONS.eye}</summary>` +
-            `<div class="sv-view-menu">` +
-              `<label><input type="checkbox" value="current" checked>${t('Current slide')}</label>` +
-              `<label><input type="checkbox" value="next" checked>${t('Next')}</label>` +
-              `<label><input type="checkbox" value="notes" checked>${t('Notes')}</label>` +
-              `<label><input type="checkbox" value="rail" checked>${t('Slide thumbnails')}</label>` +
-            `</div></details>` +
-        `</div>` +
-        `<span class="sv-bcast" hidden title="${t('N viewers')}"></span>` +
-      `</div>` +
-      `<div class="sv-main">` +
-        `<div class="sv-current" id="sv-current"></div>` +
-        `<div class="sv-side" id="sv-side">` +
-          `<div class="sv-next-wrap" id="sv-next"><div class="sv-label">${t('Next')}</div><div class="sv-nextbox"></div></div>` +
-          `<div class="sv-notes-wrap" id="sv-notes"><div class="sv-label">${t('Notes')}</div><div class="sv-notes"></div></div>` +
-        `</div>` +
-      `</div>` +
-      `<div class="sv-rail"></div>` +
-      `<div class="sv-grid" hidden><div class="sv-grid-inner"></div></div>`
-
-    cleanupSpeakerLayout?.()
-    cleanupSpeakerLayout = setupSpeakerLayout(speaker)
-
-    const bcastStyle = d.createElement('style')
-    bcastStyle.textContent =
-      // a display property on the rule would override the UA's [hidden]{display:none},
-      // so the [hidden] variant must restate it explicitly
-      `.sv-bcast { display:inline-block; min-width:1.6em; text-align:center; background:rgba(255,255,255,0.15); border-radius:999px; padding:0.15em 0.5em; margin-left:0.5em; font-size:0.85em; line-height:1; }` +
-      `.sv-bcast[hidden] { display:none; }`
-    // the popup head persists across openSpeaker calls — never append a second copy
-    if (!d.head.querySelector('style[data-bento-bcast]')) {
-      bcastStyle.dataset.bentoBcast = '1'
-      d.head.appendChild(bcastStyle)
-    }
-
-    speakerStart = performance.now()
-    d.querySelector('.sv-timer')?.addEventListener('click', () => { speakerStart = performance.now() })
-    clearInterval(speakerTimer)
-    speakerTimer = window.setInterval(() => {
-      if (!speaker || speaker.closed) { clearInterval(speakerTimer); return }
-      const el = speaker.document.querySelector('.sv-timer')
-      if (el) {
-        const s = Math.floor((performance.now() - speakerStart) / 1000)
-        el.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
-      }
-      const clock = speaker.document.querySelector('.sv-clock')
-      if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }, 1000)
-
-    // a clickable thumbnail: an imported slide render inside a button, badged
-    // with its slide number; clicking jumps the live show there.
-    const thumb = (idx: number, w: number): HTMLElement => {
-      const b = d.createElement('button')
-      b.className = 'sv-thumb'
-      b.dataset.idx = String(idx)
-      b.appendChild(d.importNode(svSlide(idx, w), true))
-      const num = d.createElement('span')
-      num.className = 'sv-thumb-n'
-      num.textContent = String(visibleIndex(idx))
-      b.appendChild(num)
-      b.addEventListener('click', () => { deck.slide(idx, 0); toggleGrid(false) })
-      return b
-    }
-
-    const rail = d.querySelector('.sv-rail')!
-    for (const idx of railIndices) rail.appendChild(thumb(idx, 150))
-
-    // all-slides grid overlay — built lazily on first open (cheap for small decks,
-    // but a big deck shouldn't pay for it unless the presenter asks).
-    const grid = d.querySelector('.sv-grid') as HTMLElement
-    const gridInner = d.querySelector('.sv-grid-inner')!
-    let gridBuilt = false
-    const toggleGrid = (on?: boolean) => {
-      const show = on ?? grid.hasAttribute('hidden')
-      if (show && !gridBuilt) { for (const idx of railIndices) gridInner.appendChild(thumb(idx, 240)); gridBuilt = true }
-      grid.toggleAttribute('hidden', !show)
-      if (show) updateSpeakerControls()
-    }
-    grid.addEventListener('click', (ev) => { if (ev.target === grid) toggleGrid(false) })
-
-    const doNav = (k: string) => {
-      if (k === 'first') goFirst()
-      else if (k === 'prev') goPrev()
-      else if (k === 'next') goNext()
-      else if (k === 'last') goLast()
-      else if (k === 'black') toggleBlack()
-      else if (k === 'laser') toggleLaser()
-      else if (k === 'grid') toggleGrid()
-      else if (k === 'reduce') toggleReduceMotion()
-      else if (k === 'live') void toggleShow()
-      else if (k === 'lock') toggleLock()
-    }
-    d.querySelectorAll<HTMLButtonElement>('.sv-btn[data-nav]').forEach((b) => {
-      b.addEventListener('click', () => doNav(b.dataset.nav!))
-    })
-
-    // the previews (current, next, rail, grid) render real anchors: a click on
-    // one must never navigate this window, which holds the presenter's notes
-    d.addEventListener('click', (ev) => {
-      if ((ev.target as HTMLElement).closest?.('a[href]')) ev.preventDefault()
-    }, true)
-
-    // drive the show FROM the speaker window (its keys fire in its own document)
-    d.addEventListener('keydown', (ev: KeyboardEvent) => {
-      const k = ev.key
-      if (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'n') { ev.preventDefault(); goNext() }
-      else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'p') { ev.preventDefault(); goPrev() }
-      else if (k === 'Home') { ev.preventDefault(); goFirst() }
-      else if (k === 'End') { ev.preventDefault(); goLast() }
-      else if (k === 'b' || k === 'B') { ev.preventDefault(); toggleBlack() }
-      else if (k === 'g' || k === 'G') { ev.preventDefault(); toggleGrid() }
-      else if (k === 'l' || k === 'L') { ev.preventDefault(); if (!ev.repeat) toggleLaser() }
-      else if (k === 'm' || k === 'M') { ev.preventDefault(); toggleReduceMotion() }
-      else if (k === 'Escape' && !grid.hasAttribute('hidden')) { ev.preventDefault(); toggleGrid(false) }
-    })
-
-    updateSpeaker()
+    mountSpeakerUI(speaker, d.body, false)
     if (!speakerAdopted && wasFullscreen) {
       // A fresh window on THIS display sits behind the fullscreen slides — drop
       // fullscreen so the notes are visible. (Open notes from the Slide panel and
@@ -1252,23 +1412,84 @@ export function startPresentation(
     overlay.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
   }
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    if (stageDoc.fullscreenElement) stageDoc.exitFullscreen().catch(() => {})
     else enterFullscreen()
   }
+
+  // Audience popup fullscreen pill: shown while windowed so the presenter can
+  // drag the window to a second display and fullscreen it in one click (or F).
+  // Auto-fades when idle (for Zoom/Meet window sharing) and hides completely
+  // once fullscreen.
+  let fsHint: HTMLButtonElement | null = null
+  let fsHintIdleTimer = 0
+  const bumpFsHint = () => {
+    if (!fsHint || fsHint.hidden) return
+    fsHint.classList.remove('idle')
+    clearTimeout(fsHintIdleTimer)
+    fsHintIdleTimer = window.setTimeout(() => { fsHint?.classList.add('idle') }, 5000)
+  }
+  const syncFsHint = () => {
+    if (!fsHint) return
+    const show = shouldShowAudienceFsHint({ isAudiencePopup, isFullscreen: !!stageDoc.fullscreenElement })
+    fsHint.hidden = !show
+    if (show) bumpFsHint()
+    else clearTimeout(fsHintIdleTimer)
+  }
+  if (isAudiencePopup) {
+    fsHint = stageDoc.createElement('button')
+    fsHint.type = 'button'
+    fsHint.className = 'bento-audience-fs'
+    fsHint.title = t('Toggle fullscreen while presenting')
+    fsHint.setAttribute('aria-label', t('Toggle fullscreen while presenting'))
+    fsHint.innerHTML = `${ICONS.fullscreen}<span>${t('Fullscreen')}</span><kbd>F</kbd>`
+    fsHint.addEventListener('click', (ev) => {
+      ev.stopPropagation()
+      enterFullscreen()
+    })
+    overlay.appendChild(fsHint)
+    overlay.addEventListener('pointermove', bumpFsHint, { passive: true })
+    syncFsHint()
+  }
+
   // leaving fullscreen — Esc, F, the browser's own UI, an OS gesture —
-  // ends the show outright; it never drops into tab-fill mode. (Tab mode
-  // is only ever entered deliberately, via the small present button.)
+  // ends a single-window fullscreen show; in dual-window mode it keeps the
+  // show alive so the audience window can be dragged or shared windowed.
   let wentFullscreen = false
   const onFsChange = () => {
-    if (document.fullscreenElement === overlay) wentFullscreen = true
-    else if (wentFullscreen && !exited && !openingSpeaker) exit()
+    if (stageDoc.fullscreenElement === overlay) wentFullscreen = true
+    else if (shouldExitOnFullscreenLeave({ wentFullscreen, exited, openingSpeaker, isAudiencePopup })) exit()
+    if (isAudiencePopup) {
+      syncFsHint()
+      if (!stageWin.closed) {
+        deck.layout()
+        window.setTimeout(() => { if (!exited && !stageWin.closed) deck.layout() }, 120)
+      }
+    }
   }
-  document.addEventListener('fullscreenchange', onFsChange)
-  if (opts.fullscreen !== false) enterFullscreen()
-  // If the editor already opened notes on the second screen, go live on that
-  // existing window now — no new window.open, so fullscreen above kept this
-  // click's activation and the notes were never trapped in the fullscreen Space.
-  if (speakerWindow()) openSpeaker()
+  stageDoc.addEventListener('fullscreenchange', onFsChange)
+  if (!isAudiencePopup && opts.fullscreen !== false) enterFullscreen()
+
+  // Mount the main-window Speaker View overlay in dual-window mode; otherwise
+  // adopt any speaker popup the editor already opened on a second screen.
+  let audienceWatch = 0
+  const onAudienceClosed = () => { if (!exited) exit() }
+  const onMainPageHide = () => { try { if (!stageWin.closed) stageWin.close() } catch { /* ignore */ } }
+  if (isAudiencePopup) {
+    speakerOverlay = document.createElement('div')
+    speakerOverlay.className = 'bento-speaker bento-speaker-overlay'
+    speakerOverlay.style.setProperty('--bento-accent', cssColor(doc.theme.accent, '#f7a600'))
+    document.body.appendChild(speakerOverlay)
+    mountSpeakerUI(window, speakerOverlay, true)
+    stageWin.addEventListener('pagehide', onAudienceClosed)
+    stageWin.addEventListener('beforeunload', onAudienceClosed)
+    audienceWatch = window.setInterval(() => { if (stageWin.closed) onAudienceClosed() }, 300)
+    window.addEventListener('pagehide', onMainPageHide)
+  } else if (speakerWindow()) {
+    // If the editor already opened notes on the second screen, go live on that
+    // existing window now — no new window.open, so fullscreen above kept this
+    // click's activation and the notes were never trapped in the fullscreen Space.
+    openSpeaker()
+  }
 
   const exit = () => {
     if (exited) return
@@ -1282,23 +1503,48 @@ export function startPresentation(
     symCache.clear()
     structCache.clear()
     pauseMediaIn(slidesEl) // stop any playing clip before teardown
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    const last = deck.getIndices().h
+    clearTimeout(toastTimer)
+    clearTimeout(fsHintIdleTimer)
+    clearInterval(audienceWatch)
+    window.removeEventListener('pagehide', onMainPageHide)
+    let last = currentIdx
+    try { if (deckReady) last = deck.getIndices().h ?? currentIdx } catch { /* audience window already closed */ }
+    try {
+      if (!stageWin.closed && stageDoc.fullscreenElement) stageDoc.exitFullscreen().catch(() => {})
+    } catch { /* best-effort */ }
     try {
       deck.destroy()
     } catch {
       /* Reveal teardown is best-effort */
     }
-    overlay.remove()
-    window.removeEventListener('resize', onResize)
-    document.removeEventListener('keydown', onKeydown, true)
-    document.removeEventListener('fullscreenchange', onFsChange)
+    try { overlay.remove() } catch { /* best-effort */ }
+    try {
+      stageWin.removeEventListener('resize', onResize)
+      stageWin.removeEventListener('blur', onWindowBlur)
+      stageWin.removeEventListener('pagehide', onAudienceClosed)
+      stageWin.removeEventListener('beforeunload', onAudienceClosed)
+      stageDoc.removeEventListener('keydown', onKeydown, true)
+      stageDoc.removeEventListener('fullscreenchange', onFsChange)
+    } catch { /* popup already closed */ }
+    window.removeEventListener('blur', onWindowBlur)
     document.removeEventListener('visibilitychange', onVisibility)
     releaseWakeLock()
     reduceQuery.removeEventListener?.('change', onMotionQuery)
     clearInterval(speakerTimer)
     cleanupSpeakerLayout?.()
-    if (speaker && !speaker.closed) {
+    cleanupSpeakerEvents?.()
+    cleanupSpeakerEvents = undefined
+    if (isAudiencePopup) {
+      speakerOverlay?.remove()
+      speakerOverlay = null
+      speakerHost = null
+      speaker = null
+      if (!stageWin.closed) {
+        try { stageWin.close() } catch { /* best-effort */ }
+      }
+      setAudienceWindow(null)
+      delete (window as unknown as Record<string, unknown>).__bentoAudience
+    } else if (speaker && !speaker.closed) {
       if (speakerAdopted) {
         // editor-owned window — leave it open, reset to the idle placeholder so
         // it's ready for the next run instead of freezing on the last slide
@@ -1310,64 +1556,34 @@ export function startPresentation(
       }
     }
     setLaserEnabled(false, false)
-    window.removeEventListener('blur', onWindowBlur)
     onExit(last)
   }
 
-  // Capture-phase keys: Esc exits; arrows navigate unconditionally. Reveal
-  // drops key events when focus sits in odd places (a leftover form field, a
-  // host-embedded frame) — present mode has no fields, so arrows are always
-  // navigation. Handled here exclusively (stopPropagation avoids double-steps).
+  // Capture-phase keys on the stage window: Esc exits; arrows navigate
+  // unconditionally. Reveal drops key events when focus sits in odd places —
+  // present mode has no fields, so arrows are always navigation.
   const onKeydown = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape') {
-      if (deck.isOverview()) return // let Reveal close its overview first
-      ev.preventDefault()
-      ev.stopPropagation()
-      exit()
-      return
-    }
-    if (ev.key === 's' || ev.key === 'S') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      openSpeaker()
-      return
-    }
-    if (ev.key === 'f' || ev.key === 'F') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      toggleFullscreen()
-      return
-    }
-    if (ev.key === 'm' || ev.key === 'M') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      toggleReduceMotion()
-      return
-    }
-    if (ev.key === 'l' || ev.key === 'L') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      if (!ev.repeat) toggleLaser()
-      return
-    }
-    if (ev.key === 'b' || ev.key === 'B') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      toggleBlack()
-      return
-    }
-    const key = ev.key || ({ 32: ' ', 37: 'ArrowLeft', 39: 'ArrowRight', 33: 'PageUp', 34: 'PageDown' } as Record<number, string>)[ev.keyCode]
-    if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      goNext()
-    } else if (key === 'ArrowLeft' || key === 'PageUp') {
-      ev.preventDefault()
-      ev.stopPropagation()
-      goPrev()
-    }
+    const action = classifyStageKey(ev, {
+      overviewOpen: deck.isOverview(),
+      isAudiencePopup,
+      isFullscreen: !!stageDoc.fullscreenElement,
+    })
+    if (!action) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    if (action === 'exit') exit()
+    else if (action === 'speaker') openSpeaker()
+    else if (action === 'fullscreen') toggleFullscreen()
+    else if (action === 'reduce') toggleReduceMotion()
+    else if (action === 'laser') toggleLaser()
+    else if (action === 'black') toggleBlack()
+    else if (action === 'white') toggleWhite()
+    else if (action === 'first') goFirst()
+    else if (action === 'last') goLast()
+    else if (action === 'next') goNext()
+    else if (action === 'prev') goPrev()
   }
-  document.addEventListener('keydown', onKeydown, true)
+  stageDoc.addEventListener('keydown', onKeydown, true)
 
   // ——— touch: swipe left/right to navigate; swiping past either end of
   // the deck drops back into the editor (phones have no Esc) ———
@@ -1399,6 +1615,7 @@ export function startPresentation(
     stopActiveMorph()
     const fromIdx = from ? [...slidesEl.children].indexOf(from) : -1
     const toIdx = [...slidesEl.children].indexOf(to)
+    currentIdx = toIdx
     if (from) {
       // Kill the outgoing slide's tweens, then restore model frames —
       // a tween killed during its delay would otherwise leave the element
@@ -1550,13 +1767,13 @@ export function startPresentation(
   }
   const showCard = (text: string, sticky = false) => {
     let el = overlay.querySelector<HTMLElement>('.bento-show-card')
-    if (!el) { el = document.createElement('div'); el.className = 'bento-show-card'; overlay.appendChild(el) }
+    if (!el) { el = stageDoc.createElement('div'); el.className = 'bento-show-card'; overlay.appendChild(el) }
     el.textContent = text
     el.hidden = false
     if (!sticky) window.setTimeout(() => { if (el) el.hidden = true }, 4000)
   }
   if (bc?.audience) {
-    followChip = document.createElement('button')
+    followChip = stageDoc.createElement('button')
     followChip.className = 'bento-follow-chip'
     followChip.addEventListener('click', () => {
       const jump = follow.toggle()
@@ -1597,6 +1814,7 @@ export function startPresentation(
   }
 
   deck.initialize().then(() => {
+    if (exited || stageWin.closed) return
     deckReady = true
     if (startIndex > 0) deck.slide(startIndex, 0)
     revealEl.style.opacity = ''
@@ -1604,13 +1822,12 @@ export function startPresentation(
       deck.slide(pendingIndex, 0)
       pendingIndex = null
     }
-    // if the speaker view was opened before init (macOS reorder), fill it now
-    updateSpeaker()
+    currentIdx = deck.getIndices().h
     // late layout: fonts/images that finish loading after init can change
     // the measured size, and the boot viewport may still be settling
-    window.addEventListener('resize', onResize)
-    setTimeout(onResize, 120)
-    setTimeout(onResize, 600)
+    stageWin.addEventListener('resize', onResize)
+    setTimeout(() => { if (!exited) onResize() }, 120)
+    setTimeout(() => { if (!exited) onResize() }, 600)
     const first = slidesEl.children[startIndex] as HTMLElement | undefined
     if (first) {
       steps.enter(doc.slides[startIndex]?.elements ?? [], true)
@@ -1627,6 +1844,9 @@ export function startPresentation(
       mountLiveCharts(doc.slides[startIndex], first)
       startMediaIn(first)
     }
+    // populate speaker view AFTER steps.enter() so the step badge & preview
+    // reflect the opening slide's initial reveal state accurately
+    updateSpeaker()
     if (opts?.onDocChange) {
       opts.onDocChange({ slidesEl, deck, buildSection })
     }
@@ -1672,7 +1892,7 @@ function mountLiveCharts(slide: Slide, section: HTMLElement, fromSlide?: Slide, 
     // engine empties its host and redraws its svg on every frame of a sweep
     let host = node
     if (flipOf(el)) {
-      host = document.createElement('div')
+      host = (node.ownerDocument ?? document).createElement('div')
       host.style.cssText = 'position:absolute;inset:0'
       node.replaceChildren(host)
       flipContent(node, el)
@@ -1901,7 +2121,7 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
   // The cursor exists only while a run does. It is never part of the model
   // render, so the editor canvas, thumbnails, print and the file preview
   // cannot show it.
-  const cursor = document.createElement('span')
+  const cursor = (node.ownerDocument ?? document).createElement('span')
   cursor.className = 'bento-code-cursor'
   cursor.textContent = '▎'
   cursor.setAttribute('aria-hidden', 'true')
@@ -1994,7 +2214,7 @@ function runAmbientFx(slide: Slide, section: HTMLElement) {
         // dash+gap periods, or the pattern snaps back mid-cycle each loop and
         // reads as an incomplete/janky loop. Snap the requested distance to
         // the nearest whole multiple of the element's dasharray period.
-        const da = target.getAttribute('stroke-dasharray') || getComputedStyle(target).strokeDasharray || ''
+        const da = target.getAttribute('stroke-dasharray') || (target.ownerDocument?.defaultView ?? window).getComputedStyle(target).strokeDasharray || ''
         const parts = da.split(/[\s,]+/).map(parseFloat).filter((n) => n > 0)
         const period = parts.reduce((a, b) => a + b, 0)
         let travel = fx.loop.distance ?? 18
@@ -2313,7 +2533,7 @@ function morphMathSymbols(
     // on a dark slide, which looks exactly like the pop this replaces.
     fades.push({
       box,
-      ink: getComputedStyle(box).color,
+      ink: (box.ownerDocument?.defaultView ?? window).getComputedStyle(box).color,
       leaves: Array.from(box.querySelectorAll<HTMLElement>('[data-sym]')),
     })
   }
@@ -2817,20 +3037,21 @@ function paintTween(target: SVGElement, attr: 'fill' | 'stroke', a: Paint, b: Pa
   const ref = /url\(#([^)]+)\)/.exec(target.getAttribute(attr) ?? '')?.[1]
   let lin = ref ? svg.querySelector<SVGElement>(`[id="${ref}"]`) : null
   let temp = false
+  const svgDoc = target.ownerDocument ?? document
   if (!lin) {
     // destination is solid — fabricate a gradient shaped like the source so
     // there is something to tween through, then collapse it to b's colour
     temp = true
-    lin = document.createElementNS(SVG_NS, ag!.kind === 'radial' ? 'radialGradient' : 'linearGradient')
+    lin = svgDoc.createElementNS(SVG_NS, ag!.kind === 'radial' ? 'radialGradient' : 'linearGradient')
     lin.id = `bento-morph-grad-${morphGradSeq++}`
     for (const s of ag!.stops) {
-      const stop = document.createElementNS(SVG_NS, 'stop')
+      const stop = svgDoc.createElementNS(SVG_NS, 'stop')
       stop.setAttribute('offset', String(s.at))
       lin.appendChild(stop)
     }
     const geom: Record<string, number> = ag!.kind === 'radial' ? radialGeom(ag!) : gradientLineCoords(ag!.angle)
     for (const [k, v] of Object.entries(geom)) lin.setAttribute(k, String(v))
-    const defs = document.createElementNS(SVG_NS, 'defs')
+    const defs = svgDoc.createElementNS(SVG_NS, 'defs')
     defs.appendChild(lin)
     svg.appendChild(defs)
     target.setAttribute(attr, `url(#${lin.id})`)
@@ -2843,17 +3064,17 @@ function paintTween(target: SVGElement, attr: 'fill' | 'stroke', a: Paint, b: Pa
     const prev = target.previousElementSibling
     fade = prev?.hasAttribute('data-morph-fade') ? prev as SVGElement : null
     if (!fade) {
-      const src = document.createElementNS(SVG_NS, ag.kind === 'radial' ? 'radialGradient' : 'linearGradient')
+      const src = svgDoc.createElementNS(SVG_NS, ag.kind === 'radial' ? 'radialGradient' : 'linearGradient')
       src.id = `bento-morph-grad-${morphGradSeq++}`
       for (const st of ag.stops) {
-        const stop = document.createElementNS(SVG_NS, 'stop')
+        const stop = svgDoc.createElementNS(SVG_NS, 'stop')
         stop.setAttribute('offset', String(st.at))
         stop.setAttribute('stop-color', st.color)
         src.appendChild(stop)
       }
       const geom: Record<string, number> = ag.kind === 'radial' ? radialGeom(ag) : gradientLineCoords(ag.angle)
       for (const [k, v] of Object.entries(geom)) src.setAttribute(k, String(v))
-      const defs = document.createElementNS(SVG_NS, 'defs')
+      const defs = svgDoc.createElementNS(SVG_NS, 'defs')
       defs.appendChild(src)
       svg.appendChild(defs)
       fade = target.cloneNode() as SVGElement

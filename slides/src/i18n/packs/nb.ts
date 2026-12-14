@@ -1386,4 +1386,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Gjelder hele presentasjonen. Et bilde som vises i redigeringsprogrammets toppfelt i stedet for bento/slides-merket. Det lagres i filen.",
   "Optional. Used instead of Logo when the editor is dark.": "Valgfritt. Brukes i stedet for Logo når redigeringsprogrammet er mørkt.",
   "Kept because someone else changed it": "Beholdt fordi noen andre har endret det",
+  "Present in audience window": "Presenter i publikumsvindu",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Åpner lysbildene i et eget vindu for projektor eller ekstern skjerm, og beholder presentasjonsvisningen her.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Kunne ikke åpne publikumsvinduet — tillat popup-vinduer for dette nettstedet.",
+  "Audience view": "Publikumsvisning",
+  "White screen (W)": "Hvit skjerm (W)",
+  "White screen — and back": "Hvit skjerm — og tilbake",
+  "Fullscreen": "Fullskjerm",
+  "End the show (Esc)": "Avslutt presentasjonen (Esc)",
 }

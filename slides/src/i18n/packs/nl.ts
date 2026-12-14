@@ -1380,4 +1380,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Voor de hele presentatie. Een afbeelding in de bovenbalk van de editor in plaats van het bento/slides-teken. Wordt in het bestand bewaard.",
   "Optional. Used instead of Logo when the editor is dark.": "Optioneel. Gebruikt in plaats van Logo als de editor donker is.",
   "Kept because someone else changed it": "Behouden omdat iemand anders het heeft gewijzigd",
+  "Present in audience window": "Presenteren in publieksvenster",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Opent de dia’s in een apart venster voor een beamer of tweede scherm en houdt de presentatorweergave hier.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Kon het publieksvenster niet openen — sta pop-ups toe voor deze site.",
+  "Audience view": "Publieksweergave",
+  "White screen (W)": "Wit scherm (W)",
+  "White screen — and back": "Wit scherm — en terug",
+  "Fullscreen": "Volledig scherm",
+  "End the show (Esc)": "De voorstelling beëindigen (Esc)",
 }

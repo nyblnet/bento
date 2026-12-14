@@ -1392,4 +1392,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Для всієї презентації. Зображення на верхній панелі редактора замість знака bento/slides. Зберігається у файлі.",
   "Optional. Used instead of Logo when the editor is dark.": "Необов’язково. Використовується замість логотипа, коли редактор темний.",
   "Kept because someone else changed it": "Залишено, бо це змінив хтось інший",
+  "Present in audience window": "Показ у вікні для глядачів",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Відкриває слайди в окремому вікні для проєктора або другого екрана, а режим доповідача залишає тут.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Не вдалося відкрити вікно для глядачів — дозвольте спливаючі вікна для цього сайту.",
+  "Audience view": "Вікно для глядачів",
+  "White screen (W)": "Білий екран (W)",
+  "White screen — and back": "Білий екран — і назад",
+  "Fullscreen": "На весь екран",
+  "End the show (Esc)": "Завершити показ (Esc)",
 }

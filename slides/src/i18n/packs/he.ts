@@ -1385,4 +1385,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "לכל המצגת. תמונה שמוצגת בסרגל העליון של העורך במקום הסמל של bento/slides. היא נשמרת בקובץ.",
   "Optional. Used instead of Logo when the editor is dark.": "אופציונלי. משמש במקום הלוגו כשהעורך כהה.",
   "Kept because someone else changed it": "נשמר כי מישהו אחר שינה אותו",
+  "Present in audience window": "הצגה בחלון לקהל",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "פותח את השקופיות בחלון נפרד למקרן או למסך נוסף, ושומר כאן את תצוגת המגיש.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "לא ניתן לפתוח את חלון הקהל — אשרו חלונות קופצים באתר הזה.",
+  "Audience view": "תצוגת קהל",
+  "White screen (W)": "מסך לבן (W)",
+  "White screen — and back": "מסך לבן — וחזרה",
+  "Fullscreen": "מסך מלא",
+  "End the show (Esc)": "סיום ההצגה (Esc)",
 }
