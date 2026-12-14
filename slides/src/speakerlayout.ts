@@ -7,15 +7,16 @@ import { t } from './i18n'
 // editor-owned popup is repainted with its idle placeholder between shows.
 const layout = { current: true, next: true, notes: true, rail: true, columns: 0.6, rows: null as number | null }
 
-export function setupSpeakerLayout(w: Window): () => void {
+export function setupSpeakerLayout(w: Window, root: ParentNode = w.document): () => void {
   const d = w.document
-  const main = d.querySelector<HTMLElement>('.sv-main')!
-  const current = d.querySelector<HTMLElement>('.sv-current')!
-  const side = d.querySelector<HTMLElement>('.sv-side')!
-  const next = d.querySelector<HTMLElement>('.sv-next-wrap')!
-  const notes = d.querySelector<HTMLElement>('.sv-notes-wrap')!
-  const rail = d.querySelector<HTMLElement>('.sv-rail')!
-  const view = d.querySelector<HTMLDetailsElement>('.sv-view')!
+  const bodyHost = 'classList' in root ? (root as HTMLElement) : d.body
+  const main = root.querySelector<HTMLElement>('.sv-main')!
+  const current = root.querySelector<HTMLElement>('.sv-current')!
+  const side = root.querySelector<HTMLElement>('.sv-side')!
+  const next = root.querySelector<HTMLElement>('.sv-next-wrap')!
+  const notes = root.querySelector<HTMLElement>('.sv-notes-wrap')!
+  const rail = root.querySelector<HTMLElement>('.sv-rail')!
+  const view = root.querySelector<HTMLDetailsElement>('.sv-view')!
 
   const separator = (parent: HTMLElement, before: HTMLElement, vertical: boolean, label: string, controls: string) => {
     const el = d.createElement('div')
@@ -93,7 +94,7 @@ export function setupSpeakerLayout(w: Window): () => void {
       handle.focus()
       drag = { id: ev.pointerId, start: vertical ? ev.clientX : ev.clientY, ratio: value(), size: available() }
       handle.setPointerCapture(ev.pointerId)
-      d.body.classList.add('sv-resizing')
+      bodyHost.classList.add('sv-resizing')
     })
     handle.addEventListener('pointermove', (ev) => {
       if (!drag || drag.id !== ev.pointerId || drag.size <= 0) return
@@ -103,7 +104,7 @@ export function setupSpeakerLayout(w: Window): () => void {
     const end = (ev: PointerEvent) => {
       if (drag?.id !== ev.pointerId) return
       drag = null
-      d.body.classList.remove('sv-resizing')
+      bodyHost.classList.remove('sv-resizing')
       if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId)
     }
     handle.addEventListener('pointerup', end)
@@ -157,7 +158,7 @@ export function setupSpeakerLayout(w: Window): () => void {
   const cleanup = () => {
     observer.disconnect()
     d.removeEventListener('click', outside)
-    d.body.classList.remove('sv-resizing')
+    bodyHost.classList.remove('sv-resizing')
     w.removeEventListener('pagehide', cleanup)
   }
   w.addEventListener('pagehide', cleanup)

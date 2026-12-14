@@ -1408,4 +1408,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tutuş prezentasiýa üçin. Redaktoryň ýokarky zolagynda bento/slides belgisiniň ýerine görkezilýän surat. Ol faýlda saklanýar.",
   "Optional. Used instead of Logo when the editor is dark.": "Hökmany däl. Redaktor garaňky bolanda Logotipiň ýerine ulanylýar.",
   "Kept because someone else changed it": "Başga biri üýtgedendigi sebäpli saklandy",
+  "Present in audience window": "Diňleýjiler penjiresinde görkez",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Proýektor ýa-da ikinji ekran üçin slaýdlary aýratyn penjirä açýar, çykyş edijiniň görnüşini bolsa şu ýerde saklaýar.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Diňleýjiler penjiresini açyp bolmady — şu sahypa üçin galkyjy penjirelere rugsat beriň.",
+  "Audience view": "Diňleýjiler görnüşi",
+  "White screen (W)": "Ak ekran (W)",
+  "White screen — and back": "Ak ekran — we yza",
+  "Fullscreen": "Doly ekran",
+  "End the show (Esc)": "Görkezişi soňla (Esc)",
 }

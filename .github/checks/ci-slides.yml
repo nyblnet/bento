@@ -361,6 +361,12 @@ jobs:
         # Resize both dividers with real mouse and keyboard input, hide/restore
         # previews and thumbnails, and keep notes readable on small windows.
         run: node scripts/test-slides-speaker-layout-browser.mjs
+      - name: Dual-window audience presentation in Chromium
+        # #959: Present in audience window opens a clean Audience popup (no
+        # speaker notes or presenter controls, Fullscreen F hint) and turns the
+        # main window into Speaker View; click steps, navigation, B/W curtain,
+        # reduced motion, laser, Esc/close cleanup, and popup-blocked fallback.
+        run: node scripts/test-slides-audience-window-browser.mjs
       - name: Paste keeps spaces in Chromium
         # #750: real paste events keep runs of spaces (plain text, <pre> and
         # white-space: pre html), columns line up in a monospace box, ordinary

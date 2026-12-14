@@ -91,6 +91,7 @@ function rows(commands: Command[]): Row[] {
   x('present', 'Toggle laser pointer while presenting', [['L']])
   x('present', 'Reduce motion — pause animations (also honours your OS setting)', [['M']])
   x('present', 'Black screen — and back', [['B']])
+  x('present', 'White screen — and back', [['W']])
   x('present', 'All slides in the speaker view — pick one to jump to', [['G']])
   x('present', 'Previous · next slide, or the next reveal step on a slide that has them', [['←'], ['→']])
   x('present', 'End the show', [['Esc']])

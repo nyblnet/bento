@@ -36,3 +36,8 @@ export function deckWindowTitle(docTitle: string): string {
 export function speakerWindowTitle(docTitle: string): string {
   return titleSealed() ? `${t('Speaker view')} — ${appConfig().appName}` : `${docTitle} — ${t('Speaker view')}`
 }
+
+/** The audience-view popup: "<deck title> — Audience view", or no deck title while sealed. */
+export function audienceWindowTitle(docTitle: string): string {
+  return titleSealed() ? `${t('Audience view')} — ${appConfig().appName}` : `${docTitle} — ${t('Audience view')}`
+}

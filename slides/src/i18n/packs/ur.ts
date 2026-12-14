@@ -1402,4 +1402,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "پورے ڈیک کے لیے۔ ایڈیٹر کی اوپری پٹی میں bento/slides کے نشان کی جگہ دکھائی جانے والی تصویر۔ یہ فائل میں محفوظ رہتی ہے۔",
   "Optional. Used instead of Logo when the editor is dark.": "اختیاری۔ ایڈیٹر گہرا ہونے پر لوگو کی جگہ استعمال ہوتا ہے۔",
   "Kept because someone else changed it": "رکھا گیا، کیونکہ کسی اور نے اسے تبدیل کیا ہے",
+  "Present in audience window": "سامعین کی ونڈو میں پیش کریں",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "پروجیکٹر یا دوسری اسکرین کے لیے سلائیڈز الگ ونڈو میں کھولتا ہے اور پیش کار کا منظر یہیں رکھتا ہے۔",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "سامعین کی ونڈو نہ کھل سکی — اس سائٹ کے لیے پاپ اپ کی اجازت دیں۔",
+  "Audience view": "سامعین کا منظر",
+  "White screen (W)": "سفید اسکرین (W)",
+  "White screen — and back": "سفید اسکرین — اور واپس",
+  "Fullscreen": "پوری اسکرین",
+  "End the show (Esc)": "شو ختم کریں (Esc)",
 }

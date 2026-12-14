@@ -115,15 +115,26 @@ const REPLACED = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT',
 const inlineWarned = new WeakSet<Element>()
 let inlineWarnings = 0
 
+function computedOf(el: Element): CSSStyleDeclaration | null {
+  const fn = el.ownerDocument?.defaultView?.getComputedStyle ?? (typeof getComputedStyle === 'function' ? getComputedStyle : null)
+  try { return fn ? fn(el) : null } catch { return null }
+}
+
+/** Cross-realm Element check: accepts same-realm Element (incl. unit-test
+ *  stand-ins) and elements mounted in a popup window's document (nodeType 1). */
+function isStyleElement(t: unknown): t is HTMLElement | SVGElement {
+  if (!t || typeof t !== 'object' || !('style' in t)) return false
+  return (typeof Element !== 'undefined' && t instanceof Element) || (t as { nodeType?: unknown }).nodeType === 1
+}
+
 function warnIfUntransformable(el: HTMLElement | SVGElement) {
   if (inlineWarnings >= 5 || inlineWarned.has(el)) return
   inlineWarned.add(el)
+  if (el.namespaceURI === SVG_NS) return
   if (typeof SVGElement !== 'undefined' && el instanceof SVGElement) return
   if (REPLACED.has(el.tagName.toUpperCase())) return
-  if (typeof getComputedStyle !== 'function') return
-  let display: string
-  try { display = getComputedStyle(el).display } catch { return }
-  if (display !== 'inline') return
+  const cs = computedOf(el)
+  if (!cs || cs.display !== 'inline') return
   inlineWarnings++
   console.warn(
     '[bento/anim] This element is display:inline, so the browser IGNORES the '
@@ -316,8 +327,9 @@ export class Tween {
     // MOVED, because morphMathSymbols writes style.transform itself rather
     // than going through a channel, so only the fade was missing: new terms in
     // a formula appeared instantly while new code tokens faded in beside them.
-    // Any Element carrying a style object is animatable.
-    const isEl = t instanceof Element && 'style' in t
+    // Any Element carrying a style object is animatable — including elements
+    // owned by a popup window's document (cross-realm).
+    const isEl = isStyleElement(t)
     for (const [key, toVal] of Object.entries(this.vars)) {
       if (CONTROL.has(key) || toVal === undefined) continue
       this.channels.add(key)
@@ -331,7 +343,8 @@ export class Tween {
       }
       const el = t as HTMLElement
       if (key === 'opacity') {
-        const f = from.opacity ?? parseFloat(getComputedStyle(el).opacity) ?? 1
+        const cur = parseFloat(computedOf(el)?.opacity ?? '')
+        const f = from.opacity ?? (Number.isFinite(cur) ? cur : 1)
         const lerp = lerper(Number(f), Number(toVal))
         this.applies.push((p) => { el.style.opacity = String(lerp(p)) })
       } else if (key === 'x') {
@@ -351,11 +364,11 @@ export class Tween {
         if (this.vars.transformOrigin) el.style.transformOrigin = String(this.vars.transformOrigin)
         this.applies.push((p) => { const s = lerp(p) as number; x.scaleX = s; x.scaleY = s; writeXform(el) })
       } else if (key === 'color') {
-        const f = String(from.color ?? getComputedStyle(el).color)
+        const f = String(from.color ?? computedOf(el)?.color ?? '')
         const lerp = lerper(f, String(toVal))
         this.applies.push((p) => { el.style.color = String(lerp(p)) })
       } else if (key === 'strokeDashoffset') {
-        const f = from.strokeDashoffset ?? getComputedStyle(el).strokeDashoffset
+        const f = from.strokeDashoffset ?? computedOf(el)?.strokeDashoffset ?? 0
         const lerp = lerper(parseFloat(String(f)) || 0, Number(toVal))
         this.applies.push((p) => { el.style.strokeDashoffset = String(lerp(p)) })
       } else if (key === 'attr') {
@@ -493,8 +506,14 @@ export const anim = {
     return new Tween(target, from, vars)
   },
   killTweensOf(target: unknown) {
-    const targets: unknown[] =
-      target instanceof NodeList || Array.isArray(target) ? [...(target as Iterable<unknown>)] : [target]
+    const isList =
+      Array.isArray(target) ||
+      (!!target &&
+        typeof target === 'object' &&
+        typeof (target as { length?: unknown }).length === 'number' &&
+        typeof (target as Iterable<unknown>)[Symbol.iterator] === 'function' &&
+        !(target as { nodeType?: unknown }).nodeType)
+    const targets: unknown[] = isList ? [...(target as Iterable<unknown>)] : [target]
     for (const t of targets) for (const tw of tweensOf(t)) tw.kill()
   },
   getTweensOf(target: unknown): Tween[] {

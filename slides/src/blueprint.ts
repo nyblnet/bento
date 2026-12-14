@@ -903,7 +903,8 @@ class BlueprintOverlay implements Blueprint {
 
   private ensureGhostLayer(): HTMLDivElement {
     if (!this.ghostLayer) {
-      this.ghostLayer = document.createElement('div')
+      const hostDoc = this.config.host.ownerDocument ?? document
+      this.ghostLayer = hostDoc.createElement('div')
       this.ghostLayer.className = 'bento-morph-ghosts'
       this.ghostLayer.setAttribute('data-bento-transient', '1')
       this.ghostLayer.setAttribute('aria-hidden', 'true')
@@ -917,7 +918,7 @@ class BlueprintOverlay implements Blueprint {
   private ensureExitGhostTray(): HTMLDivElement {
     if (!this.exitGhostTray) {
       const layer = this.ensureGhostLayer()
-      this.exitGhostTray = document.createElement('div')
+      this.exitGhostTray = (layer.ownerDocument ?? document).createElement('div')
       this.exitGhostTray.className = 'bento-morph-ghost-tray'
       layer.appendChild(this.exitGhostTray)
     }
@@ -926,7 +927,8 @@ class BlueprintOverlay implements Blueprint {
 
   private spawnGhost(srcNode: HTMLElement, rect: SymbolRect, kind: 'exit' | 'move'): HTMLDivElement {
     const parent = kind === 'exit' ? this.ensureExitGhostTray() : this.ensureGhostLayer()
-    const wrap = document.createElement('div')
+    const hostDoc = parent.ownerDocument ?? document
+    const wrap = hostDoc.createElement('div')
     wrap.className = `bento-morph-ghost bento-morph-ghost-${kind}`
     wrap.style.left = `${rect.x}px`
     wrap.style.top = `${rect.y}px`
@@ -944,7 +946,7 @@ class BlueprintOverlay implements Blueprint {
     const clone = srcNode.cloneNode(true) as Element
     stripSymbolAttributes(clone, kind === 'move')
     if (srcNode.namespaceURI === MATH_NS) {
-      const math = document.createElementNS(MATH_NS, 'math')
+      const math = hostDoc.createElementNS(MATH_NS, 'math')
       math.appendChild(clone)
       wrap.appendChild(math)
     } else {
@@ -1154,7 +1156,7 @@ interface GhostStyle {
 }
 
 function readGhostStyle(node: HTMLElement): GhostStyle {
-  const cs = getComputedStyle(node)
+  const cs = (node.ownerDocument?.defaultView ?? window).getComputedStyle(node)
   return {
     fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight,
     fontStyle: cs.fontStyle, lineHeight: cs.lineHeight, color: cs.color,
@@ -1219,12 +1221,13 @@ function buildSymbolNodeMap(host?: HTMLElement): Map<string, HTMLElement> {
 function stripSymbolAttributes(el: Element, keepColor = false) {
   el.removeAttribute('data-sym')
   el.removeAttribute('data-msx')
-  if (el instanceof HTMLElement || el instanceof SVGElement) {
-    if (!keepColor) el.style.color = ''
-    el.style.transform = ''
-    el.style.opacity = ''
-    el.style.willChange = ''
-    el.style.clipPath = ''
+  if ('style' in el) {
+    const styled = el as HTMLElement | SVGElement
+    if (!keepColor) styled.style.color = ''
+    styled.style.transform = ''
+    styled.style.opacity = ''
+    styled.style.willChange = ''
+    styled.style.clipPath = ''
   }
   for (const child of Array.from(el.children)) stripSymbolAttributes(child, keepColor)
 }

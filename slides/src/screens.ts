@@ -7,6 +7,7 @@
 // window opens on the current display; the presenter drags it to a second
 // screen — we deliberately do NOT request the "window management" permission.
 import { mountHints } from './editor/hints'
+import { audienceWindowFeatures } from './audiencewindow'
 
 /** macOS is the platform whose exclusive fullscreen Space traps a popup opened
  *  after the slides go fullscreen — so notes must be opened first there. */
@@ -54,13 +55,29 @@ export function setSpeakerWindow(w: Window | null): void {
   watchSpeaker()
 }
 
+/** Copy the app's stylesheets (including injected @font-face rules) into a popup window. */
+export function copyStylesToWindow(w: Window): void {
+  const d = w.document
+  if (!d.head.querySelector('style:not(#bento-fonts), link[rel="stylesheet"]')) {
+    for (const st of document.querySelectorAll('style:not(#bento-fonts), link[rel="stylesheet"]')) {
+      d.head.appendChild(d.importNode(st, true))
+    }
+  }
+  const srcFonts = document.getElementById('bento-fonts')
+  const dstFonts = d.getElementById('bento-fonts')
+  if (srcFonts) {
+    if (!dstFonts) d.head.appendChild(d.importNode(srcFonts, true))
+    else if (dstFonts.textContent !== srcFonts.textContent) dstFonts.textContent = srcFonts.textContent
+  } else {
+    dstFonts?.remove()
+  }
+}
+
 /** Copy the app's <style>s and set the body of a speaker window. */
 export function paintSpeaker(w: Window, title: string, bodyHtml: string): void {
   const d = w.document
   d.title = title
-  if (!d.head.querySelector('style')) {
-    for (const st of document.querySelectorAll('style')) d.head.appendChild(d.importNode(st, true))
-  }
+  copyStylesToWindow(w)
   d.body.className = 'bento-speaker'
   d.body.innerHTML = bodyHtml
   hintWindow(w)
@@ -105,4 +122,49 @@ export function openSpeakerWindow(title: string, bodyHtml: string): Window | nul
 export function speakerIdleBody(title: string, message: string): string {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
   return `<div class="sv-idle"><div class="sv-idle-title">${esc(title)}</div><p class="sv-idle-msg">${esc(message)}</p></div>`
+}
+
+// --- audience window (dual-monitor presenter mode, #959) --------------------
+
+let audienceWin: Window | null = null
+
+/** The live audience popup window, or null if none is open. */
+export function audienceWindow(): Window | null {
+  return audienceWin && !audienceWin.closed ? audienceWin : null
+}
+
+/** Register or clear the active audience popup window. */
+export function setAudienceWindow(w: Window | null): void {
+  audienceWin = w
+}
+
+/** Prepare an audience popup window with the app's styles, fonts, and clean stage body. */
+export function paintAudience(w: Window, title: string): void {
+  const d = w.document
+  d.title = title
+  if (document.documentElement.lang) d.documentElement.lang = document.documentElement.lang
+  if (document.documentElement.dir) d.documentElement.dir = document.documentElement.dir
+  const theme = document.documentElement.getAttribute('data-theme')
+  if (theme) d.documentElement.setAttribute('data-theme', theme)
+  copyStylesToWindow(w)
+  d.body.className = 'bento-audience'
+  d.body.innerHTML = ''
+}
+
+/** Open (or reuse) the clean audience slide window on the current display.
+ *  MUST be called synchronously inside a user gesture (window.open). The
+ *  presenter drags it to an external display and fullscreens it there — we
+ *  deliberately do NOT request the "window management" permission.
+ *  Returns null if the popup was blocked. */
+export function openAudienceWindow(title: string): Window | null {
+  if (audienceWin && !audienceWin.closed) {
+    paintAudience(audienceWin, title)
+    audienceWin.focus()
+    return audienceWin
+  }
+  const w = window.open('', 'bento-audience', audienceWindowFeatures(screen.availWidth, screen.availHeight))
+  if (!w) return null
+  paintAudience(w, title)
+  audienceWin = w
+  return w
 }

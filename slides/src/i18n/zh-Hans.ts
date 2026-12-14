@@ -1319,4 +1319,12 @@ export const zhHans: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "整个演示文稿适用。在编辑器顶栏中代替 bento/slides 标志显示的图片，保存在文件中。",
   "Optional. Used instead of Logo when the editor is dark.": "可选。编辑器为深色时代替“标志”使用。",
   "Kept because someone else changed it": "已保留，因为其他人更改了它",
+  "Present in audience window": "在观众窗口中演示",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "在单独窗口中打开幻灯片以投屏到投影仪或副屏，并将演讲者视图保留在此窗口。",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "无法打开观众窗口 — 请允许此站点的弹出窗口。",
+  "Audience view": "观众视图",
+  "White screen (W)": "白屏 (W)",
+  "White screen — and back": "白屏 — 再返回",
+  "Fullscreen": "全屏",
+  "End the show (Esc)": "结束演示 (Esc)",
 }

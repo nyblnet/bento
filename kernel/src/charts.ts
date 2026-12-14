@@ -747,7 +747,9 @@ export function mountChart(
   duration?: number,
 ): () => void {
   host.innerHTML = ''
-  if (getComputedStyle(host).position === 'static') host.style.position = 'relative'
+  const hostDoc = host.ownerDocument ?? document
+  const hostWin = hostDoc.defaultView ?? window
+  if (hostWin.getComputedStyle(host).position === 'static') host.style.position = 'relative'
   const w = el.w, h = el.h
   const option = el.option as Opt
   const view: View = { start: 0, end: 1 }
@@ -764,11 +766,11 @@ export function mountChart(
 
   // tooltip overlay — FIXED to the viewport and parented to <body>, so it is
   // immune to the slide's transform scale and to sibling stacking order
-  const tipEl = document.createElement('div')
+  const tipEl = hostDoc.createElement('div')
   tipEl.style.cssText =
     'position:fixed;pointer-events:none;z-index:10000;display:none;background:rgba(18,26,40,0.92);color:#fff;' +
     'font-size:12px;line-height:1.5;padding:6px 10px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%)'
-  document.body.appendChild(tipEl)
+  hostDoc.body.appendChild(tipEl)
 
   const digestNow = () => digest(option, w, h)
 
@@ -800,7 +802,7 @@ export function mountChart(
   function showTip(title: string, rows: Array<{ name: string; value?: string; color: string }>, x: number, y: number) {
     // in fullscreen, only the fullscreened element's subtree paints — the
     // tip must live inside it (fixed coords stay viewport-correct)
-    const tipHost = document.fullscreenElement ?? document.body
+    const tipHost = hostDoc.fullscreenElement ?? hostDoc.body
     if (tipEl.parentElement !== tipHost) tipHost.appendChild(tipEl)
     tipEl.innerHTML =
       (title ? `<b>${escapeHtml(title)}</b><br>` : '') +
@@ -811,7 +813,7 @@ export function mountChart(
     tipEl.style.display = 'block'
     // clamp within the viewport; flip below the cursor near the top edge
     const tw = tipEl.offsetWidth
-    const cx = Math.max(tw / 2 + 6, Math.min(window.innerWidth - tw / 2 - 6, x))
+    const cx = Math.max(tw / 2 + 6, Math.min(hostWin.innerWidth - tw / 2 - 6, x))
     const th = tipEl.offsetHeight
     const above = y - th - 14 >= 4
     tipEl.style.transform = above ? 'translate(-50%,-110%)' : 'translate(-50%,14px)'
@@ -820,6 +822,7 @@ export function mountChart(
   }
 
   // inside dataZoom: wheel to zoom, drag to pan
+  let cleanupPan: (() => void) | undefined
   if (digestNow().zoomable && !digestNow().isPie) {
     host.addEventListener('wheel', (ev) => {
       ev.preventDefault()
@@ -836,7 +839,7 @@ export function mountChart(
     }, { passive: false })
     let panFrom: { x: number; s: number; e: number } | null = null
     host.addEventListener('mousedown', (ev) => { panFrom = { x: ev.clientX, s: view.start, e: view.end } })
-    window.addEventListener('mousemove', (ev) => {
+    const onPanMove = (ev: MouseEvent) => {
       if (!panFrom || disposed) return
       const rect = host.getBoundingClientRect()
       const dx = (ev.clientX - panFrom.x) / rect.width
@@ -846,8 +849,14 @@ export function mountChart(
       view.start = s
       view.end = s + span
       draw(option)
-    })
-    window.addEventListener('mouseup', () => { panFrom = null })
+    }
+    const onPanUp = () => { panFrom = null }
+    hostWin.addEventListener('mousemove', onPanMove)
+    hostWin.addEventListener('mouseup', onPanUp)
+    cleanupPan = () => {
+      hostWin.removeEventListener('mousemove', onPanMove)
+      hostWin.removeEventListener('mouseup', onPanUp)
+    }
   }
 
   // entrance / transition
@@ -881,6 +890,7 @@ export function mountChart(
 
   return () => {
     disposed = true
+    cleanupPan?.()
     anim.killTweensOf(clock)
     tipEl.remove()
     delete (host as HTMLElement & { __bentoChart?: unknown }).__bentoChart

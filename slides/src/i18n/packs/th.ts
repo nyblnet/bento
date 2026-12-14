@@ -1386,4 +1386,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "ใช้กับทั้งงานนำเสนอ รูปภาพที่แสดงในแถบด้านบนของตัวแก้ไขแทนเครื่องหมาย bento/slides จะถูกเก็บไว้ในไฟล์",
   "Optional. Used instead of Logo when the editor is dark.": "ไม่บังคับ ใช้แทนโลโก้เมื่อตัวแก้ไขเป็นแบบมืด",
   "Kept because someone else changed it": "เก็บไว้ เพราะมีคนอื่นเปลี่ยนแปลงแล้ว",
+  "Present in audience window": "นำเสนอในหน้าต่างผู้ชม",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "เปิดสไลด์ในหน้าต่างแยกสำหรับโปรเจกเตอร์หรือจอที่สอง และเก็บมุมมองผู้บรรยายไว้ที่หน้าต่างนี้",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "เปิดหน้าต่างผู้ชมไม่ได้ — อนุญาตป็อปอัปสำหรับเว็บไซต์นี้",
+  "Audience view": "มุมมองผู้ชม",
+  "White screen (W)": "จอขาว (W)",
+  "White screen — and back": "จอขาว — และกลับมา",
+  "Fullscreen": "เต็มจอ",
+  "End the show (Esc)": "จบการนำเสนอ (Esc)",
 }

@@ -1395,4 +1395,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "পুরো ডেকের জন্য। এডিটরের উপরের বারে bento/slides চিহ্নের জায়গায় দেখানো একটি ছবি। এটি ফাইলে সংরক্ষিত থাকে।",
   "Optional. Used instead of Logo when the editor is dark.": "ঐচ্ছিক। এডিটর গাঢ় থাকলে লোগোর বদলে ব্যবহৃত হয়।",
   "Kept because someone else changed it": "রাখা হয়েছে, কারণ অন্য কেউ এটি পরিবর্তন করেছেন",
+  "Present in audience window": "দর্শক উইন্ডোতে প্রেজেন্ট করুন",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "প্রজেক্টর বা দ্বিতীয় স্ক্রিনের জন্য আলাদা উইন্ডোতে স্লাইড খোলে এবং এখানে স্পিকার ভিউ রাখে।",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "দর্শক উইন্ডো খোলা গেল না — এই সাইটের জন্য পপ-আপ চালু করুন।",
+  "Audience view": "দর্শক ভিউ",
+  "White screen (W)": "সাদা স্ক্রিন (W)",
+  "White screen — and back": "সাদা পর্দা — এবং ফেরা",
+  "Fullscreen": "ফুলস্ক্রিন",
+  "End the show (Esc)": "শো শেষ করুন (Esc)",
 }

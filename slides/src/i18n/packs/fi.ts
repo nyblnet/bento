@@ -1389,4 +1389,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Koko esitykselle. Kuva, joka näkyy editorin yläpalkissa bento/slides-merkin tilalla. Se tallennetaan tiedostoon.",
   "Optional. Used instead of Logo when the editor is dark.": "Valinnainen. Käytetään Logon sijaan, kun editori on tumma.",
   "Kept because someone else changed it": "Säilytetty, koska joku muu muutti sitä",
+  "Present in audience window": "Esitä yleisöikkunassa",
+  "Opens the slides in a separate window for a projector or second screen, and keeps speaker view here.": "Avaa diat erilliseen ikkunaan projektoria tai toista näyttöä varten ja pitää esittäjänäkymän tässä.",
+  "Couldn’t open the audience window — allow pop-ups for this site.": "Yleisöikkunaa ei voitu avata — salli ponnahdusikkunat tälle sivustolle.",
+  "Audience view": "Yleisönäkymä",
+  "White screen (W)": "Valkoinen näyttö (W)",
+  "White screen — and back": "Valkoinen ruutu — ja takaisin",
+  "Fullscreen": "Koko näyttö",
+  "End the show (Esc)": "Lopeta esitys (Esc)",
 }

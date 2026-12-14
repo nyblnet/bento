@@ -1771,7 +1771,7 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
      prints. reveal.css's paper stylesheet used to do this for us; the shell no
      longer ships it (reveal-lite.ts), so it is said here. */
   html, body { height: auto; overflow: visible; }
-  #app, #bento-splash, .bento-present-overlay, .ed-toast { display: none !important; }
+  #app, #bento-splash, .bento-present-overlay, .bento-speaker-overlay, .ed-toast { display: none !important; }
   #bento-print { display: block; }
   @page { size: 1600px 900px; margin: 0; }
   #bento-print .bp-page {
@@ -1801,7 +1801,7 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
 }
 .moveable-control-box .moveable-rotation { height: 18px !important; }
 
-/* ————— speaker view popup ————— */
+/* ————— speaker view (popup OR main-window overlay in dual-window mode) ————— */
 .bento-speaker {
   margin: 0;
   background: #14181d;
@@ -1812,6 +1812,51 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
+}
+.bento-speaker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100vh;
+}
+/* audience popup window (dual-monitor presenter mode, #959) */
+.bento-audience {
+  margin: 0;
+  padding: 0;
+  background: #000;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+}
+.bento-audience-fs {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 58;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  background: rgb(18 26 40 / 0.86);
+  color: #f2f0ea;
+  font: 500 13px/1.2 system-ui, -apple-system, sans-serif;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.45);
+  cursor: pointer;
+  transition: opacity 0.25s ease, background 0.15s ease;
+}
+.bento-audience-fs:hover { background: rgb(28 38 56 / 0.95); }
+.bento-audience-fs.idle { opacity: 0; pointer-events: none; }
+.bento-audience-fs[hidden] { display: none; }
+.bento-audience-fs kbd {
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
 }
 /* idle placeholder shown before/after a presentation drives the notes window */
 .sv-idle {
@@ -1855,6 +1900,38 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
 .sv-btn:hover:not([disabled]) { background: #2a323c; color: #fff; }
 .sv-btn[disabled] { opacity: 0.35; cursor: default; }
 .sv-btn.active { background: var(--accent); border-color: var(--accent); color: #14181d; }
+.sv-btn-exit {
+  width: auto;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f3f6fa;
+  background: #28303b;
+  border-color: #3a4555;
+}
+.sv-btn-exit:hover:not([disabled]) { background: #35404f; color: #fff; }
+.bento-speaker.laser-enabled .sv-current .bento-slide,
+.bento-speaker.laser-enabled .sv-current .bento-slide * {
+  cursor: crosshair !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sv-laser-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid rgb(255 255 255 / 0.94);
+  border-radius: 50%;
+  background: #ef252f;
+  box-shadow: 0 0 8px rgb(239 37 47 / 0.9);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+}
+.sv-laser-dot[hidden] { display: none; }
+.sv-current .bento-step-pending { opacity: 0.22 !important; }
 .sv-main { display: grid; grid-template-columns: minmax(0, 3fr) 22px minmax(0, 2fr); padding: 14px 22px; flex: 1; min-height: 0; }
 .sv-main.sv-single-pane { grid-template-columns: minmax(0, 1fr); }
 .sv-current { min-width: 0; min-height: 0; container-type: size; }
@@ -1983,12 +2060,15 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
 .ed-le-anchor { transition: r 0.08s ease; }
 .ed-le-anchor:hover { fill: #eaf1ff; }
 
-/* audience blackout — a plain black cover over the slides overlay */
+/* audience blackout / whiteout — a plain cover over the slides overlay */
 .bento-blackout {
   position: absolute;
   inset: 0;
   z-index: 60;
   background: #000;
+}
+.bento-blackout.bento-curtain-white {
+  background: #fff;
 }
 .bento-blackout[hidden] { display: none; }
 /* Reveal steps (fx.step): an element whose step has not come yet. Visibility,
