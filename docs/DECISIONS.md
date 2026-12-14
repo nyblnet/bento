@@ -18677,3 +18677,23 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-10 — bento/type: the bar takes slides' arrangement
+
+- **Decision (type, following slides' 2026-10-30 "three kinds" ruling).** type's bar has slides' three zones: the
+  document (the wordmark, which opens the File menu; the title; undo and redo), the tools (paragraph style,
+  bold, italic, underline, link, Insert, comment, find), and output and the app (print, Share, Save ▾, the
+  shortcut sheet, Settings). The File menu holds what acts on the document: start from scratch, print or PDF,
+  snapshot, review, sign, the registered document actions, and About. Save ▾ holds only ways to save. The ⋯
+  menu exists only at the fold tier.
+- **Settings is the app's, About is the file's.** Language, theme and your name moved from About into Settings
+  (⚙, ⌘,). type had no language picker before; choosing one reloads the file when nothing is unsaved, and
+  otherwise applies at the next open.
+- **Panel toggles are edge tabs**, as in slides: a chevron on each side panel's edge, docked to the screen edge
+  when the panel is closed, with `[` and `]` unchanged. At 1024px the two bar buttons were what pushed the
+  tools under the right-hand cluster.
+- **The status line is a pill** in the page area's corner (pages, words, notes), where slides keeps its zoom
+  pill. The layout time is in its tooltip.
+- Guarded by `scripts/test-type-boot-browser.mjs` (the bar's rows: style and bold change the model, start from
+  scratch undoes in one step, no control overlaps or leaves the screen at 1024 and 390px) and
+  `scripts/test-type-fields-browser.mjs` (Settings' fields wear the field look).

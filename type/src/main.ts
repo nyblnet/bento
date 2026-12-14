@@ -16,7 +16,11 @@ import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFn
 import './registry.ts';   // side-effect: every feature module registers itself
 import { i18nApi } from '../../kernel/src/i18n.ts';
 import { openAbout } from './about.ts';
-import { startTheme, setTheme, themeChoice, type ThemeChoice } from '../../kernel/src/theme.ts';
+import { startTheme } from '../../kernel/src/theme.ts';
+import { openSettings, openShortcuts } from './appdialogs.ts';
+import { mountHints } from './hints.ts';
+import { MARK_TOOLS } from './marks.ts';
+import type { BlockKind } from './model.ts';
 import { parseDoc, emptyDoc, uid, wordCount, withoutEmbeddedCaps, FORMAT, type TypeDoc } from './model.ts';
 import { gateRestored } from './restoregate.ts';
 import { Store } from './store.ts';
@@ -126,39 +130,46 @@ if (parsed.ok) {
 const app = document.getElementById('app')!;
 app.innerHTML = `
   <header class="t-bar">
-    <button id="mark" class="t-mark" type="button">
-      <svg class="t-mark-svg" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
-        <rect width="32" height="32" rx="7" fill="#16273E"/>
-        <rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>
-        <rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>
-        <rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>
-      </svg><b class="t-mark-word">bento<span>/</span>type</b>
-    </button>
-    <button id="sidebar" class="t-btn" type="button"></button>
-    <input id="doctitle" class="t-doctitle" spellcheck="false">
-    <span class="t-status" id="status"></span>
-
-    <div class="t-right">
-      <div class="t-group" id="gFormat"></div>
-      <div class="t-group" id="gInsert"></div>
-      <div class="t-group" id="gReview"></div>
-      <div class="t-group">
+    <div class="t-zone-doc">
+      <div class="t-menuwrap">
+        <button id="mark" class="t-mark" type="button" aria-haspopup="menu">
+          <svg class="t-mark-svg" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#16273E"/>
+            <rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>
+            <rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>
+            <rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>
+          </svg><b class="t-mark-word">bento<span>/</span>type</b>
+        </button>
+        <div class="t-menu t-menu-start" id="fileMenu" role="menu" hidden></div>
+      </div>
+      <input id="doctitle" class="t-doctitle" spellcheck="false">
+      <div class="t-group t-history">
         <button id="undo" class="t-btn" type="button"></button>
         <button id="redo" class="t-btn" type="button"></button>
       </div>
-      <button id="props" class="t-btn" type="button"></button>
-      <button id="theme" class="t-btn" type="button"></button>
-      <button id="save" class="t-btn t-primary" type="button"></button>
-      <div class="t-menuwrap">
-        <button id="more" class="t-btn" type="button"></button>
-        <div class="t-menu" id="moreMenu" hidden>
-          <button id="snap" type="button"></button>
-          <button id="review" type="button"></button>
-          <button id="sign" type="button"></button>
-          <div class="t-menu-sep"></div>
-          <button id="print" type="button"></button>
-          <button id="about" type="button"></button>
+    </div>
+    <div class="t-zone-tools">
+      <div class="t-group" id="gText"></div>
+      <div class="t-group" id="gFormat"></div>
+      <div class="t-group" id="gInsert"></div>
+      <div class="t-group" id="gReview"></div>
+    </div>
+    <div class="t-right">
+      <button id="print" class="t-btn" type="button"></button>
+      <div class="t-split" id="saveSplit">
+        <button id="save" class="t-btn" type="button"></button>
+        <div class="t-menuwrap">
+          <button id="saveMore" class="t-btn t-split-caret" type="button" aria-haspopup="menu"><span class="t-caret" aria-hidden="true">▾</span></button>
+          <div class="t-menu" id="saveMenu" role="menu" hidden></div>
         </div>
+      </div>
+      <div class="t-group t-app">
+        <button id="keys" class="t-btn" type="button"></button>
+        <button id="prefs" class="t-btn" type="button"></button>
+      </div>
+      <div class="t-menuwrap t-more">
+        <button id="more" class="t-btn" type="button"></button>
+        <div class="t-menu" id="moreMenu" role="menu" hidden></div>
       </div>
     </div>
   </header>
@@ -193,9 +204,14 @@ app.innerHTML = `
       </div>
       <div class="t-panel" data-panel="sources"><div id="citeHost"></div></div>
     </div>
-    <div class="t-scroll"><div class="t-wrap">
-      <div class="t-paper" id="paper"></div><div class="t-deco" id="deco"></div>
-    </div></div>
+    <div class="t-centre">
+      <div class="t-scroll"><div class="t-wrap">
+        <div class="t-paper" id="paper"></div><div class="t-deco" id="deco"></div>
+      </div></div>
+      <div class="t-corner"><span class="t-status" id="status"></span></div>
+      <button id="sidebar" class="t-edge t-edge-l" type="button"></button>
+      <button id="props" class="t-edge t-edge-r" type="button"></button>
+    </div>
     <aside class="t-props" id="propsPanel"></aside>
   </div>`;
 
@@ -230,21 +246,32 @@ const label = (id: string, html: string, tip: string, text = '') => {
 // icon-legible verb with a universally-read glyph, so it stays icon-only and
 // leans on its tooltip. Breaking this into "some buttons happen to have text"
 // is how the bar drifted into its current mix with no rule at all.
-label('sidebar', ICONS.panelLeft, t('Outline — show or hide the document map'));
-label('props', ICONS.panelRight, t('Format — show or hide the properties panel'));
-// Strikethrough and code leave the BAR for the ⋯ menu: of the five character
-// formats they are the two nobody reaches for mid-sentence in the prose this
-// app is for, and bar width is the scarcest thing in the app.
+// The panels' show/hide lives ON their edges as chevron tabs, docked to the
+// screen edge when a panel is closed — slides' drawer pulls. The bar keeps its
+// width for the tools.
+label('sidebar', ICONS.chevron, t('Outline — show or hide the document map'));
+label('props', ICONS.chevron, t('Format — show or hide the properties panel'));
 label('undo', ICONS.undo, t('Undo (⌘Z)'));
 label('redo', ICONS.redo, t('Redo (⇧⌘Z)'));
 label('save', ICONS.save, t('Save (⌘S)'), t('Save'));
-label('more', ICONS.more, t('More — revisions, signing, print'));
-label('snap', ICONS.history, '', t('Snapshot'));
-label('review', ICONS.review, '', t('Review changes…'));
-label('sign', ICONS.sign, '', t('Sign…'));
-label('print', ICONS.print, '', t('Print or PDF…'));
-label('about', ICONS.sync, '', t('About bento/type'));
-byId('mark').title = t('About bento/type — version, updates, language');
+label('print', ICONS.print, t('Print or save as PDF (⌘P)'));
+// The app's own buttons, one cluster at the corner, as slides has them: how to
+// drive it and how it is set up for you — never the document's.
+label('keys', ICONS.keyboard, t('Keyboard shortcuts (⌘/)'));
+label('prefs', ICONS.settings, t('Settings — language, appearance, your name (⌘,)'));
+// These three fold into ⋯ on a narrow bar, where a menu row has no hover to
+// reveal a title: each carries a name that only a menu shows (.t-mlbl).
+for (const id of ['print', 'keys', 'prefs']) {
+  const m = document.createElement('span');
+  m.className = 't-mlbl';
+  m.textContent = byId(id).title.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+—.*$/, '');
+  byId(id).appendChild(m);
+}
+// ⋯ exists only once the bar is too narrow for its tools (fitBar's fold tier).
+label('more', ICONS.more, t('More actions'));
+byId('saveMore').title = t('Save options — a copy for yourself');
+byId('saveMore').setAttribute('aria-label', t('Save options — a copy for yourself'));
+byId('mark').title = t('File — new, print, review, signing, history, about');
 const showAbout = () => openAbout({
   store,
   pages: metrics.pages.length,
@@ -282,8 +309,6 @@ const showAbout = () => openAbout({
     schedule();
   },
 });
-byId('mark').addEventListener('click', showAbout);
-byId('about').addEventListener('click', showAbout);
 
 for (const [sub, text] of [['comments', t('Comments')], ['changes', t('Tracked changes')],
                            ['redline', t('Snapshot redline')], ['sigs', t('Signatures')]] as const) {
@@ -407,29 +432,157 @@ const mountInsertMenu = () => {
   host.appendChild(wrap);
 };
 
+/**
+ * THE TEXT GROUP — the style of the paragraph and the three character formats,
+ * in the bar. They are what a word processor is reached for mid-sentence, and
+ * a style that lived only in a panel closed by default was a style nobody
+ * found. The same lists the Format panel and the selection toolbar use
+ * (props.ts kinds, marks.ts MARK_TOOLS), so the three can never disagree.
+ */
+const STYLE_KINDS: Array<[BlockKind, () => string]> = [
+  ['para', () => t('Body')], ['h1', () => t('Title')], ['h2', () => t('Heading')],
+  ['h3', () => t('Subheading')], ['quote', () => t('Quote')],
+  ['ul', () => t('Bulleted list')], ['ol', () => t('Numbered list')],
+];
+const styleSel = document.createElement('select');
+styleSel.id = 'styleSel';
+styleSel.className = 't-style';
+styleSel.title = t('Paragraph style');
+styleSel.setAttribute('aria-label', t('Paragraph style'));
+for (const [kind, name] of STYLE_KINDS) {
+  const o = document.createElement('option');
+  o.value = kind;
+  o.textContent = name();
+  styleSel.appendChild(o);
+}
+// The caret the picker acts on. Choosing from a <select> moves focus off the
+// paper, so the block has to be remembered from before the press.
+let lastCaret: ReturnType<Editor['caret']> = null;
+document.addEventListener('selectionchange', () => {
+  const c = editor.caret();
+  if (c && paper.contains(document.activeElement)) lastCaret = c;
+});
+styleSel.addEventListener('change', () => {
+  const c = lastCaret;
+  if (!c) return;
+  paper.focus({ preventScroll: true });
+  editor.setCaret(c);
+  editor.setKind(styleSel.value as BlockKind);
+  editor.setCaret(c);
+});
+const markBtns = MARK_TOOLS.filter(m => m.t === 'b' || m.t === 'i' || m.t === 'u').map(m => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 't-btn';
+  b.id = `mark-${m.t}`;
+  b.innerHTML = m.icon + `<span class="t-mlbl">${m.title().replace(/\s*\([^)]*\)\s*$/, '')}</span>`;
+  b.title = m.title();
+  b.setAttribute('aria-pressed', 'false');
+  // mousedown, not click: the selection must survive pressing it
+  b.addEventListener('mousedown', e => { e.preventDefault(); editor.toggle(m.t); });
+  return [m.t, b] as const;
+});
+byId('gText').append(styleSel, ...markBtns.map(([, b]) => b));
+/** The bar's text group follows the caret: its style, and which marks are on. */
+const paintTextGroup = () => {
+  const c = editor.caret();
+  const blk = c ? store.block(c.id) : undefined;
+  const known = blk && STYLE_KINDS.some(([k]) => k === blk.kind);
+  styleSel.disabled = !known;
+  if (known) styleSel.value = blk!.kind;
+  const on = editor.activeMarks() as Set<string>;
+  for (const [mt, b] of markBtns) {
+    b.classList.toggle('on', on.has(mt));
+    b.setAttribute('aria-pressed', String(on.has(mt)));
+  }
+};
+
 mountTools('gFormat', 'format');
 mountInsertMenu();
 mountTools('gReview', 'review');
 
-// Menu rows keep a reference to their spec so their labels can be RE-READ when
-// the menu opens. A toggle's label is a function of state — "Hide comments"
-// becomes "Show comments" — and rendering it once at mount left it permanently
-// wrong after the first use, describing the action you had already taken.
-const menuRows: Array<[HTMLElement, ReturnType<typeof menuItems>[number]]> = [];
-for (const spec of menuItems()) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.innerHTML = (spec.icon ?? '') + `<span>${labelText(spec.label)}</span>`;
-  b.addEventListener('click', () => spec.run(featureCtx));
-  byId('moreMenu').insertBefore(b, byId('about'));
-  menuRows.push([b, spec]);
-}
-const refreshMenuLabels = () => {
-  for (const [b, spec] of menuRows) {
-    const span = b.querySelector('span');
-    if (span) span.textContent = labelText(spec.label);
+// ───────────────────────────────────────── the File menu, on the wordmark
+//
+// The suite's arrangement (slides, DECISIONS 2026-10-30): the wordmark opens
+// what acts on the DOCUMENT — new, export, review, history, about. Save ▾ holds
+// only the ways to save; the corner cluster is the app. It is REBUILT on every
+// open, because a row's label can be a function of state ("Hide comments"
+// becomes "Show comments") and a menu rendered once at mount describes the
+// action you already took.
+type Row = [icon: string, label: string, tip: string, run: () => void];
+const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
+  menu.replaceChildren();
+  for (const [cap, rows] of sections) {
+    if (!rows.length) continue;
+    if (cap) {
+      const c = document.createElement('div');
+      c.className = 't-menu-cap';
+      c.textContent = cap;
+      menu.appendChild(c);
+    }
+    for (const [icon, text, tip, run] of rows) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      // a row without an icon keeps the column, so every label starts on one edge
+      b.innerHTML = (icon || '<span class="t-ico"></span>') + `<span>${esc(text)}</span>`;
+      if (tip) b.title = tip;
+      b.addEventListener('click', () => { closeMenus(); run(); });
+      menu.appendChild(b);
+    }
   }
 };
+const fileSections = (): Array<[string, Row[]]> => [
+  [t('New'), [
+    [ICONS.template, t('Start from scratch…'),
+      t('Empty this document down to one blank paragraph. Keeps its title, styles and live session — ⌘Z undoes.'),
+      startFromScratch],
+  ]],
+  [t('Export'), [
+    [ICONS.print, t('Print or PDF…'), t('Your browser’s print dialog saves a PDF — with the same page breaks you see here.'), () => doPrint()],
+  ]],
+  [t('Review'), [
+    [ICONS.history, t('Snapshot'), t('Keep this version, to compare against later'), () => takeSnapshot(featureCtx)],
+    [ICONS.review, t('Review changes…'), t('Show what changed since the last snapshot, and accept or reject each change'), () => startReview(featureCtx)],
+    [ICONS.sign, t('Sign…'), t('Sign this exact text with this device’s key'), () => void signNow()],
+    ...menuItems().map(spec => [spec.icon ?? '', labelText(spec.label), '', () => spec.run(featureCtx)] as Row),
+  ]],
+  [t('Document'), [
+    [ICONS.info, t('About bento/type'), t('Version, updates, this file, version history, the document as JSON'), () => showAbout()],
+  ]],
+];
+const saveSections = (): Array<[string, Row[]]> => [
+  ['', [
+    [ICONS.copy, t('Save a copy…'), t('A backup of this document for yourself — same document, same live session (⇧⌘S)'), () => void save(true)],
+  ]],
+];
+
+const MENUS: Array<[trigger: string, menu: string, fill: () => void]> = [
+  ['mark', 'fileMenu', () => fillMenu(byId('fileMenu'), fileSections())],
+  ['saveMore', 'saveMenu', () => fillMenu(byId('saveMenu'), saveSections())],
+];
+function closeMenus() {
+  for (const [trig, id] of MENUS) {
+    byId(id).hidden = true;
+    byId(trig).setAttribute('aria-expanded', 'false');
+  }
+  byId('moreMenu').hidden = true;
+}
+for (const [trig, id, fill] of MENUS) {
+  byId(trig).setAttribute('aria-expanded', 'false');
+  byId(trig).addEventListener('click', e => {
+    e.stopPropagation();
+    const menu = byId(id);
+    const opening = menu.hidden;
+    closeMenus();
+    if (!opening) return;
+    fill();
+    menu.hidden = false;
+    byId(trig).setAttribute('aria-expanded', 'true');
+  });
+}
+document.addEventListener('click', closeMenus);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
 /**
  * Size the bar by MEASURING it, not by width breakpoints.
@@ -468,11 +621,16 @@ const ALL_BAR_CLASSES = [...TIERS, 't-bar-micro'];
 // as a plain menu ROW, never a second floater). Reparenting the SAME button
 // nodes (not clones) keeps every listener intact for free.
 const FOLD_GROUPS = ['gFormat', 'gReview'];
+// …and the corner's single buttons, which are plain actions too. Insert stays
+// in the bar (a dropdown); the style picker and B/I/U drop out at this tier
+// (styles.css) — the selection toolbar and the Format panel both carry them.
+const FOLD_SINGLES = ['print', 'keys', 'prefs'];
 const foldHome = new WeakMap<HTMLElement, HTMLElement>();
+const foldNext = new WeakMap<HTMLElement, Node | null>();
 const foldSep = document.createElement('div');
 foldSep.className = 't-menu-sep';
 foldSep.hidden = true;
-byId('moreMenu').insertBefore(foldSep, byId('snap'));
+byId('moreMenu').appendChild(foldSep);
 let barFolded = false;
 function setBarFolded(next: boolean) {
   if (next === barFolded) return;
@@ -487,14 +645,26 @@ function setBarFolded(next: boolean) {
         menu.insertBefore(btn, foldSep);
       }
     }
-    foldSep.hidden = false;
+    for (const id of FOLD_SINGLES) {
+      const btn = document.getElementById(id);
+      if (!btn?.parentElement) continue;
+      foldHome.set(btn, btn.parentElement);
+      foldNext.set(btn, btn.nextSibling);
+      menu.insertBefore(btn, foldSep);
+    }
+    // nothing follows the folded tools, so no rule after them
+    foldSep.hidden = true;
   } else {
     // Walk the menu in DOM order so buttons land back in the same relative
     // order they left it, and only touch the ones THIS moved (foldHome is
     // empty for the menu's own static rows).
     for (const btn of [...menu.children] as HTMLElement[]) {
       const home = foldHome.get(btn);
-      if (home) { home.appendChild(btn); foldHome.delete(btn); }
+      if (!home) continue;
+      // a single goes back BEFORE the sibling it left (its group has others)
+      const next = foldNext.get(btn);
+      if (next && next.parentNode === home) home.insertBefore(btn, next); else home.appendChild(btn);
+      foldHome.delete(btn); foldNext.delete(btn);
     }
     foldSep.hidden = true;
   }
@@ -620,14 +790,14 @@ const paintToolStates = () => {
   }
 };
 
-// the ⋯ menu — secondary actions, off the bar but one click away
+// the ⋯ menu — present only at the fold tier, holding what the bar gave up
 const moreMenu = byId('moreMenu');
 byId('more').addEventListener('click', e => {
   e.stopPropagation();
-  if (moreMenu.hidden) refreshMenuLabels();
-  moreMenu.hidden = !moreMenu.hidden;
+  const opening = moreMenu.hidden;
+  closeMenus();
+  moreMenu.hidden = !opening;
 });
-document.addEventListener('click', () => { moreMenu.hidden = true; });
 moreMenu.addEventListener('click', () => { moreMenu.hidden = true; });
 
 
@@ -671,13 +841,16 @@ paper.addEventListener('t-relayout', () => schedule());
 
 const paint = () => {
   const d = store.doc;
+  const n = metrics.pages.length || 1;
+  const words = wordCount(d);
   const notes = Object.keys(d.footnotes).length;
-  statEl.textContent =
-    `${metrics.pages.length || 1} ${metrics.pages.length === 1 ? 'page' : 'pages'}` +
-    ` · ${wordCount(d).toLocaleString()} words` +
-    (notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : '') +
-    ` · ${metrics.ms.toFixed(0)}ms` +
-    (loadNote ? ` · ${loadNote}` : '');
+  statEl.textContent = [
+    n === 1 ? t('1 page') : t('{n} pages', { n }),
+    words === 1 ? t('1 word') : t('{n} words', { n: words.toLocaleString() }),
+    ...(notes ? [notes === 1 ? t('1 note') : t('{n} notes', { n: notes })] : []),
+  ].join(' · ');
+  // the layout time is for the curious, not the status line
+  statEl.title = t('Laid out in {ms} ms', { ms: metrics.ms.toFixed(0) }) + (loadNote ? ` · ${loadNote}` : '');
 };
 
 const refresh = () => { markDirty(); paint(); schedule(); };
@@ -697,6 +870,7 @@ store.on(refresh);
 editor.onSelection = (active) => {
   void active;
   paintToolStates();
+  paintTextGroup();
   for (const f of selectionFns()) f(featureCtx);
 };
 // A list button TOGGLES: pressing Bulleted list on an item that is already
@@ -815,8 +989,6 @@ function buildOutline() {
 // `buildReview` here that painted into review.ts's `reviewPanel` and erased
 // review.ts's live tracked-changes list every time a redline change was
 // resolved. This wiring is just the two static ⋯-menu buttons calling in.
-document.getElementById('snap')!.addEventListener('click', () => takeSnapshot(featureCtx));
-document.getElementById('review')!.addEventListener('click', () => startReview(featureCtx));
 
 // ─────────────────────────────────────────────────────────── signatures
 
@@ -858,7 +1030,7 @@ async function devicePub(): Promise<string | null> {
 const fingerprint = (pub: string) =>
   pub.replace(/[^a-zA-Z0-9]/g, '').slice(0, 24).match(/.{1,4}/g)!.join(' ').toUpperCase();
 
-document.getElementById('sign')!.addEventListener('click', async () => {
+async function signNow() {
   let who = '';
   try { who = localStorage.getItem('bento-type-name') ?? ''; } catch { /* ignore */ }
   const name = window.prompt('Your name, shown beside the signature', who);
@@ -884,7 +1056,7 @@ document.getElementById('sign')!.addEventListener('click', async () => {
   store.commit(d => { d.signatures[id] = entry; }, { undoable: false });
   markDirty(); showTab('sigs'); await paintSigs();
   toast('Signed');
-});
+}
 
 /** Each history line as a LITERAL t() call, so the i18n sweep finds them. */
 function historyLabel(line: HistoryLine): string {
@@ -998,7 +1170,9 @@ function paintTitle() {
   // first time the dirty flag moved — which is every document, immediately.
   const lbl = btn.querySelector('.t-lbl');
   if (lbl) lbl.textContent = dirty ? t('Save') : t('Saved');
-  btn.classList.toggle('t-primary', dirty);
+  // Save is ink-filled always (the suite's ruling D1); the amber dot on its
+  // corner is what says there is something to save.
+  btn.classList.toggle('t-dirty', dirty);
   // These two were the ONLY strings the pseudo-locale audit caught, and the
   // reason is worth keeping: this function had a local `const t` holding the
   // document title, which shadowed the imported t(). The sweep could not have
@@ -1051,41 +1225,42 @@ addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); doPrint(); }
 });
 
-// theme picker — cycles auto → light → dark, and says which it is
-//
-// Same recipe as icons.ts (24x24 box, 16px render, stroke currentColor at
-// width 2, round caps/joins) kept local rather than added to that file:
-// only this button needs it, and icons.ts is a different owner's file.
-const themeSvg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const THEME_ICON: Record<ThemeChoice, string> = {
-  auto: themeSvg('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"/>'),
-  light: themeSvg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.5 1.5M17.6 17.6l1.5 1.5M2 12h2M20 12h2M4.9 19.1l1.5-1.5M17.6 6.4l1.5-1.5"/>'),
-  dark: themeSvg('<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/>'),
-};
-// A FUNCTION, not a const object. Built at import time these three froze in
-// whatever locale was current before the viewer's own was resolved — the rule
-// i18n.ts states and the reason every registered label here is lazy.
-const themeText = (c: ThemeChoice): string =>
-  ({ auto: t('Auto'), light: t('Light'), dark: t('Dark') })[c];
-// This is control (1) of the label rule above: the face has to say what the
-// NEXT click leaves the app in, not just "theme", so it keeps its text label
-// like Save/Saved does.
-const paintTheme = () => {
-  const choice = themeChoice();
-  label('theme', THEME_ICON[choice],
-    t('Theme: {mode} — click to cycle auto/light/dark', { mode: themeText(choice) }),
-    themeText(choice));
-};
-byId('theme').addEventListener('click', () => {
-  const order: ThemeChoice[] = ['auto', 'light', 'dark'];
-  const next = order[(order.indexOf(themeChoice()) + 1) % order.length];
-  setTheme(next);
-  paintTheme();
-  // the page shadow and grid change with the theme, so re-measure
-  repaginate();
+/**
+ * Start from scratch — one blank paragraph, in THIS file. Keeps the document's
+ * identity, title, styles, page setup and live session, so it is the same
+ * document emptied, not a new one; one ⌘Z brings everything back. No dialog:
+ * an undoable action does not need a question in front of it.
+ */
+function startFromScratch() {
+  const id = uid();
+  store.breakRun();
+  store.commit(d => { d.body = [{ id, kind: 'para', text: '' }]; });
+  editor.render();
+  paper.focus({ preventScroll: true });
+  editor.setCaret({ id, at: 0 });
+  schedule();
+  toast(t('A blank page — ⌘Z brings the text back'));
+}
+
+// ─────────────────────────────────────────── the corner: shortcuts, settings
+const showSettings = () => openSettings({ onTheme: () => repaginate(), isDirty: () => dirty });
+byId('keys').addEventListener('click', () => openShortcuts());
+byId('prefs').addEventListener('click', showSettings);
+addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.altKey && (e.key === '/' || e.key === '?')) { e.preventDefault(); openShortcuts(); return; }
+  if (mod && !e.altKey && !e.shiftKey && e.key === ',') { e.preventDefault(); showSettings(); return; }
+  // a bare ? opens the sheet too, as in slides — but never while typing
+  if (e.key === '?' && !mod) {
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))) return;
+    e.preventDefault(); openShortcuts();
+  }
 });
-paintTheme();
+
+// One tooltip for the whole chrome — the suite's (hints.ts): dark, after a
+// short rest, with the shortcut set apart as key caps.
+mountHints(document.body, new AbortController().signal);
 
 repaginate();
 dirty = false; paintTitle();
@@ -1139,6 +1314,10 @@ dirty = false; paintTitle();
 // not have that. It opens on ] or the toolbar button, and slides makes the same
 // trade on a phone by booting with both panels collapsed.
 if (window.innerWidth < 1566) document.querySelector('.t-main')!.classList.add('t-props-off');
+// A phone starts on the PAGE, as slides does below 700px: the outline is one
+// tap away (the bar's panel button, or [), and opening on half a page of it
+// left a 200px sliver of document.
+if (window.innerWidth < 700) document.querySelector('.t-main')!.classList.add('t-side-off');
 
 for (const f of readyFns()) f(featureCtx);
 // Live collaboration (bento-sync) — dormant unless the doc carries collab

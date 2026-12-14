@@ -139,7 +139,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // ever appeared. A lookup that returns null behind a truthiness guard is the
   // recurring way chrome goes missing here without anything looking broken.
   const bar = document.querySelector('.t-bar');
-  const spacer = document.querySelector('#theme') ?? document.querySelector('#save');
+  const spacer = document.querySelector('#saveSplit') ?? document.querySelector('#save');
   const presenceBox = el('div', 'tc-presence');
   const wrap = el('div', 'tc-wrap');
   const shareB = el('button', 'tc-share-btn');
