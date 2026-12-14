@@ -408,6 +408,19 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **Formatting is one click from the cell.** The top bar has a format strip:
+  bold, italic, underline, text colour and fill (a palette, No colour, or any
+  colour), alignment and wrap, borders, currency, percent, thousands, and
+  fewer or more decimal places, plus Clear formatting. It works on a
+  spreadsheet and on a dataset, on every selected cell at once, and one Undo
+  takes a click back. The currency button writes the currency the workbook
+  already uses (a £ workbook stays in £ in any browser) and shows it on its
+  face; percent never changes the number underneath. The insert tools
+  (Formula, Chart, Pivot, Dashboard, Story, Comment) are icons with their
+  names in the tooltip, as in bento/slides, which makes room for the strip.
+  On a narrower window the strip drops its rarer buttons before anything else
+  gives way, and on a phone it folds away: the Format button opens the panel,
+  which still has every control.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

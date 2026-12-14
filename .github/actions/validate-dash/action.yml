@@ -790,3 +790,12 @@ runs:
       # escaping hold at the paint site. Every row has a control.
       shell: bento-step {0}
       run: node scripts/test-dash-attrs.ts
+
+    - name: dash — the format strip
+      # The top bar's format buttons, clicked on a mounted grid and read back
+      # from the document: every selected cell in one patch (one undo) on both
+      # kinds of sheet, toggles delete rather than store false, ¤ keeps the
+      # workbook's currency, % never rescales, colours pass safeColor, and a
+      # read-only workbook writes nothing.
+      shell: bento-step {0}
+      run: node scripts/test-dash-formatstrip.ts

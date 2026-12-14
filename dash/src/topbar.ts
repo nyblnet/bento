@@ -15,6 +15,8 @@
 // overflows its own box:
 //
 //   dx-bar-compact  button labels give way (icons and tooltips take over)
+//   dx-bar-slim     the format strip drops its rarer half (underline, the
+//                   thousands and decimals steps, clear) — the panel has them
 //   dx-bar-tight    the wordmark goes; the glyph stays as the About button
 //   dx-bar-fold     the insert tools move under ＋, the occasional controls
 //                   under ⋯ (REPARENTED, never copied — a copy would need its
@@ -52,7 +54,7 @@ export interface Topbar {
 }
 
 const PHONE_W = 700
-const TIERS = ['dx-bar-compact', 'dx-bar-tight', 'dx-bar-fold'] as const
+const TIERS = ['dx-bar-compact', 'dx-bar-slim', 'dx-bar-tight', 'dx-bar-fold'] as const
 
 /** Every open dropdown except `keep` and anything containing it. */
 export function shutMenus(root: ParentNode, keep?: Element | null): void {
@@ -169,6 +171,7 @@ export function installTopbar(host: TopbarHost): Topbar {
     bar.classList.remove(...TIERS)
     applyPhone(false)
     if (cramped()) bar.classList.add('dx-bar-compact')
+    if (cramped()) bar.classList.add('dx-bar-slim')
     if (cramped()) bar.classList.add('dx-bar-tight')
     if (overflow()) {
       bar.classList.add('dx-bar-fold')
