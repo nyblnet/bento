@@ -275,6 +275,45 @@ try {
   ok((await p.$$('#tkList .tk-hit')).length === 1, 'search finds the message by its words, in any order and case')
   await p.fill('#tkSearch', '')
 
+  // the keyboard reaches a message and its controls, not only the pointer:
+  // one message in the list takes Tab, the arrows walk the others, and Esc
+  // goes back to the composer
+  await p.focus('#tkSearch')
+  await p.keyboard.press('Tab')
+  const tabbed = await p.evaluate(() => {
+    const a = document.activeElement
+    const msgs = [...document.querySelectorAll('#tkList > .tk-msg')]
+    return { msg: a?.classList.contains('tk-msg') ?? false, newest: a === msgs.at(-1), stops: msgs.filter((m) => m.tabIndex === 0).length }
+  })
+  ok(tabbed.msg && tabbed.newest && tabbed.stops === 1, `Tab from the search box lands on the newest message, the list's one tab stop (${JSON.stringify(tabbed)})`)
+  const acts = await p.evaluate(() => document.activeElement?.querySelector('.tk-acts')?.getBoundingClientRect().width ?? 0)
+  ok(acts > 40, `a focused message shows its controls, as a hovered one does (${acts}px wide)`)
+  await p.keyboard.press('ArrowUp')
+  const up = await p.evaluate(() => {
+    const msgs = [...document.querySelectorAll('#tkList > .tk-msg')]
+    return { at: msgs.indexOf(document.activeElement), of: msgs.length, stops: msgs.filter((m) => m.tabIndex === 0).length }
+  })
+  ok(up.at === up.of - 2 && up.stops === 1, `↑ moves to the message before, and the tab stop moves with it (${up.at} of ${up.of})`)
+  await p.keyboard.press('Tab')
+  const into = await p.evaluate(() => ({ act: document.activeElement?.classList.contains('tk-act') ?? false, label: document.activeElement?.getAttribute('aria-label') }))
+  ok(into.act, `Tab goes on into that message's controls (${into.label})`)
+  await p.keyboard.press('Shift+Tab')
+  await p.keyboard.press('Escape')
+  ok(await p.evaluate(() => document.activeElement?.id) === 'tkInput', 'and Esc on a message goes back to the composer')
+  // each follow-on row against the name drawn on the row that heads its run
+  const sr = await p.$$eval('#tkList > .tk-msg', (ns) => {
+    let head = ''
+    const out = []
+    for (const n of ns) {
+      if (!n.classList.contains('cont')) { head = n.querySelector('.tk-meta .tk-name')?.textContent ?? ''; continue }
+      const s = n.querySelector('.tk-sr')
+      out.push(s ? { name: s.textContent, head, w: s.getBoundingClientRect().width } : { head })
+    }
+    return out
+  })
+  ok(sr.length > 0 && sr.every((x) => x.name && x.name === x.head && x.w <= 1),
+    `a follow-on message, which draws no name, still says whose it is to a screen reader (${JSON.stringify(sr.slice(0, 2))})`)
+
   // ---- 5. the saved file -----------------------------------------------------------------
   const saved = await p.evaluate(() => window.bento.serialize())
   const savedDoc = docOf(saved)
