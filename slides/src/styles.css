@@ -3392,6 +3392,9 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
    the same 26px trailing column as a field's palette or token button, so the
    column of boxes on the right edge lines up */
 .ed-props .ed-row > .ed-toggle { width: 16px; margin: 0; justify-self: center; }
+.ed-props .ed-row > .ed-mixed-tag { grid-column: 2; min-width: 0; font-size: 10.5px; color: var(--muted); line-height: 1.2; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-props .ed-row.ed-row-stack > .ed-mixed-tag,
+.ed-props .ed-row:has(> .ed-toggle) > .ed-mixed-tag { grid-column: 1 / -1; }
 .ed-props .ed-row > select { height: 26px; }
 /* caption above, control full width: a dropdown whose value would be cut off
    (panels.ts stackCrampedRows), a colour field with opacity or theme colours

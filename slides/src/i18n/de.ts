@@ -925,7 +925,6 @@ export const de: Catalog = {
   "Behind": "Dahinter",
   "Hide speaker notes": "Referentennotizen ausblenden",
   "Letter spacing": "Zeichenabstand",
-  "Remove shadow": "Schatten entfernen",
   "Remove stroke": "Kontur entfernen",
   "Rename": "Umbenennen",
   "Show speaker notes": "Referentennotizen einblenden",

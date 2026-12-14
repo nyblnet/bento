@@ -25,7 +25,8 @@ import { color } from './color'
 import { resolveMathHtml } from '../../maths/delimiters'
 import { ICONS } from '../../icons'
 import { t } from '../../i18n'
-import { UNPAIR } from './controls'
+import { UNPAIR, relOf } from './controls'
+import { applyRel } from './numexpr'
 import { endPreview, previewEnter } from '../fxpreview'
 import type { StepPatch } from '../reveal'
 import { stepOf } from '../../steps'
@@ -419,37 +420,203 @@ export function renameMorph(p: PropsPanel, el: SlideElement, raw: string): strin
   return null
 }
 
+type Enter = NonNullable<NonNullable<SlideElement['fx']>['enter']>
+
+const ENTER_DIRS: Record<'fade' | 'fly', Array<[string, Enter, string]>> = {
+  fade: [['none', 'fade', 'Fade'], ['up', 'fade-up', 'Fade up'], ['down', 'fade-down', 'Fade down']],
+  fly: [['left', 'slide-left', 'Fly in from right'], ['right', 'slide-right', 'Fly in from left'],
+    ['up', 'slide-up', 'Fly in from below'], ['down', 'slide-down', 'Fly in from above']],
+}
+
+const DIR_ICONS: Record<string, string> = {
+  none: ICONS.dirNone, up: ICONS.dirUp, down: ICONS.dirDown, left: ICONS.dirLeft, right: ICONS.dirRight,
+}
+
+const enterDirOf = (v: Enter | undefined) =>
+  v?.endsWith('-up') ? 'up' : v?.endsWith('-down') ? 'down' : v?.endsWith('-left') ? 'left' : v?.endsWith('-right') ? 'right' : 'none'
+
+const enterEffectOf = (v: Enter | undefined): 'none' | 'fade' | 'fly' =>
+  !v ? 'none' : v.startsWith('slide-') ? 'fly' : 'fade'
+
+function cleanFx(e: SlideElement, patch: Partial<NonNullable<SlideElement['fx']>>) {
+  const fx = { ...(e.fx ?? {}), ...patch }
+  for (const k of Object.keys(fx) as Array<keyof typeof fx>) {
+    if (fx[k] === undefined) delete fx[k]
+  }
+  if (!fx.enter && !fx.countUp && !fx.ambient && !fx.loop && !fx.step && !fx.typeWriter) delete e.fx
+  else e.fx = fx
+}
+
+function markMixed(rowEl: HTMLElement) {
+  const tag = document.createElement('span')
+  tag.className = 'ed-mixed-tag'
+  tag.textContent = t('Mixed')
+  rowEl.appendChild(tag)
+}
+
+/** Shared Animation controls for a multi-selection: Entrance, Duration, Pan & zoom, Reveal. */
+export function buildMultiAnimation(p: PropsPanel, els: SlideElement[], renderReveal?: () => void) {
+  section(p, t('Animation'))
+  const each = (fn: (e: SlideElement) => void) => p.edit(() => {
+    for (const item of els) {
+      const live = p.store.element(item.id)
+      if (live) fn(live)
+    }
+  }, true)
+  const setFxAll = (patch: Partial<NonNullable<SlideElement['fx']>>) => each((e) => cleanFx(e, patch))
+  const round3 = (n: number) => Math.round(n * 1000) / 1000
+
+  const effects = els.map((e) => enterEffectOf(e.fx?.enter))
+  const effect = effects.every((x) => x === effects[0]) ? effects[0] : ''
+  const dirs = els.map((e) => enterDirOf(e.fx?.enter))
+  const sharedDir = dirs.every((d) => d === dirs[0]) ? dirs[0] : ''
+  const firstFor = (fx: 'fade' | 'fly'): Enter =>
+    (ENTER_DIRS[fx].find(([d]) => d === sharedDir) ?? ENTER_DIRS[fx][fx === 'fly' ? 2 : 0])[1]
+  const choose = (v: Enter | 'none') => {
+    endPreview()
+    setFxAll(v === 'none' ? { enter: undefined, enterDur: undefined } : { enter: v })
+  }
+  const fxPick = segmented(['none', 'fade', 'fly'], effect, (v) => choose(v === 'none' ? 'none' : firstFor(v as 'fade' | 'fly')),
+    { none: t('None'), fade: t('Fade'), fly: t('Fly in') }, { none: ICONS.fxNone, fade: ICONS.fxFade, fly: ICONS.fxFly })
+  const preview = (b: Element, v: Enter) => {
+    b.addEventListener('pointerenter', () => previewEnter(els, v))
+    b.addEventListener('focus', () => previewEnter(els, v))
+    b.addEventListener('pointerleave', endPreview)
+    b.addEventListener('blur', endPreview)
+  }
+  const fxButtons = fxPick.querySelectorAll('button')
+  preview(fxButtons[1], firstFor('fade'))
+  preview(fxButtons[2], firstFor('fly'))
+  const enterRow = row(p, 'Entrance', fxPick)
+  if (!effect) {
+    fxPick.dataset.mixed = 'true'
+    markMixed(enterRow)
+  }
+  if (effect === 'fade' || effect === 'fly') {
+    const list = ENTER_DIRS[effect]
+    const pad = segmented(list.map(([d]) => d), sharedDir, (d) => choose(list.find(([x]) => x === d)![1]),
+      Object.fromEntries(list.map(([d, , label]) => [d, t(label)])), Object.fromEntries(list.map(([d]) => [d, DIR_ICONS[d]])))
+    pad.querySelectorAll('button').forEach((b, k) => preview(b, list[k][1]))
+    const dirRow = row(p, 'Direction', pad)
+    if (!sharedDir) {
+      pad.dataset.mixed = 'true'
+      markMixed(dirRow)
+    }
+  }
+  if (els.some((e) => !!e.fx?.enter)) {
+    const durs = els.map((e) => e.fx?.enter ? (e.fx.enterDur ?? (e.fx.enter.startsWith('slide-') ? 0.75 : 0.55)) : NaN)
+    const durMixed = durs.some((d) => Number.isNaN(d) || Math.abs(d - durs[0]) > 1e-9)
+    const durInput = number(durMixed ? NaN : durs[0], 0.05, (v, fin) => {
+      if (!fin) return
+      const rel = durMixed ? relOf(durInput as HTMLInputElement) : null
+      each((e) => {
+        if (!e.fx?.enter) return
+        const i = els.findIndex((x) => x.id === e.id)
+        const next = rel ? applyRel(rel, durs[i]) : v
+        cleanFx(e, { enterDur: Math.max(round3(next), 0.05) })
+      })
+    }, durMixed ? undefined : { min: 0.05 })
+    row(p, 'Entrance (s)', durInput)
+  }
+
+  const kenEls = els.filter((e) => e.fx?.ambient === 'kenburns')
+  const allKen = kenEls.length === els.length
+  const mixedKen = kenEls.length > 0 && !allKen
+  const kenToggle = toggle(allKen, (on) => setFxAll(on ? { ambient: 'kenburns' } : { ambient: undefined, ken: undefined })) as HTMLInputElement
+  if (mixedKen) {
+    kenToggle.indeterminate = true
+    kenToggle.setAttribute('aria-checked', 'mixed')
+  }
+  const kenRow = row(p, 'Pan & zoom', kenToggle)
+  if (mixedKen) markMixed(kenRow)
+  if (kenEls.length) {
+    const kenDirOf = (e: SlideElement) => e.fx?.ambient !== 'kenburns' ? ''
+      : e.fx.ken?.dir === 'out' ? 'zoom-out' : e.fx.ken?.dir === 'in' ? 'zoom-in' : 'drift'
+    const kenDirs = els.map(kenDirOf)
+    const sharedKenDir = kenDirs.every((d) => d && d === kenDirs[0]) ? kenDirs[0] : ''
+    const motionPick = segmented(['drift', 'zoom-out', 'zoom-in'], sharedKenDir, (v) => {
+      const d = v === 'zoom-out' ? 'out' : v === 'zoom-in' ? 'in' : 'drift'
+      setFxAll({ ambient: 'kenburns', ken: d === 'drift' ? undefined : { dir: d, scale: 1.06, duration: 2.5 } })
+    }, { drift: t('Drift'), 'zoom-out': t('Zoom out'), 'zoom-in': t('Zoom in') },
+    { drift: ICONS.kenDrift, 'zoom-out': ICONS.kenOut, 'zoom-in': ICONS.kenIn })
+    const motionRow = row(p, 'Motion', motionPick)
+    if (!sharedKenDir) {
+      motionPick.dataset.mixed = 'true'
+      markMixed(motionRow)
+    }
+    const scales = els.map((e) => {
+      if (e.fx?.ambient !== 'kenburns') return NaN
+      const dir = e.fx.ken?.dir ?? 'drift'
+      return Math.round(((e.fx.ken?.scale ?? (dir === 'drift' ? 1.1 : 1.06)) - 1) * 100)
+    })
+    const scaleMixed = scales.some((s) => Number.isNaN(s) || Math.abs(s - scales[0]) > 1e-9)
+    const scaleInput = number(scaleMixed ? NaN : scales[0], 1, (v, fin) => {
+      if (!fin) return
+      const rel = scaleMixed ? relOf(scaleInput as HTMLInputElement) : null
+      each((e) => {
+        if (e.fx?.ambient !== 'kenburns') return
+        const i = els.findIndex((x) => x.id === e.id)
+        const pct = Math.min(Math.max(rel ? applyRel(rel, scales[i]) : v, 0), 100)
+        cleanFx(e, { ken: { ...(e.fx.ken ?? {}), scale: 1 + pct / 100 } })
+      })
+    }, scaleMixed ? undefined : { min: 0, max: 100 })
+    row(p, 'Zoom amount %', scaleInput)
+
+    const kenDurs = els.map((e) => {
+      if (e.fx?.ambient !== 'kenburns') return NaN
+      const dir = e.fx.ken?.dir ?? 'drift'
+      return e.fx.ken?.duration ?? (dir === 'drift' ? 26 : 2.5)
+    })
+    const kenDurMixed = kenDurs.some((d) => Number.isNaN(d) || Math.abs(d - kenDurs[0]) > 1e-9)
+    const kenDurInput = number(kenDurMixed ? NaN : kenDurs[0], 0.1, (v, fin) => {
+      if (!fin) return
+      const rel = kenDurMixed ? relOf(kenDurInput as HTMLInputElement) : null
+      each((e) => {
+        if (e.fx?.ambient !== 'kenburns') return
+        const i = els.findIndex((x) => x.id === e.id)
+        const next = rel ? applyRel(rel, kenDurs[i]) : v
+        cleanFx(e, { ken: { ...(e.fx.ken ?? {}), duration: Math.max(round3(next), 0.1) } })
+      })
+    }, kenDurMixed ? undefined : { min: 0.1 })
+    row(p, 'Pan & zoom (s)', kenDurInput)
+  }
+
+  renderReveal?.()
+
+  const steps = els.map((e) => e.fx?.step ?? 0)
+  const stepMixed = steps.some((s) => s !== steps[0])
+  const stepInput = number(stepMixed ? NaN : steps[0], 1, (v, fin) => {
+    if (!fin) return
+    const rel = stepMixed ? relOf(stepInput as HTMLInputElement) : null
+    each((e) => {
+      const i = els.findIndex((x) => x.id === e.id)
+      const next = rel ? applyRel(rel, steps[i]) : v
+      cleanFx(e, { step: next >= 1 ? Math.floor(next) : undefined })
+    })
+  })
+  row(p, 'Appears on click', stepInput)
+}
+
 /** fx + link — how the element behaves while presenting. */
 export function buildPresentingProps(p: PropsPanel, el: SlideElement) {
   section(p, t('Animation'))
   const setFx = (patch: Partial<NonNullable<SlideElement['fx']>>) =>
-    p.mutate(el.id, (e) => {
-      const fx = { ...(e.fx ?? {}), ...patch }
-      if (!fx.enter && !fx.countUp && !fx.ambient && !fx.loop && !fx.step && !fx.typeWriter) delete e.fx
-      else e.fx = fx
-    }, true)
+    p.mutate(el.id, (e) => cleanFx(e, patch), true)
 
   // An effect (None · Fade · Fly) and, for an effect that moves, the way it
   // travels. The arrows point the way the element MOVES: slide-left starts on
   // the right and travels left (present.ts enterSpec), so its tooltip says
   // where it comes from. Pointing at a choice plays it on the canvas
   // (fxpreview.ts) before it is chosen.
-  type Enter = NonNullable<NonNullable<typeof el.fx>['enter']>
   const enter = el.fx?.enter
-  const effect = !enter ? 'none' : enter.startsWith('slide-') ? 'fly' : 'fade'
-  const DIRS: Record<'fade' | 'fly', Array<[string, Enter, string]>> = {
-    fade: [['none', 'fade', 'Fade'], ['up', 'fade-up', 'Fade up'], ['down', 'fade-down', 'Fade down']],
-    fly: [['left', 'slide-left', 'Fly in from right'], ['right', 'slide-right', 'Fly in from left'],
-      ['up', 'slide-up', 'Fly in from below'], ['down', 'slide-down', 'Fly in from above']],
-  }
+  const effect = enterEffectOf(enter)
   const choose = (v: Enter | 'none') => {
     endPreview()
     setFx(v === 'none' ? { enter: undefined, enterDur: undefined } : { enter: v })
   }
   // keep the direction across a change of effect where both have it
-  const dirOf = (v: Enter | undefined) => v?.endsWith('-up') ? 'up' : v?.endsWith('-down') ? 'down' : v?.endsWith('-left') ? 'left' : v?.endsWith('-right') ? 'right' : 'none'
   const firstFor = (fx: 'fade' | 'fly'): Enter =>
-    (DIRS[fx].find(([d]) => d === dirOf(enter)) ?? DIRS[fx][fx === 'fly' ? 2 : 0])[1]
+    (ENTER_DIRS[fx].find(([d]) => d === enterDirOf(enter)) ?? ENTER_DIRS[fx][fx === 'fly' ? 2 : 0])[1]
   const fxPick = segmented(['none', 'fade', 'fly'], effect, (v) => choose(v === 'none' ? 'none' : firstFor(v as 'fade' | 'fly')),
     { none: t('None'), fade: t('Fade'), fly: t('Fly in') }, { none: ICONS.fxNone, fade: ICONS.fxFade, fly: ICONS.fxFly })
   const preview = (b: Element, v: Enter) => {
@@ -463,10 +630,9 @@ export function buildPresentingProps(p: PropsPanel, el: SlideElement) {
   preview(fxButtons[2], firstFor('fly'))
   row(p, 'Entrance', fxPick)
   if (effect !== 'none') {
-    const dirs = DIRS[effect]
-    const ICON: Record<string, string> = { none: ICONS.dirNone, up: ICONS.dirUp, down: ICONS.dirDown, left: ICONS.dirLeft, right: ICONS.dirRight }
-    const pad = segmented(dirs.map(([d]) => d), dirOf(enter), (d) => choose(dirs.find(([x]) => x === d)![1]),
-      Object.fromEntries(dirs.map(([d, , label]) => [d, t(label)])), Object.fromEntries(dirs.map(([d]) => [d, ICON[d]])))
+    const dirs = ENTER_DIRS[effect]
+    const pad = segmented(dirs.map(([d]) => d), enterDirOf(enter), (d) => choose(dirs.find(([x]) => x === d)![1]),
+      Object.fromEntries(dirs.map(([d, , label]) => [d, t(label)])), Object.fromEntries(dirs.map(([d]) => [d, DIR_ICONS[d]])))
     pad.querySelectorAll('button').forEach((b, k) => preview(b, dirs[k][1]))
     row(p, 'Direction', pad)
   }

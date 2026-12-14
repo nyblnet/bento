@@ -148,7 +148,9 @@ export function mini(label: string, value: number, onChange: (v: number, final: 
 export function number(value: number, step: number, onEdit: (v: number, final: boolean) => void, range?: { min?: number; max?: number }): HTMLElement {
   const input = document.createElement('input')
   input.step = String(step)
-  input.value = String(value)
+  // NaN = the selection disagrees: the field shows Mixed until it is given a value
+  if (Number.isNaN(value)) input.placeholder = t('Mixed')
+  else input.value = String(value)
   if (range?.min !== undefined) input.min = String(range.min)
   if (range?.max !== undefined) input.max = String(range.max)
   numeric(input)
