@@ -18677,3 +18677,28 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-10 — bento/form: a theme is document data outside the revision; one question at a time is a setting
+
+- **Decision.** The `bento/form` document gains two optional fields (additive, format version stays 1):
+  `theme` (`accent` and `background` as `#rrggbb`; `font` one of system, serif, rounded, mono; `corners` one of
+  square, soft, round; `header` one of tint, solid, plain) and `settings.oneAtATime` (boolean). Both travel in the
+  form copy and the collector, because the people answering see them. Neither is in `revisionText`, which covers
+  `pages` only: restyling a form, or changing where it starts, must not mark the responses already collected as
+  answering "an earlier version".
+- **What reaches CSS.** Only what `readTheme()` passes: a colour that matches `/^#[0-9a-f]{6}$/i`, or a word from
+  the module's own lists, which picks a font stack or radius the code holds. On load, a colour that is not
+  `#rrggbb`, a theme that is not an object, and a word that is not a short lower-case word are removed and
+  reported as repairs. A well-formed word this build does not know (a newer build's font, say) and any unknown key
+  are kept as data and shown as the default, the same way an unknown item type is kept and shown as a note: formats
+  are additive (docs/PLATFORM.md), and a stricter reading would lose a newer build's choice on the next save.
+- **Contrast is checked in code (WCAG AA).** Each text colour of the palette in use must reach 4.5:1 on the
+  background and on the cards; an accent must reach 3:1 against both (it marks the chosen option, the progress bar
+  and focus) and carry button text at 4.5:1. A colour that fails is not used, the default is, and the owner's
+  Preview says which. A theme with a dark background is dark for every reader. A light theme gives way to a reader
+  who uses dark mode, keeping its accent lightened toward white until it stands out; that is not a refusal.
+- **One question at a time** is a second presentation of the same form, as the design asked: the owner's setting
+  is only where it starts, and the respondent can switch either way for as long as the page is open (viewer
+  state, never stored). Keys are shortcuts beside native controls: Enter goes on, Shift+Enter is a new line in a
+  paragraph, a letter picks the option it stands beside when the key is not being typed into a field. The
+  validation, the submit and the seal are the ones whole pages use.

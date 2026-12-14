@@ -84,6 +84,14 @@ per counted response and a typed column per question. form/ does not import
 dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
 holds it to dash's own reader and validator.
 
+**How a form looks** is part of the form (`theme`, `src/theme.ts`): an accent,
+a background, a font, corners and a header style, carried by every copy and
+left out of the revision. Only `#rrggbb` colours and the module's own words
+reach CSS, and a colour the text cannot be read on is not used. A form can
+also open **one question at a time** (`settings.oneAtATime`); the respondent
+can switch between that and whole pages, and the answers, checks and seal are
+the same either way.
+
 The client half of **collecting online** exists and is not wired in:
 `src/box.ts` posts a sealed response to a write-only box on the relay and lets
 the owner file read it back, and `src/outbox.ts` keeps sealed responses that

@@ -18,6 +18,13 @@
 //   6. ON A COLLECTOR NOTHING OF ONE PERSON REACHES THE NEXT. The answers are
 //      dropped from memory the moment they are sealed, and the confirmation
 //      shows no code, no receipt and no file.
+//   7. TWO PRESENTATIONS, ONE FORM. All of a page at once, or one question at
+//      a time; the owner picks where a form starts (settings.oneAtATime), the
+//      respondent can switch either way, and the answers, the validation and
+//      the submit are the same in both. Keys are a shortcut, never the only
+//      way: Enter goes on, a letter picks an option, and every one of those
+//      has a button or a native control beside it.
+//   8. THE THEME STYLES THE FILL ROOT ONLY (theme.ts), never the page around.
 
 import { t } from './i18n.ts'
 import {
@@ -26,6 +33,7 @@ import {
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { applyTheme } from './theme.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -34,6 +42,18 @@ const OTHER_MAX = 500
 const NARROW = '(max-width: 559.98px)'
 
 let mounts = 0
+
+/** The presentation a respondent switched to, by form, for as long as the
+ *  page is open: a change of language redraws fill mode and must not undo it.
+ *  Viewer state: never in the file, never in storage. */
+const chosenView = new Map<string, boolean>()
+
+/** Fields a letter key types into rather than picks with (rule 7). */
+const TEXT_INPUTS = new Set(['text', 'email', 'url', 'tel', 'number', 'date', 'time', 'search', 'password', 'datetime-local', 'month', 'week'])
+const typesText = (el: EventTarget | null): boolean =>
+  el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ||
+  (el instanceof HTMLInputElement && TEXT_INPUTS.has(el.type)) ||
+  (el instanceof HTMLElement && el.isContentEditable)
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -51,6 +71,8 @@ interface QNode {
   anchor: string
   /** let go of anything that outlives the node (a media-query listener) */
   dispose?(): void
+  /** one question at a time: what letter keys A, B, C… pick, in order */
+  keys?: HTMLInputElement[] | HTMLSelectElement
 }
 
 export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
@@ -69,11 +91,19 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   let unwatch: (() => void) | undefined
   let vis = new Set<string>()
   let pageId: string | null = null
+  /** rule 7: the presentation, and (one at a time) the question shown */
+  let oneAt = chosenView.get(doc.docId) ?? doc.settings?.oneAtATime === true
+  let itemId: string | null = null
+  /** which way the last step went, for the transition */
+  let entering: 'next' | 'back' | null = null
 
   // the parts of the form that change as answers change
   let titleEl: HTMLElement | null = null
   let summaryEl: HTMLElement | null = null
   let progressEl: HTMLElement | null = null
+  let progressText: HTMLElement | null = null
+  let progressFill: HTMLElement | null = null
+  let themeNote: HTMLElement | null = null
   let headingEl: HTMLElement | null = null
   let itemsEl: HTMLElement | null = null
   let backBtn: HTMLButtonElement | null = null
@@ -82,6 +112,24 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   const host = h('div', 'fm-fill')
   root.replaceChildren(host)
+  /** the column inside the themed root that every screen is drawn into */
+  const col = h('div', 'fm-fill-col')
+  host.append(col)
+
+  // rule 8: the theme, again whenever the reader's palette changes
+  const paintTheme = (): void => {
+    const r = applyTheme(host, doc.theme)
+    if (!themeNote) return
+    // only the owner is told: a respondent gets the readable default, silently
+    const words: string[] = []
+    if (o.preview && r.refused.includes('background')) words.push(t("This theme's background is not used: the text on it would be hard to read."))
+    if (o.preview && r.refused.includes('accent')) words.push(t("This theme's accent colour is not used: it would not stand out from the background."))
+    themeNote.textContent = words.join(' ')
+    themeNote.hidden = !words.length
+  }
+  paintTheme()
+  const themeWatch = new MutationObserver(paintTheme)
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
   // ───────────────────────────────────────────────────────────── answers
 
@@ -132,8 +180,29 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     return doc.pages.filter((p) => vis.has(p.id) && p.items.some((i) => vis.has(i.id)))
   }
 
+  /** One at a time: the questions (and notes) there are to show, in order. */
+  function steps(): Item[] {
+    return shownPages().flatMap((p) => p.items.filter((i) => vis.has(i.id)))
+  }
+
+  const pageOf = (id: string | null): Page | undefined => doc.pages.find((p) => p.items.some((i) => i.id === id))
+
   function refresh(): void {
     vis = visibleIds(doc, answers)
+    if (oneAt) {
+      const list = steps()
+      if (!list.some((i) => i.id === itemId)) {
+        // the question being shown stopped applying: land on the nearest one that does
+        const all = doc.pages.flatMap((p) => p.items)
+        const at = all.findIndex((i) => i.id === itemId)
+        const before = list.filter((i) => all.indexOf(i) < at).length
+        itemId = list.length ? list[Math.min(before, list.length - 1)].id : null
+        pageId = pageOf(itemId)?.id ?? null
+        renderPage()
+      } else syncPage()
+      updateNav()
+      return
+    }
     const pages = shownPages()
     if (!pages.some((p) => p.id === pageId)) {
       // the page being shown stopped applying: land on the nearest one that does
@@ -168,7 +237,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const want: QNode[] = []
     for (const item of page?.items ?? []) {
       let n = nodes.get(item.id)
-      if (vis.has(item.id)) {
+      if (vis.has(item.id) && (!oneAt || item.id === itemId)) {
         if (!n) {
           n = buildItem(item)
           nodes.set(item.id, n)
@@ -188,19 +257,41 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       if (el.parentNode !== itemsEl || el.nextSibling !== next) itemsEl.insertBefore(el, next)
       next = el
     }
+    if (entering) {
+      // the transition: restarted on purpose, and nothing under reduced motion (views.css)
+      const dir = entering
+      entering = null
+      delete itemsEl.dataset.enter
+      void itemsEl.offsetWidth
+      itemsEl.dataset.enter = dir
+    }
+  }
+
+  function setProgress(text: string, part: number): void {
+    if (!progressEl || !progressText || !progressFill) return
+    const show = !!text && doc.settings?.progress !== false
+    progressEl.hidden = !show
+    progressText.textContent = show ? text : ''
+    progressFill.style.inlineSize = `${Math.round(Math.max(0, Math.min(1, part)) * 1000) / 10}%`
   }
 
   function updateNav(): void {
     const pages = shownPages()
     const idx = pages.findIndex((p) => p.id === pageId)
-    const last = idx < 0 || idx >= pages.length - 1
-    if (backBtn) backBtn.hidden = idx <= 0
-    if (nextBtn) nextBtn.hidden = last
-    if (submitBtn) submitBtn.hidden = !last
-    if (progressEl) {
-      const show = pages.length > 1 && doc.settings?.progress !== false
-      progressEl.hidden = !show
-      progressEl.textContent = show ? t('Page {n} of {total}', { n: idx + 1, total: pages.length }) : ''
+    if (oneAt) {
+      const list = steps()
+      const at = list.findIndex((i) => i.id === itemId)
+      const end = at < 0 || at >= list.length - 1
+      if (backBtn) backBtn.hidden = at <= 0
+      if (nextBtn) nextBtn.hidden = end
+      if (submitBtn) submitBtn.hidden = !end
+      setProgress(list.length > 1 ? t('Question {n} of {total}', { n: at + 1, total: list.length }) : '', (at + 1) / Math.max(1, list.length))
+    } else {
+      const last = idx < 0 || idx >= pages.length - 1
+      if (backBtn) backBtn.hidden = idx <= 0
+      if (nextBtn) nextBtn.hidden = last
+      if (submitBtn) submitBtn.hidden = !last
+      setProgress(pages.length > 1 ? t('Page {n} of {total}', { n: idx + 1, total: pages.length }) : '', (idx + 1) / Math.max(1, pages.length))
     }
     if (headingEl) {
       const page = pages[idx]
@@ -217,7 +308,28 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     updateNav()
   }
 
+  function goToItem(id: string, dir: 'next' | 'back' | null): void {
+    itemId = id
+    pageId = pageOf(id)?.id ?? null
+    entering = dir
+    renderPage()
+    updateNav()
+  }
+
   function step(by: 1 | -1): void {
+    if (oneAt) {
+      const list = steps()
+      const to = list[list.findIndex((i) => i.id === itemId) + by]
+      if (!to) return
+      if (by === 1 && !check('item')) return
+      if (summaryEl) summaryEl.hidden = true
+      goToItem(to.id, by === 1 ? 'next' : 'back')
+      // focus goes to the question itself: its label is what is read out, and
+      // it is where the next key press belongs
+      nodes.get(to.id)?.focus()
+      itemsEl?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     const pages = shownPages()
     const idx = pages.findIndex((p) => p.id === pageId)
     const to = pages[idx + by]
@@ -264,7 +376,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   /** Validate the current page or everything visible; show what is wrong.
    *  True when there is nothing to fix. */
-  function check(scope: 'page' | 'all'): boolean {
+  function check(scope: 'item' | 'page' | 'all'): boolean {
     vis = visibleIds(doc, answers)
     const found = new Map<string, Problem>()
     for (const p of validate(doc, cleanAnswers(doc, answers))) if (!found.has(p.item)) found.set(p.item, p)
@@ -276,6 +388,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     for (const page of doc.pages) {
       if (scope === 'page' && page.id !== pageId) continue
       for (const item of page.items) {
+        if (scope === 'item' && item.id !== itemId) continue
         const p = found.get(item.id)
         if (p) list.push({ item, text: message(p, item) })
       }
@@ -313,7 +426,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
   function focusItem(id: string): void {
     const page = doc.pages.find((p) => p.items.some((i) => i.id === id))
     if (!page) return
-    if (page.id !== pageId) goTo(page.id)
+    if (oneAt) { if (id !== itemId) goToItem(id, null) } else if (page.id !== pageId) goTo(page.id)
     nodes.get(id)?.focus()
   }
 
@@ -437,6 +550,22 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     }
     const labelFor = (input: HTMLInputElement): HTMLElement => optLabels.get(input) as HTMLElement
 
+    /** One at a time (rule 7): A, B, C… beside the options, and on them as
+     *  their shortcut. The letter is a shortcut only; the option is still a
+     *  native control with its own label. */
+    let keys: QNode['keys']
+    const keyed = (inputs: HTMLInputElement[]): void => {
+      if (!oneAt) return
+      inputs.slice(0, 26).forEach((input, n) => {
+        const letter = String.fromCharCode(65 + n)
+        input.setAttribute('aria-keyshortcuts', letter)
+        const badge = h('span', 'fm-fill-key', letter)
+        badge.setAttribute('aria-hidden', 'true')
+        input.after(badge)
+      })
+      keys = inputs.slice(0, 26)
+    }
+
     const clearButton = (inputs: HTMLInputElement[]): HTMLButtonElement => {
       // a radio cannot be unchosen with the keyboard or the mouse; an optional
       // question has to offer a way back to "no answer"
@@ -518,6 +647,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         })
         sel.addEventListener('change', () => setAnswer(item.id, sel.value === '' ? undefined : opts[Number(sel.value)]?.id))
         single(sel)
+        if (oneAt) keys = sel
         break
       }
       case 'number': {
@@ -567,6 +697,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         }
         fs.append(list)
         if (!required && inputs.length) fs.append(clearButton(inputs))
+        keyed(inputs)
         invalid = [fs]
         focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
         break
@@ -593,6 +724,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
           list.append(other.row)
         }
         fs.append(list)
+        keyed(inputs)
         invalid = inputs
         focusEl = () => (inputs[0] ?? fs).focus()
         break
@@ -649,6 +781,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         list.append(...inputs.map(labelFor))
         fs.append(list)
         if (!required) fs.append(clearButton(inputs))
+        keyed(inputs)
         invalid = [fs]
         focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0]).focus()
         break
@@ -899,6 +1032,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       anchor: base,
       focus: () => focusEl(),
       ...(dispose ? { dispose } : {}),
+      ...(keys ? { keys } : {}),
       setError(msg) {
         err.hidden = !msg
         // "Error:" in words: the red is not the only signal
@@ -915,37 +1049,67 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   // ───────────────────────────────────────────────────────────── the form
 
-  function showForm(): void {
+  /** Where the form opens, or where it was when the presentation changed. */
+  function showForm(keep = false): void {
     unwatch?.()
     unwatch = undefined
     dropNodes()
     badNumber.clear()
+
+    // the header card: what the form is, and the one choice about how to see it
+    const head = h('header', 'fm-fill-head')
+    titleEl = h('h1', 'fm-fill-title', doc.title.trim() || t('Untitled form'))
+    titleEl.dir = 'auto'
+    titleEl.tabIndex = -1
+    head.append(titleEl)
+    if (doc.description) {
+      const d = h('p', 'fm-fill-desc', doc.description)
+      d.dir = 'auto'
+      head.append(d)
+    }
+    if (!o.preview) {
+      head.append(h('p', 'fm-fill-mode', t("Your answers are sealed in this browser. Only the form's owner can open them.")))
+    }
+    themeNote = h('p', 'fm-fill-themenote')
+    themeNote.hidden = true
+    head.append(themeNote)
+    paintTheme()
+    vis = visibleIds(doc, answers)
+    if (steps().length > 1) {
+      // rule 7: a toggle, in words, whose state is its pressed look and its
+      // tick, never colour alone
+      const view = h('button', 'fm-btn fm-fill-view')
+      view.type = 'button'
+      view.dataset.oneAtATime = ''
+      view.setAttribute('aria-pressed', String(oneAt))
+      const tick = h('span', 'fm-fill-view-tick')
+      tick.setAttribute('aria-hidden', 'true')
+      view.append(tick, h('span', undefined, t('One question at a time')))
+      view.addEventListener('click', () => switchView())
+      head.append(view)
+    }
+
     const form = h('form', 'fm-fill-form')
     form.noValidate = true
     // rule 6: the browser neither restores these fields on a reload nor offers
     // one person's entries to the next
     if (o.collector) form.autocomplete = 'off'
     form.dataset.fill = ''
-
-    titleEl = h('h1', 'fm-fill-title', doc.title.trim() || t('Untitled form'))
-    titleEl.dir = 'auto'
-    titleEl.tabIndex = -1
-    form.append(titleEl)
-    if (doc.description) {
-      const d = h('p', 'fm-fill-desc', doc.description)
-      d.dir = 'auto'
-      form.append(d)
-    }
-    if (!o.preview) {
-      form.append(h('p', 'fm-fill-mode', t("Your answers are sealed in this browser. Only the form's owner can open them.")))
-    }
+    form.dataset.view = oneAt ? 'one' : 'pages'
 
     summaryEl = h('div', 'fm-fill-summary')
     summaryEl.setAttribute('role', 'alert')
     summaryEl.tabIndex = -1
     summaryEl.hidden = true
 
-    progressEl = h('p', 'fm-fill-progress')
+    // "Page 2 of 4" in words, and a bar that shows the same thing to the eye
+    progressEl = h('div', 'fm-fill-progress')
+    progressText = h('p', 'fm-fill-progress-text')
+    const bar = h('div', 'fm-fill-bar')
+    bar.setAttribute('aria-hidden', 'true')
+    progressFill = h('div', 'fm-fill-bar-fill')
+    bar.append(progressFill)
+    progressEl.append(progressText, bar)
     headingEl = h('h2', 'fm-fill-page')
     headingEl.dir = 'auto'
     headingEl.tabIndex = -1
@@ -957,7 +1121,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     nextBtn = h('button', 'fm-btn fm-primary', t('Next'))
     nextBtn.type = 'button'
     nextBtn.addEventListener('click', () => step(1))
-    submitBtn = h('button', 'fm-btn fm-primary', t('Submit'))
+    submitBtn = h('button', 'fm-btn fm-primary fm-fill-submit', t('Submit'))
     submitBtn.type = 'submit'
     const nav = h('div', 'fm-fill-nav')
     nav.append(backBtn, nextBtn, submitBtn)
@@ -977,13 +1141,73 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       if (nextBtn && !nextBtn.hidden) step(1)
       else void submit()
     })
-    host.replaceChildren(form)
+    form.addEventListener('keydown', onEnter)
+    col.replaceChildren(head, form)
 
-    vis = visibleIds(doc, answers)
-    pageId = shownPages()[0]?.id ?? null
+    if (!keep || !pageId) pageId = shownPages()[0]?.id ?? null
+    if (oneAt) {
+      // land on the first question of the page that was showing, or on the
+      // question that was showing, if there was one
+      const list = steps()
+      const from = keep && list.find((i) => i.id === itemId) ? itemId
+        : list.find((i) => pageOf(i.id)?.id === pageId)?.id ?? list[0]?.id ?? null
+      itemId = from
+      pageId = pageOf(itemId)?.id ?? pageId
+    }
     renderPage()
     updateNav()
   }
+
+  /** The respondent's switch between the two presentations (rule 7). Every
+   *  answer stays; the place in the form is kept as nearly as it can be. */
+  function switchView(): void {
+    oneAt = !oneAt
+    chosenView.set(doc.docId, oneAt)
+    problems.clear()
+    showForm(true)
+    col.querySelector<HTMLButtonElement>('[data-one-at-a-time]')?.focus()
+  }
+
+  /** One at a time: Enter goes on (Submit on the last), Shift+Enter is a new
+   *  line in a paragraph. Buttons, links and lists keep their own Enter. */
+  function onEnter(e: KeyboardEvent): void {
+    if (!oneAt || e.key !== 'Enter' || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+    const el = e.target
+    if (el instanceof HTMLTextAreaElement) { if (e.shiftKey) return }
+    else if (!(el instanceof HTMLInputElement) || e.shiftKey) return
+    e.preventDefault()
+    if (nextBtn && !nextBtn.hidden) step(1)
+    else void submit()
+  }
+
+  /** One at a time: a letter picks the option it stands beside, when the key
+   *  is not being typed into a field. */
+  function onLetter(e: KeyboardEvent): void {
+    if (!oneAt || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+    if (!/^[a-z]$/i.test(e.key)) return
+    const target = e.target
+    if (!(target instanceof Node) || !(host.contains(target) || target === document.body)) return
+    if (typesText(target)) return
+    const keys = itemId ? nodes.get(itemId)?.keys : undefined
+    if (!keys) return
+    const n = e.key.toUpperCase().charCodeAt(0) - 65
+    if (keys instanceof HTMLSelectElement) {
+      // index 0 is "Choose…": the options follow it
+      if (n + 1 >= keys.options.length) return
+      e.preventDefault()
+      keys.selectedIndex = n + 1
+      keys.dispatchEvent(new Event('change', { bubbles: true }))
+      keys.focus()
+      return
+    }
+    const input = keys[n]
+    if (!input) return
+    e.preventDefault()
+    if (input.type === 'radio') { if (!input.checked) { input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })) } }
+    else { input.checked = !input.checked; input.dispatchEvent(new Event('change', { bubbles: true })) }
+    input.focus()
+  }
+  document.addEventListener('keydown', onLetter)
 
   async function submit(): Promise<void> {
     if (busy) return
@@ -1026,7 +1250,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     again.type = 'button'
     again.addEventListener('click', startOver)
     box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
-    host.replaceChildren(box)
+    col.replaceChildren(box)
     head.focus()
   }
 
@@ -1096,7 +1320,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     unwatch?.()
     unwatch = c.watch(update)
     update()
-    host.replaceChildren(box)
+    col.replaceChildren(box)
     head.focus()
   }
 
@@ -1156,7 +1380,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const more = h('div', 'fm-fill-nav')
     more.append(again)
     box.append(acts, status, details, more)
-    host.replaceChildren(box)
+    col.replaceChildren(box)
     head.focus()
   }
 
@@ -1175,6 +1399,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       try { o.saveDraft({ ...answers }) } catch { /* nothing to show */ }
     }
     dropNodes()
+    themeWatch.disconnect()
+    document.removeEventListener('keydown', onLetter)
     root.replaceChildren()
   }
 }

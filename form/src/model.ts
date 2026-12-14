@@ -43,6 +43,10 @@
 //      snapshot and remembered save handle, so a collector opened in the
 //      owner's browser could overwrite either. Answers are sealed to
 //      sealingId(), never straight to `docId`.
+//   8. A THEME IS LOOKS, NOT QUESTIONS. `theme` travels in every copy and is
+//      outside the revision, so restyling a form never orphans a response.
+//      What reaches CSS is only what readTheme() passes: a colour that is
+//      exactly #rrggbb, and words from this build's own lists.
 
 import type { Envelope } from './contract.ts'
 
@@ -189,7 +193,42 @@ export interface Settings {
   confirm?: string
   /** Show "Page 2 of 4". Default on. */
   progress?: boolean
+  /** Open showing one question at a time. The respondent can switch either
+   *  way; this is only where the form starts. Default off. */
+  oneAtATime?: boolean
   [extra: string]: unknown
+}
+
+export const THEME_FONTS = ['system', 'serif', 'rounded', 'mono'] as const
+export const THEME_CORNERS = ['square', 'soft', 'round'] as const
+export const THEME_HEADERS = ['tint', 'solid', 'plain'] as const
+export type ThemeFont = typeof THEME_FONTS[number]
+export type ThemeCorners = typeof THEME_CORNERS[number]
+export type ThemeHeader = typeof THEME_HEADERS[number]
+
+/** How fill mode looks (rule 8). Every field optional, each with a default.
+ *  A word this build does not know (a newer build's font, say) is kept as
+ *  data and shown as the default, as an unknown item type is. */
+export interface Theme {
+  /** #rrggbb: buttons, the progress bar, the chosen option, the header's edge */
+  accent?: string
+  /** #rrggbb: the page behind the cards */
+  background?: string
+  font?: ThemeFont | string
+  corners?: ThemeCorners | string
+  /** tint: the header card takes a trace of the accent. solid: the header is
+   *  the accent. plain: neither. */
+  header?: ThemeHeader | string
+  [extra: string]: unknown
+}
+
+/** What fill mode may use of a theme: known fields with valid values only. */
+export interface CleanTheme {
+  accent?: string
+  background?: string
+  font?: ThemeFont
+  corners?: ThemeCorners
+  header?: ThemeHeader
 }
 
 export interface Quiz {
@@ -212,6 +251,8 @@ export interface FormDoc {
   modified?: string
   pages: Page[]
   settings?: Settings
+  /** Looks only, never questions (rule 8). */
+  theme?: Theme
   quiz?: Quiz
   collect?: Collect
   /** OWNER-ONLY. Keyed by `rid`. */
@@ -312,6 +353,46 @@ export const optionLabel = (item: Item, optionId: string): string =>
 export const responseList = (doc: FormDoc): Response[] =>
   Object.values(doc.responses ?? {}).sort((a, b) => a.at - b.at || (a.rid < b.rid ? -1 : 1))
 
+// ───────────────────────────────────────────────────────────────── themes
+
+/** The only colour form a theme holds, and the only one that reaches CSS. */
+export const isHexColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+
+/** A word a newer build might use: short, lower case, nothing CSS could read
+ *  as anything else. Never put into CSS itself; it only picks from a list. */
+const isThemeWord = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v)
+
+const THEME_WORDS = { font: THEME_FONTS, corners: THEME_CORNERS, header: THEME_HEADERS } as const
+
+/** The part of `v` fill mode may use: exact shape, known values only. Never
+ *  throws, whatever `v` is. */
+export function readTheme(v: unknown): CleanTheme {
+  const out: CleanTheme = {}
+  if (!isObj(v)) return out
+  if (Object.hasOwn(v, 'accent') && isHexColour(v.accent)) out.accent = v.accent.toLowerCase()
+  if (Object.hasOwn(v, 'background') && isHexColour(v.background)) out.background = v.background.toLowerCase()
+  for (const k of ['font', 'corners', 'header'] as const) {
+    const x = Object.hasOwn(v, k) ? v[k] : undefined
+    if ((THEME_WORDS[k] as readonly unknown[]).includes(x)) (out as Record<string, unknown>)[k] = x
+  }
+  return out
+}
+
+/** On load: a theme that is not an object goes; a colour that is not #rrggbb
+ *  goes; a word that is not a short lower-case word goes. Each is reported.
+ *  A word this build does not know, and any key it does not know, stay. */
+function repairTheme(doc: FormDoc, repaired: string[]): void {
+  if (doc.theme === undefined) return
+  if (!isObj(doc.theme)) { delete doc.theme; repaired.push('theme'); return }
+  const th = doc.theme
+  for (const k of ['accent', 'background'] as const) {
+    if (th[k] !== undefined && !isHexColour(th[k])) { delete th[k]; repaired.push(`theme.${k}`) }
+  }
+  for (const k of ['font', 'corners', 'header'] as const) {
+    if (th[k] !== undefined && !isThemeWord(th[k])) { delete th[k]; repaired.push(`theme.${k}`) }
+  }
+}
+
 // ───────────────────────────────────────────────────────────────── loading
 
 export type ParseResult =
@@ -401,6 +482,12 @@ export function parseDoc(text: string): ParseResult {
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
+  if (doc.settings !== undefined && !isObj(doc.settings)) { delete doc.settings; repaired.push('settings') }
+  if (doc.settings?.oneAtATime !== undefined && typeof doc.settings.oneAtATime !== 'boolean') {
+    delete doc.settings.oneAtATime
+    repaired.push('settings.oneAtATime')
+  }
+  repairTheme(doc, repaired)
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
     // a form copy with no usable key cannot seal: say so rather than guess
     if (doc.copy === 'form' || doc.copy === 'collector') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }
@@ -507,7 +594,8 @@ const canonical = (v: unknown): string => {
 
 /** What the revision covers: the questions as BOTH copies hold them. The
  *  answer key is left out even when it travels, so turning feedback on or off
- *  does not orphan responses. */
+ *  does not orphan responses. Nothing outside `pages` is in it: the title,
+ *  the settings and the theme can change under collected responses (rule 8). */
 export function revisionText(doc: FormDoc): string {
   const pages = doc.pages.map((p) => ({
     ...p,

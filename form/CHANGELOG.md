@@ -89,3 +89,21 @@ bento/form has not been released yet.
   but a warning shows while it runs, and an old "Saved" is cleared when a new
   save starts. A save that never finishes still holds the other windows up
   until its window is closed. In a browser without Web Locks, use one window.
+- **Themes, one question at a time, and a new look for fill mode.** A form
+  can carry a theme (`theme` in the document: an accent and a background as
+  `#rrggbb`, a font, corners and a header style), and six built-in ones
+  (Paper, Ocean, Forest, Sunset, Ink, Mono) are ready for the builder to
+  offer. Fill mode checks every theme colour for contrast before using it: a
+  background the text cannot be read on, or an accent that does not stand out,
+  is replaced by the default, and the owner's Preview says which. A light
+  theme gives way to a reader who uses dark mode. A theme does not change the
+  form's revision, so restyling a form does not set apart the responses
+  already collected. Fill mode is now a header card, one card per question, a
+  progress bar under "Page 2 of 4", options that are whole rows with a
+  heavier frame and bolder words when chosen, and a larger Submit.
+  **One question at a time** is a second way to answer the same form: the
+  owner picks where it starts (`settings.oneAtATime`), and the respondent can
+  switch either way. Enter goes on (Shift+Enter is a new line in a
+  paragraph), a letter picks the option it stands beside, Back returns, and
+  questions that do not apply are skipped. Validation, sealing and the
+  response are the same in both.
