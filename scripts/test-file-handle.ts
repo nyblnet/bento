@@ -77,7 +77,8 @@ class FakeFSHandle {
 ;(globalThis as Record<string, unknown>).self = { origin: 'https://bento.page' }
 const ON_SCREEN = 'Q3-board.bento.html'
 
-const { reconnectHandle, persistHandle, consumeLaunchQueue, hasFileHandle, currentFileName, writeUpdatedFile, encodeDocBody, setEncryptionPassword, parseEnvelope, decryptEnvelope, adoptFileHandle, embeddedDocBlock } = await import('../kernel/src/save.ts')
+const { configureApp } = await import('../kernel/src/app.ts')
+const { reconnectHandle, persistHandle, consumeLaunchQueue, hasFileHandle, currentFileName, writeUpdatedFile, writeUpdatedFileAs, saveFile, capturePristine, encodeDocBody, setEncryptionPassword, parseEnvelope, decryptEnvelope, adoptFileHandle, embeddedDocBlock } = await import('../kernel/src/save.ts')
 const DOC = { docId: 'd1', title: 'Q3' }
 const reset = () => store.clear()
 const has = () => store.has('d1')
@@ -446,6 +447,100 @@ console.log('\nlaunchQueue: a pristine New document adopts its handle (B6)')
   const ed = readFileSync(join(root, 'slides/src/editor/editor.ts'), 'utf8')
   ok(/if \(hasFileHandle\(\)\) \{[\s\S]{0,200}?writeUpdatedFile\(/.test(ed),
     'editor autosave calls writeUpdatedFile under hasFileHandle() — the trigger for the write above')
+}
+
+// --- sandboxed iframe save fallback (#899) ----------------------------------
+// Inside a sandboxed or cross-origin iframe (such as OneDrive's HTML preview),
+// Chrome still defines window.showSaveFilePicker but rejects every call with
+// SecurityError ("Sandboxed documents aren't allowed to show a file picker").
+// Both saveFile and writeUpdatedFileAs must fall back to a plain download
+// instead of failing the save; AbortError stays a cancellation (no download)
+// and any other error still throws.
+console.log('\nsandboxed iframe: showSaveFilePicker SecurityError falls back to download (#899)')
+{
+  const downloads: { name: string; href: string }[] = []
+  const origWindow = (globalThis as Record<string, unknown>).window
+  const origDoc = (globalThis as Record<string, unknown>).document
+  const origCreate = URL.createObjectURL
+  const origRevoke = URL.revokeObjectURL
+  const docBlock = { id: 'bento-doc', textContent: '' }
+  const makeStubDoc = () => {
+    const stub: Record<string, unknown> = {
+      head: { appendChild() {} },
+      body: { firstChild: null, insertBefore() {} },
+      documentElement: { outerHTML: '<html><head><script id="bento-doc"></scr' + 'ipt></head><body></body></html>' },
+      querySelectorAll: (sel: string) => (sel === 'script' ? [docBlock] : []),
+      querySelector: () => null,
+      getElementById: (id: string) => (id === 'bento-doc' ? docBlock : null),
+      createElement: (tag: string) => {
+        if (tag === 'a') {
+          const a = { href: '', download: '', click() { downloads.push({ name: a.download, href: a.href }) } }
+          return a
+        }
+        return { id: '', textContent: '', setAttribute() {}, remove() {} }
+      },
+      cloneNode: () => makeStubDoc(),
+    }
+    return stub
+  }
+  ;(globalThis as Record<string, unknown>).document = makeStubDoc()
+  URL.createObjectURL = () => 'blob:test-download'
+  URL.revokeObjectURL = () => {}
+  configureApp({ appId: 'bento-slides', appName: 'bento/slides', manifestUrl: 'https://bento.page/releases/slides/manifest.json' })
+  capturePristine()
+  adoptFileHandle(null as never)
+  reset()
+
+  const errOf = (name: string, msg: string) => { const e = new Error(msg); e.name = name; return e }
+  const setPicker = (fn: () => Promise<unknown>) => {
+    ;(globalThis as Record<string, unknown>).window = { showSaveFilePicker: fn }
+  }
+
+  const tryCall = async <T>(fn: () => Promise<T>): Promise<{ val?: T; err?: string }> => {
+    try { return { val: await fn() } } catch (e: any) { return { err: e?.name ?? String(e) } }
+  }
+
+  // SecurityError → saveFile falls back to downloadFile and returns 'downloaded'
+  downloads.length = 0
+  setPicker(async () => { throw errOf('SecurityError', "Sandboxed documents aren't allowed to show a file picker.") })
+  const rSave = await tryCall(() => saveFile(DOC as never))
+  ok(rSave.val === 'downloaded' && downloads.length === 1 && downloads[0].name === 'Q3.bento.html' && !hasFileHandle(),
+    `saveFile falls back to download on SecurityError (${rSave.err ?? rSave.val}, downloads=${downloads.map((d) => d.name).join(',')})`)
+
+  // SecurityError on "Save a copy…" (forcePicker = true) → also downloads
+  downloads.length = 0
+  const rCopy = await tryCall(() => saveFile(DOC as never, true))
+  ok(rCopy.val === 'downloaded' && downloads.length === 1 && downloads[0].name === 'Q3.bento.html',
+    `saveFile(doc, true) falls back to download on SecurityError (${rCopy.err ?? rCopy.val})`)
+
+  // SecurityError on writeUpdatedFileAs (exports & self-update) → downloads, no handle adopted
+  downloads.length = 0
+  const rExport = await tryCall(() => writeUpdatedFileAs('<!DOCTYPE html><html></html>', DOC as never, { suffix: 'viewonly', keepHandle: true }))
+  ok(rExport.val === true && downloads.length === 1 && downloads[0].name === 'Q3-viewonly.bento.html' && !hasFileHandle(),
+    `writeUpdatedFileAs falls back to download on SecurityError (${rExport.err ?? rExport.val}, downloads=${downloads.map((d) => d.name).join(',')})`)
+
+  // Control: AbortError still cancels with zero downloads
+  downloads.length = 0
+  setPicker(async () => { throw errOf('AbortError', 'The user aborted a request.') })
+  const rAbortSave = await tryCall(() => saveFile(DOC as never))
+  const rAbortExport = await tryCall(() => writeUpdatedFileAs('<!DOCTYPE html><html></html>', DOC as never, { suffix: 'viewonly' }))
+  ok(rAbortSave.val === 'cancelled' && rAbortExport.val === false && downloads.length === 0,
+    `AbortError stays a cancellation with no download (save=${rAbortSave.err ?? rAbortSave.val}, export=${rAbortExport.err ?? rAbortExport.val}, downloads=${downloads.length})`)
+
+  // Control: other errors (NotAllowedError) still throw rather than silently downloading
+  downloads.length = 0
+  setPicker(async () => { throw errOf('NotAllowedError', 'permission denied') })
+  const rErrSave = await tryCall(() => saveFile(DOC as never))
+  const rErrExport = await tryCall(() => writeUpdatedFileAs('<!DOCTYPE html><html></html>', DOC as never))
+  ok(rErrSave.err === 'NotAllowedError' && rErrExport.err === 'NotAllowedError' && downloads.length === 0,
+    `NotAllowedError still throws (save=${rErrSave.err ?? rErrSave.val}, export=${rErrExport.err ?? rErrExport.val}, downloads=${downloads.length})`)
+
+  URL.createObjectURL = origCreate
+  URL.revokeObjectURL = origRevoke
+  if (origWindow === undefined) delete (globalThis as Record<string, unknown>).window
+  else (globalThis as Record<string, unknown>).window = origWindow
+  if (origDoc === undefined) delete (globalThis as Record<string, unknown>).document
+  else (globalThis as Record<string, unknown>).document = origDoc
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
