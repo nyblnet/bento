@@ -25,6 +25,9 @@ import {
 } from '../dash/src/cellformula.ts'
 import { isErr, type Cell, type Vec } from '../dash/src/formula.ts'
 import { parseRef } from '../dash/src/a1.ts'
+import {
+  canvasCellSource, cellFormulaProblem, recalcWorkbook, workbookSources,
+} from '../dash/src/cellformula.ts'
 
 let failures = 0
 let checks = 0
@@ -252,6 +255,99 @@ const code = (v: Cell): string => (isErr(v) ? String(v) : `not an error (${JSON.
   ok(copied === '=$A$1+B4', 'copying two rows down: $A$1 pinned, B2 followed')
   ok(shifted === '=$A$3+B4', 'inserting two rows at the top: BOTH moved')
   ok(copied !== shifted, 'so the two operations genuinely differ on the same input')
+}
+
+// ------------------------------------------ whole columns and rows, A:A and 1:1
+// `=AVERAGE(A:A)` was refused at entry ("“:” cannot go there"). Every expected
+// value is Excel's for the same sheet; the fixture puts text, a blank gap and a
+// far-away cell in the way so a reading that counted them, stopped at the gap or
+// clipped to the wrong edge gives a different number.
+{
+  const sheet = (cells: Record<string, string | number>, id = 's', name = 'S') => {
+    const out: Record<string, unknown> = {}
+    for (const [a, v] of Object.entries(cells)) out[a] = typeof v === 'string' && v.startsWith('=') ? { f: v } : { v }
+    return { id, name, kind: 'canvas', cells: out }
+  }
+  const at = (r: ReturnType<typeof recalcWorkbook>, id: string, a: string): Cell => {
+    const p = parseRef(a)!
+    return r.get(id)?.values.get(cellKey(p.row, p.col)) ?? null
+  }
+  const book = recalcWorkbook(workbookSources({
+    sheets: [
+      sheet({
+        A1: 4, A2: 8, A3: 15, A5: 16, B1: 7, B2: 9, C1: 'x', C2: 100,
+        // below row 2, so no formula sits in a row 1:1 or 2:2 adds up
+        E11: '=AVERAGE(A:A)', E12: '=SUM(1:1)', E13: '=SUM($B:$C)', E14: '=COUNT(A:A)',
+        E15: '=SUM(Data!B:B)', E16: "=SUM('Q3 data'!2:2)", E17: '=MAX(A:A)*2',
+      }),
+      sheet({ B1: 2, B2: 3, B4: 5, A2: 1000 }, 'd', 'Data'),
+      sheet({ A2: 1, B2: 20, C2: 300, A1: 4000 }, 'q', 'Q3 data'),
+    ],
+  } as never))
+  ok(at(book, 's', 'E11') === 10.75, '=AVERAGE(A:A) is 10.75 (Excel): four numbers, the gap at A4 skipped')
+  ok(at(book, 's', 'E12') === 11, '=SUM(1:1) is 11 (Excel): A1 + B1, the text in C1 skipped')
+  ok(at(book, 's', 'E13') === 116, '=SUM($B:$C) is 116 (Excel): two whole columns')
+  ok(at(book, 's', 'E14') === 4, '=COUNT(A:A) is 4 (Excel)')
+  ok(at(book, 's', 'E15') === 10, '=SUM(Data!B:B) is 10 (Excel): another sheet\'s whole column, its column A left out')
+  ok(at(book, 's', 'E16') === 321, "=SUM('Q3 data'!2:2) is 321 (Excel): a quoted sheet's whole row, its row 1 left out")
+  ok(at(book, 's', 'E17') === 32, '=MAX(A:A)*2 is 32 (Excel)')
+  for (const f of ['=AVERAGE(A:A)', '=SUM(1:1)', '=SUM($B:$C)', "=SUM('Q3 data'!B:B)", '=SUM(Data!2:5)']) {
+    ok(cellFormulaProblem(f) === null, `${f} is accepted at entry — it was refused with "“:” cannot go there"`)
+  }
+  // fill and structural edits: a whole column has no last row to move
+  ok(translateCellFormula('=SUM(A:A)+B$1', 3, 1) === '=SUM(B:B)+C$1',
+    'filled one column right and three rows down, A:A becomes B:B (Excel) — it does not grow a row number')
+  ok(translateCellFormula('=SUM($A:$A)+SUM(1:1)', 2, 1) === '=SUM($A:$A)+SUM(3:3)',
+    '$A:$A stays put, and a whole ROW follows the fill down: 1:1 two rows down is 3:3 (Excel)')
+  const shift = (src: string, axis: 'row' | 'col', at0: number, n: number): string =>
+    shiftSheetFormulas([['k', src]], axis, at0, n)[0]?.[1] ?? src
+  ok(shift('=SUM(A:A)', 'row', 0, 5) === '=SUM(A:A)', 'inserting rows leaves =SUM(A:A) exactly as written (Excel)')
+  ok(shift('=SUM(A:A)', 'col', 0, 1) === '=SUM(B:B)', 'inserting a column before A moves it to B:B (Excel)')
+  ok(shift('=SUM(A:C)', 'col', 1, -1) === '=SUM(A:B)', 'deleting column B shrinks A:C to A:B (Excel)')
+  ok(shift('=SUM(A:A)', 'col', 0, -1) === '=SUM(#REF!)', 'deleting column A itself is #REF! (Excel)')
+  ok(shift('=SUM(3:5)', 'row', 0, 2) === '=SUM(5:7)', 'inserting two rows above 3:5 makes it 5:7 (Excel)')
+  // A:A costs what the explicit range over the same cells costs — it is clipped
+  // to the sheet before anything is bound
+  const big: Record<string, unknown> = {}
+  for (let r = 0; r < 25_000; r++) big[cellKey(r, 0)] = { v: r + 1 }
+  const time = (f: string): { v: Cell; ms: number } => {
+    const cells = { ...big, [cellKey(0, 2)]: { f } }
+    const runs: number[] = []
+    let v: Cell = null
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now()
+      v = recalcCells(canvasCellSource({ cells } as never)).values.get(cellKey(0, 2)) ?? null
+      runs.push(performance.now() - t0)
+    }
+    runs.sort((a, b) => a - b)
+    return { v, ms: runs[2] }
+  }
+  const whole = time('=SUM(A:A)')
+  const explicit = time('=SUM(A1:A25000)')
+  ok(whole.v === 312_512_500 && explicit.v === 312_512_500,
+    `=SUM(A:A) over 25,000 numbers is 312,512,500, the same as =SUM(A1:A25000) (got ${String(whole.v)})`)
+  ok(whole.ms <= Math.max(explicit.ms * 1.5, explicit.ms + 15),
+    `and it is no slower: ${whole.ms.toFixed(1)} ms against ${explicit.ms.toFixed(1)} ms for the explicit range`)
+}
+
+// --------------------------------------------- ROW, COLUMN, ROWS, COLUMNS
+{
+  const g = grid([
+    [1, 2, null],
+    [3, 4, null],
+    [null, null, null],
+    [null, null, null],
+    [null, null, null],
+    [null, null, null],
+    [null, null, '=ROW()*100+COLUMN()'],
+    [null, null, '=ROW(B5)+COLUMN(D2)/10'],
+    [null, null, '=ROW(C9)'],
+    [null, null, '=ROWS(A1:A10)*100+COLUMNS(B:D)'],
+  ])
+  ok(val(g, 'C7') === 703, '=ROW()*100+COLUMN() in C7 is 703 (Excel)')
+  ok(val(g, 'C8') === 5.4, '=ROW(B5)+COLUMN(D2)/10 is 5.4 (Excel): the ADDRESS, though B5 and D2 are empty')
+  ok(val(g, 'C9') === 9, '=ROW(C9) in C9 is 9 (Excel) — asking where a cell is does not read it, so it is no cycle')
+  ok(val(g, 'C10') === 1003, '=ROWS(A1:A10)*100+COLUMNS(B:D) is 1003 (Excel): counted as WRITTEN, not clipped to the 2×2 that is filled')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
