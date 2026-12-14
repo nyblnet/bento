@@ -1401,4 +1401,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para sa buong deck. Larawang ipinapakita sa itaas na bar ng editor kapalit ng marka ng bento/slides. Naka-save ito sa file.",
   "Optional. Used instead of Logo when the editor is dark.": "Opsyonal. Ginagamit sa halip ng Logo kapag madilim ang editor.",
   "Kept because someone else changed it": "Pinanatili dahil may ibang nagbago nito",
+  "Typewriter (s)": "Typewriter (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Para sa buong deck. Segundo bawat karakter para sa mga typewriter animation (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Isa-isang tina-type ang teksto o code, karakter bawat karakter, kasunod ng cursor, kapag lumabas ito",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Mananatili ang hindi nagbagong teksto; tina-type ang bagong teksto habang nagmo-morph ang posisyon at laki.",
 }

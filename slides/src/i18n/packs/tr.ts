@@ -1383,4 +1383,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tüm sunum için. Düzenleyicinin üst çubuğunda bento/slides işareti yerine gösterilen bir resim. Dosyada saklanır.",
   "Optional. Used instead of Logo when the editor is dark.": "İsteğe bağlı. Düzenleyici koyu olduğunda Logo yerine kullanılır.",
   "Kept because someone else changed it": "Başka biri değiştirdiği için korundu",
+  "Typewriter (s)": "Daktilo (sn)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Tüm sunum genelinde. Daktilo animasyonları için karakter başına saniye (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Metin veya kod göründüğünde, bir imlecin ardından karakter karakter yazılır",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Değişmeyen metin sabit kalır; konum ve boyut dönüşürken yeni metin yazılır.",
 }

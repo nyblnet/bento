@@ -515,7 +515,6 @@ export const zhHant: Catalog = {
   'This slide’s background colour': '此頁投影片的背景色',
   'How long the entrance takes, in seconds': '進場動畫秒數',
   'Numbers in this text count up from zero when the slide enters': '投影片進場時文字中的數字從 0 開始遞增',
-  'Code types in a character at a time, behind a cursor, when it appears': '出現時，程式碼在游標後逐字鍵入',
   'How far the Ken Burns zoom travels': 'Ken Burns 縮放幅度',
   'A repeating animation: marching dashes along strokes, or motion along a drawn path': '循環動畫：沿描邊的虛線行進，或沿繪製路徑移動',
   'The motion path — edit it as draggable points on the canvas': '運動路徑 — 在畫布上以可拖曳的點編輯',
@@ -1319,4 +1318,8 @@ export const zhHant: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "整份簡報適用。在編輯器頂列中取代 bento/slides 標誌顯示的圖片，儲存在檔案中。",
   "Optional. Used instead of Logo when the editor is dark.": "選用。編輯器為深色時取代「標誌」使用。",
   "Kept because someone else changed it": "已保留，因為其他人變更了它",
+  "Typewriter (s)": "打字機（秒）",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "套用於整份簡報。打字機動畫每個字元的秒數（0.08–1）。",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "出現時，文字或程式碼在游標後逐字鍵入",
+  "Unchanged text stays steady; new text types in while position and size morph.": "未變的文字保持不動；在位置與大小變形時逐字鍵入新文字。",
 }

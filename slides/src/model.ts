@@ -79,7 +79,7 @@ export interface ElementBase {
      * `scale` is the far end of the zoom (e.g. 1.06), `duration` in seconds.
      */
     ken?: { dir?: 'drift' | 'out' | 'in'; scale?: number; duration?: number }
-    /** code only: the text types in a character at a time when it appears (present) */
+    /** code and text: the text types in a character at a time when it appears (present) */
     typeWriter?: boolean
     /** continuous looping animation */
     loop?:

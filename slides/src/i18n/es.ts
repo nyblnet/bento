@@ -515,7 +515,6 @@ export const es: Catalog = {
   'This slide’s background colour': 'Color de fondo de esta diapositiva',
   'How long the entrance takes, in seconds': 'Duración de la entrada, en segundos',
   'Numbers in this text count up from zero when the slide enters': 'Los números de este texto cuentan desde cero al entrar la diapositiva',
-  'Code types in a character at a time, behind a cursor, when it appears': 'El código se escribe carácter a carácter, tras un cursor, al aparecer',
   'How far the Ken Burns zoom travels': 'Cuánto avanza el zoom Ken Burns',
   'A repeating animation: marching dashes along strokes, or motion along a drawn path': 'Animación en bucle: guiones en marcha por los trazos, o movimiento por una ruta dibujada',
   'The motion path — edit it as draggable points on the canvas': 'La ruta de movimiento — edítala como puntos arrastrables en el lienzo',
@@ -1319,4 +1318,8 @@ export const es: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para toda la presentación. Una imagen que se muestra en la barra superior del editor en lugar de la marca de bento/slides. Se guarda en el archivo.",
   "Optional. Used instead of Logo when the editor is dark.": "Opcional. Se usa en lugar de Logotipo cuando el editor está en modo oscuro.",
   "Kept because someone else changed it": "Se ha conservado porque otra persona lo cambió",
+  "Typewriter (s)": "Máquina de escribir (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Para toda la presentación. Segundos por carácter en las animaciones de máquina de escribir (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "El texto o el código se escribe carácter a carácter, tras un cursor, al aparecer",
+  "Unchanged text stays steady; new text types in while position and size morph.": "El texto sin cambios se mantiene fijo; el texto nuevo se escribe mientras la posición y el tamaño se transforman.",
 }

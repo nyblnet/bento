@@ -32,6 +32,12 @@ import { stepOf } from '../../steps'
 import { morphPartners, morphSource, walkSource, wouldPair } from '../morph'
 import { labelIn } from '../layerrows'
 import { cssColor } from '../../render'
+import {
+  TYPE_WRITER_DURATION_DEFAULT,
+  TYPE_WRITER_DURATION_MAX,
+  TYPE_WRITER_DURATION_MIN,
+  resolveTypeWriterSeconds,
+} from '../../texttypewriter'
 
 /**
  * Morph section. The morph key is `morphId ?? id`: by default an element
@@ -77,11 +83,13 @@ export function buildMorphProps(p: PropsPanel, el: SlideElement) {
   else status.textContent = t('Nothing comes before this slide, so nothing morphs into it.')
   p.host.appendChild(status)
 
-  // a text pair moves and resizes, but its words swap at once (present.ts)
+  // a text pair moves and resizes; words swap at once unless typewriter is on (present.ts)
   if (from?.type === 'text' && el.type === 'text' && from.html !== el.html) {
     const note = document.createElement('p')
     note.className = 'ed-hint ed-status'
-    note.textContent = t('Text changes at once; position and size morph.')
+    note.textContent = el.fx?.typeWriter
+      ? t('Unchanged text stays steady; new text types in while position and size morph.')
+      : t('Text changes at once; position and size morph.')
     p.host.appendChild(note)
   }
 
@@ -492,8 +500,26 @@ export function buildPresentingProps(p: PropsPanel, el: SlideElement) {
   // counting up only means something where there is a number to count
   if (el.fx?.countUp || hasNumber(el)) row(p, 'Count up numbers', toggle(!!el.fx?.countUp,
     (on) => setFx({ countUp: on ? true : undefined })))
-  if (el.type === 'code') row(p, 'Typewriter', toggle(!!el.fx?.typeWriter,
-    (on) => setFx({ typeWriter: on ? true : undefined })))
+  if (el.type === 'code' || el.type === 'text') {
+    row(p, 'Typewriter', toggle(!!el.fx?.typeWriter,
+      (on) => setFx({ typeWriter: on ? true : undefined })))
+    if (el.fx?.typeWriter) {
+      row(p, 'Typewriter (s)', number(
+        resolveTypeWriterSeconds(p.store.doc.present?.typeWriterSeconds),
+        0.01,
+        (v, fin) => p.edit(() => {
+          const d = p.store.doc
+          const cur = { ...(d.present ?? {}) }
+          const clamped = Math.round(resolveTypeWriterSeconds(v) * 100) / 100
+          if (Math.abs(clamped - TYPE_WRITER_DURATION_DEFAULT) < 1e-6) delete cur.typeWriterSeconds
+          else cur.typeWriterSeconds = clamped
+          if (Object.keys(cur).length) d.present = cur
+          else delete d.present
+        }, fin),
+        { min: TYPE_WRITER_DURATION_MIN, max: TYPE_WRITER_DURATION_MAX },
+      ))
+    }
+  }
   row(p, 'Pan & zoom', toggle(el.fx?.ambient === 'kenburns',
     (on) => setFx(on ? { ambient: 'kenburns' } : { ambient: undefined, ken: undefined })))
   if (el.fx?.ambient === 'kenburns') {

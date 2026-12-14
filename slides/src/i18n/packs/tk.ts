@@ -1408,4 +1408,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tutuş prezentasiýa üçin. Redaktoryň ýokarky zolagynda bento/slides belgisiniň ýerine görkezilýän surat. Ol faýlda saklanýar.",
   "Optional. Used instead of Logo when the editor is dark.": "Hökmany däl. Redaktor garaňky bolanda Logotipiň ýerine ulanylýar.",
   "Kept because someone else changed it": "Başga biri üýtgedendigi sebäpli saklandy",
+  "Typewriter (s)": "Ýazuw maşyny (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Tutuş tanyşdyryş üçin. Ýazuw maşyny animasiýalarynda her nyşan üçin sekunt (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst ýa-da kod peýda bolanda kursoryň yzyndan harpma-harp ýazylýar",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Üýtgemedik tekst ýerinde galýar; ýerleşişi we ölçegi öwrülýärkä täze tekst ýazylýar.",
 }

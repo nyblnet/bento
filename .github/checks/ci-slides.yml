@@ -386,6 +386,12 @@ jobs:
         # no cursor in the editor, a capped run, and M or leaving the slide
         # settles it at once.
         run: node scripts/test-slides-typewriter-browser.mjs
+      - name: The text typewriter types on entry and morphs from common prefix in Chromium
+        # #1111: TextElement fx.typeWriter — rich HTML entry without layout
+        # jump, common-prefix morph ("Hello world" -> "Hello bento"), bulleted
+        # list & MathML stability, inspector toggle + speed field + morph hint,
+        # reduced motion, 6 s cap, and mid-run slide exit settle cleanly.
+        run: node scripts/test-slides-text-typewriter-browser.mjs
       - name: Connectors route on every slide in Chromium
         # #493: a deck saved or loaded with stale connector endpoints opens with
         # every slide's connectors on their elements' borders (thumbnail too),

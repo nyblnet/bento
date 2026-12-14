@@ -515,7 +515,6 @@ export const fr: Catalog = {
   'This slide’s background colour': 'Couleur de fond de cette diapositive',
   'How long the entrance takes, in seconds': 'Durée de l’entrée, en secondes',
   'Numbers in this text count up from zero when the slide enters': 'Les nombres de ce texte comptent depuis zéro à l’entrée de la diapositive',
-  'Code types in a character at a time, behind a cursor, when it appears': 'Le code se tape caractère par caractère, derrière un curseur, à son apparition',
   'How far the Ken Burns zoom travels': 'Amplitude du zoom Ken Burns',
   'A repeating animation: marching dashes along strokes, or motion along a drawn path': 'Animation en boucle : tirets défilant le long des traits, ou déplacement le long d’un tracé',
   'The motion path — edit it as draggable points on the canvas': 'Le tracé de mouvement — modifiable par points déplaçables sur le canevas',
@@ -1319,4 +1318,8 @@ export const fr: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Pour toute la présentation. Une image affichée dans la barre supérieure de l’éditeur à la place du logo bento/slides. Elle est enregistrée dans le fichier.",
   "Optional. Used instead of Logo when the editor is dark.": "Facultatif. Utilisé à la place du Logo quand l’éditeur est sombre.",
   "Kept because someone else changed it": "Conservé, car quelqu’un d’autre l’a modifié",
+  "Typewriter (s)": "Machine à écrire (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Pour toute la présentation. Secondes par caractère pour les animations machine à écrire (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Le texte ou le code se tape caractère par caractère, derrière un curseur, à son apparition",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Le texte inchangé reste fixe ; le nouveau texte se tape pendant que la position et la taille se transforment.",
 }
