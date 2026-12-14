@@ -96,7 +96,7 @@ a password (below), light and dark themes, a phone layout, translations
 
 ### Markdown export
 
-*⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
+*bento/talk (the File menu) → Export as Markdown…* downloads this channel or every channel as a `.md`
 file. `window.bento.markdown({ channelId?, since? })` returns the same string.
 
 - **The file does not depend on who exported it.** Dates and times are UTC, and
@@ -113,7 +113,7 @@ file. `window.bento.markdown({ channelId?, since? })` returns the same string.
 
 ### A password
 
-*About → Set a password…* seals the talk with the suite's `bento/enc` envelope
+*Save ▾ → Set a password…* seals the talk with the suite's `bento/enc` envelope
 (`docs/PLATFORM.md` §4): from the next save on, the file's document block is
 ciphertext, and the file opens at a password gate. There is no recovery: a
 forgotten password leaves a file nobody can open.
@@ -142,10 +142,10 @@ Simplified and Traditional Chinese (`zh-Hans`, `zh-Hant`), Spanish (`es`),
 French (`fr`), German (`de`), Italian (`it`) and Portuguese (`pt`, Brazilian in
 wording, as in bento/slides). That sentence is a description, not the list:
 the list is `LOCALES` in `scripts/build-talk-i18n.mjs`, `ls talk/src/i18n/` is
-the check, and the script fails when the two disagree. The picker in About is
+the check, and the script fails when the two disagree. The picker in Preferences is
 built from the packed table, so it cannot offer a different set.
 
-- The language is the **reader's**: the browser's, or the choice made in About
+- The language is the **reader's**: the browser's, or the choice made in Preferences
   (kept in this browser). It is never written into the talk, and what people
   wrote is never translated.
 - **A new UI string goes into every catalog in the same pull request.** Strings
@@ -157,7 +157,7 @@ built from the packed table, so it cannot offer a different set.
 - The catalogs were **machine-drafted and have not been reviewed by native
   speakers**. Corrections are welcome as ordinary edits to one catalog file.
 - Dates and clock times follow the browser's own locale, not the language
-  chosen in About.
+  chosen in Preferences.
 
 ## What is not, yet
 
