@@ -925,7 +925,6 @@ export const zhHant: Catalog = {
   "Behind": "背景",
   "Hide speaker notes": "隱藏簡報者備忘稿",
   "Letter spacing": "字元間距",
-  "Remove shadow": "移除陰影",
   "Remove stroke": "移除筆畫",
   "Rename": "重新命名",
   "Show speaker notes": "顯示簡報者備忘稿",

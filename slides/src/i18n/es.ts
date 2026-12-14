@@ -925,7 +925,6 @@ export const es: Catalog = {
   "Behind": "Detrás",
   "Hide speaker notes": "Ocultar notas del orador",
   "Letter spacing": "Espaciado entre letras",
-  "Remove shadow": "Quitar sombra",
   "Remove stroke": "Quitar trazo",
   "Rename": "Cambiar nombre",
   "Show speaker notes": "Mostrar notas del orador",
