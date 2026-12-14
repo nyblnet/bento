@@ -2732,6 +2732,39 @@ Object.assign(ROWS, {
     return [[r.ok === false && r.reason === 'declined', `a signature that finished after the press is not given to the document (${r.ok ? 'SIGNED' : r.reason})`]]
   },
 
+  async '[N3] after "Stop using it", whoami makes no directory check-in even after a lapse, and a whoami in flight when pressed answers null and leaves the bar hidden'(dist) {
+    // Part 1: already withdrawn + lapsed countersign → whoami answers null without hitting the directory
+    const a = await consented(dist)
+    await a.st.setTime(a.st.now() + 25 * HOUR)
+    await a.st.page.click('#id-withdraw')
+    const hitsBefore = a.st.dirHits.length
+    const wAfter = await whoamiCall(a.frame)
+    const shownAfter = await a.st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    const hitsAfter = a.st.dirHits.length
+    await close(a.st)
+
+    // Part 2: whoami in flight (lapsed check-in held at directory) when "Stop using it" is pressed → answers null, bar stays hidden
+    const b = await consented(dist)
+    await b.st.setTime(b.st.now() + 25 * HOUR)
+    let letGo
+    const hold = b.st.holdDir = { p: new Promise((res) => { letGo = res }), reached: false }
+    const wp = whoamiCall(b.frame)
+    const waiting = await until(async () => hold.reached, 5000)
+    await b.st.page.click('#id-withdraw')
+    letGo()
+    const wFlight = await wp
+    await sleep(300)
+    const shownFlight = await b.st.page.evaluate(() => !document.getElementById('id-in-use').hidden)
+    await close(b.st)
+
+    return [
+      [wAfter === null && hitsAfter === hitsBefore && !shownAfter,
+        `after Stop with a lapsed countersign: whoami answers null with 0 directory check-ins (${wAfter?.email ?? 'null'}, +${hitsAfter - hitsBefore} dir calls, bar ${shownAfter ? 'SHOWN' : 'hidden'})`],
+      [!!waiting && wFlight === null && !shownFlight,
+        `whoami in flight during a lapsed check-in when Stop is pressed: answers null and leaves the bar hidden (held ${!!waiting}, got ${wFlight?.email ?? 'null'}, bar ${shownFlight ? 'SHOWN' : 'hidden'})`],
+    ]
+  },
+
   async '[W6] consent is for the account it named, also while this page is still checking the new sign-in'(dist) {
     // The open's identity normally ends at the other tab's sign-out (the bar's hook). A tab that misses that
     // news (no BroadcastChannel here: it re-reads the store only when it becomes visible) goes from Alice straight

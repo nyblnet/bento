@@ -18677,3 +18677,18 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-12 — bento/id Phase 1 launch rulings, production identity port, and live-open security floor
+
+**Decisions (maintainer, 2026-12-12).**
+
+- **Production identity port.** With the security floor (B5/M1) in place, every `home/web/build.mjs --identity` build — production (`kernel/src/directory-keys.ts`) and development (`--dev --directory-keys`) alike — now bundles the identity port (`main-identity-port.ts`, `idport.ts`, `__bentoIdentity` in the frame) and verifies the pinned `@noble/post-quantum` verifier. Plain builds without `--identity` still carry none of it. `idport.ts` imports `DIR_KEYS` from `identity.ts` so pinned keys appear once in the bundle.
+- **Production `--live` with live-open security floor.** `home/web/build.mjs --live` is allowed in production builds (always pinning `wss://sync.bento.page`; `--sync-origin` stays `--dev` only), and `release.mjs` gains `--home-web-live` alongside `--home-web-identity`. Two security-floor guards close the live-relay gap in `home/web/src/library.ts` and `verify.ts`:
+  1. **Wait for a fresh history (fail closed).** In a `--live` frame, a writable open carrying an active live session (`collab.on !== false`) or an encrypted envelope (`bento/enc`, which may hide one) waits for a fresh release history from the channel before starting; if the channel marks its release, it takes the M1 marked path without starting the marked release, and if the channel cannot be reached, it refuses to open (0 frames, 0 sockets). Plaintext non-live documents still open offline.
+  2. **Close live opens if marked mid-session.** Any writable open in a `--live` frame rechecks its app's release history periodically (15 minutes, and on tab return after 1 minute); if the release becomes marked `unsafe`, the open closes immediately (removing the frame and its relay socket, while keeping any plaintext recovery copy in memory).
+- **`[N3]` pre-launch audit fix.** `idport.ts` now checks `if (withdrawn) return null` at the entry of `whoami()` before calling `current()` (avoiding a lapsed-countersign directory check-in after "Stop using it"), and `scripts/test-home-web-identity.mjs` adds a row covering both a post-withdrawal lapsed `whoami` (0 directory calls) and a `whoami` in flight when "Stop using it" is pressed.
+- **Phase 1 directory & hosting rulings confirmed.**
+  - Roster transparency log VRF account-index input (`address` + generation hash) is confirmed (permanent from first deploy).
+  - `INCIDENT_ENROL = 'refuse'`, `MAIL_STOP_APPLIES = 'budget'`, ASCII-only email addresses in Phase 1, and one-visit held histories in `home/web` are confirmed.
+  - `PQ_SEALS = "on"` ships enabled from day 1 in `server/directory/wrangler.toml` (no legacy clients exist at initial launch; `DIR_PQ_KEY` is required alongside `DIR_KEY_JWK`).
+  - `site-src/id-privacy.html` drops stale `Planned` badges on browser sign-in, sign-out-everywhere, and sign-in host pages (keeping the 5 post-launch planned items: annual confirmation and deletion without a passkey).

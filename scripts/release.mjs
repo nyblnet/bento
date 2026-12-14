@@ -6,7 +6,7 @@
 //
 //   node scripts/release.mjs [--app slides|spaces|dash] [--no-build] [--key path] [--out dir]
 //                            [--mark-unsafe <version> --ref <advisory id>]...
-//                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity]]
+//                            [--home-web --frame-origin <url> [--home-web-out dir] [--home-web-dev] [--home-web-first] [--home-web-identity] [--home-web-live]]
 //
 // ONE RELEASE BUILDS ONE APP, and `site/` is mirrored authoritatively — so the
 // site is SEEDED from the published tree first and this build overwrites only
@@ -59,7 +59,7 @@ const opt = (name, fallback) => {
 // misspelt, or written --mark-unsafe=1.2.3, would silently not be signed).
 const stray = unknownArg(args, {
   values: ['app', 'key', 'out', 'frame-origin', 'home-web-out', 'mark-unsafe', 'ref'],
-  flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity'],
+  flags: ['no-build', 'print-notes', 'allow-missing-published', 'home-web', 'home-web-dev', 'home-web-first', 'home-web-identity', 'home-web-live'],
 })
 if (stray) {
   console.error(`✗ ${stray}; nothing was built or signed`)

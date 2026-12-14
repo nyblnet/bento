@@ -47,7 +47,7 @@ declare const __SIGNED_BASE__: string
 declare const __SAVE_CAP__: number
 declare const __RELEASE_KEY__: Jwk
 declare const __HISTORIES__: string[]
-/** An identity-port build (build.mjs): never true in production, and then everything below that reads it is gone from the bytes. */
+/** An identity-port build (build.mjs --identity); when false everything below that reads it is gone from the bytes. */
 declare const __IDENTITY_PORT__: boolean
 
 const FRAME_URL = __FRAME_URL__
@@ -125,10 +125,16 @@ export const setIdentityHook = (h: IdentityHook) => { identityHook = h }
 interface Session extends Serving {
   frame: HTMLIFrameElement; port: MessagePort | null; pong: number; onReady: (e: MessageEvent) => void; entry: string; store: StoreSession | null
   identity: { close(): void } | null
+  /** the frame sent bento-frame-ready (so notReady does not fire while awaiting a fresh history) */
+  frameReady: boolean
+  /** the frame lets a relay through (a --live build) */
+  liveFrame: boolean
   /** the frame said it took the handshake (its 'booting'): a frame that never does refused it */
   booted: boolean
   /** the live notice's poll (liveNotice): its timer, the newest question, the newest one answered */
   liveTimer: ReturnType<typeof setInterval> | null; liveAsked: number; liveHeard: number
+  /** periodic floor recheck for an open in a live frame, and when it last ran */
+  floorTimer: ReturnType<typeof setInterval> | null; floorCheckedAt: number
   served: string; name: string; lastN: number; busy: boolean; window: number; inWindow: number; drops: number
   /** The hash of what the handle's file holds as far as this open knows: the opened bytes, then each write. */
   onDisk: string
@@ -155,10 +161,19 @@ let session: Session | null = null
  * taken.
  */
 const FLOOR_WAIT_MS = 4000
+/** How long a live/encrypted open waits for a fresh history before failing closed. */
+const LIVE_FLOOR_WAIT_MS = 10_000
+/** How often an open in a live frame rechecks the release channel for a new unsafe mark. */
+const FLOOR_RECHECK_MS = 15 * 60_000
+/** Minimum gap between visibility-triggered floor rechecks for a live-frame open. */
+const FLOOR_VIS_GAP_MS = 60_000
 // Text several messages share, defined once (the library's byte budget)
 const UNCHANGED = 'Your file was not changed.'
 const NO_START = 'This document could not start'
 const KEEP_IT = 'Use Save a copy to keep your changes.'
+const CHECK_NET = 'Check your connection and try again.'
+const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise<void>((r) => setTimeout(r, ms))])
+const isPlainApp = (f: string | null) => APPS.some((a) => a.format === f)
 /** "<app> <version>" of a release */
 const named = (r: { appId: string; version: string }) => `${appName(r.appId)} ${r.version}`
 /** A writable open's label: its release, and whether saves go to the file */
@@ -173,13 +188,25 @@ let marked: Marked | null = null
 /** The mark on a release in the history held NOW (not when it was judged), or null. */
 const markNow = (r: { appId: string; version: string }): UnsafeMark | null => { const h = histories.get(r.appId); return h ? markOf(h, r.version) : null }
 const nowMarked = (r: { appId: string; version: string }) => `${named(r)}, which this file uses, now ${KNOWN}, so this page no longer saves to your file. To keep your changes, save, then use Save a copy and open the copy here.`
+const isLiveOpen = (s: Session) => s.liveFrame && s.writable
+/** React to a release becoming marked while an open is running: close a live-frame open, warn otherwise. */
+function onMarkedOpen(s: Session) {
+  const m = markNow(s.release)
+  if (m) isLiveOpen(s) ? fail(`${named(s.release)} now ${KNOWN} (${m.ref}), so it was closed. Open it again to update.`) : tellSave(nowMarked(s.release))
+}
+async function checkLiveFloor(s: Session) {
+  if (session !== s || !s.port || !isLiveOpen(s)) return
+  s.floorCheckedAt = Date.now()
+  await histories.recheck(s.release.appId)
+  if (session === s && s.port) onMarkedOpen(s)
+}
 const floor = (async () => {
   await bundled // the build's own histories first: the refresh is taken on top of them
   if (!(await ready)) return
   await histories.refresh()
   const s = session as Session | null // set by an open while this was in flight
   // with a port, its code has started; before that, serve's own check stops it
-  if (s?.port && markNow(s.release)) tellSave(nowMarked(s.release))
+  if (s?.port && markNow(s.release)) onMarkedOpen(s)
 })()
 
 /**
@@ -224,8 +251,7 @@ const mintEntry = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (
  */
 function docIdOf(html: string): string | null {
   const d = extractDoc(html)
-  if (!('text' in d)) return null
-  if (!APPS.some((a) => a.format === d.format)) return null
+  if (!('text' in d) || !isPlainApp(d.format)) return null
   try {
     const id = (JSON.parse(d.text) as { docId?: unknown }).docId
     return typeof id === 'string' && id.length > 0 && id.length <= 200 ? id : null
@@ -244,6 +270,7 @@ function closeDocument(ask = false): boolean {
   if (!mem.has(entryKey(session.entry, RECOVERY)) || session.kept.noRetain) memory.dropEntry(session.entry)
   while (kept.size > KEEP_ENTRIES) memory.dropEntry(kept.keys().next().value!)
   if (session.liveTimer !== null) clearInterval(session.liveTimer)
+  if (session.floorTimer !== null) clearInterval(session.floorTimer)
   session.port?.close()
   session.frame.remove()
   session = null
@@ -261,7 +288,7 @@ function closeDocument(ask = false): boolean {
  * reused; the session is the MessagePort handed over at boot, not the frame's
  * WindowProxy. Window messages are listened to only until that handshake.
  */
-function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null; identity: boolean } & Serving) {
+function serve(html: string, plan: PlanStep[], name: string, label: string, opts: { download: boolean; liveText: string | null; identity: boolean; liveRisk?: boolean; bytes?: ArrayBuffer } & Serving) {
   closeDocument()
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-modals')
@@ -270,10 +297,10 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   frame.title = shownName(name)
   frame.className = 'doc'
   const { release, writable, handle, kept: k } = opts
-  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, booted: false, liveTimer: null, liveAsked: 0, liveHeard: 0, release, writable, handle, kept: k,
+  const s: Session = { frame, port: null, pong: 0, onReady: () => {}, entry: k.entry, store: null, identity: null, frameReady: false, liveFrame: false, booted: false, liveTimer: null, liveAsked: 0, liveHeard: 0, floorTimer: null, floorCheckedAt: Date.now(), release, writable, handle, kept: k,
     served: html, name, lastN: 0, busy: false, window: 0, inWindow: 0, drops: 0, held: null, onDisk: k.opened }
   document.documentElement.setAttribute('data-bento-save-drops', '0')
-  s.onReady = (ev: MessageEvent) => {
+  s.onReady = async (ev: MessageEvent) => {
     if (session !== s || ev.source !== frame.contentWindow || ev.origin !== 'null') return
     // The frame refused to boot because something ran in it before its own
     // script and planted a network declaration it cannot replace (frame.ts).
@@ -285,10 +312,24 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     }
     if (!ev.data || ev.data.kind !== 'bento-frame-ready') return
     removeEventListener('message', s.onReady) // one handshake per frame, ever
+    s.frameReady = true
+    s.liveFrame = ev.data.liveFrame === true
+    if (isLiveOpen(s) && opts.liveRisk && !histories.fresh(release.appId)) {
+      // Live (or encrypted) documents in a live frame wait for a fresh release
+      // history before starting, and fail closed if the channel cannot be reached.
+      say('status', 'Checking…')
+      await wait(floor, LIVE_FLOOR_WAIT_MS)
+      if (session === s && !histories.fresh(release.appId)) await wait(histories.recheck(release.appId), LIVE_FLOOR_WAIT_MS)
+      say('status', '')
+      if (session !== s) return
+      const m = markNow(release)
+      if (m) return void openMarked(html, opts.bytes!, name, handle, { ...release, ref: m.ref })
+      if (!histories.fresh(release.appId)) return fail(`${NO_START}: could not check the release list for ${named(release)}. ${CHECK_NET} ${UNCHANGED}`)
+    }
     // the security floor, last: a mark that landed while the frame page loaded. Nothing has run yet, so nothing does
     if (markNow(release)) return fail(`This file was not opened: ${named(release)}, which it uses, ${KNOWN}. Open it again. ${UNCHANGED}`)
     // the frame says whether it lets a relay through (before any document runs in it)
-    liveNotice(s, opts.liveText, ev.data.liveFrame === true)
+    liveNotice(s, opts.liveText, s.liveFrame)
     const { port1, port2 } = new MessageChannel()
     s.port = port1
     port1.onmessage = (e) => fromFrame(s, e.data)
@@ -297,8 +338,9 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
     s.store = serveDocStore(sc.port1, { entry: s.entry, docId: docIdOf(html), backend: memory, onEvent: onStoreEvent })
     // bento/id, in an identity-port build only: its own channel, bound like the store's, the third port
     // ...and only for an open openFile judged eligible: writable, above the security floor, its history fresh this visit
-    const id = __IDENTITY_PORT__ && identityHook && opts.identity ? identityHook({ entry: s.entry, docId: docIdOf(html), name: shownName(name), frame, release }) : null
+    const id = __IDENTITY_PORT__ && identityHook && opts.identity && histories.fresh(release.appId) ? identityHook({ entry: s.entry, docId: docIdOf(html), name: shownName(name), frame, release }) : null
     s.identity = id
+    if (isLiveOpen(s)) s.floorTimer = setInterval(() => void checkLiveFloor(s), FLOOR_RECHECK_MS)
     frame.contentWindow!.postMessage({ kind: 'bento-serve', html, plan, name }, '*', id ? [port2, sc.port2, id.port] : [port2, sc.port2])
   }
   addEventListener('message', s.onReady)
@@ -311,15 +353,15 @@ function serve(html: string, plan: PlanStep[], name: string, label: string, opts
   // Before the handshake, a frame page that never says it is ready did not
   // load (offline: the frame site is not this page's to cache) or refused.
   const notReady = () => {
-    if (session !== s || s.port) return
+    if (session !== s || s.frameReady) return
     fail(navigator.onLine
-      ? `${NO_START}: the page that runs it did not answer. Check your connection and try again.`
+      ? `${NO_START}: the page that runs it did not answer. ${CHECK_NET}`
       : `You are offline. Opening a document here needs a connection for now: the page that runs it could not be reached. ${UNCHANGED}`)
   }
   setTimeout(notReady, READY_MS)
   frame.addEventListener('load', () => {
     if (session !== s) return
-    if (!s.port) { setTimeout(notReady, READY_AFTER_LOAD_MS); return }
+    if (!s.port) { if (!s.frameReady) setTimeout(notReady, READY_AFTER_LOAD_MS); return }
     const n = ++ping
     s.port.postMessage({ kind: 'ping', n })
     setTimeout(() => {
@@ -423,7 +465,7 @@ async function onSave(s: Session, d: unknown) {
         if (r.unsafe.encrypted) { s.kept.noRetain = true; settle(s.kept) }
         hold(r.unsafe.html)
       }
-      if (r.unsafe) return tellSave(`This save was not written: ${nowMarked(s.release)}`)
+      if (r.unsafe) return isLiveOpen(s) ? onMarkedOpen(s) : tellSave(`This save was not written: ${nowMarked(s.release)}`)
       return tellSave(`This save was not written: it could not be checked (${r.refuse}). Your file is unchanged.`)
     }
     // the document became encrypted: no plaintext copy of it stays in this tab (ruling 947, condition 4)
@@ -518,14 +560,18 @@ function fail(text: string) {
  * the relay accepted the connection, not that the room has caught up or that
  * an edit has been saved.
  */
+function collabOf(docText: string | null): { role?: unknown; invite?: { role?: unknown } | null } | null {
+  if (docText === null) return null
+  try {
+    const c = (JSON.parse(docText) as { collab?: unknown }).collab
+    return c && typeof c === 'object' && (c as { on?: unknown }).on !== false ? c as { role?: unknown; invite?: { role?: unknown } | null } : null
+  } catch { return null }
+}
 const LIVE_POLL_MS = 2000
 function liveNotice(s: Session, docText: string | null, liveFrame: boolean) {
-  if (docText === null) return
-  let collab: unknown
-  try { collab = (JSON.parse(docText) as { collab?: unknown }).collab } catch { return }
-  if (!collab || typeof collab !== 'object' || (collab as { on?: unknown }).on === false) return
+  const c = collabOf(docText)
+  if (!c) return
   show('live-notice', true)
-  const c = collab as { role?: unknown; invite?: { role?: unknown } | null }
   if (!liveFrame || !s.writable || c.role === 'audience' || c.invite?.role === 'audience') return
   const ask = () => {
     if (s.liveHeard !== s.liveAsked) show('live-notice', true)
@@ -555,6 +601,12 @@ function withoutSession(text: string): string {
   delete d.collab
   // the data block's own escaping (kernel save.ts): no '<' in the JSON
   return JSON.stringify(d).replace(/</g, '\\' + 'u003c')
+}
+
+/** Does a document carry an active live session, or an encrypted envelope that may hide one? */
+const liveRiskOf = (html: string): boolean => {
+  const d = extractDoc(html)
+  return 'text' in d && (!isPlainApp(d.format) || !!collabOf(d.text))
 }
 
 /** The document text of a file's data block, or null. */
@@ -590,7 +642,7 @@ async function openFile(file: File, handle: FileHandle | null = null) {
   const html = decodeExact(bytes)
   if (html === null) { say('status', ''); return fail('This is not a Bento document (it is not UTF-8 text).') }
   await bundled
-  await Promise.race([floor, new Promise((r) => setTimeout(r, FLOOR_WAIT_MS))])
+  await wait(floor, FLOOR_WAIT_MS)
   const v = await judgeWithRefresh(html, histories)
   say('status', '')
   let mark = v.verdict === 'genuine' ? v.unsafe : null
@@ -604,8 +656,8 @@ async function openFile(file: File, handle: FileHandle | null = null) {
     if (mark !== null) return openMarked(html, bytes, file.name, handle, { ...release, ref: mark.ref })
     if (k) {
       serve(html, v.plan, file.name, labelOf(release, handle),
-        // bento/id only where this visit's refresh reached the channel for the app (a mark may have been published since this build)
-        { download: true, liveText: docTextOf(html), release, writable: true, handle, kept: k, identity: histories.fresh(v.appId) })
+        // bento/id only where this visit's refresh reached the channel for the app (checked at handshake too)
+        { download: true, liveText: docTextOf(html), release, writable: true, handle, kept: k, identity: true, liveRisk: liveRiskOf(html), bytes })
       return
     }
   }
@@ -718,12 +770,13 @@ async function updateFile() {
   } else download(r.html, m.name)
   if (marked !== m) return
   if (session) settle(session.kept)
-  const k = await entryFor(new TextEncoder().encode(r.html).buffer as ArrayBuffer)
+  const bytes = new TextEncoder().encode(r.html).buffer as ArrayBuffer
+  const k = await entryFor(bytes)
   if (marked !== m) return
   show('problem-box', false)
   const release = { appId: m.appId, version: m.newest.version }
   serve(r.html, r.plan, m.name, labelOf(release, m.handle),
-    { download: true, liveText: r.docText, release, writable: true, handle: m.handle, kept: k, identity: histories.fresh(m.appId) })
+    { download: true, liveText: r.docText, release, writable: true, handle: m.handle, kept: k, identity: true, liveRisk: liveRiskOf(r.html), bytes })
 }
 
 function pick() {
@@ -749,6 +802,9 @@ $('save-copy').addEventListener('click', () => void saveHeld())
 $('update').addEventListener('click', () => void updateFile())
 $('saved-it').addEventListener('click', () => { if (session) settle(session.kept) })
 addEventListener('beforeunload', (e) => { if ([...kept.values()].some((k) => k.dirty)) e.preventDefault() })
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && session && isLiveOpen(session) && Date.now() - session.floorCheckedAt >= FLOOR_VIS_GAP_MS) void checkLiveFloor(session)
+})
 $('reload').addEventListener('click', () => location.reload())
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dragging') })
 addEventListener('dragleave', () => document.body.classList.remove('dragging'))

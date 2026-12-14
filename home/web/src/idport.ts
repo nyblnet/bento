@@ -2,12 +2,12 @@
 // Copyright (c) 2026 The Bento authors
 //
 // bento/id for the documents bento/home opens in a browser (security ruling
-// ID3): the library's end of the identity port. An IDENTITY-PORT BUILD ONLY
-// (build.mjs: --dev --identity with a test key file). A production build
-// bundles none of this, and its frame accepts no third port. The security
-// floor (B5) is in place: library.ts asks for a port only for a writable open
-// above the floor whose history was refreshed this visit, and the hook below
-// refuses a marked release again.
+// ID3): the library's end of the identity port, bundled into every --identity
+// build (production and development). A build without --identity bundles none
+// of this, and its frame accepts no third port. The security floor (B5/M1) is
+// in place: library.ts asks for a port only for a writable open above the floor
+// whose history was refreshed this visit, and the hook below refuses a marked
+// release again.
 //
 // For each open, library.ts calls the hook below. It makes a channel, hands one
 // end to the frame (frame.ts turns it into the frozen `__bentoIdentity`), and
@@ -47,6 +47,7 @@
 
 import { setIdentityHook, heldHistory } from './library.ts'
 import { markOf } from '../../../kernel/src/gate1.ts'
+import { DIR_KEYS } from './identity.ts'
 import { agent, checkInNow, confirmItsYou, identityStopped, onSignInChanged } from './identity-ui.ts'
 import { askConsent } from './consent.ts'
 import { serveIdentity, createProofResolver, type IdentityHost, type IdentitySession } from '../../../kernel/src/identityport.ts'
@@ -54,8 +55,6 @@ import type { PublicIdentity } from '../../../kernel/src/identity.ts'
 import { ROSTER_RP_ID, ROSTER_WEB_ORIGINS } from '../../../kernel/src/roster.ts'
 import { noblePqVerify } from './pqverify.ts'
 
-declare const __DIRECTORY_KEYS__: Record<string, string>
-const DIR_KEYS: Readonly<Record<string, string>> = Object.freeze({ ...__DIRECTORY_KEYS__ })
 /** the pinned post-quantum directory keys ({"<kid>": {alg, pub}}; empty until one is pinned) */
 declare const __DIRECTORY_PQ_KEYS__: Record<string, { alg: string; pub: string }>
 const DIR_PQ_KEYS = Object.freeze({ ...__DIRECTORY_PQ_KEYS__ })
@@ -180,6 +179,7 @@ setIdentityHook(({ entry, docId, name, frame, release }) => {
   })
   const host: IdentityHost = {
     async whoami() {
+      if (withdrawn) return null
       const me = await current()
       if (!me) return null
       if (!decided) {
