@@ -793,3 +793,10 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Text typewriter planner and wiring rig
+      # #1111: fx.typeWriter on TextElement — common-prefix morph diffing,
+      # grapheme-safe Unicode/emoji splitting, block breaks and math atoms,
+      # [0.08, 1] s/char clamping with 6 s cap, gate/compact round-trip, and
+      # present.ts / inspector wiring pins.
+      shell: bento-step {0}
+      run: node scripts/test-slides-text-typewriter.ts

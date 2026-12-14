@@ -1382,4 +1382,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Áp dụng cho cả bản trình bày. Hình ảnh hiện trên thanh trên cùng của trình soạn thảo thay cho dấu bento/slides. Được lưu trong tệp.",
   "Optional. Used instead of Logo when the editor is dark.": "Không bắt buộc. Dùng thay cho Logo khi trình soạn thảo ở chế độ tối.",
   "Kept because someone else changed it": "Đã giữ lại vì người khác đã thay đổi nó",
+  "Typewriter (s)": "Máy đánh chữ (giây)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Cho cả bài thuyết trình. Số giây mỗi ký tự cho hiệu ứng máy đánh chữ (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Chữ hoặc mã được gõ ra từng ký tự, sau con trỏ, khi xuất hiện",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Phần chữ không đổi giữ nguyên; phần chữ mới được gõ ra trong khi vị trí và kích thước biến hình.",
 }

@@ -1386,4 +1386,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "ใช้กับทั้งงานนำเสนอ รูปภาพที่แสดงในแถบด้านบนของตัวแก้ไขแทนเครื่องหมาย bento/slides จะถูกเก็บไว้ในไฟล์",
   "Optional. Used instead of Logo when the editor is dark.": "ไม่บังคับ ใช้แทนโลโก้เมื่อตัวแก้ไขเป็นแบบมืด",
   "Kept because someone else changed it": "เก็บไว้ เพราะมีคนอื่นเปลี่ยนแปลงแล้ว",
+  "Typewriter (s)": "พิมพ์ดีด (วินาที)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "ทั้งชุดสไลด์ วินาทีต่อตัวอักษรสำหรับแอนิเมชันพิมพ์ดีด (0.08–1)",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "ข้อความหรือโค้ดค่อย ๆ พิมพ์ทีละตัวอักษรตามเคอร์เซอร์เมื่อปรากฏ",
+  "Unchanged text stays steady; new text types in while position and size morph.": "ข้อความที่เหมือนเดิมจะคงอยู่ ส่วนข้อความใหม่จะค่อย ๆ พิมพ์ขณะตำแหน่งและขนาดมอร์ฟ",
 }

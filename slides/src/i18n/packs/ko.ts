@@ -1376,4 +1376,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "프레젠테이션 전체에 적용됩니다. 편집기 상단 바에서 bento/slides 마크 대신 표시되는 이미지입니다. 파일에 저장됩니다.",
   "Optional. Used instead of Logo when the editor is dark.": "선택 사항. 편집기가 어두울 때 로고 대신 사용됩니다.",
   "Kept because someone else changed it": "다른 사람이 변경해서 그대로 두었습니다",
+  "Typewriter (s)": "타자기 (초)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "전체 덱 설정. 타자기 애니메이션의 글자당 초(0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "텍스트나 코드가 나타날 때 커서를 따라 한 글자씩 입력됩니다",
+  "Unchanged text stays steady; new text types in while position and size morph.": "바뀌지 않은 텍스트는 그대로 유지되고, 위치와 크기가 모프되는 동안 새 텍스트가 입력됩니다.",
 }

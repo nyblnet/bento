@@ -1385,4 +1385,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "לכל המצגת. תמונה שמוצגת בסרגל העליון של העורך במקום הסמל של bento/slides. היא נשמרת בקובץ.",
   "Optional. Used instead of Logo when the editor is dark.": "אופציונלי. משמש במקום הלוגו כשהעורך כהה.",
   "Kept because someone else changed it": "נשמר כי מישהו אחר שינה אותו",
+  "Typewriter (s)": "מכונת כתיבה (שנ׳)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "לכל המצגת. שניות לכל תו בהנפשות מכונת כתיבה (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "הטקסט או הקוד מוקלד תו אחר תו, מאחורי סמן, כשהוא מופיע",
+  "Unchanged text stays steady; new text types in while position and size morph.": "טקסט שלא השתנה נשאר קבוע; טקסט חדש מוקלד בזמן שהמיקום והגודל משתנים.",
 }

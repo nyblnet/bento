@@ -515,7 +515,6 @@ export const ja: Catalog = {
   'This slide’s background colour': 'このスライドの背景色',
   'How long the entrance takes, in seconds': '登場にかける秒数',
   'Numbers in this text count up from zero when the slide enters': 'スライド表示時にテキスト中の数字が 0 からカウントアップ',
-  'Code types in a character at a time, behind a cursor, when it appears': 'スライドが表示されると、コードがカーソルの後ろで1文字ずつ入力されます',
   'How far the Ken Burns zoom travels': 'Ken Burns ズームの移動量',
   'A repeating animation: marching dashes along strokes, or motion along a drawn path': '繰り返しアニメーション: 線に沿う破線の行進、または描いたパスに沿う移動',
   'The motion path — edit it as draggable points on the canvas': 'モーションパス — キャンバス上でドラッグ可能な点として編集できます',
@@ -1319,4 +1318,8 @@ export const ja: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "デッキ全体の設定。エディターの上部バーで bento/slides のマークの代わりに表示される画像です。ファイルに保存されます。",
   "Optional. Used instead of Logo when the editor is dark.": "任意。エディターがダークのときに「ロゴ」の代わりに使われます。",
   "Kept because someone else changed it": "他の人が変更したため、そのまま残しました",
+  "Typewriter (s)": "タイプライター（秒）",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "デッキ全体の設定。タイプライターの1文字あたりの秒数（0.08〜1）。",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "表示されると、テキストやコードがカーソルの後ろで1文字ずつ入力されます",
+  "Unchanged text stays steady; new text types in while position and size morph.": "変わらない文字はそのまま残り、位置とサイズがモーフするあいだに新しい文字が入力されます。",
 }

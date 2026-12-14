@@ -1402,4 +1402,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "پورے ڈیک کے لیے۔ ایڈیٹر کی اوپری پٹی میں bento/slides کے نشان کی جگہ دکھائی جانے والی تصویر۔ یہ فائل میں محفوظ رہتی ہے۔",
   "Optional. Used instead of Logo when the editor is dark.": "اختیاری۔ ایڈیٹر گہرا ہونے پر لوگو کی جگہ استعمال ہوتا ہے۔",
   "Kept because someone else changed it": "رکھا گیا، کیونکہ کسی اور نے اسے تبدیل کیا ہے",
+  "Typewriter (s)": "ٹائپ رائٹر (سیکنڈ)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "پوری پریزنٹیشن کے لیے۔ ٹائپ رائٹر اینیمیشن کے لیے فی حرف سیکنڈ (0.08–1)۔",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "ظاہر ہوتے وقت متن یا کوڈ کرسر کے پیچھے ایک ایک حرف ٹائپ ہوتا ہے",
+  "Unchanged text stays steady; new text types in while position and size morph.": "غیر تبدیل شدہ متن برقرار رہتا ہے؛ جگہ اور سائز مورف ہوتے وقت نیا متن ٹائپ ہوتا ہے۔",
 }

@@ -1385,4 +1385,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Untuk seluruh dek. Gambar yang dipaparkan di bar atas editor menggantikan tanda bento/slides. Ia disimpan dalam fail.",
   "Optional. Used instead of Logo when the editor is dark.": "Pilihan. Digunakan menggantikan Logo apabila editor gelap.",
   "Kept because someone else changed it": "Dikekalkan kerana orang lain telah mengubahnya",
+  "Typewriter (s)": "Mesin taip (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Untuk keseluruhan dek. Saat setiap aksara untuk animasi mesin taip (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Teks atau kod ditaip satu aksara demi satu aksara, di belakang kursor, apabila ia muncul",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Teks yang tidak berubah kekal stabil; teks baharu ditaip sementara kedudukan dan saiz morph.",
 }

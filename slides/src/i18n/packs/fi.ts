@@ -1389,4 +1389,8 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Koko esitykselle. Kuva, joka näkyy editorin yläpalkissa bento/slides-merkin tilalla. Se tallennetaan tiedostoon.",
   "Optional. Used instead of Logo when the editor is dark.": "Valinnainen. Käytetään Logon sijaan, kun editori on tumma.",
   "Kept because someone else changed it": "Säilytetty, koska joku muu muutti sitä",
+  "Typewriter (s)": "Kirjoituskone (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Koko esitykselle. Sekuntia merkkiä kohti kirjoituskoneanimaatioissa (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Teksti tai koodi kirjoittuu näkyviin merkki kerrallaan kohdistimen perässä, kun se ilmestyy",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Muuttumaton teksti pysyy paikallaan; uusi teksti kirjoittuu sijainnin ja koon muuttuessa.",
 }
