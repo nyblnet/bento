@@ -793,3 +793,10 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Slides auto-advance rig
+      # Discussion #822: per-slide and deck-wide auto-advance timing resolution
+      # (including explicit 0 manual holds and interactive state slides),
+      # deterministic timer lifecycle (pause/resume/suspend/dispose), untrusted
+      # gate [0, 3600], JSON Schema parity, compact round-trip, and CRDT sync.
+      shell: bento-step {0}
+      run: node scripts/test-slides-autoadvance.ts

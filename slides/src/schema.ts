@@ -124,6 +124,8 @@ export function buildSchema(version: string): JsonSchema {
       numberHidden: { type: 'boolean' }, slideNumber: { type: 'boolean' }, controls: { type: 'boolean' }, progress: { type: 'boolean' },
       morphSeconds: { type: 'number', minimum: 0, maximum: 60 },
       typeWriterSeconds: { type: 'number', minimum: 0.08, maximum: 1, description: 'typewriter: seconds per character (absent = 0.08)' },
+      autoAdvance: { type: 'number', minimum: 0, maximum: 3600, description: 'auto-advance: default seconds per step or slide (absent or 0 = manual)' },
+      loop: { type: 'boolean', description: 'auto-advance: wrap from the last linear slide back to the first' },
     }),
     slides: { type: 'array', minItems: 1, maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' } },
     layouts: { type: 'array', maxItems: LIMITS.slides, items: { $ref: '#/$defs/slide' }, description: 'slide templates' },

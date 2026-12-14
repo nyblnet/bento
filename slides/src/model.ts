@@ -732,6 +732,14 @@ export interface Slide {
    */
   unnumbered?: boolean
   /**
+   * Auto-advance timing for this slide, in seconds (discussion #822).
+   * Absent = inherit `doc.present.autoAdvance` (0 for interactive state slides).
+   * 0 = stay manual / hold on this slide even when deck-wide auto-advance is set.
+   * > 0 = automatically advance to the next reveal step or linear slide after
+   * this many seconds (clamped to 0–3600 on read). Older shells ignore it.
+   */
+  autoAdvance?: number
+  /**
    * present-mode hover behaviour:
    * - focus-group: dim every element outside the hovered element's group
    * - reveal: show the showOnHover set matching the hovered group
@@ -883,6 +891,19 @@ export interface BentoDoc {
      * 0.08–1 on read, and a whole run never takes longer than 6 seconds.
      */
     typeWriterSeconds?: number
+    /**
+     * Deck-wide auto-advance interval, in seconds (discussion #822).
+     * Absent or 0 = manual advance. > 0 = automatically advance reveal steps
+     * and linear slides after this many seconds (clamped to 0–3600 on read);
+     * individual slides can override with `slide.autoAdvance` (including 0 to
+     * hold manually). Older shells ignore it.
+     */
+    autoAdvance?: number
+    /**
+     * Wrap back to the first linear slide after the last one when
+     * auto-advancing (discussion #822). Absent/false = stop at the end.
+     */
+    loop?: boolean
   }
   /** shared assets (raw SVG markup or data URIs), referenced by key */
   assets?: Record<string, string>

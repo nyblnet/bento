@@ -722,4 +722,12 @@ jobs:
         # clipped frame child exports clipped, a hidden selection cannot be
         # exported to an image; alt is role="img" only where it is a picture.
         run: node scripts/test-slides-render-fixes-browser.mjs
+      - name: Auto-advancing slideshow in Chromium
+        if: ${{ !cancelled() }}
+        # Discussion #822: Deck and Slide inspector timing controls (including
+        # de-DE 1280px fit), reveal steps before slide advance, per-slide
+        # overrides and explicit 0 holds, looping wrap to slide 1 step 0,
+        # non-looping end stop, A pause/resume, B blackout suspend, speaker
+        # view toggle, readonly standalone player boot, and clean Esc exit.
+        run: node scripts/test-slides-autoadvance-browser.mjs
 
