@@ -722,4 +722,12 @@ jobs:
         # clipped frame child exports clipped, a hidden selection cannot be
         # exported to an image; alt is role="img" only where it is a picture.
         run: node scripts/test-slides-render-fixes-browser.mjs
+      - name: Text box style in Chromium
+        if: ${{ !cancelled() }}
+        # Discussion #571: Box inspector workflow (add, edit fill/border/width/
+        # radius/padding, undo/redo, remove, de-DE 1280px fit), inline editing
+        # chrome & height growth, measure() / Fit height to text, present mode
+        # & morph interpolation, save/reload persistence, and render-sink egress
+        # blocking of hostile url() box colours.
+        run: node scripts/test-slides-text-box-style-browser.mjs
 

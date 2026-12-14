@@ -5,7 +5,7 @@
 
 import { flagged, frameClip } from './layout'
 import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/net.ts'
-import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement } from './model'
+import type { BentoDoc, EmbedElement, Slide, SlideElement, SvgElement, TableElement, TextElement } from './model'
 import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
 import { chartSnapshotSvg } from './charts'
 import { shownAt } from './steps'
@@ -696,6 +696,35 @@ export function renderTableHtml(el: TableElement, doc: BentoDoc): string {
  * element's `morphId` when set, else its `id` — so morph pairing can be
  * re-targeted without disturbing the stable identity used everywhere else.
  */
+/** Apply a text element's optional box styling (fill, border, radius, padding)
+ *  through the render-sink gates, clearing any previous box styles so morph
+ *  reset/completion always lands on the model's exact values. */
+export function applyTextBoxStyle(
+  node: HTMLElement,
+  el: Pick<TextElement, 'boxFill' | 'boxStroke' | 'boxStrokeWidth' | 'boxRadius' | 'boxPadding'>,
+) {
+  const bf = el.boxFill ? cssColor(el.boxFill, '') : ''
+  const hasFill = !!bf && bf !== 'transparent' && bf !== 'none'
+  const bsw = cssNum(el.boxStrokeWidth, 0, 1000)
+  const bs = el.boxStroke ? cssColor(el.boxStroke, '') : ''
+  const hasBorder = bsw > 0 && !!bs && bs !== 'transparent' && bs !== 'none'
+  const brad = cssNum(el.boxRadius, 0, 1e5)
+  const bpad = cssNum(el.boxPadding, 0, 1000)
+  node.style.boxSizing = hasFill || hasBorder || brad > 0 || bpad > 0 ? 'border-box' : ''
+  node.style.backgroundColor = hasFill ? bf : ''
+  if (hasBorder) {
+    node.style.borderStyle = 'solid'
+    node.style.borderWidth = `${bsw}px`
+    node.style.borderColor = bs
+  } else {
+    node.style.borderStyle = ''
+    node.style.borderWidth = ''
+    node.style.borderColor = ''
+  }
+  node.style.borderRadius = brad > 0 ? `${brad}px` : ''
+  node.style.padding = bpad > 0 ? `${bpad}px` : ''
+}
+
 export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts = {}): HTMLElement {
   el = visiblePaint(el) // the inspector's eye: paint switched off but kept
   const node = document.createElement('div')
@@ -713,6 +742,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       node.style.display = 'flex'
       node.style.flexDirection = 'column'
       node.style.justifyContent = VALIGN[el.valign]
+      applyTextBoxStyle(node, el)
       const inner = document.createElement('div')
       inner.className = 'bento-text-inner'
       // Base direction from the text itself. Without it every box is LTR, and

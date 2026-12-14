@@ -1383,4 +1383,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tüm sunum için. Düzenleyicinin üst çubuğunda bento/slides işareti yerine gösterilen bir resim. Dosyada saklanır.",
   "Optional. Used instead of Logo when the editor is dark.": "İsteğe bağlı. Düzenleyici koyu olduğunda Logo yerine kullanılır.",
   "Kept because someone else changed it": "Başka biri değiştirdiği için korundu",
+  "Box": "Kutu",
+  "Add box style": "Kutu stili ekle",
+  "Remove box style": "Kutu stilini kaldır",
+  "Add background": "Arka plan ekle",
+  "Border": "Kenarlık",
+  "Add border": "Kenarlık ekle",
+  "Border width": "Kenarlık genişliği",
+  "Padding": "İç boşluk",
 }

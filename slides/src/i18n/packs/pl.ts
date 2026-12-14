@@ -1383,4 +1383,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Dla całej prezentacji. Obraz wyświetlany na górnym pasku edytora zamiast znaku bento/slides. Jest zapisywany w pliku.",
   "Optional. Used instead of Logo when the editor is dark.": "Opcjonalne. Używane zamiast Logo, gdy edytor jest ciemny.",
   "Kept because someone else changed it": "Zachowano, ponieważ ktoś inny to zmienił",
+  "Box": "Pole",
+  "Add box style": "Dodaj styl pola",
+  "Remove box style": "Usuń styl pola",
+  "Add background": "Dodaj tło",
+  "Border": "Obramowanie",
+  "Add border": "Dodaj obramowanie",
+  "Border width": "Grubość obramowania",
+  "Padding": "Margines wewnętrzny",
 }

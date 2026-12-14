@@ -1408,4 +1408,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Tutuş prezentasiýa üçin. Redaktoryň ýokarky zolagynda bento/slides belgisiniň ýerine görkezilýän surat. Ol faýlda saklanýar.",
   "Optional. Used instead of Logo when the editor is dark.": "Hökmany däl. Redaktor garaňky bolanda Logotipiň ýerine ulanylýar.",
   "Kept because someone else changed it": "Başga biri üýtgedendigi sebäpli saklandy",
+  "Box": "Guty",
+  "Add box style": "Guty stilini goş",
+  "Remove box style": "Guty stilini aýyr",
+  "Add background": "Fon goş",
+  "Border": "Çarçuwa",
+  "Add border": "Çarçuwa goş",
+  "Border width": "Çarçuwanyň ini",
+  "Padding": "Içki boşluk",
 }

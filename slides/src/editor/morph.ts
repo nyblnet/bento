@@ -10,7 +10,7 @@
 // Preview scrubber in the Animate tab. Nothing here writes the model.
 
 import { inLinearFlow, morphKey, type BentoDoc, type Slide, type SlideElement } from '../model'
-import { mixColor, shapePaintSteps } from '../present'
+import { mixColor, shapePaintSteps, textBoxSteps } from '../present'
 import { isFrame, morphClip } from '../layout'
 import { fieldContext, renderElement } from '../render'
 
@@ -67,9 +67,12 @@ function previewColours(node: HTMLElement, from: SlideElement, el: SlideElement,
     const svg = node.querySelector(':scope > svg')
     if (svg) for (const step of shapePaintSteps(svg, from, el)) step(t)
   }
-  if (from.type === 'text' && el.type === 'text' && from.color !== el.color) {
-    const inner = node.querySelector<HTMLElement>('.bento-text-inner')
-    if (inner) inner.style.color = mixColor(from.color, el.color, t)
+  if (from.type === 'text' && el.type === 'text') {
+    if (from.color !== el.color) {
+      const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+      if (inner) inner.style.color = mixColor(from.color, el.color, t)
+    }
+    for (const step of textBoxSteps(node, from, el)) step(t)
   }
 }
 
