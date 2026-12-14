@@ -36,8 +36,10 @@
 //                    must go red there on a row. Green there, or a crash that
 //                    proves nothing, fails the check, unless a commit carries
 //                    `Red-on-base: none — <reason>` (or `Red-on-base: <rig>
-//                    none — <reason>`; on CI only the pull request's last
-//                    commit is fetched): printed, never counted as shown. A rig
+//                    none — <reason>`), in any of the change's own commits
+//                    (first parents from the base, merges left out, so main
+//                    merged in waives nothing; a shallow clone is deepened to
+//                    read them): printed, never counted as shown. A rig
 //                    this run did not run, or whose base needs a shell build
 //                    past the budget, is listed NOT RUN with the command below.
 //                    Not on a push to main: the pull request showed it.
@@ -107,7 +109,7 @@ import { enginesHere, missingFor } from './lib/prereqs.mjs'
 import { run as runCommand, running } from './lib/run-step.mjs'
 import { SEQUENTIAL_JOBS, inTier } from './lib/test-tiers.mjs'
 import { check as skipCheck } from './lib/ci-skips.mjs'
-import { candidates as robCandidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waivers } from './lib/red-on-base.mjs'
+import { candidates as robCandidates, materialize, proofLines, skipHere, testSide, verdict, waiverFor, waiverMessages, waivers } from './lib/red-on-base.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const CORES = availableParallelism()
@@ -624,9 +626,9 @@ async function redOnBase() {
     note(`red on base: ${sides.source.length} source file${sides.source.length === 1 ? '' : 's'} changed and no rig that reads ${sides.source.length === 1 ? 'it' : 'them'} changed: nothing shown red on base`)
     return
   }
-  let messages = ''
-  try { messages = execFileSync('git', ['-C', ROOT, 'log', '--format=%B', `${ref}..HEAD`], { encoding: 'utf8', maxBuffer: 1 << 26 }) } catch { /* no history: no waivers */ }
-  const ws = waivers(messages)
+  const wi = {}
+  const ws = waivers(waiverMessages(ROOT, ref, 'HEAD', { info: wi }))
+  note(`red on base: waivers read from the change's ${wi.commits ?? 0} commit${wi.commits === 1 ? '' : 's'}${wi.deepened ? ` (the shallow clone deepened ${wi.deepened}×)` : ''}${wi.shallow ? '; older ones are past the clone\'s history' : ''}`)
   const cmd = (c) => `node scripts/check.mjs --red-on-base ${c.rig.split('/').pop()}${opts.ref ? ` --affected ${opts.ref}` : ''}`
   const todo = []
   let shellBudget = opts.rob ? Infinity : 1
