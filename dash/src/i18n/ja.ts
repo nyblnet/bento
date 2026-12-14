@@ -974,4 +974,5 @@ export const ja: Catalog = {
   "These cells": "これらのセル",
   "This column": "この列",
   "Time": "時刻",
+  "That would cut through the table “{name}”. Add or remove its rows from the table itself.": "表「{name}」を分断してしまいます。行の追加と削除は表の中で行ってください。",
 }

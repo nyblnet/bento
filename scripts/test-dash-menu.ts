@@ -588,5 +588,114 @@ console.log('\nevery .dx-pop behaves like a .dx-pop')
     'and switching sheets closes any open menu — it belonged to the sheet you left')
 }
 
+// ================================================= 7. a SPREADSHEET's menus
+
+console.log('\n7 · a grid (spreadsheet sheet) has its own right-click menus, built on row/column shifts')
+
+{
+  // A grid with numbers in A1:A3 (11, 22, 33 — no sum of a subset equals the
+  // total), a total in A5 and a formula in B2 that points at A3; and a table
+  // placed at D10 so a cut through it can be tried. On main before this, a
+  // right-click on any of these surfaces opened the BROWSER's menu: there was
+  // no `oncontextmenu` on a grid at all, so every row below fails there.
+  const grid = (): DashDoc => {
+    const r = parseDoc(JSON.stringify({
+      format: 'bento/dash', version: 1, policy: 'bento-dash-1', docId: 'd', title: 't',
+      sheets: [
+        { id: 's1', name: 'Plan', kind: 'canvas',
+          cells: { A1: { v: 11 }, A2: { v: 22 }, A3: { v: 33 }, A5: { f: '=SUM(A1:A3)' }, B2: { f: '=A3*2' } } },
+        { id: 't1', name: 'T', kind: 'table', placed: { on: 's1', r: 9, c: 3 },
+          columns: [{ id: 'x', name: 'X', type: 'number' }], rids: [[1, 2]],
+          data: { x: { enc: 'raw', v: [1, 2] } } },
+      ],
+    }))
+    if (!r.ok) throw new Error(`fixture: ${JSON.stringify(r.findings)}`)
+    return r.doc
+  }
+  const cells = (store: { doc: DashDoc }) =>
+    (store.doc.sheets[0] as unknown as { cells: Record<string, { v?: unknown; f?: string }> }).cells
+  const gCell = (host: El, row: number, ci: number): El =>
+    host.querySelector(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${ci}"][data-key]`)!
+  const gRow = (host: El, row: number): El => host.querySelector(`[data-rowhead="${row}"]`)!
+  const gCol = (host: El, ci: number): El => host.querySelector(`.dg-h[data-ci="${ci}"]`)!
+
+  {
+    const { host } = mount(grid(), { install: false })
+    contextmenu(gCell(host, 1, 0))
+    ok(!menu(), 'control: with the menus NOT installed, a grid right-click opens nothing')
+  }
+
+  {
+    const { host, store, grid: g } = mount(grid())
+    contextmenu(gCell(host, 1, 0))
+    ok(!!menu(), 'right-clicking a grid CELL opens a menu')
+    ok(items()[0] === 'Cut' && items()[1] === 'Copy' && items()[2] === 'Paste',
+      'clipboard first, as on every other menu')
+    ok(has('row-above') && has('row-del') && has('col-left') && has('col-del') && has('fill') && has('clear'),
+      'with insert/delete on both axes, fill down and clear — a cell is the crossing of a row and a column')
+    ok(!has('cf-gt') && !has('sort') && !has('hide'),
+      'and nothing a grid cannot do yet: no conditional formats, sort or hide')
+
+    ok(pick('row-above'), 'Insert row above is clickable')
+    const c = cells(store)
+    ok(c.A1?.v === 11 && c.A2 === undefined && c.A3?.v === 22 && c.A4?.v === 33,
+      'it opened an empty row 2 and moved 22 and 33 down a row')
+    ok(c.A6?.f === '=SUM(A1:A4)', `the total moved to A6 and its range grew to cover the moved cells (${c.A6?.f})`)
+    ok(c.B3?.f === '=A4*2', `a formula pointing at a moved cell follows it (${c.B3?.f})`)
+    const placed = (store.doc.sheets[1] as unknown as { placed: { r: number } }).placed
+    ok(placed.r === 10, `the table placed below rode down with it (row ${placed.r})`)
+    store.undo()
+    const u = cells(store)
+    ok(u.A2?.v === 22 && u.A5?.f === '=SUM(A1:A3)' && u.B2?.f === '=A3*2' &&
+      (store.doc.sheets[1] as unknown as { placed: { r: number } }).placed.r === 9,
+    'ONE ⌘Z puts the cells, the formulas and the table back')
+    void g
+  }
+
+  {
+    const { host, store, grid: g } = mount(grid())
+    // select rows 1–2 (A1:A2 on screen), then right-click the gutter of row 2
+    g.sel.selectRow(0); g.sel.extendTo(1, 0); g.paint()
+    contextmenu(gRow(host, 1))
+    ok(!!menu() && has('row-above') && has('row-below') && has('row-del'),
+      'the ROW gutter opens a row menu: insert above, below, delete')
+    ok(!has('col-left') && !has('fill'), 'and no column or fill items')
+    ok(items().includes('Delete 2 rows'), `the label counts the selection (${items().join(' | ')})`)
+    pick('row-del')
+    const c = cells(store)
+    ok(c.A1?.v === 33 && c.A2 === undefined, 'Delete 2 rows removed 11 and 22 and pulled 33 up')
+    ok(c.A3?.f === '=SUM(A1:A1)',
+      `the total moved up and its range shrank to what is left of it, as Excel does (${c.A3?.f})`)
+  }
+
+  {
+    const { host, store } = mount(grid())
+    contextmenu(gCol(host, 0))
+    ok(!!menu() && has('col-left') && has('col-right') && has('col-del'),
+      'the COLUMN letter opens a column menu: insert left, right, delete')
+    pick('col-left')
+    const c = cells(store)
+    ok(c.A1 === undefined && c.B1?.v === 11 && c.C2?.f === '=B3*2' && c.B5?.f === '=SUM(B1:B3)',
+      `Insert column to the left moved column A to B and rewrote both formulas (${c.C2?.f}, ${c.B5?.f})`)
+  }
+
+  {
+    const { host, store, seen } = mount(grid())
+    // row 11 (index 10) is inside the table placed at D10 with a header + 2 rows
+    contextmenu(gRow(host, 10))
+    pick('row-above')
+    ok(seen.notices.some((m) => /cut through the table “T”/.test(m)),
+      `an insert through a placed table is refused with its reason (${seen.notices.join(' / ')})`)
+    ok(cells(store).A1?.v === 11 && cells(store).A5?.f === '=SUM(A1:A3)', 'and nothing moved')
+  }
+
+  {
+    const { host, store } = mount(grid(), { readOnly: true })
+    contextmenu(gCell(host, 1, 0))
+    pick('row-above')
+    ok(cells(store).A2?.v === 22, 'a read-only workbook does not shift')
+  }
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

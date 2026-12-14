@@ -974,4 +974,5 @@ export const de: Catalog = {
   "These cells": "Diese Zellen",
   "This column": "Diese Spalte",
   "Time": "Uhrzeit",
+  "That would cut through the table “{name}”. Add or remove its rows from the table itself.": "Das würde die Tabelle „{name}“ zerschneiden. Füge ihre Zeilen in der Tabelle selbst hinzu oder entferne sie dort.",
 }

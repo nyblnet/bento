@@ -974,4 +974,5 @@ export const zhHans: Catalog = {
   "These cells": "这些单元格",
   "This column": "此列",
   "Time": "时间",
+  "That would cut through the table “{name}”. Add or remove its rows from the table itself.": "这会把表格“{name}”切开。请在表格内添加或删除它的行。",
 }
