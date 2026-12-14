@@ -21,6 +21,8 @@
   --accent-ink: #7a5200;
   --blue: #5b8def;
   --field: #ffffff;
+  --field-line: #d5dbe4;
+  --surface: #ffffff;
   --bad: #c0392b;
   --radius: 10px;
   --pop-shadow: 0 8px 28px rgb(20 30 45 / 0.16), 0 1px 4px rgb(20 30 45 / 0.10);
@@ -34,9 +36,11 @@
   --line: #333a45;
   --muted: #8b95a4;
   --accent: #f7a600;
-  --accent-ink: #3a2a00;
+  --accent-ink: #f0b74e;
   --blue: #7aa5f5;
   --field: #12151a;
+  --field-line: #3d4552;
+  --surface: #21262e;
   --bad: #e06c5c;
   --pop-shadow: 0 10px 34px rgb(0 0 0 / 0.55), 0 1px 6px rgb(0 0 0 / 0.4);
 }
@@ -70,7 +74,16 @@ html, body {
   background: var(--chrome); border-bottom: 1px solid var(--line);
   position: relative; z-index: 30;
 }
-.d-mark { display: inline-flex; align-items: center; color: var(--accent); padding: 0 4px; flex: 0 0 auto; }
+/* the wordmark, as slides draws it: a button (it opens About) with none of a
+   button's own fill, border or padding */
+.d-logo {
+  display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; margin: 0 4px 0 2px;
+  font: inherit; font-size: 15px; white-space: nowrap; color: var(--ink);
+  background: none; border: 0; padding: 0; border-radius: 6px; cursor: pointer;
+}
+.d-logo:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.d-logo-mark { display: block; flex: none; border-radius: 5px; }
+.d-slash { color: #FF9E8A; }
 .d-title {
   flex: 0 1 220px; min-width: 80px;
   font: inherit; font-size: 14px; color: var(--ink);
@@ -93,7 +106,15 @@ html, body {
 .d-btn:hover, .bkm-trigger:hover { background: var(--chrome-2); }
 .d-btn:active { background: var(--line); }
 .d-btn:disabled { opacity: 0.4; cursor: default; background: transparent; }
-.d-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.d-btn.on, .d-bar .bkm-trigger.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
+.d-btn.on:hover, .d-bar .bkm-trigger.on:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+/* a tool's key: a small muted corner letter inside the button's own padding,
+   so it takes no width (slides' tool letters) */
+.d-btn:has(> .d-key) { position: relative; }
+.d-key {
+  position: absolute; right: 2px; bottom: 1px; pointer-events: none;
+  font: 600 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+}
 .d-btn:focus-visible, .bkm-trigger:focus-visible, .d-swatch:focus-visible, .d-tab:focus-visible, .d-row:focus-visible {
   outline: 2px solid var(--blue); outline-offset: 1px;
 }
@@ -249,7 +270,111 @@ html, body {
 }
 .d-card h1 { font-size: 20px; margin: 0; }
 
-@media print { .d-bar, .d-foot, .d-props, .d-outline, .d-overlay, .d-note { display: none !important; } }
+/* ————— the Format panel (format.ts) ————— slides' inspector, measure for
+   measure: 26 px fields, 4 px between the controls of a line, 6 px between
+   lines, sections split by a hairline, a row a caption | control grid. */
+.d-main > .bkp { --bkp-bg: var(--surface); }
+.d-format {
+  overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin;
+  padding: 4px 6px 16px 12px; font-size: 12px; color: var(--ink-2);
+}
+.d-format[hidden] { display: none; }
+.d-context { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 6px 0; }
+.d-context-glyph { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--muted); background: var(--chrome-2); border-radius: 5px; }
+.d-context-name { flex: 0 1 auto; min-width: 3em; max-width: 60%; font-size: 12.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-context-how { flex: 1 1 0; min-width: 0; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-section {
+  position: relative; display: flex; align-items: center; min-height: 28px;
+  margin: 10px -6px 4px -12px; padding: 6px 12px 0 26px; border-top: 1px solid var(--line);
+  font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2);
+  cursor: pointer; user-select: none;
+}
+.d-section::before {
+  content: ''; position: absolute; inset-inline-start: 12px; top: calc(50% + 3px); width: 0; height: 0;
+  border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent;
+  transform: translateY(-50%) rotate(90deg); transition: transform .12s ease; opacity: .55;
+}
+.d-section.closed::before { transform: translateY(-50%); }
+[dir='rtl'] .d-section.closed::before { transform: translateY(-50%) rotate(180deg); }
+.d-section:hover { color: var(--ink); }
+.d-section:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 4px; }
+.d-section-body { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+.d-section-body[hidden] { display: none; }
+.d-frow { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); align-items: center; gap: 4px 8px; font-size: 11.5px; color: var(--muted); }
+.d-frow > span:first-child { line-height: 1.2; overflow-wrap: anywhere; }
+.d-frow:has(> .d-swatches) { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.d-frow-switch { grid-template-columns: minmax(0, 1fr) 26px; min-height: 26px; }
+.d-toggle { width: 16px; height: 16px; margin: 0; justify-self: center; accent-color: var(--blue); }
+.d-ffield, .d-fselect, .d-mini input {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 26px;
+  font: inherit; font-size: 12.5px; color: var(--ink);
+  background: var(--field); border: 1px solid var(--field-line); border-radius: 6px; padding: 0 7px;
+}
+.d-ffield:focus, .d-fselect:focus, .d-mini input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.d-fselect { padding: 0 4px; }
+.d-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.d-grid2 > * { min-width: 0; }
+.d-fline { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.d-fline > .d-fselect, .d-fline > .d-mini { flex: 1 1 0; }
+.d-fline > .d-seg { flex: 0 0 auto; width: 84px; }
+/* a numeric field with its label inside, as slides draws X, Y, W and H */
+.d-mini { position: relative; display: flex; align-items: center; min-width: 0; color: var(--ink-2); }
+.d-mini > span {
+  position: absolute; z-index: 1; inset-inline-start: 8px; top: 50%; transform: translateY(-50%);
+  max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted);
+}
+.d-mini input { padding-inline-start: calc(min(var(--lab, 1.6em), 55%) + 13px); font-variant-numeric: tabular-nums; }
+.d-fline > .d-mini input, .d-section-body > .d-fline .d-mini input { padding-inline-start: 50px; }
+.d-grid2 .d-mini input { padding-inline-start: 22px; }
+.d-mini-rot input { padding-inline-start: 22px; }
+.d-mini input:disabled { color: var(--muted); }
+.d-scrub { cursor: ew-resize; user-select: none; -webkit-user-select: none; touch-action: none; }
+.d-scrub:hover { color: var(--ink); }
+body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
+/* one line of small tools */
+.d-toolbar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.d-toolbar > .d-mini { flex: 0 0 72px; margin-inline-end: 2px; }
+.d-tool {
+  flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center;
+  color: var(--ink-2); background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+}
+.d-tool svg { width: 15px; height: 15px; }
+.d-tool:hover { color: var(--ink); background: var(--chrome-2); }
+.d-tool[aria-pressed='true'] { color: var(--ink); background: var(--chrome-2); box-shadow: inset 0 0 0 1px var(--line); }
+.d-tool:focus-visible, .d-seg button:focus-visible, .d-fbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
+/* one choice of a few: slides' segmented control */
+.d-seg {
+  box-sizing: border-box; display: flex; width: 100%; height: 26px; padding: 2px; gap: 2px;
+  background: var(--field); border: 1px solid var(--field-line); border-radius: 6px;
+}
+.d-seg button {
+  flex: 1 1 0; min-width: 0; display: grid; place-items: center; padding: 0 4px;
+  font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 4px;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.d-seg button svg { width: 14px; height: 14px; }
+.d-seg button:hover { color: var(--ink); background: var(--chrome); }
+.d-seg button[aria-checked='true'] { color: var(--ink); background: var(--chrome-2); box-shadow: inset 0 0 0 1px var(--line); }
+.d-fbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 10px;
+  font: inherit; font-size: 12px; color: var(--ink-2); background: var(--field); border: 1px solid var(--field-line); border-radius: 6px; cursor: pointer;
+}
+.d-fbtn svg { width: 14px; height: 14px; }
+.d-fbtn:hover { color: var(--ink); background: var(--chrome-2); }
+/* swatches in the panel: a row that wraps, the picker last */
+.d-swatches { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0; }
+.d-swatches .d-swatch { width: 19px; height: 19px; }
+:root[data-theme="dark"] .d-swatch:not(.ring) { border-color: rgb(255 255 255 / 0.28); }
+:root[data-theme="dark"] .d-swatches .d-swatch.ring:not(:focus-visible) { outline: 1px solid var(--muted); }
+.d-swatches .d-swatch.ring { border-width: 4px; }
+.d-swatch.d-custom {
+  position: relative; display: inline-block; overflow: hidden; cursor: pointer;
+  background: conic-gradient(#f66, #fd6, #6d8, #6cf, #96f, #f6c, #f66);
+}
+.d-swatch.d-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.d-swatch.d-custom:focus-within { box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--blue); }
+
+@media print { .d-bar, .d-foot, .d-props, .d-outline, .d-overlay, .d-note, .bkp { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (forced-colors: active) {
   .d-sel, .d-h, .d-h-arm, .d-marquee, .d-ghost { stroke: Highlight; }
@@ -265,7 +390,11 @@ html, body {
    finger can press is at least 44 px, and nothing scrolls sideways: what does
    not fit is in a menu. */
 @media (max-width: 700px) {
-  .d-wide, .d-bar .d-wide, .d-foot .d-wide, .d-mark { display: none; }
+  .d-wide, .d-bar .d-wide, .d-foot .d-wide, .d-logo { display: none; }
+  .d-key { display: none; }
+  /* a phone styles through the Style button over the drawing; the panel
+     would only take the width the drawing needs */
+  .d-main > .bkp { display: none; }
   .d-narrow, .d-bar .bkm.d-narrow, .d-foot .bkm.d-narrow { display: inline-flex; }
 
   .d-btn, .bkm-trigger, .d-zoom .d-btn { min-width: 44px; min-height: 44px; }
@@ -282,7 +411,7 @@ html, body {
   .d-select, .d-title, .d-form input, .d-form textarea { font-size: 16px !important; }
 
   /* the tool in hand, when its own button is in this menu */
-  .d-bar .bkm-trigger.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .d-bar .bkm-trigger.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent-ink); }
   .d-bar { flex-wrap: nowrap; gap: 2px; }
   .d-title { flex: 1 1 60px; min-width: 60px; }
   .d-bar .d-grow { display: none; }
