@@ -759,6 +759,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
         } else {
           inner.textContent = el.placeholder
           inner.style.opacity = '0.38'
+          inner.dataset.placeholder = '1'
         }
       }
       node.appendChild(inner)
