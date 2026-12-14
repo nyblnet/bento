@@ -67,6 +67,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   let cursorMsg = '';
   let openMsg = '';
   let importing = false;
+  /** conversations picked for a bulk action (thread ids); empty: actions act on the one under the cursor */
+  const picked = new Set<string>();
+  /** the last row picked by hand, where a Shift-click range starts */
+  let pickAnchor = '';
   let tz = ctx.viewerTz();
 
   // Role names are the app's words, in the viewer's language; other folders
@@ -192,6 +196,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const listTitle = el('h2', 'mv-list-title');
   const listCount = el('span', 'mv-list-count');
   listHead.append(toFolders, listTitle, listCount);
+  // While conversations are picked, the list head becomes the bulk bar.
+  const bulkBar = el('div', 'mv-bulk');
+  bulkBar.setAttribute('role', 'toolbar');
+  bulkBar.hidden = true;
+  const bulkCount = el('span', 'mv-bulk-count');
   const rowsBox = el('div', 'mv-rows');
   rowsBox.setAttribute('role', 'listbox');
   rowsBox.tabIndex = -1;
@@ -371,6 +380,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     else rows = threadsIn(index, sel.id);
     rowAt = new Map();
     rows.forEach((th, i) => rowAt.set(th.id, i));
+    // a picked conversation that left the list (archived, moved) is no longer picked
+    for (const id of picked) if (!rowAt.has(id)) picked.delete(id);
+    if (pickAnchor && !rowAt.has(pickAnchor)) pickAnchor = '';
   }
 
   const shortName = (m: StoredMessage, me: string): string => {
@@ -432,7 +444,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     star.title = starred ? t('Remove star') : t('Add star (s)');
     star.setAttribute('aria-label', star.title);
     star.append(icon('star', 15));
-    row.append(el('span', 'mv-row-dot'), main, star);
+    const pick = el('button', 'mv-pick');
+    pick.type = 'button';
+    pick.title = t('Select (x). Shift-click selects a range.');
+    pick.setAttribute('aria-label', t('Select'));
+    pick.append(icon('check', 12));
+    const lead = el('span', 'mv-row-lead');
+    lead.append(el('span', 'mv-row-dot'), pick);
+    row.append(lead, main, star);
     return row;
   }
 
@@ -444,8 +463,48 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       n.classList.toggle('mv-cursor', n.dataset.key === cur);
       n.classList.toggle('mv-open', n.dataset.key === open);
       n.setAttribute('aria-selected', String(n.dataset.key === open));
+      const on = picked.has(n.dataset.key);
+      n.classList.toggle('mv-picked', on);
+      n.querySelector('.mv-pick')?.setAttribute('aria-pressed', String(on));
     }
+    paintBulk();
   }
+
+  function paintBulk() {
+    const n = picked.size;
+    rowsBox.classList.toggle('mv-picking', n > 0);
+    bulkBar.hidden = n === 0;
+    listTitle.hidden = listCount.hidden = n > 0;
+    if (n) bulkCount.textContent = t('{n} selected', { n: count(n) });
+  }
+
+  function togglePick(id: string, range = false) {
+    if (range && pickAnchor && rowAt.has(pickAnchor) && rowAt.has(id)) {
+      const a = rowAt.get(pickAnchor)!, b = rowAt.get(id)!;
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) picked.add(rows[i].id);
+    } else if (picked.has(id)) picked.delete(id);
+    else picked.add(id);
+    pickAnchor = id;
+    paintMarks();
+  }
+
+  function clearPicks(): boolean {
+    if (!picked.size) return false;
+    picked.clear();
+    pickAnchor = '';
+    paintMarks();
+    return true;
+  }
+
+  /** Every conversation in the list picked, or none if all already are. */
+  function pickAll() {
+    if (rows.length && rows.every((th) => picked.has(th.id))) { clearPicks(); return; }
+    for (const th of rows) picked.add(th.id);
+    paintMarks();
+  }
+
+  /** The picked conversations, in list order. */
+  const pickedThreads = (): Thread[] => rows.filter((th) => picked.has(th.id));
 
   function appendRows(from: number, to: number) {
     const now = Date.now();
@@ -501,6 +560,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = index.of.get(row.dataset.key);
     if (!th) return;
     if (target.closest('.mv-star')) { toggleStar(th); return; }
+    const me = e as MouseEvent;
+    if (target.closest('.mv-pick') || me.shiftKey || me.metaKey || me.ctrlKey) { togglePick(th.id, me.shiftKey); return; }
+    if (picked.size) { togglePick(th.id); return; }
     openThread(th);
   });
   rowsBox.addEventListener('scroll', () => {
@@ -541,7 +603,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
   const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
   /** what a key or a toolbar button acts on */
-  const target = (): Thread | null => openedThread() ?? cursorThread();
+  const target = (): Thread | null => {
+    // Picked conversations act as one: every action below (archive, delete,
+    // move, label) takes them all in a single change, so one undo restores all.
+    if (picked.size) {
+      const ths = pickedThreads();
+      if (ths.length) return { id: ths[0].id, items: ths.flatMap((th) => th.items), latest: Math.max(...ths.map((th) => th.latest)) };
+    }
+    return openedThread() ?? cursorThread();
+  };
 
   function tool(ico: string, tip: string, run: (b: HTMLButtonElement) => void, label = ''): HTMLButtonElement {
     const b: HTMLButtonElement = iconButton(ico, tip, () => run(b), label);
@@ -559,7 +629,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       tool('tag', t('Label…'), (b) => labelMenu(b)),
     );
     const g2 = el('div', 'mv-tool-group');
-    const starBtn = tool('star', t('Star (s)'), () => { const th = target(); if (th) toggleStar(th); });
+    const starBtn = tool('star', t('Star (s)'), () => starTargets());
     starBtn.classList.add('mv-tool-star');
     g2.append(starBtn, tool('mail', t('Mark unread (u)'), () => markUnread()));
     const g3 = el('div', 'mv-tool-group mv-tool-reply');
@@ -574,6 +644,22 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
+
+    bulkBar.replaceChildren(
+      tool('close', t('Clear the selection (Esc)'), () => clearPicks()), bulkCount,
+      el('span', 'mv-tool-space'),
+      tool('archive', t('Archive (e)'), () => archive()),
+      tool('trash', t('Delete (#)'), () => remove()),
+      tool('folder', t('Move to…'), (b) => moveMenu(b)),
+      tool('tag', t('Label…'), (b) => labelMenu(b)),
+      tool('star', t('Star (s)'), () => starTargets()),
+      tool('check', t('Mark read'), () => markRead()),
+      tool('mail', t('Mark unread (u)'), () => markUnread()),
+      tool('more', t('More'), (b) => openMenu(b, [
+        { label: t('Select all in this list'), icon: 'check', run: () => pickAll() },
+      ])),
+    );
+    if (!bulkBar.isConnected) listHead.append(bulkBar);
 
     replyBar.replaceChildren(
       tool('reply', t('Reply (r)'), () => actOnFocused('reply'), t('Reply')),
@@ -646,12 +732,31 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     store.commit((doc) => eachMessage(doc, set, (m) => { Object.assign(m.flags, flags); }), label);
   }
 
+  /** s: star the picked conversations (or unstar them, when all are starred), else the one under the cursor. */
+  function starTargets() {
+    if (!picked.size) { const th = target(); if (th) toggleStar(th); return; }
+    const ths = pickedThreads();
+    if (ths.every(threadStarred)) setFlags(ths.flatMap((th) => th.items.filter((it) => it.msg.flags.star).map((it) => it.msg.id)), { star: false }, t('Remove star'));
+    else setFlags(ths.filter((th) => !threadStarred(th)).map((th) => th.items[th.items.length - 1].msg.id), { star: true }, t('Add star'));
+  }
+
+  /** Mark the picked conversations read. */
+  function markRead() {
+    const ids = pickedThreads().flatMap((th) => th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id));
+    if (ids.length) setFlags(ids, { seen: true }, t('Mark read'));
+  }
+
   function toggleStar(th: Thread) {
     if (threadStarred(th)) setFlags(th.items.filter((it) => it.msg.flags.star).map((it) => it.msg.id), { star: false }, t('Remove star'));
     else setFlags([th.items[th.items.length - 1].msg.id], { star: true }, t('Add star'));
   }
 
   function markUnread() {
+    if (picked.size) {
+      const ids = pickedThreads().map((th) => th.items.filter((it) => !it.msg.flags.draft)).filter((a) => a.length).map((a) => a[a.length - 1].msg.id);
+      if (ids.length) setFlags(ids, { seen: false }, t('Mark unread'));
+      return;
+    }
     const th = target();
     if (!th) return;
     const real = th.items.filter((it) => !it.msg.flags.draft);
@@ -671,6 +776,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   /** Leave the conversation that is about to go, with the cursor on the next one. */
   function stepPast(th: Thread) {
+    if (picked.size) {
+      const at = [...picked].map((id) => rowAt.get(id) ?? -1).filter((i) => i >= 0);
+      const after = rows.slice(Math.max(...at) + 1).find((r) => !picked.has(r.id))
+        ?? rows.slice(0, Math.min(...at)).reverse().find((r) => !picked.has(r.id));
+      cursorMsg = after ? after.items[after.items.length - 1].msg.id : '';
+      const open = openedThread();
+      if (open && picked.has(open.id)) { openMsg = ''; setPane('list'); }
+      return;
+    }
     const i = rowAt.get(th.id);
     const next = i === undefined ? undefined : rows[i + 1] ?? rows[i - 1];
     cursorMsg = next ? next.items[next.items.length - 1].msg.id : '';
@@ -699,20 +813,20 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       }
       dest.messages.push(...moved);
     }, label);
-    ctx.toast(done);
+    ctx.toast(done, true);
   }
 
   function archive() {
     const th = target();
     if (!th) return;
-    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived. Undo with ⌘Z.'));
+    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived'));
   }
 
   function remove() {
     const th = target();
     if (!th) return;
     const inTrash = th.items.every((it) => it.folder.role === 'trash');
-    if (!inTrash) { moveTo(th, th.items, 'trash', '', t('Delete'), t('Moved to Trash. Undo with ⌘Z.')); return; }
+    if (!inTrash) { moveTo(th, th.items, 'trash', '', t('Delete'), t('Moved to Trash')); return; }
     const ids = new Set(th.items.map((it) => it.msg.id));
     confirmDialog(
       t('Delete for good?'),
@@ -735,7 +849,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       .filter((f) => !(from.size === 1 && from.has(f.id)) && f.role !== 'drafts')
       .map((f) => ({
         label: folderName(f), icon: f.role ? ROLE_ICON[f.role] : 'folder',
-        run: () => moveTo(th, items, null, f.id, t('Move'), t('Moved to {folder}. Undo with ⌘Z.', { folder: folderName(f) })),
+        run: () => moveTo(th, items, null, f.id, t('Move'), t('Moved to {folder}', { folder: folderName(f) })),
       }));
     menu.push({ label: t('New folder…'), icon: 'plus', run: () => folderDialog(th, items) });
     openMenu(anchor, menu, t('Move to'));
@@ -767,7 +881,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         }
         doc.folders.push(dest);
       }, t('Move'));
-      ctx.toast(t('Moved to {folder}. Undo with ⌘Z.', { folder: n }));
+      ctx.toast(t('Moved to {folder}', { folder: n }), true);
     };
     const dlg = openDialog({ title: t('New folder'), body: [name, err], actions: [{ label: t('Create and move'), kind: 'primary', run: save }] });
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (save() !== false) dlg.close(); } });
@@ -944,7 +1058,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),
-    mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => { const th = target(); if (th) toggleStar(th); }),
+    mail('mail.star', 'triage', () => t('Star or unstar'), ['s'], () => starTargets()),
+    mail('mail.pick', 'triage', () => t('Select or unselect'), ['x'], () => { const th = cursorThread(); if (th) togglePick(th.id); }),
+    { id: 'mail.pick-all', group: 'triage', view: 'mail', label: () => t('Select all in this list'), keys: ['*'], run: () => pickAll() },
+    { id: 'mail.read', group: 'triage', view: 'mail', label: () => t('Mark as read'), keys: ['I'], run: () => {
+      if (picked.size) { markRead(); return; }
+      const th = target();
+      if (th) { const ids = th.items.filter((it) => !it.msg.flags.seen && !it.msg.flags.draft).map((it) => it.msg.id); if (ids.length) setFlags(ids, { seen: true }, t('Mark read')); }
+    } },
     mail('mail.unread', 'triage', () => t('Mark as unread'), ['u'], () => markUnread()),
     mail('mail.compose', 'write', () => t('New message'), ['c'], () => openComposer(ctx, { to: [], cc: [], subject: '', text: '' })),
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
@@ -953,6 +1074,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+
+  // the palette jumps to any folder or label by name
+  ctx.commands.addSource(() => [
+    ...orderedFolders().map((f): Command => ({ id: `go.folder.${f.id}`, group: 'go', view: 'mail', label: () => t('Go to {folder}', { folder: folderName(f) }), run: () => select({ kind: 'folder', id: f.id }) })),
+    ...store.doc.labels.map((l): Command => ({ id: `go.label.${l.id}`, group: 'go', view: 'mail', label: () => t('Go to label {label}', { label: l.name }), run: () => select({ kind: 'label', id: l.id }) })),
+  ]);
 
   function exportMailbox() {
     const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);
@@ -966,6 +1093,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   return {
+    search(q) {
+      search.value = q;
+      setPane('list');
+      runSearch();
+    },
     shown() {
       // dates are relative to now, and the viewer's zone may have changed
       tz = ctx.viewerTz();
@@ -981,6 +1113,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;
         case 'ArrowUp': if (openMsg) return false; moveCursor(-1); return true;
         case 'Escape':
+          if (clearPicks()) return true;
           if (openMsg) { closeThread(); return true; }
           if (query) { search.value = ''; runSearch(); return true; }
           return false;

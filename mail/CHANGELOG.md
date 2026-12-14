@@ -19,3 +19,6 @@ bento/mail belongs there.
 - The bar now matches bento/slides': the mark and wordmark open the File menu (import mail or a calendar, export all mail as `.mbox`, export calendars as `.ics`, about); the mailbox title is edited in place; undo and redo name what they undo; Save is one unit with its caret (Save as) and carries the unsaved dot; the corner holds keyboard shortcuts, help and Preferences (appearance, time zone).
 - Export all mail: every message except Trash and Spam as one `.mbox` file any mail program imports, each message byte for byte as received.
 - Every key is listed: `?` opens a sheet of every keyboard shortcut and the search words, read from the same list the keys run from.
+- ⌘K opens a command palette: every command by name, any folder or label to jump to, and the typed words as a mail search when they are not a command.
+- Pick several conversations (`x`, Shift-click for a range, `*` for the whole list) and archive, delete, move, label, star or mark them read or unread together, as one change that one undo restores.
+- Archive, delete and move say so in a toast with an Undo button.
