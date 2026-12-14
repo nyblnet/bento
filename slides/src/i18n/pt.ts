@@ -1317,4 +1317,12 @@ export const pt: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para toda a apresentação. Uma imagem mostrada na barra superior do editor no lugar da marca bento/slides. Fica salva no arquivo.",
   "Optional. Used instead of Logo when the editor is dark.": "Opcional. Usado no lugar do Logotipo quando o editor está escuro.",
   "Kept because someone else changed it": "Mantido porque outra pessoa o alterou",
+  "Box": "Caixa",
+  "Add box style": "Adicionar estilo de caixa",
+  "Remove box style": "Remover estilo de caixa",
+  "Add background": "Adicionar fundo",
+  "Border": "Borda",
+  "Add border": "Adicionar borda",
+  "Border width": "Largura da borda",
+  "Padding": "Margem interna",
 }

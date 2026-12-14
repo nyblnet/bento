@@ -1385,4 +1385,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Untuk seluruh dek. Gambar yang dipaparkan di bar atas editor menggantikan tanda bento/slides. Ia disimpan dalam fail.",
   "Optional. Used instead of Logo when the editor is dark.": "Pilihan. Digunakan menggantikan Logo apabila editor gelap.",
   "Kept because someone else changed it": "Dikekalkan kerana orang lain telah mengubahnya",
+  "Box": "Kotak",
+  "Add box style": "Tambah gaya kotak",
+  "Remove box style": "Buang gaya kotak",
+  "Add background": "Tambah latar belakang",
+  "Border": "Sempadan",
+  "Add border": "Tambah sempadan",
+  "Border width": "Lebar sempadan",
+  "Padding": "Pelapik",
 }

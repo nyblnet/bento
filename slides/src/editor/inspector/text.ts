@@ -3,7 +3,7 @@
 // Text: font, size, weight, fill, stroke, fields.
 import { tokenBind, tokenWrap } from './tokenbind'
 import type { PropsPanel } from '../panels'
-import type { TextElement } from '../../model'
+import { isLightBg, readableInk, type TextElement } from '../../model'
 import { ICONS } from '../../icons'
 import { t } from '../../i18n'
 import { measureElement } from '../../measure'
@@ -216,6 +216,140 @@ export function buildTextStroke(p: PropsPanel, el: TextElement) {
   grid.append(w)
   p.host.appendChild(grid)
   field(p, interior)
+}
+
+const hasBoxFill = (el: TextElement) =>
+  !!el.boxFill && el.boxFill !== 'transparent' && el.boxFill !== 'none'
+
+const hasBoxBorder = (el: TextElement) =>
+  (el.boxStrokeWidth ?? 0) > 0 && !!el.boxStroke && el.boxStroke !== 'transparent' && el.boxStroke !== 'none'
+
+type BoxKey = 'boxFill' | 'boxStroke' | 'boxStrokeWidth' | 'boxRadius' | 'boxPadding'
+
+function dropBoxKey(tx: TextElement, key: BoxKey) {
+  delete tx[key]
+  if (tx.themeRefs) {
+    delete tx.themeRefs[key]
+    if (!Object.keys(tx.themeRefs).length) delete tx.themeRefs
+  }
+}
+
+function clearBoxStyle(tx: TextElement) {
+  for (const k of ['boxFill', 'boxStroke', 'boxStrokeWidth', 'boxRadius', 'boxPadding'] as const) dropBoxKey(tx, k)
+}
+
+/** Text box styling: optional background fill, border, corner radius and inner padding (#571). */
+export function buildTextBoxStyle(p: PropsPanel, el: TextElement) {
+  const fillOn = hasBoxFill(el)
+  const borderOn = hasBoxBorder(el)
+  const hasBox = fillOn || borderOn || (el.boxRadius ?? 0) > 0 || (el.boxPadding ?? 0) > 0
+  const defaultFill = () => (isLightBg(p.store.slide.background) ? '#F3F0EA' : 'rgba(255, 255, 255, 0.1)')
+  const defaultStroke = () => readableInk(p.store.slide.background)
+  const addBox = () => p.mutate(el.id, (e) => {
+    const tx = e as TextElement
+    tx.boxFill = defaultFill()
+    tx.boxPadding = 12
+    tx.boxRadius = 8
+  }, true)
+  const addFill = () => p.mutate(el.id, (e) => { (e as TextElement).boxFill = defaultFill() }, true)
+  const addBorder = () => p.mutate(el.id, (e) => {
+    const tx = e as TextElement
+    tx.boxStroke = defaultStroke()
+    tx.boxStrokeWidth = 2
+  }, true)
+
+  if (!hasBox) {
+    section(p, t('Box'), { add: true, hint: t('Add box style'), run: addBox }, colorCatalog(p, addBox))
+    return
+  }
+
+  section(p, t('Box'),
+    { add: false, empty: false, hint: t('Remove box style'), run: () => p.mutate(el.id, (e) => clearBoxStyle(e as TextElement), true) },
+    colorCatalog(p, fillOn || borderOn ? undefined : addFill))
+
+  const bgCap = document.createElement('div')
+  bgCap.className = 'ed-shadow-cap'
+  bgCap.textContent = t('Background')
+  p.host.appendChild(bgCap)
+  if (fillOn) {
+    const r = paintRow(p, colorAlpha(p, el.boxFill!, (v, fin) =>
+      p.mutate(el.id, (e) => { (e as TextElement).boxFill = v }, fin),
+      { id: el.id, path: 'boxFill' }),
+    undefined,
+    () => p.mutate(el.id, (e) => {
+      const tx = e as TextElement
+      if (hasBoxBorder(tx)) dropBoxKey(tx, 'boxFill')
+      else clearBoxStyle(tx)
+    }, true))
+    r.dataset.boxPart = 'fill'
+  } else {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'ed-btn'
+    b.textContent = t('Add background')
+    b.dataset.boxAdd = 'fill'
+    b.addEventListener('click', addFill)
+    field(p, b)
+  }
+
+  const bdCap = document.createElement('div')
+  bdCap.className = 'ed-shadow-cap'
+  bdCap.textContent = t('Border')
+  p.host.appendChild(bdCap)
+  if (borderOn) {
+    const r = paintRow(p, colorAlpha(p, el.boxStroke!, (v, fin) =>
+      p.mutate(el.id, (e) => { (e as TextElement).boxStroke = v }, fin),
+      { id: el.id, path: 'boxStroke' }),
+    undefined,
+    () => p.mutate(el.id, (e) => {
+      const tx = e as TextElement
+      if (hasBoxFill(tx)) { dropBoxKey(tx, 'boxStroke'); dropBoxKey(tx, 'boxStrokeWidth') }
+      else clearBoxStyle(tx)
+    }, true))
+    r.dataset.boxPart = 'stroke'
+  } else {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'ed-btn'
+    b.textContent = t('Add border')
+    b.dataset.boxAdd = 'stroke'
+    b.addEventListener('click', addBorder)
+    field(p, b)
+  }
+
+  const grid = document.createElement('div')
+  grid.className = 'ed-grid3'
+  const bwField = mini(t('Border width'), el.boxStrokeWidth ?? 0, (v, fin) =>
+    p.mutate(el.id, (e) => {
+      const tx = e as TextElement
+      if (v > 0) {
+        tx.boxStrokeWidth = v
+        if (!tx.boxStroke || tx.boxStroke === 'transparent' || tx.boxStroke === 'none') tx.boxStroke = defaultStroke()
+      } else if (fin) {
+        if (hasBoxFill(tx)) { dropBoxKey(tx, 'boxStroke'); dropBoxKey(tx, 'boxStrokeWidth') }
+        else clearBoxStyle(tx)
+      } else {
+        tx.boxStrokeWidth = 0
+      }
+    }, fin), ICONS.strokeWeight, { min: 0, max: 1000 })
+  const radiusField = mini(t('Corner radius'), el.boxRadius ?? 0, (v, fin) =>
+    p.mutate(el.id, (e) => {
+      const tx = e as TextElement
+      if (v > 0) tx.boxRadius = v
+      else dropBoxKey(tx, 'boxRadius')
+    }, fin), ICONS.radius, { min: 0, max: 1000 })
+  const paddingField = mini(t('Padding'), el.boxPadding ?? 0, (v, fin) =>
+    p.mutate(el.id, (e) => {
+      const tx = e as TextElement
+      if (v > 0) tx.boxPadding = v
+      else dropBoxKey(tx, 'boxPadding')
+    }, fin), ICONS.padding, { min: 0, max: 1000 })
+  grid.append(
+    tokenBind(p, bwField, el, 'boxStrokeWidth'),
+    tokenBind(p, radiusField, el, 'boxRadius'),
+    tokenBind(p, paddingField, el, 'boxPadding'),
+  )
+  p.host.appendChild(grid)
 }
 
 /**

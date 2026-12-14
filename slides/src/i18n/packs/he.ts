@@ -1385,4 +1385,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "לכל המצגת. תמונה שמוצגת בסרגל העליון של העורך במקום הסמל של bento/slides. היא נשמרת בקובץ.",
   "Optional. Used instead of Logo when the editor is dark.": "אופציונלי. משמש במקום הלוגו כשהעורך כהה.",
   "Kept because someone else changed it": "נשמר כי מישהו אחר שינה אותו",
+  "Box": "תיבה",
+  "Add box style": "הוספת סגנון תיבה",
+  "Remove box style": "הסרת סגנון תיבה",
+  "Add background": "הוספת רקע",
+  "Border": "מסגרת",
+  "Add border": "הוספת מסגרת",
+  "Border width": "עובי מסגרת",
+  "Padding": "ריפוד",
 }

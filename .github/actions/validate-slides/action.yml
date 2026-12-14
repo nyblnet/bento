@@ -793,3 +793,11 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Text box style rig
+      # Discussion #571: TextElement boxFill, boxStroke, boxStrokeWidth,
+      # boxRadius and boxPadding — untrusted gate (accepting valid styles and
+      # dropping hostile url()/CSS breakouts), TOKEN_KEYS palette and design
+      # token binding, schema bounds, compact round-trip, CRDT sync and WCAG
+      # contrast compositing.
+      shell: bento-step {0}
+      run: node scripts/test-slides-text-box-style.ts
