@@ -10,9 +10,13 @@ templates, and code.
 If you are using a Node version manager like [fnm](https://github.com/Schniz/fnm), you can do:
 
 ```bash
+fnm install
 fnm use
 ```
-This should bring in the right version of Node.js and npm. Alternatively, you can install **Node 20+** and npm (the build uses Vite 7).
+
+Run this from the repository root so `fnm` can pick up [`.nvmrc`](.nvmrc).
+Alternatively, install that pinned Node.js version and npm directly. Using the
+pin supports both the Vite build and the TypeScript test scripts.
 There is no backend to run and no account to create — the whole app builds to one HTML file.
 
 ```bash
