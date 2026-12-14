@@ -2196,9 +2196,17 @@ export class SlideCanvas {
     // Remember that we swapped: on commit the resolved view has to be put back
     // even when the text did NOT change, and only a re-render can do that.
     this.editingShowedRaw = false
-    // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
-    // editor's hint span, which must never be what the author edits)
-    if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+    if (inner.dataset.placeholder === '1') {
+      // Clear the dimmed placeholder prompt before editing so the author types
+      // immediately in the box's real colour, and leaving without typing puts
+      // the placeholder back instead of committing its prompt text (#921).
+      delete inner.dataset.placeholder
+      inner.style.opacity = ''
+      inner.innerHTML = ''
+      this.editingShowedRaw = true
+    } else if (model?.type === 'text' && typeof model.html === 'string' && /\{\{|\$|\\[([]/.test(model.html)) {
+      // (`\(` and `\[` open formulas too, #540 — and an unrendered one wears the
+      // editor's hint span, which must never be what the author edits)
       // SANITIZED, even though the point of the swap is to show what the model
       // holds. This is the only place raw model html reaches the live canvas —
       // the render path has always cleaned it — so without this, double-
