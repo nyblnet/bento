@@ -89,3 +89,15 @@ bento/form has not been released yet.
   but a warning shows while it runs, and an old "Saved" is cleared when a new
   save starts. A save that never finishes still holds the other windows up
   until its window is closed. In a browser without Web Locks, use one window.
+
+- **A builder laid out like bento/slides.** The questions now sit in an
+  outline on one side (pages and questions, numbered, with their type, a mark
+  for required and conditional ones, and what still needs fixing), the form in
+  the middle as respondents will see it, and an inspector on the other side
+  with Question, Logic and Form tabs. The selected question edits in place on
+  its card; the others show a picture of their control. The bar carries insert
+  tools for the common question types, a menu of every type and Add page, with
+  names in tooltips; a new question lands right after the selected one.
+  Questions reorder by dragging their outline row, by Alt+Up and Alt+Down on
+  it, or from the card. Both side panels resize and fold away.
+
