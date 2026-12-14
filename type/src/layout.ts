@@ -1087,7 +1087,8 @@ registerPanel({
 
 // ⌘⏎ for the break and ⌘⇧L/E/R/J for alignment — the shortcuts every word
 // processor has had for thirty years. A person should not have to learn ours.
-registerKey({ key: 'enter', mod: true, run: togglePageBreak });
+registerKey({ key: 'enter', mod: true, label: () => t('Page break before'), run: togglePageBreak });
 for (const [key, align] of [['l', 'left'], ['e', 'center'], ['r', 'right'], ['j', 'justify']] as const) {
-  registerKey({ key, mod: true, shift: true, run: ctx => applyPara(ctx, { align }) });
+  registerKey({ key, mod: true, shift: true, label: () => `${t('Alignment')}: ${alignLabel(align)}`,
+                run: ctx => applyPara(ctx, { align }) });
 }

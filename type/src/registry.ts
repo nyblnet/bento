@@ -22,6 +22,7 @@ import './find.ts';    // find and replace — panel, ⌘F, replace all
 // captions, automatic figure/table numbering and cross-references
 import './xref.ts';
 import './layout.ts';   // paragraph properties, page setup, page breaks
+import './shortcuts.ts';   // ⌘⌥0–3 body and headings, ⌘⇧7/8 lists, ⌘⇧X strikethrough
 import './cite.ts';       // citations, the bibliography and the BibTeX import
 import './math.ts';      // mathematics: inline formulas and display equations
 

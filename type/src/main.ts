@@ -12,7 +12,7 @@ import {
 } from '../../kernel/src/save.ts';
 import { ICONS } from './icons.ts';
 import { t } from './i18n.ts';
-import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFns, text as labelText, type FeatureContext } from './features.ts';
+import { tools, menuItems, panels, matchKey, shortcutList, readyFns, paginatedFns, selectionFns, text as labelText, type FeatureContext } from './features.ts';
 import './registry.ts';   // side-effect: every feature module registers itself
 import { i18nApi } from '../../kernel/src/i18n.ts';
 import { openAbout } from './about.ts';
@@ -1100,6 +1100,8 @@ dirty = false; paintTitle();
   printHtml: () => { repaginate(); return buildPrintDocument(store.doc, metrics, { pageNumbers: true }); },
   paginate: () => { repaginate(); return metrics; },
   get pages() { return metrics.pages; },
+  /** every labelled shortcut: what it does and its keys, for this platform */
+  shortcuts: () => shortcutList(),
   // PLATFORM §7: the AI round-trip surface. `loadDoc` is the scripted twin of
   // About's "Replace from JSON…", and `serialize` is what a tool reads back.
   serialize: () => JSON.stringify(store.doc),

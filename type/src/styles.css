@@ -409,6 +409,13 @@ html, body {
   hyphens: auto; -webkit-hyphens: auto;
 }
 .t-paper:focus { outline: none; }
+/* Spaces are kept. Without this a space at either edge of a block, or a second
+   one in a row, collapsed on screen, and the browser dropped it on the next
+   edit in that block, so what a person typed was not what the file held.
+   pre-wrap, not break-spaces: a space at a soft wrap still hangs past the
+   line's end, so justified lines and line breaks are unchanged (print.ts says
+   the same). */
+.t-paper [data-id] { white-space: pre-wrap; }
 .t-paper h1 { font-size: 26px; line-height: 1.24; font-weight: 600; margin: 0 0 14px; hyphens: none; }
 .t-paper h2 { font-size: 15.5px; font-weight: 600; margin: 24px 0 8px; hyphens: none; break-after: avoid; }
 .t-paper h3 { font-size: 14px; font-weight: 600; margin: 16px 0 6px; color: var(--paper-ink-2); hyphens: none; }
