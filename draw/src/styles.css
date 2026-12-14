@@ -147,6 +147,9 @@ html, body {
 .d-h-way.on { fill: #2f6fed; }
 .d-h-arm { stroke: #2f6fed; stroke-width: 1; }
 .d-marquee { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 4 3; }
+/* smart guides: a line where edges or middles meet, and equal gaps marked */
+.d-guide { stroke: #E0397A; stroke-width: 1; shape-rendering: crispEdges; }
+.d-gap { fill: none; stroke: #E0397A; stroke-width: 1; }
 .d-ghost { fill: none; stroke: #2f6fed; stroke-width: 1.5; stroke-dasharray: 5 4; stroke-linejoin: round; }
 
 .d-edit {
@@ -252,7 +255,7 @@ html, body {
 @media print { .d-bar, .d-foot, .d-props, .d-outline, .d-overlay, .d-note { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (forced-colors: active) {
-  .d-sel, .d-h, .d-h-arm, .d-marquee, .d-ghost { stroke: Highlight; }
+  .d-sel, .d-h, .d-h-arm, .d-marquee, .d-ghost, .d-guide, .d-gap { stroke: Highlight; }
   .d-btn.on { outline: 2px solid Highlight; }
 }
 

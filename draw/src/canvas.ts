@@ -39,6 +39,7 @@ import { distToRoute, pointAlong, routeEdge } from './router.ts'
 import { anchorOf, sinCos } from './router2.ts'
 import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
+import { snapToGuides, type Snap } from './guides.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
 
@@ -75,7 +76,10 @@ type Handle =
 type Drag =
   | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
   | { k: 'marquee'; a: Pt; b: Pt; add: boolean }
-  | { k: 'move'; start: Pt; ids: Set<string>; lead: Shape | null; orig: Map<string, string>; moved: boolean; picked: string | null; toggle: boolean }
+  | { k: 'move'; start: Pt; ids: Set<string>; lead: Shape | null; orig: Map<string, string>; moved: boolean; picked: string | null; toggle: boolean
+      /** for smart guides, taken when the drag starts moving: the selection's
+       *  box, and the boxes of the shapes on screen that are not moving */
+      guide?: { box: Box; others: Box[] } | null }
   | { k: 'resize'; id: string; dir: Dir; orig: Shape; start: Pt }
   | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null }
   | { k: 'rotate'; id: string; orig: string; rot: number; a0: number }
@@ -157,6 +161,10 @@ export class Canvas {
   private handles: Handle[] = []
   private drag: Drag | null = null
   private ghost: { edge: Edge; routed: Routed } | null = null
+  /** what the smart guides show while a move holds to them */
+  private snapped: Snap | null = null
+  /** smart guides while dragging (Alt suspends them, as it does the grid) */
+  guides = true
   private hover: string | null = null
   private target: string | null = null
   /** the waypoint the keyboard acts on; only meaningful through `activeWay()` */
@@ -652,6 +660,22 @@ export class Canvas {
       const a = this.toScreen(this.drag.a), b = this.toScreen(this.drag.b)
       out += `<rect class="d-marquee" x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`
     }
+    if (this.snapped && this.drag?.k === 'move') {
+      for (const l of this.snapped.lines) {
+        const a = this.toScreen(l.axis === 'x' ? { x: l.at, y: l.from } : { x: l.from, y: l.at })
+        const b = this.toScreen(l.axis === 'x' ? { x: l.at, y: l.to } : { x: l.to, y: l.at })
+        out += `<line class="d-guide" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`
+      }
+      for (const g of this.snapped.gaps) {
+        const a = this.toScreen(g.axis === 'x' ? { x: g.a, y: g.at } : { x: g.at, y: g.a })
+        const b = this.toScreen(g.axis === 'x' ? { x: g.b, y: g.at } : { x: g.at, y: g.b })
+        const t = 4
+        const cap = g.axis === 'x'
+          ? `M${a.x} ${a.y - t}v${t * 2}M${b.x} ${b.y - t}v${t * 2}`
+          : `M${a.x - t} ${a.y}h${t * 2}M${b.x - t} ${b.y}h${t * 2}`
+        out += `<path class="d-gap" d="M${a.x} ${a.y}L${b.x} ${b.y}${cap}"/>`
+      }
+    }
     if (this.ghost) {
       const pts = this.ghost.routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
       out += `<polyline class="d-ghost" points="${pts}"/>`
@@ -946,8 +970,30 @@ export class Canvas {
       let dx = p.x - d.start.x, dy = p.y - d.start.y
       if (!d.moved && Math.hypot(dx, dy) * this.cam.z < 3) return
       d.moved = true
-      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
+      let lockX = false, lockY = false
+      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true } else { dx = 0; lockX = true } }
+      const rawX = dx, rawY = dy
       if (snap && d.lead) { dx = snapV(d.lead.x + dx, true) - d.lead.x; dy = snapV(d.lead.y + dy, true) - d.lead.y }
+      this.snapped = null
+      if (this.guides && !e.altKey) {
+        // a guide outranks the grid on its own axis: it is what the eye lines up
+        d.guide ??= this.guideFrame(d.ids, d.orig)
+        if (d.guide) {
+          const b = d.guide.box
+          const g = snapToGuides({ x: b.x + rawX, y: b.y + rawY, w: b.w, h: b.h }, d.guide.others, 6 / this.cam.z, lockX, lockY)
+          if (g.dx || g.lines.some((l) => l.axis === 'x') || g.gaps.some((q) => q.axis === 'x')) dx = rawX + g.dx
+          if (g.dy || g.lines.some((l) => l.axis === 'y') || g.gaps.some((q) => q.axis === 'y')) dy = rawY + g.dy
+          // what is drawn follows the shapes to where they land on the grid axis
+          const sx = dx - rawX - g.dx, sy = dy - rawY - g.dy
+          if (g.lines.length || g.gaps.length) {
+            this.snapped = {
+              dx, dy,
+              lines: g.lines.map((l) => ({ ...l, from: l.from + (l.axis === 'x' ? sy : sx), to: l.to + (l.axis === 'x' ? sy : sx) })),
+              gaps: g.gaps.map((q) => ({ ...q, at: q.at + (q.axis === 'x' ? sy : sx) })),
+            }
+          }
+        }
+      }
       this.restore(d.orig)
       moveItems(this.page, d.ids, dx, dy)
       this.refresh(new Set(d.orig.keys()))
@@ -1060,6 +1106,7 @@ export class Canvas {
       return
     }
     if (d.k === 'move') {
+      this.snapped = null
       if (d.moved) this.store.change(() => {})
       else if (d.toggle && d.picked) this.store.select([...this.store.selection].filter((id) => id !== d.picked))
       this.paintOverlay()
@@ -1096,6 +1143,7 @@ export class Canvas {
     this.drag = null
     this.ghost = null
     this.target = null
+    this.snapped = null
     if (d?.k === 'move') { this.restore(d.orig); this.refresh(new Set(d.orig.keys())) }
     if (d?.k === 'resize') { const s = shapeOf(this.page, d.id); if (s) { Object.assign(s, d.orig); this.refresh(new Set([s.id])) } }
     if (d?.k === 'rotate' || d?.k === 'way') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
@@ -1205,6 +1253,34 @@ export class Canvas {
       this.store.change(() => removeItems(this.page, new Set([it.id])))
     }
     this.paintOverlay()
+  }
+
+  /** The selection's box as the drag starts, and the boxes it may line up
+   *  with: shapes on screen (and a little past it) that are not moving. Read
+   *  from the model through the index, once per drag. */
+  private guideFrame(ids: ReadonlySet<string>, orig: Map<string, string>): { box: Box; others: Box[] } | null {
+    const moving: Box[] = []
+    for (const id of ids) {
+      const j = orig.get(id)
+      if (!j) continue
+      const it = JSON.parse(j) as Item
+      // the shape's own outline, not the index's padded box: two shapes with
+      // different line weights must meet where they are drawn
+      if (isShape(it)) moving.push(shapeBounds(it))
+    }
+    const box = unionBox(moving)
+    if (!box) return null
+    const v = this.viewBox()
+    const pad = Math.max(v.w, v.h) * 0.25
+    const byId = this.byId()
+    const others: Box[] = []
+    for (const id of this.grid.query({ x: v.x - pad, y: v.y - pad, w: v.w + pad * 2, h: v.h + pad * 2 })) {
+      if (ids.has(id)) continue
+      const it = byId.get(id)
+      if (it && isShape(it)) others.push(shapeBounds(it))
+      if (others.length >= 2000) break // a dense board: what is near enough to see is plenty
+    }
+    return { box, others }
   }
 
   // ───────────────────────────────────────────────────────────── commands
