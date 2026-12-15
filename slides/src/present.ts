@@ -1191,8 +1191,8 @@ export function startPresentation(
     // drive the show FROM the speaker window (its keys fire in its own document)
     d.addEventListener('keydown', (ev: KeyboardEvent) => {
       const k = ev.key
-      if (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'n') { ev.preventDefault(); goNext() }
-      else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'p') { ev.preventDefault(); goPrev() }
+      if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'n') { ev.preventDefault(); goNext() }
+      else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'p') { ev.preventDefault(); goPrev() }
       else if (k === 'Home') { ev.preventDefault(); goFirst() }
       else if (k === 'End') { ev.preventDefault(); goLast() }
       else if (k === 'b' || k === 'B') { ev.preventDefault(); toggleBlack() }
@@ -1356,12 +1356,12 @@ export function startPresentation(
       toggleBlack()
       return
     }
-    const key = ev.key || ({ 32: ' ', 37: 'ArrowLeft', 39: 'ArrowRight', 33: 'PageUp', 34: 'PageDown' } as Record<number, string>)[ev.keyCode]
-    if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') {
+    const key = ev.key || ({ 32: ' ', 37: 'ArrowLeft', 38: 'ArrowUp', 39: 'ArrowRight', 40: 'ArrowDown', 33: 'PageUp', 34: 'PageDown' } as Record<number, string>)[ev.keyCode]
+    if (key === 'ArrowRight' || key === 'ArrowDown' || key === 'PageDown' || key === ' ') {
       ev.preventDefault()
       ev.stopPropagation()
       goNext()
-    } else if (key === 'ArrowLeft' || key === 'PageUp') {
+    } else if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp') {
       ev.preventDefault()
       ev.stopPropagation()
       goPrev()
