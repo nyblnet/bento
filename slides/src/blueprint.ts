@@ -4,7 +4,7 @@
 // overlay rendering for math and code `[data-sym]` morphs in present mode.
 
 import { cubicAt } from '../../kernel/src/geom.ts'
-import { anim, ease, type Tween } from './anim'
+import { anim, ease, parseColor, type Tween } from './anim'
 import { isLightBg, type BentoDoc, type Morph, type Slide, type SlideElement } from './model'
 import { cssColor } from './render'
 
@@ -68,11 +68,9 @@ const MORPH_TRAY_CLEARANCE = 6
 /** Minimum inset (slide px) from the slide canvas edges when placing the tray. */
 const MORPH_TRAY_EDGE_MARGIN = 12
 
-const RAY_STOPS: ReadonlyArray<readonly [string, string]> = [
-  ['0%', '0'], ['35%', '0.28'], ['75%', '0.85'], ['98%', '1'], ['100%', '0'],
+const RAY_STOPS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0], [0.35, 0.28], [0.75, 0.85], [0.98, 1], [1, 0],
 ]
-
-let morphGradSeq = 0
 
 export type Disposable = () => void
 
@@ -593,9 +591,9 @@ export function blueprintLift(u: number): number {
   return 1 + 0.08 * Math.sin(Math.PI * clamped)
 }
 
-/** Remove all transient blueprint SVG and ghost overlays inside `scope`. */
+/** Remove all transient blueprint canvas, SVG and ghost overlays inside `scope`. */
 export function clearBlueprintOverlays(scope: HTMLElement) {
-  scope.querySelectorAll('.bento-morph-paths, .bento-morph-ghosts').forEach((n) => n.remove())
+  scope.querySelectorAll('.bento-morph-paths, .bento-morph-exit-svg, .bento-morph-ghosts').forEach((n) => n.remove())
 }
 
 /**
@@ -646,17 +644,51 @@ interface FlightEntry {
   curve: BezierControlPoints
   sizeRatio: number
   prevGhost: HTMLDivElement | undefined
+  flying: boolean
+}
+
+interface RaySpec {
+  start: Point2D
+  c1: Point2D
+  c2: Point2D
+  end: Point2D
+  delay: number
+  moveDuration: number
+  guideLen: number
+}
+
+interface ExitSpec {
+  box: SymbolRect
+  delay: number
+  markDur: number
+  glideDur: number
+  slot: Point2D | undefined
+  trayScale: number
+  perim: number
+  frame: SVGElement
+  ghosts: Array<{ el: HTMLDivElement; rect: SymbolRect }>
+}
+
+interface EnterSpec {
+  delay: number
+  duration: number
+  nodes: HTMLElement[]
 }
 
 class BlueprintOverlay implements Blueprint {
   private readonly pathInk: string
+  private readonly pathStopColors: string[] | null
   private readonly exitInk: string
   private readonly config: BlueprintConfig
   private readonly fromNodes: Map<string, HTMLElement>
   private readonly toNodes: Map<string, HTMLElement>
   private readonly flights = new Map<MorphSymbol, FlightEntry>()
-  private svg: SVGSVGElement | undefined
-  private defs: SVGDefsElement | undefined
+  private readonly rays: RaySpec[] = []
+  private readonly exits: ExitSpec[] = []
+  private readonly enters: EnterSpec[] = []
+  private canvas: HTMLCanvasElement | undefined
+  private ctx: CanvasRenderingContext2D | null = null
+  private exitSvg: SVGSVGElement | undefined
   private exitSvgTray: SVGGElement | undefined
   private ghostLayer: HTMLDivElement | undefined
   private exitGhostTray: HTMLDivElement | undefined
@@ -675,6 +707,10 @@ class BlueprintOverlay implements Blueprint {
     this.config = config
     const inks = blueprintInks(config.doc, config.slide)
     this.pathInk = inks.path
+    const rgba = parseColor(this.pathInk)
+    this.pathStopColors = rgba
+      ? RAY_STOPS.map(([, op]) => `rgba(${Math.round(rgba[0])}, ${Math.round(rgba[1])}, ${Math.round(rgba[2])}, ${(rgba[3] * op).toFixed(3)})`)
+      : null
     this.exitInk = inks.exit
     this.fromNodes = buildSymbolNodeMap(config.fromNode)
     this.toNodes = buildSymbolNodeMap(config.toNode)
@@ -784,6 +820,7 @@ class BlueprintOverlay implements Blueprint {
           curve: slideCurve,
           sizeRatio,
           prevGhost,
+          flying: false,
         })
       }
     }
@@ -801,6 +838,25 @@ class BlueprintOverlay implements Blueprint {
     const flight = this.flights.get(sym)
     if (!flight) return
     const { fromCenter, toCenter, curve, sizeRatio, prevGhost } = flight
+
+    if (progress >= 1) {
+      if (flight.flying) {
+        flight.flying = false
+        node.style.willChange = ''
+        if (prevGhost) prevGhost.style.willChange = ''
+      }
+      node.style.transform = ''
+      node.style.opacity = ''
+      if (prevGhost) prevGhost.style.opacity = '0'
+      return
+    }
+
+    if (progress > 0 && !flight.flying) {
+      flight.flying = true
+      node.style.willChange = prevGhost ? 'transform, opacity' : 'transform'
+      if (prevGhost) prevGhost.style.willChange = 'transform, opacity'
+    }
+
     const center = evalMorphCurve(fromCenter, curve, toCenter, springProgress)
     const lift = blueprintLift(progress)
     const clampedSpring = clamp01(springProgress)
@@ -837,6 +893,90 @@ class BlueprintOverlay implements Blueprint {
     const { duration, loop, scope } = this.config
     const fadeDur = loop ? Math.min(0.3, Math.max(0.15, MORPH_LOOP_HOLD - MORPH_COMET_SETTLE)) : 0.4
     const fadeDelay = duration + MORPH_COMET_SETTLE * 0.5
+
+    // One shared tween drives all Canvas 2D blueprint rays + comet tails.
+    if (this.rays.length) {
+      this.ensureCanvas()
+      if (this.canvas) this.canvas.dataset.rayCount = String(this.rays.length)
+      let maxRayEnd = 0
+      for (const r of this.rays) {
+        const end = r.delay + r.moveDuration + MORPH_COMET_SETTLE
+        if (end > maxRayEnd) maxRayEnd = end
+      }
+      const rayDur = Math.max(0.05, maxRayEnd)
+      const rayState = { elapsed: 0 }
+      scope.add(() => anim.killTweensOf(rayState))
+      this.renderRays(0)
+      anim.to(rayState, {
+        elapsed: rayDur,
+        duration: rayDur,
+        ease: MORPH_LINEAR,
+        onUpdate: () => this.renderRays(rayState.elapsed),
+        onComplete: () => this.renderRays(rayDur),
+      })
+    }
+
+    // One shared tween drives all exit-tray frames & ghosts.
+    if (this.exits.length) {
+      let maxExitEnd = 0
+      for (const ex of this.exits) {
+        paintExitItem(ex, 0)
+        const end = ex.delay + ex.glideDur
+        if (end > maxExitEnd) maxExitEnd = end
+      }
+      const exitDur = Math.max(0.05, maxExitEnd)
+      const exitState = { elapsed: 0 }
+      scope.add(() => {
+        anim.killTweensOf(exitState)
+        for (const ex of this.exits) for (const { el } of ex.ghosts) el.remove()
+      })
+      anim.to(exitState, {
+        elapsed: exitDur,
+        duration: exitDur,
+        ease: MORPH_LINEAR,
+        onUpdate: () => {
+          const e = exitState.elapsed
+          for (const ex of this.exits) paintExitItem(ex, Math.max(0, Math.min(1, (e - ex.delay) / ex.glideDur)))
+        },
+        onComplete: () => {
+          for (const ex of this.exits) paintExitItem(ex, 1)
+        },
+      })
+    }
+
+    // One shared tween drives all fresh-token fades.
+    if (this.enters.length) {
+      let maxEnterEnd = 0
+      for (const en of this.enters) {
+        const end = en.delay + en.duration
+        if (end > maxEnterEnd) maxEnterEnd = end
+      }
+      const enterTotal = Math.max(0.05, maxEnterEnd)
+      const enterState = { elapsed: 0 }
+      const clearAll = () => {
+        for (const en of this.enters) for (const n of en.nodes) n.style.opacity = ''
+      }
+      scope.add(() => {
+        anim.killTweensOf(enterState)
+        clearAll()
+      })
+      anim.to(enterState, {
+        elapsed: enterTotal,
+        duration: enterTotal,
+        ease: MORPH_LINEAR,
+        onUpdate: () => {
+          const e = enterState.elapsed
+          for (const en of this.enters) {
+            if (e < en.delay) continue
+            const p = ease(MORPH_EASE, Math.min(1, (e - en.delay) / en.duration))
+            const op = `${p}`
+            for (const n of en.nodes) n.style.opacity = op
+          }
+        },
+        onComplete: clearAll,
+      })
+    }
+
     const fadeLayer = (layer: Element | undefined) => {
       if (!layer) return
       scope.add(() => { anim.killTweensOf(layer); layer.remove() })
@@ -848,7 +988,8 @@ class BlueprintOverlay implements Blueprint {
         onComplete() { layer.remove() },
       })
     }
-    fadeLayer(this.svg)
+    fadeLayer(this.canvas)
+    fadeLayer(this.exitSvg)
     fadeLayer(this.ghostLayer)
 
     if (this.exitSvgTray || this.exitGhostTray) {
@@ -872,31 +1013,116 @@ class BlueprintOverlay implements Blueprint {
     }
   }
 
-  private ensureSvg(): { svg: SVGSVGElement; defs: SVGDefsElement } {
-    if (!this.svg) {
+  private ensureCanvas(): CanvasRenderingContext2D | null {
+    if (!this.canvas) {
       const { doc, host } = this.config
-      this.svg = svgEl('svg', {
-        class: 'bento-morph-paths',
+      const c = document.createElement('canvas')
+      c.className = 'bento-morph-paths'
+      c.setAttribute('data-bento-transient', '1')
+      c.setAttribute('aria-hidden', 'true')
+      const rect = host.getBoundingClientRect?.()
+      const cssScale = rect && rect.width > 0 ? rect.width / Math.max(doc.size.width, 1) : 1
+      const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1
+      const scale = Math.min(3, Math.max(1, cssScale * dpr))
+      c.width = Math.max(1, Math.round(doc.size.width * scale))
+      c.height = Math.max(1, Math.round(doc.size.height * scale))
+      host.appendChild(c)
+      this.canvas = c
+      this.ctx = c.getContext?.('2d') ?? null
+      if (this.ctx) this.ctx.setTransform(scale, 0, 0, scale, 0, 0)
+    }
+    return this.ctx
+  }
+
+  private renderRays(elapsed: number) {
+    const ctx = this.ctx
+    if (!ctx) return
+    const { width: W, height: H } = this.config.doc.size
+    ctx.clearRect(0, 0, W, H)
+    ctx.lineCap = 'round'
+
+    // Pass 1: launched blueprint guide curves
+    ctx.globalAlpha = 0.24
+    ctx.lineWidth = 1
+    ctx.strokeStyle = this.pathInk
+    for (const r of this.rays) {
+      if (elapsed <= r.delay) continue
+      const u = clamp01((elapsed - r.delay) / r.moveDuration)
+      const head = clamp01(ease(MORPH_SPRING, u))
+      if (head <= 1e-4) continue
+      ctx.setLineDash(head >= 0.999 ? [] : [r.guideLen * head, r.guideLen + 2])
+      ctx.beginPath()
+      ctx.moveTo(r.start.x, r.start.y)
+      ctx.bezierCurveTo(r.c1.x, r.c1.y, r.c2.x, r.c2.y, r.end.x, r.end.y)
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+
+    // Pass 2: active comet halos + traces
+    for (const r of this.rays) {
+      if (elapsed <= r.delay) continue
+      const local = elapsed - r.delay
+      const u = clamp01(local / r.moveDuration)
+      const collapseT = local > r.moveDuration
+        ? clamp01((local - r.moveDuration) / MORPH_COMET_SETTLE)
+        : 0
+      if (collapseT >= 1) continue
+      const head = clamp01(ease(MORPH_SPRING, u))
+      const tail = collapseT > 0
+        ? (1 - MORPH_COMET_TAIL) + MORPH_COMET_TAIL * ease(MORPH_EASE, collapseT)
+        : Math.max(0, head - MORPH_COMET_TAIL)
+      if (head - tail < 1e-4) continue
+
+      const tailPt = cubicAt(r.start, r.c1, r.c2, r.end, tail)
+      const headPt = cubicAt(r.start, r.c1, r.c2, r.end, head)
+      let stroke: string | CanvasGradient = this.pathInk
+      if (this.pathStopColors && Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y) >= 1e-3) {
+        const grad = ctx.createLinearGradient(tailPt.x, tailPt.y, headPt.x, headPt.y)
+        for (let i = 0; i < RAY_STOPS.length; i++) grad.addColorStop(RAY_STOPS[i][0], this.pathStopColors[i])
+        stroke = grad
+      }
+      const cometFade = 1 - collapseT * 0.25
+      ctx.strokeStyle = stroke
+      ctx.beginPath()
+      ctx.moveTo(r.start.x, r.start.y)
+      ctx.bezierCurveTo(r.c1.x, r.c1.y, r.c2.x, r.c2.y, r.end.x, r.end.y)
+      ctx.globalAlpha = 0.18 * cometFade
+      ctx.lineWidth = 5.5
+      ctx.stroke()
+      ctx.globalAlpha = 0.92 * cometFade
+      ctx.lineWidth = 2.1
+      ctx.stroke()
+
+      if (collapseT <= 0) {
+        const dotOp = 0.9 * Math.sin(Math.PI * u)
+        if (dotOp > 0.005) {
+          const leadPt = cubicAt(r.start, r.c1, r.c2, r.end, Math.max(0, head - 0.03))
+          ctx.globalAlpha = dotOp
+          ctx.fillStyle = this.pathInk
+          ctx.beginPath()
+          ctx.arc(leadPt.x, leadPt.y, 2.6, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+    }
+    ctx.globalAlpha = 1
+  }
+
+  private ensureExitSvgTray(): SVGGElement {
+    if (!this.exitSvgTray) {
+      const { doc, host } = this.config
+      this.exitSvg = svgEl('svg', {
+        class: 'bento-morph-exit-svg',
         'data-bento-transient': '1',
         'aria-hidden': 'true',
         viewBox: `0 0 ${doc.size.width} ${doc.size.height}`,
         width: doc.size.width,
         height: doc.size.height,
       })
-      this.svg.style.setProperty('--bento-morph-ink', this.pathInk)
-      this.svg.style.setProperty('--bento-morph-exit-ink', this.exitInk)
-      this.defs = svgEl('defs', {})
-      this.svg.appendChild(this.defs)
-      host.appendChild(this.svg)
-    }
-    return { svg: this.svg, defs: this.defs! }
-  }
-
-  private ensureExitSvgTray(): SVGGElement {
-    if (!this.exitSvgTray) {
-      const { svg } = this.ensureSvg()
+      this.exitSvg.style.setProperty('--bento-morph-exit-ink', this.exitInk)
       this.exitSvgTray = svgEl('g', { class: 'bento-morph-exit-tray' })
-      svg.appendChild(this.exitSvgTray)
+      this.exitSvg.appendChild(this.exitSvgTray)
+      host.appendChild(this.exitSvg)
     }
     return this.exitSvgTray
   }
@@ -982,47 +1208,8 @@ class BlueprintOverlay implements Blueprint {
     })
     svgTray.appendChild(frame)
 
-    const glideDur = Math.min(this.config.duration - delay, Math.max(markDur * 1.45, 0.35))
-    const paintExit = (t: number) => {
-      const elapsed = t * glideDur
-      const drawP = ease(MORPH_EASE, clamp01(elapsed / Math.max(markDur, 0.01)))
-      const glideP = ease(MORPH_EASE, clamp01(elapsed / Math.max(glideDur, 0.01)))
-
-      const sc = slot ? 1 + (trayScale - 1) * glideP : 1
-      const curX = slot ? box.x + (slot.x - box.x) * glideP : box.x
-      const curY = slot ? box.y + (slot.y - box.y) * glideP : box.y
-      const tx = curX - box.x * sc
-      const ty = curY - box.y * sc
-
-      frame.setAttribute('stroke-dashoffset', `${perim * (1 - drawP)}`)
-      frame.setAttribute('transform', `translate(${tx} ${ty}) scale(${sc})`)
-      frame.style.opacity = `${0.54 * drawP * (slot ? 1 : 1 - glideP)}`
-
-      const ghostOp = slot ? 0.88 - 0.36 * glideP : 0.88 * (1 - glideP)
-      for (const { el, rect } of ghosts) {
-        const relX = rect.x - box.x
-        const relY = rect.y - box.y
-        const dx = (curX + relX * sc) - rect.x
-        const dy = (curY + relY * sc) - rect.y
-        el.style.transform = `translate(${dx}px, ${dy}px) scale(${sc})`
-        el.style.opacity = `${ghostOp}`
-      }
-    }
-    paintExit(0)
-
-    const state = { t: 0 }
-    this.config.scope.add(() => {
-      anim.killTweensOf(state)
-      for (const { el } of ghosts) el.remove()
-    })
-    anim.to(state, {
-      t: 1,
-      duration: Math.max(0.05, glideDur),
-      delay,
-      ease: MORPH_LINEAR,
-      onUpdate() { paintExit(state.t) },
-      onComplete() { paintExit(1) },
-    })
+    const glideDur = Math.max(0.05, Math.min(this.config.duration - delay, Math.max(markDur * 1.45, 0.35)))
+    this.exits.push({ box, delay, markDur, glideDur, slot, trayScale, perim, frame, ghosts })
   }
 
   private drawFadeEnter({ delay, duration: enterDur }: TimedBox, items: ReadonlyArray<KeyedRect>) {
@@ -1032,110 +1219,50 @@ class BlueprintOverlay implements Blueprint {
       if (node) tokenNodes.push(node)
     }
     if (!tokenNodes.length) return
-
-    const clearTokens = () => {
-      for (const node of tokenNodes) node.style.opacity = ''
-    }
     for (const node of tokenNodes) node.style.opacity = '0'
-
-    const state = { p: 0 }
-    this.config.scope.add(() => {
-      anim.killTweensOf(state)
-      clearTokens()
-    })
-    anim.to(state, {
-      p: 1,
-      duration: enterDur,
-      delay,
-      ease: MORPH_EASE,
-      onUpdate() {
-        for (const node of tokenNodes) node.style.opacity = `${state.p}`
-      },
-      onComplete() { clearTokens() },
-    })
+    this.enters.push({ delay, duration: Math.max(0.05, enterDur), nodes: tokenNodes })
   }
 
   private drawRay(start: Point2D, end: Point2D, delay: number, moveDuration: number) {
-    const { svg, defs } = this.ensureSvg()
-    const { control1, control2, d } = morphCurve(start, end)
-    const grad = morphRayGradient(defs, start, end)
-    const guide = svgEl('path', {
-      class: 'bento-morph-guide',
-      d,
-    })
-    const halo = svgEl('path', {
-      class: 'bento-morph-comet-halo',
-      d,
-      stroke: `url(#${grad.id})`,
-    })
-    const trace = svgEl('path', {
-      class: 'bento-morph-trace bento-morph-trace-sym',
-      d,
-      stroke: `url(#${grad.id})`,
-    })
-    const dot = svgEl('circle', {
-      class: 'bento-morph-dot',
-      r: 2.6,
-    })
-    svg.append(guide, halo, trace, dot)
-
-    // computed, never measured: getTotalLength() right after the append forces a layout
+    const { control1, control2 } = morphCurve(start, end)
+    // computed, never measured: getTotalLength() forces a layout
     const guideLen = cubicLength(start, control1, control2, end)
-    guide.setAttribute('stroke-dasharray', `${guideLen}`)
-    guide.setAttribute('stroke-dashoffset', `${guideLen}`)
-
-    const paintRay = (tail: number, head: number, u: number, collapseT: number) => {
-      const launched = u > 0 || collapseT > 0
-      guide.setAttribute('stroke-dashoffset', `${guideLen * (1 - head)}`)
-      guide.style.opacity = launched ? '0.24' : '0'
-
-      if (Math.max(0, head - tail) < 1e-4) {
-        halo.style.opacity = '0'
-        trace.style.opacity = '0'
-        dot.style.opacity = '0'
-        return
-      }
-      const tailPt = cubicAt(start, control1, control2, end, tail)
-      const headPt = cubicAt(start, control1, control2, end, head)
-      grad.setAttribute('x1', `${tailPt.x}`)
-      grad.setAttribute('y1', `${tailPt.y}`)
-      grad.setAttribute('x2', `${headPt.x}`)
-      grad.setAttribute('y2', `${headPt.y}`)
-
-      const cometFade = 1 - collapseT * 0.25
-      halo.style.opacity = `${0.18 * cometFade}`
-      trace.style.opacity = `${0.92 * cometFade}`
-
-      const leadPt = cubicAt(start, control1, control2, end, Math.max(0, head - 0.03))
-      const dotOp = collapseT > 0 ? 0 : 0.9 * Math.sin(Math.PI * clamp01(u))
-      dot.setAttribute('cx', `${leadPt.x}`)
-      dot.setAttribute('cy', `${leadPt.y}`)
-      dot.style.opacity = `${dotOp}`
-    }
-    paintRay(0, 0, 0, 0)
-
-    const flight = { u: 0 }
-    const collapse = { t: 0 }
-    this.config.scope.add(() => { anim.killTweensOf(flight); anim.killTweensOf(collapse) })
-    anim.to(flight, {
-      u: 1,
-      duration: moveDuration,
+    this.rays.push({
+      start,
+      c1: control1,
+      c2: control2,
+      end,
       delay,
-      ease: MORPH_LINEAR,
-      onUpdate() {
-        const head = clamp01(ease(MORPH_SPRING, flight.u))
-        paintRay(Math.max(0, head - MORPH_COMET_TAIL), head, flight.u, 0)
-      },
-      onComplete() { paintRay(1 - MORPH_COMET_TAIL, 1, 1, 0) },
+      moveDuration: Math.max(0.01, moveDuration),
+      guideLen,
     })
-    anim.to(collapse, {
-      t: 1,
-      duration: MORPH_COMET_SETTLE,
-      delay: delay + moveDuration,
-      ease: MORPH_EASE,
-      onUpdate() { paintRay((1 - MORPH_COMET_TAIL) + MORPH_COMET_TAIL * collapse.t, 1, 1, collapse.t) },
-      onComplete() { paintRay(1, 1, 1, 1) },
-    })
+  }
+}
+
+function paintExitItem(ex: ExitSpec, t: number) {
+  const { box, markDur, glideDur, slot, trayScale, perim, frame, ghosts } = ex
+  const elapsed = t * glideDur
+  const drawP = ease(MORPH_EASE, clamp01(elapsed / Math.max(markDur, 0.01)))
+  const glideP = ease(MORPH_EASE, clamp01(elapsed / Math.max(glideDur, 0.01)))
+
+  const sc = slot ? 1 + (trayScale - 1) * glideP : 1
+  const curX = slot ? box.x + (slot.x - box.x) * glideP : box.x
+  const curY = slot ? box.y + (slot.y - box.y) * glideP : box.y
+  const tx = curX - box.x * sc
+  const ty = curY - box.y * sc
+
+  frame.setAttribute('stroke-dashoffset', `${perim * (1 - drawP)}`)
+  frame.setAttribute('transform', `translate(${tx} ${ty}) scale(${sc})`)
+  frame.style.opacity = `${0.54 * drawP * (slot ? 1 : 1 - glideP)}`
+
+  const ghostOp = slot ? 0.88 - 0.36 * glideP : 0.88 * (1 - glideP)
+  for (const { el, rect } of ghosts) {
+    const relX = rect.x - box.x
+    const relY = rect.y - box.y
+    const dx = (curX + relX * sc) - rect.x
+    const dy = (curY + relY * sc) - rect.y
+    el.style.transform = `translate(${dx}px, ${dy}px) scale(${sc})`
+    el.style.opacity = `${ghostOp}`
   }
 }
 
@@ -1255,29 +1382,4 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   const el = document.createElementNS(SVG_NS, tag)
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, `${v}`)
   return el
-}
-
-/**
- * Create a userSpaceOnUse directional linearGradient for a morph ray (faint
- * tail → bright head), with a 100% stop at opacity 0 to clip the path ahead of
- * the moving head via SVG's default `pad` spread.
- */
-function morphRayGradient(
-  defs: SVGDefsElement,
-  from: Point2D,
-  to: Point2D,
-): SVGLinearGradientElement {
-  const grad = svgEl('linearGradient', {
-    id: `bento-morph-ray-${morphGradSeq++}`,
-    gradientUnits: 'userSpaceOnUse',
-    x1: from.x,
-    y1: from.y,
-    x2: to.x,
-    y2: to.y,
-  })
-  for (const [offset, opacity] of RAY_STOPS) {
-    grad.appendChild(svgEl('stop', { offset, 'stop-opacity': opacity }))
-  }
-  defs.appendChild(grad)
-  return grad
 }
