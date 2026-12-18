@@ -690,3 +690,10 @@ runs:
       # file against the shell's own pins.
       shell: bento-step {0}
       run: node scripts/test-save-no-nul.mjs
+
+    - name: High-level animation primitives (animate, animateStyle, run, wait, frames)
+      # kernel/src/animate.ts layers Promise + CancellationHandle primitives on
+      # kernel/src/anim.ts: settle/discard/revert cancellation semantics, delay
+      # settle safety, shared ticker wait/frames, and CancelSentinel sequencing.
+      shell: bento-step {0}
+      run: node scripts/test-animate.ts
