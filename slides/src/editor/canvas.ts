@@ -1389,7 +1389,7 @@ export class SlideCanvas {
       if (node.classList.contains('bento-el') && lockedIds.has(node.dataset.elId!)) node.dataset.locked = '1'
     }
     this.renderSetBar(sets)
-    if (this.surface) this.surface.replaceWith(next)
+    if (this.surface?.isConnected) this.surface.replaceWith(next)
     else this.scaleHost.appendChild(next)
     this.surface = next
     this.relayout()

@@ -309,7 +309,8 @@ try {
     ok(syms > 4000, `[large] the block has ${syms} tokens`)
     ok(ms < 1500, `[large] enters within 1.5 s (${ms.toFixed(0)} ms)`)
     await s.tick(0.2)
-    const rays = await s.p.evaluate(() => document.querySelectorAll('.bento-morph-paths .bento-morph-guide').length)
+    const rays = await s.p.evaluate(() =>
+      Number(document.querySelector('.bento-morph-paths')?.getAttribute('data-ray-count') ?? 0))
     ok(rays > 0 && rays <= 400, `[large] paths drawn for at most 400 tokens (${rays})`)
     await s.tick(4)
     ok(await s.overlays() === 0, '[large] the overlay is gone after the morph')
