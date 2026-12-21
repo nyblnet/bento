@@ -27,7 +27,8 @@ bento/form has not been released yet.
   The form is marked with the language it is showing, so a screen reader
   reads it in that language, and a right-to-left language (Arabic, Hebrew…)
   lays the form out right to left even without a catalog for its buttons.
-  Answers are still keyed by id, so responses in every language are counted
+  A collector remembers no one's choice: Next person starts in the language
+  it opened in. Answers are still keyed by id, so responses in every language are counted
   together; each records its language, shown in Results and as a `language`
   column in the CSV and the bento/dash hand-off. Format: `languages` and `tr`
   (additive; left out of the revision).

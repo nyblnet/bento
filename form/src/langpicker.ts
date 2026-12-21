@@ -25,15 +25,23 @@ export interface ContentPicker {
   paint(select: HTMLSelectElement): void
   /** switch to `code`; returns false when it is already showing */
   choose(code: string): boolean
+  /** back to the language it opened in, chrome included (a collector's next
+   *  person); returns false when that is already showing */
+  reset(): boolean
 }
 
-/** A picker for this form, or null when it is in one language. */
-export function contentPicker(doc: FormDoc): ContentPicker | null {
+/** A picker for this form, or null when it is in one language. A collector
+ *  passes `remember: false`: one device, many people, and one person's choice
+ *  is nothing the next should inherit (fill.ts rule 6). */
+export function contentPicker(doc: FormDoc, opts: { remember?: boolean } = {}): ContentPicker | null {
   if (!isMultilingual(doc)) return null
+  const remember = opts.remember !== false
   const langs = contentLanguages(doc)
   const key = `bento-form-lang-${doc.docId}`
-  const saved = lsGet(key)
+  const saved = remember ? lsGet(key) : null
   let current = saved && langs.includes(saved) ? saved : bestLanguage(langs, navigator.languages ?? [navigator.language])
+  const first = current
+  const firstChrome = locale()
   let shown: FormDoc | null = null
   return {
     current: () => current,
@@ -55,10 +63,21 @@ export function contentPicker(doc: FormDoc): ContentPicker | null {
       if (code === current || !langs.includes(code)) return false
       current = code
       shown = null
-      lsSet(key, code)
+      if (remember) lsSet(key, code)
       const chrome = chromeLocaleFor(code, localeChoices().map((c) => c.code))
       if (chrome && chrome !== locale()) {
         setLocale(chrome)
+        applyDirection()
+      }
+      return true
+    },
+    reset() {
+      const chromeBack = locale() !== firstChrome
+      if (current === first && !chromeBack) return false
+      current = first
+      shown = null
+      if (chromeBack) {
+        setLocale(firstChrome)
         applyDirection()
       }
       return true

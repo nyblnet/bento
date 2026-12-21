@@ -52,7 +52,8 @@
 //      content and the chrome; a German and an English response import and
 //      summarise together, with a language column; the owner's Translate
 //      view is opened and a label translated by keyboard alone, and at
-//      390x844 it is one column with no sideways scroll.
+//      390x844 it is one column with no sideways scroll; a collector's Next
+//      person starts in the opening language and no choice is remembered.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1284,6 +1285,34 @@ try {
       text: document.querySelector('[data-results]')?.textContent ?? '',
     }))
     ok(/German: 1/.test(summary.langs) && /English: 1/.test(summary.langs), `the summary says which languages the answers came in (${summary.langs})`)
+
+    // a collector on one device: one person's language is not the next
+    // person's, and the choice is not remembered in the browser either
+    const mlColFile = join(tmp, 'team-lunch-collector.bento.html')
+    writeFileSync(mlColFile, await owner.evaluate(() => window.bento.serializeCollector()))
+    const cp = await openIn(await newContext('', { locale: 'de-DE' }), pathToFileURL(mlColFile).href, 'multilingual collector (de)')
+    const colFirst = await cp.locator('.fm-lang').inputValue()
+    await cp.locator('.fm-lang').selectOption('en')
+    await cp.locator('[data-item="q-why"] textarea, [data-item="q-why"] input').first().fill('Bo was here')
+    await submitCode(cp, 0)
+    await cp.waitForSelector('[data-next-person]', { timeout: 6000 }).catch(() => {})
+    await cp.waitForFunction(() => !document.querySelector('[data-next-person]')?.disabled, null, { timeout: 6000 }).catch(() => {})
+    await cp.locator('[data-next-person]').click({ timeout: 3000 }).catch(() => {})
+    await cp.waitForFunction(() => !!document.querySelector('[data-item="q-why"]'), null, { timeout: 4000 }).catch(() => {})
+    const colNext = await cp.evaluate(() => ({
+      lang: document.querySelector('.fm-lang')?.value ?? '',
+      label: document.querySelector('[data-item="q-col"] .fm-fill-label')?.textContent ?? '',
+      submit: document.querySelector('[data-fill] button[type="submit"]')?.textContent ?? '',
+      why: document.querySelector('[data-item="q-why"] textarea, [data-item="q-why"] input')?.value ?? null,
+      sealed: window.bento.doc.sealed?.length ?? 0,
+    }))
+    ok(colFirst === 'de' && colNext.lang === 'de' && colNext.label.startsWith('Lieblingsfarbe') && colNext.submit === 'Absenden' && colNext.why === '' && colNext.sealed === 1,
+      `a collector's Next person starts in the language it opened in, chrome too, blank (${JSON.stringify({ colFirst, ...colNext })})`)
+    await cp.locator('.fm-lang').selectOption('en')
+    await cp.reload()
+    await cp.waitForFunction(() => window.bento?.doc)
+    ok(await cp.locator('.fm-lang').inputValue() === 'de', 'and a collector does not remember one person\'s language: reopened, it is German again')
+    await cp.close()
 
     // the Translate view, by keyboard alone
     await owner.locator('[data-tab="build"]').click()
