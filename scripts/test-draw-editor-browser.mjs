@@ -1878,7 +1878,13 @@ try {
       const fire = (at, init) => { const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); at.dispatchEvent(ev); return ev.defaultPrevented }
       const root = window.bento.canvas.root
       root.focus()
-      const onCanvas = [fire(root, { key: 'ArrowLeft', altKey: true }), fire(root, { key: 'ArrowRight', altKey: true }), fire(root, { key: 'ArrowLeft', ctrlKey: true }), fire(root, { key: 'ArrowLeft', metaKey: true })]
+      // the canvas's own handler keeps them, read as the event leaves the
+      // canvas: before the window's guard in main.ts can mask it
+      let left = null
+      const leave = (ev) => { left = ev.defaultPrevented }
+      root.parentElement.addEventListener('keydown', leave)
+      const onCanvas = [['ArrowLeft', 'altKey'], ['ArrowRight', 'altKey'], ['ArrowLeft', 'ctrlKey'], ['ArrowLeft', 'metaKey']].map(([key, m]) => { left = null; return fire(root, { key, [m]: true }) && left === true })
+      root.parentElement.removeEventListener('keydown', leave)
       root.blur()
       const onBody = [document.activeElement === document.body, fire(document.body, { key: 'ArrowLeft', altKey: true }), fire(document.body, { key: 'ArrowRight', metaKey: true })]
       const field = document.createElement('input')
