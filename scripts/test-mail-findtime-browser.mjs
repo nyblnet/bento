@@ -12,11 +12,12 @@
 //      by serialize();
 //   2. the week view shades the hours outside them: the shaded elements are
 //      MEASURED (getBoundingClientRect against the day column), not read back
-//      from the style that was written;
+//      from the style that was written; an undo repaints the grid;
 //   3. an event with an attendee who is busy elsewhere in the file: ⌥F opens
 //      Find a time, the first slot avoids both the owner's and the attendee's
 //      busy time, shows the attendee's zone, arrows move between slots, Enter
-//      applies; saved, the block is drawn at the new hour (measured);
+//      applies; saved, the block is drawn at the new hour (measured); a new
+//      start date re-bases the list on that day;
 //   4. the shortcut sheet lists the command; no request is made, nothing
 //      thrown.
 //
@@ -90,6 +91,17 @@ try {
   await p.keyboard.press('Space')
   wh = await p.evaluate(() => window.bento.doc.workHours)
   ok(JSON.stringify(wh.days.fri) === '[["09:00","17:00"]]', 'and on again')
+  const wedAdd = p.locator('.wh-day[data-day="wed"] .wh-add')
+  await wedAdd.focus()
+  await p.keyboard.press('Enter')
+  const wedRanges = () => p.locator('.wh-day[data-day="wed"] .wh-range').count()
+  const added = [await p.evaluate(() => window.bento.doc.workHours.days.wed.length), await wedRanges()]
+  await p.locator('.wh-day[data-day="wed"] .wh-add').focus()
+  await p.keyboard.press(`${MOD}+KeyZ`)
+  const undone = [await p.evaluate(() => window.bento.doc.workHours.days.wed.length), await wedRanges()]
+  ok(JSON.stringify(added) === '[2,2]' && JSON.stringify(undone) === '[1,1]',
+    `+ adds a range to Wednesday, and ${MOD}+Z takes it back in the file AND in the grid (added ${JSON.stringify(added)}, undone ${JSON.stringify(undone)})`)
+  ok(await p.evaluate(() => document.activeElement?.dataset.focus === 'wed-add'), 'focus stays on the + it was on after the grid repaints')
   const saved = await p.evaluate(() => JSON.parse(window.bento.serialize()).workHours)
   ok(JSON.stringify(saved?.days?.mon) === '[["09:00","16:00"]]', 'it is in the file that is written (serialize)')
   await p.keyboard.press('Escape')
@@ -156,6 +168,24 @@ try {
     return [Math.round(b.top - col.top), Math.round(b.height)]
   })
   ok(geo[0] === 11 * HOUR && geo[1] >= HOUR - 4, `the grid draws it from 11:00 (${JSON.stringify(geo)})`)
+
+  H('the search follows the start date')
+  await p.locator('.cal-block[data-ev="plan"]').focus()
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.cal-editor')
+  await p.keyboard.press('Alt+KeyF')
+  await p.waitForSelector('.ft-slot')
+  const sd = p.locator('.cal-editor [data-field="startDate"]')
+  await sd.focus()
+  await sd.fill('2026-12-14')
+  await p.waitForTimeout(50)
+  const moved = await p.evaluate(() => +document.querySelector('.ft-slot')?.dataset.start)
+  ok(new Date(moved).toISOString() === '2026-12-14T08:00:00.000Z', `a new start date re-bases the free times on that day: Monday 14th, 09:00 Berlin (${new Date(moved).toISOString()})`)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(50)
+  if (await p.locator('.cal-editor').count()) await p.locator('.cal-editor [data-act="cancel"], .cal-editor .cal-cancel').first().click().catch(() => {})
+  await p.waitForSelector('.cal-editor', { state: 'detached', timeout: 2000 }).catch(() => {})
+  ok(await p.evaluate(() => window.bento.doc.calendars[0].events.find((e) => e.id === 'plan').start) === '2026-12-07T11:00', 'closing without saving leaves the event where it was')
 
   H('listed, quiet')
   await p.keyboard.press('?')

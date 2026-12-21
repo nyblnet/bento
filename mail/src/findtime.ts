@@ -183,10 +183,17 @@ export function gatherBusy(doc: MailDoc, people: readonly string[], from: number
   return { owner: merge(owner), people: people2, known };
 }
 
+/** A zone this engine can read in (an invitation can carry any TZID text). */
+function knownZone(tz: string): boolean {
+  if (tz === 'UTC') return true;
+  if (!tz || tz.length > 64) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+}
+
 /**
  * The zone a person seems to keep: the zone of the latest timed event in the
  * file they ORGANISED (an invitation from them carries their clock). '' when
- * the file does not say.
+ * the file does not say, or names a zone this engine does not know.
  */
 export function personZone(doc: MailDoc, addr: string, exclude: Exclude = {}): string {
   const a = lower(addr);
@@ -194,7 +201,7 @@ export function personZone(doc: MailDoc, addr: string, exclude: Exclude = {}): s
   for (const cal of doc.calendars) {
     for (const ev of cal.events) {
       if ((exclude.id && ev.id === exclude.id) || (exclude.uid && ev.uid === exclude.uid)) continue;
-      if (ev.allDay || !ev.tz || !ev.organizer?.addr || lower(ev.organizer.addr) !== a) continue;
+      if (ev.allDay || !ev.tz || !knownZone(ev.tz) || !ev.organizer?.addr || lower(ev.organizer.addr) !== a) continue;
       const s = ev.stamp || ev.start;
       if (!best || s >= stamp) { best = ev.tz; stamp = s; }
     }

@@ -92,6 +92,9 @@ export function findTimePanel(h: FinderHost, card: HTMLElement): Finder {
   let key = '';
   let cur = 0;
   let chosen = -1;
+  /** the start a slot last put the event at: that move must not re-base the list it came from */
+  let applied = NaN;
+  let fromDay = NaN;
 
   function paintToggle() {
     toggle.textContent = panel.hidden ? t('Find a time') : t('Hide free times');
@@ -102,13 +105,15 @@ export function findTimePanel(h: FinderHost, card: HTMLElement): Finder {
   function compute(force: boolean) {
     if (panel.hidden) return;
     const people = h.attendees();
-    const k = JSON.stringify([people, h.durMin(), step.value, theirBox.checked, h.allDay(), h.ctx.store.rev, vtz()]);
+    const s = h.start();
+    // the day the search starts from follows the start fields, except after a slot set them
+    if (s !== applied) fromDay = Number.isFinite(s) ? dayOfInstant(s, vtz()) : NaN;
+    const k = JSON.stringify([people, h.durMin(), step.value, theirBox.checked, h.allDay(), h.ctx.store.rev, vtz(), fromDay]);
     if (!force && k === key) return;
     key = k;
     if (h.allDay()) { result = null; paint(); return; }
     const now = Date.now();
-    const s = h.start();
-    const day = Number.isFinite(s) ? dayStart(dayOfInstant(s, vtz()), vtz()) : now;
+    const day = Number.isFinite(fromDay) ? dayStart(fromDay, vtz()) : now;
     result = findTimes({
       doc: h.ctx.store.doc, people, from: Math.max(now, day), days: DAYS_AHEAD,
       durMin: Math.max(5, h.durMin() || 60), stepMin: +step.value, viewerTz: vtz(), exclude: h.exclude,
@@ -174,6 +179,7 @@ export function findTimePanel(h: FinderHost, card: HTMLElement): Finder {
     if (!r || !r.slots[i]) return;
     cur = i;
     chosen = i;
+    applied = r.slots[i][0];
     h.apply(r.slots[i][0]);
     slots().forEach((b, j) => b.setAttribute('aria-selected', String(j === i)));
     roving();

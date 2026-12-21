@@ -30,17 +30,31 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
   const box = el('section', 'wh-root');
   box.setAttribute('aria-label', t('Working hours'));
 
+  /** the stored value the grid shows, so an undo (or any other writer) repaints it */
+  let painted = '';
+  let own = false;
   const commit = (fn: (h: WorkHours) => WorkHours | undefined, label = t('Working hours')) => {
-    ctx.store.commit((doc) => {
-      const cur = doc.workHours;
-      const next = fn(cur ? { ...cur, days: { ...cur.days } } : defaultHours(''));
-      if (next) doc.workHours = next; else delete doc.workHours;
-    }, label);
+    own = true;
+    try {
+      ctx.store.commit((doc) => {
+        const cur = doc.workHours;
+        const next = fn(cur ? { ...cur, days: { ...cur.days } } : defaultHours(''));
+        if (next) doc.workHours = next; else delete doc.workHours;
+      }, label);
+    } finally { own = false; }
+    painted = JSON.stringify(ctx.store.doc.workHours ?? null);
   };
+  const off = ctx.store.on(() => {
+    if (!box.isConnected) { off(); return; }
+    if (own || JSON.stringify(ctx.store.doc.workHours ?? null) === painted) return;
+    const at = document.activeElement as HTMLElement | null;
+    paint(at && box.contains(at) ? at.dataset.focus : undefined);
+  });
 
   function paint(focus?: string) {
     box.replaceChildren();
     const hours = ctx.store.doc.workHours;
+    painted = JSON.stringify(hours ?? null);
     const head = el('div', 'm-pref');
     head.append(el('span', 'm-pref-k', t('Working hours')));
     const onOff = button('cal-btn wh-onoff', () => {
@@ -134,6 +148,7 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
           commit((h) => ({ ...h, days: { ...h.days, [d]: (h.days[d] ?? []).filter((_, x) => x !== j) } }));
           paint(`${d}-on`);
         });
+        rm.dataset.focus = `${d}-${j}-x`;
         rm.textContent = '×';
         rm.title = t('Remove this range');
         rm.setAttribute('aria-label', t('{day}: remove a range', { day: dayName }));
@@ -152,6 +167,7 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
         const n = (ctx.store.doc.workHours?.days[d] ?? []).length;
         paint(`${d}-${n - 1}-s`);
       });
+      add.dataset.focus = `${d}-add`;
       add.textContent = '+';
       add.title = t('Add a range');
       add.setAttribute('aria-label', t('{day}: add a range', { day: fmtDay(sampleDay(i), { weekday: 'long' }) }));

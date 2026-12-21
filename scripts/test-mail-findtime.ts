@@ -136,6 +136,8 @@ H('busy time: what the file knows');
   eq([blocksTime(ev({ id: 'a', start: '2026-12-07T09:00' })), blocksTime(ev({ id: 'b', start: '2026-12-07T09:00', x: [['TRANSP;X=1', ' transparent ']] }))], [true, false], 'TRANSP read whatever its parameters and case');
   eq(personZone(d, 'BOB@example.com', { id: 'self' }), 'Asia/Kolkata', 'Bob\'s zone: from the latest event he organised');
   eq(personZone(d, 'ann@example.com'), '', 'unknown when the file does not say');
+  const hostile = docWith([ev({ id: 'z', start: '2026-12-01T10:00', tz: 'Mars/Base"><img src=x>', organizer: { addr: 'eve@example.com', name: '' } })]);
+  eq(personZone(hostile, 'eve@example.com'), '', 'a zone this engine does not know (any TZID text an invitation carries) is not a person\'s zone');
 }
 
 H('a series across a clock change');
