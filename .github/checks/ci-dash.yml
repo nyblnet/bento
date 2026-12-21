@@ -92,6 +92,15 @@ jobs:
         # marching ants; point mode inserts references (dataset and
         # spreadsheet, other sheets by tab); Escape closes Story and Pivot.
         run: node scripts/test-dash-gestures-browser.mjs
+      - name: A data story presents on two screens without leaking notes
+        # From file://, Presenter view opens an about:blank audience window it
+        # owns; PageDown (a clicker) moves the audience to step 2 — caption and
+        # chart — while the presenter shows step 2's notes, the next-step
+        # preview, the counter and timer. The audience document never carries
+        # notes text; B/W cover it (measured), keys in either window drive the
+        # show, reduced motion holds on both, Escape closes both and the
+        # workbook is unchanged.
+        run: node scripts/test-dash-storypresent-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are
