@@ -1692,7 +1692,9 @@ export class Grid {
   /** Does the keyboard currently live inside this grid? */
   private hasFocus(): boolean {
     const a = typeof document === 'undefined' ? null : document.activeElement
-    return !!a && a !== document.body && this.host.contains(a)
+    // a view board (viewbar.ts) is drawn inside the host, OVER the grid: a
+    // form field focused there is not the grid's, and a repaint must not take it
+    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board')
   }
 
   /**
@@ -3638,6 +3640,17 @@ export class Grid {
 
   clearView(): void {
     this.keepRows(() => { this.filters = []; this.sorts = []; this.sort = null; this.applyView() })
+  }
+
+  /** Replace the whole view at once — a saved table view switching in
+   *  (viewbar.ts). Still VIEW state: no checkpoint, no op, no dirty flag. */
+  setViewState(filters: ColumnFilter[], sorts: Array<{ col: string; dir: 'asc' | 'desc' }>): void {
+    this.keepRows(() => {
+      this.filters = filters
+      this.sorts = sorts
+      this.sort = sorts.length ? sorts[sorts.length - 1] : null
+      this.applyView()
+    })
   }
 
   /**

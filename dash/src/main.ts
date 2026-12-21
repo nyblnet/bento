@@ -113,6 +113,7 @@ import {
 import { buildChartEditor } from './chartedit.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
+import { mountViewBar } from './viewbar.ts'
 import { FUNCTIONS, dependencies, recalc, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
@@ -459,6 +460,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<button class="dx-btn dx-bridge" data-cmd="bridge" hidden style="flex:0 0 auto;margin-inline-start:8px"></button>` +
     `</div>` +
     `<div class="dx-findings" hidden></div>` +
+    // the table's saved views (viewbar.ts) — chips over the grid, Airtable's bar
+    `<div class="dx-viewbar" hidden></div>` +
     `<div class="dx-body"><div class="dx-grid"></div>` +
     `<div class="dx-dash" hidden></div>` +
     // THE PIVOT SHEET, drawn where the grid was. A pivot is a sheet with a tab,
@@ -889,7 +892,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // THE GRID IS HIDDEN UNDER A PIVOT, and a key that reached it would type
     // into a cell nobody can see. Only history passes: ⌘Z after moving a field
     // is the undo of that move, and the grid's key map is the one route to it.
-    if (pivotShown && !(keyToAction(e)?.kind === 'undo' || keyToAction(e)?.kind === 'redo')) return
+    if ((pivotShown || viewBar.covers()) && !(keyToAction(e)?.kind === 'undo' || keyToAction(e)?.kind === 'redo')) return
     // A bare printable key REPLACES the selected cell — the most-used gesture
     // in a spreadsheet, and the one that makes a grid feel like one. It has to
     // be tried before keyToAction, which returns null for printable keys
@@ -1418,6 +1421,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // the common case — a keystroke in a cell — costs one string comparison.
   store.on('doc', () => gateActions())
   gateActions(true)
+
+  // Saved views of a table: the chip bar, grid views, kanban and calendar.
+  // AFTER `grid.onViewChange` is set above and after the pivot wiring: it
+  // chains both hooks rather than replacing them.
+  const viewBar = mountViewBar({
+    store, grid,
+    bar: app.querySelector<HTMLElement>('.dx-viewbar')!,
+    gridEl: app.querySelector<HTMLElement>('.dx-grid')!,
+  })
   // The bridge follows the same two events for the same reason, plus one of its
   // own: the computed map it reads is only true of the document that produced
   // it, so an edit anywhere invalidates it. Dropping the cache rather than
