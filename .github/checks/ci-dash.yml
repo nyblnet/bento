@@ -106,6 +106,15 @@ jobs:
         # paint Excel's answers; NOW() paints the local clock, never the UTC
         # instant; the panel offers Date and time.
         run: node scripts/test-dash-dates-browser.mjs
+      - name: A table placed on a grid is drawn and edited in place
+        # A table placed at C3: its header, banded rows, totals and one outline
+        # measured with getBoundingClientRect over C3:D8, the grid cell under
+        # it hidden and kept; typing at C5 writes the table (25, coerced) and
+        # =SUM(Sales[Amount]) and =C5 recompute, undo restores; Delete and the
+        # header's refusal; the type chip retypes; a 100k-row table scrolls to
+        # its last row; Insert > Table places one (asking over a filled cell);
+        # a file with no placed table opens with every sheet a tab.
+        run: node scripts/test-dash-placedgrid-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its

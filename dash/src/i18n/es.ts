@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Table": "Tabla",
+  "Insert a new table at the selection": "Insertar una tabla nueva en la selección",
+  "Insert table": "Insertar tabla",
+  "Select this table": "Seleccionar esta tabla",
+  "Change this column’s type": "Cambiar el tipo de esta columna",
+  "A table is placed on a spreadsheet’s grid — this sheet is already a dataset.": "Una tabla se coloca en la cuadrícula de una hoja de cálculo: esta hoja ya es un conjunto de datos.",
+  "A table is placed on a spreadsheet’s grid, and this sheet is not one.": "Una tabla se coloca en la cuadrícula de una hoja de cálculo, y esta hoja no lo es.",
+  "Tables cannot overlap — there is already a table there.": "Las tablas no pueden superponerse: ya hay una tabla ahí.",
+  "That name is already used by a sheet or table in this workbook.": "Ese nombre ya lo usa una hoja o una tabla de este libro.",
+  "A table name starts with a letter and holds only letters, digits, _ and . — no spaces.": "El nombre de una tabla empieza por una letra y solo contiene letras, dígitos, _ y . (sin espacios).",
+  "A table needs at least one column and one row, at a cell on the sheet.": "Una tabla necesita al menos una columna y una fila, en una celda de la hoja.",
+  "{n} cells under the new table will be hidden. They are kept, and show again if the table is moved.": "{n} celdas quedarán ocultas bajo la tabla nueva. Se conservan y vuelven a verse si la tabla se mueve.",
+  "This is the table’s header row. Its column names are edited from the table’s own sheet.": "Esta es la fila de encabezado de la tabla. Los nombres de columna se editan desde la hoja propia de la tabla.",
+  "This is the table’s totals row. It is computed from the column.": "Esta es la fila de totales de la tabla. Se calcula a partir de la columna.",
+  "This column is calculated by its formula, so its cells are not typed into.": "Esta columna se calcula con su fórmula, así que en sus celdas no se escribe.",
+  "A formula in a table belongs to the whole column. Type a value here, or add a formula column.": "Una fórmula en una tabla pertenece a toda la columna. Escribe aquí un valor, o añade una columna de fórmula.",
+  "This cell is no longer part of the table.": "Esta celda ya no forma parte de la tabla.",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",

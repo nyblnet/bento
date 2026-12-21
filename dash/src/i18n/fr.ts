@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Table": "Tableau",
+  "Insert a new table at the selection": "Insérer un nouveau tableau à la sélection",
+  "Insert table": "Insérer un tableau",
+  "Select this table": "Sélectionner ce tableau",
+  "Change this column’s type": "Changer le type de cette colonne",
+  "A table is placed on a spreadsheet’s grid — this sheet is already a dataset.": "Un tableau se place sur la grille d’une feuille de calcul — cette feuille est déjà un jeu de données.",
+  "A table is placed on a spreadsheet’s grid, and this sheet is not one.": "Un tableau se place sur la grille d’une feuille de calcul, et cette feuille n’en est pas une.",
+  "Tables cannot overlap — there is already a table there.": "Les tableaux ne peuvent pas se chevaucher — il y a déjà un tableau à cet endroit.",
+  "That name is already used by a sheet or table in this workbook.": "Ce nom est déjà utilisé par une feuille ou un tableau de ce classeur.",
+  "A table name starts with a letter and holds only letters, digits, _ and . — no spaces.": "Un nom de tableau commence par une lettre et ne contient que des lettres, des chiffres, _ et . — sans espace.",
+  "A table needs at least one column and one row, at a cell on the sheet.": "Un tableau a besoin d’au moins une colonne et une ligne, à partir d’une cellule de la feuille.",
+  "{n} cells under the new table will be hidden. They are kept, and show again if the table is moved.": "{n} cellules sous le nouveau tableau seront masquées. Elles sont conservées et réapparaissent si le tableau est déplacé.",
+  "This is the table’s header row. Its column names are edited from the table’s own sheet.": "Ceci est la ligne d’en-tête du tableau. Les noms de colonnes se modifient depuis la feuille du tableau.",
+  "This is the table’s totals row. It is computed from the column.": "Ceci est la ligne des totaux du tableau. Elle est calculée à partir de la colonne.",
+  "This column is calculated by its formula, so its cells are not typed into.": "Cette colonne est calculée par sa formule : on ne saisit pas dans ses cellules.",
+  "A formula in a table belongs to the whole column. Type a value here, or add a formula column.": "Une formule dans un tableau appartient à toute la colonne. Saisissez une valeur ici, ou ajoutez une colonne de formule.",
+  "This cell is no longer part of the table.": "Cette cellule ne fait plus partie du tableau.",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

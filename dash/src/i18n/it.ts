@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Table": "Tabella",
+  "Insert a new table at the selection": "Inserisci una nuova tabella nella selezione",
+  "Insert table": "Inserisci tabella",
+  "Select this table": "Seleziona questa tabella",
+  "Change this column’s type": "Cambia il tipo di questa colonna",
+  "A table is placed on a spreadsheet’s grid — this sheet is already a dataset.": "Una tabella si colloca sulla griglia di un foglio di calcolo: questo foglio è già un set di dati.",
+  "A table is placed on a spreadsheet’s grid, and this sheet is not one.": "Una tabella si colloca sulla griglia di un foglio di calcolo, e questo foglio non lo è.",
+  "Tables cannot overlap — there is already a table there.": "Le tabelle non possono sovrapporsi: lì c’è già una tabella.",
+  "That name is already used by a sheet or table in this workbook.": "Questo nome è già usato da un foglio o da una tabella in questa cartella di lavoro.",
+  "A table name starts with a letter and holds only letters, digits, _ and . — no spaces.": "Il nome di una tabella inizia con una lettera e contiene solo lettere, cifre, _ e . (niente spazi).",
+  "A table needs at least one column and one row, at a cell on the sheet.": "Una tabella richiede almeno una colonna e una riga, a partire da una cella del foglio.",
+  "{n} cells under the new table will be hidden. They are kept, and show again if the table is moved.": "{n} celle sotto la nuova tabella saranno nascoste. Vengono conservate e ricompaiono se la tabella viene spostata.",
+  "This is the table’s header row. Its column names are edited from the table’s own sheet.": "Questa è la riga di intestazione della tabella. I nomi delle colonne si modificano dal foglio della tabella.",
+  "This is the table’s totals row. It is computed from the column.": "Questa è la riga dei totali della tabella. Viene calcolata dalla colonna.",
+  "This column is calculated by its formula, so its cells are not typed into.": "Questa colonna è calcolata dalla sua formula, quindi nelle sue celle non si digita.",
+  "A formula in a table belongs to the whole column. Type a value here, or add a formula column.": "Una formula in una tabella appartiene all’intera colonna. Digita qui un valore, oppure aggiungi una colonna formula.",
+  "This cell is no longer part of the table.": "Questa cella non fa più parte della tabella.",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",
