@@ -3,12 +3,14 @@
    type-to-filter pickers (picker.ts). Slides' tokens only. */
 
 .m-seqhint {
-  position: fixed; inset-inline: 0; bottom: 20px; margin-inline: auto; width: max-content; max-width: min(92vw, 720px);
+  position: fixed; inset-inline: 0; bottom: 20px; margin-inline: auto; width: max-content; max-width: min(92vw, 960px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-radius: 10px;
   font-size: 12.5px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line);
   box-shadow: 0 6px 24px rgb(0 0 0 / .18); z-index: 61; pointer-events: none;
 }
 .m-seqhint[hidden] { display: none; }
+/* the toast sits at the same place (styles.css): stand above it, never over it */
+body:has(> .m-toast:not([hidden])) .m-seqhint { bottom: 84px; }
 .m-seqhint-dash, .m-seqhint-sep { color: var(--muted); }
 .m-seqhint-item { display: inline-flex; align-items: center; gap: 5px; }
 .m-seqhint .m-kbd { min-width: 20px; height: 20px; }

@@ -57,9 +57,9 @@ export function mountKeySeq(commands: Commands): SeqKeys {
   return {
     cancel,
     key(e, view) {
-      const r = seq.feed(e.key, view);
+      const r = seq.feed(e.key, view, e.repeat);
       if (r.kind === 'pass') return false;
-      if (r.kind === 'wait') { if (r.prefix === e.key) show(r.prefix, r.next); return true; }
+      if (r.kind === 'wait') { if (r.prefix === e.key && !e.repeat) show(r.prefix, r.next); return true; }
       hide();
       if (r.kind === 'run' && (!r.cmd.enabled || r.cmd.enabled())) r.cmd.run();
       return true;

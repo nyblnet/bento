@@ -42,6 +42,8 @@ export function filterItems<T extends { label: string }>(items: readonly T[], te
 
 export function openPicker(opts: {
   title: string; placeholder: string; empty: string;
+  /** shown instead of `empty` when there is nothing to pick at all */
+  nothing: string;
   items: PickerItem[]; pick: (id: string) => void;
 }): void {
   const n = ++seq;
@@ -59,7 +61,7 @@ export function openPicker(opts: {
   list.id = `m-pick-${n}`;
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', opts.title);
-  const none = el('div', 'm-pick-none', opts.empty);
+  const none = el('div', 'm-pick-none', opts.items.length ? opts.empty : opts.nothing);
 
   let shown: PickerItem[] = [];
   let active = 0;
@@ -121,6 +123,6 @@ export function openPicker(opts: {
 
 /** "Go to a label" and "Go to a folder" share their wording here. */
 export const pickerText = {
-  label: () => ({ title: t('Go to a label'), placeholder: t('Type a label name'), empty: t('No label matches') }),
-  folder: () => ({ title: t('Go to a folder'), placeholder: t('Type a folder name'), empty: t('No folder matches') }),
+  label: () => ({ title: t('Go to a label'), placeholder: t('Type a label name'), empty: t('No label matches'), nothing: t('There are no labels yet.') }),
+  folder: () => ({ title: t('Go to a folder'), placeholder: t('Type a folder name'), empty: t('No folder matches'), nothing: t('There are no folders yet.') }),
 };

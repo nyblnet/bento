@@ -180,12 +180,49 @@ try {
     ok(mid === n - 1 && (await subjects()).length === n, 'z undoes it')
   })
 
+  await row('a held g', async () => {
+    await p.keyboard.press('g')
+    await p.keyboard.press('t')
+    await p.keyboard.down('g')
+    const shown = []
+    for (let i = 0; i < 3; i++) {
+      await p.keyboard.down('g')   // the auto-repeat of a held key (repeat: true)
+      shown.push(await hint.isVisible())
+    }
+    await p.keyboard.up('g')
+    ok(shown.every(Boolean), `holding g a moment too long keeps the hint through every repeat (${shown})`)
+    await p.keyboard.press('i')
+    ok(await title() === 'Inbox', `and g i still goes to the Inbox (${await title()})`)
+  })
+
+  await row('the hint and the toast', async () => {
+    await p.keyboard.press('j')
+    await p.keyboard.press('e')
+    await p.locator('.m-toast').waitFor()
+    await p.keyboard.press('g')
+    await hint.waitFor({ state: 'visible', timeout: 500 })
+    const [h, b] = [await hint.boundingBox(), await p.locator('.m-toast').boundingBox()]
+    ok(h && b && h.y + h.height <= b.y, `the hint stands above the toast, never over it (hint ends ${h && Math.round(h.y + h.height)}, toast starts ${b && Math.round(b.y)})`)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('z')
+  })
+
   await row('the sheet', async () => {
     await p.keyboard.press('?')
     const seqs = await p.evaluate(() => [...document.querySelectorAll('.m-sheet .m-keys-seq')].map((n) => n.getAttribute('aria-label')))
     ok(seqs.includes('g then i') && seqs.includes('g then l'), `? lists "g then i" and "g then l" (${seqs.length} sequences)`)
     const undo = await p.evaluate(() => [...document.querySelectorAll('.m-sheet-row')].find((r) => r.querySelector('.m-sheet-label').textContent === 'Undo')?.querySelector('.m-keys').textContent)
     ok(/⌘Z/.test(undo) && /z$/.test(undo), `and Undo as ⌘Z or z (${undo})`)
+    await p.keyboard.press('Escape')
+  })
+  await row('no labels at all', async () => {
+    await p.evaluate(() => { const d = JSON.parse(window.bento.serialize()); d.labels = []; window.bento.loadDoc(JSON.stringify(d)) })
+    await p.waitForFunction(() => !document.querySelector('.m-pick'))
+    await p.keyboard.press('g')
+    await p.keyboard.press('l')
+    await p.locator('.m-pick').waitFor()
+    const said = await p.locator('.m-pick-none').textContent()
+    ok(await p.locator('.m-pick-none').isVisible() && /no labels yet/.test(said), `g then l with no labels says so, not "no match" (${said})`)
     await p.keyboard.press('Escape')
   })
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)

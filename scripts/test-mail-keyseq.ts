@@ -93,6 +93,16 @@ H('modifiers alone');
   eq(kind(seq.feed('S', 'mail')), 'cancel', 'Shift+S is S, not s: completes nothing');
 }
 
+H('a held key');
+{
+  seq.feed('g', 'mail');
+  eq(kind(seq.feed('g', 'mail', true)), 'wait', 'a held g repeating keeps the wait (not "g g")');
+  eq(kind(seq.feed('g', 'mail', true)), 'wait', 'however many times it repeats');
+  eq(kind(seq.feed('i', 'mail')), 'run:inbox', 'and the i after it still completes g i');
+  seq.feed('g', 'mail');
+  eq(kind(seq.feed('g', 'mail')), 'cancel', 'a second g pressed anew (not a repeat) is still "g g": nothing');
+}
+
 H('views, plain keys, and what cannot run');
 {
   seq.feed('g', 'calendar');

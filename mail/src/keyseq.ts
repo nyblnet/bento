@@ -19,6 +19,8 @@
 //     nothing runs. "g e" must not archive because the g was forgotten.
 //   - Shift, Control, Alt and Meta alone neither complete nor cancel (Shift is
 //     on its way to a capital).
+//   - A held first key's repeats are not second keys: holding g a moment too
+//     long keeps the wait instead of ending it.
 //   - The caller never feeds a key typed into a field or held with a modifier
 //     (views.ts); it calls cancel() instead.
 
@@ -73,11 +75,12 @@ export class KeySeq {
     return this.#all().filter((c) => c.seq?.length === 2 && c.seq[0] === prefix && inView(c, view) && usable(c));
   }
 
-  /** One unmodified key, not typed into a field. */
-  feed(key: string, view: ViewName): SeqResult {
+  /** One unmodified key, not typed into a field; `repeat` when it is a held
+   *  key's auto-repeat (KeyboardEvent.repeat). */
+  feed(key: string, view: ViewName, repeat = false): SeqResult {
     const prefix = this.pending;
     if (prefix) {
-      if (MODIFIERS.has(key)) return { kind: 'wait', prefix, next: this.next(prefix, view) };
+      if (MODIFIERS.has(key) || (repeat && key === prefix)) return { kind: 'wait', prefix, next: this.next(prefix, view) };
       this.#prefix = '';
       if (key === 'Escape') return { kind: 'cancel' };
       const cmd = this.next(prefix, view).find((c) => c.seq![1] === key);
