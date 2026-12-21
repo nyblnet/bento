@@ -527,3 +527,13 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 .tk-toast-act:focus-visible, .tk-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @keyframes tk-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) { .tk-toast { animation: none; } }
+
+/* Import history (importui.ts): the badge on an imported message's name line,
+   quiet, so a history reads as a history; and the summary that asks first. */
+.tk-imported {
+  font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px;
+  color: var(--muted); border: 1px solid var(--line); background: var(--chrome);
+  cursor: default; user-select: none;
+}
+.tk-import-sum { font-weight: 600; font-size: 15px; }
+.tk-import-names { overflow-wrap: anywhere; }

@@ -94,3 +94,8 @@ below once a change is user-visible in a shipped file.
   every save, copy and export, after every merge and once a minute — so no
   saved file or copy holds an expired message. Additive channel fields `ttl`
   and `ttlSet` (who set it, to what, and when).
+- **Import history.** *⋯ → Import history…* reads a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram
+  result.json, says what it holds, and adds it as new channels. Imported
+  messages keep their authors' names and times and are marked "imported".
+  Also `window.bento.importHistory(bytes, name, { dryRun })`.

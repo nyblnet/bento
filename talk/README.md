@@ -39,6 +39,7 @@ talking.
 Channels (create, rename, topic, delete), messages with a little markdown,
 replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search with filters
 replies, threads, @mentions, files, reactions, polls, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, history import (below), search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -258,6 +259,49 @@ a password (below), light and dark themes, a phone layout, translations
     saved before the deadline, or a copy saved by an older build. No messenger
     can, and a file you hand someone is theirs to keep.
 
+### Import history
+
+*⋯ → Import history…* brings a conversation's history in from another
+messenger, so it is kept in a file you own, with no 90-day limit and no device
+it is tied to. It reads a **Slack export** (the workspace ZIP), a
+**DiscordChatExporter** JSON, a **WhatsApp** chat export (`.txt`, or the `.zip`
+around `_chat.txt`) and a **Telegram Desktop** `result.json`.
+`window.bento.importHistory(bytes, name, { dryRun? })` does the same with no
+dialog and resolves to what it added (or, as a dry run, would add).
+
+- **It asks first.** The summary says what the file holds ("12 channels, 3,402
+  messages from Slack") and what will be left out, before anything is added.
+  There is no undo: an import is taken back by deleting its channels.
+- **It only adds.** Each source channel (a WhatsApp or Telegram chat is one)
+  becomes a new channel, its name de-duplicated (`general-2`). Nothing in the
+  talk's own channels is touched. For the person who imported it, the history
+  starts read.
+- **Imported text is text.** Messages go through the same rules as any
+  message: plain text, never HTML. Slack's markup becomes the words it stands
+  for (`<@U1>` → `@Ana`, `<url|label>` → `label (url)`, `&lt;` → `<`).
+  Threads and replies are kept (`thread_ts`, `reference`, `reply_to_message_id`).
+  An edit keeps its time.
+- **Files are names.** A file the export mentions is one line, `📎 name`.
+  Nothing an export names is fetched (Slack's `url_private`, Discord's CDN).
+- **Who wrote it is what the export says.** Each source person gets a fixed
+  synthetic author id (`imp-…`, from the source and their id there), the same
+  on every import and never a local one. Every imported message carries
+  `imported: { from }` and shows an *imported* badge.
+- **Bounded.** The ZIP reader is talk's own (stored and deflate entries). It
+  refuses ZIP64 and encrypted archives, ignores entries whose names lead out of
+  the archive, and stops at 64 MB unpacked (counted as it unpacks, so a zip
+  bomb is stopped by what it produces) and 50,000 entries. One import adds at
+  most 500 channels and 100,000 messages (the oldest are dropped). Text longer
+  than a message's limit is cut. A message with no id, or with a time no
+  date can hold (a corrupt or hostile export), is left out. The summary
+  counts all of these.
+- **Not while live.** A live talk cannot import yet: the whole history is one
+  change, larger than a live session can send at once. A reading or view-only
+  copy cannot import.
+- WhatsApp writes times with no time zone; they are read as the importing
+  browser's local time. Day-first or month-first is read from the dates
+  themselves, and from AM/PM when they do not tell.
+
 ### Markdown export
 
 *⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
@@ -412,6 +456,10 @@ built from the packed table, so it cannot offer a different set.
   parent that is gone and at a cycle, so any file resolves.
 - `mentions` is optional: the author ids a message names. A file without it
   loads unchanged.
+- `imported` is optional: `{ "from": "slack" | "discord" | "whatsapp" |
+  "telegram" }` on a message brought in by *Import history…*. Its `by` is a
+  synthetic `imp-…` id. A build that does not know the field keeps it and shows
+  the message without the badge.
 - `files` is optional too. `key` names an entry of `assets`, keyed by the
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
@@ -445,6 +493,7 @@ node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
 node ../scripts/test-talk-palette.ts        # the command list and the ⌘K switcher's ranking
 node ../scripts/test-talk-saved.ts          # saved items, reminders and #m= links: the reader's rules
+node ../scripts/test-talk-import.ts         # history import: four exports, hostile archives, caps
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)

@@ -32,6 +32,7 @@ import { paintSearchResults, wireSearchBox } from './searchview.ts'
 import { EmojiUi } from './emoji.ts'
 import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
+import { openImport, importBadge } from './importui.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
@@ -453,6 +454,7 @@ export class View {
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
     m.separator()
     m.item(t('Export as Markdown…'), () => this.openExport())
+    m.item(t('Import history…'), () => openImport({ store: this.store, live: () => this.host.liveState() !== 'off', status: (s) => this.status(s) }), { off: this.store.readOnly, hint: t('A Slack, Discord, WhatsApp or Telegram export, as new channels') })
     m.item(t('Copy talk JSON'), () => this.host.copyJson())
     m.item(t('Replace from JSON…'), () => this.host.replaceFromJson(), { off: this.store.readOnly })
     m.separator()
@@ -984,6 +986,8 @@ export class View {
       const meta = el('div', 'tk-meta')
       meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
       meta.appendChild(timeEl(m.at, 'tk-time'))
+      const imported = importBadge(m)
+      if (imported) meta.appendChild(imported)
       body.appendChild(meta)
     }
     if (m.re && !opts.noQuote) {

@@ -182,6 +182,23 @@
 //      that is markup is text on the line, and a "who set it" record that does
 //      not describe the value in force names nobody.
 //
+//  32. Import history…: a Slack export ZIP picked through the ⋯ menu's own
+//      file chooser is summarised before anything is added ("2 channels, 4
+//      messages from Slack"), Cancel adds nothing, Import adds the channels
+//      beside the talk's own (a taken name de-duplicated) and opens the first;
+//      each imported message wears the "imported" badge, a reply quotes its
+//      parent, markup in the export is text and runs nothing, nothing is
+//      fetched; the saved file reopens with all of it; a reading copy cannot
+//      import (the row is off, and window.bento.importHistory says why); a
+//      file that is no export is refused in words.
+//
+//  33. An import's numbers are someone else's: a Telegram export holding a
+//      time past what a Date can hold (date_unixtime 99999999999999) imports
+//      its other message only, the channel renders with no page error and
+//      the Markdown export still runs, and the summary says it is left out;
+//      one message is "1 channel, 1 message" in the summary and in the bar,
+//      not "1 messages".
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -232,6 +249,10 @@
 // Mutation for 28, same way: in talk/src/emoji.ts showTip, set the tip with
 // innerHTML instead of textContent → "a name made of markup is text there" goes
 // red (an img appears and its onerror runs).
+//
+// Mutation for 32, same way: in talk/src/view.ts row(), drop the two lines
+// that append importBadge(m) → "every imported message wears the badge" and
+// the reopened file's badge row go red.
 //
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
@@ -292,6 +313,7 @@
 // in undotoast.ts → the Cyrillic row goes red.
 
 import { createServer } from 'node:http'
+import { deflateRawSync, crc32 } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -3433,6 +3455,211 @@ try {
     await f2.close()
     ok(outside.length === net0.outside && sockets === net0.sockets, 'and none of it touched the network')
     await dc.close()
+  }
+
+  // ---- 32. import history -----------------------------------------------------------------------------
+  {
+    /** a ZIP of `[name, text]` entries, deflated, as an exporter writes one */
+    const zipOf = (entries) => {
+      const locals = [], central = []
+      let off = 0
+      for (const [n, text] of entries) {
+        const data = Buffer.from(text, 'utf8'), body = deflateRawSync(data), name = Buffer.from(n, 'utf8')
+        const lh = Buffer.alloc(30), ch = Buffer.alloc(46)
+        lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x800, 6); lh.writeUInt16LE(8, 8)
+        lh.writeUInt32LE(crc32(data), 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26)
+        ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x800, 8); ch.writeUInt16LE(8, 10)
+        ch.writeUInt32LE(crc32(data), 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42)
+        locals.push(lh, name, body); central.push(ch, name)
+        off += 30 + name.length + body.length
+      }
+      const cd = Buffer.concat(central), end = Buffer.alloc(22)
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16)
+      return Buffer.concat([...locals, cd, end])
+    }
+    const t0 = 1709283600 // 2024-03-01T09:00Z
+    const slack = zipOf([
+      ['users.json', JSON.stringify([{ id: 'U1', team_id: 'T1', name: 'ana', profile: { display_name: 'Ana Slack' } }, { id: 'U2', team_id: 'T1', name: 'ben', profile: { display_name: 'Ben Slack' } }])],
+      ['channels.json', JSON.stringify([{ id: 'C1', name: 'general', purpose: { value: 'from Slack' } }, { id: 'C2', name: 'random' }])],
+      ['general/2024-03-01.json', JSON.stringify([
+        { type: 'message', user: 'U1', ts: `${t0}.000100`, text: 'kickoff &lt;img src=x onerror="window.__pwned18=1"&gt; <https://example.com|the plan>' },
+        { type: 'message', user: 'U2', ts: `${t0 + 60}.000100`, text: 'a threaded answer', thread_ts: `${t0}.000100` },
+        { type: 'message', user: 'U2', ts: `${t0 + 120}.000100`, text: 'with a file', files: [{ name: 'deck.pdf', url_private: 'https://files.slack.com/deck.pdf' }] },
+      ])],
+      ['random/2024-03-01.json', JSON.stringify([{ type: 'message', user: 'U1', ts: `${t0 + 30}.000100`, text: 'over here' }])],
+    ])
+
+    const ic = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    const before18 = outside.length
+    await ic.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await ic.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await ic.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const x = await openIn(ic, '/fresh.html')
+    const errs18 = []
+    x.on('pageerror', (e) => errs18.push(e.message))
+    const own = await x.evaluate(() => JSON.stringify(window.bento.doc.channels))
+    // every wait here is bounded and caught, so a build without the feature
+    // shows red rows rather than a timeout
+    const pick = async (name, buffer) => {
+      try {
+        const [fc] = await Promise.all([x.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+          await x.click('#tkRight .bkm-trigger')
+          await x.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+        })()])
+        await fc.setFiles({ name, mimeType: 'application/zip', buffer })
+        return true
+      } catch { await x.keyboard.press('Escape'); return false }
+    }
+
+    await pick('slack-export.zip', slack)
+    await x.waitForSelector('.tk-import-sum', { timeout: 5000 }).catch(() => {})
+    const sum = await x.$eval('.tk-import-sum', (n) => n.textContent).catch(() => '')
+    const names18 = await x.$eval('.tk-import-names', (n) => n.textContent).catch(() => '')
+    ok(sum === '2 channels, 4 messages from Slack' && names18 === 'general, random',
+      `picking a Slack export asks first, with what it holds (${JSON.stringify(sum)}, ${JSON.stringify(names18)})`)
+    await x.locator('.bkd-actions button', { hasText: 'Cancel' }).click({ timeout: 5000 }).catch(() => {})
+    ok(!!sum && await x.evaluate(() => JSON.stringify(window.bento.doc.channels)) === own, 'Cancel adds nothing')
+
+    await pick('slack-export.zip', slack)
+    await x.waitForSelector('.tk-import-sum', { timeout: 5000 }).catch(() => {})
+    await x.getByRole('button', { name: 'Import', exact: true }).click({ timeout: 5000 }).catch(() => {})
+    await x.waitForFunction(() => window.bento.doc.channels.length === 3, null, { timeout: 5000 }).catch(() => {})
+    const after = await x.evaluate(() => ({
+      names: window.bento.doc.channels.map((c) => c.name),
+      open: window.bento.channel,
+      ids: window.bento.doc.channels.map((c) => c.id),
+      own: JSON.stringify(window.bento.doc.channels.slice(0, 1)),
+      side: [...document.querySelectorAll('#tkChannels li')].map((n) => n.textContent),
+      status: document.getElementById('tkStatus').textContent,
+      badges: document.querySelectorAll('#tkChannels .tk-badge').length,
+    }))
+    ok(after.names.join() === 'general,general-2,random' && after.own === own && after.open === after.ids[1],
+      `Import adds new channels beside the talk's own, de-duplicates a taken name and opens the first (${after.names}; open ${after.open === after.ids[1]})`)
+    ok(after.side.some((s) => s.includes('general-2')) && after.side.some((s) => s.includes('random')) && after.status === 'Imported 4 messages into 2 channels.' && after.badges === 0,
+      `the channel list shows them, read (a history is not news), and the bar says what was added (${JSON.stringify(after.status)}; ${after.badges} unread badges)`)
+    await x.waitForSelector('#tkList .tk-msg .tk-imported', { timeout: 5000 }).catch(() => {})
+    const rows = await x.$$eval('#tkList .tk-msg', (ns) => ns.map((n) => ({ name: n.querySelector('.tk-name')?.textContent ?? null, badge: n.querySelector('.tk-imported')?.textContent ?? null, tip: n.querySelector('.tk-imported')?.title ?? '', text: n.querySelector('.tk-text')?.textContent ?? '', re: n.querySelector('.tk-re')?.textContent ?? '', cont: n.classList.contains('cont') })))
+    ok(rows.length === 3 && rows.filter((r) => !r.cont).every((r) => r.badge === 'imported' && r.tip === 'Imported from Slack. The name and the time are what the export says.'),
+      `every imported message wears the badge on its name line (${JSON.stringify(rows.map((r) => [r.name, r.badge]))})`)
+    ok(rows[0]?.text === 'kickoff <img src=x onerror="window.__pwned18=1"> the plan (https://example.com)'
+      && await x.evaluate(() => document.querySelectorAll('#tkList img').length === 0 && window.__pwned18 === undefined),
+    `markup in an export is text and runs nothing (${JSON.stringify(rows[0]?.text)})`)
+    ok(!!rows[1]?.re.startsWith('Ana Slack') && rows[1]?.name === 'Ben Slack' && !!rows[2]?.text.startsWith('with a file') && !!rows[2]?.text.endsWith('📎 deck.pdf'),
+      `a thread reply quotes its parent, and a file is its name (${JSON.stringify(rows.slice(1).map((r) => [r.re, r.text]))})`)
+    const by = await x.evaluate(() => window.bento.doc.channels[1]?.messages.map((m) => m.by) ?? [])
+    ok(by.length > 0 && by.every((b) => /^imp-/.test(b)) && (await x.$$('#tkList .tk-msg.own')).length === 0,
+      'imported authors are synthetic ids, so none of it is mine to edit')
+    ok(outside.length === before18 && errs18.length === 0, `nothing an export names is fetched, and no page error (${JSON.stringify(outside.slice(before18))}; ${JSON.stringify(errs18)})`)
+
+    // the saved file reopens with all of it
+    pages.set('/imported18.html', await x.evaluate(() => window.bento.serialize()))
+    const y = await openIn(ic, '/imported18.html')
+    const back = await y.evaluate(() => {
+      const c = window.bento.doc.channels
+      if (c.length < 3) return { names: c.map((x) => x.name), n: 0, marks: [], topic: '' }
+      window.bento.open(c[1].id)
+      return { names: c.map((x) => x.name), n: c[1].messages.length + c[2].messages.length, marks: c[1].messages.map((m) => m.imported?.from), topic: c[1].topic }
+    })
+    await y.waitForSelector('#tkList .tk-msg .tk-imported', { timeout: 5000 }).catch(() => {})
+    ok(back.names.join() === 'general,general-2,random' && back.n === 4 && back.marks.length === 3 && back.marks.every((f) => f === 'slack') && back.topic === 'from Slack'
+      && (await y.$$('#tkList .tk-imported')).length >= 1,
+    `the saved copy reopens with the imported channels, their topics and their marks (${JSON.stringify(back)})`)
+    await y.close()
+
+    // the API, and what cannot import
+    const dry = await x.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      if (typeof window.bento.importHistory !== 'function') return { ok: false, code: 'no importHistory' }
+      return window.bento.importHistory(bytes, 'slack-export.zip', { dryRun: true })
+    }, slack.toString('base64'))
+    ok(dry.ok && dry.summary === '2 channels, 4 messages from Slack' && dry.messages === 4 && await x.evaluate(() => window.bento.doc.channels.length) === 3,
+      `window.bento.importHistory(bytes, name, { dryRun }) reads and adds nothing (${JSON.stringify(dry.summary)})`)
+    const n0 = await x.evaluate(() => window.bento.doc.channels.length)
+    await pick('notes.txt', Buffer.from('just some notes\nnothing more'))
+    await x.waitForSelector('.bkd-card', { timeout: 5000 }).catch(() => {})
+    const refusedText = await x.$eval('.bkd-card', (n) => n.textContent).catch(() => '')
+    ok(refusedText.includes('That file is not an export bento/talk can read') && await x.evaluate(() => window.bento.doc.channels.length) === n0,
+      'a file that is no export is refused in words, and adds nothing')
+    await x.locator('.bkd-actions button', { hasText: 'Done' }).click({ timeout: 5000 }).catch(() => {})
+
+    const reading = { ...(await x.evaluate(() => window.bento.read())), readonly: true }
+    pages.set('/reading18.html', withDoc(shell, reading))
+    const r = await openIn(ic, '/reading18.html')
+    await r.click('#tkRight .bkm-trigger')
+    const off = await r.locator('.bkm-item', { hasText: 'Import history…' }).getAttribute('aria-disabled', { timeout: 5000 }).catch(() => null)
+    await r.keyboard.press('Escape')
+    const api = await r.evaluate(async (b64) => typeof window.bento.importHistory === 'function'
+      ? window.bento.importHistory(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), 'slack-export.zip')
+      : { ok: false, code: 'no importHistory' }, slack.toString('base64'))
+    ok(off === 'true' && !api.ok && api.code === 'readonly' && await r.evaluate(() => window.bento.doc.channels.length) === n0,
+      `a reading copy cannot import: the row is off, and the API says why (${JSON.stringify(api)})`)
+    await ic.close()
+  }
+  // ---- 33. an import's out-of-range time, and one message -------------------------------------------------
+  {
+    const c19 = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c19.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c19.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c19.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const z = await openIn(c19, '/fresh.html')
+    const errs19 = []
+    z.on('pageerror', (e) => errs19.push(e.message))
+    const tg = JSON.stringify({ name: 'far', type: 'personal_chat', messages: [
+      { id: 1, type: 'message', date: '5138-11-16T09:46:39', date_unixtime: '99999999999999', from: 'Zed', text: 'from the far future' },
+      { id: 2, type: 'message', date: '2023-11-14T22:13:20', date_unixtime: '1700000000', from: 'Zed', text: 'an ordinary day' },
+      { id: 3, type: 'message', date: '', date_unixtime: '-99999999999999', from: 'Zed', text: 'from the far past' },
+    ] })
+    const res = await z.evaluate(async (src) => typeof window.bento.importHistory === 'function'
+      ? window.bento.importHistory(new TextEncoder().encode(src), 'result.json')
+      : { ok: false, code: 'no importHistory' }, tg).catch((e) => ({ ok: false, code: 'threw: ' + String(e.message).split('\n')[0] }))
+    await z.waitForSelector('#tkList .tk-msg .tk-imported', { timeout: 5000 }).catch(() => {})
+    await z.waitForTimeout(150)
+    const shown19 = await texts(z)
+    ok(res.ok && res.messages === 1 && shown19.join('|') === 'an ordinary day' && errs19.length === 0,
+      `a time no Date can hold leaves its message out, and the channel renders with no page error (${JSON.stringify({ res: res.summary ?? res.code, shown19, errs19 })})`)
+    const md19 = await z.evaluate(() => { try { return window.bento.markdown() } catch (e) { return 'THROW ' + e.message } }).catch((e) => 'THROW ' + e.message)
+    ok(md19.includes('an ordinary day') && !md19.startsWith('THROW'), `and the Markdown export still runs (${JSON.stringify(md19.slice(0, 80))})`)
+    // one message through the menu: the summary and the bar say "1 message"
+    const one = JSON.stringify({ channel: { name: 'solo' }, messages: [{ id: '1', timestamp: '2024-03-01T10:00:00Z', content: 'just one', author: { id: '7', name: 'cat' } }] })
+    let sum19 = '', bar19 = ''
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      await z.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 5000 })
+    } catch { await z.keyboard.press('Escape') }
+    // the far-future message is said, in the summary, to be left out
+    let left19 = ''
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'result.json', mimeType: 'application/json', buffer: Buffer.from(tg) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      left19 = await z.$eval('.tk-import', (n) => n.textContent)
+      await z.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 5000 })
+    } catch { await z.keyboard.press('Escape') }
+    ok(left19.includes('2 messages have no time or id the import can read and are left out.'),
+      `and the summary says it is left out (${JSON.stringify(left19.slice(0, 200))})`)
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      sum19 = await z.$eval('.tk-import-sum', (n) => n.textContent)
+      await z.getByRole('button', { name: 'Import', exact: true }).click({ timeout: 5000 })
+      await z.waitForFunction(() => document.getElementById('tkStatus')?.textContent.startsWith('Imported'), null, { timeout: 5000 })
+      bar19 = await z.$eval('#tkStatus', (n) => n.textContent)
+    } catch { await z.keyboard.press('Escape') }
+    ok(res.summary === '1 channel, 1 message from Telegram' && sum19 === '1 channel, 1 message from Discord' && bar19 === 'Imported 1 message into 1 channel.',
+      `one message reads "1 channel, 1 message", not "1 messages" (${JSON.stringify([res.summary, sum19, bar19])})`)
+    await c19.close()
   }
 } finally {
   await browser.close()

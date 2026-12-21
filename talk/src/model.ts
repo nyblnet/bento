@@ -69,6 +69,10 @@ export interface Message {
   /** The files this message carries. A file is a NAME and a pointer: its bytes
    *  are in the document's asset pool under `key`, never in the message. */
   files?: FileRef[]
+  /** Set on a message brought in by *Import history…* (import.ts): which
+   *  messenger's export it came from. Its `by`, `name` and `at` are what that
+   *  export said, and `by` is a synthetic `imp-…` id, never a local one. */
+  imported?: { from: string }
   /** A poll this message asks. Its `text` carries the question too, as plain
    *  text, so a build that does not know polls still shows something. Fixed
    *  once posted: an edit changes `text` only. See rule 5. */
