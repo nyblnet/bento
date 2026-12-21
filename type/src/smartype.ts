@@ -31,9 +31,11 @@
 
 import { t } from './i18n.ts';
 import { registerMenuItem, registerReady, type FeatureContext } from './features.ts';
-import { spliceText, type Block } from './model.ts';
-import { renderBlock } from './render.ts';
+import { spliceText, type Block, type TypeDoc } from './model.ts';
+import { renderBlock, numberNotes } from './render.ts';
 import { fillFields } from './fields.ts';
+import { numberXrefs } from './xref.ts';
+import { paintCitations } from './cite.ts';
 import { commentsOnEdit, knownAuthor } from './comments.ts';
 import { tracking } from './track.ts';
 import { smartRule, inLiteralToken, type SmartEdit } from './smartype-rules.ts';
@@ -76,6 +78,26 @@ export function applyEdit(b: Block, e: SmartEdit): Block {
   return spliceText(b, e.from, e.to - e.from, e.insert);
 }
 
+/**
+ * Replace one block's element and fill in everything a block cannot know about
+ * itself: footnote numbers, caption numbers and cross-references, citations,
+ * fields. These are DOCUMENT-wide numberings (footnote 3 is 3 because of the
+ * two before it), so they are run over the whole editor host — exactly the
+ * passes renderBody runs after it builds the blocks. Running them over the new
+ * block alone numbered its footnote 1 and painted its references "??".
+ * Substitutions are rare (a quote, a dash), so a walk of the host is cheap
+ * beside re-rendering it.
+ */
+function repaintBlock(host: HTMLElement, b: Block, doc: TypeDoc): void {
+  const el = host.querySelector<HTMLElement>(`[data-id="${CSS.escape(b.id)}"]`);
+  if (!el) return;
+  el.replaceWith(renderBlock(b, doc));
+  numberNotes(host, doc);
+  numberXrefs(host, doc);
+  paintCitations(host, doc);
+  fillFields(host, doc);
+}
+
 let composing = false;
 
 function onInput(ctx: FeatureContext, ev: Event): void {
@@ -110,12 +132,7 @@ function onInput(ctx: FeatureContext, ev: Event): void {
 
   // Paint this one block, as the editor does for a tracked keystroke, and put
   // the caret back after the substituted character (a model position).
-  const el = ctx.editor.host.querySelector<HTMLElement>(`[data-id="${CSS.escape(c.id)}"]`);
-  if (el) {
-    const fresh = renderBlock(next);
-    el.replaceWith(fresh);
-    fillFields(fresh, ctx.store.doc);
-  }
+  repaintBlock(ctx.editor.host, next, ctx.store.doc);
   ctx.editor.setCaret({ id: c.id, at: c.at + edit.insert.length - (edit.to - edit.from) });
   ctx.editor.onChange?.();
 }

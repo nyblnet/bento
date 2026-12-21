@@ -99,6 +99,47 @@ try {
     await p.close()
   }
 
+  // ── a substitution repaints its block with the document's numbering intact
+  {
+    const p = await open(browser, [
+      { id: 'n1', kind: 'para', text: 'First note here.', notes: [{ id: 'fa', at: 5 }] },
+      { id: 'c1', kind: 'caption', text: 'Prices', caption: { kind: 'table' } },
+      { id: 'b1', kind: 'para', text: 'See and more', refs: [{ to: 'c1', at: 4 }], notes: [{ id: 'fb', at: 12 }] },
+    ], { footnotes: { fa: 'One.', fb: 'Two.' } })
+    const read = () => p.evaluate(() => {
+      const paper = document.getElementById('paper')
+      const b = paper.querySelector('[data-id="b1"]')
+      return {
+        xref: b.querySelector('.t-xref')?.textContent ?? null,
+        note: b.querySelector('sup.t-note')?.textContent ?? null,
+        cap: paper.querySelector('[data-id="c1"] .t-cap-num')?.textContent ?? null,
+      }
+    })
+    const before = await read()
+    // click into the paragraph and go to its end, as a person would
+    const bb = await p.locator('#paper [data-id="b1"]').boundingBox()
+    await p.mouse.click(bb.x + 2, bb.y + bb.height / 2)
+    await p.keyboard.press('End')
+    await p.keyboard.type(' "x" -- y', { delay: 5 })
+    await p.waitForTimeout(100)
+    const after = await read()
+    ok((await text(p, 'b1'))?.replace(/\u00a0/g, ' ') === 'See and more \u201cx\u201d \u2014 y', `the paragraph was substituted (${JSON.stringify(await text(p, 'b1'))})`)
+    ok(before.xref && after.xref === before.xref && !/\?\?/.test(after.xref), `its cross-reference still reads ${JSON.stringify(before.xref)} (now ${JSON.stringify(after.xref)})`)
+    ok(before.note === '2' && after.note === '2', `its footnote is still numbered 2, not renumbered from 1 (${before.note} → ${after.note})`)
+    ok(before.cap && after.cap === before.cap, `the caption number is intact (${JSON.stringify(before.cap)} → ${JSON.stringify(after.cap)})`)
+    // and a quote typed INTO the caption keeps the caption's own number
+    const cb = await p.locator('#paper [data-id="c1"]').boundingBox()
+    await p.mouse.click(cb.x + cb.width - 2, cb.y + cb.height / 2)
+    await p.keyboard.press('End')
+    await p.keyboard.type(' "net"', { delay: 5 })
+    await p.waitForTimeout(100)
+    const capText = (await text(p, 'c1'))?.replace(/\u00a0/g, ' ')
+    const capAfter = (await read()).cap
+    ok(capText === 'Prices \u201cnet\u201d', `the caption was substituted (${JSON.stringify(capText)})`)
+    ok(capAfter === before.cap, `typing a quote into the caption keeps its number (${JSON.stringify(capAfter)})`)
+    await p.close()
+  }
+
   // ── IME composition is not rewritten
   {
     const p = await open(browser, [{ id: 'b1', kind: 'para', text: 'ab' }])
