@@ -37,6 +37,7 @@ import { SPEC } from '../spaces/src/blocks.ts'
 import { parseNote } from '../spaces/src/markdown.ts'
 import { parseDoc, type Block, type Page } from '../spaces/src/model.ts'
 import { insertItems } from '../spaces/src/inserts.ts'
+import { pageToDeck } from '../spaces/src/todeck.ts'
 
 let failed = 0
 let ran = 0
@@ -209,6 +210,23 @@ console.log('\nadditivity')
   const made = blk('n', 'toc', '')
   item?.init?.(made)
   eq(made.html, TOC_FALLBACK, 'inserting one writes the fallback line (in the author\'s language; English here)')
+}
+
+console.log('\na page out as a deck')
+{
+  const doc = JSON.parse(JSON.stringify({
+    format: 'bento/spaces', version: 1, docId: 'd', title: 'T', home: 'p1',
+    pages: [{ id: 'p1', title: 'Agenda page', blocks: [
+      { id: 't1', type: 'toc', html: 'Table of contents' },
+      { id: 'a', type: 'h2', html: 'Why <b>now</b>' }, { id: 'a1', type: 'p', html: 'x' },
+      { id: 'b', type: 'h3', html: 'Costs &amp; risks' },
+    ] }],
+  }))
+  const r = pageToDeck(doc, 'p1')
+  const html = JSON.stringify(r.doc)
+  ok(html.includes('<ul><li>Why now<ul><li>Costs &amp; risks</li></ul></li></ul>') || html.includes('<ul><li>Why now</li><ul><li>Costs &amp; risks</li></ul></ul>'),
+    'a toc becomes the agenda: the headings as a nested list on the slide', html.match(/<ul>.*?<\/ul>(<\/ul>)?/)?.[0])
+  ok(!r.notes.some((n) => n.code === 'unknown-block'), 'and it is not reported as a block the deck does not know')
 }
 
 console.log('\nthe reader\'s lists never reach the document')
