@@ -52,7 +52,7 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
+import { filesOf, humanBytes, isPinned, messageIndex, reactionIndex, reactionsIn, shownFileName, type Message, type TalkDoc } from './model.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -194,9 +194,9 @@ export function body(text: string): string[] {
 const nameOf = (m: Message): string => line(m.name) || 'Someone'
 
 /** The one-line quote a reply carries. */
-function quoteOf(ch: Channel, m: Message): string | null {
+function quoteOf(byId: Map<string, Message>, m: Message): string | null {
   if (typeof m.re !== 'string' || !m.re) return null
-  const parent = ch.messages.find((x) => x.id === m.re)
+  const parent = byId.get(m.re)
   if (!parent) return '> (a deleted message)'
   const shown = Array.from(plain(String(parent.text ?? ''), Infinity))
   const cut = shown.length > QUOTE_CHARS ? shown.slice(0, QUOTE_CHARS).join('').trimEnd() + '…' : shown.join('')
@@ -207,12 +207,16 @@ function quoteOf(ch: Channel, m: Message): string | null {
 export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
   const out: string[] = [`# ${line(doc.title) || 'Untitled talk'}`, '']
   const since = typeof opts.since === 'number' && Number.isFinite(opts.since) ? opts.since : undefined
+  // gathered once: asked of the whole map for each message, a 50,000-message
+  // export took minutes
+  const reactIdx = reactionIndex(doc)
   for (const ch of doc.channels) {
     if (opts.channelId !== undefined && ch.id !== opts.channelId) continue
     out.push(`## #${line(ch.name) || 'unnamed'}`, '')
     const topic = line(ch.topic)
     if (topic) out.push(`*${topic}*`, '')
     let day: string | undefined
+    const byId = messageIndex(ch)
     for (const m of ch.messages) {
       const has = dated(m.at)
       if (since !== undefined && !(has && m.at >= since)) continue
@@ -222,13 +226,13 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
         out.push(`### ${has ? dayHeading(m.at) : 'No date'}`, '')
       }
       out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
-      const quote = quoteOf(ch, m)
+      const quote = quoteOf(byId, m)
       if (quote) out.push(quote, '')
       const text = body(m.text)
       if (text.length) out.push(...text, '')
       // a file is named, never included, and never a link
       for (const f of filesOf(m)) out.push(`Attachment: ${line(shownFileName(f.name)) || 'unnamed file'} (${humanBytes(f.size)})`, '')
-      const reacts = reactionsOf(doc, m.id)
+      const reacts = reactionsIn(reactIdx, m.id)
       if (reacts.length) out.push(reacts.map((r) => `${r.emoji} ${r.by.length}`).join(' · '), '')
     }
   }

@@ -546,5 +546,46 @@ console.log('bento/talk — the format\n')
   ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
 }
 
+// ---- a long history: one pass, the same answers --------------------------------------
+// reactionIndex gathers every message's reactions in one pass (a paint and an
+// export read each row from it); messageIndex is a channel's id lookup. They
+// must answer exactly what reactionsOf and messages.find answer, for any key a
+// peer wrote: ids with spaces, doubled spaces, unknown emoji, an empty id.
+{
+  const M = await import('../talk/src/model.ts') as Record<string, unknown>
+  const index = M.reactionIndex as ((d: unknown) => Map<string, unknown>) | undefined
+  const reactsIn = M.reactionsIn as ((i: unknown, id: string) => unknown) | undefined
+  const msgIndex = M.messageIndex as ((c: unknown) => Map<string, { id: string; text: string }>) | undefined
+  ok(typeof index === 'function' && typeof reactsIn === 'function' && typeof msgIndex === 'function', 'the model has a reaction index and a message index')
+  if (index && reactsIn && msgIndex) {
+    const d = emptyDoc('T')
+    let seed = 7
+    const rnd = (): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+    const ids: string[] = ['', 'a b', 'a', 'b', 'a  b', '👍', 'm 👍']
+    for (let i = 0; i < 300; i++) ids.push(post(d, GENERAL, i % 2 ? ANA : BEN, 'm' + i, undefined, i)!.id)
+    const emojis = ['👍', '❤️', '😂', '🎉', '👀', '✅', '<b>', '', 'x y', '👍👍']
+    const reacts: Record<string, number> = {}
+    for (let i = 0; i < 2000; i++) {
+      const id = ids[Math.floor(rnd() * ids.length)]
+      const e = emojis[Math.floor(rnd() * emojis.length)]
+      const by = rnd() < 0.1 ? 'u with space' : 'u' + Math.floor(rnd() * 9)
+      reacts[`${id} ${e} ${by}`] = i
+    }
+    for (const k of ['', ' ', '  ', 'a', 'a 👍', 'a 👍 ', ' 👍 u', 'a b 👍 u', 'a  👍 u']) reacts[k] = 1
+    d.reacts = reacts
+    const idx = index(d)
+    let same = 0
+    for (const id of ids) if (JSON.stringify(reactsIn(idx, id)) === JSON.stringify(reactionsOf(d, id))) same++
+    ok(same === ids.length, `reactionsIn answers what reactionsOf answers, for every id, hostile keys included (${same}/${ids.length})`)
+    const got = reactsIn(idx, ids[10]) as Array<{ by: string[] }>
+    if (got[0]) got[0].by.push('mutated')
+    ok(JSON.stringify(reactsIn(idx, ids[10])) === JSON.stringify(reactionsOf(d, ids[10])), 'and what it hands out is a copy: a caller cannot change the index')
+    const ch = d.channels[0]
+    ch.messages.push({ ...ch.messages[3], text: 'a second copy of an id' })
+    const byId = msgIndex(ch)
+    ok(byId.size === 300 && ch.messages.every((m) => byId.get(m.id) === ch.messages.find((x) => x.id === m.id)), 'messageIndex finds what messages.find finds, the first of a repeated id')
+  }
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

@@ -22,7 +22,7 @@ import '../../kernel/src/ui/dialog.css'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
-  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
+  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionIndex, reactionsIn, messageIndex, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
@@ -769,6 +769,9 @@ export class View {
     const markAt = this.newFrom === undefined ? -1 : ch.messages.findIndex((m) => m.id === this.newFrom)
     const threads = this.threadsOf(ch)
     const known = this.known()
+    // one pass each, not one walk a row (model.ts reactionIndex)
+    const reactIdx = reactionIndex(doc)
+    const byId = messageIndex(ch)
     visible.forEach((m, i) => {
       const day = dayKey(m.at)
       if (!prev || dayKey(prev.at) !== day) want.push(this.divider(dayLabel(m.at), 'd' + day))
@@ -780,8 +783,8 @@ export class View {
       const cont = !!prev && prev.by === m.by && prev.name === m.name && !m.re
         && dayKey(prev.at) === day && m.at - prev.at < 5 * 60_000
         && want[want.length - 1]?.classList.contains('tk-msg')
-      const reacts = reactionsOf(doc, m.id)
-      const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
+      const reacts = reactionsIn(reactIdx, m.id)
+      const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
@@ -1223,9 +1226,11 @@ export class View {
     const rootId = msgs[0].id
     const want: HTMLElement[] = []
     const live = new Set<string>()
+    const reactIdx = reactionIndex(doc)
+    const byId = messageIndex(ch)
     msgs.forEach((m, i) => {
-      const reacts = reactionsOf(doc, m.id)
-      const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
+      const reacts = reactionsIn(reactIdx, m.id)
+      const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id) }
       const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
