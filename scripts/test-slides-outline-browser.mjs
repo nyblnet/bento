@@ -337,7 +337,7 @@ try {
     const gw = []
     for (const s of wides) gw.push((await visit(s.id))['ol-code'])
     ok(wides.length === 2 && wides.every((s) => el(s, 'ol-code')?.grammarName === 'py'), 'R7 30 lines → two Wide slides, each with ol-code')
-    ok(el(wides[0], 'ol-code').fontSize < el(sCode, 'ol-code').fontSize, `R7 the wide code shrank (${el(wides[0], 'ol-code').fontSize} < ${el(sCode, 'ol-code').fontSize})`)
+    ok(el(wides[0], 'ol-code')?.fontSize < el(sCode, 'ol-code')?.fontSize, `R7 the wide code shrank (${el(wides[0], 'ol-code')?.fontSize} < ${el(sCode, 'ol-code')?.fontSize})`)
     ok(gw.every(codeFits), `R2/R7 every new code block fits its box on both axes (${gw.map((g) => g?.preScrollW + '/' + g?.preClientW).join(' ')})`)
     // R8
     await p.evaluate(() => document.activeElement?.blur())
