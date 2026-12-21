@@ -3702,8 +3702,8 @@ export class Editor {
       return
     }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
-    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newPage(); return }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); this.openJournal(); return }
+    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.reading) this.newPage(); return }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.reading) this.openJournal(); return }
     // `[` collapses the page list, `]` opens the properties panel — the pair
     // slides uses. BOTH ask the same question first.
     //
@@ -3723,6 +3723,12 @@ export class Editor {
     if (!mod && e.key === ']' && !isTyping()) { e.preventDefault(); this.toggleInsp(); return }
     // Same guard as [ and ]: '?' is a character somebody is entitled to type.
     if (!mod && e.key === '?' && !isTyping()) { e.preventDefault(); this.openHelp(); return }
+    // READING VIEW REFUSES EDITS FROM THE KEYBOARD TOO. Its stylesheet takes
+    // undo, redo and every "new" control off the screen; these are the keys
+    // for the same things, and they went on changing the space behind a view
+    // that shows no way to change it (⌘⌥N and ⇧⌘J above ask the same question;
+    // scripts/test-spaces-editing-browser.mjs).
+    if (mod && this.reading && (e.key.toLowerCase() === 'z' || (e.shiftKey && e.key.toLowerCase() === 'i'))) { e.preventDefault(); return }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); this.newIssue(); return }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
