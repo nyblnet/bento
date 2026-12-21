@@ -339,6 +339,13 @@ export const KINDS: Readonly<Record<string, Kind>> = {
   // which is only what an older build would draw it as. Not in the palette:
   // the pen makes it. No hull, and no connector meets it on purpose.
   ink: K({ name: msg('Freehand stroke'), w: 120, h: 60, fill: 'none', stroke: INK, sw: 4, path: rect }),
+  // ── a picture (images.ts): not in the palette, it is added from a file. Its
+  // label is a caption under it. An older build draws a rectangle and keeps it.
+  image: K({
+    name: msg('Image'), w: 320, h: 240, fill: 'none', stroke: 'none', sw: 0, size: 13, color: '#5B6B82', valign: 'top',
+    path: rect,
+    textBox: (w, h) => ({ x: 0, y: h + 6, w, h: 22 }),
+  }),
 }
 
 /** What an unknown kind is drawn as. */

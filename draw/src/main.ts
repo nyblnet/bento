@@ -49,6 +49,8 @@ import { looksLikeMermaid } from './io/mermaid.ts'
 import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
+import { insertImages, isPictureFile } from './imagein.ts'
+import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -116,6 +118,7 @@ const ICON = {
   highlighter: icon('<path d="M9 11l-5 5v3h5l5-5"/><path d="M9 11l7-7 4 4-7 7z"/><path d="M3 22h9"/>'),
   eraser: icon('<path d="M7 21l-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9z"/><path d="M8 9l7 7M7 21h14"/>'),
   lasso: icon('<path d="M8 16.6C5 15.8 3 13.6 3 11c0-4 4-7 9-7s9 3 9 7-4 7-9 7c-.9 0-1.8-.1-2.6-.3"/><circle cx="7" cy="17.5" r="1.8"/><path d="M6.4 19.2C6 20.4 5 21.4 4 22"/>'),
+  image: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5L5 20"/>'),
 }
 
 /** What the chrome that is built ONCE says: run when it is built, and again
@@ -365,6 +368,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
           if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
         none.textContent = list.childElementCount ? '' : t('No shape matches.')
+        // the picture row stays out of a search that is not for it
+        const forPic = want.every((w) => plain([t('Image'), 'image picture photo screenshot'].join(' ')).includes(w))
+        if (forPic) menu.append(pic)
+        else pic.remove()
       }
       find.addEventListener('input', paint)
       find.addEventListener('keydown', (e) => {
@@ -372,6 +379,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         // these move the caret here, and the menu must not take them
         if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
       })
+      // a picture comes from a file: its row sits under the shapes
+      const pic = shapesMenu.item(t('Image…'), () => pickImages(), { icon: ICON.image })
+      pic.classList.add('d-pic')
       menu.append(find, list, none)
       paint()
       // a touch screen would answer with its keyboard, over the shapes
@@ -449,6 +459,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
+    { section: 'insert', label: () => t('Image…'), run: () => pickImages(), off: ro, hint: () => t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') },
     { section: 'insert', label: () => t('New mind map'), run: () => mind?.newMap(), off: ro, hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Add a child topic'), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, off: () => !mind?.canAddChild(), hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Import Mermaid…'), run: () => layout.mermaidDialog(), off: ro, hint: () => t('Adds a flowchart to this page') },
@@ -708,11 +719,15 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const look = lookOf(first)
     const onlyShapes = (it: Item): boolean => isShape(it)
     const onlyEdges = (it: Item): boolean => isEdge(it)
-    // a stroke is all line: it has no fill to choose
-    if (shapes.some((s) => s.kind !== 'ink')) {
-      const stickies = shapes.every((s) => s.kind === 'sticky')
+    // a picture covers its fill, and its words are a caption it may not have:
+    // offer for it only what shows (its outline, turning, the order); a
+    // stroke is all line: it has no fill to choose either
+    const filled = shapes.filter((s) => s.kind !== 'image' && s.kind !== 'ink')
+    const worded = items.some((it) => it.kind !== 'image' || !!it.text?.trim())
+    if (filled.length) {
+      const stickies = filled.every((s) => s.kind === 'sticky')
       const fills: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
-      style.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
+      style.append(swatches(t('Fill'), fills, lookOf(filled[0]).fill, false, (v) => canvas.setProps({ fill: v }, (it) => isShape(it) && it.kind !== 'image' && it.kind !== 'ink')))
     }
     style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !(edges.length || shapes.some((s) => s.kind === 'ink'))), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
@@ -726,17 +741,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       style.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
       style.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
     }
-    style.append(el('span', 'd-sep'))
     const size = look.size
-    style.append(
-      button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
-      button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
-    )
-    const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
-    bBold.classList.toggle('on', look.bold)
-    bBold.setAttribute('aria-pressed', String(look.bold))
-    style.append(bBold)
-    if (shapes.length) {
+    if (worded) {
+      style.append(el('span', 'd-sep'))
+      style.append(
+        button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
+        button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
+      )
+      const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
+      bBold.classList.toggle('on', look.bold)
+      bBold.setAttribute('aria-pressed', String(look.bold))
+      style.append(bBold)
+    }
+    if (shapes.length && worded) {
       style.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
@@ -823,6 +840,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
+    dropUnusedPictures()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -904,6 +922,52 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     })
     dlg.open()
   }
+
+  // ── pictures
+  /** Before a save: the pictures that no item and no undo or redo step names
+   *  are not written. Not an edit, and nothing else moves. */
+  function dropUnusedPictures(): void {
+    if (store.readOnly) return
+    const keep = new Set<string>()
+    store.eachInHistory((json) => keysIn(json, keep))
+    pruneAssets(store.doc, keep)
+  }
+
+  /** Pictures at a page point, or where the canvas places an addition:
+   *  under the pointer, else on a free spot near the middle of the view. */
+  async function addPictures(files: Blob[], at?: { x: number; y: number }): Promise<string[]> {
+    if (store.readOnly || !files.length) return []
+    const got = await insertImages(store, files, at ?? ((w, h) => canvas.placeFor(w, h)), toast, () => canvas.cancelDrag())
+    if (got.ids.length) canvas.root.focus({ preventScroll: true })
+    return got.ids
+  }
+
+  function pickImages(): void {
+    if (store.readOnly) return
+    const input = el('input')
+    input.type = 'file'
+    input.multiple = true
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg'
+    input.addEventListener('change', () => { void addPictures([...input.files ?? []]) })
+    input.click()
+  }
+
+  // a file dropped on the canvas: pictures where they fall, a draw.io file imported
+  stage.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = store.readOnly ? 'none' : 'copy'
+    if (store.readOnly) return
+    canvas.root.classList.add('d-drop')
+  })
+  stage.addEventListener('dragleave', (e) => { if (!stage.contains(e.relatedTarget as Node | null)) canvas.root.classList.remove('d-drop') })
+  stage.addEventListener('drop', (e) => {
+    canvas.root.classList.remove('d-drop')
+    // never the browser's own drop, which would open the file in this tab
+    e.preventDefault()
+    // the same as a drop anywhere else (takeFiles, below), but where it falls
+    takeFiles([...e.dataTransfer?.files ?? []], canvas.toPage(e.clientX, e.clientY))
+  })
 
   // ── import
   function pickDrawio(): void {
@@ -1145,12 +1209,20 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   document.addEventListener('paste', (e) => {
     if (typing() || store.readOnly) return
     const text = e.clipboardData?.getData('text/plain') ?? ''
-    const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type === 'image/png' || f.type === 'image/svg+xml')
-    if (!text && !file) return
+    const ours = text.startsWith('{"__bento":"draw-clip"')
+    // a picture (a screenshot, an image copied from a page) comes before
+    // text, unless the text is our own items
+    const pics = ours ? [] : [...e.clipboardData?.files ?? []].filter(isPictureFile)
+    if (pics.length) { e.preventDefault(); void takePictures(pics); return }
+    if (!text) return
     e.preventDefault()
-    // a picture with a drawing in it; else the text that came with it, as before
-    if (file) void images.carries(file).then((ours) => { if (ours) void images.addPicture(file); else if (text) pasteText(text); else void images.addPicture(file) })
-    else pasteText(text)
+    if (!ours || !text.includes('"assets"')) { pasteText(text); return }
+    // another drawing's pictures come along, each one checked against its key;
+    // a gesture begun while they were checked is put back first
+    let assets: unknown, wanted: Set<string> | undefined
+    try { const clip = JSON.parse(text) as { assets?: unknown; items?: unknown }; assets = clip.assets; wanted = assetRefs(clip.items) } catch { /* pasted as it is */ }
+    const go = (): void => { canvas.cancelDrag(); canvas.pasteText(text) }
+    void adoptAssets(store.doc, assets, wanted).then(go, go)
   })
   // an SVG of ours comes back as its shapes (exportimage.ts); a Mermaid
   // flowchart is drawn, not pasted as one note per line (autolayout.ts)
@@ -1159,24 +1231,37 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     else if (looksLikeMermaid(text)) layout.importMermaid(text)
     else canvas.pasteText(text, at)
   }
-  // A file dropped on the window: a picture is added back as shapes, a
-  // draw.io file as pages. Never let the browser open it in place of the
-  // drawing, which would throw away unsaved work.
+  /** Pictures pasted or dropped: one bento/draw exported comes back as its
+   *  shapes (exportimage.ts); one with a draw.io diagram in it is imported;
+   *  any other is added as a picture (imagein.ts), where `at` says. */
+  async function takePictures(files: Blob[], at?: { x: number; y: number }): Promise<void> {
+    const plain: Blob[] = []
+    for (const f of files) {
+      if (await images.carries(f)) { await images.addPicture(f); continue }
+      // a draw.io picture names its format near its start
+      if (/mxfile|mxGraphModel/.test(new TextDecoder('latin1').decode(await f.slice(0, 65536).arrayBuffer()))) { await importDrawio(f); continue }
+      plain.push(f)
+    }
+    if (plain.length) await addPictures(plain, at)
+  }
+  /** Files dropped: a draw.io file is imported, pictures are taken as above. */
+  function takeFiles(files: File[], at?: { x: number; y: number }): void {
+    if (store.readOnly || !files.length) return
+    const drawio = files.find((f) => /\.(drawio|xml)$/i.test(f.name))
+    if (drawio) { void importDrawio(drawio); return }
+    const pics = files.filter(isPictureFile)
+    if (!pics.length) { toast(t('That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.')); return }
+    void takePictures(pics, at)
+  }
+  // A file dropped on the window outside the canvas (the canvas's own drop,
+  // above, puts pictures where they fall). Never let the browser open it in
+  // place of the drawing, which would throw away unsaved work.
   const dragsFiles = (e: DragEvent): boolean => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
   addEventListener('dragover', (e) => { if (dragsFiles(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = store.readOnly ? 'none' : 'copy' } })
   addEventListener('drop', (e) => {
-    if (!dragsFiles(e)) return
+    if (!dragsFiles(e) || e.defaultPrevented) return
     e.preventDefault()
-    const f = e.dataTransfer?.files[0]
-    if (!f || store.readOnly) return
-    if (/\.(drawio|xml)$/i.test(f.name)) { void importDrawio(f); return }
-    void images.carries(f).then(async (ours) => {
-      // a draw.io picture names its format near its start; anything else that
-      // is not ours is said to have no drawing in it
-      const drawio = !ours && /mxfile|mxGraphModel/.test(new TextDecoder('latin1').decode(await f.slice(0, 65536).arrayBuffer()))
-      if (drawio) await importDrawio(f)
-      else await images.addPicture(f)
-    })
+    takeFiles([...e.dataTransfer?.files ?? []])
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
@@ -1198,7 +1283,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(store.doc),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => serializeAuto(store.doc),
+    file: () => { dropUnusedPictures(); return serializeAuto(store.doc) },
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
@@ -1214,6 +1299,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       addChild: (id: string) => mind!.addChild(id),
       addSibling: (id: string) => mind!.addSibling(id),
     },
+    /** add pictures (Blobs) in a row centred on a page point; returns their ids */
+    addPictures,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

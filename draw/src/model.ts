@@ -41,6 +41,7 @@
 // know is kept through load and save, on the document, a page and an item.
 
 import { cleanInk } from './ink.ts'
+import { cleanAssets, cleanImageItem } from './images.ts'
 
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
@@ -155,6 +156,7 @@ export interface DrawDoc {
   /** Which routing rules draw this file (rule 4). */
   router: number
   pages: Page[]
+  /** Pictures, by the SHA-256 of their bytes: data: URLs (images.ts). */
   assets?: Record<string, string>
   /** A reading copy: opens locked. */
   readonly?: boolean
@@ -290,6 +292,7 @@ export function parseDoc(text: string): ParseResult {
       ids.add(it.id)
       if (typeof it.kind !== 'string' || !it.kind) { it.kind = 'rect'; repaired.push(`item ${pi}/${si} kind`) }
       if (it.text !== undefined && typeof it.text !== 'string') { it.text = String(it.text); repaired.push(`item ${pi}/${si} text`) }
+      cleanImageItem(it, `${pi}/${si}`, repaired)
       if (isEdge(it)) {
         for (const k of ['from', 'to'] as const) {
           // an end that is not an object is replaced by a free point, which is
@@ -328,6 +331,7 @@ export function parseDoc(text: string): ParseResult {
     pages.push(page)
   })
   doc.pages = pages
+  cleanAssets(doc, repaired)
   if (!doc.pages.length) {
     doc.pages.push({ id: FIRST_PAGE, name: 'Page 1', shapes: [] })
     repaired.push('the drawing had no page; an empty one was added')

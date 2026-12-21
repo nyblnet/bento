@@ -503,3 +503,9 @@ body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
   .d-h-quick { fill: Highlight; }
   .d-h-glyph { fill: Canvas; }
 }
+
+/* ————— pictures (imagein.ts) ————— */
+/* a file held over the canvas: where it will land */
+.d-canvas.d-drop { box-shadow: inset 0 0 0 3px var(--blue); }
+/* the Shapes menu's picture row sits under the shapes, apart from them */
+.bkm > .bkm-menu.d-shapes > .d-pic { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0; }

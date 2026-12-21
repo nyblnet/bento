@@ -296,15 +296,20 @@ H('every kind draws, with finite numbers only');
         drawn++;
         const v = verdict(xml);
         if (v !== null || /NaN|Infinity|undefined/.test(xml)) { bad++; console.log(`  FAIL  ${kind} ${w}x${h}: ${v}`); }
-        if (count(xml, 'path') !== 1) { bad++; console.log(`  FAIL  ${kind} ${w}x${h}: not exactly one path`); }
+        // a picture with nothing to show is its empty frame: a box, a mountain and a sun
+        if (count(xml, 'path') !== (kind === 'image' ? 3 : 1)) { bad++; console.log(`  FAIL  ${kind} ${w}x${h}: not exactly one path`); }
         if (text && linesOf(xml).join('') === '') { bad++; console.log(`  FAIL  ${kind} ${w}x${h}: the label is missing`); }
       }
     }
   }
   ok(bad === 0, `${Object.keys(KINDS).length} kinds x ${sizes.length} sizes x 3 labels = ${drawn} shapes, all well-formed, finite, one path each, label present`);
   ok(Object.keys(KINDS).length >= 51, 'the kind table was really read (51 or more kinds)');
+  // a picture is a kind of its own, out of the palette; with nothing to show it is an empty frame
+  const pic = 'image' in KINDS ? shapeMarkup(shape({ kind: 'image', w: 200, h: 100, src: 'javascript:alert(1)' }), estimate) : '';
+  ok(!KINDS.image?.set && count(pic, 'path') === 3 && !/<image|href/.test(pic) && verdict(pic) === null, 'the picture kind is not in the palette, and without its asset draws an empty frame of paths, with no href');
   const out: string[] = [];
-  for (const [kind, k] of Object.entries(KINDS)) if (kind !== 'frame') for (const [w, h] of [[k.w, k.h], [k.w * 2, k.h], [k.w, k.h * 2]]) {
+  // a frame's title sits above it and a picture's caption below it, on purpose
+  for (const [kind, k] of Object.entries(KINDS)) if (kind !== 'frame' && kind !== 'image') for (const [w, h] of [[k.w, k.h], [k.w * 2, k.h], [k.w, k.h * 2]]) {
     const b = k.textBox ? k.textBox(w, h) : { x: 8, y: 8, w: w - 16, h: h - 16 };
     if (b.x < -0.01 || b.y < -0.01 || b.w < 20 || b.h < 10 || b.x + b.w > w + 0.01 || b.y + b.h > h + 0.01) out.push(`${kind} ${w}x${h} ${JSON.stringify(b)}`);
   }

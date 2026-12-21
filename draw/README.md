@@ -99,6 +99,10 @@ follows. In short:
   its colour and width. Its outline (`src/ink.ts`) is computed with
   arithmetic and square roots only, so every engine draws the same bytes.
   Connectors are not routed around ink.
+- A picture is an item of kind `image` whose `src` names an entry of the
+  drawing's `assets` map. The key is `sha256-` and the hash of the picture's
+  bytes, and the value its `data:` URL (PNG, JPEG, WebP or GIF), so the same
+  picture is kept once. `src` is never an address. See "Pictures" below.
 
 A small drawing, cut down from the welcome drawing (`src/starter.ts`):
 
@@ -144,6 +148,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/router2.ts` | Router 2: turned shapes, and ways around what is in the way. |
 | `src/scene.ts` | Routes a page once, outside the canvas (the still, a paste). |
 | `src/spatial.ts` | A uniform-grid spatial index: which items are near this box, without scanning every item. |
+| `src/images.ts` | Pictures: what may be kept and drawn, the content key, pruning, and their geometry. Pure. |
+| `src/imagein.ts` | Pictures coming in (paste, drop, the menu): reading, making smaller, SVG made into PNG, one undo step. |
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/quick.ts` | Quick-connect: where a shape's arrow (or Ctrl+arrow) puts a connected copy, and where Alt+arrow walks. Pure. |
@@ -181,6 +187,7 @@ node scripts/test-draw-preview.ts   # the still of the first page in a saved fil
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
 node scripts/test-draw-ink.ts       # freehand ink: the stored points, the outline, hostile lists
+node scripts/test-draw-images.ts    # pictures: what may be drawn, keys, pruning
 ```
 
 The browser rigs drive the built file with Playwright, so build first
@@ -195,6 +202,33 @@ node scripts/test-draw-editor-browser.mjs   # gestures, password, 5,000 shapes, 
 All of them are registered in `.github/actions/validate-draw/action.yml` and
 `.github/checks/ci-draw.yml`. `node scripts/check.mjs --affected` runs the
 ones a change reaches.
+
+## Pictures
+
+Paste one, drop files on the canvas, or choose Shapes → Image…. Every file is
+hostile, so its first bytes, not its name or type, say what it is.
+
+- **What is kept.** PNG, JPEG, WebP and GIF, as `data:` URLs in
+  `doc.assets`, keyed by `sha256-` and the hex SHA-256 of the bytes kept. A
+  picture longer than 2,048 px is made smaller; one over 1 MB is re-encoded
+  when that makes it smaller (a lossless one stays PNG while that is under
+  2 MB). A picture that may move (any GIF, an animated PNG or WebP) is
+  re-encoded only when it must be, since a canvas keeps its first frame.
+  One still over 8 MB is refused. Past 25 MB of pictures in a drawing,
+  the person is told the file is getting heavy.
+- **SVG is never kept.** It is parsed inert, cleaned by the kernel's
+  sanitizer (`kernel/src/svgsafe.ts`, strictest policy), drawn through an
+  `<img>` onto a canvas, and kept as that PNG.
+- **What is drawn.** `svg.ts` writes one `<image>` whose `href` is a checked
+  raster `data:` URL (the export), or on the canvas a `blob:` URL minted from
+  one, so a drag does not re-parse megabytes. Anything else, including a
+  `src` that is not a key, draws an empty frame. The still in a saved file
+  draws every picture as an empty frame: it has a 64 KB budget.
+- **What is saved.** A save, and `bento.file()`, leave out every `sha256-`
+  asset that no item and no undo or redo step names. A key this build does
+  not own is never dropped.
+- **Copy and paste** carry the pictures of the copied items. A pasted picture
+  is taken only when its bytes hash to its key, and never replaces one kept.
 
 ## Connector rules
 

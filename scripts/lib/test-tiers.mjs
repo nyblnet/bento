@@ -72,6 +72,7 @@ export const ENTRIES = [
   { rig: 'test-draw-mermaid.ts', tier: 'fast', why: 'pure node, about 3 s here with its hostile-text rows (each bounded at 3 s): the Mermaid importer is an untrusted-input surface, so every change to it runs this' },
   { rig: 'test-draw-layout.ts', tier: 'fast', why: 'pure node, under 1 s: the layout and Auto-layout, determinism, no overlaps, and what it leaves be' },
   { rig: 'test-draw-mindmap.ts', tier: 'fast', why: 'pure node, under 1 s: the mind-map tree layout and adds, determinism and no overlaps over 160 random 200-node trees' },
+  { rig: 'test-draw-images.ts', tier: 'fast', why: 'draw\'s pictures: what may be drawn into an href, keys, pruning; pure node, under a second' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-draw-arrange.ts', tier: 'fast', why: 'draw\'s arrange actions as exact coordinates, pure node and under a second' },
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },

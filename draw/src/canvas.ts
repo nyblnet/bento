@@ -46,6 +46,9 @@ import { t } from './i18n.ts'
 import { dropBox, linkedShapes, panToShow, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
 import { inkTouches } from './ink.ts'
 import { InkTools, isInkTool, type InkTool } from './inktools.ts'
+import { AssetUrls } from './imagein.ts'
+import { assetRefs, captionBounds, lockAspect } from './images.ts'
+import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' } | InkTool
 
@@ -195,6 +198,10 @@ export class Canvas {
   private clip = ''
   /** id → item for the page shown; dropped whenever the model may have moved */
   private lookup: Map<string, Item> | null = null
+  /** the pictures, as blob: URLs (imagein.ts) */
+  private urls = new AssetUrls(() => this.store.doc.assets)
+  /** the markup each shape's node holds, so a move does not set it again */
+  private drawn = new WeakMap<SVGSVGElement, string>()
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -236,6 +243,11 @@ export class Canvas {
     root.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.setCursor() } })
     root.addEventListener('contextmenu', (e) => e.preventDefault())
     root.addEventListener('pointerleave', () => { if (this.setQuickHover(null)) this.paintOverlay() })
+    // where the pointer last was over the canvas: what is pasted lands there (placeFor)
+    const point = (e: PointerEvent): void => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() } }
+    root.addEventListener('pointermove', point)
+    root.addEventListener('pointerdown', point)
+    root.addEventListener('pointerleave', () => { this.pointer = null })
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
@@ -260,6 +272,24 @@ export class Canvas {
   /** The part of the page the camera shows. */
   viewBox(): Box {
     return { x: this.cam.x, y: this.cam.y, w: this.root.clientWidth / this.cam.z, h: this.root.clientHeight / this.cam.z }
+  }
+
+  /** The pointer over the canvas, in client px, and when it was there. */
+  private pointer: { x: number; y: number; t: number } | null = null
+
+  /** Where a `w` × `h` group that is added without a place lands (its
+   *  centre, on the page): under the pointer when it moved over the canvas
+   *  lately, else the free spot nearest the middle of the view and wholly
+   *  in it, else the middle (place.ts). */
+  placeFor(w: number, h: number): Pt {
+    const p = this.pointer
+    const r = this.root.getBoundingClientRect()
+    if (p && performance.now() - p.t < POINTER_FRESH_MS && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return this.toPage(p.x, p.y)
+    const v = this.viewBox()
+    // a spot off screen is no spot: the reader would see nothing arrive, so
+    // only spots wholly in view count, and with none the middle is used
+    const out = (b: Box): boolean => b.x < v.x || b.y < v.y || b.x + b.w > v.x + v.w || b.y + b.h > v.y + v.h
+    return freeSpot({ x: v.x + v.w / 2, y: v.y + v.h / 2 }, w, h, (b) => out(b) || this.shapesNear(b).some((s) => overlaps(shapeBounds(s), b)))
   }
 
   /** "Fit the page" on a phone may need to go further out than zooming does. */
@@ -373,7 +403,15 @@ export class Canvas {
     }
     const b = grow(shapeBounds(it), 4 + lookOf(it).sw)
     if (it.kind === 'frame') return { x: b.x, y: b.y - 26, w: b.w, h: b.h + 26 }
+    // a picture's caption hangs below it, and turns with it
+    if (it.kind === 'image' && it.text) return unionBox([b, grow(captionBounds(it, this.captionDepth(it)), 4)])!
     return b
+  }
+
+  /** How far under a picture its caption reaches: every line, wrapped ones too. */
+  private captionDepth(s: Shape): number {
+    const l = labelLayout(s, this.measure)
+    return Math.max(0, l.y0 - s.h) + l.lines.length * l.lineHeight
   }
 
   /** Start again from the model: a page switch, an undo of the page list, a
@@ -516,7 +554,9 @@ export class Canvas {
     node.style.left = `${it.x}px`
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
-    node.innerHTML = shapeMarkup(it, this.measure)
+    // svg.ts escapes every character that comes from the drawing
+    const markup = shapeMarkup(it, this.measure, this.urls.href)
+    if (this.drawn.get(node) !== markup) { node.innerHTML = markup; this.drawn.set(node, markup) }
     node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
   }
 
@@ -575,9 +615,12 @@ export class Canvas {
       const deep = x >= tol && x <= s.w - tol && y >= tol && y <= s.h - tol
       return inside && !deep
     }
+    // a picture is hit anywhere on it, and on its caption
+    if (s.kind === 'image' && s.text && x >= 0 && x <= s.w && y > s.h && y <= s.h + this.captionDepth(s)) return true
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
     // a stroke is hit on its line, never anywhere in its box
     if (s.kind === 'ink') return inkTouches(s, { x, y }, { x, y }, tol)
+    if (s.kind === 'image') return true
     const look = lookOf(s)
     if (look.fill !== 'none' && look.fill !== 'transparent') return true
     if (s.kind === 'text' || s.text) return true
@@ -1183,6 +1226,8 @@ export class Canvas {
       if (d.dir.includes('e')) x1 = Math.max(px, x0 + GRID)
       if (d.dir.includes('n')) y0 = Math.min(py, y1 - GRID)
       if (d.dir.includes('s')) y1 = Math.max(py, y0 + GRID)
+      // a picture keeps its proportions; Shift frees them (and crops)
+      if (o.kind === 'image' && !e.shiftKey) ({ x0, y0, x1, y1 } = lockAspect(o, d.dir, x0, y0, x1, y1, GRID))
       s.w = x1 - x0; s.h = y1 - y0
       if (rot) {
         const c = turn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, mid, rot)
@@ -1674,7 +1719,11 @@ export class Canvas {
     for (const e of this.page.shapes) if (isEdge(e) && this.store.selection.has(e.id)) ids.add(e.id)
     const items = this.page.shapes.filter((s) => ids.has(s.id))
     if (!items.length) return ''
-    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items })
+    // the pictures travel with their items, so they paste into another drawing
+    const all = this.store.doc.assets
+    const assets: Record<string, string> = {}
+    if (all) for (const k of assetRefs(items)) if (Object.hasOwn(all, k)) assets[k] = all[k]
+    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items, ...(Object.keys(assets).length ? { assets } : {}) })
     return this.clip
   }
 
@@ -1682,8 +1731,6 @@ export class Canvas {
    *  per line, the way a list becomes a wall of notes. */
   pasteText(text: string, at?: Pt): void {
     if (this.store.readOnly || !text.trim()) return
-    const v = this.viewBox()
-    const cx = at?.x ?? v.x + v.w / 2, cy = at?.y ?? v.y + v.h / 2
     let clipItems: Item[] | null = null
     if (text.startsWith('{"__bento":"draw-clip"')) {
       try {
@@ -1703,8 +1750,9 @@ export class Canvas {
         : [s.x, s.y, s.w, s.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && s.w > 0 && s.h > 0)
       scratch.shapes = clean
       const b = itemsBounds(scratch, routerFor(scratch.shapes, this.store.doc.router))
-      const dx = b ? snapV(cx - (b.x + b.w / 2), this.snap) : 0
-      const dy = b ? snapV(cy - (b.y + b.h / 2), this.snap) : 0
+      const c = b ? (at ?? this.placeFor(b.w, b.h)) : null
+      const dx = b && c ? snapV(c.x - (b.x + b.w / 2), this.snap) : 0
+      const dy = b && c ? snapV(c.y - (b.y + b.h / 2), this.snap) : 0
       const ids = new Set(clean.map((s) => s.id))
       this.store.change(() => {
         const copies = duplicateItems(scratch, ids, dx, dy)
@@ -1720,8 +1768,10 @@ export class Canvas {
       const cols = Math.ceil(Math.sqrt(lines.length))
       const k = kindOf('sticky')
       const gap = GRID * 2
-      const x0 = snapV(cx - (cols * (k.w + gap) - gap) / 2, true)
-      const y0 = snapV(cy - (Math.ceil(lines.length / cols) * (k.h + gap) - gap) / 2, true)
+      const gw = cols * (k.w + gap) - gap, gh = Math.ceil(lines.length / cols) * (k.h + gap) - gap
+      const c = (at ?? this.placeFor(gw, gh))
+      const x0 = snapV(c.x - gw / 2, true)
+      const y0 = snapV(c.y - gh / 2, true)
       this.store.change(() => {
         lines.forEach((line, i) => {
           const s: Shape = { id: uid('s'), kind: 'sticky', x: x0 + (i % cols) * (k.w + gap), y: y0 + Math.floor(i / cols) * (k.h + gap), w: k.w, h: k.h, text: line.slice(0, 2000) }
@@ -1747,6 +1797,8 @@ export class Canvas {
   exportSvg(selectionOnly = false, bg: string | null = this.page.bg ?? null): string {
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
       ids: this.exportIds(selectionOnly), bg, title: `${this.store.doc.title} · ${this.page.name}`,
+      // the pictures go in whole: an exported SVG refers to nothing outside it
+      assets: (k) => { const a = this.store.doc.assets; return a && Object.hasOwn(a, k) ? a[k] : undefined },
     }).svg
   }
 

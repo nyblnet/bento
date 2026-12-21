@@ -19,16 +19,23 @@
 //     of our own outlines, a tip only selects one of our own tip drawings;
 //   - path data is ours (kinds.ts, router.ts) and is still checked against a
 //     character whitelist before it is written;
-//   - no `style` attribute, no <foreignObject>, no <script>, no event
-//     attribute and no `href` is ever written, so there is no place in the
-//     output where a value could turn into a request or into running code.
+//   - no `style` attribute, no <foreignObject>, no <script> and no event
+//     attribute is ever written. The ONE `href` is a picture's, on <image>,
+//     and it is written only when it is a data: URL of a raster that passed
+//     images.ts's strict check (or, on the canvas only, a `blob:` URL this
+//     page minted from one). A picture's `src` only NAMES an asset; one that
+//     is not an asset key, or whose asset fails the check, is drawn as an
+//     empty frame. So there is no place in the output where a value could
+//     turn into a request or into running code.
 //
-// The elements written are svg, g, path, rect, text, tspan, title and desc.
+// The elements written are svg, g, path, rect, text, tspan, title, desc and
+// image.
 
 import type { Box, Edge, Page, Pt, Routed, Shape } from './model.ts'
 import { isEdge, shapeBounds, unionBox } from './model.ts'
 import { EDGE, kindOf, lookOf, textBoxOf } from './kinds.ts'
 import { brushOf, inkShapePath } from './ink.ts'
+import { ASSET_KEY, isImageDataUrl } from './images.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
  *  exported SVG draws with whatever the reader's machine has. */
@@ -309,13 +316,61 @@ function textMarkup(lines: string[], x: number, y0: number, lineHeight: number, 
 const faded = (inner: string, opacity: number): string =>
   opacity < 1 ? `<g opacity="${n(opacity)}">${inner}</g>` : inner
 
+/** What a picture's asset key is drawn from: the asset's data: URL (the
+ *  export), or a blob: URL minted from it (the canvas). Absent: no pictures,
+ *  only their frames (the still in a saved file). */
+export type AssetHref = (key: string) => string | undefined
+
+/** A `blob:` URL as a browser mints one for this page: its origin, then a
+ *  UUID. Nothing else in it, so nothing can end the attribute. */
+const BLOB_URL = /^blob:(?:null|https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?|file:\/\/)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** An href a picture may be drawn from. */
+export const safeImageHref = (v: unknown): v is string =>
+  typeof v === 'string' && (BLOB_URL.test(v) || isImageDataUrl(v))
+
+/** A picture's box when there is nothing to show in it: a quiet frame with a
+ *  small mountain and sun, our own drawing. Paths only. */
+function picturePlaceholder(w: number, h: number): string {
+  const g = Math.max(4, Math.min(w, h) * 0.34)
+  const x = (w - g) / 2, y = (h - g * 0.8) / 2
+  const at = (u: number, v: number): string => `${n(x + u * g)} ${n(y + v * g)}`
+  const r = g * 0.1
+  const sx = x + g * 0.78, sy = y + g * 0.16
+  return `<path d="M0 0H${n(w)}V${n(h)}H0Z" fill="#EEF2F8" stroke="#AEB8C6" stroke-width="1" stroke-dasharray="4 3"/>`
+    + `<path d="M${at(0, 0.8)}L${at(0.34, 0.36)}L${at(0.56, 0.62)}L${at(0.72, 0.46)}L${at(1, 0.8)}Z" fill="#AEB8C6"/>`
+    + `<path d="M${n(sx - r)} ${n(sy)}A${n(r)} ${n(r)} 0 1 0 ${n(sx + r)} ${n(sy)}A${n(r)} ${n(r)} 0 1 0 ${n(sx - r)} ${n(sy)}Z" fill="#AEB8C6"/>`
+}
+
+/** A picture, in its own coordinates: an optional fill behind it, the
+ *  picture covering its box and cut to it (a box resized out of proportion
+ *  crops, it never stretches), an optional outline, the caption. */
+function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure): string {
+  const look = lookOf(s)
+  const box = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
+  let out = ''
+  const fill = safeColor(look.fill, 'none')
+  if (fill !== 'none' && fill !== 'transparent') out += `<path d="${box}" fill="${fill}"/>`
+  let href: string | undefined
+  try { href = typeof s.src === 'string' && ASSET_KEY.test(s.src) && asset ? asset(s.src) : undefined } catch { href = undefined }
+  if (safeImageHref(href)) out += `<image href="${esc(href)}" width="${n(s.w)}" height="${n(s.h)}" preserveAspectRatio="xMidYMid slice"/>`
+  else out += picturePlaceholder(s.w, s.h)
+  const stroke = safeColor(look.stroke, 'none')
+  if (stroke !== 'none' && look.sw > 0) out += `<path d="${box}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
+  const l = labelLayout(s, measure)
+  out += textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, look.bold, safeColor(look.color, kindOf('image').color))
+  return faded(out, look.opacity)
+}
+
 /**
  * One shape, in its OWN coordinates (0…w, 0…h): the outline, then the label.
  * No outer <svg> and no rotation, the caller places and rotates it. Nothing
  * for hit testing is added: that is done from the model, not from the DOM.
+ * `asset` resolves a picture's key (absent: pictures are drawn as frames).
  */
-export function shapeMarkup(s0: Shape, measure: Measure): string {
+export function shapeMarkup(s0: Shape, measure: Measure, asset?: AssetHref): string {
   const s = sane(s0)
+  if (s.kind === 'image') return imageMarkup(s, asset, measure)
   const kind = kindOf(s.kind)
   const look = lookOf(s)
   if (s.kind === 'ink') return faded(inkMarkup(s, look.stroke, kind.stroke) + labelMarkup(s, measure, safeColor(look.color, kind.color)), look.opacity)
@@ -528,6 +583,8 @@ export interface PageSvgOpts {
   /** read out by assistive technology as the picture's name and description */
   title?: string
   desc?: string
+  /** a picture's key to its data: URL; absent = pictures as empty frames */
+  assets?: AssetHref
 }
 
 /**
@@ -553,7 +610,7 @@ export function pageSvg(page: Page, route: (e: Edge) => Routed, measure: Measure
     if ('edge' in d) { svg += edgeMarkup(d.edge, d.routed, measure, plate); continue }
     const s = sane(d.shape)
     const rot = isNum(s.rot) && s.rot % 360 !== 0 ? ` rotate(${n(s.rot)} ${n(s.w / 2)} ${n(s.h / 2)})` : ''
-    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure)}</g>`
+    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure, opts.assets)}</g>`
   }
   return { svg: svg + '</svg>', box }
 }
