@@ -4747,6 +4747,13 @@ export class Editor {
         if (!list.childElementCount) list.append(el('li', 'sp-noresult', t('No page matches')))
       }
       input.addEventListener('input', run)
+      // ⏎ takes the first row, as the [[ picker does — typing `Page#^words`
+      // and pressing Enter is the whole gesture
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return
+        const first = list.querySelector<HTMLButtonElement>('.sp-result')
+        if (first) { e.preventDefault(); first.click() }
+      })
       card.append(input, list, refHint(true))
       run()
       setTimeout(() => input.focus(), 0)

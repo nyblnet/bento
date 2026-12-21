@@ -2631,7 +2631,12 @@ a.sp-backlink-to:hover { color: var(--ink); }
 .sp-backlink-group .sp-backlink-list li { margin: 4px 0; }
 /* a one-block embed's header is its way back to the source */
 .sp-embed-go { margin-inline-start: 6px; }
-@media (max-width: 820px) { .sp-ref-mark { inset-inline-end: 0; } }
+@media (max-width: 820px) {
+  /* no end margin at this width: the count tucks inside the column, and the
+     line it counts gives way to it rather than running under it */
+  .sp-ref-mark { inset-inline-end: 0; }
+  .sp-b:has(> .sp-ref-mark) > [data-edit] { padding-inline-end: 36px; }
+}
 @media print { .sp-ref-mark, .sp-ref-hint { display: none !important; } .sp-ref-flash { background: none; box-shadow: none; } }
 
 /* ————— page covers ————— */

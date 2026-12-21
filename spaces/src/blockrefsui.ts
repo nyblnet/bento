@@ -222,13 +222,17 @@ export class BlockRefsUi {
     h.textContent = t('Linked from')
     box.append(h)
 
-    const sources = (refs: Backlink[]): HTMLElement => {
+    // The PAGE's references list each source page once, as the panel always
+    // has. A BLOCK's list every place that names it, so the group agrees with
+    // the count beside the block — three references there, three rows here.
+    const sources = (refs: Backlink[], each: 'page' | 'block'): HTMLElement => {
       const ul = document.createElement('ul')
       ul.className = 'sp-backlink-list'
       const seen = new Set<string>()
       for (const r of refs) {
-        if (seen.has(r.pageId)) continue
-        seen.add(r.pageId)
+        const key = each === 'page' ? r.pageId : r.blockId
+        if (seen.has(key)) continue
+        seen.add(key)
         const from = s.index.page.get(r.pageId)
         if (!from) continue
         const li = document.createElement('li')
@@ -249,7 +253,7 @@ export class BlockRefsUi {
       return ul
     }
 
-    if (groups.page.length) box.append(sources(groups.page))
+    if (groups.page.length) box.append(sources(groups.page, 'page'))
     for (const g of groups.blocks) {
       const wrap = document.createElement('div')
       wrap.className = 'sp-backlink-group'
@@ -271,7 +275,7 @@ export class BlockRefsUi {
         words.textContent = t('A block that is no longer on this page')
       }
       to.append(ico, words)
-      wrap.append(to, sources(g.refs))
+      wrap.append(to, sources(g.refs, 'block'))
       box.append(wrap)
     }
     return box

@@ -18,8 +18,11 @@
 //      `Alpha#Ri` lists the heading;
 //   5. a one-block embed renders that block and its child, and nothing else,
 //      and its header jumps to the source;
-//   6. the target's count badge and the grouped backlinks panel are drawn;
-//   7. no page error anywhere, light and dark. Screenshots of both themes are
+//   6. the target's count badge and the grouped backlinks panel are drawn, the
+//      block's group listing as many places as the badge counts;
+//   7. no page error anywhere, light and dark;
+//   8. `/embed`, `Alpha#^nested`, ⏎ embeds that block from the keyboard alone;
+//   9. on a phone the count stays on screen and the words stop short of it. Screenshots of both themes are
 //      written beside the rig's temp folder for a person to look at.
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -245,8 +248,70 @@ try {
     ok(pop.length === 3 && pop.every((t) => t.startsWith('Beta')) && !pop.some((t) => t.includes('&nbsp;')),
       'the badge opens the list of places that link here — the paste, the embed and the picked link', JSON.stringify(pop))
     await p.screenshot({ path: join(shots, `badge-${theme}.png`) })
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(100)
+    // the panel's group for the block lists every PLACE, as the badge counts them
+    const groupRows = await p.evaluate(() => [...document.querySelectorAll('.sp-backlink-group[data-target="b-target"] .sp-backlink-list li')].map((li) => li.textContent))
+    ok(groupRows.length === pop.length && groupRows.length === 3,
+      'the panel\'s group for the block lists each referencing block — as many rows as the badge counts', JSON.stringify(groupRows))
+
+    // ---- 8. the embed picker, from the keyboard alone -------------------------
+    // (the header jump moved pages without touching the address, which still
+    // reads #p/p-b — so step through Alpha for the hash to change at all)
+    await go('p-a')
+    await go('p-b')
+    // on its first words: the middle of this line is now a link, which a click follows
+    await p.click(hostOf('b-p3'), { position: { x: 4, y: 8 } })
+    await p.keyboard.press('End')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(150)
+    await p.keyboard.type('/')
+    await p.waitForTimeout(150)
+    await p.keyboard.type('embed')
+    await p.waitForTimeout(150)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('.sp-find')
+    await p.keyboard.type('Alpha#^nested')
+    await p.waitForTimeout(100)
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    const made = await p.evaluate(() => window.bento.doc.pages[1].blocks.filter((b) => b.type === 'embed' && b.id !== 'b-emb'))
+    ok(made.length === 1 && made[0].page === 'p-a' && made[0].block === 'b-kid',
+      '/embed, Alpha#^nested, ⏎ — the keyboard alone embeds that one block', JSON.stringify(made))
 
     ok(errors.length === 0, 'no page error', errors.join(' | '))
+    await ctx.close()
+  }
+
+  // ---- 9. a phone: no end margin, so the line gives way to the count ----------
+  {
+    console.log('\nphone width\n')
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, deviceScaleFactor: 1 })
+    await ctx.route(/^https?:/, (r) => r.abort())
+    const p = await ctx.newPage()
+    await p.goto(SHELL)
+    await p.waitForFunction(() => window.bento?.doc && document.querySelector('.sp-mark'))
+    const long = { ...DOC, pages: [{ ...DOC.pages[0], blocks: DOC.pages[0].blocks.map((b) => b.id === 'b-target'
+      // short words, so the first line runs right up to the column's edge
+      // whatever the font: prose that happens to wrap early would prove nothing
+      ? { ...b, html: `The decision: ${'go on '.repeat(30)}` } : b) }, DOC.pages[1]] }
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(long))
+    await p.evaluate(() => { location.hash = '#p/p-a' })
+    await p.waitForTimeout(200)
+    await p.evaluate(() => document.querySelector('[data-block-id="b-target"]').scrollIntoView({ block: 'center' }))
+    const geo = await p.evaluate(() => {
+      const m = document.querySelector('[data-block-id="b-target"] > .sp-ref-mark')?.getBoundingClientRect()
+      const host = document.querySelector('[data-block-id="b-target"] > [data-edit]')
+      if (!m || !host) return null
+      // the right edge of the TEXT itself, line by line — not the host's box
+      const r = document.createRange()
+      r.selectNodeContents(host)
+      const lines = [...r.getClientRects()].filter((q) => q.bottom > m.top && q.top < m.bottom)
+      return { markLeft: m.left, markRight: m.right, vw: innerWidth, textRight: Math.max(0, ...lines.map((q) => q.right)) }
+    })
+    ok(geo && geo.markRight <= geo.vw && geo.textRight <= geo.markLeft + 0.5,
+      'the count sits inside the screen and the words beside it stop short of it (getBoundingClientRect)', JSON.stringify(geo))
+    await p.screenshot({ path: join(shots, 'phone.png') })
     await ctx.close()
   }
 } finally {
