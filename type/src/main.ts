@@ -16,6 +16,7 @@ import { tools, menuItems, panels, matchKey, readyFns, paginatedFns, selectionFn
 import './registry.ts';   // side-effect: every feature module registers itself
 import { i18nApi } from '../../kernel/src/i18n.ts';
 import { openAbout } from './about.ts';
+import { groupMenuItems, type MenuSection } from './menusections.ts';
 import { startTheme } from '../../kernel/src/theme.ts';
 import { openSettings, openShortcuts } from './appdialogs.ts';
 import { mountHints } from './hints.ts';
@@ -517,6 +518,8 @@ const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
     if (cap) {
       const c = document.createElement('div');
       c.className = 't-menu-cap';
+      // a caption names the section; it is not an item to land on
+      c.setAttribute('role', 'presentation');
       c.textContent = cap;
       menu.appendChild(c);
     }
@@ -532,25 +535,41 @@ const fillMenu = (menu: HTMLElement, sections: Array<[string, Row[]]>) => {
     }
   }
 };
-const fileSections = (): Array<[string, Row[]]> => [
-  [t('New'), [
-    [ICONS.template, t('Start from scratch…'),
-      t('Empty this document down to one blank paragraph. Keeps its title, styles and live session — ⌘Z undoes.'),
-      startFromScratch],
-  ]],
-  [t('Export'), [
-    [ICONS.print, t('Print or PDF…'), t('Your browser’s print dialog saves a PDF — with the same page breaks you see here.'), () => doPrint()],
-  ]],
-  [t('Review'), [
-    [ICONS.history, t('Snapshot'), t('Keep this version, to compare against later'), () => takeSnapshot(featureCtx)],
-    [ICONS.review, t('Review changes…'), t('Show what changed since the last snapshot, and accept or reject each change'), () => startReview(featureCtx)],
-    [ICONS.sign, t('Sign…'), t('Sign this exact text with this device’s key'), () => void signNow()],
-    ...menuItems().map(spec => [spec.icon ?? '', labelText(spec.label), '', () => spec.run(featureCtx)] as Row),
-  ]],
-  [t('Document'), [
-    [ICONS.info, t('About bento/type'), t('Version, updates, this file, version history, the document as JSON'), () => showAbout()],
-  ]],
-];
+// The registered rows are grouped by SECTION (menusections.ts), not by a bare
+// `order`: features chosen in separate branches reused the same numbers, and a
+// merged menu interleaved unrelated rows in one 31-row list. Each section has
+// a caption; rows sort by order then label within it. Static rows come first in
+// their section; About is always last.
+const fileSections = (): Array<[string, Row[]]> => {
+  const reg = groupMenuItems(menuItems(), spec => labelText(spec.label));
+  const rows = (s: MenuSection): Row[] =>
+    reg.get(s)!.map(spec => [spec.icon ?? '', labelText(spec.label), '', () => spec.run(featureCtx)] as Row);
+  return [
+    [t('New'), [
+      [ICONS.template, t('Start from scratch…'),
+        t('Empty this document down to one blank paragraph. Keeps its title, styles and live session — ⌘Z undoes.'),
+        startFromScratch],
+      ...rows('new'),
+    ]],
+    [t('Open and import'), rows('open')],
+    [t('Export'), [
+      [ICONS.print, t('Print or PDF…'), t('Your browser’s print dialog saves a PDF — with the same page breaks you see here.'), () => doPrint()],
+      ...rows('export'),
+    ]],
+    [t('Review'), [
+      [ICONS.history, t('Snapshot'), t('Keep this version, to compare against later'), () => takeSnapshot(featureCtx)],
+      [ICONS.review, t('Review changes…'), t('Show what changed since the last snapshot, and accept or reject each change'), () => startReview(featureCtx)],
+      [ICONS.sign, t('Sign…'), t('Sign this exact text with this device’s key'), () => void signNow()],
+      ...rows('review'),
+    ]],
+    [t('Page'), rows('page')],
+    [t('View'), rows('view')],
+    [t('Tools'), rows('tools')],
+    [t('Document'), [
+      [ICONS.info, t('About bento/type'), t('Version, updates, this file, version history, the document as JSON'), () => showAbout()],
+    ]],
+  ];
+};
 const saveSections = (): Array<[string, Row[]]> => [
   ['', [
     [ICONS.copy, t('Save a copy…'), t('A backup of this document for yourself — same document, same live session (⇧⌘S)'), () => void save(true)],
@@ -582,6 +601,29 @@ for (const [trig, id, fill] of MENUS) {
   });
 }
 document.addEventListener('click', closeMenus);
+
+// EVERY menu in the bar fits the space under it, and scrolls inside it.
+//
+// A fixed `max-height: calc(100vh - 80px)` guessed the bar's height and ignored
+// the phone's browser chrome and home indicator, so the File menu, once twenty
+// features had joined it, ran past the bottom of the screen with its last rows
+// (About among them) unreachable. The space is MEASURED instead, against the
+// visual viewport, each time a menu opens — and again on resize while one is
+// open. One observer covers the File, Save, Insert and ⋯ menus alike, whoever
+// builds them.
+const fitMenu = (menu: HTMLElement) => {
+  if (menu.hidden) return;
+  const vh = window.visualViewport?.height ?? window.innerHeight;
+  const top = menu.getBoundingClientRect().top;
+  menu.style.maxHeight = `${Math.max(120, Math.floor(vh - Math.max(0, top) - 8))}px`;
+};
+const barMenus = () => [...document.querySelectorAll<HTMLElement>('.t-bar .t-menu')];
+new MutationObserver(recs => {
+  for (const r of recs) if (r.target instanceof HTMLElement && r.target.classList.contains('t-menu')) fitMenu(r.target);
+}).observe(document.querySelector('.t-bar')!, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+const refitMenus = () => { for (const m of barMenus()) fitMenu(m); };
+addEventListener('resize', refitMenus);
+window.visualViewport?.addEventListener('resize', refitMenus);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
 
 /**

@@ -76,6 +76,12 @@ export interface MenuSpec {
   label: Label;
   icon?: string;
   order?: number;
+  /**
+   * Which section of the File menu the row joins — see menusections.ts.
+   * Optional: absent, menusections.ts's id table decides, and an id it does
+   * not know lands in Tools. `order` then sorts WITHIN the section only.
+   */
+  section?: import('./menusections.ts').MenuSectionIn;
   run(ctx: FeatureContext): void;
 }
 
