@@ -18715,3 +18715,33 @@ Provisional (recommended), until bento/draw's first release.
 
 Guarded by `scripts/test-draw-commands.ts` and section T of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the More menu's sections, how a key is written, keys with no focus
+
+Provisional (recommended), until bento/draw's first release.
+
+- **The More menu is a list of sections** (`draw/src/moremenu.ts`), shown in
+  this order: `file`, `insert`, `import`, `export`, `arrange`, `view`,
+  `help`. A feature adds its row with `more.add({ section, label, run, key?,
+  hint?, off?, show? })` and never calls the kernel menu's `item()` in a fill
+  of its own. The popup scrolls inside the window (the kernel's `bkm-scroll`,
+  height capped from draw CSS scoped to `.d-more`), so no row is ever out of
+  reach however many branches add rows.
+- **One way to write a key**: `keyLabel(chord)` in `draw/src/commands.ts`
+  (⌘ and the glyphs on a Mac, `Ctrl+Shift+Z` elsewhere); `withKey(label,
+  chord)` for a tooltip or an aria-label (`Undo (Ctrl+Z)`). A menu row shows
+  its key at the end of the row (a `key` on a More row, `appendKey` on another
+  kernel menu row), never in its words. No string in a catalogue contains ⌘.
+  Key hints are hidden where no fine pointer exists (`(pointer: coarse) and
+  (not (any-pointer: fine))`); the ? sheet still lists every key.
+- **A key with no home is the canvas's.** With the focus on `<body>` (after
+  load, or once a menu row that had it is gone) every key but Tab is handed
+  to the canvas, which takes the focus; with the focus on a chrome button,
+  every key but those a button or a tab uses itself (Enter, Space, the
+  arrows, Home, End, Page keys, Tab, Escape, the menu key, F10) is. Nothing
+  is forwarded out of a field, a dialog, a menu or an open popup
+  (`draw/src/menus.ts` `forward`). The canvas takes the focus when a drawing
+  opens unless a dialog has it.
+
+Guarded by `scripts/test-draw-commands.ts` and section Tb of
+`scripts/test-draw-editor-browser.mjs`.

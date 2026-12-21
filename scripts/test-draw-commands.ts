@@ -25,7 +25,7 @@
 import { Store } from '../draw/src/store.ts'
 import { FORMAT, ROUTER, VERSION, isEdge, type DrawDoc, type Item, type Shape } from '../draw/src/model.ts'
 import {
-  GESTURES, MENUS, applies, caps, dispatch, drawCommands, fuzzy, hint, matches, menuFor, rank, type Command, type Env,
+  GESTURES, MENUS, applies, caps, dispatch, drawCommands, fuzzy, hint, keyLabel, matches, menuFor, rank, withKey, type Command, type Env,
 } from '../draw/src/commands.ts'
 
 let checks = 0, failures = 0
@@ -176,6 +176,9 @@ H('3. keycaps')
 {
   ok(J(caps('Mod+Shift+Z', true)) === J(['⇧', '⌘', 'Z']) && J(caps('Mod+Shift+Z', false)) === J(['Ctrl', 'Shift', 'Z']), 'a chord as caps, on a Mac and elsewhere')
   ok(hint('Mod+Shift+L', true) === '⇧⌘L' && hint('Mod+Shift+L', false) === 'Ctrl+Shift+L', 'and as one hint')
+  ok(keyLabel('Mod+K', true) === '⌘K' && keyLabel('Mod+K', false) === 'Ctrl+K' && keyLabel('Alt+Shift+T', false) === 'Shift+Alt+T' && keyLabel('?', false) === '?',
+    'keyLabel: one way to write a key, ⌘ only on a Mac')
+  ok(withKey('Undo', 'Mod+Z', false) === 'Undo (Ctrl+Z)' && withKey('Undo', 'Mod+Z', true) === 'Undo (⌘Z)', 'withKey: a tooltip with its key, Ctrl off a Mac')
   ok(J(['Delete', 'Backspace', 'Enter', 'ContextMenu', 'ArrowLeft', 'Mod+Plus', 'e', 'Shift+F10'].map((k) => caps(k, false).join(' ')))
     === J(['Del', '⌫', '↵', '☰', '←', 'Ctrl +', 'E', 'Shift F10']), 'named keys read as their caps')
   const bad = GESTURES.flatMap((g) => (g.keys ?? []).filter((k) => caps(k).some((c) => !c)))

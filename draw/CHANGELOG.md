@@ -110,6 +110,15 @@ The first slice: one person, one file, diagrams and a whiteboard.
   still be selected, and a small lock says so.
 - **Tool keys** follow Excalidraw where the letter was free: A also takes the
   connector, beside C and L. 1 and 2 still fit the page and the selection.
+- **Keys work from the first press.** The canvas has the focus as soon as
+  the drawing opens, and a key pressed with nothing focused, or after a click
+  on a toolbar button, still reaches the canvas, so R, Enter or Ctrl+D are
+  never silently lost. Adding or choosing a page from a menu or the palette
+  leaves the focus on the canvas.
+- **The More menu in sections** (File, Insert, Import, Export, Arrange, View,
+  Help) and never taller than the window: it scrolls, so its last rows can
+  always be reached. Keys are written one way everywhere, at the end of a
+  menu row: Ctrl off a Mac, ⌘ only on a Mac, and none on a touch-only device.
 - **Smarter connectors.** In a new drawing, elbow connectors go around the
   shapes in their way, and every connector meets a turned shape where it is
   drawn. Your own corners stay where you put them. Existing drawings keep

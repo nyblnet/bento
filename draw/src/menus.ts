@@ -47,7 +47,7 @@ export function wireCommands(given: Given): Commands {
   let running = false
   const env: Env = {
     ...given,
-    openPalette: () => { closeCtxMenu(); openPalette(list) },
+    openPalette: () => { closeCtxMenu(); openPalette(list, canvas.root) },
     openShortcuts: () => { closeCtxMenu(); openShortcuts(list) },
     openMenu: () => { openMenu() },
     here: () => (running ? here : null),
@@ -160,8 +160,40 @@ export function wireCommands(given: Given): Commands {
   addEventListener('keydown', (e) => {
     // a dialog, the palette or a menu has the keys
     if (e.defaultPrevented || ctxMenuIsOpen() || paletteIsOpen() || document.querySelector('.bkd-overlay')) return
+    if (forward(e)) return
     dispatch(list, e, { canvas: false, typing: typing() })
   })
+
+  /* KEYS WITH NO HOME. After the file opens, after a click on the bar's
+     background, or once a menu row that had the focus has gone, the focus is
+     on <body>, and a person who presses R, Enter or ⌘D gets nothing at all.
+     So a key pressed there is the canvas's: the canvas takes the focus (so
+     the key's release, Space's above all, reaches it too) and the press is
+     handed to it as if it had been its own. The same for a key a button of
+     the chrome has no use for (a letter, a ⌘ chord, Delete): after a click on
+     the zoom or the outline button, R still picks the rectangle. A key a
+     button or a tab uses itself (Enter, Space, the arrows, Tab, Escape, the
+     menu key) stays the button's, and Tab on <body> stays the browser's. */
+  const OWN = new Set(['Enter', ' ', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'ContextMenu', 'F10'])
+  const forward = (e: KeyboardEvent): boolean => {
+    if (e.isComposing || !canvas.root.isConnected) return false
+    const a = document.activeElement as HTMLElement | null
+    const nowhere = !a || a === document.body || a === document.documentElement
+    if (nowhere ? e.key === 'Tab' : a.tagName !== 'BUTTON' || OWN.has(e.key)) return false
+    // a button inside a popup, a dialog or a menu keeps every key
+    if (a?.closest?.('[role="dialog"], [role="menu"], [role="listbox"], .bkm-menu, .d-ctx')) return false
+    if (document.querySelector('.bkm.bkm-open')) return false
+    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return false
+    canvas.root.focus({ preventScroll: true })
+    const again = new KeyboardEvent('keydown', {
+      key: e.key, code: e.code, location: e.location, repeat: e.repeat,
+      ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey,
+      bubbles: true, cancelable: true,
+    })
+    canvas.root.dispatchEvent(again)
+    if (again.defaultPrevented) e.preventDefault()
+    return true
+  }
 
   return {
     list,

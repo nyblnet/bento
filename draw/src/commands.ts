@@ -127,8 +127,16 @@ export function caps(chord: string, mac = MAC): string[] {
   return [...mods, k]
 }
 
-/** A chord as one short hint for a menu row: '⇧⌘Z' on a Mac, 'Ctrl+Shift+Z' elsewhere. */
-export const hint = (chord: string, mac = MAC): string => caps(chord, mac).join(mac ? '' : '+')
+/** THE way a key is written anywhere in draw's chrome (a menu row, a
+ *  tooltip, an aria-label): '⇧⌘Z' on a Mac, 'Ctrl+Shift+Z' elsewhere. Mod is
+ *  ⌘ on a Mac and Ctrl everywhere else, so no label says ⌘ to a Windows or
+ *  Linux reader. Every chord shown is written through this (or `caps`, its
+ *  keycaps form); never type '⌘' into a string. */
+export const keyLabel = (chord: string, mac = MAC): string => caps(chord, mac).join(mac ? '' : '+')
+/** The old name of keyLabel. */
+export const hint = keyLabel
+/** A tooltip or an aria-label with its key: 'Undo (Ctrl+Z)', 'Undo (⌘Z)'. */
+export const withKey = (label: string, chord: string, mac = MAC): string => `${label} (${keyLabel(chord, mac)})`
 
 /**
  * Run the first command this key press is a chord of. `where` says whether

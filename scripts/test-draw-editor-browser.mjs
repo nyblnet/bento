@@ -79,6 +79,16 @@
 //      keyed command; tool letters; a long press by a finger; Shift+1 (a
 //      French keyboard's 1) fits the page; another page closes an open menu.
 //      In the audit language every word of all three is wrapped.
+//   Tb. KEYS FROM ANYWHERE, THE MORE MENU, KEY HINTS. The canvas has the
+//      focus once the file opens, so R works before any click; with the focus
+//      on <body> a tool letter, Ctrl+D and Enter are the canvas's (Tab stays
+//      the browser's); after a click on a chrome button a letter is the
+//      canvas's and Enter the button's; a page added from the palette or
+//      chosen from the pages menu leaves the focus on the canvas. The More
+//      menu is in named sections, ends inside a 500 px window and scrolls,
+//      and its last row is reached by keyboard. Keys are written one way, at
+//      the end of a row, Ctrl off a Mac (no name or tooltip says ⌘); a
+//      touch-only tablet shows no key hint.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -140,6 +150,11 @@
 //      commands.ts matches(), make Shift count for a digit -> T goes red (the
 //      French 1). In menus.ts, drop the 'view' listener that closes a menu
 //      made for another page -> T goes red.
+//   Tb. red on base (the build before the fix pass: 15 of its rows fail).
+//      In menus.ts, return false at the top of forward() -> Tb goes red (the
+//      body and button rows); drop focusBack() at the end of main.ts mount()
+//      -> Tb goes red (the first row); take `bkm-scroll` out of the
+//      More menu's menuClass -> Tb goes red (the 500 px row).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1043,7 +1058,7 @@ try {
     const { ctx, p, requests, errors } = await fresh()
     const doc = () => p.evaluate(() => JSON.stringify(window.bento.doc))
     const names = () => p.evaluate(() => ({
-      undo: document.querySelector('.d-bar .d-btn[title*="⌘Z"]')?.title, save: document.querySelector('.d-bar .d-primary').textContent,
+      undo: document.querySelector('.d-bar .d-btn[title*="Z)"]')?.title, save: document.querySelector('.d-bar .d-primary').textContent,
       shapes: document.querySelector('.bkm-trigger .bkm-label').textContent, canvas: window.bento.canvas.root.getAttribute('aria-label'),
       item: document.querySelector('.d-item[data-id="check"]').getAttribute('aria-label'), lang: document.documentElement.lang,
     }))
@@ -1103,6 +1118,8 @@ try {
           // a closed menu keeps its last rows, and is filled again when it opens
           if (n.closest('.d-world, svg') || !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
           for (const a of ['title', 'aria-label', 'placeholder']) if (n.getAttribute(a)) said.push(n.getAttribute(a))
+          // a key hint is a key (keyLabel), not a word, as in section T
+          if (n.tagName === 'KBD') continue
           for (const c of n.childNodes) if (c.nodeType === 3 && c.data.trim()) said.push(c.data.trim())
         }
         const plain = (x) => !x.includes('⟦') && !own.has(x) && !/^(A−|A\+|↻|\+◦|[−+×]|\d+%)$/.test(x)
@@ -2066,6 +2083,136 @@ try {
     ok(sheetWords.length > 50 && loose.length === 0, `in the audit language every word of the menu, the palette and the sheet goes through t() (not: ${JSON.stringify(loose)})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+
+  // ───────────────────── Tb. keys from anywhere, the More menu, key hints
+  if (section('Tb. keys from anywhere, the More menu in sections, key hints')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const active = () => p.evaluate(() => { const a = document.activeElement; return a === document.body ? 'body' : a.classList.contains('d-canvas') ? 'canvas' : `${a.tagName}.${a.className}` })
+    const tool = () => p.evaluate(() => JSON.stringify(window.bento.canvas.tool))
+    const toSelect = async () => { await p.evaluate(() => window.bento.canvas.setTool({ t: 'select' })); await frames(p) }
+
+    // the file has just opened: no click yet, and the keys already work
+    ok(await active() === 'canvas', `the canvas has the focus once the drawing is open (${await active()})`)
+    await p.keyboard.press('r')
+    ok(await tool() === JSON.stringify({ t: 'place', kind: 'rect' }), `R, before any click, picks the rectangle (${await tool()})`)
+    await toSelect()
+
+    // the focus on <body>: a tool letter, Enter and a ⌘ chord are the canvas's
+    await p.evaluate(() => document.activeElement.blur())
+    await p.keyboard.press('o')
+    ok(await tool() === JSON.stringify({ t: 'place', kind: 'ellipse' }) && await active() === 'canvas', `with the focus on <body>, O picks the ellipse and the canvas takes the focus (${await tool()}, ${await active()})`)
+    await toSelect()
+    await p.evaluate(() => { window.bento.select(['check']); document.activeElement.blur() })
+    await frames(p)
+    const n0 = (await items(p)).length
+    await p.keyboard.press('Control+d')
+    await frames(p)
+    ok((await items(p)).length === n0 + 1, `with the focus on <body>, Ctrl+D duplicates the selection (${(await items(p)).length - n0} new)`)
+    await p.keyboard.press('Control+z')
+    await p.evaluate(() => { window.bento.select(['check']); document.activeElement.blur() })
+    await frames(p)
+    await p.keyboard.press('Enter')
+    await frames(p)
+    ok(await p.evaluate(() => !!document.querySelector('.d-canvas textarea')), 'with the focus on <body>, Enter edits the selected shape\'s text')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    // Tab on <body> stays the browser's: it selects no shape
+    await p.evaluate(() => { window.bento.select([]); document.activeElement.blur() })
+    await p.keyboard.press('Tab')
+    await frames(p)
+    ok((await p.evaluate(() => window.bento.store.selection.size)) === 0, 'Tab on <body> is left to the browser (no shape is selected)')
+
+    // after a click on a button of the chrome: a letter is the canvas's, Enter the button's
+    const zoomIn = await p.evaluate(() => { const b = [...document.querySelectorAll('.d-zoom .d-btn')].find((x) => x.getAttribute('aria-label') === 'Zoom in'); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+    await p.mouse.click(zoomIn.x, zoomIn.y)
+    await frames(p)
+    const z1 = await p.evaluate(() => window.bento.canvas.cam.z)
+    const onButton = await active()
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const z2 = await p.evaluate(() => window.bento.canvas.cam.z)
+    ok(onButton.startsWith('BUTTON') && z2 > z1 * 1.1, `Enter on a chrome button is still the button's (zoom ${z1.toFixed(2)} → ${z2.toFixed(2)}, focus ${onButton})`)
+    await p.keyboard.press('t')
+    ok(await tool() === JSON.stringify({ t: 'place', kind: 'text' }) && await active() === 'canvas', `after a click on a button, T picks the text tool and the canvas has the focus (${await tool()}, ${await active()})`)
+    await toSelect()
+    await p.keyboard.press('1')
+
+    // a page added from the palette, or chosen from the pages menu, has the focus
+    await p.evaluate(() => document.activeElement.blur())
+    await p.keyboard.press('Control+k')
+    await p.keyboard.type('add a page')
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const pages = await p.evaluate(() => window.bento.doc.pages.length)
+    ok(pages === 2 && await active() === 'canvas', `a page added from the palette (opened from <body>) leaves the focus on the canvas (${pages} pages, ${await active()})`)
+    await p.keyboard.press('n')
+    ok(await tool() === JSON.stringify({ t: 'place', kind: 'sticky' }), `and N picks the sticky note at once (${await tool()})`)
+    await toSelect()
+    await p.setViewportSize({ width: 390, height: 800 })
+    await frames(p)
+    await p.click('.d-pagesel .bkm-trigger')
+    const first = await p.evaluate(() => { const b = document.querySelector('.d-pagesel .bkm-menu .bkm-item'); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+    await p.mouse.click(first.x, first.y)
+    await frames(p)
+    ok(await p.evaluate(() => window.bento.store.pageId === window.bento.doc.pages[0].id) && await active() === 'canvas', `a page chosen from the pages menu leaves the focus on the canvas (${await active()})`)
+
+    // the More menu: in sections, and every row within the window
+    await p.setViewportSize({ width: 1440, height: 500 })
+    await frames(p)
+    await p.click('.d-bar [aria-label="More"]')
+    await frames(p)
+    const more = await p.evaluate(() => {
+      const m = document.querySelector('.bkm-open > .bkm-menu')
+      const r = m.getBoundingClientRect()
+      return {
+        bottom: r.bottom, vh: innerHeight, scrolls: m.scrollHeight > m.clientHeight && getComputedStyle(m).overflowY === 'auto',
+        sections: [...m.querySelectorAll('.d-more-group')].map((g) => g.dataset.section),
+        loose: [...m.querySelectorAll('.bkm-item')].filter((b) => !b.closest('.d-more-group')).length,
+        named: [...m.querySelectorAll('.d-more-group')].every((g) => document.getElementById(g.getAttribute('aria-labelledby'))?.textContent),
+        text: m.textContent,
+      }
+    })
+    ok(more.bottom <= more.vh && more.scrolls, `the More menu ends inside a 500 px window and scrolls (bottom ${Math.round(more.bottom)} of ${more.vh})`)
+    ok(JSON.stringify(more.sections) === JSON.stringify(['file', 'import', 'export', 'view', 'help']) && more.loose === 0 && more.named,
+      `its rows are in named sections, in order (${JSON.stringify(more.sections)}, ${more.loose} outside one)`)
+    await p.keyboard.press('ArrowUp') // from no row: the last
+    await frames(p)
+    const last = await p.evaluate(() => { const a = document.activeElement; const r = a.getBoundingClientRect(); return { text: a.textContent, top: r.top, bottom: r.bottom, vh: innerHeight } })
+    ok(last.text === 'About bento/draw' && last.top >= 0 && last.bottom <= last.vh, `its last row, About, is reached by keyboard and is on screen (${JSON.stringify(last)})`)
+    await p.keyboard.press('Enter')
+    await frames(p)
+    ok(await p.evaluate(() => !!document.querySelector('.bkd-overlay')), 'and it opens')
+    await p.keyboard.press('Escape')
+    await frames(p)
+
+    // one way of writing a key, and never ⌘ off a Mac
+    await p.click('.d-bar [aria-label="More"]')
+    const hints = await p.evaluate(() => [...document.querySelectorAll('.bkm-open .d-more-key')].map((k) => k.textContent))
+    const labels = await p.evaluate(() => [...document.querySelectorAll('[aria-label], [title]')].flatMap((n) => [n.getAttribute('aria-label'), n.getAttribute('title')]).filter(Boolean))
+    ok(JSON.stringify(hints) === JSON.stringify(['Ctrl+Shift+S', 'Ctrl+K', '?']) && !/[⌘⇧]/.test(more.text) && !/\(⌘/.test(more.text),
+      `the More menu shows keys at the end of a row, as the right-click menu does (${JSON.stringify(hints)})`)
+    ok(labels.every((l) => !/[⌘⇧]/.test(l)) && labels.includes('Undo (Ctrl+Z)'), `no name or tooltip says ⌘ off a Mac; Undo says Ctrl+Z (${JSON.stringify(labels.filter((l) => /[⌘⇧]|Ctrl/.test(l)))})`)
+    await p.keyboard.press('Escape')
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    // a touch-only device shows no key hints, a tablet's wide window too
+    {
+      const tctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true })
+      const tp = await tctx.newPage()
+      await tp.goto(SHELL_URL)
+      await tp.waitForFunction(() => window.bento?.doc)
+      await frames(tp)
+      const coarse = await tp.evaluate(() => matchMedia('(pointer: coarse) and (not (any-pointer: fine))').matches)
+      await tp.evaluate(() => { window.bento.select(['check']); window.bento.commands.run('context-menu') })
+      await tp.evaluate(() => document.querySelector('.bkm .bkm-trigger[aria-label="More"]').click())
+      await frames(tp)
+      const shown = await tp.evaluate(() => [...document.querySelectorAll('.d-ctx-item kbd, .bkm-open .d-more-key')].filter((k) => k.getBoundingClientRect().width > 0).length)
+      const rows = await tp.evaluate(() => document.querySelectorAll('.d-ctx-item kbd, .bkm-open .d-more-key').length)
+      ok(coarse && rows > 3 && shown === 0, `with only a finger to point, no key hint is shown (${shown} shown, coarse ${coarse})`)
+      await tctx.close()
+    }
   }
 } finally {
   await browser.close()

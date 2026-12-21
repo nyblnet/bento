@@ -18,7 +18,9 @@ let seq = 0
 
 export function paletteIsOpen(): boolean { return !!document.querySelector('.d-cmdk-overlay') }
 
-export function openPalette(cmds: readonly Command[]): HTMLElement {
+/** `home`: where the focus goes back to when the palette was opened from
+ *  nowhere (the body) or from a menu row that has since gone: the canvas. */
+export function openPalette(cmds: readonly Command[], home?: HTMLElement): HTMLElement {
   document.querySelector('.d-cmdk-overlay')?.remove()
   const opener = document.activeElement as HTMLElement | null
   const id = `d-cmdk-${++seq}`
@@ -102,7 +104,9 @@ export function openPalette(cmds: readonly Command[]): HTMLElement {
   // elsewhere keeps its own
   const close = (restore: boolean): void => {
     overlay.remove()
-    if (restore && opener?.isConnected) opener.focus({ preventScroll: true })
+    if (!restore) return
+    const back = opener && opener !== document.body && opener.isConnected && opener.getClientRects().length ? opener : home
+    back?.focus({ preventScroll: true })
   }
   const runAt = (i: number): void => {
     const c = shown[i]

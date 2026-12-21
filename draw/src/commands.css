@@ -112,6 +112,29 @@
 .d-lock rect { fill: #1e2a3a; stroke: #fff; stroke-width: 1; }
 .d-lock path { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
 
+/* ————— the More menu in sections (moremenu.ts) —————
+   It scrolls inside the window (the kernel's bkm-scroll), never past its
+   bottom edge: the rows under the fold are reached by scrolling or by the
+   arrow keys, which scroll the focused row into view. */
+.bkm-menu.d-more { --bkm-max-height: calc(100dvh - 72px); overscroll-behavior: contain; }
+.d-more-group { display: flex; flex-direction: column; }
+.d-more-head {
+  padding: 6px 9px 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--muted); text-transform: none; user-select: none;
+}
+.bkm-item > .d-more-key {
+  margin-inline-start: auto; padding-inline-start: 18px; flex: none;
+  font: 11.5px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--muted);
+  background: none; border: 0;
+}
+
+/* ————— key hints where there is no keyboard —————
+   A phone or a tablet with no mouse or trackpad: a hint names a key that
+   cannot be pressed, so it is left out (the ? sheet still lists them all). */
+@media (pointer: coarse) and (not (any-pointer: fine)) {
+  .d-ctx-item kbd, .bkm-item > .d-more-key, .d-cmdk-row .d-keys { display: none; }
+}
+
 @media (max-width: 700px) {
   .d-ctx-item { min-height: 44px; font-size: 15px; }
   .d-ctx-item kbd { display: none; }
