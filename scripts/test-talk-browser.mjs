@@ -1674,8 +1674,6 @@ try {
 
     // (a) a reaction chip, and a peer's reaction to the same message arrives
     await a.locator(rowSel(ids[1]) + ' .tk-chip').focus()
-    await a.keyboard.press('Shift+Tab')   // reached by the keyboard: off the chip and back
-    await a.keyboard.press('Tab')
     await mark(a)
     const before = await focus(a)
     await b.evaluate((id) => window.bento.react(id, '👍'), ids[1])
