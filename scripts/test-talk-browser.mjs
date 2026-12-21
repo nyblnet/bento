@@ -134,6 +134,15 @@
 // talk/src/undotoast.ts undo(), skip the restore (return after close()) →
 // the five rows after the first Undo go red (2026-12-21), and the rig then
 // stops at the next delete, which has no message to delete.
+//
+//  19. The undo toast is seen where the delete was made: on a phone, over the
+//      full-screen thread pane a reply was deleted from (its Undo is the
+//      topmost element and a tap on it works); and clear of the "N new ↓"
+//      pill, which sits in the same spot, when both are up.
+// Mutation for 19, by hand: drop the toast's z-index back to 20 → "on top of
+// the pane" and "a tap on its Undo there" go red; drop the
+// `.tk-newpill:not([hidden]) ~ .tk-toast` rule → "stands clear of it" goes
+// red (2026-12-21, both at once: exactly those 3 rows).
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1726,6 +1735,77 @@ try {
     ok(await gone(A) && await gone(B) && !after.includes('take me back') && !docOf(after).assets?.[was.key], 'then Ctrl+Z does nothing, and the message, its file and its pin are in neither tab nor in the saved bytes')
     ok(uerrors.length === 0, `and no page error on the way (${JSON.stringify(uerrors)})`)
     await uc.close()
+  }
+
+  // ---- 19. the undo toast is seen where the delete was made ---------------------------------------------
+  // On a phone the thread pane covers the channel, and the toast lives in the
+  // channel: it must still be on top there. And the "N new ↓" pill holds the
+  // toast's spot: with both up, neither covers the other.
+  {
+    const pc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await pc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await pc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const perrors = []
+    const P = await openIn(pc, '/fresh.html')
+    P.on('pageerror', (e) => perrors.push(e.message))
+    await named(P, 'Ana Phone')
+    await P.setViewportSize({ width: 390, height: 800 })   // named on a wide screen, where #tkMe is not in the drawer
+    const root = await P.evaluate(() => window.bento.post('a root on a phone'))
+    const reply = await P.evaluate((id) => window.bento.post('a reply to delete', undefined, id), root)
+    await P.click(`#tkList .tk-msg[data-id="${root}"] .tk-thread-link`)
+    await P.waitForSelector('#tkThread:not([hidden])')
+    const prow = `#tkThread .tk-msg[data-id="${reply}"]`
+    await P.hover(prow)
+    await P.click(`${prow} .tk-act[aria-label="Delete"]`)
+    await P.click('.bkd-card .tk-danger')
+    await P.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    const onTop = () => P.evaluate(() => {
+      const n = document.querySelector('.tk-toast-act')
+      if (!n) return 'no toast'
+      const r = n.getBoundingClientRect()
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return at === n || n.contains(at) ? 'top' : String(at?.className || at?.tagName)
+    })
+    const top = await onTop()
+    ok(top === 'top', `on a phone, a reply deleted in the full-screen thread pane shows its toast on top of the pane (${top})`)
+    await P.click('.tk-toast-act', { timeout: 3000 }).catch(() => {})
+    await P.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), reply, { timeout: 3000 }).catch(() => {})
+    ok(await P.evaluate((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), reply)
+      && await P.$$eval(prow, (ns) => ns.length) === 1, 'and a tap on its Undo there brings the reply back into the pane')
+    await pc.close()
+
+    const wc = await browser.newContext({ viewport: { width: 1200, height: 600 } })
+    await wc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await wc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const w0 = await openIn(wc, '/fresh.html')
+    await named(w0, 'Ana Pill')
+    const mine = await w0.evaluate(() => {
+      const first = window.bento.post('mine, near the top')
+      for (let i = 0; i < 40; i++) window.bento.post('filler ' + i)
+      return first
+    })
+    pages.set('/pill.html', await w0.evaluate(() => window.bento.serialize()))
+    await w0.close()
+    const A = await openIn(wc, '/pill.html')
+    A.on('pageerror', (e) => perrors.push(e.message))
+    const B = await openIn(wc, '/pill.html')
+    const arow = `#tkList .tk-msg[data-id="${mine}"]`
+    await A.locator(arow).scrollIntoViewIfNeeded()
+    await B.evaluate(() => window.bento.post('from the other tab'))
+    await A.waitForSelector('#tkNew:not([hidden])', { timeout: 5000 }).catch(() => {})
+    await A.hover(arow)
+    await A.click(`${arow} .tk-act[aria-label="Delete"]`)
+    await A.click('.bkd-card .tk-danger')
+    await A.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    const boxes = await A.evaluate(() => {
+      const pill = document.getElementById('tkNew'), toast = document.querySelector('.tk-toast')
+      if (!toast || pill.hidden) return { pill: !pill.hidden, toast: !!toast }
+      const a = pill.getBoundingClientRect(), b = toast.getBoundingClientRect()
+      return { pill: true, toast: true, overlap: !(a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left) }
+    })
+    ok(boxes.pill && boxes.toast && boxes.overlap === false, `with "N new ↓" up, the toast stands clear of it (${JSON.stringify(boxes)})`)
+    ok(perrors.length === 0, `and no page error on the way (${JSON.stringify(perrors)})`)
+    await wc.close()
   }
 } finally {
   await browser.close()

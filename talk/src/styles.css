@@ -429,14 +429,18 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 
 /* ————— undo toast (undotoast.ts): slides' .ed-toast with its action ————— */
+/* z-index 35: over a phone's full-screen thread pane (30), where a reply is
+   deleted from, and under the channel drawer (40) */
 .tk-toast {
-  position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 20;
+  position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 35;
   display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
   padding: 6px 8px 6px 16px; border-radius: 999px;
   background: var(--ink); color: var(--surface); font-size: 13px;
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
   animation: tk-toast-in 0.25s ease;
 }
+/* the "N new ↓" pill holds the same spot: the toast stands above it */
+.tk-newpill:not([hidden]) ~ .tk-toast { bottom: 116px; }
 .tk-toast > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tk-toast-act {
   font: inherit; font-weight: 600; color: inherit; background: none; cursor: pointer;
