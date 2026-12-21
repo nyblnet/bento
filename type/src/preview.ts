@@ -56,9 +56,11 @@ import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
 import { embedHtml } from './embed.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
 import { displayMathHtml } from './math.ts';
+import { imageFraction } from './forward.ts';
 
 /** Above this the preview is trimmed, then dropped to a title card. A preview
  *  is a courtesy; it must never be why a file is large. */
+
 export const PREVIEW_BUDGET = 64 * 1024;
 
 const byteLength = (s: string): number => new TextEncoder().encode(s).length;
@@ -156,7 +158,8 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
     else if (tok.block.kind === 'image') {
       const b = tok.block, im = b.image;
       if (!im) continue;
-      const w = im.w ? ` style="width:${Math.round(im.w * 100)}%"` : '';
+      const wf = imageFraction(im.w);
+      const w = wf ? ` style="width:${Math.round(wf * 100)}%"` : '';
       const al = im.align === 'left' || im.align === 'right' ? ` data-align="${im.align}"` : '';
       out.push(`<figure class="typ-fig"${al}><img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}></figure>`);
     } else if (tok.block.kind === 'math') {

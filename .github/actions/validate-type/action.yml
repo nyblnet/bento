@@ -53,6 +53,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-model.ts
 
+    - name: Type forward-compatibility rig
+      # Parse keeps, render sanitizes (type/src/forward.ts, DECISIONS
+      # 2026-12-21). An OLDER build must open a NEWER file without losing a
+      # key or a value it does not understand: a later build's mark attribute,
+      # a merged cell's span, a new reference style. canon.ts signs content,
+      # so a reader that rewrote them would also break every signature on a
+      # newer file just by opening and saving it.
+      shell: bento-step {0}
+      run: node scripts/test-type-forward.ts
+
     - name: Type store rig
       # A typed word is ONE undo press, and a scoped snapshot really is
       # scoped: 200 edits cost ~94KB rather than ~21.7MB.

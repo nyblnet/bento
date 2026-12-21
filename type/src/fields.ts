@@ -102,6 +102,7 @@ import type { Block, TypeDoc } from './model.ts';
 // TYPE-ONLY, so it is erased and joins no import graph — see `tocModule` below
 // for why that distinction matters in this particular module.
 import type { Metrics, Page } from './paginate.ts';
+import { rebuild, FIELD_KEYS } from './forward.ts';
 
 /**
  * A field: a name, at an offset into the block's text.
@@ -208,7 +209,9 @@ export function readFieldRefs(raw: unknown, len: number): FieldRef[] {
     if (!name || typeof r.at !== 'number' || !Number.isFinite(r.at)) continue;
     const pad = typeof r.pad === 'number' && r.pad > 0 && PADDABLE.has(fieldKey(name))
       ? Math.min(9, Math.floor(r.pad)) : undefined;
-    out.push({ at: Math.max(0, Math.min(r.at, len)), name, ...(pad ? { pad } : {}) });
+    // a later build's keys on a field ride along (forward.ts); only the known
+    // ones are validated, and only they reach the renderer
+    out.push(rebuild(r, FIELD_KEYS, { at: Math.max(0, Math.min(r.at, len)), name, ...(pad ? { pad } : {}) }));
   }
   return out.sort((x, y) => x.at - y.at);
 }

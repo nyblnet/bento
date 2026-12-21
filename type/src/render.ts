@@ -8,7 +8,7 @@
 // Everything it emits is reconstructible from the model, which is what lets the
 // editor re-render a block at any moment without asking whether it is safe.
 
-import { toHtml, fromDom, escAttr, type Mark } from './inline.ts';
+import { toHtml, fromDom, escAttr, keepUnseenMarks, type Mark } from './inline.ts';
 import { isList, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
 import { captionPrefixHtml, isXrefAtom, refAtoms, readXrefs, numberXrefs } from './xref.ts';
 import { blockStyle } from './layout.ts';
@@ -18,6 +18,7 @@ import { displayMathHtml, inlineMathHtml, isMathMark } from './math.ts';
 import { fieldAtoms, fillFields, isFieldAtom, readFields } from './fields.ts';
 import { renderEmbed } from './embed.ts';
 
+import { imageFraction, carryExtras, MARK_KEYS, NOTE_KEYS, REF_KEYS, CITE_KEYS, FIELD_KEYS } from './forward.ts';
 export const TAG: Record<Block['kind'], string> = {
   para: 'p', h1: 'h1', h2: 'h2', h3: 'h3', quote: 'blockquote',
   // A list ITEM is the block, and so is a table CELL. The <ul>/<ol> and the
@@ -188,7 +189,8 @@ export function renderImage(b: Block): HTMLElement {
   const img = document.createElement('img');
   img.src = im.src;
   img.alt = im.alt ?? '';
-  if (im.w) img.style.width = `${Math.round(im.w * 100)}%`;
+  const wf = imageFraction(im.w);   // a width this build does not understand draws full-width
+  if (wf) img.style.width = `${Math.round(wf * 100)}%`;
   // PAGINATION MUST RE-RUN WHEN THE PICTURE ARRIVES. An image decodes
   // asynchronously, so the pass that runs immediately after render measures it
   // as one line of alt text. Measured: a 500px picture paginated as 2 pages
@@ -353,19 +355,29 @@ export function readBlock(el: HTMLElement, prev: Block): Block {
   const out: Block = { ...prev, id: el.dataset.id || prev.id, text };
   const kind = el.dataset.kind as Block['kind'] | undefined;
   if (kind && kind in TAG) out.kind = kind;
-  if (marks.length) out.marks = marks as Mark[]; else delete out.marks;
-  const notes = atoms
+  // The DOM only shows what this build understands, so whatever a LATER build
+  // added to a mark or an anchor is carried over from the block as it was
+  // (forward.ts carryExtras) — an edit to a paragraph must not be the moment
+  // an older build silently strips a newer one's data.
+  const mk = (m: Mark) => `${m.t}\u0000${m.href ?? ''}\u0000${m.by ?? ''}\u0000${m.family ?? ''}\u0000${m.size ?? ''}`;
+  let carried = carryExtras(prev.marks, marks as Mark[], MARK_KEYS, mk);
+  // A mark of a type this build does not draw never reaches the DOM, so it
+  // cannot be read back: shift it through the edit (the text's common prefix
+  // and suffix bound what changed) and keep it.
+  carried = keepUnseenMarks(prev.marks, prev.text, text, carried);
+  if (carried.length) out.marks = carried; else delete out.marks;
+  const notes = carryExtras(prev.notes, atoms
     .map(a => ({ id: (a.el as HTMLElement).dataset.note!, at: a.at }))
-    .filter(n => n.id);
+    .filter(n => n.id), NOTE_KEYS, n => n.id);
   if (notes.length) out.notes = notes; else delete out.notes;
-  const refs = readXrefs(atoms);
+  const refs = carryExtras(prev.refs, readXrefs(atoms), REF_KEYS, r => r.to);
   if (refs.length) out.refs = refs; else delete out.refs;
-  const cites = readCiteAtoms(atoms);
+  const cites = carryExtras(prev.cites, readCiteAtoms(atoms), CITE_KEYS, c => c.keys.join(' '));
   if (cites.length) out.cites = cites; else delete out.cites;
   // Recovered from the ATOM, never from the text — which is why typing around
   // a field cannot destroy it and why the resolved value never lands in the
   // model. This one line is the whole of the "editing gotcha" in this app.
-  const fields = readFields(atoms);
+  const fields = carryExtras(prev.fields, readFields(atoms), FIELD_KEYS, f => f.name);
   if (fields.length) out.fields = fields; else delete out.fields;
   return out;
 }

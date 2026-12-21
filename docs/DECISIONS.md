@@ -18677,3 +18677,53 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — type's forward-compat rule: parse keeps, render sanitizes
+
+**Owner:** type lane. **Decision:** bento/type readers (parseDoc and the
+readers it calls, and render.ts readBlock when the editor reads a paragraph
+back) KEEP every key and value they do not understand, verbatim and in the
+file's key order, and SANITIZE at the sink (CSS, attributes, print strings)
+instead. Helpers: `type/src/forward.ts` (`rebuild`, `carryExtras`,
+`imageFraction`), `inline.ts keepUnseenMarks`. Guard:
+`scripts/test-type-forward.ts`.
+
+**Why now:** type is unreleased. The first shipped build's parseDoc is frozen
+in every file it saves, and PLATFORM §3 requires that an older build opens a
+newer file without losing data. canon.ts signs content, so a reader that
+rewrites a newer value also breaks every signature on a newer file merely by
+opening and saving it — no edit needed. Every later enum value or new key would
+otherwise be a breaking change.
+
+**Now kept (were rewritten or dropped):** unknown keys on marks (and mark runs
+that differ only in them stay separate), footnote anchors, cross-references,
+citations, fields, table-cell placement (a later span/width), pictures, captions,
+`doc.type`, named styles; an unknown cross-reference style (drawn as the label);
+an unknown caption kind (numbered as a table); an unknown picture alignment
+(written only to an escaped data attribute); a picture width outside (0, 1]
+(drawn full width via `imageFraction`). Editing a paragraph carries a later
+build's mark/anchor keys over (`carryExtras`) and shifts marks of a type this
+build does not draw through the edit (`keepUnseenMarks`). Unknown block-level
+keys were already kept (2026-08 fix in parseDoc).
+
+**Deliberate clamps that REMAIN (each reaches a sink that is not ready to
+sanitize, or is a safety bound):**
+
+| Where | Behaviour | Why it stays |
+|---|---|---|
+| parseDoc block `kind` | unknown kind → `para` (reported) | ~140 call sites switch on `kind` (render, editor, paginate, print, redline, exports); an unknown kind reaching them is not safe yet. Follow-up: an opaque, non-editable block that keeps the original verbatim. Until then a newer kind is LOST by an older build. |
+| `level` | clamped to MAX_LIST_LEVEL | safety: an unclamped level once opened a billion list elements; consumers read it raw |
+| `cell.cols` | clamped to MAX_TABLE_COLS | consumers build grids from it raw |
+| image `src` | must pass SAFE_IMG | security |
+| block `align`, `sb`/`sa`/`ind`/`lh`, `keep*` | unknown/out-of-range dropped | layout.ts and print.ts write them into CSS without their own check; move to sink-side sanitizing first (layout.ts is open-PR territory) |
+| `styleId`, style ids | charset-checked | used in CSS attribute selectors |
+| named-style values (`color`, `family`, numbers) | validated, invalid dropped | reach the style sheet; unknown style KEYS are kept |
+| `footnotes` values | non-strings dropped | every consumer treats a note as a string; a later rich note would be lost |
+| `type.family`, `type.size` | validated | CSS; unknown `type` keys kept |
+| `historySalt` | 22-char base64url or dropped | a malformed salt must read as missing (security) |
+| comment threads | see #1236 | its branch already carries unknown thread/message keys |
+
+**Already following the rule on open PRs:** #1195 (`running`), #1265
+(`watermark`), #1270 (`lineNumbers`), #1236 (`assignee`, thread/message keys).
+#1313 deliberately added no new xref style because main stripped unknown
+styles; after this lands a new style value is additive.

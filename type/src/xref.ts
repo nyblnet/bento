@@ -443,7 +443,9 @@ export function readXrefs(atoms: Array<{ at: number; el: Element }>): XrefRef[] 
     const to = el.dataset?.xref;
     if (!to) continue;
     const style = el.dataset.style;
-    out.push({ to, at: a.at, ...(style === 'page' || style === 'both' ? { style } : {}) });
+    // any short style is read back — a later build's style this one draws as
+    // the label must survive an edit to its paragraph (forward.ts)
+    out.push({ to, at: a.at, ...(style && style !== 'label' && style.length <= 40 ? { style: style as XrefRef['style'] } : {}) });
   }
   return out.sort((x, y) => x.at - y.at);
 }
