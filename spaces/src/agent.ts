@@ -42,6 +42,7 @@ import {
   type FieldSpec, ISSUE_FIELDS, FIELD_TYPES, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
 } from './fields.ts'
 import { coerceValue, hrefOf, isLinkType, isChecked, initialValue } from './fieldkinds.ts'
+import { isFormula, compiledFormulas, errorEnglish, exprOf, withFormulas, valueField } from './formula.ts'
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -335,6 +336,27 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
       fix: `If you meant a type this build has, use one of: ${KNOWN_FIELD_TYPES.join(', ')}. A newer build's type is kept as it is.` })
   }
 
+  // A FORMULA THAT CANNOT BE COMPUTED shows "Error" wherever it applies and
+  // nothing a view can sort or filter by. A warning, not an error: nothing is
+  // lost, and the editor will not save one — so the usual way here is a hand
+  // edit, or a property renamed or removed from under it.
+  const compiledFx = compiledFormulas([...fieldOf.values()])
+  for (const f of fieldOf.values()) {
+    if (!isFormula(f)) continue
+    const c = compiledFx.get(f.key)
+    if (typeof (f as { formula?: unknown }).formula !== 'string') {
+      add({ code: 'bad-formula', severity: 'warning', path: 'fields',
+        message: `Field "${f.key}" is a formula with no \`formula\` string, so it computes nothing.`,
+        fix: 'Give it an expression, e.g. "formula": "dateBetween(prop(\\"Due\\"), today(), \\"days\\")". docs/spaces-agents.md lists the functions.' })
+    } else if (c && !c.ok && c.error) {
+      add({ code: c.error.code === 'cycle' ? 'formula-cycle' : 'bad-formula', severity: 'warning', path: 'fields',
+        message: `Formula "${f.key}" (${JSON.stringify(exprOf(f).slice(0, 80))}) cannot be computed: ${errorEnglish(c.error)} It shows as "Error" and sorts and filters as empty.`,
+        fix: c.error.code === 'cycle'
+          ? 'Break the loop: a formula may read other formulas, but never one that reads it back.'
+          : 'Fix the expression. A property is named by its label (or key) as prop("Name") or {Name}; docs/spaces-agents.md lists the functions.' })
+    }
+  }
+
   // ---- pages and blocks ---------------------------------------------------
   const usedAssets = new Set<string>()
   for (const p of pages) {
@@ -519,6 +541,12 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'prop-no-key', severity: 'warning', path: 'key',
             message: 'A prop block has no `key`, so it names no field: nothing reads it, the header strip cannot label it, and a board cannot group by it.',
             fix: `Set key to one of: ${[...fieldOf.keys()].join(', ')}.` })
+        } else if (isFormula(f)) {
+          // a value written for a COMPUTED field — the text picker of a build
+          // that predates formulas can leave one. It is ignored, not wrong.
+          add({ ...at, code: 'formula-has-value', severity: 'info', path: 'value',
+            message: `"${key}" is a formula, so the value stored here is ignored: the page shows what the formula computes.`,
+            fix: 'Remove the block if you like; nothing reads it.' })
         } else if (!f) {
           // INFO, not a warning: `doc.fields` is additive, so a key this
           // schema does not declare is how a NEWER build's field arrives. The
@@ -917,6 +945,10 @@ export interface PlanError {
 }
 
 const fail = (err: string, detail?: string): PlanError => ({ ok: false, err, ...(detail ? { detail } : {}) })
+
+/** A formula is COMPUTED: there is no value to write (formula.ts). */
+const computedField = (f: FieldSpec): PlanError =>
+  fail('computed', `"${f.key}" is a formula (${JSON.stringify(exprOf(f).slice(0, 80))}): its value is computed from the page's other properties, so it cannot be set. Set the properties it reads, or change the formula in doc.fields.`)
 
 const isPatch = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -1375,6 +1407,7 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
   const schema = fieldsOf(doc)
   const f = schema.find((x) => x.key === k)
   if (!f) return noSuchField(k, schema)
+  if (isFormula(f)) return computedField(f)
   if (value !== null && value !== undefined && !jsonSafe(value)) {
     return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry (a function, a DOM node, a Date, a cycle). It would vanish or throw at save time.`)
   }
@@ -1487,7 +1520,9 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
   for (const page of doc.pages) {
     if (!isIssue(page)) continue
     if (page.archived && !query.archived) continue
-    const values = valuesOf(page)
+    // the page's FORMULAS too, computed now — an agent reads Days left the
+    // way the table shows it, and can ask `where` about it
+    const values = withFormulas([{ page, values: valuesOf(page) }], fieldsOf(doc))[0].values
     const raw = values.get('status')
     const opt = status && optionOf(status, raw)
     // An UNSET status is not an UNKNOWN one. Reporting 'unknown' for a field
@@ -1508,7 +1543,7 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
     for (const [k, w] of Object.entries(query.where ?? {})) {
       // a box is true or false even when absent, so `{ done: false }` finds
       // the unticked ones — the same reading the board and the filters give
-      const box = fieldByKey(doc, k)?.vt === 'checkbox' && typeof w === 'boolean'
+      const box = valueField(fieldsOf(doc), fieldByKey(doc, k))?.vt === 'checkbox' && typeof w === 'boolean'
       if (box ? isChecked(values.get(k)) !== w : !matches(values.get(k), w)) { keep = false; break }
     }
     if (!keep) continue
@@ -1557,6 +1592,7 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
     if (k === 'title' || k === 'parent') continue
     const f = schema.find((x) => x.key === k)
     if (!f) return noSuchField(k, schema)
+    if (isFormula(f)) return computedField(f)
     if (v !== null && v !== undefined && !jsonSafe(v)) return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry`)
     let val: unknown = v ?? ''
     if (v !== null && v !== undefined) {
