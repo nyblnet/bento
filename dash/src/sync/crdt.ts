@@ -877,9 +877,16 @@ export class DashSync {
    */
   local(doc: DashDoc, patches: Patch[]): Op[] {
     const ops: Op[] = []
+    this.namesSeen = undefined
     for (const p of patches) this.localOne(doc, p, ops)
+    this.namesSeen = undefined
     return ops
   }
+
+  /** The name table as the patches of THIS `local` call have left it — the
+   *  doc is pre-apply, so a second names patch in one commit must diff
+   *  against the first one's result, not against the document. */
+  private namesSeen: Record<string, unknown> | undefined
 
   private localOne(doc: DashDoc, p: Patch, ops: Op[]): void {
     const push = <T extends Op>(o: T): T => {
@@ -1139,6 +1146,28 @@ export class DashSync {
         const k = `measures.${p.name}`
         const o = push<SetOp>({ ...this.stamp(), op: 'set', k, ...(p.measure === undefined ? {} : { v: clone(p.measure) }) })
         this.setReg(DOC_NODE, k, [o.l, o.a])
+        break
+      }
+      case 'setDocProps': {
+        // DEFINED NAMES travel PER ENTRY (`names.<key>`), like measures: two
+        // people defining two different names at once must both keep theirs,
+        // which a whole-table write would not give them. Every other key
+        // still ships as a snapshot, exactly as before.
+        const rest = Object.keys(p.props).filter((k) => k !== 'names')
+        const dropsNames = (p.drop ?? []).includes('names')
+        if ('names' in p.props || dropsNames) {
+          const before = this.namesSeen ?? ((doc.names ?? {}) as Record<string, unknown>)
+          const after = (dropsNames ? {} : (p.props.names ?? {})) as Record<string, unknown>
+          for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            const v = Object.hasOwn(after, name) ? after[name] : undefined
+            if (v !== undefined && JSON.stringify(v) === JSON.stringify(before[name])) continue
+            const k = `names.${name}`
+            const o = push<SetOp>({ ...this.stamp(), op: 'set', k, ...(v === undefined ? {} : { v: clone(v) }) })
+            this.setReg(DOC_NODE, k, [o.l, o.a])
+          }
+          this.namesSeen = after
+        }
+        if (rest.length || (p.drop ?? []).some((k) => k !== 'names')) this.unsynced = true
         break
       }
       case 'setTitle': {
