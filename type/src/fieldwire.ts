@@ -20,6 +20,7 @@ import { registerMenuItem, registerPaginated } from './features.ts';
 import { bindTokens, measure } from './fields.ts';
 import { spliceText } from './model.ts';
 import { pageOfY } from './toc.ts';
+import { measureRefPages } from './xref.ts';
 import type { Metrics } from './paginate.ts';
 
 registerPaginated((ctx, metrics, paper) => {
@@ -27,7 +28,12 @@ registerPaginated((ctx, metrics, paper) => {
   if (!m?.pages?.length) return;
   // a microtask, as when this waited on the lazy import: measuring runs after
   // the pagination pass's other hooks, not in the middle of them
-  queueMicrotask(() => measure(ctx, m, paper, pageOfY));
+  queueMicrotask(() => {
+    // cross-references to a page ('page' / 'both') are the other measured atom:
+    // same pass, same origin, same pageOfY — see xref.ts `measureRefPages`
+    measureRefPages(paper, ctx.store.doc, m.pages, pageOfY as never);
+    measure(ctx, m, paper, pageOfY);
+  });
 });
 
 registerMenuItem({

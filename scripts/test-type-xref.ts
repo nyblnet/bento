@@ -21,6 +21,7 @@ import {
   type CaptionKind,
 } from '../type/src/xref.ts';
 import { emptyDoc, type Block, type TypeDoc } from '../type/src/model.ts';
+import * as xrefMod from '../type/src/xref.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -225,6 +226,40 @@ H('the label is the DOCUMENT’s language, not the reader’s');
      'the language comes off the document, defaulting to English');
   const doc = { ...emptyDoc(), lang: 'de', body } as TypeDoc;
   ok(resolvedText(doc).startsWith('Tabelle 1.'), 'and the whole document follows it');
+}
+
+H('a page reference prints the page its caption was measured on');
+{
+  // Before this, nothing ever supplied `pageOf`, so a 'page' or 'both'
+  // reference silently printed its LABEL — "see Table 1" where the author had
+  // asked for "see page 5". The print pass now reads the pages the last
+  // pagination pass measured (xref.ts setRefPages), the same map the screen
+  // pass reads. Looked up through the namespace so a build without the map
+  // reports a failure here rather than refusing to load the rig.
+  const set = (xrefMod as Record<string, unknown>).setRefPages as ((m?: Map<string, number>) => void) | undefined;
+  ok(typeof set === 'function', 'xref.ts exposes the measured page map');
+  if (typeof set === 'function') {
+    const body = [
+      { ...para('p', 'see  and  and '), refs: [{ to: 'c1', at: 4, style: 'page' as const },
+                                               { to: 'c1', at: 9, style: 'both' as const },
+                                               { to: 'c1', at: 14 }] },
+      cap('c1', 'table', 'Fees'),
+    ];
+    const idx = captionIndex(body);
+    const atoms = refAtoms(body[0]);
+    const html = [4, 9, 14].map(a => atoms.get(a)!).join('|');
+    set(new Map([['c1', 5]]));
+    const out = fillXrefsHtml(html, idx);
+    ok(out.includes('>page 5<'), `a 'page' reference says "page 5" (${out})`);
+    ok(out.includes('>Table 1 (page 5)<'), "a 'both' reference says \"Table 1 (page 5)\"");
+    ok(/>Table 1<\/span>$/.test(out), 'a plain reference is untouched');
+    set(new Map([['c1', 2]]));
+    ok(fillXrefsHtml(html, idx).includes('>page 2<'), 'and follows the caption when it moves to another page');
+    ok(fillXrefsHtml(html, idx, { pageOf: () => 9 }).includes('>page 9<'), 'a caller may still supply its own pages');
+    set(new Map());
+    ok(fillXrefsHtml(html, idx).includes('>Table 1<') && !fillXrefsHtml(html, idx).includes('page'),
+       'with no measurement yet it degrades to the label, never to a guessed page');
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
