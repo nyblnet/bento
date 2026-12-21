@@ -48,6 +48,8 @@ import type { Patch, Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import type { SetSheetProps } from './rowcol.ts'
 import { renameSheetRefs } from './a1.ts'
+import { hasProtection } from './protect.ts'
+import { ICONS } from './icons.ts'
 
 /** Remembered per browser, never in the document: this is a viewer preference. */
 const LS_SHUT = 'bento-dash-tabs-shut'
@@ -765,7 +767,7 @@ export function mountTabs(host: TabsHost): Tabs {
 
   const signature = (): string =>
     `${ro() ? 'r' : 'w'}|${showing()}|` +
-    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}`).join('')
+    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}${hasProtection(s) ? 'p' : ''}`).join('')
 
   function refresh(force = false): void {
     if (renaming && !force) return
@@ -809,6 +811,17 @@ export function mountTabs(host: TabsHost): Tabs {
     label.className = 'dx-tab-name'
     label.textContent = sheet.name || t('(untitled sheet)')
     el.appendChild(label)
+
+    // A subtle lock for a protected sheet or one with protected ranges. The
+    // svg is a constant from icons.ts, never document content.
+    if (hasProtection(sheet)) {
+      const lock = document.createElement('span')
+      lock.className = 'dx-tab-lock'
+      lock.title = t('Protected')
+      lock.setAttribute('aria-label', t('Protected'))
+      lock.innerHTML = ICONS.lock
+      el.appendChild(lock)
+    }
 
     // The word: PRINTED on the active tab, hidden on every other one. Either
     // way it comes after the name, so the accessible name reads "Q1 actuals
