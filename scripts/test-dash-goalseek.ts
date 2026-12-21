@@ -21,7 +21,7 @@
 //     undone by one undo.
 
 import {
-  GOAL_MAX_ITER, GOAL_TOLERANCE, goalEvaluator, goalProblemText, goalSeek, goalStatusText, solve,
+  GOAL_MAX_ITER, GOAL_TOLERANCE, goalEvaluator, goalProblemText, goalSeek, goalStatusText, parseTarget, solve,
 } from '../dash/src/goalseek.ts'
 import { Store } from '../dash/src/store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc } from '../dash/src/model.ts'
@@ -176,6 +176,73 @@ console.log('\nthe evaluator is a sandbox')
   const ev = goalEvaluator(doc, 's1', { row: 0, col: 1 }, { row: 0, col: 0 })
   ok(ev(4) === 40 && ev(-2) === -20, 'it evaluates the formula at any candidate')
   ok((doc.sheets[0] as CanvasSheet).cells.A1.v === 1, 'and the document still holds 1')
+}
+
+// ================================================= To value, as a cell entry reads it
+console.log('\nTo value is read like a typed number, in the viewer\'s separator')
+{
+  ok(parseTarget('0,5', ',') === 0.5, `"0,5" with a decimal comma is 0.5 (${parseTarget('0,5', ',')})`)
+  ok(parseTarget('12,75', ',') === 12.75, `"12,75" with a decimal comma is 12.75, not 1275 (${parseTarget('12,75', ',')})`)
+  ok(parseTarget('0,5', '.') === 0.5, `"0,5" is 0.5 even where the point is the decimal (${parseTarget('0,5', '.')})`)
+  ok(parseTarget('1,000', '.') === 1000, `"1,000" groups thousands where the point is the decimal (${parseTarget('1,000', '.')})`)
+  ok(parseTarget('1.234,5', ',') === 1234.5, `"1.234,5" is 1234.5 (${parseTarget('1.234,5', ',')})`)
+  ok(parseTarget('50%') === 0.5, `"50%" is 0.5, as a cell entry reads it (${parseTarget('50%')})`)
+  const doc = workbook({ A1: { v: 1 }, B1: { f: '=A1' } })
+  const o = outcome(seek(doc, 'B1', '0,5', 'A1'))
+  ok(o.target === 0.5 && Math.abs(o.x - 0.5) < 0.001, `Goal Seek B1=A1 to "0,5" solves for 0.5 (target ${o.target}, A1 ${o.x})`)
+}
+
+// ================================================= only the precedents recompute
+console.log('\nonly what the set cell reads is recomputed per candidate')
+{
+  const N = 5000
+  const cells: Record<string, CanvasCell> = { A1: { v: 1 }, B1: { f: '=A1^2' } }
+  for (let i = 2; i < N + 2; i++) {
+    cells[`C${i}`] = { v: i }
+    cells[`D${i}`] = { f: `=C${i}*2+SUM(C2:C10)` }
+  }
+  const doc = workbook(cells)
+  const ev = goalEvaluator(doc, 's1', { row: 0, col: 1 }, { row: 0, col: 0 })
+  ok(!ev.full && ev.live === 1, `B1=A1^2 beside ${N} unrelated formulas recomputes 1 formula per try (${ev.live})`)
+  ok(ev(7) === 49, 'and still computes 49 at 7')
+  let t0 = performance.now()
+  const found = outcome(seek(doc, 'B1', 49, 'A1'))
+  const tFound = performance.now() - t0
+  ok(found.found && Math.abs(found.x - 7) < 0.001, `found 7 (${found.x}) in ${tFound.toFixed(0)} ms`)
+  t0 = performance.now()
+  const miss = outcome(seek(doc, 'B1', -1, 'A1'))
+  const tMiss = performance.now() - t0
+  // 100 full recalculations of this sheet took ~8 s; 100 cone evaluations
+  // take a few ms. The bound is loose so a slow CI box stays green.
+  ok(!miss.found && tMiss < 3000, `no solution, 100 tries, in ${tMiss.toFixed(0)} ms (< 3000)`)
+}
+
+console.log('\nthe cone agrees with a full recalculation')
+{
+  const at = (doc: DashDoc, set: string, change: string, xs: number[], label: string, sheetId = 's1') => {
+    const pos = (a: string) => {
+      const m = /^([A-Z]+)(\d+)$/.exec(a)!
+      return { row: Number(m[2]) - 1, col: m[1].charCodeAt(0) - 65 }
+    }
+    const cone = goalEvaluator(doc, sheetId, pos(set), pos(change))
+    const full = goalEvaluator(doc, sheetId, pos(set), pos(change), { full: true })
+    const same = xs.every((x) => Object.is(cone(x), full(x)))
+    ok(same && !cone.full, `${label}: ${xs.map((x) => `${x}→${String(cone(x))}`).join(', ')} (${cone.live} live)`)
+  }
+  at(workbook({ A1: { v: 1 }, B1: { f: '=A1+1' }, C1: { f: '=B1*B1' }, D1: { f: '=C1-A1' }, E1: { f: '=Z9' } }),
+    'D1', 'A1', [0, 3, -2.5], 'a chain of formulas')
+  at(workbook({ A1: { v: 1 }, A2: { v: 2 }, B1: { f: '=SUM(A1:A3)' } }),
+    'B1', 'A3', [0, 5, 10], 'a range whose tail is the EMPTY changing cell')
+  at(workbook({ A1: { v: 1 }, A2: { v: 2 }, A3: { v: 3 }, B1: { f: '=A1:A3*2' }, C1: { f: '=B3+1' } }),
+    'C1', 'A3', [0, 4, 9], 'a cell read out of a spill reads its anchor')
+  at(workbook({ A1: { v: 1 }, B1: { f: '=Rate*100' } }, { names: { Rate: { ref: 'A1' } } } as Partial<DashDoc>),
+    'B1', 'A1', [0.05, 0.2], 'a defined name')
+  {
+    const s2 = { id: 's2', name: 'Calc', kind: 'canvas', cells: { B1: { f: '=Sheet1!A1*3' } } } as unknown as CanvasSheet
+    const doc = workbook({ A1: { v: 1 }, B1: { f: '=calc!B1+1' } })
+    doc.sheets.push(s2)
+    at(doc, 'B1', 'A1', [2, 7], 'across sheets, both ways')
+  }
 }
 
 // ================================================= one patch, one undo
