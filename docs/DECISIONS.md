@@ -18677,3 +18677,28 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: sender trust warnings, and which Authentication-Results header is believed (unreleased)
+
+- **Local only.** `mail/src/trust.ts` decides from the message and the file: no DNS, no reputation lookup, no
+  network, nothing remembered. The reader never says "verified"; results are shown "as reported by
+  <authserv-id>".
+- **Which header is believed.** Any sender can write Authentication-Results headers into its own message, below
+  the ones the receiving server prepends. Exactly ONE header is read: the topmost whose authserv-id is in the
+  organisation of one of the viewer's own servers (a non-local account's address domain or session host); with
+  none of those, the topmost Authentication-Results header, and only when every Received header above it has a
+  `by` host in that authserv-id's organisation or a bare IP (Gmail's internal hops). Below a hop from another
+  organisation it may predate delivery, and nothing is read. A header with no authserv-id (Microsoft's) is read
+  only with no Received above it. Residual risk, accepted: a receiver that adds no results and does not strip a
+  forged header naming its own id (RFC 8601 says it must). Believed results only ever ADD a warning (DMARC
+  fail) or fill Details; a pass never suppresses another finding.
+- **Banner only for strong findings:** reported DMARC fail; a display name holding another address or domain, or
+  a listed brand from an organisation not listed for it; a sender domain mixing alphabets in a label or with the
+  same visual skeleton as a correspondent's domain (recipients in Sent, and the viewer's own) or a brand domain;
+  a link whose text is a web address (scheme or www.) or a known domain on another organisation's site.
+  Absence of results is never a warning. Notes only (Details, Check sender): an honest IDN, a generic "Security
+  Team" name from a first-time sender, Reply-To on another domain from a first-time sender, and a bare-domain
+  link text routed through a click counter (newsletters do this).
+- **The brand list is data**, short on purpose (`BRANDS` in trust.ts): ten of the most impersonated senders
+  with every domain they send from. Extending it is a data change; anything wider needs a source other than a
+  hand list.

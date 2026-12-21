@@ -27,6 +27,8 @@ import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
 import { when } from './thread.ts';
+import { trustFor, trustBanner, showTrust, flagLink } from './trust-ui.ts';
+import type { TrustReport } from './trust.ts';
 import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
 
 export type MessageAction = 'reply' | 'replyAll' | 'forward' | 'export' | 'source' | 'edit' | 'star';
@@ -231,24 +233,25 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
   }
 
   /** The frame cannot report a click, so its numbered links are opened here. */
-  function linkList(links: SafeHtml['links']): HTMLElement | null {
+  function linkList(links: SafeHtml['links'], trust: TrustReport | null = null): HTMLElement | null {
     if (!links.length) return null;
     const box = el('details', 'mv-links');
     box.open = links.length <= 5;
     box.append(el('summary', 'mv-links-title', links.length === 1 ? t('1 link in this message') : t('{n} links in this message', { n: count(links.length) })));
     const list = el('ol', 'mv-links-list');
-    for (const { href, text } of links) {
+    links.forEach(({ href, text }, index) => {
       const rep = inspectLink(href, text);
       const b = el('button', 'mv-link-item');
       b.type = 'button';
       b.title = t('Check where this goes before opening it');
       b.append(el('span', 'mv-link-item-text', text || rep.url), el('span', 'mv-link-item-host', rep.shown || rep.host));
       if (rep.warn.length) b.append(icon('warn', 14));
+      flagLink(b, trust, index);
       b.addEventListener('click', () => onLink(href, text));
       const li = el('li', '');
       li.append(b);
       list.append(li);
-    }
+    });
     box.append(list);
     return box;
   }
@@ -315,6 +318,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       { label: msg.flags.star ? t('Remove star') : t('Add star'), icon: 'star', run: () => env.act('star', item) },
       { label: t('Export .eml'), icon: 'download', tip: t('Save this message exactly as it was received'), run: () => env.act('export', item) },
       { label: t('Show source'), icon: 'code', run: () => env.act('source', item) },
+      { label: t('Check sender'), icon: 'info', tip: t('What the receiving server reported, and why a message is marked'), run: () => showTrust(trust ?? trustOf(p, safe?.links ?? [])) },
     ]));
     side.append(more);
 
@@ -322,6 +326,8 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     const notices = el('div', 'mv-notices');
     const from = msg.sum.from;
     const mine = !!from && from === env.me();
+    // Sender trust (trust.ts): local rules only; no banner for mine or a draft.
+    const trustOf = (p2: ParsedMessage, links: SafeHtml['links']) => trustFor(env.ctx, p2, links, !!from && env.fromCount(from) <= 1, env.me());
     const reply = p.replyTo.filter((a) => a.addr && a.addr !== from);
     if (reply.length) {
       notices.append(notice('replyto', 'warn', t('Replies go to a different address: {address}', { address: reply.map((a) => a.addr).join(', ') }), [], 'mv-notice-warn'));
@@ -339,6 +345,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     const hasText = p.text.trim() !== '';
     const asText = !hasHtml || (hasText && plain.has(msg.id));
     let safe: SafeHtml | null = null;
+    let trust: TrustReport | null = null;
     if (!asText) {
       const remote = loadNext.delete(msg.id);
       safe = sanitizeHtml(p.html, { remote, cid: cidResolver(p) });
@@ -357,13 +364,17 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
           : t('{n} tracking images were removed', { n: count(safe.trackers) })));
       }
       body.append(messageFrame(safe, remote));
-      const links = linkList(safe.links);
+      trust = mine || msg.flags.draft ? null : trustOf(p, safe.links);
+      const links = linkList(safe.links, trust);
       if (links) body.append(links);
     } else if (hasText) {
       body.append(textBody(p.text, onLink));
     } else {
       body.append(el('div', 'mv-text mv-text-none', t('This message has no text.')));
     }
+    if (asText && !mine && !msg.flags.draft) trust = trustOf(p, []);
+    const banner = trust ? trustBanner(trust) : null;
+    if (banner) card.append(banner);
     if (notices.childNodes.length) card.append(notices);
 
     for (const fn of cards) {
