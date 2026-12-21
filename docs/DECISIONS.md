@@ -18698,3 +18698,11 @@ and its mutant rig.
   Text other than a body (a title, a quote) still too long at its floor is cut at a word with `…`, its full text
   appended to the speaker notes; nothing over the untrusted gate's 64 KB html/notes limit is ever built (a body
   goes over several slides in 8 000-character parts), because the gate drops such a field whole.
+- **Outline slides wear the deck's theme.** The built-in layouts are drawn in fixed colours (white, #1E2A3A,
+  the system face), and on main a slide inserted from the picker's Built-in row still comes out that way. The
+  outline path does not copy that: after expansion it binds each slide to the palette (`wearTheme`, outline.ts):
+  background bg1 (bg2 for the dark section divider), text tx1/tx2 with kickers and the accent bar on accent1,
+  literals already resolved, and faces from `theme.fontFamily` (`headingFamily` for titles and kickers when set).
+  Ink is the slot itself, never a lightness shift (navy +32% is a saturated blue) nor an alpha (that needs the
+  ` /a` ref suffix). compact.ts is not changed (#532): the pass runs on its output. Theming the picker's built-in
+  row the same way is a separate decision, not taken here.

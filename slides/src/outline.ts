@@ -70,7 +70,8 @@
 
 import { expandDocWithStats } from './compact.ts'
 import { sanitizeSlide, withDropReport } from './untrusted.ts'
-import type { BentoDoc, Slide, TextElement } from './model.ts'
+import { paletteOf, resolveRef, type Palette } from './palette.ts'
+import type { BentoDoc, Slide, SlideElement, TextElement } from './model.ts'
 
 export const OUTLINE_LIMITS = { chars: 200_000, slides: 300, splitsPerSlide: 60 }
 
@@ -358,9 +359,58 @@ export function outlineToSlides(
     }),
   }
   const { doc } = expandDocWithStats(compact)
+  // OUTLINE_LAYOUT names built-ins, and findLayout (compact.ts) prefers a
+  // built-in over a deck layout of the same id: every slide here was drawn in
+  // the built-ins' fixed colours, so every one is dressed in the deck's theme
+  const palette = paletteOf(deck as BentoDoc)
+  for (const s of doc.slides) wearTheme(s, deck.theme, palette)
   const { result, dropped } = withDropReport(() => doc.slides.map((s) => sanitizeSlide(s)).filter((s): s is Slide => !!s))
   if (dropped.length) console.info('[bento] outline: fields dropped by the gate', dropped)
   return result
+}
+
+/**
+ * The built-in layouts are drawn in fixed colours (white ground, #1E2A3A ink,
+ * the system face). An outline slide wears the DECK's theme instead: every
+ * colour bound to a palette slot (themeRefs, so a later theme change follows)
+ * with its literal already resolved, and every face the theme's — headings
+ * (title, kicker) in `headingFamily` when the deck has one. The dark section
+ * divider takes bg2 / tx2. A colour already bound is left alone.
+ */
+function wearTheme(slide: Slide, theme: BentoDoc['theme'], palette: Palette) {
+  const dark = isDark(slide.background)
+  const bind = (holder: { themeRefs?: Record<string, string> }, path: string, ref: string, set: (v: string) => void) => {
+    if (holder.themeRefs?.[path]) return
+    const v = resolveRef(ref, palette)
+    if (!v) return
+    set(v)
+    ;(holder.themeRefs ??= {})[path] = ref
+  }
+  bind(slide, 'background', dark ? 'bg2' : 'bg1', (v) => { slide.background = v })
+  // ink straight from the slot: a lightness shift of a deep ink turns
+  // saturated (navy +32% is a bright blue), and an alpha would need the
+  // ` /a` ref dance; the hierarchy is size and weight, as it is in the theme
+  const ink = dark ? 'tx2' : 'tx1'
+  for (const el of slide.elements as Array<SlideElement & { fill?: unknown; color?: unknown }>) {
+    if (el.type === 'shape' && typeof el.fill === 'string' && el.fill !== 'transparent') {
+      const ref = el.fill.toLowerCase() === '#f3f0ea' ? (dark ? 'bg2' : 'bg1') : 'accent1'
+      bind(el, 'fill', ref, (v) => { el.fill = v })
+    }
+    if (el.type !== 'text') continue
+    const role = el.role ?? ''
+    const lit = typeof el.color === 'string' ? el.color.toLowerCase() : ''
+    const ref = lit === '#f7a600' || role === 'kicker' ? 'accent1' : ink
+    bind(el, 'color', ref, (v) => { el.color = v })
+    el.fontFamily = (role === 'title' || role === 'kicker') && theme.headingFamily ? theme.headingFamily : theme.fontFamily
+  }
+}
+
+/** Relative luminance under one half: the built-ins' dark grounds. */
+function isDark(c: string | undefined): boolean {
+  const m = /^#([0-9a-f]{6})/i.exec(c ?? '')
+  if (!m) return false
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
 }
 
 /** The untrusted gate DROPS an element whose html passes LIMITS.html (64 KB)

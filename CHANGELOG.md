@@ -23,7 +23,9 @@ pre-1.0.
   text goes to the speaker notes. If some text still cannot fit (one line
   longer than a whole slide), Bento says so. Pasting an outline after
   clicking in the slide list does the same; pasted onto the slide it is a
-  text box, as before. The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
+  text box, as before. The new slides wear the deck's theme — its
+  background, text colour and fonts — and follow a later theme change.
+  The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
   this way open in older versions of Bento unchanged.
 
 ## [1.3.2] — 2026-12-10
