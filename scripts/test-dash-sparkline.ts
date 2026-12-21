@@ -99,6 +99,30 @@ section('array constants: {1,2;3,4}')
     isErr(mixed.cells?.[3]) && (mixed.cells?.[3] as { code: string }).code === '#N/A',
   'constants of every kind: a signed number, text, TRUE, an error literal')
   ok(cell('={1,2}*10').cells?.join() === '10,20', '={1,2}*10 broadcasts like a range')
+  // BROADCASTING (review finding). Before array constants parsed, the braces
+  // were skipped, so `{2}` read as 2 — a stored `x*{2}` must keep its value —
+  // and a rectangle pairs with a rectangle by Excel's rule, never a zip.
+  ok(cell('=A1:A3*{2}', { A1: 1, A2: 2, A3: 3 }).cells?.join() === '2,4,6',
+    `=A1:A3*{2} is {2;4;6}: a one-value constant is a scalar (${cell('=A1:A3*{2}', { A1: 1, A2: 2, A3: 3 }).cells?.join()})`)
+  ok(cell('={2}').value === 2 && cell('={2}').rows === 1, '={2} is the number 2')
+  const outer = cell('={1,2}+{1;2}')
+  ok(outer.rows === 2 && outer.cols === 2 && outer.cells?.join() === '2,3,3,4',
+    `={1,2}+{1;2} is the 2x2 {2,3;3,4}, as in Excel (${outer.rows}x${outer.cols} ${outer.cells?.join()})`)
+  const rc = cell('=A1:A3+{10,20}', { A1: 1, A2: 2, A3: 3 })
+  ok(rc.rows === 3 && rc.cols === 2 && rc.cells?.join() === '11,21,12,22,13,23',
+    `=A1:A3+{10,20} is 3x2, as in Excel (${rc.rows}x${rc.cols} ${rc.cells?.join()})`)
+  const short = cell('={1,2,3}+{10,20}')
+  ok(short.cols === 3 && short.cells?.[1] === 22 && isErr(short.cells?.[2]) &&
+    (short.cells?.[2] as { code: string }).code === '#N/A',
+  `={1,2,3}+{10,20}: past the end of the shorter side is #N/A, as in Excel (${short.cells?.map(String).join()})`)
+  const colCtx = (src: string) => evaluate(src, { cols: new Map([['x', [1, 2, 3]]]), n: 3 })
+  ok(colCtx('x*{2}').join() === '2,4,6', `a COLUMN formula x*{2} is still x*2 (${colCtx('x*{2}').map(String).join()})`)
+  const wide = colCtx('x+{10,20}')
+  ok(wide.length === 3 && wide.every((v) => isErr(v) && (v as { code: string }).code === '#VALUE!'),
+    `a column formula x+{10,20} is #VALUE! on every row, not a zip padded with 0 (${wide.map(String).join()})`)
+  const iff = colCtx('IF(x>1,{1,2},0)')
+  ok(iff[0] === 0 && isErr(iff[1]) && isErr(iff[2]),
+    `IF(x>1,{1,2},0) in a column: 0 where the test is FALSE, #VALUE! where it picks the constant — never TRUE (${iff.map(String).join()})`)
   ok(syntaxProblem('{1,2;3}')?.code === 'unexpected', 'a ragged constant {1,2;3} is refused at entry (Excel refuses it)')
   ok(cellFormulaProblem('={A1,2}') !== null, 'a reference inside a constant is refused at entry (Excel: constants only)')
   ok(syntaxProblem('{1,2')?.code === 'incomplete', 'an unclosed {1,2 is incomplete')
@@ -368,6 +392,33 @@ section('a thousand sparklines')
   ok(t3 - t2 < 500, `and draw from scratch in ${(t3 - t2).toFixed(0)} ms — the grid draws only the visible few and clones from a cache`)
   const keys = new Set([...rc.sparks!.values()].map(sparkKey))
   ok(keys.size < 1000, `rows with the same values share one cached drawing (${keys.size} distinct of 1000)`)
+}
+
+section('a long series (review finding: Math.min(...vals) overflowed the stack)')
+{
+  const cells: Record<string, { v?: unknown; f?: string }> = {}
+  const N = 200_000
+  for (let r = 1; r <= N; r++) cells[`A${r}`] = { v: Math.sin(r / 1000) * 100 + (r === 123_457 ? 500 : 0) }
+  cells.B1 = { f: `=SPARKLINE(A1:A${N})` }
+  cells.C1 = { f: `=SPARKLINE(A1:A${N},{"charttype","column"})` }
+  const doc = { format: 'bento/dash', version: 1, docId: 'L', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells }] } as unknown as DashDoc
+  const rc = recalcWorkbook(workbookSources(doc)).get('s')!
+  const line = rc.sparks?.get(cellKey(0, 1))
+  const colS = rc.sparks?.get(cellKey(0, 2))
+  ok(line?.values.length === N, `=SPARKLINE(A1:A${N}) carries all ${N} values (${line?.values.length})`)
+  let g: ReturnType<typeof sparkGeometry> | string = 'not run'
+  try { g = sparkGeometry(line!, 100, 14) } catch (e) { g = String(e) }
+  ok(typeof g !== 'string', `and its geometry does not throw (${typeof g === 'string' ? g : 'ok'})`)
+  const p = typeof g === 'string' ? [] : pts(g.path)
+  ok(p.length > 2 && p.length <= 202, `the path is bounded by the cell width, not the series: ${p.length} points for 100 px`)
+  ok(p.length > 0 && p[0][0] === 0 && p[p.length - 1][0] === 100, 'it still spans the cell edge to edge')
+  ok(p.some((q) => q[1] === 0.5), 'and the single spike is kept (its point is at the top)')
+  let cg: ReturnType<typeof sparkGeometry> | string = 'not run'
+  try { cg = sparkGeometry(colS!, 100, 14) } catch (e) { cg = String(e) }
+  ok(typeof cg !== 'string', `a column sparkline over ${N} values does not throw either (${typeof cg === 'string' ? cg : 'ok'})`)
+  let drew = 'not run'
+  try { drawSparkline(fakeDoc(), line!, 100, 14, 'x'); drew = 'ok' } catch (e) { drew = String(e) }
+  ok(drew === 'ok', `drawSparkline over ${N} values does not throw (${drew})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

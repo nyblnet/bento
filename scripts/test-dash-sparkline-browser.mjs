@@ -241,6 +241,37 @@ try {
     ok(spark.median < 50, `and under 50 ms outright (${spark.median.toFixed(1)} ms)`)
     ok(spark.errors.length === 0 && base.errors.length === 0, `no page errors (${[...spark.errors, ...base.errors].join('; ')})`)
   }
+
+  // ---- 5: a very long series (review finding) ---------------------------------
+  // `Math.min(...values)` overflowed the stack past ~125k values and threw out
+  // of the grid's paint. Measured: the line still spans the cell, and the cell
+  // beside it (painted after it) still prints. A1 is left EMPTY: the sheet
+  // opens with A1 selected, and the "Make … a dataset" button's
+  // currentRegion() is quadratic over a long block beside a blank-looking
+  // column (pre-existing, promote.ts; it is the same with `=""` in B1), which
+  // would time this row out for a reason that is not the sparkline's.
+  {
+    const N = 200_000
+    const cells = {}
+    for (let r = 2; r <= N + 1; r++) cells[`A${r}`] = { v: (r * 37) % 101 }
+    cells.B1 = { f: `=SPARKLINE(A2:A${N + 1})` }
+    cells.C1 = { f: '=1+1' }
+    const { ctx, page, errors } = await offline()
+    await page.goto('file://' + write('long', cells))
+    await page.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'), null, { timeout: 60_000 })
+    await page.click('.dx-tab[data-sheet="sheet-scratch"]', { timeout: 60_000 })
+    await page.waitForSelector('.dg-canvas .dg-sizer .dg-row', { timeout: 60_000 })
+    await page.waitForTimeout(300)
+    const long = await measure(page, 0, 1)
+    ok(!!long.path && long.path.w >= long.cell.w - 12 && long.path.w <= long.cell.w,
+      `=SPARKLINE(A2:A${N + 1}) draws a line across its cell: ${long.path?.w.toFixed(1)}px of ${long.cell.w.toFixed(1)}px`)
+    const d = await page.$eval(cellSel(0, 1), (c) => c.querySelector('path')?.getAttribute('d')?.length ?? 0)
+    ok(d > 0 && d < 20_000, `and its path is sized by the cell, not the series (${d} characters)`)
+    const c1 = await page.$eval(cellSel(0, 2), (e) => e.textContent.trim())
+    ok(c1 === '2', `the paint finished: C1 beside it prints ${JSON.stringify(c1)}`)
+    ok(errors.length === 0, `no page errors (${errors.join('; ').slice(0, 200)})`)
+    await ctx.close()
+  }
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })
