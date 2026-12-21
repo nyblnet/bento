@@ -22,10 +22,12 @@ import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import { openDialog, icon, mem, type DialogAction } from './mail-ui.ts';
-import { clean, toHtml, toText, fromText, htmlDocument, hasFormatting, toDom, safeHref, linkFromInput, type RNode } from './richtext.ts';
+import { clean, isBlock, toHtml, toText, fromText, htmlDocument, hasFormatting, toDom, safeHref, linkFromInput, type RNode } from './richtext.ts';
 import './richtext.css';
 
 const MODE_KEY = 'bento-mail-compose-format';
+/** Paragraphs in one paste past which it goes in directly (see insertNodes). */
+const BIG_PASTE = 200;
 
 export interface BodyEditor {
   /** the toolbar and the body, to put in the composer */
@@ -77,7 +79,13 @@ function commandFor(e: KeyboardEvent): string | null {
   if (e.shiftKey) {
     return ({ Digit7: 'compose.numbered', Digit8: 'compose.bulleted', Digit9: 'compose.quote' } as Record<string, string>)[e.code] ?? null;
   }
-  return ({ b: 'compose.bold', i: 'compose.italic', u: 'compose.underline', k: 'compose.link' } as Record<string, string>)[e.key.toLowerCase()] ?? null;
+  const by: Record<string, string> = { b: 'compose.bold', i: 'compose.italic', u: 'compose.underline', k: 'compose.link' };
+  // the letter as typed; on a keyboard that types no Latin letters there
+  // (Cyrillic, Greek), the key in the B, I, U or K place
+  const key = e.key.toLowerCase();
+  if (/^[a-z]$/.test(key)) return by[key] ?? null;
+  const m = /^Key([BIUK])$/.exec(e.code);
+  return m ? by[m[1].toLowerCase()] : null;
 }
 
 /** Outside HTML, read through the allowlist. Parsed in a detached document:
@@ -149,9 +157,47 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
   const insertNodes = (nodes: RNode[]) => {
     // one pasted paragraph joins the line it lands in
     const only = nodes.length === 1 && typeof nodes[0] !== 'string' && nodes[0].tag === 'p' ? nodes[0].kids : nodes;
-    const html = toHtml(only);
+    // The editor's own insertion keeps ⌘Z, but it slows with the square of
+    // the paragraphs it adds (5,000 took half a minute). A long paste is put
+    // in directly: the same allowlisted nodes, without an undo step.
+    if (only.filter(isBlock).length > BIG_PASTE) { insertDirect(only); tidy(); return; }
+    const html = toHtml(only, { editor: true });
     if (html) document.execCommand('insertHTML', false, html);
     tidy();
+  };
+
+  /** Nodes in at the caret, the caret's line split around them. */
+  const insertDirect = (nodes: RNode[]) => {
+    const frag = toDom(document, nodes);
+    const last = frag.lastChild;
+    const s = getSelection();
+    const r = s && s.rangeCount && within(s.getRangeAt(0).startContainer) ? s.getRangeAt(0) : null;
+    let top: Node | null = r ? r.startContainer : null;
+    while (top && top !== box && top.parentNode !== box) top = top.parentNode;
+    if (!r || !top || top === box) {
+      r?.deleteContents();
+      box.append(frag);
+    } else {
+      r.deleteContents();
+      const tailRange = document.createRange();
+      tailRange.setStart(r.startContainer, r.startOffset);
+      tailRange.setEndAfter(top);
+      const tail = tailRange.extractContents();
+      const empty = (n: Node | null) => !!n && !n.textContent && !(n as Element).querySelector?.('a, li');
+      (top as ChildNode).after(frag, tail);
+      for (const n of Array.from(tail.childNodes)) if (empty(n)) n.parentNode?.removeChild(n);
+      if (empty(top)) (top as ChildNode).remove();
+      // what the split left behind after the paste, if it is empty
+      const next = last?.nextSibling ?? null;
+      if (next && empty(next)) next.parentNode?.removeChild(next);
+    }
+    if (last && last.isConnected && s) {
+      const c = document.createRange();
+      c.selectNodeContents(last);
+      c.collapse(false);
+      s.removeAllRanges(); s.addRange(c);
+    }
+    if (!box.firstChild) setTree([]);
   };
 
   /** A paste or a drop: never the browser's own insertion. */
@@ -164,17 +210,43 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
       insertNodes(r.nodes);
       if (r.droppedMedia) ctx.toast(t('Pictures in what you pasted were left out.'));
     } else if (text) {
-      document.execCommand('insertText', false, text);
+      // a line a paragraph, as typed; a long text the direct way (insertNodes)
+      const lines = text.replace(/\r\n?/g, '\n').split('\n');
+      if (lines.length > BIG_PASTE) insertNodes(lines.map((l): RNode => ({ tag: 'p', kids: l ? [l] : [] })));
+      else document.execCommand('insertText', false, text);
     }
   };
 
   box.addEventListener('paste', (e) => { e.preventDefault(); takeOutside(e.clipboardData); });
+  // A drag that starts in the text moves words within it. Its drop takes the
+  // same road as any other (read through the allowlist and inserted), and then
+  // the words leave where they were. The browser's own drop never runs, so a
+  // flag left over from a lost dragend can only ever move text, never let
+  // markup in.
+  let dragFrom: Range | null = null;
+  box.addEventListener('dragstart', () => {
+    const s = getSelection();
+    dragFrom = s && s.rangeCount && !s.isCollapsed && within(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+  });
+  box.addEventListener('dragend', () => { dragFrom = null; });
   box.addEventListener('drop', (e) => {
     e.preventDefault();
+    const from = dragFrom;
+    dragFrom = null;
     const doc = document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null };
     const r = doc.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (r && within(r.startContainer)) { const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); }
+    // dropped back into the words it came from: nothing moves
+    if (from && r && from.isPointInRange(r.startContainer, r.startOffset)) return;
     takeOutside(e.dataTransfer);
+    // a move, not a copy (⌥ or Ctrl held copies, as everywhere else): the
+    // source range followed the insertion, so it still holds the dragged words
+    if (from && !from.collapsed && within(from.startContainer) && !(e.altKey || e.ctrlKey)) {
+      const s = getSelection();
+      s?.removeAllRanges(); s?.addRange(from);
+      document.execCommand('delete');
+      tidy();
+    }
   });
   // a second lock: an insertion from outside that did not come as a paste or drop event
   box.addEventListener('beforeinput', (e) => {
@@ -251,14 +323,21 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
     label.setAttribute('aria-label', t('Text to show'));
     const needsLabel = !existing && (!range || range.collapsed);
     const err = el('div', 'mv-field-err');
-    const back = (then: () => void) => setTimeout(() => {
+    const selectAll = (n: Node) => {
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const sel = getSelection();
+      sel?.removeAllRanges(); sel?.addRange(r);
+    };
+    let done = false;
+    const back = (then: () => void) => { done = true; setTimeout(() => {
       box.focus();
       const sel = getSelection();
       if (range && sel && within(range.startContainer)) { sel.removeAllRanges(); sel.addRange(range); }
       then();
       tidy();
       paint();
-    }, 0);
+    }, 0); };
     const apply = (): void | false => {
       const href = linkFromInput(url.value);
       if (!href) {
@@ -267,7 +346,8 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
         return false;
       }
       back(() => {
-        if (existing && existing.isConnected) { existing.setAttribute('href', href); return; }
+        // through the editor's own commands, so ⌘Z takes the change back
+        if (existing && existing.isConnected) { selectAll(existing); document.execCommand('createLink', false, href); return; }
         const sel = getSelection();
         if (sel && !sel.isCollapsed) { document.execCommand('createLink', false, href); return; }
         const shown = label.value.trim() || url.value.trim();
@@ -281,12 +361,14 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
     if (existing) {
       actions.push({
         label: t('Remove link'),
-        run: () => { back(() => { if (existing.isConnected) existing.replaceWith(...Array.from(existing.childNodes)); }); },
+        run: () => { back(() => { if (existing.isConnected) { selectAll(existing); document.execCommand('unlink'); } }); },
       });
     }
     actions.push({ label: existing ? t('Save link') : t('Add link'), kind: 'primary', run: apply });
     const dlg = openDialog({
       title: existing ? t('Edit link') : t('Add a link'), cls: 'mv-linkdlg',
+      // closed without a link: the text keeps the selection it had
+      onClose: () => { if (!done) back(() => {}); },
       body: needsLabel ? [url, label, err] : [url, err],
       actions,
     });
@@ -388,7 +470,12 @@ export function mountBodyEditor(ctx: AppContext, init: { text: string; html?: st
     root,
     plain: () => plain,
     text: () => (plain ? area.value.replace(/\r\n?/g, '\n') : toText(tree())),
-    html: () => (plain ? null : htmlDocument(tree())),
+    // a message with no formatting stays one text/plain part
+    html: () => {
+      if (plain) return null;
+      const nodes = tree();
+      return hasFormatting(nodes) ? htmlDocument(nodes) : null;
+    },
     snapshot: () => (plain ? `p:${area.value}` : `r:${toHtml(tree())}`),
     focusStart() {
       const target = plain ? area : box;

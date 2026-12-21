@@ -285,7 +285,9 @@ try {
     const decoded = raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     const content = decoded.slice(decoded.indexOf('\r\n\r\n'))
       .split(/\r?\n/).filter((l) => !/^(Subject|From|Date|To|Content-[A-Za-z-]+): |filename/.test(l)).join('\n')
-    if (mode === 'plain') {
+    if (mode === 'plain' || key === 'f') {
+      // a forward has no quote marks, so in the formatted body it has no
+      // formatting either, and a message with none stays one text/plain part
       ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
         `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
     } else {
@@ -293,7 +295,7 @@ try {
       const html = content.slice(content.indexOf('<!DOCTYPE html>'))
       const tags = [...html.matchAll(/<\/?([a-zA-Z0-9]+)/g)].map((m) => m[1].toLowerCase())
       ok(saved.length === 1 && raw.includes('text/plain') && /text\/html/i.test(raw) && html.includes('Visible text of the message.') && noMarkup(content)
-        && tags.every((t) => ['html', 'head', 'meta', 'body', 'div', 'br', 'blockquote'].includes(t)),
+        && tags.includes('blockquote') && tags.every((t) => ['html', 'head', 'meta', 'body', 'div', 'br', 'blockquote'].includes(t)),
         `${prefix} the saved draft's HTML is the composer's own (${[...new Set(tags)].join(' ')}): the message as text, no remote address, href or style`)
     }
     await p.waitForTimeout(300)

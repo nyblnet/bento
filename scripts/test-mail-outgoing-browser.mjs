@@ -235,8 +235,12 @@ try {
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
     await p.fill('.mv-compose .mv-compose-text', text)
+    await boldAll()
     await p.locator('.mv-compose button', { hasText: 'Download .eml' }).click()
   })
+  // a draft with no formatting is one text/plain part: bold it, so the draft
+  // has an HTML part for the token rows to cover
+  const boldAll = async () => { await p.keyboard.press('Control+a'); await p.keyboard.press('Control+b') }
   await hold(p)
   await openEml(eml('clean body', 'clean file'))
   ok((await saveEml()).made === 1 && (await saveFile()).made === 1, 'control: a clean message and a clean attachment are saved')
@@ -252,6 +256,7 @@ try {
   ok(/^Content-Type: multipart\/alternative;/m.test(draftFile) && draftFile.includes('Content-Type: text/html; charset=utf-8'),
     'and it is the formatted body: a plain part and an HTML part, so the token row below covers the HTML part too')
   await p.fill('.mv-compose .mv-compose-text', `a draft \u00fc ${TOKEN}`)
+  await boldAll()
   const draft = await made(() => p.locator('.mv-compose button', { hasText: 'Download .eml' }).click())
   ok(draft.made === 0 && draft.alert.up && draft.alert.text.includes('message') && !PIECES.some((x) => draft.alert.text.includes(x)) && await p.locator('.mv-compose').count() === 1,
     'a draft as .eml: not downloaded, and the draft stays open')

@@ -19,7 +19,14 @@
 //      Reopening the draft shows the bold, the link and the list.
 //   4. Download .eml from the reopened draft gives the same two parts.
 //   5. Plain text turns formatting into marks, and back; a reply quotes the
-//      message as text in a quote; the shortcut sheet lists the keys.
+//      message as text in a quote.
+//   6. Editing holds together: a message with no formatting stays one
+//      text/plain part (its "-- " intact); ⌘Z takes a whole paste back; Esc
+//      in the link box keeps the selection; a link is edited and ⌘Z undoes
+//      that; a drag within the text moves words. A 5,000-paragraph paste
+//      lands in well under the half minute the editor's own insertion took.
+//   7. A draft in the file whose HTML is hostile reopens with only the
+//      allowlist and requests nothing; the shortcut sheet lists the keys.
 import { readFileSync } from 'node:fs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -38,6 +45,9 @@ const HOSTILE = `<meta charset="utf-8"><style>@import url(https://css.example/a.
 <ul><li>item <i>one</i></li></ul><table background="https://tbl.example/t.png"><tr><td>cell</td></tr></table>
 <noscript><p title="</noscript><img src=https://mxss.example/x onerror=window.PWNED=1>"></p></noscript>`
 
+// how long a row waits for a load that should not happen; the control row at
+// the end waits the same and must see one, so a slower machine fails loudly
+const WAIT_FOR_LOADS = 400
 const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'A', 'UL', 'OL', 'LI', 'P', 'BR', 'BLOCKQUOTE'])
 const qp = (s) => s.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
 const partOf = (raw, type) => {
@@ -137,7 +147,7 @@ try {
     dt.setData('text/plain', 'plain')
     box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   }, HOSTILE)
-  await p.waitForTimeout(800)
+  await p.waitForTimeout(WAIT_FOR_LOADS)
   const after = await p.evaluate((allowed) => {
     const box = document.querySelector('.mv-rt-body')
     const tags = new Set(), attrs = new Set()
@@ -217,6 +227,156 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(200)
 
+  H('editing holds together')
+  const compose = async (subject) => {
+    await p.locator('.mv-side-item', { hasText: 'Inbox' }).first().click()
+    await p.locator('.mv-list-title').click().catch(() => {})
+    await p.keyboard.press('c')
+    await p.waitForSelector('.mv-compose .mv-rt-body')
+    await p.keyboard.type('you@example.com')
+    await p.keyboard.press('Tab')
+    await p.keyboard.press('Tab')
+    await p.keyboard.type(subject)
+    await p.keyboard.press('Tab')
+  }
+  const bodyHtml = () => p.evaluate(() => document.querySelector('.mv-compose .mv-rt-body').innerHTML)
+  const stored = (subject) => p.evaluate((s) => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.find((m) => m.sum.subject === s)?.raw ?? '', subject)
+  await compose('No formatting')
+  await p.keyboard.type('Just words')
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('-- ')
+  await p.keyboard.press('Shift+Enter')
+  await p.keyboard.type('Sig')
+  await p.keyboard.press('Control+Enter')
+  await p.waitForSelector('.mv-compose', { state: 'detached' })
+  const unformatted = await stored('No formatting')
+  ok(/^Content-Type: text\/plain; charset=utf-8/m.test(unformatted) && !/multipart|text\/html/i.test(unformatted),
+    'a message with no formatting is saved as one text/plain part, as before')
+  ok(/^-- (?:=20)?\r?$/m.test(unformatted.replace(/--=20/g, '-- ')), 'and the signature line keeps its "-- " (its space is what marks a signature)')
+
+  await compose('Undo a paste')
+  await p.keyboard.type('Before')
+  const beforePaste = await bodyHtml()
+  await p.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData('text/html', '<p>one <b>bold</b></p><p>two</p><ul><li>three</li></ul>')
+    dt.setData('text/plain', 'one bold two three')
+    document.querySelector('.mv-compose .mv-rt-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  const pasted = await bodyHtml()
+  await p.keyboard.press('Control+z')
+  const undone = await bodyHtml()
+  ok(pasted.includes('<b>bold</b>') && pasted.includes('three') && undone === beforePaste,
+    `⌘Z takes a whole pasted block back, every paragraph of it (${JSON.stringify(undone)})`)
+  await p.keyboard.press('Control+Shift+z')
+  ok(await bodyHtml() === pasted, 'and ⇧⌘Z puts it back')
+
+  await p.keyboard.press('Control+End')
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('anchor')
+  await p.keyboard.press('Shift+Home')
+  await p.keyboard.press('Control+k')
+  await p.waitForSelector('.mv-linkdlg')
+  await p.keyboard.press('Escape')
+  await p.waitForSelector('.mv-linkdlg', { state: 'detached' })
+  await p.waitForTimeout(50)
+  ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rt-body') && String(getSelection()) === 'anchor'),
+    'Esc in the link box goes back to the text with the words still selected')
+  await p.keyboard.press('Control+k')
+  await p.waitForSelector('.mv-linkdlg')
+  await p.keyboard.type('a@example.com')
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.mv-linkdlg', { state: 'detached' })
+  await p.waitForFunction(() => document.querySelector('.mv-compose .mv-rt-body a'))
+  await p.keyboard.press('ArrowLeft')
+  await p.keyboard.press('Control+k')
+  await p.waitForSelector('.mv-linkdlg')
+  await p.keyboard.press('Control+a')
+  await p.keyboard.type('example.org')
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.mv-linkdlg', { state: 'detached' })
+  await p.waitForTimeout(50)
+  const hrefs = async () => p.evaluate(() => [...document.querySelectorAll('.mv-compose .mv-rt-body a')].map((a) => `${a.textContent}=${a.getAttribute('href')}`))
+  const edited = await hrefs()
+  await p.keyboard.press('Control+z')
+  const editUndone = await hrefs()
+  ok(JSON.stringify(edited) === '["anchor=https://example.org/"]' && JSON.stringify(editUndone) === '["anchor=mailto:a@example.com"]',
+    `⌘K on a link edits it, and ⌘Z takes the edit back (${JSON.stringify(edited)} then ${JSON.stringify(editUndone)})`)
+
+  await p.evaluate(() => {
+    const t = document.querySelector('.mv-compose .mv-rt-body p').firstChild
+    const r = document.createRange()
+    r.setStart(t, 0); r.setEnd(t, 6)
+    getSelection().removeAllRanges(); getSelection().addRange(r)
+  })
+  const from = await p.locator('.mv-compose .mv-rt-body p').first().boundingBox()
+  const to = await p.locator('.mv-compose .mv-rt-body a').boundingBox()
+  await p.mouse.move(from.x + 8, from.y + from.height / 2)
+  await p.mouse.down()
+  await p.mouse.move(from.x + 30, from.y + from.height / 2, { steps: 4 })
+  await p.mouse.move(to.x + to.width + 4, to.y + to.height / 2, { steps: 8 })
+  await p.mouse.up()
+  await p.waitForTimeout(100)
+  const dragged = await p.evaluate(() => document.querySelector('.mv-compose .mv-rt-body').textContent)
+  ok(dragged.split('Before').length === 2 && !dragged.startsWith('Before'), `dragging words within the text moves them, it does not copy them (${JSON.stringify(dragged)})`)
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-dialog .mv-danger', { hasText: 'Discard' }).click().catch(() => {})
+  await p.waitForSelector('.mv-compose', { state: 'detached' })
+
+  H('a long paste')
+  await compose('Long paste')
+  await p.keyboard.type('abcdef')
+  for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowLeft')
+  const pasteTimed = (type, data) => p.evaluate(([type, data]) => {
+    const dt = new DataTransfer()
+    dt.setData(type, data)
+    const t0 = performance.now()
+    document.querySelector('.mv-compose .mv-rt-body').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    return performance.now() - t0
+  }, [type, data])
+  const htmlMs = await pasteTimed('text/html', Array.from({ length: 5000 }, (_, i) => `<p>line ${i} <b>x</b></p>`).join(''))
+  await p.keyboard.type('Z')
+  const longPaste = await p.evaluate(() => {
+    const ps = [...document.querySelectorAll('.mv-compose .mv-rt-body > p')].map((x) => x.textContent)
+    return { n: ps.length, first: ps.slice(0, 2), last: ps.slice(-2), b: document.querySelectorAll('.mv-compose .mv-rt-body b').length }
+  })
+  ok(htmlMs < 2000 && JSON.stringify(longPaste.first) === '["abc","line 0 x"]' && JSON.stringify(longPaste.last) === '["line 4999 xZ","def"]' && longPaste.b === 5000,
+    `a 5,000-paragraph paste lands in ${Math.round(htmlMs)} ms (bound 2,000), at the caret, the line split around it (${JSON.stringify(longPaste)})`)
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('Delete')
+  const textMs = await pasteTimed('text/plain', Array.from({ length: 5000 }, (_, i) => `plain ${i}`).join('\n'))
+  const plainLines = await p.evaluate(() => [...document.querySelectorAll('.mv-compose .mv-rt-body p')].length)
+  ok(textMs < 2000 && plainLines === 5000, `and 5,000 lines of plain text in ${Math.round(textMs)} ms, a paragraph each (${plainLines})`)
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-dialog .mv-danger', { hasText: 'Discard' }).click().catch(() => {})
+  await p.waitForSelector('.mv-compose', { state: 'detached' })
+
+  H('a hostile draft in the file')
+  requests.length = 0
+  await p.evaluate((html) => {
+    const raw = ['From: Me <me@example.com>', 'To: you@example.com', 'Subject: Planted draft', 'Message-ID: <planted@x>', 'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary="zz"', '', '--zz', 'Content-Type: text/plain; charset=utf-8', '', 'plain', '--zz',
+      'Content-Type: text/html; charset=utf-8', '', html, '--zz--', ''].join('\r\n')
+    const d = JSON.parse(JSON.stringify(window.bento.doc))
+    d.folders.find((f) => f.role === 'drafts').messages.push({ id: 'm-planted', raw, sum: { from: 'me@example.com', fromName: '', to: [], subject: 'Planted draft', date: 1, snippet: '', msgid: 'planted@x', refs: [], att: 0, cal: false }, flags: { seen: true, draft: true }, labels: [], added: 1 })
+    window.bento.loadDoc(JSON.stringify(d))
+    window.bento.show('mail')
+  }, HOSTILE)
+  await p.locator('.mv-side-item', { hasText: 'Drafts' }).first().click()
+  await p.locator('.mv-row', { hasText: 'Planted draft' }).click()
+  await p.waitForSelector('.mv-compose .mv-rt-body')
+  await p.waitForTimeout(WAIT_FOR_LOADS)
+  const planted = await p.evaluate((allowed) => {
+    const box = document.querySelector('.mv-compose .mv-rt-body')
+    return { bad: [...box.querySelectorAll('*')].filter((n) => !allowed.includes(n.tagName) || [...n.attributes].some((a) => !(n.tagName === 'A' && a.name === 'href'))).map((n) => n.tagName),
+      hrefs: [...box.querySelectorAll('a')].map((a) => a.getAttribute('href')), text: box.textContent, pwned: typeof window.PWNED }
+  }, [...ALLOWED])
+  ok(planted.bad.length === 0 && JSON.stringify(planted.hrefs) === '["https://good.example/page"]' && planted.text.includes('Pasted bold') && planted.pwned === 'undefined',
+    `a draft whose HTML is hostile reopens with only the allowlist (${JSON.stringify(planted)})`)
+  ok(requests.length === 0, `and reopening it requested nothing (${JSON.stringify(requests)})`)
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(200)
+
   H('the sheet')
   await p.evaluate(() => document.activeElement?.blur())
   await p.keyboard.press('?')
@@ -229,7 +389,7 @@ try {
   H('control: the instrument sees a load')
   requests.length = 0
   await p.evaluate((html) => { const d = document.createElement('div'); d.innerHTML = html; d.hidden = true; document.body.append(d) }, HOSTILE)
-  await p.waitForTimeout(800)
+  await p.waitForTimeout(WAIT_FOR_LOADS)
   ok(requests.some((u) => u.includes('img.example')), `the same markup put into the page the ordinary way IS requested (${requests.length} requests)`)
 } finally {
   await browser.close()

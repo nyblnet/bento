@@ -262,7 +262,7 @@ const esc = (s: string): string => {
  *  no attribute but a checked href, every
  *  character of text escaped. The href is checked again here, so a tree
  *  built by hand cannot carry a bad one out. */
-export function toHtml(nodes: RNode[]): string {
+export function toHtml(nodes: RNode[], opts: { editor?: boolean } = {}): string {
   let out = '';
   for (const n of nodes) {
     if (typeof n === 'string') { out += esc(n); continue; }
@@ -270,13 +270,15 @@ export function toHtml(nodes: RNode[]): string {
     if (n.tag === 'br') { out += '<br>'; continue; }
     if (n.tag === 'a') {
       const href = safeHref(n.href);
-      out += href ? `<a href="${esc(href)}">${toHtml(n.kids)}</a>` : toHtml(n.kids);
+      out += href ? `<a href="${esc(href)}">${toHtml(n.kids, opts)}</a>` : toHtml(n.kids, opts);
       continue;
     }
-    const inner = toHtml(n.kids);
+    const inner = toHtml(n.kids, opts);
     // a line is a <div>, as mail programs write one: a <p> would need a
-    // style to lose its margins, and a reader may drop the style
-    const name = n.tag === 'p' ? 'div' : n.tag;
+    // style to lose its margins, and a reader may drop the style. Into the
+    // editor (`editor`) a line goes as the <p> it keeps, so what a paste
+    // inserts needs no renaming afterwards, which would break its undo.
+    const name = n.tag === 'p' && !opts.editor ? 'div' : n.tag;
     out += `<${name}>${n.tag === 'p' && !inner ? '<br>' : inner}</${name}>`;
   }
   return out;
@@ -340,7 +342,9 @@ function blockLines(nodes: RNode[], m: Marks): string[] {
     let s = inlineText(run, m);
     run = [];
     if (s.endsWith('\n')) s = s.slice(0, -1);      // a trailing <br> ends the line, it adds none
-    out.push(...s.split('\n').map((l) => l.replace(/[ \t]+$/, '')));
+    // trailing spaces go, but the signature line "-- " keeps its space: it
+    // is what tells a reader where the signature starts
+    out.push(...s.split('\n').map((l) => (l === '-- ' ? l : l.replace(/[ \t]+$/, ''))));
   };
   for (const n of nodes) {
     if (!isBlock(n)) { run.push(n); continue; }

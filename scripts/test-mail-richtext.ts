@@ -147,6 +147,8 @@ eq(toText(rich), [
 eq(toText([{ tag: 'p', kids: [{ tag: 'b', kids: ['a ', { tag: 'b', kids: ['b'] }] }] }]), '*a b*', 'bold inside bold is marked once');
 eq(toText([{ tag: 'p', kids: ['x', { tag: 'br', kids: [] }] }]), 'x', 'a trailing <br> (the editor\'s placeholder) adds no line');
 eq(toText([{ tag: 'a', href: 'javascript:alert(1)', kids: ['x'] }]), 'x', 'a bad href is not written into the text either');
+eq(toText([{ tag: 'p', kids: ['Thanks   '] }, { tag: 'p', kids: ['--\u00a0', { tag: 'br', kids: [] }, 'Ann'] }]), 'Thanks\n-- \nAnn',
+  'trailing spaces go, but the signature line keeps its "-- " (typed, its space is a no-break space)');
 const plainIn = 'Hi,\n\nthanks.\n\nOn Mon, Ann wrote:\n> first\n> > older\n>\n> last';
 eq(toText(fromText(plainIn)), plainIn, 'plain text into the tree and back is unchanged, quotes included');
 eq(fromText('a\n> q')[1], { tag: 'blockquote', kids: [{ tag: 'p', kids: ['q'] }] }, 'quoted lines become a quote');

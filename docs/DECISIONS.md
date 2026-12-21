@@ -18695,9 +18695,9 @@ and its mutant rig.
   "- " and "1. " items, "> " quotes), then text/html with a line written as
   `<div>` and no `<style>`. A message with neither formatting nor HTML stays
   one text/plain part. http: links are not kept (https: and mailto: only).
-- **Replies and forwards still quote text.** The quote is the message's text
-  in a `<blockquote>`; nothing from a received message's markup reaches the
-  composer. This refines the 2026-11-30 "the composer has no HTML" line: the
+- **Replies and forwards still quote text.** A reply's quote is the message's
+  text in a `<blockquote>`; a forward carries the message's text as lines;
+  nothing from a received message's markup reaches the composer. This refines the 2026-11-30 "the composer has no HTML" line: the
   composer now has HTML, only its own.
 - **Formatting keys run only inside the formatted body** and stop there
   (`stopPropagation`): ⌘K there is "link". An app-wide ⌘K (a command palette)
@@ -18705,3 +18705,10 @@ and its mutant rig.
   in a field keeps its meaning. The keys are Command entries (`compose.*`),
   listed in the sheet. Plain text is a per-device choice (localStorage), never
   in the file.
+- **Every insertion takes the allowlist road, a drag within the text too.**
+  A drag that starts in the text is read through the allowlist like any drop
+  and then removed from where it was (a move); the browser's own drop never
+  runs, so no flag can let outside markup in. A paste goes in through the
+  editor's own insertion so ⌘Z takes it back whole, except past 200
+  paragraphs, where that insertion slows with their square (5,000 took half
+  a minute) and the same nodes go in directly, without an undo step.
