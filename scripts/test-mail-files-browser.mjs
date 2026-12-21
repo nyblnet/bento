@@ -85,7 +85,9 @@ try {
 
   H('the starter mailbox')
   await p.keyboard.press('Shift+F')
-  await filesDone(p)
+  const shown = await filesDone(p).then(() => true, () => false)
+  ok(shown, 'Shift+F opens the Files view')
+  if (!shown) throw new Error('no Files view: the rows after this one cannot run')
   ok(JSON.stringify(await names(p)) === JSON.stringify(['thursday-notes.txt']), `Shift+F opens Files, with the starter's one attachment (${JSON.stringify(await names(p))})`)
   ok(await p.locator('.mvf-side[aria-current="true"]').count() === 1, 'and Files is the current entry in the sidebar')
   const sheet = await p.evaluate(() => window.bento.commands.all().filter((c) => ['mail.files', 'mail.files-save'].includes(c.id)).map((c) => c.keys?.join()))
@@ -260,6 +262,8 @@ try {
   await p.waitForTimeout(200)
   ok(requests.length === 0, `nothing was requested (${JSON.stringify(requests.slice(0, 3))})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+} catch (e) {
+  ok(false, `the rig ran to its end (${e.message.split('\n')[0]})`)
 } finally {
   await browser.close()
 }
