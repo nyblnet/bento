@@ -169,6 +169,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
 | `src/inkbar.ts` | The drawing tools' bar: tool, colour and size. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
+| `src/presentplan.ts` | What a drawing presented as a talk is: its steps in reading order, the camera for each, and the move between them. Pure. |
+| `src/present.ts` | Presenting: the layer over the canvas that takes every input, the controls, the veil, the laser. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with: a short tour, in the reader's language. |
 | `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions), and a tidy tree for mind maps: boxes in, corners out. Pure, deterministic, integer. |
@@ -193,6 +195,7 @@ node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-sync.ts      # the sync binding: frozen names, seeded convergence, the remote path
+node scripts/test-draw-present.ts   # a drawing presented: the order of its steps and the camera
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be
@@ -273,6 +276,27 @@ one that would replace it, so opening locks it, and Replace from JSON,
 in items and pages, never a rule number. Builds from before this did not check
 Replace from JSON.
 
+## Presenting
+
+Present (F5, Ctrl/⌘+Enter, the bar's button or More) shows the drawing as a
+talk. The steps are the frames of each page in reading order, rows from the
+top and then left to right, and a page with no frames is one step, shown
+whole; an empty page is left out. The order is worked out from where the
+frames are, never stored, so every reader of a drawing sees the same talk.
+Each step is fitted and centred, with the frame's title on screen and the
+rest of the board veiled in its own colour. The camera glides between steps
+on one page and cuts across pages or with reduced motion.
+
+Arrows, Space, Page Up and Down, Backspace, Home and End move through it; a
+number and Enter jumps; a click goes on; on a phone a swipe goes on or back
+and a tap on the left third goes back. F5 (and Ctrl/⌘+Enter, the button and
+More) starts at the first step of the page that is open, so a talk can be
+picked up on page three; Shift+F5 starts at the frame in view.
+L turns on a laser pointer, drawn over the screen and never in the drawing;
+F toggles fullscreen. Escape ends it and puts back the page, camera and
+selection there were. While presenting, a layer over the canvas takes every
+pointer, key, clipboard and drop event, so nothing can edit the drawing.
+
 ## Phone width
 
 At 700 px and narrower the chrome changes; wider, it does not. `styles.css`
@@ -335,6 +359,9 @@ script or a test harness can tell at once what state the file is in:
 | `templates.open()` | Open the templates gallery. |
 | `templates.insert(id)` | Insert a template (`'flowchart'`, `'swimlane'`, `'org'`, `'retro'`, `'kanban'`, `'journey'`, `'mindmap'`, `'architecture'`, `'erd'`), as the gallery does. Returns `{ pageId, ids }`, or `null` when the drawing is locked. |
 | `fit()` | Zoom to show the whole page. |
+| `present(at = 0)` | Present from step `at` (0-based), `'here'` for the frame in view, or `'page'` for the open page's first step (what F5 does). Already presenting, go to that step. `false` if there is nothing to present. |
+| `presenting()` | The talk under way, `{ step, steps, pageId, frameId, moving, laser }`, or `null`. |
+| `presenter` | The presenter itself (`next()`, `prev()`, `go(i)`, `exit()`, `setLaser(on)`). Internal, and likely to change. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
 | `sync` | The live-collaboration session, or `null` for a copy that may send nothing. Internal, and likely to change. |
 | `live()` | The live connection in one word: `'off'`, `'connecting'`, `'live'`, `'viewer'` or `'offline'`. |

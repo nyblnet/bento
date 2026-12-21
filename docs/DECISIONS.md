@@ -19306,3 +19306,50 @@ losses listed, one undo step). What it settles beyond them:
   the menu entry as a command; it needs no key.
 
 Guarded by `scripts/test-draw-excalidraw.ts` and section AB of
+## 2026-12-21 — bento/draw: presenting a drawing
+
+
+- **The steps are computed, never stored.** A page with frames gives its
+  frames, one without gives itself whole, an empty page nothing; pages keep
+  their order. Frames are read in rows from the top, then left to right: a
+  frame joins a row when its top is above the middle of the row's shortest
+  frame so far, ties go by position and then id, never by storage order, so
+  every reader and every replica of a shared drawing sees the same talk
+  (`draw/src/presentplan.ts`). An explicit order, if one is ever wanted, is a
+  later additive field on a frame (`order`), read before position; nothing
+  writes one today.
+- **Presenting is the canvas through a camera**, never a second renderer: a
+  step looks exactly as the board does. A layer over the canvas takes every
+  pointer, wheel, key, clipboard and drop event while it is up, so the
+  drawing cannot be edited and undo does not move. Leaving puts back the
+  page, camera and selection exactly; the reader's kept view is not touched
+  by the talk.
+- **The camera always arrives.** Moves are a local requestAnimationFrame
+  tween (not the kernel's anim.ts), and their end is also set by a timer,
+  on visibilitychange and on any next move, because a hidden tab runs no
+  frames. Reduced motion, and a step on another page, cut.
+- **Keys.** F5 presents from the open page's first step (amended below)
+  and Shift+F5 from the frame in view; Ctrl/⌘+Enter starts and ends it where F5 is the hardware's.
+  None of the three is taken in `draw/src/commands.ts` on
+  `claude/draw-commands`; when that registry lands they become one command
+  there. While presenting, L is the laser and F fullscreen, inside the layer
+  only, so they do not collide with the editor's L (connector) and F (frame).
+- **The laser is screen space and session state**: a dot and a fading trail
+  over the screen, never in the world, the drawing or a save.
+
+Guarded by `scripts/test-draw-present.ts` and section AA of
+
+## 2026-12-21 — bento/draw: F5 presents from the open page
+
+Provisional (recommended). Amends the "Keys" bullet of "presenting a drawing" above.
+
+- **F5 starts at the first step of the page that is open**, not at the
+  drawing's first step: on page three of a long drawing, F5 picks the talk up
+  there. On an empty page it starts at the next page that has a step, else
+  the first step there is (`stepOfPage` in `draw/src/presentplan.ts`).
+  Shift+F5 is unchanged (the frame in view). Ctrl/⌘+Enter, the bar's Present
+  button and More's "Present (F5)" do what F5 does. `bento.present()` keeps
+  its numeric default (step 0) for scripts; `'page'` asks for the F5 start.
+  A command registry taking over F5 must keep this.
+
+Guarded by `scripts/test-draw-present.ts` (PAGE) and section AA of

@@ -263,6 +263,25 @@
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD).
 // Both say what they did not run.
+//  AA. PRESENTING. F5 shows the frames in reading order, not storage order,
+//      each centred and fitted with padding, its title on screen, the chrome
+//      gone and the canvas filling the screen; the camera travels there, and
+//      cuts with reduced motion or across pages; with no animation frames (a
+//      hidden tab) it still arrives. Every way to move (arrows, Space, Page
+//      keys, Backspace, Home, End, a number and Enter, a click, a swipe at
+//      360 px) goes where it should. Nothing edits the drawing: a drag, a
+//      double-click, typing, Delete, undo, select all, duplicate, a tool key
+//      or a paste leave it and its undo depth as they were. The laser dot is
+//      at the pointer in screen space, a click with it on points instead of
+//      going on, and it is in neither the drawing nor the saved file. Escape
+//      puts back the camera, page and selection exactly. A page without
+//      frames is one step, whole; F5 on another page starts at that page's
+//      first step; Shift+F5 starts at the frame in view;
+//      Ctrl+Enter starts and ends it; F5 in the middle of a drag puts the
+//      drag back and the rest of it moves nothing; an empty drawing says why
+//      it is not presented. No request, no page error. (Chromium only.)
+// those sections, by hand (a list with a comma, DRAW_SECTIONS=AA,J, picks by
+// whole name). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -413,6 +432,14 @@
 //      skip excalidraw.paste -> AB goes red (sticky notes, not shapes); in
 //      io/excalidraw.ts, pin an end at every fixedPoint -> AB goes red (the
 //      line starts in the middle of its box).
+//  AA. in present.ts: do not stop a key in onKey (undo reaches the store);
+//      leave out setCamera(saved.cam) in exit(); drop the timer that settles a
+//      move; ignore prefers-reduced-motion; draw the laser dot inside the
+//      canvas's world; leave out cancelDrag() in start(); in presentplan.ts
+//      sort frames by storage order or drop
+//      TITLE_ROOM; in main.ts start F5 at step 0 instead of 'page' -> AA goes
+//      red. (The two in presentplan.ts also turn scripts/test-draw-present.ts
+//      red, as does making stepOfPage return 0.)
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -5319,6 +5346,327 @@ try {
     }
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────── AA. presenting
+  if (section('AA. presenting')) {
+    const talk = {
+      format: 'bento/draw', version: 1, docId: '7d1f0c2e-3b4a-4c5d-8e6f-a1b2c3d4e5f6', title: 'Talk', router: 2,
+      pages: [
+        { id: 'p1', name: 'Board', shapes: [
+          // stored out of reading order on purpose
+          { id: 'f3', kind: 'frame', x: 100, y: 800, w: 700, h: 450, text: 'Three' },
+          { id: 'f2', kind: 'frame', x: 1000, y: 40, w: 600, h: 400, text: 'Two' },
+          { id: 'f1', kind: 'frame', x: 0, y: 0, w: 800, h: 500, text: 'One' },
+          { id: 's1', kind: 'process', x: 200, y: 200, w: 160, h: 80, text: 'Inside one' },
+          { id: 's2', kind: 'process', x: 1200, y: 200, w: 160, h: 80, text: 'Inside two' },
+          { id: 'e1', kind: 'edge', from: { el: 's1', x: 360, y: 240 }, to: { el: 's2', x: 1200, y: 240 } },
+        ] },
+        { id: 'p2', name: 'Notes', shapes: [
+          { id: 'n1', kind: 'sticky', x: 0, y: 0, w: 176, h: 176, text: 'No frames here' },
+          { id: 'n2', kind: 'sticky', x: 900, y: 500, w: 176, h: 176, text: 'The whole page is one step' },
+        ] },
+      ],
+    }
+    // a build without presenting answers null here, so its rows go red rather than the rig stopping
+    const state = (p) => p.evaluate(() => window.bento.presenting?.() ?? null)
+    const settled = (p) => p.waitForFunction(() => { const s = window.bento.presenting?.(); return !s || !s.moving }, null, { timeout: 5000 })
+    /** where an item is on screen against the viewport: its margins on each side */
+    const margins = async (p, id) => {
+      const r = await rectOf(p, id)
+      const it = await item(p, id)
+      const vw = await p.evaluate(() => [innerWidth, innerHeight])
+      // the zoom, from the item's size on screen; a frame's title needs 26 page px above it
+      return r && { l: r.x, r: vw[0] - (r.x + r.w), t: r.y, b: vw[1] - (r.y + r.h), w: r.w, h: r.h, vw, room: it?.text ? 26 * (r.w / it.w) : 0 }
+    }
+    const centredFit = (m, label) => {
+      const pad = Math.max(16, Math.min(64, Math.min(m.vw[0], m.vw[1]) * 0.05))
+      ok(!!m && near(m.l, m.r, 2) && near(m.t, m.b, 2), `${label}: centred on the screen (margins l ${m?.l.toFixed(1)} r ${m?.r.toFixed(1)} t ${m?.t.toFixed(1)} b ${m?.b.toFixed(1)})`)
+      // fitted: whole, clear of the padding, and as large as fits on one axis
+      // (above, the title's room of 26 page px at this zoom)
+      const side = m ? Math.min(m.l, m.r) : -1, end = m ? Math.min(m.t, m.b) - m.room : -1
+      ok(!!m && side >= pad - 1.5 && end >= pad - 1.5 && (near(side, pad, 2) || near(end, pad, 2)),
+        `${label}: fitted, as large as fits inside ${Math.round(pad)} px of padding and its title's room (sides ${side.toFixed(1)}, ends ${end.toFixed(1)})`)
+    }
+
+    const { ctx, p, requests, errors } = await fresh()
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(talk))
+    await frames(p)
+    // something to undo, a selection, and a camera of the reader's own
+    await p.evaluate(() => { window.bento.add('rect', 400, 1000, 'undo me') })
+    await p.evaluate(() => { window.bento.select(['s1']); window.bento.canvas.setCamera({ x: -123.5, y: 45.25, z: 0.83 }) })
+    await frames(p)
+    const before = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth, cam: { ...window.bento.canvas.cam }, page: window.bento.store.pageId, sel: [...window.bento.store.selection] }))
+
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('F5')
+    const moving0 = await state(p)
+    ok(moving0?.step === 0 && moving0?.frameId === 'f1' && moving0?.steps === 4, `F5 presents from the first frame in reading order, 4 steps (${JSON.stringify(moving0)})`)
+    ok(moving0?.moving === true, 'and travels there: the camera moves, it does not cut')
+    await settled(p)
+    const chrome = await p.evaluate(() => {
+      const c = window.bento.canvas.root.getBoundingClientRect()
+      const bar = document.querySelector('.d-bar').getBoundingClientRect()
+      return { c: [c.x, c.y, c.width, c.height], v: [innerWidth, innerHeight], bar: bar.width * bar.height, sel: window.bento.store.selection.size }
+    })
+    ok(chrome.c[0] === 0 && chrome.c[1] === 0 && chrome.c[2] === chrome.v[0] && chrome.c[3] === chrome.v[1] && chrome.bar === 0,
+      `the canvas fills the screen and the chrome is gone (${JSON.stringify(chrome)})`)
+    ok(chrome.sel === 0, 'nothing is shown selected while presenting')
+    centredFit(await margins(p, 'f1'), 'frame One')
+    const title = await p.evaluate(() => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'f1')
+      const t = n && [...n.querySelectorAll('text')].find((x) => x.textContent.includes('One'))
+      const r = t?.getBoundingClientRect()
+      return r && { top: r.top, bottom: r.bottom }
+    })
+    ok(!!title && title.top >= 0 && title.bottom < 200, `its title is on screen (${JSON.stringify(title)})`)
+    const counter = await p.evaluate(() => [document.querySelector('.dp-count')?.textContent, document.querySelector('.dp-name')?.textContent])
+    ok(counter[0] === '1 of 4' && counter[1] === 'One', `the counter says where the talk is (${JSON.stringify(counter)})`)
+
+    await p.keyboard.press('ArrowRight')
+    await settled(p)
+    ok((await state(p))?.frameId === 'f2', 'Right goes to frame Two, the next in reading order')
+    centredFit(await margins(p, 'f2'), 'frame Two')
+    await p.keyboard.press('ArrowLeft')
+    await settled(p)
+    ok((await state(p))?.frameId === 'f1', 'Left comes back to frame One')
+    for (const [key, want] of [['Space', 'f2'], ['PageDown', 'f3'], ['PageUp', 'f2'], ['Backspace', 'f1'], ['ArrowDown', 'f2'], ['ArrowUp', 'f1']]) {
+      await p.keyboard.press(key)
+      await settled(p)
+      const s = await state(p)
+      ok(s?.frameId === want, `${key} goes to ${want} (${s?.frameId})`)
+    }
+    await p.keyboard.press('3')
+    await p.keyboard.press('Enter')
+    await settled(p)
+    ok((await state(p))?.frameId === 'f3', '3 then Enter jumps to the third step')
+    await p.keyboard.press('Home')
+    await settled(p)
+    ok((await state(p))?.step === 0, 'Home goes to the first step')
+
+    // the drawing cannot be edited: not by a drag, keys, the clipboard or a click
+    const inside = await midOf(p, 's1')
+    await drag(p, inside, { x: inside.x + 220, y: inside.y + 140 }, 8)
+    await settled(p)
+    for (const key of ['Delete', 'Control+z', 'Meta+z', 'Control+a', 'Control+d', 'r', 'ArrowRight', 'ArrowLeft', 'Control+Shift+z']) { await p.keyboard.press(key); await frames(p) }
+    await p.evaluate(() => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', 'pasted while presenting')
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    })
+    await p.mouse.dblclick(inside.x, inside.y)
+    await settled(p)
+    await p.keyboard.type('typed')
+    await p.keyboard.press('Home')
+    await settled(p)
+    const still = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth, editing: !!document.querySelector('.d-canvas textarea') }))
+    ok(still.json === before.json && still.depth === before.depth && !still.editing,
+      `a drag, Delete, undo, select all, duplicate, a tool key, a paste, a double-click and typing change nothing (undo depth ${before.depth} → ${still.depth})`)
+
+    // a click goes on; the laser does not
+    const c0 = (await state(p))?.step ?? NaN
+    await p.mouse.click(700, 300)
+    await settled(p)
+    ok((await state(p))?.step === c0 + 1, 'a click goes to the next step')
+    await p.keyboard.press('l')
+    await p.mouse.move(300, 320)
+    await p.mouse.move(310, 330)
+    await frames(p)
+    const dot = await p.evaluate(() => {
+      const d = document.querySelector('.dp-dot')
+      const r = d?.getBoundingClientRect()
+      return d ? { x: r.x + r.width / 2, y: r.y + r.height / 2, on: d.classList.contains('on'), inWorld: !!d.closest('.d-world'), laser: window.bento.presenting().laser } : { on: false }
+    })
+    ok(dot.on && dot.laser && near(dot.x, 310, 1) && near(dot.y, 330, 1) && !dot.inWorld, `L shows a laser dot at the pointer, in screen space (${JSON.stringify(dot)})`)
+    const s1 = (await state(p))?.step ?? NaN
+    await p.mouse.click(310, 330)
+    await frames(p)
+    ok((await state(p))?.step === s1, 'with the laser on a click points, it does not go on')
+    await p.keyboard.press('ArrowLeft')
+    await settled(p)
+    const dot2 = await p.evaluate(() => { const r = document.querySelector('.dp-dot')?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : { x: NaN, y: NaN } })
+    ok(near(dot2.x, dot.x, 0.5) && near(dot2.y, dot.y, 0.5), 'the dot stays where the pointer is while the board moves under it')
+    const file = await p.evaluate(() => window.bento.file())
+    const json = await p.evaluate(() => window.bento.serialize())
+    ok(json === before.json && !/dp-|laser/i.test(blockOf(file) ?? 'missing'), 'the laser and the talk are not in the drawing or the saved file')
+
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const after = await p.evaluate(() => ({
+      on: window.bento.presenting?.(), cam: { ...window.bento.canvas.cam }, page: window.bento.store.pageId, sel: [...window.bento.store.selection],
+      layer: !!document.querySelector('.dp-layer'), bar: document.querySelector('.d-bar').getBoundingClientRect().height,
+      focus: document.activeElement === window.bento.canvas.root, json: window.bento.serialize(), depth: window.bento.store.undoDepth,
+    }))
+    ok(after.on === null && !after.layer && after.bar > 0, 'Escape ends the talk and brings the chrome back')
+    ok(isDeepStrictEqual(after.cam, before.cam) && after.page === before.page && isDeepStrictEqual(after.sel, before.sel),
+      `and puts back the camera, page and selection exactly (${JSON.stringify([after.cam, after.page, after.sel])})`)
+    ok(after.focus && after.json === before.json && after.depth === before.depth, 'focus is on the canvas again, the drawing and its undo as they were')
+
+    // a page with no frames is one step, the whole page; pages cross by a cut
+    await p.keyboard.press('End')
+    await p.keyboard.press('F5')
+    await settled(p)
+    await p.keyboard.press('End')
+    await settled(p)
+    const end = await state(p)
+    const both = await p.evaluate(() => {
+      const r = (id) => { const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id); return n?.getBoundingClientRect() }
+      const a = r('n1'), b = r('n2')
+      return a && b && { l: a.left, t: a.top, r: innerWidth - b.right, b: innerHeight - b.bottom }
+    })
+    ok(end?.pageId === 'p2' && !end.frameId && end.step === 3 && !end.moving, `End goes to the page without frames, cut across pages (${JSON.stringify(end)})`)
+    ok(!!both && near(both.l, both.r, 3) && near(both.t, both.b, 3) && Math.min(both.l, both.r, both.t, both.b) >= 15, `the whole page is shown, centred (${JSON.stringify(both)})`)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok((await p.evaluate(() => window.bento.store.pageId)) === 'p1', 'leaving from another page comes back to the page there was')
+
+    // F5 on another page starts at that page's first step, not the drawing's;
+    // so does Ctrl+Enter, and leaving comes back to that page
+    await p.evaluate(() => { window.bento.store.openPage('p2'); window.bento.canvas.root.focus() })
+    await frames(p)
+    await p.keyboard.press('F5')
+    await settled(p)
+    const onP2 = await state(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Control+Enter')
+    await settled(p)
+    const onP2b = await state(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const backP2 = await p.evaluate(() => window.bento.store.pageId)
+    await p.evaluate(() => { window.bento.store.openPage('p1') })
+    await frames(p)
+    ok(onP2?.pageId === 'p2' && onP2.step === 3 && onP2b?.step === 3 && backP2 === 'p2',
+      `F5 (and Ctrl+Enter) on the second page starts at its first step, not the first page's (${JSON.stringify([onP2, onP2b?.step, backP2])})`)
+
+    // Shift+F5 from the frame in view; Mod+Enter starts and ends it as well
+    await p.evaluate(() => window.bento.canvas.fit({ x: 1000, y: 40, w: 600, h: 400 }))
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+F5')
+    await settled(p)
+    const here = await state(p)
+    await p.keyboard.press('Control+Enter')
+    await frames(p)
+    const ended = await state(p)
+    await p.keyboard.press('Control+Enter')
+    await settled(p)
+    const again = await state(p)
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(here?.frameId === 'f2' && ended === null && again?.step === 0 && (await state(p)) === null,
+      `Shift+F5 starts at the frame in view; Ctrl+Enter starts from the first and ends it (${JSON.stringify([here?.frameId, ended, again?.step])})`)
+
+    // the bar button, and reduced motion cuts
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.getByRole('button', { name: 'Present (F5)' }).click({ timeout: 3000 }).catch(() => {})
+    const cut = await state(p)
+    ok(cut?.step === 0 && cut.moving === false, `the bar's Present starts it; with reduced motion it cuts (${JSON.stringify(cut)})`)
+    centredFit(await margins(p, 'f1'), 'frame One, cut')
+    await p.keyboard.press('ArrowRight')
+    const cut2 = await state(p)
+    ok(cut2?.frameId === 'f2' && cut2.moving === false, 'and Right cuts to the next frame')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    if (await state(p)) {
+      // in fullscreen the browser takes Escape itself; the talk ends with it
+      await p.waitForFunction(() => !window.bento.presenting(), null, { timeout: 3000 }).catch(() => {})
+    }
+    ok((await state(p)) === null && (await p.evaluate(() => typeof window.bento.presenting)) === 'function', 'Escape ends it')
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+
+    // a hidden tab runs no frames: the camera still arrives
+    await p.evaluate(() => window.bento.present?.(0))
+    await settled(p)
+    const arrive = await p.evaluate(() => !window.bento.presenter ? {} : new Promise((done) => {
+      // freeze requestAnimationFrame, as a hidden tab does
+      const raf = window.requestAnimationFrame
+      window.requestAnimationFrame = () => 0
+      window.bento.presenter.next()
+      const t0 = performance.now()
+      const look = () => {
+        const s = window.bento.presenting()
+        if (!s.moving || performance.now() - t0 > 3000) { window.requestAnimationFrame = raf; done({ moving: s.moving, frameId: s.frameId, ms: Math.round(performance.now() - t0) }) } else setTimeout(look, 50)
+      }
+      look()
+    }))
+    ok(!arrive.moving && arrive.frameId === 'f2', `with no animation frames the camera still arrives (${JSON.stringify(arrive)})`)
+    centredFit(await margins(p, 'f2'), 'frame Two, without frames')
+    await p.evaluate(() => window.bento.presenter?.exit())
+
+    // F5 in the middle of a drag: the canvas still holds the pointer, so the
+    // rest of the drag must not move the shape under the talk, nor after it
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await p.evaluate(() => { window.bento.store.select([]); window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }) })
+    await frames(p)
+    const grab0 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth }))
+    const at1 = await midOf(p, 's1')
+    await p.mouse.move(at1.x, at1.y)
+    await p.mouse.down()
+    await p.mouse.move(at1.x + 20, at1.y + 10)
+    await p.mouse.move(at1.x + 40, at1.y + 20)
+    await p.keyboard.press('F5')
+    await frames(p)
+    for (let i = 1; i <= 6; i++) await p.mouse.move(at1.x + 40 + i * 30, at1.y + 20 + i * 10)
+    await p.mouse.up()
+    await frames(p)
+    const grab1 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth, on: !!window.bento.presenting() }))
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const grab2 = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth }))
+    ok(grab1.on && grab1.json === grab0.json && grab2.json === grab0.json && grab2.depth === grab0.depth,
+      `F5 mid-drag: the drag is put back and the rest of it moves nothing, during the talk or after (${JSON.stringify([grab0.depth, grab1.on, grab1.json === grab0.json, grab2.json === grab0.json, grab2.depth])})`)
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+
+    // the More menu has it too, and a drawing with nothing in it says so
+    await p.getByRole('button', { name: 'More' }).click()
+    const offered = await p.getByRole('menuitem', { name: /^Present/ }).count()
+    await p.keyboard.press('Escape')
+    ok(offered === 1, 'More offers Present')
+    await p.evaluate(() => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, docId: 'x', title: 'Empty', router: 2, pages: [{ id: 'e', name: 'Empty', shapes: [] }] })))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('F5')
+    await frames(p)
+    const nothing = await p.evaluate(() => [typeof window.bento.presenting === 'function' ? window.bento.presenting() : 'missing', document.querySelector('.d-toast')?.textContent, !!document.querySelector('.dp-layer')])
+    ok(nothing[0] === null && !nothing[2] && /Nothing to present/.test(nothing[1] ?? ''), `an empty drawing is not presented, and says why (${JSON.stringify(nothing)})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    // a phone: fitted at 360 px, the controls on screen and 44 px, a swipe goes on and back
+    const ph = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true })
+    const phReq = [], phErr = []
+    await ph.route(/^https?:/, (r) => { phReq.push(r.request().url()); r.abort() })
+    const q = await ph.newPage()
+    q.on('pageerror', (e) => phErr.push(e.message))
+    await q.goto(SHELL_URL)
+    await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    await q.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(talk))
+    await frames(q)
+    await q.evaluate(() => window.bento.present?.())
+    await settled(q)
+    centredFit(await margins(q, 'f1'), 'frame One at 360 px')
+    const pills = await q.evaluate(() => {
+      const c = document.querySelector('.dp-controls')?.getBoundingClientRect() ?? { left: -1, right: 1e9 }
+      const b = [...document.querySelectorAll('.dp-btn')].map((x) => x.getBoundingClientRect())
+      return { l: c.left, r: c.right, w: document.documentElement.scrollWidth, small: b.filter((x) => x.width < 44 || x.height < 44).length, n: b.length }
+    })
+    ok(pills.l >= 0 && pills.r <= 360 && pills.w <= 360 && pills.small === 0 && pills.n === 4, `the controls fit at 360 px, each 44 px, nothing scrolls sideways (${JSON.stringify(pills)})`)
+    const swipe = (x0, x1) => q.evaluate(([x0, x1]) => {
+      const l = document.querySelector('.dp-layer') ?? document.body
+      const ev = (type, x) => l.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: 400, bubbles: true, isPrimary: true }))
+      ev('pointerdown', x0); ev('pointermove', (x0 + x1) / 2); ev('pointermove', x1); ev('pointerup', x1)
+    }, [x0, x1])
+    await swipe(300, 80)
+    await settled(q)
+    const sw1 = await state(q)
+    await swipe(80, 300)
+    await settled(q)
+    const sw2 = await state(q)
+    ok(sw1?.frameId === 'f2' && sw2?.frameId === 'f1', `a swipe left goes on and a swipe right comes back (${sw1?.frameId}, ${sw2?.frameId})`)
+    ok(phReq.length === 0 && phErr.length === 0, `no request and no page error on the phone (${JSON.stringify([phReq, phErr])})`)
+    await ph.close()
   }
 } finally {
   await browser.close()

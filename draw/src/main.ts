@@ -55,6 +55,7 @@ import { insertImages, isPictureFile } from './imagein.ts'
 import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
+import { PRESENT_ICON, Presenter } from './present.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -249,6 +250,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let given: { x: number; y: number; z: number } | null = null
   let giving = false
 
+  let presenter: Presenter | undefined
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
   let mind: MindUi | null = null
   let paintInk = (): void => {}
@@ -258,6 +260,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
       mind?.sync()
+      // a talk's camera is not where the reader was
+      if (presenter?.active) return
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -453,6 +457,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
+  presenter = new Presenter(store, canvas)
+  const present = (at: number | 'here' | 'page' = 'page'): boolean => {
+    const ok = presenter!.start(at)
+    if (!ok) toast(t('Nothing to present yet: draw something first.'))
+    return ok
+  }
+  const bPresent = button(PRESENT_ICON, () => t('Present (F5)'), () => present(), () => t('Present'))
+  // on a phone it is in More: the bar there has no room for another button
+  bPresent.classList.add('dp-present')
+
   // the More menu, in sections (moremenu.ts): a row says where it belongs
   const moreMenu = createMoreMenu(canvas.root)
   const more = moreMenu.menu
@@ -482,6 +496,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
     // only for a drawing that still has older rules: it keeps them until asked
     { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
+    { section: 'view', label: () => t('Present'), key: 'F5', run: () => present() },
     { section: 'view', label: () => (canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off')), run: () => { canvas.snap = !canvas.snap; saveView() } },
     {
       section: 'view',
@@ -496,13 +511,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   say(() => menuTip(more.trigger, t('More')))
 
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, bPresent, more.root)
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
       bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, toolsMenu.root, el('span', 'd-sep'),
       bUndo, bRedo, el('span', 'd-sep'), bOutline,
-      el('span', 'd-grow'), status, bSave, more.root,
+      el('span', 'd-grow'), status, bPresent, bSave, more.root,
     )
     for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bRedo, bOutline]) b.classList.add('d-wide')
   }
@@ -1174,6 +1189,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       layoutCmd,
       // mind maps (mindmap-ui.ts): Tab and Enter on a topic stay that module's
       // keys (they work inside the label being typed too), so these have none
+      // Present (present.ts): F5 from the open page's first step, Shift+F5
+      // from the frame in view, Mod+Enter where F5 is the hardware's
+      { id: 'present', group: 'view', en: msg('Present'), title: () => t('Present'), keys: ['F5', 'Mod+Enter'], scope: 'app', run: () => { present('page') } },
+      { id: 'present-here', group: 'view', en: msg('Present from the frame in view'), title: () => t('Present from the frame in view'), keys: ['Shift+F5'], scope: 'app', run: () => { present('here') } },
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
@@ -1204,6 +1223,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       if (!read) { own(); return }
       void read.then((text) => (text ? pasteText(text, at) : own()), own)
     },
+  })
+  // Present's F5 (present.ts) is a command, with Mod+Enter and Shift+F5; this
+  // is only its guard inside a text field, where the list leaves keys alone:
+  // F5 never reloads the drawing away.
+  addEventListener('keydown', (e) => {
+    if (e.key === 'F5' && typing()) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page') }
   })
   document.addEventListener('copy', (e) => {
     if (typing()) return
@@ -1378,6 +1403,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     /** open the templates gallery, or insert one by id ('flowchart', 'retro', …) */
     templates: { open: templates.open, insert: templates.insert },
     fit: () => canvas.fit(),
+    /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
+    present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),
+    /** the talk under way: { step, steps, pageId, frameId, moving, laser }, or null */
+    presenting: () => presenter!.state(),
+    presenter,
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does
