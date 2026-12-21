@@ -14,6 +14,40 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Paste brings structure in, and copy takes it out.** Pasting several
+  paragraphs, a list or a whole document used to land as one run of text, or
+  as whatever markup the browser felt like keeping. Now what you paste becomes
+  real blocks — headings, paragraphs, bulleted and numbered lists with their
+  nesting, to-dos with their ticks, quotes, code blocks with their language,
+  dividers, tables, and bold, italic, code, strikethrough and links inside the
+  text — from Google Docs, Word, Notion, GitHub and ordinary web pages, and
+  from Markdown pasted as plain text. Plain text that is not Markdown becomes
+  one paragraph per line; a single line pasted into a sentence still goes in
+  at the caret, as it always did.
+
+  The paste splits the line at the caret and puts the blocks in between, and
+  the whole paste is **one ⌘Z**. Pasting a web address over selected words
+  turns them into a link. A pasted `[[Page]]` links to that page when this
+  space has it.
+
+  **Nothing is fetched.** A picture that lives on the web arrives as a link to
+  it, never as an image the file would load when someone opens it; a picture
+  embedded in what you copied is stored in the file like any inserted image.
+  Scripts, frames, styles, event handlers and `javascript:` links in pasted
+  html are dropped, and a paste too big to take at once stops at 2,000 blocks
+  and says so.
+
+  **Copy out.** *Copy* in a block's menu puts the block and everything nested
+  in it on the clipboard three ways (⌘C and ⌘X do the same for a selection
+  that spans blocks, and cut it as one ⌘Z): as Markdown for plain-text apps, as clean html for word
+  processors and mail, and as blocks another space pastes back exactly —
+  a callout's icon and a toggle's open state included, which Markdown cannot
+  carry. Review comments never leave with them. Pasted blocks always get new
+  ids, and every field is checked on the way in, as a file's are.
+
+  No new block type and no new field: everything a paste makes, an older
+  build already reads.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
