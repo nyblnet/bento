@@ -46,6 +46,9 @@ export const baseLanguage = (doc: FormDoc): string | null => contentLanguages(do
 
 const lower = (s: string): string => s.toLowerCase()
 const primary = (s: string): string => lower(s.split('-')[0])
+/** Which Chinese script a zh code reads: traditional for Hant, Taiwan, Hong
+ *  Kong and Macau, else simplified. */
+const hanScript = (s: string): 'hant' | 'hans' => (/-(hant|tw|hk|mo)\b/i.test(s) ? 'hant' : 'hans')
 
 /**
  * The best of `langs` for a reader who prefers `prefs` (navigator.languages
@@ -58,7 +61,10 @@ export function bestLanguage(langs: readonly string[], prefs: readonly string[])
     if (typeof p !== 'string' || !p) continue
     const exact = langs.find((l) => lower(l) === lower(p))
     if (exact) return exact
-    const near = langs.find((l) => primary(l) === primary(p))
+    // Chinese is two written languages: a zh-TW reader takes zh-Hant over a
+    // zh-Hans listed first, and only then any Chinese
+    const near = (primary(p) === 'zh' && langs.find((l) => primary(l) === 'zh' && hanScript(l) === hanScript(p)))
+      || langs.find((l) => primary(l) === primary(p))
     if (near) return near
   }
   return langs[0] ?? ''
@@ -74,8 +80,7 @@ export function chromeLocaleFor(code: string, available: readonly string[]): str
   if (exact) return exact
   const p = primary(code)
   if (p === 'zh') {
-    const trad = /-(hant|tw|hk|mo)\b/i.test(code)
-    const want = trad ? 'zh-Hant' : 'zh-Hans'
+    const want = hanScript(code) === 'hant' ? 'zh-Hant' : 'zh-Hans'
     return available.find((a) => a === want) ?? null
   }
   return available.find((a) => lower(a) === p) ?? null

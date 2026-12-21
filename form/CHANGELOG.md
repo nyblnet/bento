@@ -24,6 +24,9 @@ bento/form has not been released yet.
   named in itself; it opens in the reader's browser language when the form
   has it, and switching changes the questions and, where bento/form has a
   catalog, the buttons too. A string not yet translated shows its original.
+  The form is marked with the language it is showing, so a screen reader
+  reads it in that language, and a right-to-left language (Arabic, Hebrew…)
+  lays the form out right to left even without a catalog for its buttons.
   Answers are still keyed by id, so responses in every language are counted
   together; each records its language, shown in Results and as a `language`
   column in the CSV and the bento/dash hand-off. Format: `languages` and `tr`

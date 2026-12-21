@@ -1356,6 +1356,36 @@ try {
     const pf = await openIn(await newContext('', { locale: 'de-DE', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }), mlUrl, 'multilingual (phone)')
     const pfGeo = await pf.evaluate(() => ({ page: document.documentElement.scrollWidth, lang: document.querySelector('.fm-lang').getBoundingClientRect().height }))
     ok(pfGeo.page <= 390, `the form copy with its language picker fits a phone (${JSON.stringify(pfGeo)})`)
+    // the form says which language its words are in, so a screen reader
+    // reads them in it; and an Arabic form runs right to left even though
+    // bento/form has no Arabic catalog: measured, the radio sits at the right
+    const AR = { ...ML, docId: '00000000-0000-4000-8000-0000000011a7', languages: ['en', 'ar'], tr: { ar: { title: 'غداء الفريق' } },
+      pages: [{ id: 'p1', items: [{ ...ML.pages[0].items[0], tr: { ar: { label: 'اللون المفضل', options: { red: 'أحمر', blue: 'أزرق' } } } }] }] }
+    await po.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), AR)
+    const arFile = join(tmp, 'team-lunch-ar.bento.html')
+    writeFileSync(arFile, await po.evaluate(() => window.bento.serializeCopy()))
+    const ar = await openIn(await newContext('', { locale: 'ar', viewport: { width: 390, height: 844 } }), pathToFileURL(arFile).href, 'multilingual (ar phone)')
+    const arGeo = await ar.evaluate(() => {
+      const main = document.querySelector('.fm-fillmain')
+      const radio = document.querySelector('[data-item="q-col"] input[type="radio"]')?.getBoundingClientRect()
+      const text = document.querySelector('[data-item="q-col"] .fm-fill-opt')?.getBoundingClientRect()
+      return { lang: main?.lang, dir: main?.dir, radioX: radio ? Math.round(radio.left + radio.width / 2) : -1, textX: text ? Math.round(text.left) : -1, page: document.documentElement.scrollWidth,
+        opt: document.querySelector('[data-item="q-col"] .fm-fill-opt')?.textContent?.trim() ?? '' }
+    })
+    await ar.locator('.fm-lang').selectOption('en')
+    const arEn = await ar.evaluate(() => {
+      const main = document.querySelector('.fm-fillmain')
+      const radio = document.querySelector('[data-item="q-col"] input[type="radio"]')?.getBoundingClientRect()
+      return { lang: main?.lang, dir: main?.dir, radioX: radio ? Math.round(radio.left + radio.width / 2) : -1 }
+    })
+    ok((await seen(pf)).label.startsWith('Lieblingsfarbe') && await pf.evaluate(() => document.querySelector('.fm-fillmain')?.lang) === 'de'
+      && arGeo.lang === 'ar' && arGeo.dir === 'rtl' && arGeo.opt === 'أحمر' && arGeo.radioX > 195 && arGeo.page <= 390
+      && arEn.lang === 'en' && arEn.dir === 'ltr' && arEn.radioX < 195,
+    `the form is marked with its content language; Arabic lays out right to left (radio at the right) and English back left to right (${JSON.stringify({ arGeo, arEn })})`)
+    if (SHOTS) {
+      await ar.locator('.fm-lang').selectOption('ar')
+      await ar.screenshot({ path: join(SHOTS, 'languages-fill-ar-phone.png') })
+    }
     if (SHOTS && geo.cardW) {
       await pf.screenshot({ path: join(SHOTS, 'languages-fill-phone.png') })
       await owner.locator('.fm-bar [aria-haspopup="menu"]').click()

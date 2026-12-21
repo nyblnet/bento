@@ -13,7 +13,7 @@
 
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { t, locale, setLocale, localeChoices, applyDirection } from './i18n.ts'
-import { bestLanguage, chromeLocaleFor, contentLanguages, isMultilingual, languageName, localize } from './lang.ts'
+import { baseLanguage, bestLanguage, chromeLocaleFor, contentLanguages, isMultilingual, isRtlLanguage, languageName, localize } from './lang.ts'
 import type { FormDoc } from './model.ts'
 
 export interface ContentPicker {
@@ -64,4 +64,19 @@ export function contentPicker(doc: FormDoc): ContentPicker | null {
       return true
     },
   }
+}
+
+/**
+ * Say on `el` (the element the form is drawn in) which language its words
+ * are in and which way they run: the content language showing, else the
+ * base the author named. A screen reader then reads Arabic questions as
+ * Arabic under English buttons, and an Arabic form lays out right to left
+ * even where bento/form has no Arabic catalog. A form that names no language
+ * is left exactly as before.
+ */
+export function markContent(el: HTMLElement, doc: FormDoc, content: ContentPicker | null): void {
+  const code = content?.current() ?? baseLanguage(doc)
+  if (!code) return
+  el.lang = code
+  el.dir = isRtlLanguage(code) ? 'rtl' : 'ltr'
 }

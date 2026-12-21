@@ -469,6 +469,8 @@ H('content languages: picking one')
   ok(bestLanguage(['en', 'pt', 'pt-BR'], ['pt-BR']) === 'pt-BR', 'an exact match wins over a primary one')
   ok(bestLanguage(['en', 'de'], ['ja', 'fr']) === 'en', 'no match: the base language')
   ok(bestLanguage(['en', 'de'], ['ja', 'DE']) === 'de', 'preferences are tried in order, case-insensitively')
+  ok(bestLanguage(['en', 'zh-Hans', 'zh-Hant'], ['zh-TW']) === 'zh-Hant' && bestLanguage(['en', 'zh-Hans', 'zh-Hant'], ['zh-CN']) === 'zh-Hans'
+    && bestLanguage(['en', 'zh-Hant'], ['zh-CN']) === 'zh-Hant', 'Chinese follows the script: zh-TW reads zh-Hant even listed second, and any Chinese beats none')
   const chrome = ['en', 'ja', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'it', 'pt']
   ok(chromeLocaleFor('de-AT', chrome) === 'de' && chromeLocaleFor('pt-BR', chrome) === 'pt' && chromeLocaleFor('fr', chrome) === 'fr', 'the chrome follows to the nearest catalog')
   ok(chromeLocaleFor('zh-TW', chrome) === 'zh-Hant' && chromeLocaleFor('zh', chrome) === 'zh-Hans' && chromeLocaleFor('zh-Hant', chrome) === 'zh-Hant', 'Chinese by script')

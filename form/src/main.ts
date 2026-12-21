@@ -53,7 +53,7 @@ import { mountFill } from './fill.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { passwordGate, passwordFeature } from './password.ts'
-import { contentPicker, type ContentPicker } from './langpicker.ts'
+import { contentPicker, markContent, type ContentPicker } from './langpicker.ts'
 import { openTranslate } from './translate.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
@@ -334,6 +334,7 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   const paint = (): void => {
     if (content) content.paint(lang)
     else paintLanguages(lang)
+    markContent(main, doc, content)
     notices.replaceChildren()
     if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
     // Fill mode keeps its answers across the remount by its own draft seam:
@@ -734,6 +735,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   const draw = (): void => {
     if (content) content.paint(lang)
     else paintLanguages(lang)
+    markContent(main, doc, content)
     relabel(saveBtn, t('Save'))
     relabel(handBtn, t('Save responses…'))
     handBtn.title = t('Save the sealed responses as a file for the form\'s owner')
@@ -750,6 +752,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   }
   lang.onchange = () => {
     if (!pickLanguage(lang, content)) return
+    if (content) document.title = content.view().title || document.title
     draw()
     lang.focus()
   }

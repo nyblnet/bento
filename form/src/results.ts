@@ -18,7 +18,7 @@
 //      would run as a formula is defused with a leading apostrophe; numeric
 //      columns stay real numbers.
 
-import { OTHER_ID, questions, responseList } from './model.ts'
+import { OTHER_ID, isLangCode, questions, responseList } from './model.ts'
 import type { Answer, FormDoc, Item, MatrixAnswer, Response } from './model.ts'
 import type { ItemSummary, OptionCount, RankMean, RowSummary } from './contract.ts'
 import { cleanAnswer, hasOther, otherText, ratingMax, scaleRange } from './logic.ts'
@@ -167,10 +167,11 @@ export const LEAD_HEADS = { response: 'response', submitted: 'submitted', revisi
  *  languages, or a response says which one it was given in. A form in one
  *  language exports exactly as before. */
 export const hasLanguageColumn = (doc: FormDoc): boolean =>
-  isMultilingual(doc) || counted(doc).some((r) => typeof r.lang === 'string')
+  isMultilingual(doc) || counted(doc).some((r) => isLangCode(r.lang))
 
-/** The content language a response was given in, as its code, or ''. */
-export const languageOf = (r: Response): string => (typeof r.lang === 'string' ? r.lang : '')
+/** The content language a response was given in, as its code, or ''. Only a
+ *  well-formed code: an owner file edited by hand could hold anything. */
+export const languageOf = (r: Response): string => (isLangCode(r.lang) ? r.lang : '')
 
 /** Headers made unique, in order: a repeat gains " (2)", " (3)"… An importer
  *  keys columns by name. Shared by the CSV and the bento/dash hand-off. */

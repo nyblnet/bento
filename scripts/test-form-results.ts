@@ -300,6 +300,9 @@ H('a form in several languages: one summary, a language column')
   ok(csv[1].split(',')[3] === 'en' && csv[2].split(',')[3] === 'de' && csv[3].split(',')[3] === '', 'holding each response\'s language, blank where none was recorded')
   ok(!toCSV(form(ITEMS, RESPONSES)).split('\r\n')[0].includes('language'), 'a form in one language exports exactly as before')
   ok(toCSV(form(ITEMS, [resp('r1', 0, {}, { lang: 'de' })])).startsWith('response,submitted,revision,language,'), 'a response that names a language shows the column even if the form has since dropped it')
+  // an owner file edited by hand: a lang that is not a code is neither shown nor exported
+  const odd = form(ITEMS, [resp('r1', 0, {}, { lang: '=HYPERLINK("http://x")' })])
+  ok(!toCSV(odd).includes('HYPERLINK') && !toCSV(odd).split('\r\n')[0].includes('language'), 'a lang that is not a language code never reaches the export')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
