@@ -119,6 +119,25 @@ async function openBlockMenu(page, blockId) {
   await page.locator('.bkm-open .bkm-menu').last().waitFor({ state: 'visible' })
 }
 
+/** A menu row by name — present (a row of its own) or the section stops. */
+async function menuRow(page, name, where) {
+  const row = page.getByRole('menuitem', { name, exact: true })
+  const there = await row.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)
+  ok(there, `${where} offers "${name}"`)
+  if (!there) throw new Error(`no "${name}" row`)
+  return row
+}
+
+/** One part of the rig: whatever goes wrong inside it is a FAIL row, never a crash. */
+async function section(name, fn) {
+  try { await fn() } catch (e) {
+    failures++; checks++
+    console.log(`  FAIL  ${name}: ${String(e?.message ?? e).split('\n')[0]}`)
+    await page0?.keyboard.press('Escape').catch(() => {})
+  }
+}
+let page0 = null
+
 async function download(page, trigger) {
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), trigger()])
   const file = join(tmp, `${checks}-${dl.suggestedFilename()}`)
@@ -128,8 +147,7 @@ async function download(page, trigger) {
 
 async function saveMenuRow(page, label) {
   await page.locator('.sp-bar button[aria-label="Save as… — copy, new space, password"]').click()
-  const row = page.getByRole('menuitem', { name: label })
-  await row.waitFor({ state: 'visible' })
+  const row = await menuRow(page, label, 'Save ▾')
   await row.click()
   await page.locator('[aria-modal="true"]').last().waitFor({ state: 'visible' })
 }
@@ -141,6 +159,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, colorScheme: scheme, acceptDownloads: true })
     await context.route(/^https?:/, (r) => r.abort())
     const page = await context.newPage()
+    page0 = page
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.goto(SHELL)
@@ -153,114 +172,125 @@ try {
     const before = await page.evaluate(() => JSON.stringify(window.bento.doc))
 
     // ——— a board as a PNG ———
-    const live = await page.evaluate(() => {
-      const bl = document.querySelector('.sp-main [data-block-id="xv"]')
-      const board = bl.querySelector('.sp-board')
-      const lanes = [...board.querySelectorAll('.sp-col')]
-      const l = lanes[0].getBoundingClientRect(), r = lanes[lanes.length - 1].getBoundingClientRect()
-      return { lanes: lanes.length, extent: Math.round(r.right - l.left), shown: Math.round(board.clientWidth), h: Math.round(bl.getBoundingClientRect().height) }
+    await section('a board as PNG', async () => {
+      const live = await page.evaluate(() => {
+        const bl = document.querySelector('.sp-main [data-block-id="xv"]')
+        const board = bl.querySelector('.sp-board')
+        const lanes = [...board.querySelectorAll('.sp-col')]
+        const l = lanes[0].getBoundingClientRect(), r = lanes[lanes.length - 1].getBoundingClientRect()
+        return { lanes: lanes.length, extent: Math.round(r.right - l.left), shown: Math.round(board.clientWidth), h: Math.round(bl.getBoundingClientRect().height) }
+      })
+      await openBlockMenu(page, 'xv')
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `export-menu-${scheme}.png`) })
+      const pngRow = await menuRow(page, 'Export as PNG', 'a board\'s ⋯')
+      const png = await download(page, () => pngRow.click())
+      const sz = pngSize(png.buf)
+      ok(png.name === 'Work.png' && png.buf.subarray(1, 4).toString() === 'PNG', `a board's ⋯ → Export as PNG downloads a PNG named for the view (${png.name})`)
+      // + 32: the 16px margin a picture keeps on each side (exportimage.ts PAD)
+      ok(live.extent > live.shown && sz.w / 2 >= live.extent + 32 && sz.w / 2 <= live.extent + 32 + 8,
+        `the picture is 2× and holds EVERY lane, the ones scrolled out of view too, plus its margin (${sz.w}px = 2 × ${sz.w / 2}; lanes span ${live.extent}px, ${live.shown}px shown on screen)`)
+      ok(sz.h / 2 > live.h * 0.6 && sz.h / 2 < live.h * 1.6, `its height is the board's (${sz.h / 2}px vs ${live.h}px on screen)`)
+      const px = await pixels(page, png.buf, 'image/png')
+      ok(px.differ > 500 && px.colours > 12, `it is not blank: ${px.differ} sampled pixels off the ground, ${px.colours} colours`)
+      ok(scheme === 'dark' ? px.luma < 80 : px.luma > 200, `a block picture keeps the reader's theme (${scheme}: ground luma ${Math.round(px.luma)})`)
+      if (SHOTS) writeFileSync(join(SHOTS, `export-board-${scheme}.png`), png.buf)
     })
-    await openBlockMenu(page, 'xv')
-    if (SHOTS) await page.screenshot({ path: join(SHOTS, `export-menu-${scheme}.png`) })
-    const png = await download(page, () => page.getByRole('menuitem', { name: 'Export as PNG' }).click())
-    const sz = pngSize(png.buf)
-    ok(png.name === 'Work.png' && png.buf.subarray(1, 4).toString() === 'PNG', `a board's ⋯ → Export as PNG downloads a PNG named for the view (${png.name})`)
-    // + 32: the 16px margin a picture keeps on each side (exportimage.ts PAD)
-    ok(live.extent > live.shown && sz.w / 2 >= live.extent + 32 && sz.w / 2 <= live.extent + 32 + 8,
-      `the picture is 2× and holds EVERY lane, the ones scrolled out of view too, plus its margin (${sz.w}px = 2 × ${sz.w / 2}; lanes span ${live.extent}px, ${live.shown}px shown on screen)`)
-    ok(sz.h / 2 > live.h * 0.6 && sz.h / 2 < live.h * 1.6, `its height is the board's (${sz.h / 2}px vs ${live.h}px on screen)`)
-    const px = await pixels(page, png.buf, 'image/png')
-    ok(px.differ > 500 && px.colours > 12, `it is not blank: ${px.differ} sampled pixels off the ground, ${px.colours} colours`)
-    ok(scheme === 'dark' ? px.luma < 80 : px.luma > 200, `a block picture keeps the reader's theme (${scheme}: ground luma ${Math.round(px.luma)})`)
-    if (SHOTS) writeFileSync(join(SHOTS, `export-board-${scheme}.png`), png.buf)
 
-    // ——— a timeline as SVG (native vectors) and as PNG ———
-    await openBlockMenu(page, 'xg')
-    const svg = await download(page, () => page.getByRole('menuitem', { name: 'Export as SVG' }).click())
-    const text = svg.buf.toString('utf8')
-    const parsed = await page.evaluate((s) => {
-      const d = new DOMParser().parseFromString(s, 'image/svg+xml')
-      return { err: !!d.querySelector('parsererror'), root: d.documentElement.localName, w: d.documentElement.getAttribute('width'), texts: [...d.querySelectorAll('text')].map((t) => t.textContent).join('|') }
-    }, text)
-    ok(svg.name === 'Plan.svg' && !parsed.err && parsed.root === 'svg' && +parsed.w > 100, `a timeline's ⋯ → Export as SVG is a well-formed SVG (${svg.name}, ${parsed.w}px wide)`)
-    ok(!/foreignObject/.test(text) && /<rect/.test(text) && /Alpha task/.test(parsed.texts) && /Beta task/.test(parsed.texts), 'native vectors: bars as <rect>, the issue titles as <text>, no foreignObject')
-    ok(!/<script|\son\w+=|url\(\s*["']?https?:|href="https?:/i.test(text), 'no script, no handler, nothing on the network')
-    await openBlockMenu(page, 'xg')
-    const gpng = await download(page, () => page.getByRole('menuitem', { name: 'Export as PNG' }).click())
-    const gpx = await pixels(page, gpng.buf, 'image/png')
-    ok(gpx.w > 400 && gpx.differ > 200, `the timeline as PNG: ${gpx.w}×${gpx.h}, ${gpx.differ} sampled pixels drawn`)
+    // ——— a timeline as SVG (native vectors) and as PNG — once: vectors have no theme to test ———
+    if (scheme === 'light') await section('a timeline as SVG and PNG', async () => {
+      await openBlockMenu(page, 'xg')
+      const svgRow = await menuRow(page, 'Export as SVG', 'a timeline\'s ⋯')
+      const svg = await download(page, () => svgRow.click())
+      const text = svg.buf.toString('utf8')
+      const parsed = await page.evaluate((s) => {
+        const d = new DOMParser().parseFromString(s, 'image/svg+xml')
+        return { err: !!d.querySelector('parsererror'), root: d.documentElement.localName, w: d.documentElement.getAttribute('width'), texts: [...d.querySelectorAll('text')].map((t) => t.textContent).join('|') }
+      }, text)
+      ok(svg.name === 'Plan.svg' && !parsed.err && parsed.root === 'svg' && +parsed.w > 100, `a timeline's ⋯ → Export as SVG is a well-formed SVG (${svg.name}, ${parsed.w}px wide)`)
+      ok(!/foreignObject/.test(text) && /<rect/.test(text) && /Alpha task/.test(parsed.texts) && /Beta task/.test(parsed.texts), 'native vectors: bars as <rect>, the issue titles as <text>, no foreignObject')
+      ok(!/<script|\son\w+=|url\(\s*["']?https?:|href="https?:/i.test(text), 'no script, no handler, nothing on the network')
+      await openBlockMenu(page, 'xg')
+      const gRow = await menuRow(page, 'Export as PNG', 'a timeline\'s ⋯')
+      const gpng = await download(page, () => gRow.click())
+      const gpx = await pixels(page, gpng.buf, 'image/png')
+      ok(gpx.w > 400 && gpx.differ > 200, `the timeline as PNG: ${gpx.w}×${gpx.h}, ${gpx.differ} sampled pixels drawn`)
+    })
 
     // ——— the page as HTML ———
-    await saveMenuRow(page, 'Export page as HTML…')
-    if (SHOTS) await page.screenshot({ path: join(SHOTS, `export-dialog-${scheme}.png`) })
-    await page.locator('[aria-modal="true"] .sp-export-kids').check()
-    ok(/4 page\(s\)/.test(await page.locator('[aria-modal="true"] .sp-export-summary').textContent()), 'the dialog counts the page and its three sub-pages')
-    const html = await download(page, () => page.locator('[aria-modal="true"] button', { hasText: /^Export$/ }).click())
-    ok(html.name === 'Export-test.html', `Save ▾ → Export page as HTML… downloads ${html.name}`)
-    const reader = await context.newPage()
-    const requests = []
-    reader.on('request', (r) => { if (!r.url().startsWith('data:') && r.url() !== pathToFileURL(html.file).href) requests.push(r.url()) })
-    const ranScript = []
-    reader.on('console', (m) => ranScript.push(m.text()))
-    await reader.goto(pathToFileURL(html.file).href)
-    await reader.waitForLoadState('load')
-    const shown = await reader.evaluate(async () => {
-      await Promise.all([...document.images].map((i) => i.decode().catch(() => null)))
-      return {
-        scripts: document.scripts.length,
-        handlers: [...document.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((a) => /^on/i.test(a.name)).map((a) => a.name)).length,
-        title: document.querySelector('h1.title')?.textContent,
-        heads: [...document.querySelectorAll('article h1:not(.title), article h2, article h3')].map((h) => `${h.localName}:${h.textContent}`),
-        titles: [...document.querySelectorAll('h1.title')].map((h) => h.textContent),
-        images: [...document.images].map((i) => ({ ok: i.complete && i.naturalWidth > 0, data: i.src.startsWith('data:'), drawn: i.classList.contains('drawn'), w: i.naturalWidth })),
-        internal: [...document.querySelectorAll('a[href^="#"]')].map((a) => !!document.getElementById(a.getAttribute('href').slice(1))),
-        alpha: !!document.querySelector('a[href="#p2"]') && document.getElementById('p2')?.querySelector('h1.title')?.textContent,
-        nested: !!document.querySelector('ul > li > ul > li'),
-        table: document.querySelectorAll('table tr').length,
+    await section('the page as HTML', async () => {
+      await saveMenuRow(page, 'Export page as HTML…')
+      if (SHOTS) await page.screenshot({ path: join(SHOTS, `export-dialog-${scheme}.png`) })
+      await page.locator('[aria-modal="true"] .sp-export-kids').check()
+      ok(/4 page\(s\)/.test(await page.locator('[aria-modal="true"] .sp-export-summary').textContent()), 'the dialog counts the page and its three sub-pages')
+      const html = await download(page, () => page.locator('[aria-modal="true"] button', { hasText: /^Export$/ }).click())
+      ok(html.name === 'Export-test.html', `Save ▾ → Export page as HTML… downloads ${html.name}`)
+      const reader = await context.newPage()
+      const requests = []
+      reader.on('request', (r) => { if (!r.url().startsWith('data:') && r.url() !== pathToFileURL(html.file).href) requests.push(r.url()) })
+      const ranScript = []
+      reader.on('console', (m) => ranScript.push(m.text()))
+      await reader.goto(pathToFileURL(html.file).href)
+      await reader.waitForLoadState('load')
+      const shown = await reader.evaluate(async () => {
+        await Promise.all([...document.images].map((i) => i.decode().catch(() => null)))
+        return {
+          scripts: document.scripts.length,
+          handlers: [...document.querySelectorAll('*')].flatMap((e) => [...e.attributes].filter((a) => /^on/i.test(a.name)).map((a) => a.name)).length,
+          title: document.querySelector('h1.title')?.textContent,
+          heads: [...document.querySelectorAll('article h1:not(.title), article h2, article h3')].map((h) => `${h.localName}:${h.textContent}`),
+          titles: [...document.querySelectorAll('h1.title')].map((h) => h.textContent),
+          images: [...document.images].map((i) => ({ ok: i.complete && i.naturalWidth > 0, data: i.src.startsWith('data:'), drawn: i.classList.contains('drawn'), w: i.naturalWidth })),
+          internal: [...document.querySelectorAll('a[href^="#"]')].map((a) => !!document.getElementById(a.getAttribute('href').slice(1))),
+          alpha: !!document.querySelector('a[href="#p2"]') && document.getElementById('p2')?.querySelector('h1.title')?.textContent,
+          nested: !!document.querySelector('ul > li > ul > li'),
+          table: document.querySelectorAll('table tr').length,
+        }
+      })
+      ok(shown.scripts === 0 && shown.handlers === 0 && ranScript.length === 0, `the HTML runs nothing: ${shown.scripts} scripts, ${shown.handlers} handlers, ${ranScript.length} console lines`)
+      ok(requests.length === 0, `opening it makes no request (${requests.join(' ') || 'none'})`)
+      ok(shown.title === 'Export test' && shown.titles.length === 4, `the page and its sub-pages, each titled (${shown.titles.join(' · ')})`)
+      ok(shown.heads.join('|') === 'h1:Section one|h2:Section two|h3:Section three', `the right headings, in order (${shown.heads.join(' · ')})`)
+      ok(shown.images.length >= 3 && shown.images.every((i) => i.ok && i.data), `every picture is a data: URI and decodes (${shown.images.length}: the photo, the board, the timeline)`)
+      ok(shown.images.filter((i) => i.drawn).length === 2, 'the board and the timeline came across as drawings')
+      ok(shown.internal.length >= 4 && shown.internal.every(Boolean), `every internal link resolves to an element in the file (${shown.internal.length})`)
+      ok(shown.alpha === 'Alpha task', 'the link to a sub-page lands on that sub-page')
+      ok(shown.nested && shown.table === 3, 'nested list and table')
+      // the page export's drawing is LIGHT, whatever the app shows
+      const fig = await reader.evaluate(() => document.querySelector('img.drawn')?.src ?? '')
+      const figBuf = Buffer.from(fig.slice(fig.indexOf(',') + 1), 'base64')
+      const figPx = await pixels(page, figBuf, fig.slice(5, fig.indexOf(';')))
+      ok(figPx.luma > 200 && figPx.differ > 100, `a page export draws its board in the light palette even in a ${scheme} app (ground luma ${Math.round(figPx.luma)})`)
+      if (SHOTS) {
+        await reader.setViewportSize({ width: 1100, height: 1400 })
+        await reader.screenshot({ path: join(SHOTS, `export-html-${scheme}.png`) })
       }
+      await reader.close()
     })
-    ok(shown.scripts === 0 && shown.handlers === 0 && ranScript.length === 0, `the HTML runs nothing: ${shown.scripts} scripts, ${shown.handlers} handlers, ${ranScript.length} console lines`)
-    ok(requests.length === 0, `opening it makes no request (${requests.join(' ') || 'none'})`)
-    ok(shown.title === 'Export test' && shown.titles.length === 4, `the page and its sub-pages, each titled (${shown.titles.join(' · ')})`)
-    ok(shown.heads.join('|') === 'h1:Section one|h2:Section two|h3:Section three', `the right headings, in order (${shown.heads.join(' · ')})`)
-    ok(shown.images.length >= 3 && shown.images.every((i) => i.ok && i.data), `every picture is a data: URI and decodes (${shown.images.length}: the photo, the board, the timeline)`)
-    ok(shown.images.filter((i) => i.drawn).length === 2, 'the board and the timeline came across as drawings')
-    ok(shown.internal.length >= 4 && shown.internal.every(Boolean), `every internal link resolves to an element in the file (${shown.internal.length})`)
-    ok(shown.alpha === 'Alpha task', 'the link to a sub-page lands on that sub-page')
-    ok(shown.nested && shown.table === 3, 'nested list and table')
-    // the page export's drawing is LIGHT, whatever the app shows
-    const fig = await reader.evaluate(() => document.querySelector('img.drawn')?.src ?? '')
-    const figBuf = Buffer.from(fig.slice(fig.indexOf(',') + 1), 'base64')
-    const figPx = await pixels(page, figBuf, fig.slice(5, fig.indexOf(';')))
-    ok(figPx.luma > 200 && figPx.differ > 100, `a page export draws its board in the light palette even in a ${scheme} app (ground luma ${Math.round(figPx.luma)})`)
-    if (SHOTS) {
-      await reader.setViewportSize({ width: 1100, height: 1400 })
-      await reader.screenshot({ path: join(SHOTS, `export-html-${scheme}.png`) })
-    }
-    await reader.close()
 
-    // ——— the page as Word ———
-    await saveMenuRow(page, 'Export page as Word (.docx)…')
-    await page.locator('[aria-modal="true"] .sp-export-kids').check()
-    const docx = await download(page, () => page.locator('[aria-modal="true"] button', { hasText: /^Export$/ }).click())
-    ok(docx.name === 'Export-test.docx' && docx.buf.subarray(0, 2).toString() === 'PK', `Save ▾ → Export page as Word (.docx)… downloads a ZIP (${docx.name}, ${docx.buf.length} bytes)`)
-    const py = spawnSync('python3', ['-I', '-c', `
-import sys, zipfile, xml.dom.minidom
-z = zipfile.ZipFile(sys.argv[1])
-bad = z.testzip()
-names = z.namelist()
-xmlbad = []
-for n in names:
-    if n.endswith('.xml') or n.endswith('.rels'):
-        try: xml.dom.minidom.parseString(z.read(n))
-        except Exception as e: xmlbad.append(n)
-d = z.read('word/document.xml').decode('utf-8')
-print('|'.join([str(bad), names[0], str(len(xmlbad)), str(d.count('<w:drawing>')), str(all(('w:val="Heading%d"' % i) in d for i in (1,2,3))), str(len([n for n in names if n.startswith('word/media/')])), str('Alpha task' in d)]))
-`, docx.file], { encoding: 'utf8' })
-    const f = py.stdout.trim().split('|')
-    ok(py.status === 0 && f[0] === 'None', `python's zipfile tests it clean (${f[0] ?? py.stderr.trim().slice(-160)})`)
-    ok(f[1] === '[Content_Types].xml' && f[2] === '0', `content types first, every XML part parses (${f[2]} bad)`)
-    ok(+f[3] >= 3 && +f[5] >= 3 && f[4] === 'True' && f[6] === 'True', `Heading 1–3, the sub-pages, and ${f[3]} pictures (photo, board, timeline) with ${f[5]} media parts`)
+    // ——— the page as Word — once: a .docx has no theme ———
+    if (scheme === 'light') await section('the page as Word', async () => {
+      await saveMenuRow(page, 'Export page as Word (.docx)…')
+      await page.locator('[aria-modal="true"] .sp-export-kids').check()
+      const docx = await download(page, () => page.locator('[aria-modal="true"] button', { hasText: /^Export$/ }).click())
+      ok(docx.name === 'Export-test.docx' && docx.buf.subarray(0, 2).toString() === 'PK', `Save ▾ → Export page as Word (.docx)… downloads a ZIP (${docx.name}, ${docx.buf.length} bytes)`)
+      const py = spawnSync('python3', ['-I', '-c', `
+  import sys, zipfile, xml.dom.minidom
+  z = zipfile.ZipFile(sys.argv[1])
+  bad = z.testzip()
+  names = z.namelist()
+  xmlbad = []
+  for n in names:
+      if n.endswith('.xml') or n.endswith('.rels'):
+          try: xml.dom.minidom.parseString(z.read(n))
+          except Exception as e: xmlbad.append(n)
+  d = z.read('word/document.xml').decode('utf-8')
+  print('|'.join([str(bad), names[0], str(len(xmlbad)), str(d.count('<w:drawing>')), str(all(('w:val="Heading%d"' % i) in d for i in (1,2,3))), str(len([n for n in names if n.startswith('word/media/')])), str('Alpha task' in d)]))
+  `, docx.file], { encoding: 'utf8' })
+      const f = py.stdout.trim().split('|')
+      ok(py.status === 0 && f[0] === 'None', `python's zipfile tests it clean (${f[0] ?? py.stderr.trim().slice(-160)})`)
+      ok(f[1] === '[Content_Types].xml' && f[2] === '0', `content types first, every XML part parses (${f[2]} bad)`)
+      ok(+f[3] >= 3 && +f[5] >= 3 && f[4] === 'True' && f[6] === 'True', `Heading 1–3, the sub-pages, and ${f[3]} pictures (photo, board, timeline) with ${f[5]} media parts`)
+    })
 
     ok(await page.evaluate(() => JSON.stringify(window.bento.doc)) === before, 'exporting changed nothing in the space')
     ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)

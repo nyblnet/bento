@@ -3,11 +3,10 @@
 // Copyright (c) 2026 The Bento authors
 // bento/spaces EXPORT rig — a page as standalone HTML and as a Word document.
 //
-//   node scripts/test-spaces.mjs export      # bundled, as CI runs it
+//   node scripts/test-spaces-export.ts      # or: node scripts/test-spaces.mjs export
 //
-// (Bundled, not run directly: exporthtml.ts reaches fields.ts, which imports
-// './model' without an extension, and node's strip-only loader will not follow
-// that. The runner bundles it the way CI does.)
+// (App source imports without extensions; scripts/lib/ts-resolve-hooks.mjs
+// resolves it as the build does, so the rig runs under plain node.)
 //
 // WHAT THIS PROVES, over the BYTES the two writers return — never over "the
 // escape function was called":
@@ -41,15 +40,18 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync, crc32 as zcrc32 } from 'node:zlib'
-import { pageToHtml, escText, escAttr } from '../spaces/src/exporthtml.ts'
-import { docxParts, pageToDocx, x as xmlEsc } from '../spaces/src/exportdocx.ts'
-import {
-  exportPages, inlineSegs, imageSize, parseDataUri, pictureOf, linkTarget, drawnInExports, toBase64,
-  type Picture,
-} from '../spaces/src/exportcommon.ts'
-import { readZip, crc32 } from '../kernel/src/convert/zip.ts'
-import { starterDoc } from '../spaces/src/starter.ts'
+import type { Picture } from '../spaces/src/exportcommon.ts'
 import type { SpacesDoc, Block } from '../spaces/src/model.ts'
+
+// App source imports without extensions (it is written for Vite); the shared
+// hooks resolve it the way the build does, so this runs under plain node.
+const { register } = await import('node:module')
+register('./lib/ts-resolve-hooks.mjs', import.meta.url)
+const { pageToHtml, escText, escAttr } = await import('../spaces/src/exporthtml.ts')
+const { docxParts, pageToDocx, x: xmlEsc } = await import('../spaces/src/exportdocx.ts')
+const { exportPages, inlineSegs, imageSize, parseDataUri, pictureOf, linkTarget, drawnInExports, toBase64 } = await import('../spaces/src/exportcommon.ts')
+const { readZip, crc32, writeZip } = await import('../kernel/src/convert/zip.ts')
+const { starterDoc } = await import('../spaces/src/starter.ts')
 
 let checks = 0
 let failures = 0
@@ -351,7 +353,7 @@ print('\\n'.join(bad) if bad else 'ALL-WELL-FORMED')
 
   // the ZIP, read back two ways
   const zipped = await pageToDocx(doc, 'ph', { subtree: true, figures: new Map([['b29', fig]]), now })
-  const stored = (await import('../kernel/src/convert/zip.ts')).writeZip(parts, { store: true, at: now })
+  const stored = writeZip(parts, { store: true, at: now })
   for (const [label, bytes] of [['deflated', zipped.bytes], ['stored', await stored]] as Array<[string, Uint8Array]>) {
     const read = await readZip(bytes)
     ok(read.size === parts.length && parts.every((p) => {

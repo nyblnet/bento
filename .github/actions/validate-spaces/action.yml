@@ -109,12 +109,9 @@ runs:
       # by the kernel's CRC-checking reader and against zlib's CRC-32. Where
       # python-docx or LibreOffice is installed they open the file too; the
       # runner has neither and the rig says so (ci-skips.mjs allows exactly
-      # those two lines). (Bundled: fields.ts imports './model'.)
+      # those two lines).
       shell: bento-step {0}
-      run: |
-        slides/node_modules/.bin/esbuild scripts/test-spaces-export.ts --bundle --platform=node --format=esm \
-          --outfile="$RUNNER_TEMP/test-spaces-export.mjs"
-        node "$RUNNER_TEMP/test-spaces-export.mjs"
+      run: node scripts/test-spaces-export.ts
 
     - name: Spaces undo rig
       # Every checkpoint used to stringify the WHOLE document: measured on a
