@@ -67,9 +67,15 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//  AI. VISIO IMPORT. A .vsdx chosen from "Import from Visio…" in the More menu
+//      adds its pages in one undo step and leaves the open page alone: kinds,
+//      words, boxes in proportion and glued connectors, drawn. What was lost
+//      is listed as text (a hostile master name included); markup in it makes
+//      no element and runs nothing. A damaged file and an old binary .vsd are
+//      refused in words and change nothing. Nothing is asked of the network.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
-// those sections, by hand. Both say what they did not run.
+// those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -123,8 +129,12 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//  AI. leave "Import from Visio…" out of main.ts's More menu; push the pages
+//      without store.changeDoc; write a lost line with innerHTML; drop the
+//      Connects pass in io/vsdx.ts -> AI goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
+import { flowchart, shape, vsdx } from './lib/draw-vsdx-fixture.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
@@ -202,7 +212,10 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // one letter, or two after Z: DRAW_SECTIONS=JL,AD runs J, L and AD
+  const key = name.slice(0, name.indexOf('.'))
+  const [singles = '', ...doubles] = ONLY.split(',')
+  const runs = (ONLY ? (key.length === 1 ? singles.includes(key) : doubles.includes(key)) : true) && (!WEBKIT || 'JNOP'.includes(key))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1789,6 +1802,85 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+
+  // ──────────────────────────────────────────────────── AI. Visio import
+  if (section('AI. Visio import')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const pages = () => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages)))
+    const before = await pages()
+    const docId = await p.evaluate(() => window.bento.doc.docId)
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    const offered = await p.locator('.bkm-item', { hasText: 'Import from Visio…' }).count() === 1
+    ok(offered, 'the More menu offers "Import from Visio…"')
+    if (offered) {
+      const choose = async (name, buffer, open = true) => {
+        if (open) await p.getByRole('button', { name: 'More', exact: true }).click()
+        const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: 'Import from Visio…' }).click()])
+        await chooser.setFiles({ name, mimeType: 'application/vnd.ms-visio.drawing', buffer })
+      }
+      await choose('flow.vsdx', flowchart(), false)
+      await p.waitForSelector('.bkd-card .d-lost')
+      await frames(p)
+      const after = await pages()
+      const got = await p.evaluate(() => {
+        const page = window.bento.store.page
+        const ids = new Set(page.shapes.map((s) => s.id))
+        return {
+          name: page.name, kinds: page.shapes.map((s) => s.kind), texts: page.shapes.map((s) => s.text).filter(Boolean),
+          glued: page.shapes.filter((s) => s.kind === 'edge' && ids.has(s.from.el) && ids.has(s.to.el)).length,
+          mounted: document.querySelectorAll('.d-world .d-item').length,
+          title: document.querySelector('.bkd-card h2, .bkd-card [class*=title]')?.textContent ?? '',
+          lost: [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent),
+          take: page.shapes.find((s) => s.text === 'Take order')?.id,
+        }
+      })
+      ok(after.length === before.length + 2 && isDeepStrictEqual(after.slice(0, before.length), before) && await p.evaluate(() => window.bento.doc.docId) === docId,
+        `the import adds its two pages and leaves the pages that were there, and the docId, alone (${after.length} pages)`)
+      ok(got.name === 'Order flow' && JSON.stringify(got.kinds) === JSON.stringify(['process', 'decision', 'process', 'rect', 'edge', 'edge']) && got.mounted === 6,
+        `its first page is open with every item drawn, kinds from the masters (${JSON.stringify(got.kinds)}; ${got.mounted} drawn)`)
+      ok(got.texts.includes('Ship <now> & bill') && got.glued === 2, `words are text and both connectors are glued (${JSON.stringify(got.texts)}, ${got.glued} glued)`)
+      const r = await rectOf(p, got.take)
+      ok(r && near(r.w / r.h, 2, 0.05), `a 1.5 × 0.75 in process is drawn twice as wide as it is tall (${r && (r.w / r.h).toFixed(3)})`)
+      ok(/Visio/.test(got.title) && got.lost.some((x) => /picture/.test(x)) && got.lost.some((x) => /theme/.test(x)), `what was lost is listed, under the Visio title (${JSON.stringify([got.title, got.lost])})`)
+      await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.keyboard.press('ControlOrMeta+z')
+      await frames(p)
+      ok(isDeepStrictEqual(await pages(), before), 'one undo takes the whole import back')
+
+      // a master and a page named with markup: listed and drawn as text
+      const IMG = '<img src=x onerror="window.__pwned=1">'
+      const imgs0 = await p.evaluate(() => document.querySelectorAll('img').length)
+      await choose('hostile.vsdx', vsdx({
+        masters: [{ id: '9', nameU: `Widget ${IMG}`, shapes: shape({ id: '5' }) }],
+        pages: [{ name: `Page ${IMG}`, shapes: shape({ id: '1', master: '9', text: `${IMG.replace(/</g, '&lt;').replace(/"/g, '&quot;')}` }) }],
+      }))
+      await p.waitForSelector('.bkd-card .d-lost')
+      await frames(p)
+      const h = await p.evaluate(() => ({
+        lost: [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent), name: window.bento.store.page.name,
+        text: window.bento.store.page.shapes[0]?.text, imgs: document.querySelectorAll('img').length, pwned: window.__pwned ?? null,
+      }))
+      ok(h.lost.some((x) => x.includes(`Widget ${IMG}`)) && h.name === `Page ${IMG}` && h.text === IMG && h.imgs === imgs0 && h.pwned === null,
+        `a hostile master name, page name and label are text: no element, nothing ran (${JSON.stringify(h)})`)
+      await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.keyboard.press('ControlOrMeta+z')
+      await frames(p)
+
+      const refused = async (name, buffer, words) => {
+        await p.waitForFunction((w) => !document.body.innerText.includes(w), words, { timeout: 15000 })
+        await choose(name, buffer)
+        const said = await p.waitForFunction((w) => document.body.innerText.includes(w), words, { timeout: 10000 }).then(() => true, () => false)
+        return said && isDeepStrictEqual(await pages(), before)
+      }
+      const good = flowchart()
+      ok(await refused('cut.vsdx', good.subarray(0, good.length - 30), 'damaged'), 'a damaged file is refused, in words, and changes nothing')
+      ok(await refused('old.vsd', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]), 'before 2013'), 'an old binary .vsd is refused with what to do about it, and changes nothing')
+    }
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

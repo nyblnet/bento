@@ -11,6 +11,18 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Import from Visio…": "Importar do Visio…",
+  "Import from Visio": "Importar do Visio",
+  "That is not a Visio .vsdx file.": "Isso não é um arquivo .vsdx do Visio.",
+  "That is a Visio file from before 2013, or a protected one. Save it as .vsdx in Visio first.": "É um arquivo do Visio anterior a 2013, ou um arquivo protegido. Salve-o primeiro como .vsdx no Visio.",
+  "That Visio file is damaged and could not be read. Nothing was changed.": "Esse arquivo do Visio está danificado e não pôde ser lido. Nada foi alterado.",
+  "{n} layer setting(s) left out; every shape is shown": "{n} configuração(ões) de camada omitida(s); todas as formas são exibidas",
+  "{n} theme(s) left out: themed shapes take this app's colours": "{n} tema(s) omitido(s): formas com tema usam as cores deste app",
+  "{n} shape(s) with theme colours, given this app's colours": "{n} forma(s) com cores de tema, com as cores deste app",
+  "{n} text field(s), such as a date or a page number, left out": "{n} campo(s) de texto, como uma data ou um número de página, omitido(s)",
+  "{n} group(s) taken apart into their shapes": "{n} grupo(s) separado(s) em suas formas",
+  "{n} background page(s) left out": "{n} página(s) de fundo omitida(s)",
+  "{n} macro project(s) left out, never run": "{n} projeto(s) de macro omitido(s), nunca executado(s)",
   " (downloads a copy)": " (baixa uma cópia)",
   "(no text)": "(sem texto)",
   "About bento/draw": "Sobre o bento/draw",

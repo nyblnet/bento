@@ -26,11 +26,15 @@ What this slice does not have yet, stated plainly:
 - **No live collaboration.** The model is shaped for the shared sync engine
   (flat properties, one item array per page), but no session is wired up. A
   drawing is edited by one person at a time.
-- **One importer, draw.io's, and no exporter to it.** Labels become plain
-  text; pictures, links, data fields, gradients and hidden layers are left
-  out; a shape this app does not have becomes a rectangle. The app lists all
-  of it after an import. Nothing else is imported: "Replace from JSON" takes
-  a `bento/draw` document. The reader has only been tried on files written by
+- **Two importers, draw.io's and Visio's, and no exporter.** A `.vsdx`
+  (`src/io/vsdx.ts`, through a small ZIP reader in `src/io/zip.ts`) brings in
+  shapes by their stencil names, words, plain colours and glued connectors;
+  themes, pictures, data, layers and fields are listed as left out, and the
+  reader has only been tried on files written by hand in Visio's format. From
+  draw.io, labels become plain text; pictures, links, data fields, gradients
+  and hidden layers are left out; a shape this app does not have becomes a
+  rectangle. The app lists all of it after an import. Nothing else is
+  imported: "Replace from JSON" takes a `bento/draw` document. The reader has only been tried on files written by
   hand in draw.io's format, never yet on one saved by draw.io itself.
 - **Older drawings keep their older lines.** Under rule set 1, connectors run
   through shapes and meet a turned shape at its upright outline. "Re-route
@@ -149,6 +153,7 @@ node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
+node scripts/test-draw-vsdx.ts      # reading Visio .vsdx files and their ZIP, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 ```

@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -384,6 +385,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
+      more.item(t('Import from Visio…'), pickVsdx, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()
       // only for a drawing that still has older rules: it keeps them until asked
       if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
@@ -861,20 +863,55 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     return got
   }
 
-  function lostDialog(got: Imported): void {
+  function lostDialog<L extends { names: string[] }>(
+    got: { pages: unknown[]; items: number; lost: L[] },
+    say: (l: L) => string = lostText as unknown as (l: L) => string,
+    title = t('Import from draw.io'),
+  ): void {
     const body = el('div', 'd-form')
     const list = el('ul', 'd-lost')
     // text nodes: a shape's name is whatever the file called it
-    for (const l of got.lost) list.append(el('li', '', `${lostText(l)}${l.names.length ? `: ${l.names.join(', ')}` : ''}`))
+    for (const l of got.lost) list.append(el('li', '', `${say(l)}${l.names.length ? `: ${l.names.join(', ')}` : ''}`))
     body.append(
       el('p', 'd-hint', t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) })),
       el('p', 'd-caption', t('What could not be brought in as it was')), list,
     )
     const done = el('button', 'd-btn d-primary', t('Done'))
     done.type = 'button'
-    const dlg = createDialog({ title: t('Import from draw.io'), content: body, actions: [done] })
+    const dlg = createDialog({ title, content: body, actions: [done] })
     done.addEventListener('click', () => dlg.close())
     dlg.open()
+  }
+
+  function pickVsdx(): void {
+    const input = el('input')
+    input.type = 'file'
+    input.accept = '.vsdx'
+    input.addEventListener('change', () => {
+      const f = input.files?.[0]
+      if (f) void importVsdx(f)
+    })
+    input.click()
+  }
+
+  /** Add a Visio file's pages to this drawing, as importDrawio does: one undo
+   *  step, nothing already here touched, nothing changed by a refusal. */
+  async function importVsdx(file: Blob): Promise<VsdxImported | null> {
+    if (store.readOnly) return null
+    let got: VsdxImported
+    try {
+      got = await readVsdx(new Uint8Array(await file.arrayBuffer()))
+    } catch (e) {
+      toast(vsdxRefused(e))
+      return null
+    }
+    if (store.readOnly) return null
+    store.changeDoc(() => { store.doc.pages.push(...got.pages) })
+    store.openPage(got.pages[0].id)
+    requestAnimationFrame(openingView)
+    if (got.lost.length) lostDialog(got, vsdxLostText, t('Import from Visio'))
+    else toast(t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) }))
+    return got
   }
 
   function renameDialog(): void {
@@ -1066,6 +1103,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
+    /** add a Visio .vsdx file's pages: a Blob in, what came and what was lost out (null if refused) */
+    importVsdx,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
@@ -1119,5 +1158,35 @@ function lostText(l: Lost): string {
     case 'points': return t('{n} line(s) with too many corners, simplified', n)
     case 'unreachable': return t('{n} item(s) that belong to nothing in the file, left out', n)
     case 'swimlane': return t('{n} swimlane(s) made into frames', n)
+  }
+}
+
+function vsdxRefused(e: unknown): string {
+  switch (e instanceof VsdxError ? e.code : 'damaged') {
+    case 'not-vsdx': return t('That is not a Visio .vsdx file.')
+    case 'old-visio': return t('That is a Visio file from before 2013, or a protected one. Save it as .vsdx in Visio first.')
+    case 'too-big': return t('That file is too large to import. Nothing was changed.')
+    case 'empty': return t('There is nothing to import in that file.')
+    default: return t('That Visio file is damaged and could not be read. Nothing was changed.')
+  }
+}
+
+function vsdxLostText(l: VsdxLost): string {
+  const n = { n: String(l.n) }
+  switch (l.code) {
+    case 'shape': return t('{n} shape(s) of a kind this app does not have, drawn as rectangles', n)
+    case 'picture': return t('{n} picture(s) left out', n)
+    case 'data': return t('{n} shape(s) with data fields, left out', n)
+    case 'link': return t('{n} link(s) left out', n)
+    case 'layer': return t('{n} layer setting(s) left out; every shape is shown', n)
+    case 'theme': return t('{n} theme(s) left out: themed shapes take this app\'s colours', n)
+    case 'theme-color': return t('{n} shape(s) with theme colours, given this app\'s colours', n)
+    case 'field': return t('{n} text field(s), such as a date or a page number, left out', n)
+    case 'group': return t('{n} group(s) taken apart into their shapes', n)
+    case 'end': return t('{n} line end(s) that came loose', n)
+    case 'background': return t('{n} background page(s) left out', n)
+    case 'text-format': return t('{n} label(s) whose formatting was flattened', n)
+    case 'label-long': return t('{n} label(s) cut short', n)
+    case 'macro': return t('{n} macro project(s) left out, never run', n)
   }
 }

@@ -18,6 +18,20 @@ pre-1.0.
 bento.page; the README's status is the authority. The first published version
 will say so here.
 
+## Unreleased
+
+- **Import from Visio.** More › Import from Visio… opens a `.vsdx` file, as
+  saved by Visio 2013 and later, Lucidchart and most diagram tools, and adds
+  its pages to the drawing in one undo step, leaving what is open alone.
+  Shapes come in where Visio drew them, turned as they were, as the kind
+  their stencil names (rectangles, ellipses, the flowchart and UML shapes,
+  and more), with their words and their plain colours, lines and text size.
+  Connectors stay glued to the shapes they were glued to, at the same
+  connection points. Groups are taken apart into their shapes. What could not
+  be brought in is listed: pictures, data fields, links, layers, the file's
+  theme, text fields such as dates, background pages and macros (which are
+  never run). An older `.vsd` file must first be saved as `.vsdx` in Visio.
+
 ## [0.1.0] - unreleased
 
 The first slice: one person, one file, diagrams and a whiteboard.
