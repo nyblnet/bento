@@ -45,6 +45,10 @@ The first slice: one person, one file, diagrams and a whiteboard.
   pages and connectors merge, and a connector to a shape somebody else
   deleted falls back to the point it was drawn to. Somebody else's change is
   never one of your undo steps, and undo takes back only what you did. A
+  label you are typing in and a shape you are dragging carry on when somebody
+  else renames or recolours the page, and typing into a label somebody else
+  is typing into keeps both people's words. Copy document JSON leaves the
+  drawing's sharing keys out. A
   drawing never contacts a server unless the person sharing it says so: a
   drawing that has never been shared is saved that way. Sharing it with
   others comes next.

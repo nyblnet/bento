@@ -76,7 +76,10 @@
 //      keeps both, and undo there takes back only the drag; a shape deleted
 //      in one tab ends a text edit and a selection on it in the other, and
 //      does not come back; a page deleted under a reader moves them to the
-//      page now in its place; the two tabs end identical.
+//      page now in its place; the two tabs end identical. A label being typed
+//      and a drag being made both carry on when the other tab renames or
+//      recolours the page shown; two people typing in one label both keep
+//      their words; Copy document JSON leaves the room's keys out.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -134,7 +137,10 @@
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //   X. in canvas.ts onRemote, skip folding a remote change into a running
-//      move's starting point -> X goes red (the colour is lost).
+//      move's starting point -> X goes red (the colour is lost). Rebuild
+//      without keeping the editor and the drag, or write the label back
+//      whole in closeEditor (no rebaseText), or copy store.doc whole in
+//      main.ts Copy document JSON -> X goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1886,6 +1892,64 @@ try {
     await frames(b)
     const undone = await item(b, 'start')
     ok(undone.x === 96 && undone.fill === '#123456', `undo there takes back the drag and keeps the colour (${undone.x}, ${undone.fill})`)
+
+    // what this person is in the middle of survives the page shown being
+    // redrawn from scratch by somebody else (its name, its colour)
+    const textOf = (q, id) => q.evaluate((id) => window.bento.store.page.shapes.find((x) => x.id === id)?.text ?? '', id)
+    let at = await midOf(b, 'orders')
+    await b.mouse.dblclick(at.x, at.y)
+    await frames(b)
+    await b.keyboard.press('End')
+    await b.keyboard.type(' typed')
+    await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.page.name = 'Renamed' }) })
+    const renamed = await seen(b, () => window.bento.store.page.name === 'Renamed')
+    await frames(b)
+    const stillOpen = await b.evaluate(() => !!document.querySelector('.d-edit'))
+    await b.keyboard.press('Escape')
+    await frames(b)
+    ok(renamed && stillOpen && await textOf(b, 'orders') === 'Orders typed', `a label being typed survives the other tab renaming the page (open ${stillOpen}, "${await textOf(b, 'orders')}")`)
+    // two people in one label: both keep their words
+    at = await midOf(b, 'check')
+    await b.mouse.dblclick(at.x, at.y)
+    await frames(b)
+    await b.keyboard.press('End')
+    await b.keyboard.type(' twice')
+    await a.evaluate(() => { const s = window.bento.store; s.change(() => { const it = s.page.shapes.find((x) => x.id === 'check'); it.text = `Now ${it.text}` }) })
+    const theirs = await seen(b, () => window.bento.store.page.shapes.find((x) => x.id === 'check')?.text?.startsWith('Now '))
+    await b.keyboard.press('Escape')
+    await frames(b)
+    const bothB = await textOf(b, 'check')
+    const bothA = await seen(a, (x) => window.bento.store.page.shapes.find((s) => s.id === 'check')?.text === x, bothB)
+    ok(theirs && bothB === 'Now Validate cart twice' && bothA, `two people typing in one label keep both, in both tabs ("${bothB}", other tab ${bothA ? 'the same' : `"${await textOf(a, 'check')}"`})`)
+    // a drag carries on across the other tab recolouring the page
+    at = await midOf(b, 'stock')
+    const stock0 = await item(b, 'stock')
+    const depth0 = await b.evaluate(() => window.bento.store.undoDepth)
+    await b.mouse.move(at.x, at.y)
+    await b.mouse.down()
+    for (let i = 1; i <= 3; i++) await b.mouse.move(at.x + i * 20, at.y)
+    await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.page.bg = '#eeeeff' }) })
+    const painted = await seen(b, () => window.bento.store.page.bg === '#eeeeff')
+    for (let i = 4; i <= 6; i++) await b.mouse.move(at.x + i * 20, at.y)
+    await b.mouse.up()
+    await frames(b)
+    const stock1 = await item(b, 'stock')
+    const depth1 = await b.evaluate(() => window.bento.store.undoDepth)
+    const stockA = await seen(a, (x) => window.bento.store.page.shapes.find((s) => s.id === 'stock')?.x === x, stock1.x)
+    const zb2 = await b.evaluate(() => window.bento.canvas.cam.z)
+    // 120 px on screen, snapped to the grid: far more than the 60 px it had
+    // reached when the page changed
+    ok(painted && stock1.x - stock0.x > 60 / zb2 + 16 && stock1.x - stock0.x <= 120 / zb2 + 16 && depth1 === depth0 + 1 && stockA,
+      `a drag carries on across the other tab recolouring the page, and is one step there and here (${stock0.x} → ${stock1.x}, steps ${depth0} → ${depth1}, other tab ${stockA})`)
+    // the copied JSON is the drawing, never the keys to its room
+    await a.evaluate(() => { window.__clip = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__clip = t } } }) })
+    await a.bringToFront()
+    await a.getByRole('button', { name: 'More', exact: true }).click()
+    await a.locator('.bkm-item', { hasText: 'Copy document JSON' }).click()
+    await a.waitForFunction(() => window.__clip !== null, null, { timeout: 5000 }).catch(() => {})
+    const clip = await a.evaluate(() => { try { return JSON.parse(window.__clip) } catch { return null } })
+    const keyed = await a.evaluate(() => !!window.bento.doc.collab?.key)
+    ok(!!clip?.pages?.length && keyed && !('collab' in clip), `Copy document JSON copies the drawing without the room and its keys (collab in memory ${keyed}, in the copy ${clip && 'collab' in clip})`)
 
     // something deleted under a selection and under a text edit
     await b.evaluate(() => window.bento.select(['done', 'pay']))

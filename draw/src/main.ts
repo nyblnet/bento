@@ -382,7 +382,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
-      more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
+      // content only: a shared drawing's room key and signing key stay in the file
+      more.item(t('Copy document JSON'), () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) })
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()

@@ -32,6 +32,11 @@
 //      reader to its neighbour; deleted items leave the selection.
 //   5. THE SESSION. Two real sessions over a real BroadcastChannel (two tabs of
 //      one file): a change crosses, raises 'remote', and enters no undo stack.
+//   6. THE LABEL EDITOR'S MERGE (draw/src/textmerge.ts). A label typed into
+//      while somebody else types into it keeps both people's words, and what
+//      it sends merges with theirs through the engine. Also in 4: a remote
+//      change to an item ends the joining of nudges on it, so undo never takes
+//      a colleague's change back with them.
 
 const listeners: Record<string, Array<() => void>> = {}
 ;(globalThis as unknown as { window: unknown }).window = {
@@ -51,6 +56,7 @@ const { DRAW_FIELDS, DOC_MAPS } = await import('../draw/src/docclass.ts')
 const { Store, mergeOrder } = await import('../draw/src/store.ts')
 const M = await import('../draw/src/model.ts')
 const { routeEdge } = await import('../draw/src/router.ts')
+const { rebaseText } = await import('../draw/src/textmerge.ts')
 type DrawDoc = import('../draw/src/model.ts').DrawDoc
 type Item = import('../draw/src/model.ts').Item
 type Shape = import('../draw/src/model.ts').Shape
@@ -513,6 +519,26 @@ H('4. the page and the selection follow the drawing')
   ok(ro.readOnly && itemAt(ro, 's0').x === 5 && J([...ro.lastChange.ids]) === J(['s0']), 'a locked copy receives a remote change')
 }
 
+H('4. a remote change ends the joining of nudges')
+{
+  // forty arrow presses are one step; a colleague's recolour landing between
+  // two of them must not end up inside that step, or undo takes it back
+  const { s } = store()
+  s.change(() => { itemAt(s, 's1').x += 1 }, 'nudge')
+  remote(s, (d) => { (d.pages[0].shapes[1] as Shape).fill = '#ff0000' })
+  s.change(() => { itemAt(s, 's1').x += 1 }, 'nudge')
+  s.undo()
+  ok(itemAt(s, 's1').fill === '#ff0000', `undoing the nudge after their recolour keeps their colour (fill ${itemAt(s, 's1').fill}, x ${itemAt(s, 's1').x})`)
+  s.undo()
+  ok(itemAt(s, 's1').x === 200 && itemAt(s, 's1').fill === '#ff0000' && !s.canUndo, `and the nudges before it undo to the start, still in their colour (x ${itemAt(s, 's1').x})`)
+  // a remote change to something else leaves the joining alone
+  const { s: t } = store()
+  t.change(() => { itemAt(t, 's1').x += 1 }, 'nudge')
+  remote(t, (d) => { (d.pages[0].shapes[2] as Shape).fill = '#ff0000' })
+  t.change(() => { itemAt(t, 's1').x += 1 }, 'nudge')
+  ok(t.undoDepth === 1, `nudges around a change to another item are still one step (${t.undoDepth})`)
+}
+
 H('4. mergeOrder: a recorded order, with what it does not name kept in place')
 {
   ok(J(mergeOrder(['a', 'b', 'c'], ['a', 'b', 'c'], new Set(['a', 'b', 'c']))) === J(['a', 'b', 'c']), 'nobody else involved: the recorded order')
@@ -557,6 +583,28 @@ H('5. two tabs of one file, through the real session')
   ok(itemAt(a.s, 's1').x === 200 && itemAt(a.s, 's1').fill === '#abcdef' && itemAt(b.s, 's1').x === 200 && itemAt(b.s, 's1').fill === '#abcdef',
     "undo of the move reaches the other tab and keeps the other tab's colour")
   ok(view(a.s.doc) === view(b.s.doc), 'the two tabs hold the same drawing')
+}
+
+H('6. a label typed into while somebody else types into it (textmerge.ts)')
+{
+  ok(rebaseText('Order', 'Order placed', 'Order') === 'Order placed', 'nobody else: exactly what was typed')
+  ok(rebaseText('Order', 'Order', 'New Order') === 'New Order', 'nothing typed here: exactly theirs')
+  ok(rebaseText('Validate cart', 'Validate cart twice', 'Now Validate cart') === 'Now Validate cart twice', 'their prefix and my suffix both stay')
+  ok(rebaseText('abc', 'abXc', 'abYc') === 'abXYc', 'at the same place: both kept, mine first')
+  ok(rebaseText('abcdef', 'aef', 'abcXYf') === 'aXYf', 'my delete reaching into their replacement leaves what they wrote')
+  ok(rebaseText('abcdef', 'abcdZ', 'aXbcdef') === 'aXbcdZ', 'my replacement at the end, their insert at the start')
+  ok(rebaseText('label', '', 'label!') === '!', 'emptying the label keeps only what they added meanwhile')
+  ok(rebaseText('', 'mine', 'theirs') === 'minetheirs', 'a first label from both: both')
+  // and through the engine: what the rebased label sends merges with theirs
+  const rs = replicas(2)
+  const base = (rs[0].doc.pages[0].shapes[0] as Shape).text!
+  const theirOps = local(rs[1], (d) => { (d.pages[0].shapes[0] as Shape).text = `their ${base}` })
+  receive(rs[0], theirOps)
+  const now = (rs[0].doc.pages[0].shapes[0] as Shape).text ?? ''
+  const mineOps = local(rs[0], (d) => { (d.pages[0].shapes[0] as Shape).text = rebaseText(base, `${base} mine`, now) })
+  receive(rs[1], mineOps)
+  const t0 = (rs[0].doc.pages[0].shapes[0] as Shape).text, t1 = (rs[1].doc.pages[0].shapes[0] as Shape).text
+  ok(t0 === 'their label mine' && t0 === t1, `through the engine both replicas hold both ("${t0}", "${t1}")`)
 }
 
 console.log(`\ntest-draw-sync: ${checks - failures}/${checks} checks passed`)

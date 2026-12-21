@@ -483,6 +483,10 @@ export class Store {
       const touched = new Set<string>()
       for (const [id, j] of now) if (was.get(id) !== j) touched.add(id)
       for (const id of was.keys()) if (!now.has(id)) touched.add(id)
+      // the newest step may not swallow the next nudge across their change:
+      // joined, its "before" would predate it, and undo would take it back
+      const top = this.undoStack[this.undoStack.length - 1]
+      if (top?.t === 'items' && top.key && top.pageId === page.id && [...touched].some((id) => id in top.after)) top.key = undefined
       const wasOrder = [...was.keys()]
       const nowOrder = [...now.keys()]
       const moved = wasOrder.length !== nowOrder.length || wasOrder.some((id, i) => id !== nowOrder[i])

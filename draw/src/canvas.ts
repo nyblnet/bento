@@ -41,6 +41,7 @@ import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
+import { rebaseText } from './textmerge.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -163,7 +164,8 @@ export class Canvas {
   private way: { id: string; i: number } | null = null
   /** fingers on the canvas now, by pointer id */
   private touches = new Map<number, Pt>()
-  private editing: { id: string; ta: HTMLTextAreaElement } | null = null
+  /** `base`: the label as it was when the box opened (textmerge.ts) */
+  private editing: { id: string; ta: HTMLTextAreaElement; base: string } | null = null
   private spaceDown = false
   private cullQueued = false
   private pageShown = ''
@@ -414,7 +416,23 @@ export class Canvas {
         d.orig.set(id, JSON.stringify(o))
       }
     }
-    if (c.full || this.store.pageId !== this.pageShown) { this.rebuild(); return }
+    if (c.full || this.store.pageId !== this.pageShown) {
+      if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
+      // the page shown was redrawn from scratch (its colour, its name): what
+      // this person is in the middle of, a label or a gesture, carries on
+      const { editing, drag, ghost } = this
+      this.editing = null
+      this.rebuild()
+      this.drag = drag
+      this.ghost = ghost
+      if (editing) {
+        this.editing = editing
+        this.nodes.get(editing.id)?.classList.add('d-editing')
+        this.placeEditor()
+        this.paintOverlay()
+      }
+      return
+    }
     if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
   }
@@ -1166,7 +1184,7 @@ export class Canvas {
     ta.spellcheck = false
     ta.setAttribute('aria-label', t('Text'))
     ta.dir = 'auto'
-    this.editing = { id, ta }
+    this.editing = { id, ta, base: it.text ?? '' }
     this.root.append(ta)
     this.nodes.get(id)?.classList.add('d-editing')
     this.placeEditor()
@@ -1223,9 +1241,11 @@ export class Canvas {
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')
     const it = itemOf(this.page, ed.id)
-    if (commit && it && (it.text ?? '') !== value) {
+    // what somebody else typed into this label meanwhile stays (textmerge.ts)
+    const merged = it ? rebaseText(ed.base, value, it.text ?? '') : value
+    if (commit && it && (it.text ?? '') !== merged) {
       this.store.change(() => {
-        if (value) it.text = value
+        if (merged) it.text = merged
         else delete it.text
         // free text grows to hold what was typed; it is never clipped by its own box
         if (isShape(it) && it.kind === 'text') {
