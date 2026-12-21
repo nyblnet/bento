@@ -24,3 +24,10 @@
   overflow-wrap: anywhere;
 }
 .mv-trk-why { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+
+/* On a phone the header's side row is the card's width: with Unsubscribe in
+   it, the date takes a line of its own instead of being pushed off the left. */
+@media (max-width: 799px) {
+  .mv-msg-side-list { flex-wrap: wrap; row-gap: 2px; }
+  .mv-msg-side-list .mv-msg-date { flex: 1 0 100%; text-align: end; }
+}

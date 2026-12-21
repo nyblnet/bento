@@ -39,7 +39,8 @@
 //      nothing; then exactly one cookieless, referrerless POST of
 //      "List-Unsubscribe=One-Click". A mailto: header makes a draft in
 //      Drafts, opened for review; a page without one-click opens only from
-//      its dialog, with noopener and noreferrer;
+//      its dialog, with noopener and noreferrer. At 375px the date and the
+//      Unsubscribe button both stay inside the message card;
 //   9. a 5,000-message document goes from loadDoc to a drawn list within a
 //      bound (measured 45 ms on the build machine; the bound is about 3x).
 //
@@ -475,6 +476,18 @@ try {
   const opens2 = await p.evaluate(() => window.__opens)
   ok(JSON.stringify(opens2) === JSON.stringify([['http://unsub.example/page/xyz?who=you', '_blank', 'noopener,noreferrer']]) && posts.length === postsBefore && requests.length === 0,
     `Open asks for that address with noopener and noreferrer, and nothing is posted (${JSON.stringify(opens2)})`)
+  // On a phone the Unsubscribe button must not push the date off the card.
+  await p.setViewportSize({ width: 375, height: 760 })
+  await p.waitForTimeout(200)
+  const phone = await p.evaluate(() => {
+    const card = document.querySelector('.mv-msg[data-id="m-list-page"]').getBoundingClientRect()
+    const date = document.querySelector('.mv-msg[data-id="m-list-page"] .mv-msg-date').getBoundingClientRect()
+    const unsub = document.querySelector('.mv-msg[data-id="m-list-page"] .mv-unsub').getBoundingClientRect()
+    return { card: [card.left, card.right], date: [date.left, date.right], unsub: [unsub.left, unsub.right], visible: date.width > 0 && unsub.width > 0 }
+  })
+  ok(phone.visible && phone.date[0] >= phone.card[0] && phone.date[1] <= phone.card[1] && phone.unsub[0] >= phone.card[0] && phone.unsub[1] <= phone.card[1],
+    `at 375px the date and Unsubscribe both fit inside the message card (${JSON.stringify(phone)})`)
+  await p.setViewportSize({ width: 1440, height: 900 })
 
   // WebKit reports the rig's own contentDocument probe above as one page error.
   const probe = ENGINE === webkit ? errors.filter((e) => /^Blocked a frame .*lacks the "allow-same-origin" flag/.test(e)) : []

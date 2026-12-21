@@ -73,6 +73,9 @@ for (const url of [
   'https://img.example/one.png',
   'https://notlist-manage.com/track/photo.png',             // a lookalike is not a suffix
   'https://list-manage.com.evil.example/photo.png',
+  'https://image.s7.exct.net/lib/fe8f1570/m/1/hero.png',  // Marketing Cloud's own picture host
+  'https://image.exacttarget.com/lib/ff0b/m/2/logo.jpg',
+  'https://go.pardot.com/l/123/2026-12-01/abc/hero.png',  // a Pardot newsletter picture
 ]) eq(classifyImage(url, BIG), null, `${url} at 600×200 loads like any image`);
 
 H('tiny and hidden images are trackers, named when the host is known');
@@ -98,6 +101,9 @@ H('pixel paths from any host are trackers with no name');
 H('what is not a web address is no tracker');
 for (const url of ['', 'data:image/png;base64,AAAA', 'cid:abc', 'javascript:alert(1)', 'ftp://list-manage.com/track/', `https://a.example/${'x'.repeat(5000)}`])
   eq(trackerAt(url), null, `${JSON.stringify(url.slice(0, 40))} is not looked at`);
+eq(classifyImage(`https://us1.list-manage.com/track/open.php?u=1&pad=${'x'.repeat(5000)}`, BIG)?.name, 'Mailchimp',
+  'a known tracker padded past 4,096 characters is still named by its host, never loaded');
+eq(classifyImage(`https://t.hubspotemail.net/e2t/${'x'.repeat(20000)}`, BIG)?.host, 't.hubspotemail.net', 'and so is one padded in its path');
 
 H('names for the line: distinct, in order, unnamed counted');
 eq(trackerNames([
@@ -145,6 +151,7 @@ H('hostile values are refused');
   for (const bad of [
     'https://user:pw@lists.shop.example/u', 'https://lists.shop.example@evil.example/u', 'https://lists.shop.example:8443/u',
     'https://192.168.0.1/u', 'https://[::1]/u', 'https://localhost/u', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd',
+    'https://a.localhost/u', 'https://printer.local/u', 'https://admin.svc.internal/u', 'https://router.home.arpa/u', 'https://nas.lan/u',
     'https://lists.shop.example/u\\x', 'https://xn--e1awd7f..example/u', '//lists.shop.example/u', 'ftp://lists.shop.example/u',
   ]) eq(webUri(bad), null, `refused as a page: ${bad}`);
   for (const bad of [

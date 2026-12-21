@@ -18685,8 +18685,10 @@ and its mutant rig.
   from a short built-in list of tracking-only hosts and paths
   (`mail/src/trackers.ts`), and known pixel path shapes. Host and path text
   only, nothing looked up. A host that also serves newsletter pictures
-  (mcusercontent.com, hubspotusercontent) is never on the list, or allowing
-  images would break the newsletter. The reader names who runs them and lists
+  (mcusercontent.com, hubspotusercontent, Marketing Cloud's image.*.exct.net,
+  go.pardot.com) is never on the list, or allowing images would break the
+  newsletter: such a company is named by its pixel path instead. A long
+  address is still judged by its host. The reader names who runs them and lists
   hosts, never paths.
 - **Unsubscribe (RFC 2369/8058) acts only from a dialog naming the host.**
   One-click needs https and a `List-Unsubscribe-Post` of exactly
@@ -18696,5 +18698,7 @@ and its mutant rig.
   turns the POST into a bodiless GET, still cookieless). Offline, nothing is
   tried. http is never posted to: it is a page to open. A mailto: becomes a
   draft in Drafts for review. Header URIs are validated strictly (no userinfo,
-  no port, named hosts only, one plain address). Under a served host's CSP
+  no port, named public hosts only: never .localhost, .local, .internal,
+  .home.arpa and the like, so a header cannot aim the POST at a device on the
+  reader's own network; one plain address). Under a served host's CSP
   (`connect-src` closed) the POST fails and says the host could not be reached.

@@ -3,7 +3,7 @@
 //
 // List-Unsubscribe (RFC 2369) and List-Unsubscribe-Post (RFC 8058), read from
 // a message's headers. Pure: no DOM, no network. scripts/test-mail-trackers.ts
-// is its rig; mail-unsub.ts is what the reader does with the answer.
+// is its rig; mail-privacy.ts is what the reader does with the answer.
 //
 // The headers are written by whoever sent the message, so every value is
 // hostile and is read strictly:
@@ -11,8 +11,9 @@
 //   - only the first List-Unsubscribe header counts, only its first ten
 //     <angle-bracketed> URIs, each at most 2,048 characters;
 //   - a web address must be absolute http(s), with no name or password before
-//     the host, no port but the scheme's own, and a host that is a name (not
-//     a number) of letters, digits, hyphens and dots;
+//     the host, no port but the scheme's own, and a host that is a public name
+//     (not a number, not .localhost, .local, .internal and the like) of
+//     letters, digits, hyphens and dots;
 //   - a mailto: must name exactly one plain address; only its subject and body
 //     are kept (no cc, bcc or other headers), each capped;
 //   - one-click (RFC 8058) needs https AND a List-Unsubscribe-Post header
@@ -51,6 +52,11 @@ const MAX_HEADER = 16_384;
 export const ONE_CLICK_BODY = 'List-Unsubscribe=One-Click';
 
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
+/** Names that only mean something on this machine or its own network
+ *  (RFC 6761 .localhost, RFC 6762 .local, RFC 8375 .home.arpa, ICANN's
+ *  .internal, and the private names in common use): a header must not aim a
+ *  request at a device beside the reader. */
+const LOCAL = /\.(?:localhost|local|internal|lan|home|corp|arpa)$/;
 const ADDR = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/i;
 
 /** The URIs between angle brackets, in order. Comments and stray text between
@@ -79,7 +85,7 @@ export function webUri(uri: string): { url: string; host: string; secure: boolea
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   if (u.username || u.password || u.port) return null;
   const host = u.hostname.toLowerCase();
-  if (!HOST.test(host)) return null;
+  if (!HOST.test(host) || LOCAL.test(host)) return null;
   return { url: u.href, host, secure: u.protocol === 'https:' };
 }
 

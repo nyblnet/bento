@@ -48,7 +48,11 @@ const RULES: Rule[] = [
   { name: 'Mailgun', hosts: ['mailgun.org', 'mailgun.net'], path: /^\/o\//i },
   { name: 'Klaviyo', hosts: ['klaviyomail.com', 'klclick.com', 'klclick1.com', 'klclick2.com', 'klclick3.com'] },
   { name: 'Klaviyo', hosts: ['klaviyo.com'], path: /^\/open\//i },
-  { name: 'Salesforce', hosts: ['exct.net', 'exacttarget.com', 'pardot.com', 'salesforceiq.com'] },
+  // Marketing Cloud serves newsletter pictures from image.*.exct.net and
+  // image.exacttarget.com, and Pardot from go.pardot.com: only the open
+  // pixel's path, and Pardot's tracking host, are named
+  { name: 'Salesforce', hosts: ['exct.net', 'exacttarget.com'], path: /^\/open\.aspx/i },
+  { name: 'Salesforce', hosts: ['pi.pardot.com', 'salesforceiq.com'] },
   { name: 'Google Analytics', hosts: ['google-analytics.com'] },
   { name: 'DoubleClick', hosts: ['doubleclick.net'] },
   { name: 'Mixpanel', hosts: ['mixpanel.com'], path: /^\/track/i },
@@ -83,11 +87,13 @@ function suffix(host: string, of: string): boolean {
 
 /** The host and path of an absolute http(s) address, or null. No lookups. */
 function split(url: string): { host: string; path: string } | null {
-  if (typeof url !== 'string' || url.length > MAX_URL) return null;
+  if (typeof url !== 'string') return null;
   let u: URL;
   try { u = new URL(url.trim()); } catch { return null; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-  return { host: u.hostname.toLowerCase().replace(/\.$/, ''), path: `${u.pathname}${u.search}` };
+  // A long address is still judged by its host: padding the query must not
+  // carry a known tracker past the list. Only the path text is capped.
+  return { host: u.hostname.toLowerCase().replace(/\.$/, ''), path: `${u.pathname}${u.search}`.slice(0, MAX_URL) };
 }
 
 /** The service behind a tracking address, from its host and path alone:

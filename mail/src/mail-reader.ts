@@ -178,6 +178,8 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
   let key = '';
   let sig = '';
   let items: ThreadMessage[] = [];
+  /** a message someone else sent, which may carry a list's unsubscribe header */
+  const listMail = (m: StoredMessage): boolean => !m.flags.draft && !(m.sum.from && m.sum.from === env.me());
   let focusedId = '';
   const expanded = new Set<string>();
   /** messages to draw ONCE with remote images, because the reader just asked.
@@ -313,8 +315,9 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     if (p.cc.length) whoBox.append(people(t('Cc'), p.cc));
     if (p.bcc.length) whoBox.append(people(t('Bcc'), p.bcc));
 
-    const list = !msg.flags.draft && !(msg.sum.from && msg.sum.from === env.me()) ? listUnsubscribe(p.headers) : null;
+    const list = listMail(msg) ? listUnsubscribe(p.headers) : null;
     if (list) {
+      side.classList.add('mv-msg-side-list');
       const b = textButton(t('Unsubscribe'), () => unsubscribe(env.ctx, list), 'mv-unsub');
       b.title = `${unsubscribeTip(list)} (U)`;
       side.append(b);
@@ -454,7 +457,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     },
     unsubscribe() {
       const it = items.find((x) => x.msg.id === focusedId) ?? items[items.length - 1];
-      if (!it || it.msg.flags.draft) return false;
+      if (!it || !listMail(it.msg)) return false;
       const list = listUnsubscribe(env.parse(it.msg).headers);
       if (!list) return false;
       unsubscribe(env.ctx, list);
