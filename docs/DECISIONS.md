@@ -18704,3 +18704,28 @@ Settled with the first rendering of `TableSheet.placed` (docs/dash-unified.md bu
 - **New tables** are named `Table1`, `Table2`… (unique without case among sheet names, not localized, like a
   function name) with `Column1`… text columns; Insert ▸ Table asks before hiding filled cells and refuses an
   overlap.
+
+## 2026-12-21 — dash: Format as table makes a PLACED table, in place; formulas that differ by row keep their values
+
+Settled with Format as table / Convert to range (`dash/src/tableize.ts`, `dash/src/tableizeui.ts`, stacked on the
+placed-table rendering):
+
+- **Format as table consumes the range.** The table is placed with its header where the range's first row was; the
+  grid cells it took are cleared in the same commit (they ARE the table now — unlike Insert ▸ Table's empty table,
+  which hides and keeps what is under it). One `store.commit` of `setSheet` + `setCanvasCells`, so one undo.
+- **Formulas:** a column whose every body cell is the same formula becomes the table's calculated column (Excel's
+  behaviour). A formula that differs from row to row is kept as the VALUE it computed, with a `formula-valued`
+  finding, because a per-cell override in a placed table is read in the table's own coordinates (placedsource.ts
+  KNOWN LIMIT) and would show blank. Excel keeps such formulas; when per-cell overrides compute placed, this
+  should switch to keeping them.
+- **A selection touching a placed table is refused** with Excel's sentence ("A table can’t overlap another
+  table."), judged on the selection as made, before trimming.
+- **Names:** `newTableName` (Table1, Table2…), the same minter as Insert ▸ Table.
+- **⌘T / ctrl+T and ctrl+L** are `formatTable` in the key map; over empty cells the gesture falls through to
+  Insert ▸ Table's new empty table, as Excel makes one from an empty range.
+- **Convert to range** lives on the placed table's name tab (right-click / menu key), behind Excel's confirm, and
+  writes the header row back (bold) with every formula naming the table rewritten.
+- **Known sync gap, not settled here:** a new or removed sheet (`setSheet`) reaches peers only as a whole-state
+  snapshot, which carries no order key for a new sheet and no tombstone for a removed one — a peer keeps a table
+  another replica converted to a range. Insert ▸ Table takes the same path. Fix belongs in `dash/src/sync/crdt.ts`
+  (mint `sheetIns`/`sheetDel` for `setSheet`).
