@@ -121,6 +121,8 @@ export const ICONS = {
   // readily as for video; a film reel and a speaker would be two menu entries
   // for one entry's worth of block.
   play: svg('<rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M10.5 9.2 15 12l-4.5 2.8z" fill="currentColor"/>'),
+  // slides' Slideshow mark, the same path: the page's Present pill is that pill
+  slideshow: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><polygon points="10 7.5 15 10 10 12.5" fill="currentColor" stroke="none"/><line x1="12" y1="16" x2="12" y2="20"/><line x1="8" y1="20" x2="16" y2="20"/>'),
 } as const
 
 export type IconName = keyof typeof ICONS

@@ -20,6 +20,7 @@ import type { Op } from '../../../kernel/src/sync/crdt.ts'
 import { SyncState } from './crdt.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
+import { presentingSel } from '../presentmark.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -145,7 +146,11 @@ function spacesHost(store: Store): SyncHost {
       // presence at typing speed — store.ts's typing run exists precisely
       // because a notes app may never blur — while a page changes only when
       // somebody navigates, which is the rate presence is worth.
-      return { at: store.pageId, sel: store.selection.slice() }
+      //
+      // A PRESENTER adds one token to `sel` (presentplan.ts says why `sel` and
+      // why that shape): the kernel carries `at` and `sel` and nothing else,
+      // and following a talk needs the slide number, not a new frame type.
+      return { at: store.pageId, sel: [...store.selection, ...presentingSel()] }
     },
 
     // 'doc' is NOT a repaint signal in this app: editor.ts binds it to

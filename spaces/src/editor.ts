@@ -69,6 +69,7 @@ import { withoutCaps } from '../../kernel/src/docfields.ts'
 import { startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
 import { readerNav, readingCopy } from './reading.ts'
+import { Presenter } from './present.ts'
 import { ICONS, type IconName } from './icons'
 import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './menus.ts'
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
@@ -621,7 +622,8 @@ export class Editor {
     this.readB.classList.add('sp-readfab', 'sp-readtoggle')
     this.readB.setAttribute('aria-pressed', String(this.reading))
     if (this.reading) this.readB.classList.add('sp-on')
-    corner.append(this.readB)
+    // Present sits beside it, as slides' Slideshow pill does (present.ts)
+    corner.append(this.pres().pill(this.readB), this.readB)
     body.append(this.pagesPanel.root, this.main, corner, this.inspPanel.root)
     this.root.append(bar, body)
 
@@ -908,6 +910,7 @@ export class Editor {
       goLive: () => this.goLive(),
     })
     session.onPeers(() => this.collab?.onPeersChanged())
+    this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
     // the permanent codes their change stays in this copy and reaches nobody,
     // which they must be told rather than left to discover.
@@ -3479,6 +3482,17 @@ export class Editor {
   private collab: import('./collabui.ts').CollabUi | null = null
   /** the live session, once main.ts has handed it over (connectSync) */
   private session: import('./sync/session.ts').SyncSession | null = null
+  /** Present this page (present.ts) — made once, on the first build */
+  private presenter: Presenter | null = null
+  private pres(): Presenter {
+    return this.presenter ??= new Presenter({
+      store: this.store,
+      scroller: () => this.main,
+      allowRemote: (src) => this.allowedRemote.has(src),
+      pageIcon: (icon) => pageIcon(icon),
+      notice: (msg) => this.notice(msg),
+    })
+  }
   private liveSlot!: HTMLElement
   private barFit: TopbarFit | null = null
   private treeTimer: ReturnType<typeof setTimeout> | undefined
@@ -4191,6 +4205,7 @@ export class Editor {
         ['?', t('This list')],
         ['Esc', t('Leave the reading view')],
       ]],
+      this.pres().helpGroup(M),
     ]
 
     // Two columns where there is room. In one column the four groups run to
@@ -5037,6 +5052,7 @@ export class Editor {
       } })
 
       row(m, { icon: ICONS.plus, label: t('New page inside'), run: () => this.newPage(pageId) })
+      row(m, { icon: ICONS.slideshow, label: t('Present'), kbd: keys('alt', 'mod', 'P'), run: () => this.pres().start({ pageId }) })
       // Moved here from ⋯ (DECISIONS 2026-09-26): it acts on ONE page, and the
       // page's own menu is where slides keeps what acts on one slide. A
       // consequence row (D2): it adds four fields.
