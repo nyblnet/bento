@@ -41,7 +41,7 @@ export const zh_Hans: Catalog = {
   "{n} page(s) brought their tags, now #tags in the page.": "{n} 个页面带来了它们的标签，现在是页面中的 #标签。",
   "{n} page(s) kept frontmatter that has no field type, verbatim in a folded block.": "{n} 个页面保留了没有字段类型的 frontmatter，原样保存在折叠块里。",
   "Links to notes that were not in the import": "指向未包含在导入中的笔记的链接",
-  "They stay as [[Name]] text, and link up if those notes are imported later.": "它们保留为 [[名称]] 文字，以后导入这些笔记时会自动链接。",
+  "They stay as [[Name]] text. Once a page has that name, they show under its Unlinked mentions.": "它们保留为 [[名称]] 文字。一旦有页面使用该名称，它们会显示在该页面的“未链接的提及”中。",
   "Files that were not imported": "未导入的文件",
   "A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.": "Notion 导出可按下载时的样子直接使用：拖入 .zip 或其文件夹。数据库会变成带属性和表格视图的页面，frontmatter 也会变成属性。",
   "Drop .md files, a folder or a Notion .zip here": "将 .md 文件、文件夹或 Notion .zip 拖到这里",

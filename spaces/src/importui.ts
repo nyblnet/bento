@@ -242,7 +242,7 @@ export function renderImportReport(card: HTMLElement, close: () => void, o: Impo
 
   if (r.danglingNames.length) {
     const box = nameList(t('Links to notes that were not in the import'), r.danglingNames.map((name) => ({ name })))
-    box.append(el('p', 'sp-note', t('They stay as [[Name]] text, and link up if those notes are imported later.')))
+    box.append(el('p', 'sp-note', t('They stay as [[Name]] text. Once a page has that name, they show under its Unlinked mentions.')))
     card.append(box)
   }
   if (o.skipped.length) {

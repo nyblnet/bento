@@ -41,7 +41,7 @@ export const ja: Catalog = {
   "{n} page(s) brought their tags, now #tags in the page.": "{n} ページのタグを、ページ内の #タグ として取り込みました。",
   "{n} page(s) kept frontmatter that has no field type, verbatim in a folded block.": "{n} ページに、フィールドの型がないフロントマターが残っています。折りたたみブロックにそのまま保存しています。",
   "Links to notes that were not in the import": "読み込みに含まれていなかったノートへのリンク",
-  "They stay as [[Name]] text, and link up if those notes are imported later.": "[[名前]] のテキストのまま残り、あとでそのノートを読み込むとリンクになります。",
+  "They stay as [[Name]] text. Once a page has that name, they show under its Unlinked mentions.": "[[名前]] のテキストのまま残ります。その名前のページができると、そのページの「未リンクの言及」に表示されます。",
   "Files that were not imported": "読み込まなかったファイル",
   "A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.": "Notion のエクスポートはダウンロードしたままで使えます。.zip かそのフォルダーをドロップしてください。データベースはプロパティとテーブルビューを持つページになり、フロントマターもプロパティになります。",
   "Drop .md files, a folder or a Notion .zip here": ".md ファイル、フォルダー、Notion の .zip をここにドロップ",

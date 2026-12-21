@@ -41,7 +41,7 @@ export const zh_Hant: Catalog = {
   "{n} page(s) brought their tags, now #tags in the page.": "{n} 個頁面帶來了它們的標籤，現在是頁面中的 #標籤。",
   "{n} page(s) kept frontmatter that has no field type, verbatim in a folded block.": "{n} 個頁面保留了沒有欄位類型的 frontmatter，原樣保存在摺疊區塊裡。",
   "Links to notes that were not in the import": "指向未包含在匯入中的筆記的連結",
-  "They stay as [[Name]] text, and link up if those notes are imported later.": "它們保留為 [[名稱]] 文字，之後匯入這些筆記時會自動連結。",
+  "They stay as [[Name]] text. Once a page has that name, they show under its Unlinked mentions.": "它們保留為 [[名稱]] 文字。一旦有頁面使用該名稱，它們會顯示在該頁面的「未連結的提及」中。",
   "Files that were not imported": "未匯入的檔案",
   "A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.": "Notion 匯出可依下載時的樣子直接使用：拖入 .zip 或其資料夾。資料庫會變成帶有屬性和表格檢視的頁面，frontmatter 也會變成屬性。",
   "Drop .md files, a folder or a Notion .zip here": "將 .md 檔案、資料夾或 Notion .zip 拖到這裡",

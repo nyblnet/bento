@@ -41,7 +41,7 @@ export const de: Catalog = {
   "{n} page(s) brought their tags, now #tags in the page.": "{n} Seite(n) brachten ihre Tags mit, jetzt als #Tags in der Seite.",
   "{n} page(s) kept frontmatter that has no field type, verbatim in a folded block.": "{n} Seite(n) behielten Frontmatter ohne passenden Feldtyp — wortgetreu in einem zugeklappten Block.",
   "Links to notes that were not in the import": "Links auf Notizen, die nicht im Import waren",
-  "They stay as [[Name]] text, and link up if those notes are imported later.": "Sie bleiben als [[Name]]-Text stehen und werden zu Links, sobald diese Notizen später importiert werden.",
+  "They stay as [[Name]] text. Once a page has that name, they show under its Unlinked mentions.": "Sie bleiben als [[Name]]-Text stehen. Sobald eine Seite so heißt, erscheinen sie unter ihren nicht verlinkten Erwähnungen.",
   "Files that were not imported": "Dateien, die nicht importiert wurden",
   "A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.": "Ein Notion-Export funktioniert so, wie er heruntergeladen wurde: das .zip oder seinen Ordner ablegen. Datenbanken werden Seiten mit Eigenschaften und einer Tabellenansicht, und Frontmatter wird ebenfalls zu Eigenschaften.",
   "Drop .md files, a folder or a Notion .zip here": ".md-Dateien, einen Ordner oder ein Notion-.zip hier ablegen",
