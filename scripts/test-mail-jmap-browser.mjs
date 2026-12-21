@@ -247,6 +247,15 @@ try {
   const back = await p.evaluate(() => [...document.querySelectorAll('.mv-compose input, .mv-compose textarea')].map((i) => i.value))
   ok(back.includes('bo@example.org') && back.includes('Undo me') && back.includes('Second thoughts.'), `z reopens the composer with everything as it was (${JSON.stringify(back)})`)
   ok(await p.locator('.m-sendbar').isHidden(), 'and the toast goes')
+  // The message taken back exists nowhere else now: Esc must not drop it.
+  await p.locator('.mv-compose textarea').focus()
+  await p.keyboard.press('Escape')
+  await p.waitForTimeout(200)
+  const asked = await p.locator('.mv-dialog', { hasText: 'Discard this message?' }).count()
+  ok(asked === 1 && await p.locator('.mv-compose').count() === 1, 'Esc on the composer taken back asks before discarding it, untouched as it is')
+  if (asked) { await p.keyboard.press('Escape'); await p.locator('.mv-dialog', { hasText: 'Discard this message?' }).waitFor({ state: 'detached' }) }
+  if (!await p.locator('.mv-compose').count()) { await p.keyboard.press('c'); await p.locator('.mv-compose .m-send-btn').waitFor(); await p.keyboard.type('bo@example.org'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.type('Undo me'); await p.keyboard.press('Tab'); await p.keyboard.type('Second thoughts.') }
+  await p.locator('.mv-compose textarea').focus()
   // again, and take it back with ⌘Z this time
   await p.keyboard.press('ControlOrMeta+Enter')
   await p.locator('.m-sendbar').waitFor()

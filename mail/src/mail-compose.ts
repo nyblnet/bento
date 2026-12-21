@@ -40,6 +40,8 @@ export interface Draft {
   title?: string;
   /** who it is from, when not the viewer's usual address (an Undo send) */
   from?: Address;
+  /** what it holds is nowhere else (an Undo send): leaving asks first */
+  unsaved?: boolean;
 }
 
 /** The address the viewer writes from, or null when they have not said. */
@@ -250,7 +252,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   body.push(note, sendErr);
 
   const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.value}`;
-  const dirty = () => `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
+  const dirty = () => !!init.unsaved || `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
 
   const source = (): string => buildMessage({
     from, to: parseAddressList(to.value), cc: parseAddressList(cc.value),
@@ -310,7 +312,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     // the same check as a .eml download: the bytes and what they decode to
     const out = exportOut(ctx, { raw, decoded: decoded(parseMessage(raw)) }, 'message');
     if (!out) return;
-    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.value, from };
+    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.value, from, unsaved: true };
     dlg.close();                       // optimistic: it is on its way
     hold({
       raw: out.raw, accountId: r.accountId, identityId: r.identityId, draftId: init.draftId,
