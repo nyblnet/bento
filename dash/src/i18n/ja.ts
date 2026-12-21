@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Checkbox": "チェックボックス",
+  "Turn the selected cells into checkboxes, or back": "選択したセルをチェックボックスにする（または元に戻す）",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "データセットのチェックボックスは「はい/いいえ」列です — 列の型を「はい/いいえ」に設定してください。",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "チェックボックスはスプレッドシートのセルに置くものですが、このシートにはセルがありません。",
+  "Search": "検索",
+  "Search the list": "リストを検索",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",
