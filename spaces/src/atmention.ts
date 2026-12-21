@@ -100,6 +100,8 @@ export function scanDates(text: string): DateHit[] {
 const OPENS = (c: string | undefined): boolean => c === undefined || !/[\p{L}\p{N}_@\u23F0]/u.test(c)
 /** A character that may follow a person's name. */
 const ENDS = (c: string | undefined): boolean => c === undefined || !/[\p{L}\p{N}_]/u.test(c)
+/** Scripts written without spaces between words. */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
 export interface PersonHit { at: number; len: number; name: string }
 
@@ -124,7 +126,13 @@ export function scanPeople(text: string, names: readonly string[]): PersonHit[] 
       for (let k = 0; k < sorted.length; k++) {
         const n = sorted[k]
         const seg = text.slice(i + 1, i + 1 + n.length).replace(/\u00a0/g, ' ')
-        if (seg.length === n.length && seg.toLowerCase() === lower[k] && ENDS(text[i + 1 + n.length])) {
+        // A boundary after the name only where its last character is in a
+        // spacing script: `@佐藤さん` names 佐藤, because a kana particle IS a
+        // letter and a Latin word boundary would never match in ja/zh (the
+        // rule mentions.ts records for unlinked mentions).
+        const last = [...n].pop() ?? ''
+        const bounded = !CJK.test(last)
+        if (seg.length === n.length && seg.toLowerCase() === lower[k] && (!bounded || ENDS(text[i + 1 + n.length]))) {
           out.push({ at: i, len: n.length + 1, name: n })
           break
         }
@@ -337,7 +345,8 @@ function nearestYear(month: number, day: number, today: string): string | null {
 function takeRemind(q: string): { q: string; remind: boolean } {
   let remind = false
   if (q.includes(REMIND)) { remind = true; q = q.split(REMIND).join(' ') }
-  for (const w of REMIND_CJK) if (q.includes(w)) { remind = true; q = q.split(w).join(' ') }
+  // folded like the query: リマインド loses its dakuten in both, or never matches
+  for (const w of REMIND_CJK.map(fold)) if (q.includes(w)) { remind = true; q = q.split(w).join(' ') }
   const words = q.split(/\s+/).filter(Boolean)
   const kept = words.filter((w) => {
     const hit = w.length >= 3 && REMIND_WORDS.some((r) => r.startsWith(w) || w.startsWith(r))
@@ -604,6 +613,15 @@ function htmlsOf(b: Block): string[] {
   return out
 }
 
+/** A block's words: tags gone (a link keeps its words), entities decoded. */
+function readable(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'").replace(/&amp;/gi, '&')
+}
+
 export interface DatedMention {
   page: Page
   blockId: string
@@ -624,10 +642,15 @@ export function datedMentions(doc: SpacesDoc): DatedMention[] {
         const text = tagText(html)
         const hits = scanDates(text)
         if (!hits.length) continue
-        let rest = text
-        for (const h of [...hits].reverse()) rest = rest.slice(0, h.at) + rest.slice(h.at + h.len)
-        rest = rest.replace(/\s+/g, ' ').trim()
+        // What the line SAYS, for a list or a notice: every word, link words
+        // included, with this mention's own token taken out (its date is shown
+        // beside it) and the others left as tokens for the UI to label.
+        const words = readable(html)
         for (const h of hits) {
+          const tk = text.slice(h.at, h.at + h.len)
+          const cut = words.indexOf(tk)
+          const rest = (cut < 0 ? words : words.slice(0, cut) + ' ' + words.slice(cut + tk.length))
+            .replace(/\s+/g, ' ').replace(/\s+([,.;:!?])/g, '$1').replace(/^[\s,.;:!?—-]+/, '').trim()
           out.push({ page, blockId: b.id, when: h.when, key: `${b.id}|${tokenOf(h.when)}`, text: rest.slice(0, 120) })
         }
       }

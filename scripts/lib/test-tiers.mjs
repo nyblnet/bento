@@ -119,6 +119,8 @@ export const ENTRIES = [
   { rig: 'test-shell-standalone.mjs', tier: 'full', why: '9 s: every app\'s shell in a browser' },
   { rig: 'test-sync-spaces-session.ts', tier: 'full', why: '9 s: spaces over the sync session, many schedules' },
   { rig: 'test-spaces-mentions.ts', tier: 'full', why: '8 s: mentions across every page shape' },
+  { rig: 'test-spaces-date-mentions.ts', tier: 'fast', why: '@-mention tokens, parsing and labels: 0.3 s per timezone, six timezones (2 s)' },
+  { rig: 'test-spaces-mentions-browser.mjs', tier: 'full', why: '6 s: the built spaces shell in Chromium, typing @-mentions and running a mocked clock to a reminder' },
   { rig: 'test-spaces-trail.ts', tier: 'full', why: '5 s: bundled, then run in four time zones' },
   { rig: 'test-slides-morph-config.ts', tier: 'fast', why: 'morph settings and the blueprint tray in node, no browser (under 0.1 s after a 1 s esbuild bundle): the gate, schema, compact and CRDT rows for el.morph, and the tray and paths-duration rules' },
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },

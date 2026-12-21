@@ -3209,7 +3209,10 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 /* the @ picker: the / menu's combobox, a little wider for a date's long form */
 .sp-atpop { width: 300px; }
 .sp-atnote { margin: 8px 6px 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
-.sp-atpop .sp-result-ico .sp-dot, .sp-atperson-head .sp-dot { width: 18px; height: 18px; font-size: 10px; }
+/* `.sp-result span` styles a row's second line; a person's dot is not one */
+.sp-atpop .sp-result-ico .sp-dot, .sp-atperson-head .sp-dot {
+  display: inline-grid; width: 18px; height: 18px; font-size: 10px; color: #fff; overflow: visible;
+}
 
 /* who a person chip names: where they are mentioned, what is theirs */
 .sp-atperson { width: 260px; }
@@ -3258,3 +3261,4 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 }
 .sp-upcoming-card .sp-results { margin-top: 2px; }
 @media print { .sp-upcoming-card { display: none; } }
+.sp-jupcoming { margin-inline-start: auto; }

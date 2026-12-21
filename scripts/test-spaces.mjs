@@ -78,6 +78,9 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // @-mentions: date parsing and RELATIVE labels from the reader's own day,
+  // and reminders in floating local time — date code, so the journal matrix
+  { name: 'date-mentions', file: 'scripts/test-spaces-date-mentions.ts', tzs: TZS_JOURNAL },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -91,6 +94,9 @@ const RIGS = [
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
+  // @tom ⏎, the chip, one-commit picks, the journal click and a reminder on a
+  // mocked clock — the built shell in Chromium, trusted input
+  { name: 'mentions-browser', file: 'scripts/test-spaces-mentions-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

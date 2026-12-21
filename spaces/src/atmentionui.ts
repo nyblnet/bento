@@ -28,7 +28,7 @@ import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { Page } from './model.ts'
 import {
-  type When, parseWhen, relLabel, absLabel, tokenOf, scanMentions, knownPeople, upcoming, dueReminders,
+  type When, parseWhen, relLabel, absLabel, tokenOf, scanMentions, scanDates, knownPeople, upcoming, dueReminders,
   pagesForPerson, dayDiff, dueAt, datedMentions, type DatedMention,
 } from './atmention.ts'
 import { journalFor, todayISO } from './journal.ts'
@@ -83,7 +83,7 @@ const CHIP_CSS = `
 .i { display: inline-block; vertical-align: -0.12em; margin-inline-end: .22em; width: .95em; height: .95em; }
 .i svg { width: 100%; height: 100%; display: block; }
 .d { display: inline-grid; place-items: center; width: 1.2em; height: 1.2em; border-radius: 50%;
-  margin-inline-end: .25em; vertical-align: -0.2em; font-size: .78em; font-weight: 700; color: #fff;
+  margin-inline-end: .25em; vertical-align: middle; position: relative; top: -0.08em; font-size: .78em; font-weight: 700; color: #fff;
   text-transform: uppercase; line-height: 1; }
 `
 function styleChip(root: ShadowRoot): void {
@@ -194,6 +194,17 @@ export function decorateAt(host: HTMLElement, o: ChipOpts = {}): void {
     }
   }
   walk(host)
+}
+
+/** A line of text for a list: its date tokens read as labels, never as ISO. */
+export function prettyText(text: string): string {
+  const hits = scanDates(text)
+  if (!hits.length) return text
+  const loc = dateLocale()
+  const now = new Date()
+  let out = text
+  for (const h of [...hits].reverse()) out = out.slice(0, h.at) + relLabel(h.when, now, loc) + out.slice(h.at + h.len)
+  return out
 }
 
 // ---- the editor's side ----------------------------------------------------------
@@ -423,7 +434,9 @@ export class AtMentions {
       if (closed) return
       closed = true
       this.host.closeOverlay()
-      const extra = find.value.slice(typed.length)
+      // a space at the end of a line collapses unless it is a no-break one —
+      // what the browser itself inserts when you type it there
+      const extra = find.value.slice(typed.length).replace(/ $/, '\u00a0')
       if (extra && spot.node.isConnected && !this.host.readOnly()) {
         spot.node.insertData(Math.min(spot.end, spot.node.length), extra)
         spot.end += extra.length
@@ -574,10 +587,12 @@ export class AtMentions {
       })
     }
     find.addEventListener('input', () => {
-      // a space straight after the @, or a space after something nothing
-      // matches: this was prose, not a mention
-      if (/^\s/.test(find.value) || (/\s$/.test(find.value) && !items.length)) { bail(); return }
+      // A space straight after the @ is prose ("meet me @ home"). So are two
+      // words nothing matches — but ONE is not: "last " and "jan " are on
+      // their way to "last friday" and "jan 12".
+      if (/^\s/.test(find.value)) { bail(); return }
       build()
+      if (!items.length && /\s$/.test(find.value) && find.value.trim().split(/\s+/).length >= 2) bail()
     })
     find.addEventListener('keydown', (e) => {
       const n = items.length
@@ -633,7 +648,7 @@ export class AtMentions {
   private ring(due: DatedMention[]): void {
     const loc = dateLocale()
     const first = due[0]
-    const what = first.text || first.page.title || t('Untitled')
+    const what = prettyText(first.text) || first.page.title || t('Untitled')
     this.toast?.remove()
     const box = el('div', 'sp-remind')
     box.setAttribute('role', 'alert')
@@ -684,7 +699,7 @@ export class AtMentions {
       const ico = el('span', 'sp-result-ico')
       ico.innerHTML = m.when.remind ? ICONS.bell : ICONS.calendar
       const txt = el('span', 'sp-result-txt')
-      txt.append(el('strong', '', m.text || m.page.title || t('Untitled')))
+      txt.append(el('strong', '', prettyText(m.text) || m.page.title || t('Untitled')))
       txt.append(el('span', '', `${relLabel(m.when, now, loc)} · ${m.page.title || t('Untitled')}`))
       b.title = absLabel(m.when, loc)
       b.append(ico, txt)

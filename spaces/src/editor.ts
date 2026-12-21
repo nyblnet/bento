@@ -1411,6 +1411,14 @@ export class Editor {
         today.addEventListener('click', () => this.openJournal())
         nav.append(today)
       }
+      // every dated line and reminder in the space (atmentionui.ts)
+      const soonB = document.createElement('button')
+      soonB.type = 'button'
+      soonB.className = 'sp-jstep sp-jupcoming'
+      soonB.textContent = t('Upcoming…')
+      soonB.title = t('Dates and reminders in this space')
+      soonB.addEventListener('click', () => this.at.openUpcoming())
+      nav.append(soonB)
       inner.prepend(nav)
 
       // THE HEADING READS AS A DATE, not as a key. The title is stored as the
@@ -6515,7 +6523,6 @@ export class Editor {
   private pageRows(m: Menu): void {
     row(m, { icon: ICONS.page, label: t('New page'), kbd: keys('alt', 'mod', 'N'), run: () => this.newPage() })
     row(m, { icon: ICONS.book, label: t("Today's journal"), kbd: keys('shift', 'mod', 'J'), run: () => this.openJournal() })
-    row(m, { icon: ICONS.bell, label: t('Upcoming…'), desc: t('Dates and reminders in this space'), run: () => this.at.openUpcoming() })
     row(m, { icon: ICONS.board, label: t('New issue'), kbd: keys('shift', 'mod', 'I'), run: () => this.newIssue() })
     row(m, { icon: ICONS.copy, label: t('Templates…'), run: () => openTemplates(this.templateHost) })
   }

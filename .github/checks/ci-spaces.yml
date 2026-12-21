@@ -61,6 +61,13 @@ jobs:
         # the shared field look and amber focus ring in light, dark and
         # OS-dark, never the UA's dress. "Also known as" shipped in it.
         run: node scripts/test-spaces-fields-browser.mjs
+      - name: '@-mentions in Chromium (spaces)'
+        # Trusted input on the built shell: @tom ⏎ draws a Tomorrow chip
+        # (measured as geometry) while the model holds only @2026-12-22; a
+        # pick is one ⌘Z; "meet me @ home" loses no words; a date opens its
+        # journal entry, made on that click; a reminder rings once on a mocked
+        # clock (page.clock) and nothing asks for notification permission.
+        run: node scripts/test-spaces-mentions-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
