@@ -18677,3 +18677,18 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash: Remove duplicates compares underlying values, and is a direct edit on a dataset
+
+- **Comparison.** dash's Remove duplicates matches what Excel does in practice: text case-insensitively and
+  untrimmed, numbers by UNDERLYING value (1.004 shown as "1.00" is not 1), typed (the number 1 is not the text
+  "1"), a date as its Excel serial (dash stores ISO text; `dedupe.ts` maps it), an empty string as blank, errors
+  by code. Microsoft's help page says "displayed value"; that sentence is not what users observe and is not
+  followed here. Revisit only with a measured Excel counter-example. Pinned in `scripts/test-dash-dedupe.ts`.
+- **On a dataset it is a direct edit, not a step.** The grid shows a dataset's stored bytes; `steps` after
+  provenance are only run to materialise a new sheet (sql.ts), and the only dedupe the engine has is
+  `union all:false`. A `dedupe` step would be lineage nothing replays, and an older build would mark every
+  descendant `unresolved`. So it is `setOverrides` + `deleteRows` (existing ops, existing CRDT rows), one undo.
+  If datasets ever re-derive from their steps, a `distinct` step should replace this.
+- **On a spreadsheet** rows close up within the selected range only (Excel), moved formulas translate by the row
+  offset as a fill would; references from OUTSIDE the range into it are not rewritten (deferred).
