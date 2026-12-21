@@ -57,7 +57,11 @@ try {
 
   // ⋯ → Header & footer…
   await p.click('#more')
-  await p.locator('#moreMenu button', { hasText: 'Header & footer' }).click()
+  const item = p.locator('#moreMenu button', { hasText: 'Header & footer' })
+  const hasItem = (await item.count()) === 1
+  ok(hasItem, '⋯ offers Header & footer…')
+  if (!hasItem) throw new Error('no Header & footer item: nothing further can be measured')
+  await item.click()
   await p.waitForSelector('.t-rundlg')
   const dlg = await p.evaluate(() => ({
     role: document.querySelector('.t-rundlg').getAttribute('role'),
@@ -172,6 +176,8 @@ try {
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
   writeFileSync(join(dir, 'done'), '')
   console.log(`\nscreenshots in ${dir}`)
+} catch (e) {
+  ok(false, `the run completed (${e.message})`)
 } finally {
   await browser.close()
 }
