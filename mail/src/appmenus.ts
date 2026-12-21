@@ -134,6 +134,15 @@ export function openPreferences(ctx: AppContext): void {
   zone.append(pick);
   rows.push(zone);
 
+  const snips = el('div', 'm-pref');
+  snips.append(el('span', 'm-pref-k', t('Snippets and signatures')));
+  const manage = el('button', 'm-btn m-pref-btn', t('Manage…'));
+  manage.type = 'button';
+  manage.title = t('Kept in this file, so they travel with the mailbox');
+  manage.addEventListener('click', () => { ctx.commands.run('mail.snippets'); });
+  snips.append(manage);
+  rows.push(snips);
+
   openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
 }
 
@@ -158,6 +167,7 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
     { label: t('Import calendar (.ics)…'), icon: 'calendar', run: run('file.import-ics') },
     { label: t('Export all mail (.mbox)'), icon: 'download', run: run('file.export-mbox'), tip: t('Every message except Trash and Spam, as one file any mail program imports') },
     { label: t('Export calendars (.ics)'), icon: 'download', run: run('file.export-ics') },
+    { label: t('Snippets and signatures…'), icon: 'edit', run: run('mail.snippets'), tip: t('Text to insert by typing ; and the signatures below what you write, kept in this file') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

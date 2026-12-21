@@ -14,6 +14,7 @@ import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
+import { installSnippetCommands } from './snippets-ui.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -94,6 +95,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     { id: 'app.preferences', group: 'app', label: () => t('Preferences'), shown: '⌘,', run: () => openPreferences(ctx) },
     { id: 'app.about', group: 'app', label: () => t('About bento/mail'), run: () => openAbout() },
   );
+  installSnippetCommands(ctx);
 
   chrome.logo.addEventListener('click', () => openFileMenu(ctx, chrome.logo));
   chrome.saveMore.addEventListener('click', () => openSaveMenu(ctx, chrome.saveMore));

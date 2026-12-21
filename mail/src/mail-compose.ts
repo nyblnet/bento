@@ -19,6 +19,7 @@ import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
+import { attachSnippets } from './snippets-ui.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 
 const FROM_KEY = 'bento-mail-from';
@@ -35,6 +36,8 @@ export interface Draft {
   draftId?: string;
   /** dialog title */
   title?: string;
+  /** what is written: where a signature goes (snippets-ui.ts); absent is new */
+  kind?: 'new' | 'reply' | 'forward' | 'edit';
 }
 
 /** The address the viewer writes from, or null when they have not said. */
@@ -128,6 +131,7 @@ export function replyDraft(p: ParsedMessage, stored: StoredMessage, all: boolean
     inReplyTo: p.messageId || undefined,
     references: refs,
     title: all ? t('Reply all') : t('Reply'),
+    kind: 'reply',
   };
 }
 
@@ -152,6 +156,7 @@ export function forwardDraft(p: ParsedMessage, stored: StoredMessage, tz: string
     references: refs,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
     title: t('Forward'),
+    kind: 'forward',
   };
 }
 
@@ -161,7 +166,7 @@ export function editDraft(p: ParsedMessage, stored: StoredMessage): Draft {
     to: p.to, cc: p.cc, subject: p.subject, text: p.text.replace(/\r\n?/g, '\n'),
     inReplyTo: p.inReplyTo || undefined, references: p.references,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
-    draftId: stored.id, title: t('Edit draft'),
+    draftId: stored.id, title: t('Edit draft'), kind: 'edit',
   };
 }
 
@@ -212,7 +217,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   };
 
   const fromText = el('span', 'mv-compose-from', show(me));
-  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); }), 'mv-linkbtn');
+  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); snip.fromChanged(); }), 'mv-linkbtn');
   let from = me;
   const fromRow = el('div', 'mv-field');
   fromRow.append(el('span', 'mv-field-k', t('From')), fromText, change);
@@ -224,6 +229,9 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const text = el('textarea', 'mv-input mv-compose-text');
   text.value = init.text;
   text.setAttribute('aria-label', t('Message'));
+  // snippets on `;`, and the signature for this From (before `initial` below)
+  const snip = attachSnippets(ctx, { text, to, cc, subject, from: () => from, kind: init.kind ?? 'new' });
+  fromRow.append(snip.sigButton);
 
   const note = el('div', 'mv-compose-note');
   note.append(icon('info', 15), el('span', '', t('This file has no account to send from yet. Save the message as a draft in this file, or download it as a .eml file and send it from another mail program.')));
@@ -271,7 +279,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   };
 
   const dlg = openDialog({
-    title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
+    title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'), onClose: () => snip.detach(),
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);

@@ -46,7 +46,9 @@ block like every Bento document.
 | `folders[].messages[]` | `{ id, raw, sum, flags, labels, added }`. `raw` is the message's RFC 5322 source, untouched, as a binary string (char codes 0 to 255). `sum` is the summary a list needs without parsing `raw` again (from, to, subject, date, snippet, Message-ID, references, attachment count, whether it carries a calendar part) |
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
-| `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `templates[]` | snippets: `{ id, name, shortcut?, subject?, body, to?, cc? }`, plain text with variables (`{first_name}`, `{last_name}`, `{name}`, `{email}`, `{my_name}`, `{my_email}`, `{date}`, `{weekday}`, `{cursor}`); typed as `;shortcut` in the composer |
+| `signatures[]` | `{ id, name, body, from?, default? }`: `from` is the address it is for (absent: any), `default` the one chosen for that address (at most one each) |
+| `rules[]` | a reserved list |
 
 Three rules the format is built on:
 
@@ -71,6 +73,10 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/snippets.ts`: the pure rules of snippets and signatures (search,
+  variables, which signature a From address gets and where it goes);
+  `src/snippets-ui.ts`: the `;` search in the composer, the signature menu, and
+  the "Snippets and signatures" sheet.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,

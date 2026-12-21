@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: snippets and signatures live in the file (unreleased)
+
+- **Shapes (format v1, additive).** `templates[]` holds snippets `{ id, name, shortcut?, subject?, body, to?, cc? }`,
+  `signatures[]` holds `{ id, name, body, from?, default? }`. Bodies are plain text (the composer is plain text).
+  `parseDoc` repairs rather than drops: an object entry keeps its text and unknown fields, a missing or duplicate
+  id is derived from position and name, a body that is not text reads as empty, and a second `default` for the
+  same address (case-insensitive) loses it. Every repair is reported. Rules stay a reserved list.
+- **Variables.** `{first_name} {last_name} {name} {email}` come from the first To recipient, `{my_name}
+  {my_email}` from the From, `{date} {weekday}` from the viewer's zone, and `{cursor}` places the caret. A
+  variable that is unknown, or has no value (a recipient with no display name), stays as typed so the writer sees
+  it; it is never replaced by an empty string. Values are inserted once, as text, never expanded again.
+- **Trigger.** `;` at the start of a word in the composer body opens the search (Superhuman's key). It is a
+  `shown: ';'` command (`compose.snippet`) for the sheet; it is not a global key.
+- **Signatures.** Chosen by From address (that address's default, else its first, else the any-address default,
+  else its first). Put after a `-- ` line: at the end of a new message, above the quoted text of a reply or
+  forward. Switching replaces the block this composer put in; an edited draft gets none until one is chosen.
+  Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.
