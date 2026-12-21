@@ -39,6 +39,7 @@ import {
   type Temporal,
 } from './datetime.ts'
 import { formatTemporalValue } from './format.ts'
+import { sparkSpec, type SparkSpec } from './sparkline.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -88,8 +89,16 @@ function lex(src: string, skipped?: (ch: string) => void): Tok[] {
   let i = 0
   const isIdStart = (c: string) => /[A-Za-z_]/.test(c)
   const isId = (c: string) => /[A-Za-z0-9_.]/.test(c)
+  // ARRAY CONSTANTS, `{1,2;3,4}`: `;` and `}` are tokens only INSIDE braces,
+  // so a formula with no `{` lexes exactly as it always has.
+  let braces = 0
   while (i < src.length) {
     const c = src[i]
+    if (c === '{') { braces++; out.push({ t: 'punc', v: c }); i++; continue }
+    if (braces > 0 && (c === '}' || c === ';')) {
+      if (c === '}') braces--
+      out.push({ t: 'punc', v: c }); i++; continue
+    }
     if (/\s/.test(c)) { i++; continue }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] ?? ''))) {
       let j = i
@@ -150,6 +159,8 @@ type Node =
   | { k: 'call'; name: string; args: Node[] }
   | { k: 'bin'; op: string; l: Node; r: Node }
   | { k: 'neg'; e: Node }
+  /** an array constant, row-major; `cols` is its width */
+  | { k: 'arr'; v: Cell[]; cols: number }
 
 const PREC: Record<string, number> = {
   '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1,
@@ -170,6 +181,7 @@ function parse(src: string): Node {
     if (tk.t === 'err') return { k: 'lit', v: new FormulaError(tk.v) }
     if (tk.t === 'op' && tk.v === '-') return { k: 'neg', e: primary() }
     if (tk.t === 'op' && tk.v === '+') return primary()
+    if (tk.t === 'punc' && tk.v === '{') return arrayConstant()
     if (tk.t === 'punc' && tk.v === '(') {
       const e = expr(0)
       if (peek()?.t === 'punc' && peek()!.v === ')') eat()
@@ -195,6 +207,41 @@ function parse(src: string): Node {
       return { k: 'ref', name: tk.v }
     }
     return { k: 'lit', v: ERR.value() }
+  }
+
+  /**
+   * `{1,2,3}` is a row, `{1;2;3}` a column, `{1,2;3,4}` two rows of two —
+   * Excel's array constant. Excel admits CONSTANTS only (a number with its
+   * sign, text, TRUE/FALSE, an error literal) and so does this; anything else
+   * is #VALUE! here and refused at entry by `syntaxProblem`. A short row is
+   * padded with #N/A, which is what Excel shows where two arrays of different
+   * sizes are paired.
+   */
+  function arrayConstant(): Node {
+    const rows: Cell[][] = [[]]
+    const element = (): Cell => {
+      let sign = 1
+      while (peek()?.t === 'op' && (peek()!.v === '-' || peek()!.v === '+')) { if (eat().v === '-') sign = -sign }
+      const el = eat()
+      if (!el) return ERR.value('an array constant ends early')
+      if (el.t === 'num') return sign * el.v
+      if (sign === 1 && el.t === 'str') return el.v
+      if (sign === 1 && el.t === 'err') return new FormulaError(el.v)
+      if (sign === 1 && el.t === 'id' && /^(?:TRUE|FALSE)$/i.test(el.v)) return el.v.toUpperCase() === 'TRUE'
+      return ERR.value('an array constant holds only numbers, text, TRUE/FALSE and errors')
+    }
+    for (;;) {
+      const nx = peek()
+      if (!nx) break
+      if (nx.t === 'punc' && nx.v === '}') { eat(); break }
+      if (nx.t === 'punc' && nx.v === ',') { eat(); continue }
+      if (nx.t === 'punc' && nx.v === ';') { eat(); rows.push([]); continue }
+      rows[rows.length - 1].push(element())
+    }
+    const cols = Math.max(1, ...rows.map((r) => r.length))
+    const v: Cell[] = []
+    for (const r of rows) for (let c = 0; c < cols; c++) v.push(c < r.length ? r[c] : ERR.na())
+    return { k: 'arr', v, cols }
   }
 
   /** `x%` is x / 100, binding tighter than anything — `2^50%` is 2^0.5. */
@@ -282,6 +329,30 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
       if (isP(')')) p++
       else if (p >= toks.length) fail('unclosed')
       else fail('unexpected')
+    } else if (tk.t === 'punc' && tk.v === '{') {
+      // An array constant: constants only, every row the same width (Excel
+      // refuses `{A1,2}` and `{1,2;3}` at entry, and so does this).
+      p++
+      let width = -1, cur = 0
+      for (;;) {
+        while (isOp('-') || isOp('+')) p++
+        const el = toks[p]
+        if (!el) fail('incomplete')
+        const lit = el.t === 'num' || el.t === 'str' || el.t === 'err' ||
+          (el.t === 'id' && /^(?:TRUE|FALSE)$/i.test(el.v))
+        if (!lit) fail('unexpected')
+        p++; cur++
+        if (isP(',')) { p++; continue }
+        const end = isP('}')
+        if (isP(';') || end) {
+          if (width >= 0 && cur !== width) fail('unexpected')
+          width = cur; cur = 0; p++
+          if (end) break
+          continue
+        }
+        if (p >= toks.length) fail('incomplete')
+        fail('unexpected')
+      }
     } else fail('unexpected')
     while (isOp('%')) p++
   }
@@ -988,11 +1059,22 @@ export interface EvalCtx {
   n: number
   /** frozen at commit; a document opened in 2030 shows the number it was saved with */
   now?: string
+  /**
+   * OPTIONAL. Set by a CELL formula's caller to receive what an outermost
+   * `SPARKLINE(...)` should draw (sparkline.ts). The value stays blank; this
+   * is the side channel the picture travels on.
+   */
+  spark?: { root?: unknown; spec?: SparkSpec }
 }
 
 function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
   switch (node.k) {
     case 'lit': return node.v
+    case 'arr': {
+      const out = node.v.slice()
+      if (node.cols > 1) (out as Vec & Shaped).__cols = node.cols
+      return out
+    }
     case 'ref': {
       const v = ctx.cols.get(node.name) ?? ctx.cols.get(node.name.toLowerCase())
       return v ?? ERR.name(node.name)
@@ -1540,6 +1622,15 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     const width = Math.max(isVec(s) ? s.length : 0, isVec(e) ? e.length : 0)
     return carryShape(Array.from({ length: width }, (_, i) => f(at(s, i), at(e, i), hol)), s, e)
   }
+  // A chart in a cell. Its VALUE is blank; what to draw goes out through
+  // `ctx.spark`, and only for the outermost call (sparkline.ts says why).
+  if (name === 'SPARKLINE') {
+    const r = sparkSpec(node.args.map((x) => evalNode(x, ctx)))
+    if ('error' in r) return ERR.value(r.error)
+    if ('propagate' in r) return r.propagate as FormulaError
+    if (ctx.spark && ctx.spark.root === node) ctx.spark.spec = r
+    return null
+  }
   // BEFORE the aggregates, and before broadcasting: these read the vectors as
   // they were BOUND — shape, view mask and all — and may hand back a rectangle.
   const shaped = SHAPED[name]
@@ -1717,6 +1808,7 @@ export function evaluate(src: string, ctx: EvalCtx): Vec {
   if (crossed) return Array.from({ length: ctx.n }, () => crossed)
   let node: Node
   try { node = parse(src) } catch { return Array.from({ length: ctx.n }, () => ERR.value('could not parse')) }
+  if (ctx.spark && node.k === 'call' && node.name === 'SPARKLINE') ctx.spark.root = node
   let out: Cell | Vec
   try { out = evalNode(node, ctx) } catch (e) {
     out = ERR.value(e instanceof Error ? e.message : String(e))
@@ -1807,6 +1899,7 @@ export function recalc(sheet: TableSheet, now?: string): RecalcResult {
 export const FUNCTIONS: string[] = [
   ...Object.keys(AGG), ...CONDITIONAL, ...MULTI, ...LOOKUPS,
   ...Object.keys(RAW), ...Object.keys(SCALAR), ...Object.keys(SHAPED), ...VOLATILE, ...WORKDAYS,
+  'SPARKLINE',
 ].sort()
 
 // --- strict syntax check (the formula dialog) --------------------------------
