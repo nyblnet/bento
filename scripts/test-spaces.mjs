@@ -82,6 +82,10 @@ const RIGS = [
   // sort, Markdown, the agent verbs, and what an older build does with them.
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
   { name: 'field-types', file: 'scripts/test-spaces-field-types.ts' },
+  // relation and rollup properties: the ids and their readable form, the way
+  // back worked out (never stored), every rollup, filters, sort, a board's
+  // columns and drops, Markdown, the agent verbs, and an older build's view
+  { name: 'relation', file: 'scripts/test-spaces-relation.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -93,6 +97,10 @@ const RIGS = [
   // toggled in a cell, a card and the header (one undo each), a url refused
   // and accepted, links safe, light and dark
   { name: 'field-types-browser', file: 'scripts/test-spaces-field-types-browser.mjs' },
+  // relations driven with trusted input in the built shell: added through the
+  // picker, chips that navigate, the way back on the target, a rollup that
+  // moves when a box is ticked, a card dragged between project columns
+  { name: 'relation-browser', file: 'scripts/test-spaces-relation-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
