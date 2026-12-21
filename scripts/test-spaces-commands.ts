@@ -30,7 +30,7 @@ import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  allCommands, rank, fuzzy, sectionLabel, offLabel, offReason, duplicatePage, subtreeOf, pagePath, rankItems,
+  allCommands, rank, fuzzy, sectionLabel, offLabel, offReason, duplicatePage, subtreeOf, pagePath, rankItems, MATCH_MAX,
   type Command, type CommandHost, type Say, type OffWhy,
 } from '../spaces/src/commands.ts'
 import { insertItems } from '../spaces/src/inserts.ts'
@@ -181,6 +181,11 @@ const top = (q: string, h: CommandHost, recent?: string[]) => rank(cmds, q, h, r
   const start = fuzzy('mu', 'Move up')!
   ok(start.hits.join() === '0,5', `word starts win over an earlier inner letter (${start.hits})`)
   ok(fuzzy('HEAD', 'heading')!.hits.join() === '0,1,2,3', 'case is ignored')
+  const huge = 'x'.repeat(200_000) + 'needle'
+  const t0 = performance.now()
+  const hr = rankItems([{ id: 'h', label: huge }, { id: 'n', label: 'Needle' }], 'needle')
+  ok(hr.map((x) => x.item.id).join() === 'n' && performance.now() - t0 < 200,
+    `a 200k-character title is read to its first ${MATCH_MAX} characters, so a keystroke stays cheap (${Math.round(performance.now() - t0)} ms)`)
   const pi = rankItems([{ id: '1', label: 'Alpha' }, { id: '2', label: 'Beta', detail: 'Alpha' }, { id: '3', label: 'Gamma' }], 'alp')
   ok(pi.map((x) => x.item.id).join() === '1,2', `a pick step ranks by label, then by its place (${pi.map((x) => x.item.id)})`)
 }

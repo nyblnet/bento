@@ -688,14 +688,22 @@ export function rank(cmds: Command[], query: string, h: CommandHost, recent: str
     (a.off ? 1 : 0) - (b.off ? 1 : 0) || b.score - a.score || rec(a.cmd) - rec(b.cmd) || order.get(a.cmd)! - order.get(b.cmd)!)
 }
 
+/** How much of a pick item's text the fuzzy match reads. */
+export const MATCH_MAX = 240
+
 /** Items of a pick step, best first; an empty query keeps the given order. */
 export function rankItems(items: PickItem[], query: string): Array<{ item: PickItem; hits: number[] }> {
   const q = query.trim()
   if (!q) return items.map((item) => ({ item, hits: [] }))
   const out: Array<{ item: PickItem; hits: number[]; score: number; i: number }> = []
   items.forEach((item, i) => {
-    const a = fuzzy(q, item.label)
-    const d = item.detail ? fuzzy(q, `${item.detail} ${item.label}`) : null
+    // A PAGE TITLE IS THE FILE'S, so its length is too: the match table is
+    // query × text per item per keystroke, and a hand-made 100k-character
+    // title would make each keystroke allocate megabytes. Nobody tells two
+    // pages apart past their first couple of hundred characters.
+    const label = item.label.slice(0, MATCH_MAX)
+    const a = fuzzy(q, label)
+    const d = item.detail ? fuzzy(q, `${item.detail.slice(0, MATCH_MAX)} ${label}`) : null
     const score = Math.max(a ? a.score + 0.5 : -Infinity, d ? d.score : -Infinity)
     if (score === -Infinity) return
     out.push({ item, hits: a ? a.hits : [], score, i })

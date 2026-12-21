@@ -71,6 +71,7 @@ export type EditorHost = Omit<CommandHost, 'doc' | 'pick' | 't' | 'toggleDark' |
   closeOverlay(): void
 }
 
+const PICK_ROWS = 200
 const RECENT_KEY = 'bento-sp-recent-commands'
 const RECENT_MAX = 8
 let recentMem: string[] | null = null
@@ -276,7 +277,9 @@ function open(e: EditorHost, o: { query?: string; pick?: PickOpts }): void {
     list.textContent = ''
     rows = []
     if (pick) {
-      for (const { item, hits } of rankItems(pick.items, input.value)) {
+      // the best PICK_ROWS: a space of ten thousand pages must not paint ten
+      // thousand rows per keystroke, and the one you want is a few letters away
+      for (const { item, hits } of rankItems(pick.items, input.value).slice(0, PICK_ROWS)) {
         const i = rows.length
         rows.push({ item, hits })
         const end = item.detail ? Object.assign(document.createElement('span'), { className: 'sp-pal-detail' }) : null
