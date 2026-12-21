@@ -124,17 +124,36 @@ export function readPattern(fmt: string | undefined): {
 }
 
 /**
+ * One `Intl.NumberFormat` per (locale, decimals, grouping), made once.
+ *
+ * Constructing one is the expensive part of formatting a number, and this
+ * ran once per CELL per paint: scrolling a 50k-row sheet of numbers spent
+ * more time building formatters than drawing. The key holds everything the
+ * options say, and the locale, so a language switch gets new ones.
+ */
+const formatters = new Map<string, Intl.NumberFormat>()
+function numberFormat(locale: string | undefined, dp: number, group: boolean): Intl.NumberFormat {
+  const key = `${locale ?? ''}|${dp}|${group}`
+  let f = formatters.get(key)
+  if (!f) {
+    f = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: dp,
+      maximumFractionDigits: dp,
+      useGrouping: group,
+    })
+    formatters.set(key, f)
+  }
+  return f
+}
+
+/**
  * Assemble the digits. `Intl` does the punctuation, so the VIEWER's separators
  * apply to the AUTHOR's precision — the split this file exists to make.
  */
 function assemble(
   shown: number, p: ReturnType<typeof readPattern>, dp: number, group: boolean,
 ): string {
-  const body = new Intl.NumberFormat(forNumbers(), {
-    minimumFractionDigits: dp,
-    maximumFractionDigits: dp,
-    useGrouping: group,
-  }).format(shown)
+  const body = numberFormat(forNumbers(), dp, group).format(shown)
   return `${p.prefix}${body}${p.suffix}${p.pct && !p.suffix ? '%' : ''}`
 }
 

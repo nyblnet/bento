@@ -16,6 +16,16 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Big spreadsheets open, scroll and recalculate without stalling.** A
+  spreadsheet with 20k rows beside a formatted but empty column took about
+  30 s to open (95 s measured on a loaded machine), and a 50k x 10 grid with
+  10k formulas did not open in five minutes: finding the block under the
+  cursor for "Make A1:C40 a dataset" re-read a whole column for every row it
+  grew by. It now reads each cell about once and gives the same answer. On
+  the same grid, scrolling no longer lists every cell on each frame to ask
+  whether the sheet is empty, an edit no longer recalculates the workbook a
+  second time just to re-letter that button, and numbers reuse their
+  formatter instead of building one per cell.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
