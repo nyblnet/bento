@@ -8,6 +8,20 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Bold": "粗體",
+  "Italic": "斜體",
+  "Strikethrough": "刪除線",
+  "Code": "程式碼",
+  "Code block": "程式碼區塊",
+  "Quote": "引用",
+  "Bulleted list": "項目符號清單",
+  "Formatting": "格式",
+  "Formatting help": "格式說明",
+  "Show formatting": "顯示格式工具列",
+  "Hide formatting": "隱藏格式工具列",
+  "Enter to send · Shift+Enter for a new line": "Enter 傳送 · Shift+Enter 換行",
+  "A web or mailto address becomes a link by itself.": "網址或 mailto 位址會自動成為連結。",
+  "In an empty box, ↑ edits your last message.": "輸入框為空時，按 ↑ 編輯你的上一則訊息。",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",

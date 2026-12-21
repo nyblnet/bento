@@ -8,6 +8,20 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Bold": "太字",
+  "Italic": "斜体",
+  "Strikethrough": "取り消し線",
+  "Code": "コード",
+  "Code block": "コードブロック",
+  "Quote": "引用",
+  "Bulleted list": "箇条書き",
+  "Formatting": "書式",
+  "Formatting help": "書式のヘルプ",
+  "Show formatting": "書式ツールバーを表示",
+  "Hide formatting": "書式ツールバーを隠す",
+  "Enter to send · Shift+Enter for a new line": "Enter で送信 · Shift+Enter で改行",
+  "A web or mailto address becomes a link by itself.": "ウェブまたは mailto のアドレスはそのままリンクになります。",
+  "In an empty box, ↑ edits your last message.": "入力欄が空のとき、↑ で自分の最後のメッセージを編集します。",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

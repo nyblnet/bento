@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT */
+/* The composer's formatting toolbar and help card (composer.ts). Tokens are
+   styles.css's; the look is the message controls' (.tk-act) and the @ list's. */
+
+.tk-composer.tk-fmt-on { flex-wrap: wrap; row-gap: 4px; }
+.tk-fmt {
+  order: -1; flex: 0 0 100%; display: flex; align-items: center; gap: 2px;
+  min-width: 0; padding-inline: 46px 2px; /* under the text, past the paperclip */
+}
+.tk-fmt[hidden] { display: none; }
+.tk-fmt-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px;
+  border: 0; border-radius: 6px; background: none; cursor: pointer; color: var(--ink-2);
+}
+.tk-fmt-btn:hover { background: var(--chrome-2); color: var(--ink); }
+.tk-fmt-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-fmt-btn[aria-expanded="true"] { background: var(--chrome-2); color: var(--ink); }
+.tk-fmt-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--line); }
+.tk-fmt-hint {
+  flex: 1; min-width: 0; text-align: end; font-size: 11px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* the textarea and its buttons stay on the second row, in their order */
+.tk-composer.tk-fmt-on > textarea { flex: 1 1 0; }
+.tk-fmt-toggle[aria-pressed="true"] { color: var(--blue); }
+
+.tk-fmt-card {
+  position: absolute; z-index: 20; bottom: 100%; inset-inline-start: 16px; margin-bottom: 4px;
+  width: min(320px, calc(100% - 32px)); padding: 10px 12px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16); font-size: 13px;
+}
+.tk-fmt-card-head { font-weight: 650; margin-bottom: 6px; }
+.tk-fmt-rows { display: flex; flex-direction: column; gap: 4px; }
+.tk-fmt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tk-fmt-src {
+  min-width: 0; margin: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+  background: var(--chrome-2); padding: 1px 5px; border-radius: 4px;
+}
+.tk-fmt-card kbd {
+  flex: none; font: inherit; font-size: 11px; color: var(--muted);
+  padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome);
+}
+.tk-fmt-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+/* on a phone the hint gives its room to the buttons */
+@media (max-width: 700px) {
+  .tk-fmt-hint { display: none; }
+}

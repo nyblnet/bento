@@ -28,6 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -289,6 +290,7 @@ export class View {
     // the thread pane's rows are built once too, and kept while unchanged
     this.paneRows.clear()
     if (this.replyTo) this.setReply(this.replyTo, false)
+    relabelComposers()
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
@@ -363,6 +365,7 @@ export class View {
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    wireComposer(form, input) // formatting: toolbar, keys, help (composer.ts)
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -1035,6 +1038,7 @@ export class View {
       else if (e.key === 'Escape') { e.preventDefault(); done(false) }
     }
     ta.oninput = () => this.grow(ta)
+    wireFormatKeys(ta)
     wrap.appendChild(ta)
     wrap.appendChild(el('span', 'tk-edit-hint', t('Enter to save · Esc to cancel')))
     queueMicrotask(() => { this.grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length) })
@@ -1157,6 +1161,7 @@ export class View {
     input.onkeydown = (e) => {
       if (this.atKey(e)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
+      else if (e.key === 'ArrowUp' && !input.value) { this.editLastOwn(true); e.preventDefault() }
     }
     input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input) }
     input.onblur = () => this.atClose()
@@ -1164,6 +1169,7 @@ export class View {
     pending.id = 'tkThreadPending'
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
+    wireComposer(form, input)
     followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
@@ -1373,13 +1379,18 @@ export class View {
     this.store.commit(() => { toggleReact(this.store.doc, id, emoji, authorId()) })
   }
 
-  private editLastOwn(): void {
+  /** ↑ in an empty composer: edit your own last message there, the
+   *  channel's or (pane) the open thread's. Someone else's is never offered. */
+  private editLastOwn(pane = false): void {
     const ch = channelOf(this.store.doc, this.store.channelId)
     const self = authorId()
-    const last = ch?.messages.slice().reverse().find((m) => m.by === self)
+    const msgs = pane ? (this.threadId && ch ? threadOf(this.store.doc, this.threadId) : []) : ch?.messages ?? []
+    const last = msgs.slice().reverse().find((m) => m.by === self)
     if (!last) return
     this.editing = last.id
+    this.editingPane = pane
     this.paintList(false)
+    this.paintThread(false)
   }
 
   private setReply(id: string | null, focus = true): void {

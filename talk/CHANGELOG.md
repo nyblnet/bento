@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- The composer has a formatting toolbar (bold, italic, strikethrough, code, code
+  block, quote, list) with keys for each (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⇧E, ⌘⇧9, ⌘⇧8;
+  Ctrl elsewhere), a help card listing what talk's markdown draws, and the
+  Enter / Shift+Enter hint. *Aa* hides it, for this reader. ↑ in a thread's
+  empty composer edits your last reply there, as it already did in a channel.

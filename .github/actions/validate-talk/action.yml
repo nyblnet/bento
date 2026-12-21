@@ -73,3 +73,12 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk composer formatting
+      # The composer's formatting commands (talk/src/format.ts) write only
+      # talk's own markdown, and each result parsed back through md.ts is
+      # what the reader is shown; twice is a toggle; over 2,000 seeded texts
+      # and selections only marks come or go (what someone typed is never
+      # changed); the keys avoid ⌘S, ⌘K and the clipboard's.
+      shell: bento-step {0}
+      run: node scripts/test-talk-composer.ts

@@ -8,6 +8,20 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Bold": "Grassetto",
+  "Italic": "Corsivo",
+  "Strikethrough": "Barrato",
+  "Code": "Codice",
+  "Code block": "Blocco di codice",
+  "Quote": "Citazione",
+  "Bulleted list": "Elenco puntato",
+  "Formatting": "Formattazione",
+  "Formatting help": "Guida alla formattazione",
+  "Show formatting": "Mostra formattazione",
+  "Hide formatting": "Nascondi formattazione",
+  "Enter to send · Shift+Enter for a new line": "Invio per inviare · Maiusc+Invio per andare a capo",
+  "A web or mailto address becomes a link by itself.": "Un indirizzo web o mailto diventa un link da solo.",
+  "In an empty box, ↑ edits your last message.": "Con la casella vuota, ↑ modifica il tuo ultimo messaggio.",
   "(edited)": "(modificato)",
   "1 reply": "1 risposta",
   "1 reply · last reply {time}": "1 risposta · ultima risposta {time}",

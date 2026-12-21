@@ -8,6 +8,20 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Bold": "粗体",
+  "Italic": "斜体",
+  "Strikethrough": "删除线",
+  "Code": "代码",
+  "Code block": "代码块",
+  "Quote": "引用",
+  "Bulleted list": "项目符号列表",
+  "Formatting": "格式",
+  "Formatting help": "格式帮助",
+  "Show formatting": "显示格式工具栏",
+  "Hide formatting": "隐藏格式工具栏",
+  "Enter to send · Shift+Enter for a new line": "Enter 发送 · Shift+Enter 换行",
+  "A web or mailto address becomes a link by itself.": "网址或 mailto 地址会自动成为链接。",
+  "In an empty box, ↑ edits your last message.": "输入框为空时，按 ↑ 编辑你的上一条消息。",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

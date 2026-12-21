@@ -11,6 +11,20 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Bold": "Negrito",
+  "Italic": "Itálico",
+  "Strikethrough": "Tachado",
+  "Code": "Código",
+  "Code block": "Bloco de código",
+  "Quote": "Citação",
+  "Bulleted list": "Lista com marcadores",
+  "Formatting": "Formatação",
+  "Formatting help": "Ajuda de formatação",
+  "Show formatting": "Mostrar formatação",
+  "Hide formatting": "Ocultar formatação",
+  "Enter to send · Shift+Enter for a new line": "Enter para enviar · Shift+Enter para nova linha",
+  "A web or mailto address becomes a link by itself.": "Um endereço web ou mailto vira link sozinho.",
+  "In an empty box, ↑ edits your last message.": "Com a caixa vazia, ↑ edita sua última mensagem.",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

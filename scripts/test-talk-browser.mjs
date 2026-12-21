@@ -1617,6 +1617,160 @@ try {
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
   }
+
+  // ---- 18. the composer: formatting, its keys and help, and ↑ to edit --------------------------------
+  // Each command (talk/src/format.ts, driven alone by scripts/test-talk-composer.ts)
+  // is pressed for real here, sent, and read back as the reader is shown it.
+  // Mutations, each applied alone and judged by these rows (2026-12-21):
+  // composer.ts runFormat() setting `input.value` only (no execCommand) →
+  // the undo row goes red; view.ts editLastOwn() taking the last message
+  // whoever wrote it → "↑ … edits your own last message, not Ben's" and the
+  // two rows after it go red. On the base build (no toolbar) every row of the
+  // section but the Shift+Enter, ↑-with-text and page-error ones is red.
+  {
+    const fc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await fc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await fc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await fc.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const f = await openIn(fc, '/fresh.html')
+    const fErrors = []
+    f.on('pageerror', (e) => fErrors.push(e.message))
+    const MOD = 'ControlOrMeta'
+    /** fill the composer, select [a, b), run one command; what is in the box */
+    const shape = async (text, a, b, act) => {
+      await f.fill('#tkInput', text)
+      await f.evaluate(([a, b]) => { const i = document.getElementById('tkInput'); i.focus(); i.setSelectionRange(a, b) }, [a, b])
+      await act()
+      return f.inputValue('#tkInput')
+    }
+    /** send what is in the composer; the sent message's text, and its row's drawn markup as tag(text) */
+    const sendDrawn = async () => {
+      await f.press('#tkInput', 'Enter')
+      const id = await f.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+      await f.waitForSelector(`#tkList .tk-msg[data-id="${id}"] .tk-text`)
+      return f.$eval(`#tkList .tk-msg[data-id="${id}"] .tk-text`, (n) => {
+        const walk = (x) => [...x.childNodes].map((c) => c.nodeType === 3 ? c.data.trim() : `${c.tagName.toLowerCase()}(${walk(c)})`).filter(Boolean).join(' ')
+        return walk(n)
+      })
+    }
+    const KEYS = [
+      ['bold', 'B', 'say **this** now', 'p(say strong(this) now)'],
+      ['italic', 'I', 'say *this* now', 'p(say em(this) now)'],
+      ['strike', 'Shift+X', 'say ~~this~~ now', 'p(say s(this) now)'],
+      ['code', 'E', 'say `this` now', 'p(say code(this) now)'],
+      ['codeblock', 'Shift+E', 'say \n```\nthis\n```\n now', 'p(say) pre(code(this)) p(now)'],
+      ['quote', 'Shift+9', '> say this now', 'blockquote(say this now)'],
+      ['list', 'Shift+8', '- say this now', 'ul(li(say this now))'],
+    ]
+    ok(await f.$$eval('#tkComposer .tk-fmt .tk-fmt-btn[data-fmt]', (ns) => ns.map((n) => n.dataset.fmt).join()) === KEYS.map((k) => k[0]).join()
+      && await f.$eval('#tkComposer .tk-fmt', (n) => !n.hidden && n.getBoundingClientRect().height > 0),
+      'the composer shows a formatting toolbar: bold, italic, strike, code, code block, quote, list (no link: md.ts has no [text](url))')
+    for (const [id, key, want, drawn] of KEYS) {
+      const text = await shape('say this now', 4, 8, () => f.keyboard.press(`${MOD}+${key}`))
+      const got = text === want ? await sendDrawn() : '(not sent)'
+      ok(text === want && got === drawn, `${MOD}+${key} (${id}) writes ${JSON.stringify(want)} and the message is drawn ${got}`)
+    }
+    for (const [id, , want] of KEYS) {
+      const text = await shape('say this now', 4, 8, () => f.click(`#tkComposer .tk-fmt-btn[data-fmt="${id}"]`))
+      const focused = await f.evaluate(() => document.activeElement?.id)
+      ok(text === want && focused === 'tkInput', `the ${id} button writes the same (${JSON.stringify(text)}), and the composer keeps the focus`)
+    }
+    await f.fill('#tkInput', '')
+    ok(await shape('say this now', 4, 8, () => f.click('#tkComposer .tk-fmt-btn[data-fmt="bold"]')) === 'say **this** now'
+      && await shape('say **this** now', 6, 10, () => f.keyboard.press(`${MOD}+B`)) === 'say this now', 'a command on text that has it takes it off')
+    await shape('say this now', 4, 8, () => f.keyboard.press(`${MOD}+B`))
+    await f.keyboard.press(`${MOD}+Z`)
+    ok(await f.inputValue('#tkInput') === 'say this now', 'a command is one step of the undo history (⌘Z takes it back)')
+    await f.fill('#tkInput', '')
+
+    // hostile text is only ever wrapped: it is drawn as the characters typed
+    const EVIL18 = '<img src=x onerror="window.__pwned18=1"><b>not bold</b> javascript:alert(1)'
+    await shape(EVIL18, 0, EVIL18.length, () => f.keyboard.press(`${MOD}+B`))
+    await f.press('#tkInput', 'Enter')
+    const evilId = await f.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+    await f.waitForSelector(`#tkList .tk-msg[data-id="${evilId}"] .tk-text`)
+    const evilRow = await f.$eval(`#tkList .tk-msg[data-id="${evilId}"] .tk-text`, (n) => ({ strong: n.querySelector('strong')?.textContent, img: n.querySelectorAll('img, b, a').length, pwned: window.__pwned18 }))
+    ok(evilRow.strong === EVIL18 && evilRow.img === 0 && evilRow.pwned === undefined, `hostile text made bold is drawn as the text typed, bold, and nothing else (${JSON.stringify(evilRow)})`)
+
+    // the help card
+    await f.click('#tkComposer .tk-fmt-helpbtn')
+    const card = await f.$eval('#tkComposer .tk-fmt-card', (n) => ({ rows: [...n.querySelectorAll('.tk-fmt-src')].map((x) => x.textContent), keys: n.querySelectorAll('kbd').length, text: n.textContent }))
+    ok(card.rows.join('|') === '**Bold**|*Italic*|~~Strikethrough~~|`Code`|```\nCode block\n```|> Quote|- Bulleted list' && card.keys === 7
+      && card.text.includes('Shift+Enter') && card.text.includes('mailto'),
+      `the help card lists what talk's markdown draws, each with its key (${JSON.stringify(card.rows)})`)
+    await f.keyboard.press('Escape')
+    ok((await f.$$('.tk-fmt-card')).length === 0 && await f.evaluate(() => document.activeElement?.id) === 'tkInput', 'Esc puts the card away and leaves the composer focused')
+    ok(await f.$eval('#tkComposer .tk-fmt-hint', (n) => n.textContent) === 'Enter to send · Shift+Enter for a new line', 'the toolbar says Enter sends and Shift+Enter breaks the line')
+    await f.fill('#tkInput', 'one')
+    await f.press('#tkInput', 'Shift+Enter')
+    await f.keyboard.type('two')
+    ok(await f.inputValue('#tkInput') === 'one\ntwo', 'and Shift+Enter does break the line')
+    await f.fill('#tkInput', '')
+
+    // the toolbar is the reader's to hide, in both composers, and stays hidden
+    await f.click('#tkComposer .tk-fmt-toggle')
+    const off = await f.evaluate(() => ({ bar: document.querySelector('#tkComposer .tk-fmt').hidden, pressed: document.querySelector('#tkComposer .tk-fmt-toggle').getAttribute('aria-pressed'), pref: localStorage.getItem('bento-talk-format-bar'), inFile: JSON.stringify(window.bento.read()).includes('format-bar') }))
+    ok(off.bar && off.pressed === 'false' && off.pref === 'off' && !off.inFile, `the Aa button hides the toolbar, for this reader only (${JSON.stringify(off)})`)
+    ok(await shape('keys still', 0, 4, () => f.keyboard.press(`${MOD}+I`)) === '*keys* still', 'with the toolbar hidden the keys still work')
+    await f.fill('#tkInput', '')
+    await f.reload()
+    await f.waitForFunction(() => window.bento?.doc)
+    ok(await f.$eval('#tkComposer .tk-fmt', (n) => n.hidden), 'and it stays hidden when the talk is opened again')
+    await f.click('#tkComposer .tk-fmt-toggle')
+    ok(await f.$eval('#tkComposer .tk-fmt', (n) => !n.hidden) && await f.evaluate(() => localStorage.getItem('bento-talk-format-bar')) === 'on', 'pressed again, it is back')
+
+    // ↑ in an empty composer edits your own last message, never someone else's
+    await f.fill('#tkInput', 'mine to fix')
+    await f.press('#tkInput', 'Enter')
+    const mineId = await f.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+    await f.evaluate(() => {
+      const d = window.bento.read()
+      d.channels[0].messages.push({ id: 'm-ben18', by: 'u-ben18', name: 'Ben', at: Date.now() + 1000, text: 'ben wrote this last' })
+      window.bento.loadDoc(d)
+    })
+    await f.waitForSelector('#tkList .tk-msg[data-id="m-ben18"]')
+    await f.fill('#tkInput', 'not empty')
+    await f.press('#tkInput', 'ArrowUp')
+    ok((await f.$$('.tk-editbox')).length === 0, '↑ in a composer with text in it moves the caret, nothing else')
+    await f.fill('#tkInput', '')
+    await f.press('#tkInput', 'ArrowUp')
+    await f.waitForSelector('.tk-editbox textarea')
+    const editing = await f.evaluate(() => ({ row: document.querySelector('.tk-editbox').closest('.tk-msg')?.dataset.id, value: document.querySelector('.tk-editbox textarea').value, focused: document.activeElement === document.querySelector('.tk-editbox textarea') }))
+    ok(editing.row === mineId && editing.value === 'mine to fix' && editing.focused, `↑ in the empty composer edits your own last message, not Ben's newer one (${JSON.stringify(editing)})`)
+    await f.keyboard.press(`${MOD}+A`)
+    await f.keyboard.press(`${MOD}+B`)
+    ok(await f.inputValue('.tk-editbox textarea') === '**mine to fix**', 'the keys format in the edit box too')
+    await f.keyboard.press('Escape')
+    const cancelled = await f.evaluate((id) => ({ box: document.querySelectorAll('.tk-editbox').length, text: window.bento.doc.channels[0].messages.find((m) => m.id === id).text, focused: document.activeElement?.id }), mineId)
+    ok(cancelled.box === 0 && cancelled.text === 'mine to fix' && cancelled.focused === 'tkInput', `Esc cancels the edit, keeps the message and goes back to the composer (${JSON.stringify(cancelled)})`)
+    await f.press('#tkInput', 'ArrowUp')
+    await f.waitForSelector('.tk-editbox textarea')
+    await f.fill('.tk-editbox textarea', 'mine, fixed')
+    await f.press('.tk-editbox textarea', 'Enter')
+    const fixed = await f.evaluate((id) => window.bento.doc.channels[0].messages.filter((m) => m.id === id || m.id === 'm-ben18').map((m) => [m.text, !!m.edited]), mineId)
+    ok(JSON.stringify(fixed) === JSON.stringify([['mine, fixed', true], ['ben wrote this last', false]]), `Enter saves it; Ben's message is untouched (${JSON.stringify(fixed)})`)
+
+    // in a thread: ↑ in its empty composer edits your last reply there
+    const reply = await f.evaluate((id) => window.bento.post('my reply in the thread', undefined, id), 'm-ben18')
+    await f.click('#tkList .tk-msg[data-id="m-ben18"] .tk-thread-link')
+    await f.waitForSelector('#tkThread:not([hidden]) #tkThreadInput')
+    ok(await f.$$eval('#tkThreadComposer .tk-fmt .tk-fmt-btn[data-fmt]', (ns) => ns.length) === 7, 'the thread\'s composer has the toolbar too')
+    await f.press('#tkThreadInput', 'ArrowUp')
+    await f.waitForSelector('#tkThreadList .tk-editbox textarea', { timeout: 3000 }).catch(() => {})
+    const inPane = await f.evaluate(() => ({ row: document.querySelector('#tkThreadList .tk-editbox')?.closest('.tk-msg')?.dataset.id, value: document.querySelector('#tkThreadList .tk-editbox textarea')?.value, inList: document.querySelectorAll('#tkList .tk-editbox').length }))
+    ok(inPane.row === reply && inPane.value === 'my reply in the thread' && inPane.inList === 0, `↑ in the thread's empty composer edits your last reply there, in the pane (${JSON.stringify(inPane)})`)
+    await f.keyboard.press('Escape')
+    ok((await f.$$('.tk-editbox')).length === 0 && await f.evaluate(() => document.activeElement?.id) === 'tkThreadInput' && await f.$eval('#tkThread', (n) => !n.hidden),
+      'Esc cancels that edit and goes back to the thread\'s composer, the thread still open')
+
+    // the toolbar speaks the reader's language
+    await f.evaluate(() => window.bento.i18n.setLocale('de'))
+    const de = await f.evaluate(() => ({ title: document.querySelector('#tkComposer .tk-fmt-btn[data-fmt="bold"]').title, label: document.querySelector('#tkThreadComposer .tk-fmt-btn[data-fmt="list"]').getAttribute('aria-label') }))
+    ok(/^Fett \(/.test(de.title) && de.label === 'Aufzählung', `the toolbar is relabelled when the language changes (${JSON.stringify(de)})`)
+    await f.evaluate(() => window.bento.i18n.setLocale('en'))
+    ok(fErrors.length === 0, `no page error in this section (${JSON.stringify(fErrors)})`)
+    await fc.close()
+  }
 } finally {
   await browser.close()
   server.close()
