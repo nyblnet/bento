@@ -18712,3 +18712,44 @@ and its mutant rig.
 - **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
   c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
   the export writes the readable form, and import reads it as prose, as it does for every field today.
+
+## 2026-12-21 — bento/spaces: relation and rollup field types, additive; the way back is computed
+
+- **Decision.** `doc.fields[].vt` gains two words, `relation` and `rollup`. Format and permanent. A `relation`'s value
+  in a `prop` block is a JSON **array of page id strings**, in the order they were added (`[]` is "points at
+  nothing"; an absent block is "the page does not carry the field"). Its field entry may carry two new keys: `to`, the
+  pages it may point at, in exactly the shape of a view's `source` (`has` / `under` / `tag`; absent = any page), and
+  `back`, the name the pages it points at give the way back (absent = "Linked from <label>"). Its readable `html` is
+  `<Label>: [[Title]], [[Title]]` — titles as Obsidian wikilinks at the moment of writing, a deleted page left out,
+  `—` when empty. A `rollup` stores **no value on any page**: its field entry carries `rollup: { rel, back?, of?, fn }`
+  — over relation `rel` (or, with `back: true`, over the pages pointing HERE through it), work out `fn` of property
+  `of`. `fn` is one of `count checked percent sum avg min max earliest latest unique`; `checked`/`percent` count a
+  ticked box, or a select option whose phase is `done`.
+- **The way back is computed at render, never stored.** A two-way relation that wrote the inverse onto the target
+  pages would be two CRDT registers for one fact: a peer linking A→B while another unlinks B←A both win and the halves
+  disagree forever. Here A's value is the only fact and B's "Linked from" is read off it every render (and by the
+  Markdown export, and by rollups with `back`). gantt.ts's note asked for exactly this: edges live on the pages.
+- **A rollup shows where its relation does**, since nothing is stored to say "this page has one": on every page that
+  carries `rel` (even empty — `count` 0 is an answer), or, with `back`, on every page something points at. It is never
+  editable, never a filter operand (it sorts), and an aggregate of nothing is `—`, not 0% (a `sum` over related pages
+  with no number is 0).
+- **A deleted page is skipped, never thrown on, and its id is kept.** Deleting a page does not edit every page that
+  named it. Readers skip the id (no chip, no count, no column); `validate()` reports `relation-dangling` (warning);
+  `setField` refuses an id that is not a page, or one outside `to` (`bad-value`).
+- **Filters use `eq`/`ne`, not a new operator**, because `eq` on a list value is already membership: a build that
+  predates relations answers `{key, op:'eq', v:<pageId>}` and `empty` with the same rows (measured in the rig against
+  frozen copies of its functions). `contains` on a relation matches titles.
+- **A board grouped by a relation** has a column per page `to` admits (or, unscoped, per page some card names), then
+  "No <label>" (`data-group=""`, clears on drop). A card naming two pages is in both columns; a drag MOVES it (the
+  source column's id is replaced by the target's). Columns are derived, never stored.
+- **What an older build does — measured** on a build of origin/claude/spaces-field-types @ 72a482c in Chromium. It
+  treats both words as text: the header shows the ids as `web,docs`, there is no way back and no rollup (a rollup has
+  no prop block to show), it edits other fields and saves with every schema key (`to`, `back`, `rollup`) and every
+  array kept byte for byte. Its text box opened on a relation and closed with Enter writes the STRING `"web,docs"`;
+  this build reads a string as the comma-separated ids it spells (`validate()`: `relation-not-list`, info). Its own
+  validate() reports `prop-html-stale` (warning) on relations, because its `propHtml` writes `String(value)`; following
+  its fix rewrites only `html`. Here, a relation's html that names old titles is `prop-html-stale` at **info**: a rename
+  makes it stale without making it wrong, and the next write refreshes it.
+- **Not decided here.** Formulas, files, per-collection schemas (brief item 5 step c), a relation that limits itself to
+  one page (Notion's "limit 1"), and mapping Notion's exported relations onto this type in the Notion importer (it maps
+  them to labels today; a follow-up can map them here).

@@ -432,7 +432,8 @@ document-level** — `doc.fields`, absent means the built-in seven.
 ```
 
 **Field types (`vt`)**: `text`, `select`, `number`, `date`, `person`, `labels`,
-`checkbox`, `url`, `email` and `phone`. The last four have a value SHAPE:
+`checkbox`, `url`, `email`, `phone`, `relation` and `rollup`. The last six have a
+value SHAPE:
 
 | `vt` | `value` | `html` |
 |---|---|---|
@@ -440,6 +441,8 @@ document-level** — `doc.fields`, absent means the built-in seven.
 | `url` | an `https:`, `http:` or `mailto:` address | `Website: https://example.com` |
 | `email` | the bare address, no `mailto:` | `Email: ana@example.com` |
 | `phone` | the number as written (`+49 30 1234 567`) | `Phone: +49 30 1234 567` |
+| `relation` | an ARRAY of page ids, in order (`[]` points at nothing) | `Project: [[Website relaunch]], [[Docs]]` |
+| `rollup` | **nothing** — never stored on a page; worked out at render | — |
 
 A url, email or phone is a LINK only if it is one: the href is rebuilt from the
 value at every render (`mailto:` for an email, `tel:` plus the digits for a
@@ -447,6 +450,36 @@ phone), and anything else, `javascript:` included, shows as plain text, as
 does an address holding spaces or invisible characters (a right-to-left
 override, a zero-width space), which could make it read as another. A build
 older than these types shows them as text and saves them back untouched.
+
+**Relations and rollups.** A relation field may declare which pages it may
+point at, `to` (the same `has` / `under` / `tag` a view's `source` takes; absent
+means any page), and `back`, what the pages it points at call the way back:
+
+```json
+{ "key": "project", "label": "Project", "vt": "relation",
+  "to": { "under": "<the Projects page id>" }, "back": "Tasks" }
+```
+
+The way back is **not stored**. A project page shows "Tasks: …" because the
+tasks' `project` values name it — read off them at every render — so never
+write anything onto the target to "link it back": there is nothing to write, and
+the one stored fact is all a collaborator can change. A rollup is a field entry
+and nothing else:
+
+```json
+{ "key": "progress", "label": "Progress", "vt": "rollup",
+  "rollup": { "rel": "project", "back": true, "of": "done", "fn": "percent" } }
+```
+
+`rel` is a relation field's key; `back: true` rolls up over the pages that point
+HERE through it (the project's tasks) rather than the pages it points at. `fn`
+is `count`, `checked`, `percent` (both count a ticked box, or a status whose
+phase is `done`), `sum`, `avg`, `min`, `max` (a number `of`), `earliest`,
+`latest` (a date `of`) or `unique`. It shows on every page that carries `rel` —
+or, with `back`, every page something points at — and the Markdown export
+writes its worked-out text (`**Progress:** 50%`). A relation exports as
+`**Project:** [[Website relaunch]]`, by the pages' titles at export time; an id
+whose page has been deleted is skipped everywhere and reported by `validate()`.
 
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**
 `html` is what an older build, a file-manager thumbnail, a `grep` and the
@@ -739,13 +772,23 @@ so it is never numbered and never printed — it is kept, never deleted) and
 no `[^label]` can ever match).
 
 On the tracker it adds: `prop-html-stale` (a value whose readable `html` says
-something else — the check worth running after any hand edit),
+something else — the check worth running after any hand edit; **info** for a
+relation, whose html names its pages by the titles they had when it was written,
+so a rename makes it stale without making it wrong),
 `unknown-field-value`, `unknown-field-key` and `unknown-field-type` (**info**,
 because that is how a newer build's data arrives — the value is kept),
 `checkbox-not-boolean` (**info** for the text `"true"`/`"false"`, which an older
 build's text box can leave behind, a **warning** for anything else),
 `field-not-a-link` (**warning**: a `url`, `email` or `phone` value that is not
-one, so it shows as text and opens nothing), `duplicate-prop` (two values
+one, so it shows as text and opens nothing), `relation-dangling` (**warning**:
+a relation names a page that no longer exists — it is skipped everywhere),
+`relation-not-list` (**info** for text, which an older build's text box writes
+back as the ids joined by commas and which still reads as that list, a
+**warning** otherwise), `relation-out-of-scope` (**info**: a page its field's
+`to` no longer admits), `bad-rollup` (**warning**: a rollup whose `rel` is not a
+relation, or that needs an `of` it does not have — it shows nothing),
+`rollup-has-value` (**info**: a value stored for a rollup, which is ignored),
+`duplicate-prop` (two values
 for one field on one page; a reader takes the last), `prop-no-key`, and
 `bad-field-schema` for a `doc.fields` entry with no string `key` and `label`,
 which is an **error**: writing a value for that field throws.
@@ -913,10 +956,14 @@ and the page is an ordinary document again, body intact.
 
 It refuses `no-such-page`, `no-such-field` (the key is in no schema),
 `not-serializable` and `bad-value` (a value of the wrong shape for a `checkbox`,
-`url`, `email` or `phone`; the detail says what the field takes), and returns
+`url`, `email` or `phone`; for a `relation`, an id that is not a page in this
+space or one outside its `to`; ANY value for a `rollup`, which is worked out and
+never stored; the detail says what the field takes), and returns
 `err: 'readonly'` on a locked file. A value it accepts may be stored
 normalised: the text `"false"` as `false`, `example.com` as
-`https://example.com`, `mailto:ana@example.com` as `ana@example.com`. The
+`https://example.com`, `mailto:ana@example.com` as `ana@example.com`, one page id
+as a list of one (`setField(task, 'project', id)` stores `[id]`, with the html
+`Project: [[Its title]]`). The
 result's `value` is what was stored. `newIssue` checks its field values the same
 way. A value that
 is not one of a select's options is **written, not refused** — the format is
@@ -932,7 +979,8 @@ bento.issues({ where, group, archived })
 `where` is field equality: a value, an array for any-of, or `null` for **not
 set** (which covers both an absent field and an empty one). For a checkbox,
 `true` or `false` asks about the box, and `false` includes pages that carry no
-box at all. `group` is the
+box at all. For a relation, a page id asks whether it NAMES that page (an array
+asks for any of them) and `null` whether it names no page that exists. `group` is the
 status **phase** — `unstarted` `started` `done` `cancelled`, plus `unknown` for a
 status no option declares, and **`open`, which means "not finished"** and is the
 one you want. Archived issues are excluded unless you ask for them.
