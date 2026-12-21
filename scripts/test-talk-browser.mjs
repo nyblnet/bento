@@ -128,10 +128,15 @@
 //      runs from the keyboard and with the mouse, Esc gives focus back; the
 //      search keeps its own key (⌘⇧F) and a row; Alt+↑/↓ walk the channels
 //      and Alt+Shift+↑/↓ the unread ones, with Ben's message live through the
-//      relay; a person and a channel whose names are markup are text in it.
+//      relay; a person and a channel whose names are markup are text in it;
+//      the open switcher follows a peer's new message, and Alt+↓ in a message
+//      being edited stays the edit's.
 //
 // Mutation for 18, same way: in talk/src/palette.ts row(), set the label with
-// innerHTML instead of textContent → the two hostile-name rows go red.
+// innerHTML instead of textContent → the two hostile-name rows go red; drop the
+// `.tk-editbox` guard in installPalette's keydown → "Alt+↓ in a message being
+// edited" goes red; drop the store.on('remote') repaint → "the open switcher
+// shows what a peer just wrote" goes red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1765,6 +1770,33 @@ try {
     await a.waitForTimeout(100)
     ok(await chan(a) === beta && await a.$eval(`#tkList .tk-msg[data-id="${bens}"]`, (n) => n.classList.contains('flash')).catch(() => false),
       'Enter on a person opens the channel of their newest message and shows it')
+
+    // the open switcher follows the talk: Ben writes in #alpha while Ana has it
+    // open, and the count appears there; the row she had moved to stays hers
+    await a.focus('#tkInput')
+    await a.keyboard.press('ControlOrMeta+k')
+    await a.keyboard.press('ArrowDown')
+    await a.keyboard.press('ArrowDown')
+    const activeKey = (pg) => pg.evaluate(() => document.getElementById(document.getElementById('tkPalInput')?.getAttribute('aria-activedescendant') ?? '')?.dataset.key)
+    const held = await activeKey(a)
+    await b.evaluate((id) => window.bento.post('alpha news', id), alpha)
+    const badge = await a.waitForFunction((id) => document.querySelector(`#tkPalList [data-key="c:${id}"] .tk-badge`)?.textContent, alpha, { timeout: 8000 })
+      .then((h) => h.jsonValue()).catch(() => null)
+    ok(badge === '1' && !!held && await activeKey(a) === held,
+      `the open switcher shows what a peer just wrote (#alpha: ${badge}) and keeps the active row (${held})`)
+    await a.keyboard.press('Escape')
+
+    // Alt+↑/↓ while editing a message are the edit's: a channel switch would drop the unsaved words
+    await a.evaluate((id) => window.bento.open(id), gamma)
+    await a.fill('#tkInput', '')
+    await a.focus('#tkInput')
+    await a.keyboard.press('ArrowUp')
+    await a.waitForSelector('.tk-editbox textarea', { timeout: 3000 }).catch(() => {})
+    await a.keyboard.type(' (unsaved)')
+    await a.keyboard.press('Alt+ArrowDown')
+    const kept = await a.$eval('.tk-editbox textarea', (n) => n.value).catch(() => null)
+    ok(await chan(a) === gamma && kept?.endsWith(' (unsaved)'), `Alt+↓ in a message being edited does not leave the channel, so the edit is not lost (${kept})`)
+    await a.keyboard.press('Escape')
 
     // a channel name from someone else's file, made of markup
     const hostile = '<img src=x onerror="window.__pwned=2"><b>x</b>'

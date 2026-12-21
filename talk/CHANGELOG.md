@@ -24,4 +24,5 @@ below once a change is user-visible in a shipped file.
   (to their newest message), messages and commands, ranked as you type; `#`,
   `@` and `>` narrow it. Alt+↑/↓ move between channels, Alt+Shift+↑/↓ between
   channels with something unread. The search box, which ⌘K used to focus, is
-  ⌘⇧F (Ctrl+Shift+F) and a row of the switcher.
+  ⌘⇧F (Ctrl+Shift+F) and a row of the switcher. The open switcher follows
+  what peers write; in a message being edited, Alt+↑/↓ stay the editor's.

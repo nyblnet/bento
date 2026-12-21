@@ -68,6 +68,9 @@ export function installPalette(store: Store, view: ViewActions): Palette {
   }
 
   let dialog: Dialog | null = null
+  /** the open switcher's repaint: what a peer changes (a new unread, a
+   *  renamed or deleted channel) shows while it is open */
+  let repaint: (() => void) | null = null
 
   const commands = talkCommands({
     view,
@@ -120,12 +123,15 @@ export function installPalette(store: Store, view: ViewActions): Palette {
       input.setAttribute('aria-activedescendant', shown.length ? `tkPalOpt${at}` : '')
       list.querySelector<HTMLElement>(`#tkPalOpt${at}`)?.scrollIntoView?.({ block: 'nearest' })
     }
-    const paint = (): void => {
+    const paint = (keep = false): void => {
+      // a repaint keeps the active row where it is, by what it is
+      const was = keep ? shown[at]?.key : undefined
       shown = paletteEntries({
         doc: store.doc, query: input.value, current: store.channelId, recent: recent(),
         self: authorId(), commands, badge,
       }).slice(0, ROWS)
-      at = Math.min(at, Math.max(0, shown.length - 1))
+      const again = was === undefined ? -1 : shown.findIndex((e) => e.key === was)
+      at = again >= 0 ? again : Math.min(at, Math.max(0, shown.length - 1))
       list.replaceChildren(...shown.map((e, i) => row(e, i, () => choose(e), () => { if (at !== i) { at = i; mark() } })))
       if (!shown.length) {
         const li = document.createElement('li')
@@ -148,7 +154,8 @@ export function installPalette(store: Store, view: ViewActions): Palette {
       else if (e.key === 'Enter') { e.preventDefault(); const pick = shown[at]; if (pick) choose(pick) }
     })
 
-    dialog = createDialog({ label: t('Jump to…'), content: box, onClose: () => { dialog = null } })
+    dialog = createDialog({ label: t('Jump to…'), content: box, onClose: () => { dialog = null; repaint = null } })
+    repaint = () => paint(true)
     dialog.root.classList.add('tk-pal-overlay')
     dialog.card.classList.add('tk-pal-card')
     input.value = query
@@ -172,8 +179,15 @@ export function installPalette(store: Store, view: ViewActions): Palette {
       if (k) { e.preventDefault(); e.stopImmediatePropagation() }
       return
     }
+    // An edit of a message in progress keeps its keys: a channel switch ends
+    // the edit (view.ts onView) and would drop the unsaved words, so Alt+↑/↓
+    // there stay the text field's own.
+    if (e.altKey && e.target instanceof Element && e.target.closest('.tk-editbox')) return
     if (dispatch(commands, e)) e.stopImmediatePropagation()
   }, true)
+
+  store.on('doc', () => repaint?.())
+  store.on('remote', () => repaint?.())
 
   // a channel that was deleted is dropped from the recents the next time they are read
   store.on('doc', () => { if (!channelOf(store.doc, store.channelId)) touch() })

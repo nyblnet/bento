@@ -24,9 +24,15 @@
 // matchScore, drop the word-start loop → the RANKING rows go red; in
 // keyMatches, drop the Shift comparison → "Alt+Shift+↓ is not Alt+↓" goes red;
 // in paletteEntries, drop `order.set(o.current, 1e6)` → the EMPTY row goes red.
+//
+//   SCALE     a keystroke walks the talk a few times, not once per person: a
+//             talk with many people and many messages stays quick to type in
+//             (paletteEntries once called latestBy per person, 375 ms a key at
+//             1000 people × 30000 messages in Chromium). Counted, not timed.
+//             Mutant: paletteEntries back on latestBy per person → red.
 
 import {
-  matchScore, keyMatches, keyLabel, dispatch, stepChannel, latestBy, touchRecent, paletteEntries, talkCommands,
+  matchScore, keyMatches, keyLabel, dispatch, stepChannel, latestBy, latestByAll, touchRecent, paletteEntries, talkCommands,
   type Command, type CommandHost, type ViewActions,
 } from '../talk/src/commands.ts'
 import { emptyDoc, addChannel, post, GENERAL, type TalkDoc } from '../talk/src/model.ts'
@@ -184,6 +190,29 @@ function emptyDocWith(name: string): TalkDoc {
     'a channel name, its topic and a person’s name come out as the exact text that went in')
   const m = paletteEntries({ doc, query: 'bold', current: GENERAL, recent: [], self: '', commands: [] }).find((x) => x.target.kind === 'message')!
   ok(m.label.includes('<b>bold?</b>') && m.detail === evil + 'Eve · #' + evil, `a message is its plain text, markup-shaped characters kept as characters (${m.label})`)
+}
+
+// ---- SCALE
+{
+  const doc = emptyDoc('t')
+  const P = 60, N = 3000
+  for (let i = 0; i < N; i++) post(doc, GENERAL, { by: 'u' + (i % P), name: 'Person ' + (i % P) }, 'note ' + i, undefined, 1000 + i)
+  // newest message of each author, in a second channel for a few
+  const other = addChannel(doc, 'later')!
+  post(doc, other.id, { by: 'u7', name: 'Person 7' }, 'the very last', undefined, 1e9)
+  const all = latestByAll(doc)
+  let same = all.size === P
+  for (let k = 0; k < P; k++) same &&= all.get('u' + k)?.message === latestBy(doc, 'u' + k)?.message
+  ok(same && all.get('u7')?.channel.id === other.id, 'latestByAll answers what latestBy answers, for every author at once')
+  // count the messages read for one keystroke that matches every person
+  let reads = 0
+  for (const c of doc.channels) {
+    c.messages = new Proxy(c.messages, { get(t, k, r) { if (typeof k === 'string' && /^\d+$/.test(k)) reads++; return Reflect.get(t, k, r) } })
+  }
+  const total = doc.channels.reduce((n, c) => n + c.messages.length, 0)
+  const rows = paletteEntries({ doc, query: 'person', current: GENERAL, recent: [], self: '', commands: [], messages: 5 })
+  ok(rows.filter((r) => r.target.kind === 'person').length === P && reads < total * 8,
+    `one keystroke reads the talk a few times, not once per person (${reads} reads of ${total} messages, ${P} people)`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

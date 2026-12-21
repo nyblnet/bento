@@ -217,6 +217,21 @@ export function latestBy(doc: TalkDoc, by: string): { channel: Channel; message:
   return best
 }
 
+/** Every author's newest message, in one pass over the talk: the switcher
+ *  asks this once per keystroke, so a talk with many people and many messages
+ *  is walked once, not once per person. */
+export function latestByAll(doc: TalkDoc): Map<string, { channel: Channel; message: Message }> {
+  const out = new Map<string, { channel: Channel; message: Message }>()
+  for (const channel of doc.channels) {
+    for (const message of channel.messages) {
+      if (!message.by) continue
+      const best = out.get(message.by)
+      if (!best || message.at >= best.message.at) out.set(message.by, { channel, message })
+    }
+  }
+  return out
+}
+
 /** Keep the recent channels list: `id` first, at most `max`. */
 export function touchRecent(list: readonly string[], id: string, max = 8): string[] {
   return [id, ...list.filter((x) => x !== id && typeof x === 'string')].slice(0, max)
@@ -304,11 +319,12 @@ export function paletteEntries(o: EntryInput): Entry[] {
   }
 
   if (want('person') && (q || sigil === '@')) {
+    const latest = latestByAll(o.doc)
     for (const [by, names] of people(o.doc)) {
       if (by === o.self) continue
       const score = q ? Math.max(...names.map((name) => matchScore(q, name))) : 0
       if (score < 0) continue
-      const last = latestBy(o.doc, by)
+      const last = latest.get(by)
       if (!last) continue
       out.push({
         kind: 'person', key: 'p:' + by,

@@ -99,8 +99,9 @@ a password (below), light and dark themes, a phone layout, translations
   rename, topic, mute, pins, search, export, live, copies, theme, name). Empty,
   it lists the channels you opened lately first, so ⌘K Enter goes back. `#`,
   `@` and `>` keep channels, people or commands only. Alt+↑/↓ go to the
-  previous or next channel, Alt+Shift+↑/↓ to one with something unread. The
-  search box is ⌘⇧F (Ctrl+Shift+F). The recent channels are the reader's, kept
+  previous or next channel, Alt+Shift+↑/↓ to one with something unread (not
+  while a message is being edited: switching would drop the edit). The open
+  switcher repaints as peers write. The search box is ⌘⇧F (Ctrl+Shift+F). The recent channels are the reader's, kept
   in this browser by `docId`, never in the file.
 
 ### Markdown export
