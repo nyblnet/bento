@@ -15,6 +15,7 @@ import { openMenu, openDialog, type MenuItem } from './mail-ui.ts';
 import { setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts';
 import { keyName, type Command, type CommandGroup } from './commands.ts';
 import type { AppContext } from './ctx.ts';
+import { keyTipsPref } from './tips.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -133,6 +134,7 @@ export function openPreferences(ctx: AppContext): void {
   });
   zone.append(pick);
   rows.push(zone);
+  rows.push(keyTipsPref());
 
   openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
 }

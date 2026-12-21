@@ -37,7 +37,8 @@ import {
   ask, closeTop, deviceZone, dialog, download, fmtDay, fmtHour, fmtOffset, fmtTime, localeWeekStart, overlayOpen,
   popover, select, validZone, whenTimes, zoneCity, zoneList,
 } from './cal-ui.ts';
-import { commitTimeChange, draftEvent, openEditor, type EditorDeps } from './cal-editor.ts';
+import { commitTimeChange, deleteEvent, draftEvent, openEditor, type EditorDeps } from './cal-editor.ts';
+import { wireCalendarMenus } from './calctx.ts';
 
 type Mode = 'month' | 'week' | 'agenda';
 
@@ -305,6 +306,9 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     openEditor(deps, { calId: homeCalendar(), ev: draftEvent(start, dur || (allDay ? 'P1D' : 'PT1H'), allDay, vtz), occ: null, isNew: true });
   }
 
+  /** the occurrence each drawn event shows: for its right-click menu */
+  const shownItem = new WeakMap<HTMLElement, Item>();
+
   /** A button showing one event. */
   function chip(it: Item, cls: string): HTMLButtonElement {
     const b = button(`cal-ev ${cls}`.trim(), () => open(it));
@@ -312,6 +316,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     b.title = tipOf(it);
     b.dataset.ev = it.ev.id;
     b.dataset.key = it.occ.key;
+    shownItem.set(b, it);
     if (it.ev.status === 'tentative') b.classList.add('cal-tentative');
     return b;
   }
@@ -564,6 +569,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         b.title = tipOf(it);
         b.dataset.ev = it.ev.id;
         b.dataset.key = it.occ.key;
+        shownItem.set(b, it);
         if ((r1 - r0) * HOUR_PX < 34) b.classList.add('cal-short');
         if (it.occ.start < d.start) b.classList.add('cal-cont-t');
         if (it.ev.status === 'tentative') b.classList.add('cal-tentative');
@@ -1118,6 +1124,29 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       exportEvents(store.doc.title || t('Calendar'), visible.flatMap((c) => c.events));
     } },
   );
+
+  // Right-click, long-press and Shift+F10 menus on an event (calctx.ts).
+  wireCalendarMenus<Item>({
+    ctx, root,
+    itemOf: (node) => shownItem.get(node),
+    titleOf: (it) => it.title,
+    edit: open,
+    duplicate(it) {
+      store.commit((doc) => {
+        const cal = doc.calendars.find((c) => c.id === it.cal.id);
+        const live = cal?.events.find((e) => e.id === it.ev.id);
+        if (!cal || !live) return;
+        const copy = draftEvent(live.start, live.dur, live.allDay, live.tz || tz());
+        const twin: CalEvent = { ...structuredClone(live), id: copy.id, uid: copy.uid, seq: 0 };
+        delete twin.stamp;
+        while (cal.events.some((e) => e.id === twin.id)) twin.id = uid('e');
+        cal.events.push(twin);
+      }, t('Duplicate event'));
+      ctx.toast(t('Event duplicated. Undo with ⌘Z.'));
+    },
+    remove: (it) => { void deleteEvent(deps, it.cal.id, it.ev, it.occ); },
+    exportIcs: (it) => exportEvents(it.title, [it.ev]),
+  });
 
   return {
     shown() { render(); },

@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: a context menu acts on what it names; the clipboard is a way out; key tips are rationed
+
+- **The target is explicit.** A right-click (long press, Shift+F10) menu on a conversation, message, event,
+  folder or label acts on exactly that item, names it in the menu's first line and outlines it while open. It
+  does not move the list cursor or change the open conversation; an action that removes the item moves the
+  cursor only if the cursor was on it. Menu rows run the view's commands by id, aimed at the item for the length
+  of one run (`aimed` in mailview.ts), so a row and its key cannot diverge. Multiselect (#1140), when it lands,
+  should make a menu opened on a selected row act on the selection and say so in the same first line.
+- **The clipboard is a way out of the app.** Copy address of sender goes through `exportOut()` (outgoing.ts)
+  and is listed in `test-mail-grants.ts`; any later copy to the clipboard must do the same.
+- **Keyboard tips** (the "press e to Archive" hint after a mouse click on a keyed control) show at most once per
+  command a session and at most 5 a day per device (localStorage `bento-mail-keytips-day`), never after a touch
+  or a keyboard-activated click, and are off when Preferences ▸ Show keyboard tips is off
+  (`bento-mail-keytips`). Viewer state, never in the file. Controls say which command they run with `data-cmd`;
+  tooltips and tips read label and key from the command.

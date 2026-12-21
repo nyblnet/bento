@@ -14,6 +14,7 @@ import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
 import { overlayOpen } from './mail-ui.ts';
+import { wireTips } from './tips.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
 const NAMES: ViewName[] = ['mail', 'calendar'];
@@ -124,6 +125,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     if (c && (!c.enabled || c.enabled())) { e.preventDefault(); c.run(); }
   });
 
+  wireTips(commands);
   ctx.show(current);
   return ctx;
 }

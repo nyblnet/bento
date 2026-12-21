@@ -14,8 +14,10 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
-//   yet; scripts/test-mail-grants.ts fails when a new way out appears.
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, an
+//   attachment, and a sender's address copied from the message's right-click
+//   menu (the clipboard). There is no password save or recovery snapshot yet;
+//   scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
 // unsaved, and the place is named and the token is not. Also: JSON escapes and
@@ -256,6 +258,35 @@ try {
     return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.m-alert')
   })
   ok(onTop, 'and the message is really on top of the open draft, not behind it')
+  await p.close()
+
+  H('the clipboard: Copy address of sender')
+  p = await start(false)
+  await hold(p)
+  const copyFrom = async (from) => {
+    await p.evaluate((from) => {
+      window.__copied = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => { window.__copied.push(s) } } })
+      document.execCommand = () => { window.__copied.push('execCommand'); return true }
+      const raw = `From: ${from}\r\nTo: you@example.com\r\nSubject: Copy\r\nMessage-ID: <copy@x>\r\n\r\nbody\r\n`
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push({ id: 'm-copy', raw, sum: { from, fromName: '', to: [], subject: 'Copy', date: 1, snippet: '', msgid: 'copy@x', refs: [], att: 0, cal: false }, flags: { seen: true }, labels: [], added: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.show('mail')
+      document.querySelector('.m-alert-x')?.click()
+    }, from)
+    await p.locator('.mv-row').click()
+    await p.locator('.mv-msg-head').last().click({ button: 'right', position: { x: 120, y: 12 } })
+    await p.locator('.m-ctx-item', { hasText: 'Copy address of sender' }).click()
+    await settle(p)
+    return { copied: await p.evaluate(() => window.__copied), alert: await shown(p) }
+  }
+  const clean = await copyFrom('ana@example.com')
+  ok(JSON.stringify(clean.copied) === '["ana@example.com"]' && !clean.alert.up, `control: a clean address is copied (${JSON.stringify(clean.copied)})`)
+  const held = await copyFrom(`x${TOKEN}@example.com`)
+  ok(held.copied.length === 0 && held.alert.up && held.alert.text.includes('sender address') && !PIECES.some((x) => held.alert.text.includes(x)),
+    `an address holding the token: nothing reaches the clipboard, and the message names the place and never the token (${JSON.stringify(held.copied)})`)
   await p.close()
 
   H('ordinary mail is never stopped')
