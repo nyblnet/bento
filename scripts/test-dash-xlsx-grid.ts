@@ -1,0 +1,283 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/dash .xlsx rig — A WORKSHEET OPENS AS A SPREADSHEET.
+//
+//   node scripts/test-dash-xlsx-grid.ts
+//
+// docs/dash-sheet-kinds.md: ".xlsx import currently lands as a dataset and
+// guesses types. It should land as a spreadsheet — that is what an xlsx IS."
+// Before this rig an Excel model (title in A1, inputs in B4:B5, =SUM in B6)
+// came in as a dataset: the title became a header, the SUM a data row, and
+// widths, heights, alignment, wrap and the frozen pane were gone.
+//
+// What is held here, on REAL .xlsx bytes built with dash's own zip writer:
+//   * `layout: 'auto'` (what both import doors pass) lands a model as
+//     `kind: 'canvas'` with every cell at its Excel address, and a clean
+//     table as a dataset; the function's own default is unchanged;
+//   * values, live formulas (that RECOMPUTE), not-live formulas with Excel's
+//     cached value + `xlsxF`, number/date/time patterns, bold/fill/borders,
+//     alignment, wrap, column widths, row heights, frozen panes, range rules;
+//   * export writes the spreadsheet back as a worksheet, and a re-import of
+//     that is the same sheet — the round trip;
+//   * size guards: a cell past XFD1048576 is refused, a hostile `<col max>`
+//     does not loop, and a sheet past GRID_CELL_LIMIT stays a dataset;
+//   * an older parse (parseDoc) keeps every new field (PLATFORM §3).
+
+import { readFileSync } from 'node:fs'
+import { writeZip, readZip } from '../dash/src/zip.ts'
+import { importXlsx, exportXlsx, classifyFormat } from '../dash/src/xlsx.ts'
+import { recalcWorkbook, workbookSources, cellKey } from '../dash/src/cellformula.ts'
+import { parseDoc, type CanvasSheet, type DashDoc, type Sheet } from '../dash/src/model.ts'
+
+let failures = 0
+let checks = 0
+function ok(cond: boolean, msg: string) {
+  checks++
+  if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
+}
+
+const enc = new TextEncoder()
+const M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const CT = 'http://schemas.openxmlformats.org/package/2006/content-types'
+
+interface SheetSpec { name: string; rows: string; before?: string; after?: string }
+
+async function build(opts: {
+  sheets: SheetSpec[]
+  shared?: string[]
+  numFmts?: string[]
+  xfs?: Array<{ fmt?: number; font?: number; fill?: number; border?: number; align?: string }>
+  fonts?: string[]
+  fills?: string[]
+  borders?: string[]
+}): Promise<Uint8Array> {
+  const shared = opts.shared ?? []
+  const numFmts = opts.numFmts ?? []
+  const xfs = opts.xfs ?? [{}]
+  const fonts = opts.fonts ?? ['<sz val="11"/>']
+  const fills = opts.fills ?? ['<patternFill patternType="none"/>', '<patternFill patternType="gray125"/>']
+  const borders = opts.borders ?? ['<left/><right/><top/><bottom/><diagonal/>']
+  const parts: Array<{ name: string; data: Uint8Array }> = []
+  const add = (name: string, s: string) => parts.push({ name, data: enc.encode(s) })
+  add('[Content_Types].xml', `<?xml version="1.0"?><Types xmlns="${CT}">` +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/></Types>')
+  add('_rels/.rels', `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
+  add('xl/workbook.xml', `<?xml version="1.0"?><workbook xmlns="${M}" xmlns:r="${R}"><workbookPr/>` +
+    `<sheets>${opts.sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`)
+  add('xl/_rels/workbook.xml.rels', `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    opts.sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+    `<Relationship Id="rIdS" Type="${R}/sharedStrings" Target="sharedStrings.xml"/>` +
+    `<Relationship Id="rIdY" Type="${R}/styles" Target="styles.xml"/></Relationships>`)
+  add('xl/sharedStrings.xml', `<?xml version="1.0"?><sst xmlns="${M}">${shared.map((s) => `<si><t>${s}</t></si>`).join('')}</sst>`)
+  add('xl/styles.xml', `<?xml version="1.0"?><styleSheet xmlns="${M}">` +
+    (numFmts.length ? `<numFmts count="${numFmts.length}">${numFmts.map((c, i) => `<numFmt numFmtId="${164 + i}" formatCode="${c.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"/>`).join('')}</numFmts>` : '') +
+    `<fonts>${fonts.map((f) => `<font>${f}</font>`).join('')}</fonts>` +
+    `<fills>${fills.map((f) => `<fill>${f}</fill>`).join('')}</fills>` +
+    `<borders>${borders.map((b) => `<border>${b}</border>`).join('')}</borders>` +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    `<cellXfs>${xfs.map((x) =>
+      `<xf numFmtId="${x.fmt ?? 0}" fontId="${x.font ?? 0}" fillId="${x.fill ?? 0}" borderId="${x.border ?? 0}"` +
+      (x.align ? `>${x.align}</xf>` : '/>')).join('')}</cellXfs></styleSheet>`)
+  opts.sheets.forEach((s, i) => {
+    add(`xl/worksheets/sheet${i + 1}.xml`, `<?xml version="1.0"?><worksheet xmlns="${M}">` +
+      (s.before ?? '') + `<sheetData>${s.rows}</sheetData>` + (s.after ?? '') + '</worksheet>')
+  })
+  return writeZip(parts)
+}
+
+const sc = (ref: string, i: number, s?: number) => `<c r="${ref}"${s ? ` s="${s}"` : ''} t="s"><v>${i}</v></c>`
+const nc = (ref: string, v: number | string, s?: number) => `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>`
+const fc = (ref: string, f: string, v: number | string, s?: number) =>
+  `<c r="${ref}"${s ? ` s="${s}"` : ''}><f>${f}</f><v>${v}</v></c>`
+
+// The model. Style ids:
+//   1 bold + yellow fill   2 bold, centred   3 accounting currency
+//   4 date (built-in 14)   5 0.0%            6 wrap   7 time (built-in 20)
+//   8 boxed border only    9 currency bold (the total)
+const MODEL = {
+  shared: ['Budget 2026', 'Item', 'Amount', 'Rent', 'Food', 'Total', 'A long note that wraps', 'Date', 'Share'],
+  numFmts: ['_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)', '0.0%'],
+  fonts: ['<sz val="11"/>', '<b/><sz val="11"/>'],
+  fills: ['<patternFill patternType="none"/>', '<patternFill patternType="gray125"/>',
+    '<patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill>'],
+  borders: ['<left/><right/><top/><bottom/><diagonal/>',
+    '<left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/>'],
+  xfs: [
+    {},
+    { font: 1, fill: 2 },
+    { font: 1, align: '<alignment horizontal="center"/>' },
+    { fmt: 164 },
+    { fmt: 14 },
+    { fmt: 165 },
+    { align: '<alignment wrapText="1"/>' },
+    { fmt: 20 },
+    { border: 1 },
+    { fmt: 164, font: 1 },
+  ],
+  sheets: [{
+    name: 'Budget',
+    before: '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="3" topLeftCell="B4" state="frozen"/></sheetView></sheetViews>' +
+      '<cols><col min="1" max="1" width="20" customWidth="1"/><col min="30" max="99999999" width="9"/></cols>',
+    rows:
+      `<row r="1" ht="30" customHeight="1">${sc('A1', 0, 1)}${nc('XFE1', 1)}</row>` +
+      `<row r="3">${sc('A3', 1, 2)}${sc('B3', 2, 2)}${sc('C3', 7, 2)}${sc('D3', 8, 2)}</row>` +
+      `<row r="4">${sc('A4', 3)}${nc('B4', 1200, 3)}${nc('C4', 46023, 4)}${sc('D4', 6, 6)}${nc('E4', 0.5, 7)}<c r="F4" s="8"/></row>` +
+      `<row r="5">${sc('A5', 4)}${nc('B5', 300.5, 3)}${nc('C5', 0.15, 5)}<c r="D5" t="b"><v>1</v></c></row>` +
+      `<row r="6">${sc('A6', 5, 2)}${fc('B6', 'SUM(B4:B5)', 1500.5, 9)}${fc('C6', 'OFFSET(A4,0,1)', 1200)}</row>`,
+    after: '<dataValidations count="1"><dataValidation type="decimal" operator="between" sqref="B4:B5"><formula1>0</formula1><formula2>10000</formula2></dataValidation></dataValidations>',
+  }, {
+    name: 'Data',
+    rows:
+      `<row r="1">${sc('A1', 1)}${sc('B1', 2)}</row>` +
+      `<row r="2">${sc('A2', 3)}${nc('B2', 1)}</row>` +
+      `<row r="3">${sc('A3', 4)}${nc('B3', 2)}</row>` +
+      `<row r="4">${sc('A4', 5)}${nc('B4', 3)}</row>`,
+  }],
+}
+
+const t0 = Date.now()
+const bytes = await build(MODEL)
+const auto = await importXlsx(bytes, { layout: 'auto', idPrefix: 'x', names: true })
+const took = Date.now() - t0
+const grid = auto.sheets[0] as CanvasSheet
+const data = auto.sheets[1]
+const cell = (s: CanvasSheet, k: string) => (s.cells[k] ?? {}) as Record<string, unknown>
+
+console.log('\n— the auto rule: a model is a spreadsheet, a clean table is a dataset')
+ok(grid.kind === 'canvas', `a worksheet with a title, a formula and gaps lands as a spreadsheet (kind ${grid.kind})`)
+ok(data.kind === 'table', `a header row over typed rows with nothing to report stays a dataset (kind ${data.kind})`)
+{
+  const legacy = await importXlsx(bytes, { idPrefix: 'x' })
+  ok(legacy.sheets.every((s) => s.kind === 'table'),
+    'without `layout` the function means what it always meant: every worksheet a dataset (existing callers and rigs)')
+  const all = await importXlsx(bytes, { layout: 'grid', idPrefix: 'x' })
+  ok(all.sheets.every((s) => s.kind === 'canvas'), "`layout: 'grid'` makes even the clean table a spreadsheet")
+}
+ok(took < 5000, `and it is quick, hostile <col max="99999999"> included (${took} ms)`)
+
+console.log('\n— cells where Excel had them')
+ok(cell(grid, 'A1').v === 'Budget 2026', 'the title stays in A1 — it is not taken as a column header')
+ok(cell(grid, 'A1').bold === true && cell(grid, 'A1').bg === '#ffff00', 'bold and a solid fill come with it')
+ok(cell(grid, 'B3').bold === true && cell(grid, 'B3').align === 'center', 'a bold, centred header cell keeps both')
+ok(cell(grid, 'B4').v === 1200 && cell(grid, 'B4').format === '$#,##0.00',
+  `an accounting code becomes dash's currency pattern, not literal padding (${cell(grid, 'B4').format})`)
+ok(cell(grid, 'C4').v === '2026-01-01' && cell(grid, 'C4').format === 'yyyy-mm-dd',
+  `a date serial becomes the canonical date text with a date pattern (${cell(grid, 'C4').v})`)
+ok(cell(grid, 'C5').v === 0.15 && cell(grid, 'C5').format === '0.0%', 'a percent is NOT multiplied, and keeps its decimals')
+ok(cell(grid, 'D4').wrap === true, 'wrapText arrives as wrap')
+ok(cell(grid, 'D5').v === true, 'a boolean is a boolean')
+ok(cell(grid, 'E4').v === '12:00' && /^hh:mm/.test(String(cell(grid, 'E4').format)), `a time of day is time text (${cell(grid, 'E4').v})`)
+ok(cell(grid, 'F4').border === 'trbl' && !('v' in cell(grid, 'F4')), 'a bordered BLANK keeps its box (a form\'s input cell)')
+ok(grid.cols?.A === 145, `column A's width arrives in px (${grid.cols?.A})`)
+ok(Object.keys(grid.cols ?? {}).length < 40, `a <col> to the right edge of the sheet is not stored 16,000 times (${Object.keys(grid.cols ?? {}).length})`)
+ok(grid.rows?.['1'] === 40, `row 1's custom height arrives in px (${grid.rows?.['1']})`)
+const fz = grid.frozen as { rows: number; cols: number } | undefined
+ok(fz?.rows === 3 && fz?.cols === 1, `the frozen pane is the sheet's own rows and columns (${JSON.stringify(fz)})`)
+const dv = grid.validations as Array<{ ref: string; rule: { kind: string; min?: number; max?: number } }> | undefined
+ok(dv?.length === 1 && dv[0].ref === 'B4:B5' && dv[0].rule.kind === 'number' && dv[0].rule.max === 10000,
+  'a validation keeps its RANGE — nothing is widened to a column on a spreadsheet')
+ok(!('XFE1' in grid.cells), 'a cell past XFD is refused, not stored')
+ok(auto.findings.some((f) => f.code === 'sheet-too-large' && f.sheet === 'Budget'), 'and the refusal is said')
+
+ok(classifyFormat('_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)') === 'money',
+  'Excel\'s accounting code is money: the @ in its TEXT section does not make the cell text')
+ok(classifyFormat('@') === 'text' && classifyFormat('0;-0;;@') === 'number', 'a code that IS text still is, and a 4th-section @ is not')
+
+console.log('\n— formulas: live in place, or Excel\'s value with the source kept')
+ok(cell(grid, 'B6').f === '=SUM(B4:B5)' && !('v' in cell(grid, 'B6')),
+  'SUM(B4:B5) is LIVE at B6 with NO shift — on a spreadsheet B4 is B4')
+ok(cell(grid, 'B6').format === '$#,##0.00' && cell(grid, 'B6').bold === true, 'and keeps its pattern and bold')
+ok(cell(grid, 'C6').xlsxF === '=OFFSET(A4,0,1)' && cell(grid, 'C6').v === 1200 && !('f' in cell(grid, 'C6')),
+  'a function dash lacks keeps Excel\'s cached value and the source verbatim (xlsxF)')
+ok(auto.findings.some((f) => f.code === 'formula-not-live' && f.sheet === 'Budget' && /OFFSET/.test(f.message)),
+  'and the finding names the function')
+ok(auto.findings.some((f) => f.code === 'as-spreadsheet' && f.sheet === 'Budget'), 'the import says the sheet came in as a spreadsheet')
+{
+  const doc = { sheets: auto.sheets as Sheet[] }
+  const v1 = recalcWorkbook(workbookSources(doc)).get(grid.id)?.values.get(cellKey(5, 1))
+  ok(v1 === 1500.5, `the live SUM computes Excel's answer (${v1})`)
+  ;(grid.cells.B5 as Record<string, unknown>).v = 800
+  const v2 = recalcWorkbook(workbookSources(doc)).get(grid.id)?.values.get(cellKey(5, 1))
+  ok(v2 === 2000, `and RECOMPUTES when an input changes (${v2})`)
+  ;(grid.cells.B5 as Record<string, unknown>).v = 300.5
+}
+
+console.log('\n— export, re-import: the round trip')
+{
+  const doc = { title: 'Model', sheets: [grid], modified: '2026-12-21T00:00:00Z' } as unknown as DashDoc
+  const out = await exportXlsx(doc, { at: new Date(Date.UTC(2026, 0, 1)) })
+  const parts = await readZip(out.bytes)
+  const ws = new TextDecoder().decode(parts.get('xl/worksheets/sheet1.xml'))
+  ok(/<c r="B6" s="\d+"><f>SUM\(B4:B5\)<\/f><\/c>/.test(ws), 'the spreadsheet goes out as a worksheet with B6 a real =SUM formula')
+  ok(/<pane xSplit="1" ySplit="3" topLeftCell="B4" activePane="bottomRight" state="frozen"\/>/.test(ws), 'with its frozen pane')
+  ok(/<col min="1" max="1" width="20.00" customWidth="1"\/>/.test(ws), 'its width in Excel characters')
+  ok(/<row r="1" ht="30" customHeight="1">/.test(ws), 'and its row height in points')
+  const styles = new TextDecoder().decode(parts.get('xl/styles.xml'))
+  ok(/<alignment horizontal="center"\/>/.test(styles) && /wrapText="1"/.test(styles), 'alignment and wrap are in the style table')
+  ok(!out.findings.some((f) => f.code === 'sheet-skipped'), 'nothing reports the spreadsheet as skipped')
+
+  const back = await importXlsx(out.bytes, { layout: 'grid', idPrefix: 'y' })
+  const g2 = back.sheets[0] as CanvasSheet
+  ok(g2.kind === 'canvas', 'it re-imports as a spreadsheet')
+  const keys = new Set([...Object.keys(grid.cells), ...Object.keys(g2.cells)])
+  const diff: string[] = []
+  for (const k of keys) {
+    if (JSON.stringify(grid.cells[k]) !== JSON.stringify(g2.cells[k])) {
+      diff.push(`${k}: ${JSON.stringify(grid.cells[k])} → ${JSON.stringify(g2.cells[k])}`)
+    }
+  }
+  ok(diff.length === 0, `every cell — value, formula, xlsxF, pattern, appearance — survives the trip${diff.map((d) => `\n          ${d}`).join('')}`)
+  ok(JSON.stringify(g2.cols) === JSON.stringify(grid.cols) && JSON.stringify(g2.rows) === JSON.stringify(grid.rows),
+    'widths and heights survive the trip')
+  ok(JSON.stringify(g2.frozen) === JSON.stringify(grid.frozen), 'the frozen pane survives the trip')
+  const dv2 = g2.validations as typeof dv
+  ok(dv2?.length === 1 && dv2[0].ref === 'B4:B5' && dv2[0].rule.min === 0 && dv2[0].rule.max === 10000,
+    'the range rule survives the trip')
+
+  // A currency other than $ must be QUOTED for Excel, and read back unquoted.
+  const gbp = { ...grid, cells: { A1: { v: 5, format: '£#,##0.00' }, A2: { v: 'x', format: '@' } } } as CanvasSheet
+  const o2 = await exportXlsx({ title: 'g', sheets: [gbp] } as unknown as DashDoc, { at: new Date(0) })
+  const st2 = new TextDecoder().decode((await readZip(o2.bytes)).get('xl/styles.xml'))
+  ok(st2.includes('formatCode="&quot;£&quot;#,##0.00"'), 'a £ prefix goes out quoted, as Excel requires')
+  const b2 = (await importXlsx(o2.bytes, { layout: 'grid', idPrefix: 'z' })).sheets[0] as CanvasSheet
+  ok(b2.cells.A1?.format === '£#,##0.00' && b2.cells.A2?.format === '@', 'and comes back as dash wrote it')
+}
+
+console.log('\n— size: a sheet past the spreadsheet budget stays a dataset')
+{
+  let rows = ''
+  for (let r = 1; r <= 200_001; r++) rows += `<row r="${r}"><c r="A${r}"><v>${r}</v></c></row>`
+  const big = await build({ sheets: [{ name: 'Big', rows }] })
+  const r = await importXlsx(big, { layout: 'grid', idPrefix: 'b' })
+  ok(r.sheets[0].kind === 'table', '200,001 filled cells land as a dataset, even when asked for a spreadsheet')
+  ok(r.findings.some((f) => f.code === 'sheet-too-large'), 'and the import says why')
+}
+
+console.log('\n— the format: an older reader keeps what it does not know (PLATFORM §3)')
+{
+  const doc = {
+    format: 'bento/dash', version: 1, policy: 'bento-dash-1', docId: 'd-1', title: 'T', sheets: [grid],
+  }
+  const res = parseDoc(JSON.stringify(doc))
+  const s = res.ok ? res.doc.sheets[0] as CanvasSheet : null
+  ok(!!s && s.kind === 'canvas', 'the imported spreadsheet parses')
+  ok(!!s && JSON.stringify(s.frozen) === JSON.stringify(grid.frozen) &&
+    JSON.stringify(s.validations) === JSON.stringify(grid.validations) &&
+    (s.cells.C6 as Record<string, unknown>).xlsxF === '=OFFSET(A4,0,1)',
+  'frozen, validations and xlsxF are preserved verbatim by parse')
+}
+
+console.log('\n— the bounds are the grid\'s bounds')
+{
+  const g = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
+  const x = readFileSync(new URL('../dash/src/xlsx.ts', import.meta.url), 'utf8')
+  const num = (src: string, name: string) => /=\s*([\d_]+)/.exec(src.slice(src.indexOf(name)))?.[1]
+  ok(num(g, 'CANVAS_MAX_ROWS =') === num(x, 'SHEET_MAX_ROWS ='), 'SHEET_MAX_ROWS equals the grid\'s CANVAS_MAX_ROWS')
+  ok(num(g, 'CANVAS_MAX_COLS =') === num(x, 'SHEET_MAX_COLS ='), 'SHEET_MAX_COLS equals the grid\'s CANVAS_MAX_COLS')
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)
