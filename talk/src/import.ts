@@ -97,7 +97,13 @@ export interface PlanMessage {
   edited?: number
 }
 
-export interface PlanChannel { name: string; topic?: string; messages: PlanMessage[] }
+export interface PlanChannel {
+  name: string
+  topic?: string
+  messages: PlanMessage[]
+  /** messages the export lists with no id or no time a Date can hold */
+  unread?: number
+}
 
 export interface Dropped {
   /** messages over the cap (the oldest go) */
@@ -108,6 +114,8 @@ export interface Dropped {
   channels: number
   /** archive entries ignored for a name that leads out of the archive */
   unsafe: number
+  /** messages left out for having no id or no time a Date can hold */
+  untimed: number
 }
 
 export interface ImportPlan {
@@ -387,6 +395,7 @@ async function readSlack(zip: Zip): Promise<PlanChannel[]> {
   const out: PlanChannel[] = []
   for (const dir of [...byDir.keys()].sort()) {
     const messages: PlanMessage[] = []
+    let unread = 0
     const files = byDir.get(dir)!.sort((a, b) => (a.name < b.name ? -1 : 1))
     for (const f of files) {
       const arr = json(text(await unpack(zip, f)), f.name.slice(root.length))
@@ -395,7 +404,7 @@ async function readSlack(zip: Zip): Promise<PlanChannel[]> {
         if (!isObj(m)) continue
         const key = str(m.ts)
         const at = tsMs(m.ts)
-        if (!key || !validTime(at)) continue
+        if (!key || !validTime(at)) { unread++; continue }
         const uidS = str(m.user) || str(m.bot_id)
         const user = users.get(uidS)
         const prof = isObj(m.user_profile) ? m.user_profile : {}
@@ -419,7 +428,7 @@ async function readSlack(zip: Zip): Promise<PlanChannel[]> {
     }
     const name = dmNames.get(dir) ?? dir
     const topic = topics.get(dir)
-    out.push({ name, ...(topic ? { topic: oneLine(slackText(topic, users, chanNames), 200) } : {}), messages })
+    out.push({ name, ...(topic ? { topic: oneLine(slackText(topic, users, chanNames), 200) } : {}), messages, unread })
   }
   return out
 }
@@ -430,12 +439,13 @@ function readDiscord(v: Record<string, unknown>): PlanChannel[] {
   const ch = isObj(v.channel) ? v.channel : {}
   const guild = isObj(v.guild) ? v.guild : {}
   const messages: PlanMessage[] = []
+  let unread = 0
   for (const m of v.messages as unknown[]) {
     if (!isObj(m)) continue
     const a = isObj(m.author) ? m.author : {}
     const key = str(m.id)
     const at = Date.parse(str(m.timestamp))
-    if (!key || !validTime(at)) continue
+    if (!key || !validTime(at)) { unread++; continue }
     const names = new Map<string, string>()
     for (const x of Array.isArray(m.mentions) ? m.mentions : []) {
       if (isObj(x) && str(x.id)) names.set(str(x.id), oneLine(str(x.nickname) || str(x.name), NAME_MAX))
@@ -462,7 +472,7 @@ function readDiscord(v: Record<string, unknown>): PlanChannel[] {
   }
   const name = str(ch.name) || str(guild.name) || 'discord'
   const topic = oneLine(ch.topic, 200)
-  return [{ name, ...(topic ? { topic } : {}), messages }]
+  return [{ name, ...(topic ? { topic } : {}), messages, unread }]
 }
 
 // ───────────────────────────────────────────────────────────────── WhatsApp
@@ -571,11 +581,12 @@ function readTelegram(v: Record<string, unknown>): PlanChannel[] {
   for (const chat of chats) {
     if (!Array.isArray(chat.messages)) continue
     const messages: PlanMessage[] = []
+    let unread = 0
     for (const m of chat.messages as unknown[]) {
       if (!isObj(m) || (m.type !== undefined && m.type !== 'message')) continue
       const key = str(m.id)
       const at = tgTime(m.date_unixtime, m.date)
-      if (!key || !validTime(at)) continue
+      if (!key || !validTime(at)) { unread++; continue }
       const lines = [body(tgText(m.text))]
       const file = str(m.file_name) || (str(m.file) && !str(m.file).startsWith('(') ? str(m.file) : '') || str(m.photo)
       if (file && !file.startsWith('(')) lines.push(fileLine(file))
@@ -591,7 +602,7 @@ function readTelegram(v: Record<string, unknown>): PlanChannel[] {
       if (validTime(ed) && (str(m.edited_unixtime) || str(m.edited))) pm.edited = ed
       messages.push(pm)
     }
-    out.push({ name: str(chat.name) || str(chat.type) || 'telegram', messages })
+    out.push({ name: str(chat.name) || str(chat.type) || 'telegram', messages, unread })
   }
   return out
 }
@@ -662,13 +673,14 @@ export async function readHistory(bytes: Uint8Array, fileName = '', limits: Part
 /** Bound what was read: empty messages out, text cut at MAX_TEXT, channels
  *  and messages capped (the oldest messages go), each channel in time order. */
 function finish(from: ImportSource, read: PlanChannel[], L: ImportLimits): ImportPlan {
-  const dropped: Dropped = { messages: 0, truncated: 0, channels: 0, unsafe: 0 }
+  const dropped: Dropped = { messages: 0, truncated: 0, channels: 0, unsafe: 0, untimed: 0 }
   let channels = read
   if (channels.length > L.channels) {
     for (const c of channels.slice(L.channels)) { dropped.channels++; dropped.messages += c.messages.filter((m) => m.text.trim()).length }
     channels = channels.slice(0, L.channels)
   }
   for (const c of channels) {
+    dropped.untimed += c.unread ?? 0
     c.messages = c.messages.filter((m) => m.text.trim())
     for (const m of c.messages) {
       if (m.text.length > MAX_TEXT) { m.text = m.text.slice(0, MAX_TEXT); dropped.truncated++ }

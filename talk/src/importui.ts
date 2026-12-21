@@ -84,6 +84,7 @@ function droppedLines(p: ImportPlan): string[] {
   if (d.channels) out.push(t('{n} channels are over the limit of {max} and are left out.', { n: num(d.channels), max: num(LIMITS.channels) }))
   if (d.messages) out.push(t('{n} older messages are over the limit of {max} and are left out.', { n: num(d.messages), max: num(LIMITS.messages) }))
   if (d.truncated) out.push(t('{n} messages are longer than {max} characters and are cut.', { n: num(d.truncated), max: num(MAX_TEXT) }))
+  if (d.untimed) out.push(t('{n} messages have no time or id the import can read and are left out.', { n: num(d.untimed) }))
   if (d.unsafe) out.push(t('{n} files in the archive have names that lead out of it and were ignored.', { n: num(d.unsafe) }))
   return out
 }

@@ -367,13 +367,13 @@ console.log('bento/talk — importing another messenger\'s history\n')
     { id: 2, type: 'message', date_unixtime: '1700000000', edited_unixtime: '9999999999999999', from: 'a', text: 'kept' },
   ] })), 'result.json'))
   const ms = tg.channels[0].messages
-  ok(ms.length === 1 && ms[0].text === 'kept' && ms[0].edited === undefined,
-    'a time no Date can hold drops its message (Telegram), and an edit time past it is not kept')
+  ok(ms.length === 1 && ms[0].text === 'kept' && ms[0].edited === undefined && tg.dropped.untimed === 1,
+    'a time no Date can hold drops its message (Telegram) and counts it, and an edit time past it is not kept')
   const sl = plan(await readHistory(zip([
     { name: 'users.json', data: J([]) },
     { name: 'c/2024-01-01.json', data: J([{ user: 'U1', ts: '1e14', text: 'huge' }, { user: 'U1', ts: '1700000000.000100', text: 'fine' }]) },
   ]), 's.zip'))
-  ok(sl.channels[0].messages.map((m) => m.text).join() === 'fine', 'and the same for a Slack ts')
+  ok(sl.channels[0].messages.map((m) => m.text).join() === 'fine' && sl.dropped.untimed === 1, 'and the same for a Slack ts')
   const every = [...tg.channels, ...sl.channels].flatMap((c) => c.messages)
   ok(every.every((m) => { try { new Date(m.at).toISOString(); return true } catch { return false } }), 'every imported time renders')
   const wa = plan(await readHistory(enc.encode('[99/99/2020, 99:99] Ana: not a header\n[01/02/2020, 10:00] Ana: ok\n13/13/2020, 10:00 - Bo: nor this\n'), 'c.txt'))

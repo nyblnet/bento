@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "{n} messages have no time or id the import can read and are left out.": "{n} messaggi non hanno un orario o un id che l’importazione possa leggere e vengono esclusi.",
   "1 channel, 1 message from {source}": "1 canale, 1 messaggio da {source}",
   "Imported 1 message into 1 channel.": "1 messaggio importato in 1 canale.",
   "Imported {messages} messages into 1 channel.": "{messages} messaggi importati in 1 canale.",

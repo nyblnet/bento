@@ -92,8 +92,9 @@
 //  19. An import's numbers are someone else's: a Telegram export holding a
 //      time past what a Date can hold (date_unixtime 99999999999999) imports
 //      its other message only, the channel renders with no page error and
-//      the Markdown export still runs; one message is "1 channel, 1 message"
-//      in the summary and in the bar, not "1 messages".
+//      the Markdown export still runs, and the summary says it is left out;
+//      one message is "1 channel, 1 message" in the summary and in the bar,
+//      not "1 messages".
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -1788,6 +1789,7 @@ try {
     const tg = JSON.stringify({ name: 'far', type: 'personal_chat', messages: [
       { id: 1, type: 'message', date: '5138-11-16T09:46:39', date_unixtime: '99999999999999', from: 'Zed', text: 'from the far future' },
       { id: 2, type: 'message', date: '2023-11-14T22:13:20', date_unixtime: '1700000000', from: 'Zed', text: 'an ordinary day' },
+      { id: 3, type: 'message', date: '', date_unixtime: '-99999999999999', from: 'Zed', text: 'from the far past' },
     ] })
     const res = await z.evaluate(async (src) => typeof window.bento.importHistory === 'function'
       ? window.bento.importHistory(new TextEncoder().encode(src), 'result.json')
@@ -1802,6 +1804,29 @@ try {
     // one message through the menu: the summary and the bar say "1 message"
     const one = JSON.stringify({ channel: { name: 'solo' }, messages: [{ id: '1', timestamp: '2024-03-01T10:00:00Z', content: 'just one', author: { id: '7', name: 'cat' } }] })
     let sum19 = '', bar19 = ''
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      await z.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 5000 })
+    } catch { await z.keyboard.press('Escape') }
+    // the far-future message is said, in the summary, to be left out
+    let left19 = ''
+    try {
+      const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+        await z.click('#tkRight .bkm-trigger')
+        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+      })()])
+      await fc.setFiles({ name: 'result.json', mimeType: 'application/json', buffer: Buffer.from(tg) })
+      await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
+      left19 = await z.$eval('.tk-import', (n) => n.textContent)
+      await z.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 5000 })
+    } catch { await z.keyboard.press('Escape') }
+    ok(left19.includes('2 messages have no time or id the import can read and are left out.'),
+      `and the summary says it is left out (${JSON.stringify(left19.slice(0, 200))})`)
     try {
       const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
         await z.click('#tkRight .bkm-trigger')

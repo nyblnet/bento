@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "{n} messages have no time or id the import can read and are left out.": "{n} 条消息没有可读取的时间或 ID，将被略去。",
   "1 channel, 1 message from {source}": "来自 {source} 的 1 个频道、1 条消息",
   "Imported 1 message into 1 channel.": "已将 1 条消息导入到 1 个频道。",
   "Imported {messages} messages into 1 channel.": "已将 {messages} 条消息导入到 1 个频道。",

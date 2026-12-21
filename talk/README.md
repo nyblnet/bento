@@ -127,7 +127,9 @@ dialog and resolves to what it added (or, as a dry run, would add).
   the archive, and stops at 64 MB unpacked (counted as it unpacks, so a zip
   bomb is stopped by what it produces) and 50,000 entries. One import adds at
   most 500 channels and 100,000 messages (the oldest are dropped). Text longer
-  than a message's limit is cut. The summary counts all of these.
+  than a message's limit is cut. A message with no id, or with a time no
+  date can hold (a corrupt or hostile export), is left out. The summary
+  counts all of these.
 - **Not while live.** A live talk cannot import yet: the whole history is one
   change, larger than a live session can send at once. A reading or view-only
   copy cannot import.

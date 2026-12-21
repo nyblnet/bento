@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "{n} messages have no time or id the import can read and are left out.": "{n} 件のメッセージは、読み取れる時刻または ID がないため除外されます。",
   "1 channel, 1 message from {source}": "{source} から 1 個のチャンネル、1 件のメッセージ",
   "Imported 1 message into 1 channel.": "1 件のメッセージを 1 個のチャンネルにインポートしました。",
   "Imported {messages} messages into 1 channel.": "{messages} 件のメッセージを 1 個のチャンネルにインポートしました。",
