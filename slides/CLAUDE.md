@@ -47,8 +47,12 @@ anim, charts, i18n, sync), shared by every app.
   `insertSlides` after the current unit, then refs re-derived on the new
   slides only and the ink-baked chart axes/table rules re-inked
   (`inkForDeck`); the LAST inserted slide becomes current, so a second Add
-  never splits the first block. Content stays English (DECISIONS 2026-12-21). Rigs:
-  `test-slides-templates.ts` (gate, validate, fixed point, ids, fonts) and
+  never splits the first block. Content stays English (DECISIONS 2026-12-21).
+  Accessible as shipped: chart `alt` from the data (`chartAlt`), a title slot
+  on the template Quote layout (`lq-title`), kicker before title in paint
+  order, every text ≥ WCAG contrast — an alpha-carrying built-in literal is
+  written opaque, or `resolveThemeRefs` keeps its alpha on the shade. Rigs:
+  `test-slides-templates.ts` (gate, validate, fixed point, ids, fonts, a11y) and
   `-browser.mjs` (measured overflow on every template, undo, read-only).
 - `src/save.ts` — the self-save trick: clone the document at boot (`capturePristine`),
   swap the `#bento-doc` data block, re-serialize. JSON is `<`-escaped (`\u003c`) so it can

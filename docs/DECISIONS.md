@@ -18696,3 +18696,13 @@ and its mutant rig.
   deck"). "Add its slides" inserts through `clipboard.ts insertSlides` after the current slide's unit (never
   between a parent and its states), then re-derives only the inserted slides' refs against the destination
   palette (PowerPoint's "use destination theme"); layouts are not imported on insert.
+- **Templates ship accessible, and a rig holds them to it.** Every template chart carries `alt` (`chartAlt`: kind,
+  series, every value by category); the template Quote layout gains a title slot (`lq-title`, above the quote) and
+  the template quote slides put their label there instead of in the attribution, so no slide is untitled; the
+  section divider lists its kicker before its title (paint order = reading order); chart axis words use the
+  body's muted shade (`tx1 +32%`); a look whose accent 1 fails 4.5:1 on bg2 names `kickerOnDark` (pitch: accent 2).
+  A built-in text literal that carries its own alpha (a built-in bound to `tx1 /a`) maps by role and is written
+  opaque, because `resolveThemeRefs` keeps a literal's alpha on the shade and that halved the template's contrast
+  once the theme-bound built-ins merged. `scripts/test-slides-templates.ts` computes contrast itself (WCAG, 5×5
+  samples, alpha composited over the slide and every shape below; 4.5:1, 3:1 for 24px+ or bold 18.66px+) for text,
+  table cells and chart axis/legend words, plus alt, titles and reading order, without importing the checker.

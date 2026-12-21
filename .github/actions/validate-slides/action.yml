@@ -425,7 +425,9 @@ runs:
       # slides/src/decktemplates.ts ("New from template…"): every template
       # builds at 16:9 and 4:3 into a document the gate keeps whole, with no
       # validate() finding, a palette fixed point, fresh ids, tpl-* layouts
-      # and built-in fonts only; the gallery never writes innerHTML and
+      # and built-in fonts only; accessible as shipped (chart alt, a title on
+      # every slide, WCAG contrast composited, layer order = reading order);
+      # the gallery never writes innerHTML and
       # applies through the gate with the live deck. A bundle that cannot
       # resolve the module it tests is a red row, not a bare crash.
       shell: bento-step {0}

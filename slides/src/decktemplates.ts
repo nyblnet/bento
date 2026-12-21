@@ -70,6 +70,9 @@ export interface TemplateLook {
   chart: string[]
   /** the title layout sits on the dark bg2 ground, like the section divider */
   darkTitle?: boolean
+  /** the palette ref a kicker takes on the dark ground (default accent1), for
+   *  a look whose accent 1 does not reach 4.5:1 on bg2 */
+  kickerOnDark?: string
 }
 
 export interface TemplateChart { kind: 'bar' | 'line'; categories: string[]; series: Array<{ name: string; data: number[] }>; at: Frame }
@@ -120,6 +123,8 @@ const TEMPLATES: DeckTemplate[] = [
       bg1: '#FFFFFF', tx1: '#16161D', bg2: '#0F172A', tx2: '#F8FAFC',
       accent1: '#4F46E5', accent2: '#06B6D4', accent3: '#F59E0B',
       body: INSTRUMENT, heading: INSTRUMENT, chart: ['#4F46E5', '#06B6D4', '#F59E0B', '#10B981'],
+      // indigo on navy is 2.8:1; the cyan reads at 8:1
+      kickerOnDark: 'accent2',
     },
     slides: [
       { layout: 'title', title: 'Company name', subtitle: 'One line: what you do, and for whom',
@@ -191,7 +196,7 @@ const TEMPLATES: DeckTemplate[] = [
       { layout: 'title-content', title: 'Learning objectives',
         body: 'By the end of this lesson you will be able to:\n\n- **Explain** the key idea in your own words\n- **Apply** it to a new example\n- **Spot** the most common mistake and avoid it',
         notes: 'Read the objectives aloud and leave them up for a moment. Return to this slide at the end so students can check themselves against it.' },
-      { layout: 'quote', quote: 'State the key idea here, in one or two sentences a student could repeat.', attribution: 'The key idea',
+      { layout: 'quote', quote: 'State the key idea here, in one or two sentences a student could repeat.', title: 'The key idea',
         notes: 'Say the idea slowly, then ask a student to put it in their own words. Do not move on until at least one explanation is right.' },
       { layout: 'two-col', title: 'Worked example', left: '**The problem**\n\nWrite the problem here, exactly as students will see it in an exercise.', right: '**Step by step**\n\n1. First, identify what is given\n2. Then choose the method\n3. Work it through, one line per step\n4. Check the answer makes sense',
         notes: 'Think aloud as you solve it: say why you choose each step, not just what it is. Pause before the last step and let the class predict the answer.' },
@@ -201,7 +206,7 @@ const TEMPLATES: DeckTemplate[] = [
       { layout: 'title-content', title: 'Common mistakes',
         body: '- **Skipping the check** — always test the answer against the question\n- **Mixing up the terms** — write the definitions next to your work\n- **Rushing the setup** — most errors happen in the first line',
         notes: 'Show one of these mistakes on the board and ask the class to find it. Students remember errors they caught themselves much better than ones they were told about.' },
-      { layout: 'quote', quote: 'One sentence that sums up today: the idea, and when to use it.', attribution: 'Summary',
+      { layout: 'quote', quote: 'One sentence that sums up today: the idea, and when to use it.', title: 'Summary',
         notes: 'Ask the class to summarise before you reveal this slide, then compare. Go back to the objectives and ask who feels confident on each one.' },
       { layout: 'title-content', title: 'Homework',
         body: '- Exercises 1 to 5 on page 42\n- Write one example of your own and solve it\n- Bring one question to the next lesson\n\n**Due:** next lesson',
@@ -220,7 +225,7 @@ const TEMPLATES: DeckTemplate[] = [
     slides: [
       { layout: 'title', title: 'Product name', subtitle: 'Launching on the date · Internal kick-off',
         notes: 'Set the energy for the room: say what is launching, when, and why the team should be excited. Keep it under a minute.' },
-      { layout: 'quote', quote: 'Why now: the change in the world that makes this product matter today.', attribution: 'Why now',
+      { layout: 'quote', quote: 'The change in the world that makes this product matter today.', title: 'Why now',
         notes: 'Explain the shift — in technology, regulation or customer behaviour — that opens this window. If you have one market signal, mention it here.' },
       { layout: 'image-right', title: 'Meet the product', body: '- What it is, in one sentence\n- Who it is for\n- The job it does better than anything else\n\nDrop the hero shot on the right.',
         notes: 'Show the product before you talk about it. Describe the one moment a customer first gets value, in their words, not ours.' },
@@ -254,7 +259,7 @@ const TEMPLATES: DeckTemplate[] = [
       { layout: 'title-content', title: 'Motivation',
         body: '- Why this question matters, and to whom\n- What is known already, in one or two lines\n- The gap: what nobody has shown yet\n\nCite the two or three papers that set the stage.',
         notes: 'Start from something the whole audience cares about, then narrow to your gap. Avoid a long literature review; the paper has that.' },
-      { layout: 'quote', quote: 'Does the intervention change the outcome, and by how much, under realistic conditions?', attribution: 'Research question',
+      { layout: 'quote', quote: 'Does the intervention change the outcome, and by how much, under realistic conditions?', title: 'Research question',
         notes: 'State the question exactly as you will answer it, including the population and the measure. Everything after this should map back to it.' },
       { layout: 'two-col', title: 'Method', left: '**Data**\n- Source and time period\n- Sample size and selection\n- What was excluded, and why', right: '**Analysis**\n- Study design\n- Main model or test\n- Robustness checks',
         notes: 'Give enough detail for the audience to trust the result, not to reproduce it. Mention the one design choice reviewers most often ask about.' },
@@ -293,7 +298,7 @@ const TEMPLATES: DeckTemplate[] = [
       { layout: 'title-content', title: 'Action items',
         table: { rows: [['Action', 'Owner', 'Due'], ['Freeze scope two days before sprint end', 'Name', 'Next sprint'], ['Quarantine the flaky tests', 'Name', 'Friday'], ['Move the mid-sprint sync to async', 'Name', 'Next week']], widths: [3, 1, 1.2], at: FULL },
         notes: 'Every action needs one owner and a date. Keep it to three at most; it is better to finish two than to start five.' },
-      { layout: 'quote', quote: 'Thanks to Name for unblocking the release at midnight — and to everyone who reviewed so fast.', attribution: 'Shout-outs',
+      { layout: 'quote', quote: 'Thanks to Name for unblocking the release at midnight — and to everyone who reviewed so fast.', title: 'Shout-outs',
         notes: 'Invite anyone to give a shout-out, not just the facilitator. Be specific about what the person did and why it mattered.' },
       { layout: 'title-content', title: 'Next sprint',
         body: '- The sprint goal, in one sentence\n- Capacity: who is away\n- The first action item we will check at the next retro\n\n**Next retro:** date and time',
@@ -317,12 +322,21 @@ const scaler = (size: Size) => {
   }
 }
 
+/** A literal with an alpha of its own: #rrggbbaa, #rgba or rgba(). */
+const hasAlpha = (lit: string) => /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(lit) || /^rgba\(/i.test(lit)
+
 /** The colour a built-in literal plays, as a palette reference. */
-function refFor(literal: string, el: SlideElement, dark: boolean): string {
+function refFor(literal: string, el: SlideElement, dark: boolean, look: TemplateLook): string {
   const lit = literal.toLowerCase()
   if (el.type === 'shape') return lit === '#f3f0ea' || /-bg\d/.test(el.id) ? 'bg1 -5%' : 'accent1'
   const ink = dark ? 'tx2' : 'tx1'
   const muted = dark ? 'tx2 -18%' : 'tx1 +32%'
+  const role = el.role ?? ''
+  // a kicker on the dark ground takes the look's own accent for it (contrast)
+  if (role === 'kicker' && dark && look.kickerOnDark) return look.kickerOnDark
+  // a grey written as ink at an alpha (a built-in bound to `tx1 /a`): by role,
+  // since its alpha would ride along onto the shade and halve its contrast
+  if (hasAlpha(lit)) return role === 'image' ? (dark ? 'tx2 -35%' : 'tx1 +55%') : role === 'kicker' ? 'accent1' : role === 'title' ? ink : muted
   switch (lit) {
     case '#1e2a3a': case '#ffffff': return ink
     case '#45566b': case '#586a80': return muted
@@ -330,7 +344,6 @@ function refFor(literal: string, el: SlideElement, dark: boolean): string {
     case '#f7a600': return 'accent1'
   }
   // a literal this map does not know (the built-ins changed): by role
-  const role = el.role ?? ''
   if (role === 'kicker') return 'accent1'
   if (role === 'subtitle' || role === 'attribution' || role === 'body') return muted
   return ink
@@ -366,15 +379,33 @@ export function themedLayouts(look: TemplateLook, size: Size): Slide[] {
       const e = el as SlideElement & { themeRefs?: Record<string, string>; fill?: string; color?: string; fontFamily?: string }
       delete e.themeRefs
       const refs: Record<string, string> = {}
-      if (e.type === 'shape' && typeof e.fill === 'string') refs.fill = refFor(e.fill, e, dark)
+      if (e.type === 'shape' && typeof e.fill === 'string') refs.fill = refFor(e.fill, e, dark, look)
       if (e.type === 'text') {
-        if (typeof e.color === 'string') refs.color = refFor(e.color, e, dark)
+        if (typeof e.color === 'string') {
+          refs.color = refFor(e.color, e, dark, look)
+          // opaque: resolveThemeRefs keeps a literal's own alpha on the shade
+          e.color = '#000000'
+        }
         e.fontFamily = e.role === 'title' || e.role === 'kicker' ? look.heading : look.body
         if (BODY_SIZE[e.id]) e.fontSize = sc.type(BODY_SIZE[e.id])
       }
       if (Object.keys(refs).length) e.themeRefs = refs
       return e
     })
+    if (ly.id === 'layout-quote' && !copy.elements.some((e) => e.role === 'title')) {
+      // a quote slide still has a title a screen reader can announce and the
+      // slide list can name: a heading above the quote, in the heading face
+      copy.elements.unshift({
+        id: 'lq-title', type: 'text', ...sc.box(208, 188, 1232, 80), rotation: 0, opacity: 1,
+        html: '', placeholder: 'Click to add title', fontSize: sc.type(36), fontWeight: 700,
+        fontFamily: look.heading, color: '#000000', align: 'left', valign: 'middle', lineHeight: 1.2,
+        role: 'title', themeRefs: { color: 'tx1' },
+      } as SlideElement)
+    }
+    // paint order is reading order: a kicker drawn above its title is read first
+    const kicker = copy.elements.findIndex((e) => e.role === 'kicker')
+    const title = copy.elements.findIndex((e) => e.role === 'title')
+    if (kicker > title && title >= 0) copy.elements.splice(title, 0, ...copy.elements.splice(kicker, 1))
     if (ly.id === 'layout-title') {
       const panel = sc.box(PANEL_X, 0, BASE.width - PANEL_X, BASE.height)
       const stop = sc.box(PANEL_X - 64, 0, 0, 0).x
@@ -413,7 +444,8 @@ function themeOf(look: TemplateLook, size: Size): BentoDoc['theme'] {
 
 function chartElement(spec: TemplateChart, doc: { theme: BentoDoc['theme'] }, size: Size): Record<string, unknown> {
   const pal = paletteOf(doc as BentoDoc)
-  const muted = resolveRef('tx1 +40%', pal) ?? pal.tx1
+  // the body's muted shade: axis words at 12px still reach 4.5:1 on every look
+  const muted = resolveRef('tx1 +32%', pal) ?? pal.tx1
   const rule = resolveRef('tx1 +80%', pal) ?? pal.tx1
   const grid = resolveRef('tx1 +90%', pal) ?? pal.tx1
   const multi = spec.series.length > 1
@@ -430,7 +462,16 @@ function chartElement(spec: TemplateChart, doc: { theme: BentoDoc['theme'] }, si
       : { type: 'line', name: sr.name, data: sr.data.slice(), smooth: true, symbolSize: 8 }),
   } as Record<string, unknown>, doc.theme)
   const [x, y, w, h] = spec.at
-  return { type: 'chart', ...scaler(size).box(x, y, w, h), preset: spec.kind, option }
+  return { type: 'chart', ...scaler(size).box(x, y, w, h), preset: spec.kind, option, alt: chartAlt(spec) }
+}
+
+/** What a screen reader says for a template chart: its kind, then every value by category. */
+export function chartAlt(spec: TemplateChart): string {
+  const list = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs.join('')
+  const kind = spec.kind === 'bar' ? 'Bar chart' : 'Line chart'
+  const head = spec.series.length > 1 ? `${kind} comparing ${list(spec.series.map((s) => s.name))}` : `${kind} of ${spec.series[0]?.name ?? 'values'}`
+  const rows = spec.series.map((s) => `${s.name}: ${spec.categories.map((c, i) => `${c} ${s.data[i]}`).join(', ')}.`)
+  return `${head}, by ${list(spec.categories)}. ${rows.join(' ')}`
 }
 
 function tableElement(spec: TemplateTable, theme: BentoDoc['theme'], size: Size): Record<string, unknown> {

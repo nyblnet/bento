@@ -22,6 +22,10 @@ pre-1.0.
   after the current slide in this deck's own colours. ⌘Z undoes either in one
   step. The template's layouts then appear under This document in the
   New-slide picker, so new slides match it. Template text is in English.
+  Every template passes an accessibility review as shipped: each chart has
+  alt text that reads out its values, every slide (quote slides included) has
+  a title, all text reaches WCAG contrast against what lies behind it, and
+  each slide's layer order is its reading order.
 
 ## [1.3.2] — 2026-12-10
 
