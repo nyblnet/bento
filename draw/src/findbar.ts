@@ -219,6 +219,8 @@ export function createFind(host: FindHost): Find {
 
   input.addEventListener('input', queue)
   input.addEventListener('keydown', (e) => {
+    // an input method's Enter and arrows choose its words, not a match
+    if (e.isComposing || e.keyCode === 229) return
     const k = e.key
     if (k === 'Enter' || k === 'ArrowDown' || k === 'ArrowUp' || k === 'F3') {
       e.preventDefault()

@@ -80,7 +80,8 @@
 //      and the wheel move the camera. Alt+Shift+M hides it, the browser keeps
 //      that (never the file), a phone starts without it, and a url() colour
 //      in the drawing reaches no style and asks the network for nothing. A
-//      match the minimap floats over is brought out from under it.
+//      match the minimap floats over is brought out from under it, and Enter
+//      or an arrow while an input method composes does not step.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -142,7 +143,8 @@
 //      minimap.ts lookAt(): centre on p without the half view; in main.ts:
 //      drop minimap?.camera() from onCamera, or take Ctrl+F wherever the
 //      focus is; remember the minimap with lsSetJson left out; in main.ts
-//      drop `covers` from createFind -> AC goes red.
+//      drop `covers` from createFind; in findbar.ts drop the isComposing
+//      guard -> AC goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2056,6 +2058,20 @@ try {
       })
       ok(covered.was && isDeepStrictEqual(uncovered.sel, ['a3']) && !uncovered.under,
         `a match under the minimap is brought out from under it (${JSON.stringify([covered, uncovered])})`)
+      // an input method's Enter chooses its words; it is not "next match"
+      const ime = await p.evaluate(async () => {
+        window.bento.find.search('cafe')
+        const i0 = window.bento.find.state().index
+        const q = document.querySelector('.d-findq')
+        for (const key of ['Enter', 'ArrowDown']) q.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode: 229, isComposing: true, bubbles: true, cancelable: true }))
+        await new Promise((d) => setTimeout(d, 50))
+        const i1 = window.bento.find.state().index
+        q.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        const i2 = window.bento.find.state().index
+        window.bento.find.close()
+        return [i0, i1, i2]
+      })
+      ok(ime[0] === ime[1] && ime[2] !== ime[1], `Enter and the arrows while an input method composes do not step; a plain Enter does (${JSON.stringify(ime)})`)
 
       // shown or hidden is the reader's, kept by the browser
       await p.focus('.d-canvas')
