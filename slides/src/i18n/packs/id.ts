@@ -19,6 +19,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Draft": "Draf",
+  "In review": "Sedang ditinjau",
+  "No status": "Tanpa status",
+  "Set slide status…": "Atur status slide…",
+  "Assign slide…": "Tugaskan slide…",
+  "Assignee": "Penanggung jawab",
+  "Assigned to {name}": "Ditugaskan ke {name}",
+  "Unassign": "Batalkan penugasan",
+  "Status: {status}": "Status: {status}",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

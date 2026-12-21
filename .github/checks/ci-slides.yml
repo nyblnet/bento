@@ -270,6 +270,14 @@ jobs:
         # thumb (plain, hidden, parent, state) leaves the list and the thumb
         # where they were; keyboard navigation still reveals the current slide.
         run: node scripts/test-slides-sidebar-click-browser.mjs
+      - name: Slide status and assignee in Chromium
+        # Right-click a thumbnail to mark it Draft / In review / Done (a chip
+        # appears, measured inside the thumb and clear of the comment badge);
+        # a multi-selection is one undo step; Assign slide… keeps markup as
+        # text; ⌘K opens the menu; a newer build's status survives; the show
+        # carries none of it; a sync op re-labels without an undo step; a
+        # reader sees chips and gets no menu.
+        run: node scripts/test-slides-status-browser.mjs
       - name: Rounded tables in Chromium
         # A rounded table whose rows outgrow its box shows its last row (#494),
         # keeps rounded corners on its real bottom, and a short one still

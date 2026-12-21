@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Draft": "草稿",
+  "In review": "审阅中",
+  "No status": "无状态",
+  "Set slide status…": "设置幻灯片状态…",
+  "Assign slide…": "分配幻灯片…",
+  "Assignee": "负责人",
+  "Assigned to {name}": "已分配给 {name}",
+  "Unassign": "取消分配",
+  "Status: {status}": "状态：{status}",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",

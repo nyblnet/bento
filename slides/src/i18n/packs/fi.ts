@@ -26,6 +26,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Draft": "Luonnos",
+  "In review": "Tarkastettavana",
+  "No status": "Ei tilaa",
+  "Set slide status…": "Aseta dian tila…",
+  "Assign slide…": "Määritä dia…",
+  "Assignee": "Vastuuhenkilö",
+  "Assigned to {name}": "Vastuussa: {name}",
+  "Unassign": "Poista määritys",
+  "Status: {status}": "Tila: {status}",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

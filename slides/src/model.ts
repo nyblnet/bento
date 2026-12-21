@@ -740,6 +740,18 @@ export interface Slide {
   hover?: { type: 'focus-group' | 'reveal'; dim?: number; default?: string }
   /** review comment threads (editor-only; see Comment) */
   comments?: Comment[]
+  /**
+   * Review workflow (editor-only author metadata, like `comments`): 'draft' |
+   * 'review' | 'done'. Absent = no status. A newer build may write another
+   * lowercase word; it is preserved and shown neutrally (slidestatus.ts
+   * statusKind 'other'). Never rendered in the show, print, exports or the
+   * file preview; stripped from audience copies (audience.ts) and templates.
+   */
+  status?: string
+  /** Who is working on the slide: a display name, free text (no account, no
+   *  key) — the UI calls it the Assignee. Unrelated to `collab.owner`.
+   *  Absent = unassigned. */
+  owner?: string
 }
 
 /**

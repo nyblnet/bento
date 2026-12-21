@@ -22,6 +22,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Draft": "טיוטה",
+  "In review": "בבדיקה",
+  "No status": "ללא סטטוס",
+  "Set slide status…": "הגדרת סטטוס לשקופית…",
+  "Assign slide…": "הקצאת שקופית…",
+  "Assignee": "אחראי/ת",
+  "Assigned to {name}": "מוקצית ל{name}",
+  "Unassign": "ביטול הקצאה",
+  "Status: {status}": "סטטוס: {status}",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

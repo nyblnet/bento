@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Draft": "Entwurf",
+  "In review": "In Prüfung",
+  "No status": "Kein Status",
+  "Set slide status…": "Folienstatus festlegen…",
+  "Assign slide…": "Folie zuweisen…",
+  "Assignee": "Zuständig",
+  "Assigned to {name}": "Zugewiesen an {name}",
+  "Unassign": "Zuweisung aufheben",
+  "Status: {status}": "Status: {status}",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

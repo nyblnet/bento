@@ -29,6 +29,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Draft": "Чернетка",
+  "In review": "На перевірці",
+  "No status": "Без статусу",
+  "Set slide status…": "Задати статус слайда…",
+  "Assign slide…": "Призначити слайд…",
+  "Assignee": "Виконавець",
+  "Assigned to {name}": "Призначено: {name}",
+  "Unassign": "Зняти призначення",
+  "Status: {status}": "Статус: {status}",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",

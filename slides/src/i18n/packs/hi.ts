@@ -29,6 +29,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'हिन्दी'
 
 export const strings: Catalog = {
+  "Draft": "ड्राफ़्ट",
+  "In review": "समीक्षा में",
+  "No status": "कोई स्थिति नहीं",
+  "Set slide status…": "स्लाइड की स्थिति सेट करें…",
+  "Assign slide…": "स्लाइड असाइन करें…",
+  "Assignee": "असाइनी",
+  "Assigned to {name}": "{name} को असाइन किया गया",
+  "Unassign": "असाइनमेंट हटाएं",
+  "Status: {status}": "स्थिति: {status}",
   "View": "दृश्य",
   "Current slide": "वर्तमान स्लाइड",
   "Slide thumbnails": "स्लाइड थंबनेल",

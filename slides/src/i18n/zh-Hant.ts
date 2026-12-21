@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Draft": "草稿",
+  "In review": "審閱中",
+  "No status": "無狀態",
+  "Set slide status…": "設定投影片狀態…",
+  "Assign slide…": "指派投影片…",
+  "Assignee": "負責人",
+  "Assigned to {name}": "已指派給 {name}",
+  "Unassign": "取消指派",
+  "Status: {status}": "狀態：{status}",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

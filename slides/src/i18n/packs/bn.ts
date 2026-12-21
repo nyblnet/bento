@@ -32,6 +32,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "Draft": "খসড়া",
+  "In review": "পর্যালোচনায়",
+  "No status": "কোনো স্ট্যাটাস নেই",
+  "Set slide status…": "স্লাইডের স্ট্যাটাস সেট করুন…",
+  "Assign slide…": "স্লাইড বরাদ্দ করুন…",
+  "Assignee": "দায়িত্বপ্রাপ্ত",
+  "Assigned to {name}": "{name}-কে বরাদ্দ করা হয়েছে",
+  "Unassign": "বরাদ্দ সরান",
+  "Status: {status}": "স্ট্যাটাস: {status}",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

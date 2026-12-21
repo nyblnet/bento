@@ -21,6 +21,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "Draft": "Черновик",
+  "In review": "На проверке",
+  "No status": "Без статуса",
+  "Set slide status…": "Задать статус слайда…",
+  "Assign slide…": "Назначить слайд…",
+  "Assignee": "Исполнитель",
+  "Assigned to {name}": "Назначен: {name}",
+  "Unassign": "Снять назначение",
+  "Status: {status}": "Статус: {status}",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

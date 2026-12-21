@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Draft": "下書き",
+  "In review": "レビュー中",
+  "No status": "ステータスなし",
+  "Set slide status…": "スライドのステータスを設定…",
+  "Assign slide…": "スライドを割り当て…",
+  "Assignee": "担当者",
+  "Assigned to {name}": "担当: {name}",
+  "Unassign": "割り当てを解除",
+  "Status: {status}": "ステータス: {status}",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

@@ -18,6 +18,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Draft": "Utkast",
+  "In review": "Under granskning",
+  "No status": "Ingen status",
+  "Set slide status…": "Ange bildstatus…",
+  "Assign slide…": "Tilldela bild…",
+  "Assignee": "Ansvarig",
+  "Assigned to {name}": "Tilldelad {name}",
+  "Unassign": "Ta bort tilldelning",
+  "Status: {status}": "Status: {status}",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

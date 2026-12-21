@@ -38,6 +38,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Draft": "Draft",
+  "In review": "Sinusuri",
+  "No status": "Walang status",
+  "Set slide status…": "Itakda ang status ng slide…",
+  "Assign slide…": "I-assign ang slide…",
+  "Assignee": "Naka-assign",
+  "Assigned to {name}": "Naka-assign kay {name}",
+  "Unassign": "Alisin ang assignment",
+  "Status: {status}": "Status: {status}",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

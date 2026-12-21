@@ -19,6 +19,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Draft": "Bản nháp",
+  "In review": "Đang duyệt",
+  "No status": "Không có trạng thái",
+  "Set slide status…": "Đặt trạng thái trang chiếu…",
+  "Assign slide…": "Giao trang chiếu…",
+  "Assignee": "Người phụ trách",
+  "Assigned to {name}": "Đã giao cho {name}",
+  "Unassign": "Bỏ giao",
+  "Status: {status}": "Trạng thái: {status}",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

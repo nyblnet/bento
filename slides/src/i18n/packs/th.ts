@@ -23,6 +23,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Draft": "ฉบับร่าง",
+  "In review": "กำลังตรวจทาน",
+  "No status": "ไม่มีสถานะ",
+  "Set slide status…": "ตั้งสถานะสไลด์…",
+  "Assign slide…": "มอบหมายสไลด์…",
+  "Assignee": "ผู้รับผิดชอบ",
+  "Assigned to {name}": "มอบหมายให้ {name}",
+  "Unassign": "ยกเลิกการมอบหมาย",
+  "Status: {status}": "สถานะ: {status}",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

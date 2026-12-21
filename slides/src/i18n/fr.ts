@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Draft": "Brouillon",
+  "In review": "En relecture",
+  "No status": "Aucun statut",
+  "Set slide status…": "Définir le statut de la diapositive…",
+  "Assign slide…": "Attribuer la diapositive…",
+  "Assignee": "Responsable",
+  "Assigned to {name}": "Attribuée à {name}",
+  "Unassign": "Retirer l’attribution",
+  "Status: {status}": "Statut : {status}",
   "View": "Affichage",
   "Current slide": "Diapositive actuelle",
   "Slide thumbnails": "Miniatures des diapositives",

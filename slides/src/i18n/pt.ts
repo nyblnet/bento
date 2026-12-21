@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Draft": "Rascunho",
+  "In review": "Em revisão",
+  "No status": "Sem status",
+  "Set slide status…": "Definir status do slide…",
+  "Assign slide…": "Atribuir slide…",
+  "Assignee": "Responsável",
+  "Assigned to {name}": "Atribuído a {name}",
+  "Unassign": "Remover atribuição",
+  "Status: {status}": "Status: {status}",
   "View": "Exibir",
   "Current slide": "Slide atual",
   "Slide thumbnails": "Miniaturas dos slides",

@@ -359,6 +359,12 @@ anim, charts, i18n, sync), shared by every app.
   capture (a comment on scenery means the spot). While armed, hover previews the pending anchor (amber outline on elements, pin+coords elsewhere); fresh markers pulse. `window.bento.comments()`
   returns the flat typed-anchor list — the entry point for AI agents
   processing flagged issues in a deck.
+- **Slide status / assignee**: `Slide.status` (a word; draft/review/done offered)
+  and `Slide.owner` (a name). Rules in `src/slidestatus.ts`, UI in
+  `editor/slidestatus.ts` (thumb chip via MutationObserver + 'doc', thumb menu
+  rows, assign dialog, ⌘K). Editor-only like comments: stripped by audience.ts
+  and Save as template; never derived or auto-written (collab). Rigs:
+  test-slides-status.ts, test-slides-status-browser.mjs.
 - **Hover content is in-slide, not states**: `showOnHover` sets + slide
   `hover:'reveal'` (with a default set) swap content on pointer-over. Editor previews
   one set at a time. Rule of thumb: click → state slide; hover → reveal set.

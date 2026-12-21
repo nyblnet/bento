@@ -20,6 +20,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Draft": "Taslak",
+  "In review": "İncelemede",
+  "No status": "Durum yok",
+  "Set slide status…": "Slayt durumunu ayarla…",
+  "Assign slide…": "Slaydı ata…",
+  "Assignee": "Atanan kişi",
+  "Assigned to {name}": "{name} kişisine atandı",
+  "Unassign": "Atamayı kaldır",
+  "Status: {status}": "Durum: {status}",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

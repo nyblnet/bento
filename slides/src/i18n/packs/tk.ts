@@ -45,6 +45,15 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Draft": "Garalama",
+  "In review": "Barlagda",
+  "No status": "Ýagdaý ýok",
+  "Set slide status…": "Slaýdyň ýagdaýyny belle…",
+  "Assign slide…": "Slaýdy tabşyr…",
+  "Assignee": "Jogapkär",
+  "Assigned to {name}": "{name} tabşyryldy",
+  "Unassign": "Tabşyrygy aýyr",
+  "Status: {status}": "Ýagdaý: {status}",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

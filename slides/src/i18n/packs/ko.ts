@@ -13,6 +13,15 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Draft": "초안",
+  "In review": "검토 중",
+  "No status": "상태 없음",
+  "Set slide status…": "슬라이드 상태 설정…",
+  "Assign slide…": "슬라이드 할당…",
+  "Assignee": "담당자",
+  "Assigned to {name}": "담당: {name}",
+  "Unassign": "할당 해제",
+  "Status: {status}": "상태: {status}",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",
