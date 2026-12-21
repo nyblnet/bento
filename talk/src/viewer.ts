@@ -125,6 +125,13 @@ export const isStarred = (docId: string, channelId: string): boolean => {
   const starred = load(docId).starred
   return !!starred && typeof starred === 'object' && Object.hasOwn(starred, channelId) && starred[channelId] === true
 }
+/** Every channel this reader starred, read once (the sidebar asks about each
+ *  channel on every paint). */
+export function starredIds(docId: string): Set<string> {
+  const starred = load(docId).starred
+  if (!starred || typeof starred !== 'object') return new Set()
+  return new Set(Object.keys(starred).filter((id) => starred[id] === true))
+}
 export function setStarred(docId: string, channelId: string, on: boolean): void {
   const m = load(docId)
   const starred = m.starred && typeof m.starred === 'object' ? m.starred : {}

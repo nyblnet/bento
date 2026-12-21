@@ -37,10 +37,16 @@ export interface ChannelInfo {
   channel: Channel
   /** messages in the channel */
   count: number
-  /** the newest message's time (its sender's clock), 0 when there is none */
+  /** the newest message's time (its sender's clock), 0 when no message has
+   *  one a Date can hold (a peer's clock is a claim: NaN, negative, 1e300) */
   last: number
   archived: boolean
 }
+
+/** A clock a Date can show: after 1970 and before the year 275760. Anything
+ *  else would sort a channel first and print "Invalid Date" or 1970. */
+const dated = (at: unknown): at is number =>
+  typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15
 
 /** Every channel with what the browser shows of it, the most recently active
  *  first. Equal activity (two empty channels) keeps the talk's order, so the
@@ -48,7 +54,7 @@ export interface ChannelInfo {
 export function channelInfos(doc: TalkDoc): ChannelInfo[] {
   const list = doc.channels.map((channel, i) => {
     let last = 0
-    for (const m of channel.messages) if (Number.isFinite(m.at) && m.at > last) last = m.at
+    for (const m of channel.messages) if (dated(m.at) && m.at > last) last = m.at
     return { i, info: { channel, count: channel.messages.length, last, archived: !!archiveOf(channel) } }
   })
   list.sort((a, b) => b.info.last - a.info.last || a.i - b.i)

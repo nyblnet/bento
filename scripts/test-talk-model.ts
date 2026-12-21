@@ -631,6 +631,19 @@ console.log('bento/talk — the format\n')
   junk.channels[0].messages.push({ id: 'mx', by: '', name: '', at: Number.NaN, text: 'x' })
   ok(channelInfos(junk)[0].last === 0 && filterChannels(channelInfos(junk), 'gen').length === 1, 'a peer\'s odd topic or clock does not break the browser')
 }
+{
+  // a peer's clock is a claim: one a Date cannot show must neither put its
+  // channel first nor print as "Invalid Date" or 1 January 1970
+  const d = emptyDoc('Clocks')
+  const far = addChannel(d, 'far')!, neg = addChannel(d, 'neg')!
+  post(d, GENERAL, ANA, 'real', undefined, 1_700_000_000_000)
+  post(d, far.id, ANA, 'from the year 10^300', undefined, 1e300)
+  post(d, neg.id, ANA, 'before 1970', undefined, -5)
+  const infos = channelInfos(d)
+  ok(infos[0].channel.id === GENERAL && infos.find((i) => i.channel.id === far.id)!.last === 0 && infos.find((i) => i.channel.id === neg.id)!.last === 0,
+    `a clock a Date cannot hold (1e300, before 1970) counts as no time, so it neither leads the browser nor shows a bogus date (${infos.map((i) => i.channel.name + ':' + i.last).join()})`)
+  ok(infos.find((i) => i.channel.id === far.id)!.count === 1, 'and its messages are still counted')
+}
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

@@ -20,7 +20,7 @@ import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { archiveChannel, archiveOf, channelOf, unarchiveChannel, type Channel } from './model.ts'
 import { channelInfos, filterChannels, sidebarGroups } from './channels.ts'
-import { authorId, isStarred, setStarred } from './viewer.ts'
+import { authorId, isStarred, setStarred, starredIds } from './viewer.ts'
 import type { Store } from './store.ts'
 import './sidebar.css'
 
@@ -143,7 +143,8 @@ export class Sidebar {
    *  module owns. Runs after every paint of the channel list. */
   arrange(ul: HTMLElement): void {
     const doc = this.store.doc
-    const groups = sidebarGroups(doc, (id) => isStarred(doc.docId, id))
+    const stars = starredIds(doc.docId) // read once, not once per channel
+    const groups = sidebarGroups(doc, (id) => stars.has(id))
     const items = new Map<string, HTMLElement>()
     for (const li of [...ul.children] as HTMLElement[]) {
       const id = li.querySelector<HTMLElement>('.tk-ch')?.dataset.id
@@ -296,9 +297,10 @@ export class Sidebar {
         b.appendChild(top)
         const topic = typeof info.channel.topic === 'string' ? info.channel.topic : ''
         if (topic) b.appendChild(el('div', 'tk-browse-topic', topic))
-        b.appendChild(el('div', 'tk-browse-stats', info.count
-          ? (info.count === 1 ? t('1 message') : t('{n} messages', { n: info.count })) + ' · ' + t('last {when}', { when: when(info.last) })
-          : t('No messages yet')))
+        const count = info.count === 1 ? t('1 message') : t('{n} messages', { n: info.count })
+        b.appendChild(el('div', 'tk-browse-stats', !info.count ? t('No messages yet')
+          // a channel whose every clock is unusable has a count and no time
+          : info.last ? count + ' · ' + t('last {when}', { when: when(info.last) }) : count))
         b.onclick = () => go(info.channel.id)
         return { id: info.channel.id, b }
       })

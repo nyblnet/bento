@@ -88,7 +88,9 @@
 //      its messages (badged); Unarchive puts it back; Browse channels lists
 //      every channel by last activity, archived ones marked, filters, and
 //      opens one with Enter; names and topics made of markup are text in the
-//      sidebar, the header and the browser.
+//      sidebar, the header, the browser and the toast; a reading copy shows an
+//      archive and cannot change it; a clock a Date cannot hold lists as a
+//      count, never as "Invalid Date" or 1970.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -1768,6 +1770,40 @@ try {
     ok(said.side === HOSTILE && said.head === '#' + HOSTILE && said.browse === '#' + HOSTILE && said.topic === TOPIC && said.browseTopic === TOPIC && said.els === 0 && said.ran === undefined,
       `a channel name and topic made of markup are text in the sidebar, the header and the browser, and run nothing (${JSON.stringify({ els: said.els, ran: said.ran })})`)
     await a.keyboard.press('Escape')
+
+    // the toast that says what was archived takes the name as text
+    await a.waitForFunction(() => !document.querySelector('#tkBrowseList'), null, { timeout: 3000 }).catch(() => {})
+    await press(a, '#tkChMenu')
+    await press(a, '.bkm-item', { hasText: 'Archive channel' })
+    const toast = await prop(a, '#tkStatus', (n) => ({ text: n.textContent, els: n.querySelectorAll('*').length }), {})
+    ok(toast.text === '#' + HOSTILE + ' archived' && toast.els === 0 && await a.evaluate(() => window.__side) === undefined,
+      `archiving a channel whose name is markup says so in text (${JSON.stringify(toast)})`)
+    await a.evaluate(() => window.bento.unarchive?.('c-bad'))
+
+    // a reading copy shows the archive and cannot change it; a peer's clock a
+    // Date cannot hold shows as a count, not as "Invalid Date" or 1970
+    const ro = docOf(await a.evaluate(() => window.bento.serialize()))
+    ro.readonly = true
+    delete ro.collab
+    ro.channels.push({ id: 'c-clock', name: 'clock', messages: [{ id: 'c-clock-m0', by: 'u-ben', name: 'Ben', at: -5, text: 'before 1970' }] })
+    pages.set('/side18-reading.html', withDoc(shell, ro))
+    const r18 = await openIn(ac, '/side18-reading.html')
+    await r18.evaluate(() => window.bento.open('c-old'))
+    await r18.waitForFunction(() => window.bento.channel === 'c-old', null, { timeout: 3000 }).catch(() => {})
+    ok(await shown(r18, '#tkArchBar') && await prop(r18, '#tkArchBar', (n) => n.textContent.includes('This channel is archived'), false) && await r18.$('#tkUnarchive') === null
+      && !(await shown(r18, '#tkComposer')), 'a reading copy shows an archived channel as archived, with no Unarchive')
+    await press(r18, '#tkChMenu')
+    const roMenu = await r18.$$eval('.bkm-item', (ns) => ns.map((n) => n.textContent)).catch(() => [])
+    ok(roMenu.length > 0 && !roMenu.some((x) => /archive/i.test(x)), `and its channel menu offers neither Archive nor Unarchive (${roMenu.join(' | ')})`)
+    await r18.keyboard.press('Escape')
+    ok(await r18.evaluate(() => [window.bento.unarchive?.('c-old'), window.bento.archive?.('c-general')].every((x) => x === false))
+      && await r18.evaluate(() => !!window.bento.doc.channels.find((c) => c.id === 'c-old').archived && !window.bento.doc.channels.find((c) => c.id === 'c-general').archived),
+      'and window.bento cannot archive or unarchive in it')
+    await press(r18, '#tkBrowse')
+    await r18.waitForSelector('#tkBrowseList .tk-browse-row', { timeout: 5000 }).catch(() => {})
+    const clockStats = await prop(r18, '#tkBrowseList .tk-browse-row[data-id="c-clock"] .tk-browse-stats', (n) => n.textContent)
+    ok(clockStats === '1 message', `a channel whose only clock is before 1970 is listed with its count and no date (${clockStats})`)
+    await r18.close({ runBeforeUnload: false })
     await ac.close()
   }
 } finally {
