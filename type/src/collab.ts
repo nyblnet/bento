@@ -39,6 +39,7 @@ import {
   joinFromDoc, onlineTransport, rotateKeys,
   sharingOn, startSharing, stopSharing,
 } from './sync/online.ts';
+import { mountCarets } from './carets.ts';
 import { SyncSession, hostStore, type Peer, type SyncNotice } from './sync/session.ts';
 import type { Store } from './store.ts';
 import type { Editor } from './editor.ts';
@@ -94,11 +95,18 @@ function blockLabel(doc: TypeDoc, blockId: string): string {
 export function initCollab(store: Store, editor: Editor): void {
   const paper = document.getElementById('paper');
 
+  let lastCaret: ReturnType<Editor['caret']> = null;
   const session = new SyncSession(
     store,
-    () => ({ block: editor.caret()?.id ?? '' }),
+    // The LAST caret in the document, not null, while focus is in the chrome:
+    // a peer reaching for the toolbar has not left the paragraph.
+    () => { const c = editor.caret() ?? lastCaret; lastCaret = c; return { block: c?.id ?? '', at: c?.at, to: c?.to }; },
     () => { editor.render(); repaint(); },
   );
+  // Remote carets: where each peer is typing, drawn on the page (carets.ts),
+  // and our own caret pushed to them as it moves (throttled in the session).
+  if (paper) mountCarets(session, store, paper);
+  document.addEventListener('selectionchange', () => session.caretMoved());
 
   // Connect to the relay if the current doc is live AND share-eligible.
   // Same-machine tabs already sync unconditionally (BroadcastChannel, wired

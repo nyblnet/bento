@@ -231,6 +231,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-share.ts
 
+    - name: Type remote-carets rig
+      # A collaborator's caret rides presence `sel` as '@block:at:to'. Peers
+      # are attacker-controlled and the relay is blind: the gate accepts one
+      # exact shape, bounds every number, refuses a block this copy lacks and
+      # clamps to the text — so a lying peer can only draw a caret somewhere
+      # real. Also: a url() colour is refused (it would phone home).
+      shell: bento-step {0}
+      run: node scripts/test-type-carets.ts
+
     - name: Type chrome rig
       # Where controls live: nothing in two menus, no inserts in the
       # overflow, and every element the chrome reaches for actually exists —
