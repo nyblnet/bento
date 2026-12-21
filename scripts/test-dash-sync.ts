@@ -23,6 +23,7 @@
 import { DashSync, committable, mergeOrder, keyBetween, spreadKey, rowNode, _internals } from '../dash/src/sync/crdt.ts'
 import type { Op } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
+import { writeViews } from '../dash/src/views.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
 
@@ -1035,8 +1036,9 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   const [A, B] = pair()
   const kanban = { id: 'vk', name: 'Board', kind: 'kanban', by: 'region' }
   const grid = { id: 'vg', name: 'Big deals', kind: 'grid', filter: [{ col: 'amount', pred: { op: 'greater', v: 900 } }], sort: [{ col: 'amount', dir: 'desc' }], hidden: ['prob'] }
-  const oa = A.commit([{ op: 'setSheetProps', sheet: 's1', props: { tableViews: [kanban], view: 'vk' } } as unknown as Patch])
-  const ob = B.commit([{ op: 'setSheetProps', sheet: 's1', props: { tableViews: [grid] } } as unknown as Patch])
+  // the exact patches the view bar commits (views.ts writeViews)
+  const oa = A.commit([writeViews(sheet1(A), [kanban as never], { view: 'vk' }) as unknown as Patch])
+  const ob = B.commit([writeViews(sheet1(B), [grid as never]) as unknown as Patch])
   // a kanban drop is one setCells on the `by` column (views.ts moveCard)
   const oc = B.commit([{ op: 'setCells', sheet: 's1', col: 'region', rids: [2], v: ['APAC'] }])
   A.receive([...ob, ...oc])
@@ -1046,7 +1048,7 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
   ok(va === JSON.stringify([kanban]) || va === JSON.stringify([grid]), `one whole list wins, never a blend (${va})`)
   ok(sheet1(A).view === 'vk' && sheet1(B).view === 'vk', 'the default view rides its own register')
   ok(cellAt(A, 'region', 2) === 'APAC' && cellAt(B, 'region', 2) === 'APAC', 'the card move beside them survives on both')
-  const od = A.commit([{ op: 'setSheetProps', sheet: 's1', props: {}, drop: ['tableViews', 'view'] } as unknown as Patch])
+  const od = A.commit([writeViews(sheet1(A), []) as unknown as Patch])
   B.receive(od)
   ok(A.fingerprint() === B.fingerprint(), 'deleting the last view converged')
   ok(!('tableViews' in sheet1(B)) && !('view' in sheet1(B)), 'and the keys are gone, as in a file from before views')
