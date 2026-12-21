@@ -19,7 +19,7 @@
  *
  * Document content only ever reaches the DOM as textContent.
  */
-import { checkDeck, readingOrderFix, deckDir, titleOf, type Env, type Finding, type FixKind } from '../a11y'
+import { checkDeck, readingOrderFix, deckDir, titleOf, slideNumber, type Env, type Finding, type FixKind } from '../a11y'
 import type { Area } from './inspector/contrast'
 import type { Slide, TextElement } from '../model'
 import type { Store } from '../store'
@@ -64,7 +64,10 @@ function glyphMeter(store: Store) {
   const keyOf = (el: TextElement, slide: Slide) =>
     JSON.stringify([textFor(store)(el.html, slide), el.w, el.h, el.fontSize, el.fontFamily, el.fontWeight, el.lineHeight, el.letterSpacing, el.align, el.valign, el.placeholder, el.textStroke, store.doc.theme.fontFamily])
   const prime = () => {
-    if (cache.size > 4000) cache.clear()
+    // bounded, but never below what this deck needs: a cap under the deck's own size would re-measure everything on every refresh
+    let texts = 0
+    for (const slide of store.doc.slides) for (const el of slide.elements) if (el.type === 'text') texts++
+    if (cache.size > Math.max(4000, 2 * texts)) cache.clear()
     const todo: { key: string; el: TextElement; slide: Slide }[] = []
     const seen = new Set<string>()
     for (const slide of store.doc.slides) for (const el of slide.elements) {
@@ -112,12 +115,12 @@ function glyphMeter(store: Store) {
 }
 
 /** The row's sentence. English keys, translated here (never at module level). */
-function message(f: Finding): string {
+function message(f: Finding, store: Store): string {
   switch (f.rule) {
     case 'alt': return t('No alt text')
     case 'contrast': return `${t('Contrast {ratio}:1', { ratio: (f.ratio ?? 0).toFixed(2) })} · ${t('Fails')}`
     case 'title': return t('Slide has no title')
-    case 'dup-title': return t('Same title as slide {n}', { n: (f.other ?? 0) + 1 })
+    case 'dup-title': return t('Same title as slide {n}', { n: slideNumber(store.doc, f.other ?? 0) })
     case 'small': return t('Text is very small')
     case 'order': return t('Read in a different order than shown')
     case 'empty': return t('Empty text box')
@@ -186,7 +189,29 @@ function mount(deps: A11yDeps, opener: HTMLElement | null) {
     const slide = store.doc.slides[i]
     const ids = f.ids ?? [f.elId ?? f.candidate]
     store.select(ids.filter((id): id is string => !!id && slide.elements.some((e) => e.id === id)))
+    requestAnimationFrame(() => requestAnimationFrame(dodge))
     return slide
+  }
+
+  /**
+   * Keep what a row selected in view: when the pane covers it, the pane moves
+   * to the other corner (or, as a phone's bottom sheet, to the top) — the one
+   * that covers less of it.
+   */
+  const dodge = () => {
+    if (!pane.isConnected) return
+    const nodes = store.selection.map((id) => deps.root.querySelector<HTMLElement>(`.ed-stage-scale [data-el-id="${CSS.escape(id)}"]`)).filter((n): n is HTMLElement => !!n)
+    if (!nodes.length) return
+    const rs = nodes.map((n) => n.getBoundingClientRect())
+    const sel = { l: Math.min(...rs.map((r) => r.left)), t: Math.min(...rs.map((r) => r.top)), r: Math.max(...rs.map((r) => r.right)), b: Math.max(...rs.map((r) => r.bottom)) }
+    const covered = () => {
+      const p = pane.getBoundingClientRect()
+      return Math.max(0, Math.min(p.right, sel.r) - Math.max(p.left, sel.l)) * Math.max(0, Math.min(p.bottom, sel.b) - Math.max(p.top, sel.t))
+    }
+    const here = covered()
+    if (!here) return
+    pane.classList.toggle('is-alt')
+    if (covered() >= here) pane.classList.toggle('is-alt')
   }
 
   const fix = (f: Finding, kind: FixKind) => {
@@ -256,7 +281,9 @@ function mount(deps: A11yDeps, opener: HTMLElement | null) {
         b.type = 'button'
         b.className = 'ed-a11y-slide'
         const title = titleOf(slide, text)
-        b.textContent = t('Slide {n}', { n: f.slideIndex + 1 }) + (title ? ` · ${title}` : '')
+        // the sidebar's number; a state reads as the sidebar marks it (⤷ n, or its name)
+        const num = slideNumber(store.doc, f.slideIndex)
+        b.textContent = (slide.stateOf ? num : t('Slide {n}', { n: num })) + (title ? ` · ${title}` : '')
         b.addEventListener('click', () => { const i = store.doc.slides.findIndex((s) => s.id === f.slideId); if (i >= 0) { store.goTo(i); store.select([]) } })
         group = document.createElement('ul')
         li.append(b, group)
@@ -276,7 +303,7 @@ function mount(deps: A11yDeps, opener: HTMLElement | null) {
       main.dataset.part = 'go'
       const msg = document.createElement('span')
       msg.className = 'ed-a11y-msg'
-      msg.textContent = message(f)
+      msg.textContent = message(f, store)
       main.appendChild(msg)
       const el = f.elId ? slide.elements.find((e) => e.id === f.elId) : undefined
       if (el) {
@@ -332,6 +359,17 @@ function mount(deps: A11yDeps, opener: HTMLElement | null) {
   const refont = () => { meter.clear(); soon() }
   document.fonts?.addEventListener('loadingdone', refont)
   offs.push(() => document.fonts?.removeEventListener('loadingdone', refont))
+
+  // Not a modal: a press anywhere outside the pane hands the keyboard back to
+  // the editor (the canvas takes no focus of its own, so a button in the pane
+  // would keep it, and the pane keeps its keys to itself).
+  const release = (ev: Event) => {
+    const a = document.activeElement
+    if (a instanceof HTMLElement && pane.contains(a) && !pane.contains(ev.target as Node)) a.blur()
+  }
+  document.addEventListener('pointerdown', release, true)
+  document.addEventListener('mousedown', release, true)
+  offs.push(() => { document.removeEventListener('pointerdown', release, true); document.removeEventListener('mousedown', release, true) })
 
   pane.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {

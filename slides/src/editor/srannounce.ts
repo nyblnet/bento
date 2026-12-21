@@ -7,7 +7,7 @@
  * change also clears the selection — is said once.
  */
 import type { Store } from '../store'
-import { titleOf } from '../a11y'
+import { slideNumber, titleOf } from '../a11y'
 import { fieldContext, resolveFields } from '../render'
 import { labelIn } from './layerrows'
 import { t } from '../i18n'
@@ -28,7 +28,8 @@ export function wireAnnouncer(store: Store, root: HTMLElement): void {
     const parts: string[] = []
     if (slideMoved) {
       const title = titleOf(slide, (html, s) => resolveFields(html, fieldContext(store.doc, s)))
-      parts.push(t('Slide {n}', { n: store.currentIndex + 1 }) + (title ? ` — ${title}` : ''))
+      const num = slideNumber(store.doc, store.currentIndex)
+      parts.push((slide.stateOf ? num : t('Slide {n}', { n: num })) + (title ? ` — ${title}` : ''))
     }
     if (sel.length) parts.push(sel.length > 3 ? t('{n} elements', { n: sel.length }) : sel.map((e) => labelIn(slide, e, t)).join(', '))
     slideMoved = false

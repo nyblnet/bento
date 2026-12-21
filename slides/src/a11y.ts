@@ -17,7 +17,7 @@
  * yet, "" = reviewed and decorative (HTML's own alt=""), text = described.
  * Only the first is a finding. Every older shell draws "" as it draws absent.
  */
-import { inLinearFlow, type BentoDoc, type Slide, type SlideElement, type TextElement } from './model'
+import { inLinearFlow, paginates, type BentoDoc, type Slide, type SlideElement, type TextElement } from './model'
 import { measureContrast, type Area } from './editor/inspector/contrast'
 import { excerpt } from './editor/layerrows'
 import { flagged } from './layout'
@@ -89,6 +89,25 @@ export function deckDir(doc: BentoDoc): 'ltr' | 'rtl' {
   return rtl > ltr ? 'rtl' : 'ltr'
 }
 
+/**
+ * The slide's number as the sidebar shows it (editor.ts makeThumb): its place
+ * among the slides that count (paginates) — so states, unnumbered and hidden
+ * slides never shift the numbers after them; a state is `⤷ n` (its parent's
+ * number) or its name, an unnumbered slide `n·`, a hidden uncounted slide `—`.
+ */
+export function slideNumber(doc: BentoDoc, i: number): string {
+  const linear = (k: number) => doc.slides.slice(0, k + 1).filter((s) => paginates(s, doc)).length
+  const slide = doc.slides[i]
+  if (!slide) return String(i + 1)
+  if (slide.stateOf) {
+    const p = doc.slides.findIndex((s) => s.id === slide.stateOf)
+    return slide.name ?? `⤷ ${p >= 0 ? linear(p) : '?'}`
+  }
+  if (slide.hidden && !paginates(slide, doc)) return '—'
+  if (slide.unnumbered) return `${linear(i)}·`
+  return String(linear(i))
+}
+
 const titleEl = (slide: Slide): TextElement | undefined =>
   slide.elements.find((e): e is TextElement => e.type === 'text' && e.role === 'title' && !e.hidden)
 
@@ -126,14 +145,19 @@ const readable = (e: SlideElement, slide: Slide, env: Env): boolean => {
  * The eye's order, by recursive XY-cut (how document layout is read): split
  * the boxes at a band of empty space that runs right across them — a column
  * gutter reads start side before end side, a horizontal band top before
- * bottom — and recurse. Gutters first: a row of cards reads card by card
- * (number, then its label), and a comparison column by column, while a
- * title or a footer that spans the slide leaves no gutter and reads in its
- * place, above or below. The widest band of the kind wins. Boxes no band
+ * bottom — and recurse. The widest band of the kind wins. Boxes no band
  * separates form a leaf: their order is ambiguous (a caption tucked beside a
  * picture), so it never counts against the deck.
+ *
+ * Which kind of band is cut first is itself a reading choice, and both are
+ * right somewhere: `prefer: 'x'` (gutters first) reads a row of cards card
+ * by card and a comparison column by column; `prefer: 'y'` (bands first)
+ * reads a grid of label/value boxes row by row, each label with its value.
+ * A title or a footer that spans the slide reads in its place either way.
+ * The rules accept whichever of the two the deck already follows (disorder).
  */
-function layoutOf(els: SlideElement[], dir: 'ltr' | 'rtl'): Map<string, { leaf: number; rank: number }> {
+type Prefer = 'x' | 'y'
+function layoutOf(els: SlideElement[], dir: 'ltr' | 'rtl', prefer: Prefer = 'x'): Map<string, { leaf: number; rank: number }> {
   const out = new Map<string, { leaf: number; rank: number }>()
   let leaf = 0, rank = 0
   type Cut = { size: number; at: number; axis: 'x' | 'y' }
@@ -153,7 +177,7 @@ function layoutOf(els: SlideElement[], dir: 'ltr' | 'rtl'): Map<string, { leaf: 
   const visit = (set: SlideElement[], depth: number) => {
     const y = set.length > 1 && depth < 64 ? widest(set, 'y') : null
     const x = set.length > 1 && depth < 64 ? widest(set, 'x') : null
-    const cut = x ?? y // a gutter first: columns read one at a time
+    const cut = prefer === 'x' ? x ?? y : y ?? x
     if (!cut) {
       const l = leaf++
       for (const e of [...set].sort((a, b) => a.y - b.y || (dir === 'rtl' ? (b.x + b.w) - (a.x + a.w) : a.x - b.x))) out.set(e.id, { leaf: l, rank: rank++ })
@@ -170,25 +194,43 @@ function layoutOf(els: SlideElement[], dir: 'ltr' | 'rtl'): Map<string, { leaf: 
 }
 
 /** The order a sighted reader takes the elements in: ids, first first. */
-export function visualOrder(els: SlideElement[], dir: 'ltr' | 'rtl'): string[] {
-  return [...layoutOf(els, dir)].sort((a, b) => a[1].rank - b[1].rank).map(([id]) => id)
+export function visualOrder(els: SlideElement[], dir: 'ltr' | 'rtl', prefer: Prefer = 'x'): string[] {
+  return [...layoutOf(els, dir, prefer)].sort((a, b) => a[1].rank - b[1].rank).map(([id]) => id)
 }
 
-/** How far paint (= screen reader) order is from what the eye reads: pairs that empty space separates (different XY-cut leaves) coming in the wrong order. */
-function disorder(slide: Slide, dir: 'ltr' | 'rtl', env: Env): number {
+/**
+ * How far paint (= screen reader) order is from what the eye reads: pairs
+ * that empty space separates (different XY-cut leaves) coming in the wrong
+ * order — measured against both readings (gutters first, bands first) and
+ * the nearer one kept, since either is a sound way to read a grid.
+ */
+function disorderBy(slide: Slide, dir: 'ltr' | 'rtl', env: Env): { n: number; prefer: Prefer } {
   const hidden = flagged(slide, 'hidden')
   const els = slide.elements.filter((e) => !hidden.has(e.id) && readable(e, slide, env))
-  if (els.length < 2) return 0
-  const at = layoutOf(els, dir)
-  let n = 0
-  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
-    const a = at.get(els[i].id)!, b = at.get(els[j].id)!
-    if (a.leaf !== b.leaf && a.rank > b.rank) n++
+  if (els.length < 2) return { n: 0, prefer: 'x' }
+  const count = (prefer: Prefer) => {
+    const at = layoutOf(els, dir, prefer)
+    let n = 0
+    for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+      const a = at.get(els[i].id)!, b = at.get(els[j].id)!
+      if (a.leaf !== b.leaf && a.rank > b.rank) n++
+    }
+    return n
   }
-  return n
+  const x = count('x')
+  if (!x) return { n: 0, prefer: 'x' }
+  const y = count('y')
+  return y < x ? { n: y, prefer: 'y' } : { n: x, prefer: 'x' }
 }
+const disorder = (slide: Slide, dir: 'ltr' | 'rtl', env: Env) => disorderBy(slide, dir, env).n
 
-/** A box grown by everything that paints outside it: shadow, blur, backdrop blur, stroke; turned boxes by their bounds. */
+/**
+ * A box grown by everything that paints outside it: shadow, blur, backdrop
+ * blur, stroke; turned boxes by their bounds — and by where it travels while
+ * presenting: an entrance's offset (slide-* 120px, fade-* 16px, as
+ * present.ts enterSpec) and a ken-burns zoom. (A motion-path loop can go
+ * anywhere: `roams`, which touches everything.)
+ */
 function influence(e: SlideElement): { x0: number; y0: number; x1: number; y1: number } {
   const a = ((e.rotation || 0) * Math.PI) / 180
   const hw = (Math.abs(Math.cos(a)) * e.w + Math.abs(Math.sin(a)) * e.h) / 2
@@ -199,12 +241,17 @@ function influence(e: SlideElement): { x0: number; y0: number; x1: number; y1: n
   }
   pad += 3 * (e.blur || 0) + 3 * (e.backdropFilter || 0)
   if (e.type === 'shape') pad += 2 * Math.max(e.strokeWidth || 0, ...(e.strokes ?? []).map((x) => x.width || 0))
+  const enter = e.fx?.enter
+  if (enter) pad += enter.startsWith('slide-') ? 120 : enter === 'fade' ? 0 : 16
+  if (e.fx?.ambient === 'kenburns') pad += (Math.max(1.2, e.fx.ken?.scale ?? 1.2) - 1) * Math.max(hw, hh)
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2
   return { x0: cx - hw - pad - 1, y0: cy - hh - pad - 1, x1: cx + hw + pad + 1, y1: cy + hh + pad + 1 }
 }
 type Box = ReturnType<typeof influence>
 const meets = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 const animated = (e: SlideElement) => !!(e.fx && (e.fx.enter || e.fx.countUp || e.fx.typeWriter || e.fx.step))
+/** An element on a motion path crosses whatever lies along it: it keeps its place against everything. */
+const roams = (e: SlideElement) => e.fx?.loop?.type === 'motion-path'
 
 /**
  * Paint order that reads in visual order and DRAWS THE SAME: units (a group,
@@ -235,20 +282,21 @@ export function readingOrderFix(slide: Slide, dir: 'ltr' | 'rtl', env: Env = {})
   })
   // a unit interleaved with others cannot be moved as one without changing what paints over what
   for (const u of units) if (u.last - u.first + 1 !== u.els.length) return null
-  const before = disorder(slide, dir, env)
+  const { n: before, prefer } = disorderBy(slide, dir, env)
   if (!before) return null
   const hidden = flagged(slide, 'hidden')
   const read = els.filter((e) => !hidden.has(e.id) && readable(e, slide, env))
-  const at = layoutOf(read, dir)
+  const at = layoutOf(read, dir, prefer)
   // a leaf's members share a rank: their order is ambiguous, so the current one stands
   const rankOf = (u: typeof units[number]) => Math.min(Infinity, ...u.els.map((e) => at.get(e.id)?.leaf ?? Infinity))
   const boxes = units.map((u) => u.els.map(influence))
   const moves = units.map((u) => u.els.some(animated))
+  const roaming = units.map((u) => u.els.some(roams))
   const n = units.length
   const preds = units.map(() => 0)
   const succ: number[][] = units.map(() => [])
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const touch = (moves[i] && moves[j]) || boxes[i].some((a) => boxes[j].some((b) => meets(a, b)))
+    const touch = (moves[i] && moves[j]) || roaming[i] || roaming[j] || boxes[i].some((a) => boxes[j].some((b) => meets(a, b)))
     if (touch) { succ[i].push(j); preds[j]++ }
   }
   const ranks = units.map((u) => { const r = rankOf(u); return r === Infinity ? -Infinity : r }) // unread units (backgrounds) sink
@@ -324,7 +372,7 @@ export function checkDeck(doc: BentoDoc, env: Env = {}): Finding[] {
         const empty = emptyText(el, slide, env)
         if (empty) {
           // a placeholder is hidden in the show; a frame child or component part may be a spacer; an empty title is the title rule's
-          if (!el.placeholder && !el.component && !el.parentId && el.role !== 'title') add('empty', 1, el, ['delete'])
+          if (!el.placeholder && !el.component && !el.parentId && el.role !== 'title') add('empty', 1, el, el.locked ? [] : ['delete'])
         } else {
           const below = slide.elements.slice(0, i)
           const box = influence({ ...el, shadow: undefined, blur: undefined } as SlideElement)

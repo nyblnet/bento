@@ -27,10 +27,16 @@
 //      right to left.
 //   8. empty text, colour-only charts, endless motion, autoplay without
 //      controls — each with its fix.
+//      A label/value grid painted row by row is in order too (bands first is
+//      the other sound reading), and the fix never makes it worse. An element
+//      on a motion path, or one whose entrance travels, keeps its place
+//      against what it crosses.
 //   9. the list is deterministic: same keys, same order, run after run.
+//  10. slide numbers are the sidebar's: states and unnumbered slides never
+//      shift the numbers after them.
 import { register } from 'node:module'
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
-const { checkDeck, readingOrderFix, titleCandidate, visualOrder, deckDir, plainText } = await import('../slides/src/a11y.ts')
+const { checkDeck, readingOrderFix, titleCandidate, visualOrder, deckDir, plainText, slideNumber } = await import('../slides/src/a11y.ts')
 const { newDoc } = await import('../slides/src/model.ts')
 const { parseDocInputReport } = await import('../slides/src/compactload.ts')
 const { compactDoc, expandDoc } = await import('../slides/src/compact.ts')
@@ -209,6 +215,30 @@ H('7. reading order')
   ok(!rules(deck([slide('s', [tA, cap])])).includes('order:') && !rules(deck([slide('s', [cap, tA])])).includes('order:'), 'boxes no band of space separates are never an order finding')
   const rows = deck([slide('s', [title('t', 'T'), text('lo', 'Low', { y: 500 }), text('hi', 'High', { y: 300 })])])
   ok(rules(rows).includes('order:'), 'a lower row read before a higher one is a finding')
+  // a label/value grid painted row by row: each label then its value is the right reading
+  const kv: Rec[] = []
+  for (let i = 0; i < 4; i++) kv.push(text(`k${i}`, `Label ${i}`, { x: 100, w: 250, y: 200 + 80 * i, h: 40 }), text(`v${i}`, `Value ${i}`, { x: 400, w: 300, y: 200 + 80 * i, h: 40 }))
+  const kvd = deck([slide('s', [title('t', 'Team'), ...kv])])
+  ok(!rules(kvd).includes('order:'), 'a label/value grid painted row by row is in order (bands first is a sound reading)')
+  ok(readingOrderFix(kvd.slides[0] as never, 'ltr') === null, '…and Fix order has nothing to offer it')
+  // painted column by column, it is in order the other way (gutters first)
+  const kvc = deck([slide('s', [title('t', 'Team'), ...kv.filter((e) => e.id[0] === 'k'), ...kv.filter((e) => e.id[0] === 'v')])])
+  ok(!rules(kvc).includes('order:'), 'the same grid painted column by column is in order too')
+  // shuffled, the fix restores a row-or-column reading, never a worse one
+  const kvs = deck([slide('s', [title('t', 'Team'), kv[2], kv[3], kv[0], kv[1], kv[6], kv[7], kv[4], kv[5]])])
+  ok(rules(kvs).includes('order:'), 'a grid painted with its rows out of order is a finding')
+  const kvf = readingOrderFix(kvs.slides[0] as never, 'ltr')
+  ok(kvf && kvf.map((e: Rec) => e.id).join() === 't,k0,v0,k1,v1,k2,v2,k3,v3', `…and Fix order reads it row by row, each label with its value (${kvf?.map((e: Rec) => e.id)})`)
+  // an element on a motion path crosses what lies along its way: it never trades places
+  const mover = image('mv', { alt: 'A comet', x: 1000, y: 600, w: 100, h: 80, fx: { loop: { type: 'motion-path', path: 'M0 0 C -300 -100 -600 -200 -900 -300', duration: 4 } } })
+  const md = deck([slide('s', [mover, text('body', 'Body', { y: 300 }), title('t', 'Path')])])
+  const mf = readingOrderFix(md.slides[0] as never, 'ltr')
+  ok(!mf || mf.findIndex((e: Rec) => e.id === 'mv') < mf.findIndex((e: Rec) => e.id === 'body'), `a motion-path element keeps painting under the text it crosses (${mf?.map((e: Rec) => e.id)})`)
+  // a slide-in entrance sweeps 120px: a box that close is touched on the way
+  const sweep = image('sw', { alt: '', x: 100, y: 380, w: 300, h: 60, fx: { enter: 'slide-up' } })
+  const sd = deck([slide('s', [text('body', 'Body', { y: 300, h: 60 }), sweep, title('t', 'Sweep')])])
+  const sf = readingOrderFix(sd.slides[0] as never, 'ltr')
+  ok(sf && sf.findIndex((e: Rec) => e.id === 'body') < sf.findIndex((e: Rec) => e.id === 'sw'), `a slide-in keeps painting over the box it sweeps across (${sf?.map((e: Rec) => e.id)})`)
 }
 
 H('8. empty text, colour-only charts, motion, autoplay')
@@ -225,6 +255,8 @@ H('8. empty text, colour-only charts, motion, autoplay')
   const of = (rule: string) => f.filter((x: Rec) => x.rule === rule)
   ok(of('empty').map((x: Rec) => x.elId).join() === 'e1,e2,e3', `empty, &nbsp; and zero-width texts are empty boxes; a placeholder, {{page}} and a frame child are not (${of('empty').map((x: Rec) => x.elId)})`)
   ok(of('empty').every((x: Rec) => x.fixes.join() === 'delete' && x.level === 1), 'each offers Delete')
+  const locked = run(deck([slide('s', [title('t', 'L'), text('lk', '', { locked: true })])])).find((x: Rec) => x.rule === 'empty')
+  ok(locked && locked.fixes.length === 0, 'a locked empty box is still a finding, but offers no Delete (the editor would refuse it)')
   ok(plainText('a&nbsp;\u200Bb') === 'a b', 'plainText reads entities and drops invisible spaces')
   ok(of('color-only').map((x: Rec) => x.elId).join() === 'c2' && of('color-only')[0].fixes.join() === 'legend', 'two series with no legend: Add legend; with a legend, or a pie, nothing')
   ok(of('motion').map((x: Rec) => `${x.elId}×${x.count}`).join() === 'lp×2', `a loop and an endless Ken Burns drift move without end, a once-only zoom does not: one finding for the slide (${of('motion').map((x: Rec) => `${x.elId}×${x.count}`)})`)
@@ -239,6 +271,15 @@ H('9. determinism')
   ok(one.every((f: Rec, i: number) => i === 0 || one[i - 1].slideIndex < f.slideIndex || (one[i - 1].slideIndex === f.slideIndex && one[i - 1].level <= f.level)), 'by slide, then most severe first')
   ok(new Set(one.map((f: Rec) => f.key)).size === one.length && one.every((f: Rec) => f.key === `${f.rule}:${f.slideId}:${f.elId ?? ''}`), 'keys are unique and say rule:slide:element')
   ok(JSON.stringify(d) === JSON.stringify(clone(d)) && JSON.stringify(run(d)) === JSON.stringify(one), 'checking never writes to the document')
+}
+
+H('10. slide numbers are the sidebar\'s')
+{
+  const d = deck([slide('a', [title('t', 'One')]), slide('b', [title('t', 'Two')]), slide('bs', [], { stateOf: 'b' }), slide('bs2', [], { stateOf: 'b', name: 'Zoomed' }),
+    slide('c', [title('t', 'Three')]), slide('u', [title('t', 'Aside')], { unnumbered: true }), slide('h', [title('t', 'Hidden')], { hidden: true }), slide('d', [title('t', 'One')])])
+  ok([0, 1, 2, 3, 4, 5, 6, 7].map((i) => slideNumber(d as never, i)).join('|') === '1|2|⤷ 2|Zoomed|3|3·|—|4', `numbers skip states, unnumbered and hidden slides (${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => slideNumber(d as never, i)).join('|')})`)
+  const dup = run(d).find((x: Rec) => x.rule === 'dup-title')
+  ok(dup && slideNumber(d as never, dup.slideIndex) === '4' && slideNumber(d as never, dup.other) === '1', 'a repeated title on the sidebar\'s slide 4 points at its slide 1')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

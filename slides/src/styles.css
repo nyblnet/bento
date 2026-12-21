@@ -3875,6 +3875,8 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
   font-size: 13px;
 }
 :root[data-theme="dark"] .ed-a11y-pane { box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
+/* moved aside: a row selected something under the pane (a11ycheck.ts dodge) */
+.ed-a11y-pane.is-alt { inset-inline-end: auto; inset-inline-start: 12px; }
 .ed-a11y-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; padding-inline: 14px 6px; border-block-end: 1px solid var(--line); flex: none; }
 .ed-a11y-head h2 { font-size: 13px; font-weight: 700; margin: 0; flex: 1 1 auto; min-width: 0; }
 .ed-a11y-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -3918,6 +3920,10 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
     inset-block-start: auto; inset-block-end: 0; inset-inline: 0;
     width: auto; max-width: none; max-height: 50%;
     border-radius: 12px 12px 0 0; border-block-end: 0;
+  }
+  .ed-a11y-pane.is-alt {
+    inset-block-start: 0; inset-block-end: auto; inset-inline: 0;
+    border-radius: 0 0 12px 12px; border-block-end: 1px solid var(--line); border-block-start: 0;
   }
 }
 

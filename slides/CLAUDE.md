@@ -425,10 +425,17 @@ anim, charts, i18n, sync), shared by every app.
   one commit each; Add alt text reveals the inspector's `.ed-a11y-alt` by DOM,
   so keep `.ed-tabs [role=tab]` first = Format and the section header/body
   pair). `alt: ""` = reviewed-decorative, absent = unreviewed (DECISIONS
-  2026-12-21). Reading order is XY-cut (gutters before bands); Fix order only
-  moves units whose painted boxes do not touch and keeps entrance sequences,
-  so the slide draws the same. `editor/srannounce.ts` is the editor's polite
-  live region (slide + selection).
+  2026-12-21). Reading order is XY-cut, judged against BOTH readings
+  (gutters first: cards, columns; bands first: label/value grids) and the
+  nearer one kept — gutters-only flagged every row-major grid and Fix order
+  then broke its label/value pairs. Fix order only moves units whose painted
+  boxes do not touch — boxes grown by shadow/blur/stroke AND by entrance
+  travel and ken-burns zoom; a motion-path element touches everything — and
+  keeps entrance sequences, so the slide draws the same. The pane blurs its
+  own focus on any press outside it (the canvas takes no focus, and the pane
+  keeps keys typed in it), and numbers slides with `a11y.ts slideNumber`,
+  the sidebar's rule. `editor/srannounce.ts` is the editor's polite live
+  region (slide + selection).
 - `src/sync/` — **bento-sync live collaboration** (design: docs/collab-design.md).
   `crdt.ts` is the engine (pure data, runs in node too): element node
   identity is the COMPOSITE `slideId U+001F elementId` (elKey) — bare ids

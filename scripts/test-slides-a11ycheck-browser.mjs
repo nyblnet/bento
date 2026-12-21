@@ -21,6 +21,11 @@
 //   7. A screen reader hears the slide and the selection.
 //   8. German chrome is German; a read-only copy lists and navigates, with no
 //      fix buttons.
+//   9. Not a modal: with the pane open, a click on the canvas gives the
+//      canvas its keys back (an arrow nudges, Delete deletes).
+//  10. Slides are numbered as the sidebar numbers them: a state is ⤷ n and
+//      never shifts the numbers after it.
+//  11. A row whose element sits under the pane moves the pane aside.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -38,9 +43,10 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KA
 const base = { rotation: 0, opacity: 1 }
 const text = (id, html, o = {}) => ({ id, type: 'text', x: 100, y: 300, w: 600, h: 60, ...base, html, fontSize: 24, fontFamily: 'Inter', fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.2, ...o })
 const title = (id, html, o = {}) => text(id, html, { y: 40, h: 70, fontSize: 44, role: 'title', ...o })
-const slide = (id, elements) => ({ id, background: '#ffffff', transition: 'none', notes: '', elements })
+const slide = (id, elements, o = {}) => ({ id, background: '#ffffff', transition: 'none', notes: '', elements, ...o })
 const SLIDES = [
   slide('s1', [title('t1', 'Welcome'), { id: 'im', type: 'image', x: 800, y: 300, w: 200, h: 150, ...base, src: PNG, fit: 'cover', radius: 0 }, text('grey', 'Grey words on white', { color: '#777777', fontSize: 20, y: 500 })]),
+  slide('s1b', [title('t1b', 'Welcome, zoomed'), text('es', '', { y: 500 })], { stateOf: 's1' }),
   slide('s2', [text('cand', 'Our plan', { y: 60, h: 60, fontSize: 40 }), text('b2', 'Details follow', { role: 'body', y: 300 })]),
   slide('s3', [{ id: 'card', type: 'shape', shape: 'rect', x: 80, y: 270, w: 700, h: 140, ...base, fill: '#eef3ff', stroke: '#9db4e8', strokeWidth: 2, radius: 12, shadow: { x: 0, y: 8, blur: 12, color: 'rgba(0,0,0,0.25)' } },
     text('ob', 'The body, painted first', { y: 300 }), title('ot', 'Order')]),
@@ -48,7 +54,7 @@ const SLIDES = [
     { id: 'ch', type: 'chart', x: 100, y: 400, w: 400, h: 250, ...base, alt: 'Sales by quarter', option: { xAxis: { type: 'category', data: ['a', 'b'] }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: [1, 2] }, { type: 'bar', data: [2, 1] }] } },
     { id: 'md', type: 'media', kind: 'audio', src: 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=', x: 700, y: 400, w: 300, h: 60, ...base, autoplay: true }]),
 ]
-const EXPECTED = ['alt:s1:im', 'contrast:s1:grey', 'title:s2:', 'order:s3:', 'empty:s4:em', 'color-only:s4:ch', 'autoplay:s4:md']
+const EXPECTED = ['alt:s1:im', 'contrast:s1:grey', 'empty:s1b:es', 'title:s2:', 'order:s3:', 'empty:s4:em', 'color-only:s4:ch', 'autoplay:s4:md']
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const errors = []
@@ -94,7 +100,7 @@ try {
   const ratio = await p.$eval('[data-key="contrast:s1:grey"] .ed-a11y-msg', (n) => n.textContent)
   ok(/^Contrast 4\.4\d:1 · Fails$/.test(ratio), `contrast measured on the rendered glyphs: #777 on white (${ratio})`)
   const groups = await p.$$eval('.ed-a11y-slide', (b) => b.map((x) => x.textContent))
-  ok(groups.join('|') === 'Slide 1 · Welcome|Slide 2|Slide 3 · Order|Slide 4 · Misc', `grouped under each slide, with its title (${groups.join('|')})`)
+  ok(groups.join('|') === 'Slide 1 · Welcome|⤷ 1 · Welcome, zoomed|Slide 2|Slide 3 · Order|Slide 4 · Misc', `grouped under each slide, with its title (${groups.join('|')})`)
 
   if (process.env.A11Y_SHOTS) writeFileSync(join(process.env.A11Y_SHOTS, 'pane.png'), await p.locator('.ed-a11y-pane').screenshot())
   console.log('\n2. a row takes you there\n')
@@ -103,6 +109,8 @@ try {
   await p.click('[data-key="order:s3:"] [data-part="go"]')
   await p.waitForTimeout(150)
   ok((await p.evaluate(() => window.bento.selection)).length === 0 && (await p.evaluate(() => document.querySelector('.ed-stage-scale .bento-slide')?.dataset.slideId)) === 's3', 'a slide-level row shows its slide')
+  const liveS3 = await p.$eval('.ed-sr-live', (n) => n.textContent)
+  ok(/^Slide 3 — Order/.test(liveS3), `the announcer numbers slides as the sidebar does: the state before it does not count (${liveS3})`)
   await p.click('[data-key="alt:s1:im"] [data-part="go"]')
   await p.waitForTimeout(200)
   const nav = await p.evaluate(() => ({ sel: window.bento.selection, slide: document.querySelector('.ed-stage-scale .bento-slide')?.dataset.slideId, focusInPane: !!document.activeElement?.closest('.ed-a11y-pane') }))
@@ -113,6 +121,26 @@ try {
   const x0 = (await elOf('s1', 'im')).x
   await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
   ok((await elOf('s1', 'im')).x === x0 && (await p.evaluate(() => !!document.activeElement?.closest('.ed-a11y-pane'))), 'arrow keys in the pane never nudge the selected element')
+
+  console.log('\n2b. not a modal: the canvas keeps its keys\n')
+  // a real click on the grey text, the pane still open and focused
+  // (the pane may have moved aside to the start corner for the picture: click the text where the pane is not)
+  const gb = await p.$eval('.ed-stage-scale [data-el-id="grey"]', (n) => {
+    const r = n.getBoundingClientRect(), q = document.querySelector('.ed-a11y-pane').getBoundingClientRect()
+    const y = r.top + r.height / 2
+    for (let x = r.right - 10; x > r.left; x -= 20) if (x < q.left || x > q.right || y < q.top || y > q.bottom) return { x, y }
+    return { x: r.right - 10, y }
+  })
+  await p.mouse.click(gb.x, gb.y); await p.waitForTimeout(200)
+  const gx0 = (await elOf('s1', 'grey')).x
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(150)
+  const canvasKeys = await p.evaluate(() => ({ sel: window.bento.selection.join(), pane: !!document.querySelector('.ed-a11y-pane'), focusInPane: !!document.activeElement?.closest('.ed-a11y-pane') }))
+  ok(canvasKeys.sel === 'grey' && canvasKeys.pane && !canvasKeys.focusInPane && (await elOf('s1', 'grey')).x === gx0 + 1, `after a click on the canvas, ArrowRight nudges the element with the pane open (${gx0} → ${(await elOf('s1', 'grey')).x}, ${JSON.stringify(canvasKeys)})`)
+  await p.keyboard.press('Delete'); await p.waitForTimeout(200)
+  ok(!(await doc()).slides[0].elements.some((e) => e.id === 'grey'), 'and Delete deletes it')
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(100); await p.keyboard.press('Control+z'); await settle()
+  ok((await elOf('s1', 'grey'))?.x === gx0 && JSON.stringify(await keys()) === JSON.stringify(EXPECTED), 'two ⌘Z put it back where it was, the list with it')
+  await p.click('[data-key="alt:s1:im"] [data-part="go"]'); await p.waitForTimeout(200)
 
   console.log('\n3. Add alt text\n')
   await p.keyboard.press('Escape'); await p.waitForTimeout(100) // close the pane, collapse the panel, open the pane again
@@ -176,16 +204,16 @@ try {
   await p.evaluate(() => document.activeElement?.blur())
   await p.mouse.move(5, 995); await p.waitForTimeout(200)
   const after = await shot()
-  const ids = (await doc()).slides[2].elements.map((e) => e.id).join()
+  const ids = (await doc()).slides[3].elements.map((e) => e.id).join()
   const order = ids.split(',')
   ok(order.indexOf('ot') < order.indexOf('ob') && order.indexOf('card') < order.indexOf('ob') && !(await keys()).includes('order:s3:'), `the title is read first now, the card still under the body (${ids})`)
   ok(before.equals(after), `the slide is pixel-identical (${before.length} / ${after.length} bytes)`)
   await undo()
-  ok((await doc()).slides[2].elements.map((e) => e.id).join() === 'card,ob,ot', 'one ⌘Z restores the old order')
+  ok((await doc()).slides[3].elements.map((e) => e.id).join() === 'card,ob,ot', 'one ⌘Z restores the old order')
 
   console.log('\n7. Delete, Add legend, Show controls\n')
   await p.click(fixBtn('empty:s4:em', 'delete')); await settle()
-  ok(!(await doc()).slides[3].elements.some((e) => e.id === 'em') && !(await keys()).includes('empty:s4:em'), 'Delete removes the empty text box')
+  ok(!(await doc()).slides[4].elements.some((e) => e.id === 'em') && !(await keys()).includes('empty:s4:em'), 'Delete removes the empty text box')
   await p.click(fixBtn('color-only:s4:ch', 'legend')); await settle()
   ok(!!(await elOf('s4', 'ch')).option.legend && !(await keys()).includes('color-only:s4:ch'), 'Add legend gives the chart its legend')
   await p.click(fixBtn('autoplay:s4:md', 'controls')); await settle()
@@ -204,6 +232,24 @@ try {
   await p.keyboard.press('Escape'); await p.waitForTimeout(150)
   const esc = await p.evaluate(() => ({ gone: !document.querySelector('.ed-a11y-pane'), focus: document.activeElement?.className ?? '', sel: window.bento.selection.join() }))
   ok(esc.gone && esc.sel === sel0 && esc.focus.includes('ed-logo'), `Esc closes the pane, gives focus back to where it was and leaves the selection alone (${JSON.stringify(esc)})`)
+
+  console.log('\n8b. the pane moves aside from what a row selects\n')
+  // narrow the window until the picture on slide 1 sits under the pane's corner
+  await p.setViewportSize({ width: 1100, height: 760 }); await p.waitForTimeout(300)
+  await p.evaluate(() => document.activeElement?.blur())
+  await p.keyboard.press('Control+k'); await p.waitForSelector('.ed-cmdk-input'); await p.keyboard.type('accessib'); await p.waitForTimeout(100); await p.keyboard.press('Enter')
+  await p.waitForSelector('.ed-a11y-pane')
+  const overlap = () => p.evaluate(() => {
+    const a = document.querySelector('.ed-a11y-pane').getBoundingClientRect(), b = document.querySelector('.ed-stage-scale [data-el-id="im"]').getBoundingClientRect()
+    return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+  })
+  await p.click('[data-key="contrast:s1:grey"] [data-part="go"]'); await p.waitForTimeout(250)
+  const under = await overlap()
+  await p.click('[data-key="alt:s1:im"] [data-part="go"]'); await p.waitForTimeout(250)
+  const clear = await overlap()
+  ok(under > 0 && clear === 0, `the picture sat under the pane (${Math.round(under)}px²); going to it moves the pane aside (${Math.round(clear)}px²)`)
+  await p.keyboard.press('Escape'); await p.waitForTimeout(100)
+  await p.setViewportSize({ width: 1600, height: 1000 }); await p.waitForTimeout(200)
 
   console.log('\n9. German\n')
   const de = await ctx.newPage()
