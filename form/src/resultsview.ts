@@ -17,6 +17,7 @@
 //   4. NEVER COLOUR ALONE: every bar carries its count and its share as text.
 
 import { t } from './i18n.ts'
+import { returnAddress } from './returnmail.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
 import { counted, summarize } from './results.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
@@ -535,6 +536,11 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       h('p', 'fm-res-dim', t('Responses come back to you by hand, sealed so that only this file can open them.')),
       steps,
     )
+    // a return address set in Build: say where the codes will arrive
+    const to = returnAddress(store.doc.settings)
+    empty.append(h('p', 'fm-res-dim', to
+      ? t('Respondents can also email their response to {address}. Paste the whole email here, or import it.', { address: to })
+      : t('Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.')))
   }
 
   function paintNotice(list: Response[]): void {

@@ -15,6 +15,19 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Email my response.** Build's settings gain "Responses come back to
+  (email, optional)". When it is set, a form copy's confirmation screen leads
+  with "Email my response to <address>": a mailto: link whose body is a short
+  sentence and the sealed response code, so the email provider carries only
+  ciphertext. A response too long for an email link (over 6,000 characters)
+  downloads the response file first and the email asks for it to be attached.
+  The address is checked again when the form is shown, and one carrying
+  `? & # %`, a line break or anything outside a plain address is not offered.
+  The owner's preview shows the action switched off; a collector never offers
+  it. Results' empty state names the address, and pasting a whole email
+  (headers, quoted-printable soft line breaks, "> " quoting, hard wraps) still
+  finds the code. New format field `settings.returnTo` (additive).
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Email my response to {address}": "Envoyer ma réponse par e-mail à {address}",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Votre messagerie s’ouvre avec le code scellé déjà dans le message. Envoyez-le tel quel ; l’e-mail ne contient que du texte scellé.",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Cette réponse est trop longue pour un lien e-mail. Le fichier de réponse est d’abord téléchargé : joignez-le à l’e-mail avant de l’envoyer.",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "Dans le formulaire que vous envoyez, ceci ouvre la messagerie de la personne qui répond avec sa réponse scellée.",
+  "{title} — response": "{title} — réponse",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "Voici ma réponse scellée à « {title} ». Seul le propriétaire du formulaire peut l’ouvrir : collez cet e-mail en entier dans les Résultats du formulaire.",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "Voici ma réponse scellée à « {title} », en fichier de réponse joint. Seul le propriétaire du formulaire peut l’ouvrir : importez le fichier dans les Résultats du formulaire.",
+  "(Before sending: attach the response file that was just downloaded.)": "(Avant d’envoyer : joignez le fichier de réponse qui vient d’être téléchargé.)",
+  "Responses come back to (email, optional)": "Les réponses reviennent à (e-mail, facultatif)",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "Après l’envoi, les personnes qui répondent peuvent vous envoyer leur réponse par e-mail. L’e-mail ne contient que du texte scellé que seul ce fichier peut ouvrir.",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "Cette adresse ne sera pas proposée aux personnes qui répondent. Utilisez une adresse simple comme nom@example.com.",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "Les personnes qui répondent peuvent aussi envoyer leur réponse par e-mail à {address}. Collez ici l’e-mail en entier, ou importez-le.",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "Astuce : indiquez dans Édition l’adresse à laquelle les réponses reviennent, et les personnes qui répondent pourront vous envoyer leur réponse scellée par e-mail.",
   "(a later question)": "(une question ultérieure)",
   "(a missing question)": "(une question manquante)",
   "(average {n})": "(moyenne {n})",

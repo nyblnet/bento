@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Email my response to {address}": "Enviar minha resposta por e-mail para {address}",
+  "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Seu aplicativo de e-mail abre com o código lacrado já na mensagem. Envie como está; o e-mail leva apenas texto lacrado.",
+  "This response is too long to fit in an email link. The response file downloads first: attach it to the email before sending.": "Esta resposta é longa demais para um link de e-mail. Primeiro o arquivo de resposta é baixado: anexe-o ao e-mail antes de enviar.",
+  "In the form you send, this opens the respondent’s email app with their sealed response.": "No formulário que você enviar, isto abre o aplicativo de e-mail de quem responde com a resposta lacrada.",
+  "{title} — response": "{title} — resposta",
+  "Here is my sealed response to “{title}”. Only the form’s owner can open it: paste this whole email into the form’s Results.": "Aqui está minha resposta lacrada a “{title}”. Só o dono do formulário pode abri-la: cole este e-mail inteiro nos Resultados do formulário.",
+  "Here is my sealed response to “{title}”, as the attached response file. Only the form’s owner can open it: import the file in the form’s Results.": "Aqui está minha resposta lacrada a “{title}”, como arquivo de resposta anexado. Só o dono do formulário pode abri-la: importe o arquivo nos Resultados do formulário.",
+  "(Before sending: attach the response file that was just downloaded.)": "(Antes de enviar: anexe o arquivo de resposta que acabou de ser baixado.)",
+  "Responses come back to (email, optional)": "As respostas voltam para (e-mail, opcional)",
+  "After submitting, respondents can email you their response. The email carries only sealed text that this file alone can open.": "Depois de enviar, quem responde pode mandar a resposta para você por e-mail. O e-mail leva apenas texto lacrado que só este arquivo consegue abrir.",
+  "Respondents will not be offered this address. Use a plain address such as name@example.com.": "Este endereço não será oferecido a quem responde. Use um endereço simples como nome@example.com.",
+  "Respondents can also email their response to {address}. Paste the whole email here, or import it.": "Quem responde também pode enviar a resposta por e-mail para {address}. Cole aqui o e-mail inteiro, ou importe-o.",
+  "Tip: set “Responses come back to” in Build, and respondents can email their sealed response to you.": "Dica: defina em Edição para qual e-mail as respostas voltam, e quem responde poderá enviar a resposta lacrada por e-mail.",
   "(a later question)": "(uma pergunta posterior)",
   "(a missing question)": "(uma pergunta que não existe mais)",
   "(average {n})": "(média {n})",

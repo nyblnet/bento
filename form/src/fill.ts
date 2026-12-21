@@ -26,6 +26,7 @@ import {
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { returnMailAction, returnMailDemo } from './returnmailview.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -1025,7 +1026,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const again = h('button', 'fm-btn', t('Start over'))
     again.type = 'button'
     again.addEventListener('click', startOver)
-    box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')))
+    const demo = returnMailDemo(doc)
+    if (demo) box.append(demo)
+    box.append(again)
     host.replaceChildren(box)
     head.focus()
   }
@@ -1153,9 +1157,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
     const acts = h('div', 'fm-fill-nav')
     acts.append(save, copy)
+    // the owner asked for answers by email: that becomes the first action
+    const mail = returnMailAction(doc, s.code, () => o.saveResponseFile(s))
+    if (mail) { save.classList.remove('fm-primary'); acts.prepend(mail.link) }
     const more = h('div', 'fm-fill-nav')
     more.append(again)
-    box.append(acts, status, details, more)
+    box.append(acts)
+    if (mail) box.append(mail.note)
+    box.append(status, details, more)
     host.replaceChildren(box)
     head.focus()
   }

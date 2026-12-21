@@ -14,10 +14,16 @@
 //   4. THE v1 CONSTRUCTION DOES NOT DRIFT. A fixed envelope sealed once must
 //      keep opening: forms already handed out seal with exactly this, and a
 //      quiet change to the salt, info, AAD or framing would orphan them.
+//   5. "EMAIL MY RESPONSE" (returnmail.ts) offers only a plain address, cannot
+//      add a header or recipient through any part of the link, and never
+//      hands an email app a link past MAILTO_MAX; and a code that went
+//      through a mail client (quoted-printable, quoted, hard-wrapped) still
+//      reads back.
 
 import { MAX_RESPONSE_BYTES } from '../form/src/model.ts'
 import { CODE_PREFIX, type Envelope, type SealedPayload } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeCode, encodeFile, readEnvelopes, fingerprint } from '../form/src/seal.ts'
+import { MAILTO_MAX, isReturnAddress, returnAddress, returnMail, subjectTitle } from '../form/src/returnmail.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -235,6 +241,109 @@ H('carrying: a code, a file, a paste')
   }
   const many = readEnvelopes(Array.from({ length: 10_050 }, () => code).join('\n'))
   ok(many.length === 10_000, 'the number returned is capped at 10,000')
+}
+
+H('email: a code that went through a mail client')
+{
+  const code = encodeCode(env)
+  const env2 = await seal(payload('Grace'), to)
+  const code2 = encodeCode(env2)
+  /** Quoted-printable soft line breaks every 76 characters ("=" CRLF). */
+  const qp = (s: string): string => s.match(/.{1,75}/g)!.join('=\r\n')
+  const hard = (s: string, n: number): string[] => s.match(new RegExp(`.{1,${n}}`, 'g'))!
+  const headers = 'From: Ada <ada@example.com>\r\nTo: owner@example.org\r\nSubject: Survey =?UTF-8?Q?=E2=80=94?= response\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n'
+  const sentence = 'Here is my sealed response to =E2=80=9CSurvey=E2=80=9D. Only the form=E2=80=99s=\r\n owner can open it.\r\n\r\n'
+  ok(J(readEnvelopes(headers + sentence + qp(code) + '\r\n\r\n-- \r\nAda\r\n')) === J([env]),
+    'a raw email (headers, quoted-printable, soft line breaks through the code) reads back')
+  ok(J(readEnvelopes(qp(code).replace(/\r\n/g, '\n'))) === J([env]), 'soft line breaks with bare LF too')
+  const fwd = '---------- Forwarded message ---------\n> Here is my sealed response.\n>\n' + hard(code, 72).map((l) => `> ${l}`).join('\n') + '\n> \n> Thanks\n'
+  ok(J(readEnvelopes(fwd)) === J([env]), 'a forwarded quote: every line of a hard-wrapped code behind "> "')
+  const nested = hard(code, 60).map((l) => `>> ${l}`).join('\r\n') + '\r\n>> Thanks, Ada\r\n'
+  ok(J(readEnvelopes(nested)) === J([env]), 'a quote of a quote ">> ", and a word of prose on the line after the code')
+  const flowed = hard(code, 70).map((l) => `> ${l} `).join('\n') + '\n'
+  ok(J(readEnvelopes(flowed)) === J([env]), 'format=flowed: a space before each break')
+  const qpQuoted = qp(code).split('\r\n').map((l) => `> ${l}`).join('\r\n')
+  ok(J(readEnvelopes(qpQuoted)) === J([env]), 'quoted-printable inside a quote')
+  ok(J(readEnvelopes(`${qp(code)}\r\n\r\n${qp(code2)}\r\n`)) === J([env, env2]), 'two wrapped codes in one email: both, in order')
+  ok(J(readEnvelopes(`${code}\nThanks`)) === J([env]), 'a word glued onto the code by a line break is left off')
+  const cut = qp(code.slice(0, -40))
+  ok(J(readEnvelopes(cut)) === '[]', 'a code cut short in transit is still not an envelope')
+  const altered = qp(flip(code, CODE_PREFIX.length + 300))
+  ok(J(readEnvelopes(altered)) !== J([env]), 'an altered wrapped code is not the original envelope (open() then refuses whatever it is)')
+  // bounded: a code broken into one-character lines is read with a handful of tries, never a search
+  const t0 = Date.now()
+  const shredded = Array.from(code.slice(CODE_PREFIX.length)).join('\n> ')
+  let shredOut: unknown = 'THREW'
+  try { shredOut = readEnvelopes(CODE_PREFIX + shredded) } catch { /* reported below */ }
+  ok(J(shredOut) === J([env]) && Date.now() - t0 < 2000, 'a code broken onto one-character lines: read back, quickly')
+  let junkOut: unknown = 'THREW'
+  try { junkOut = readEnvelopes(`${CODE_PREFIX}=\r\n=\r\n>\n> \n${'A=\r\n'.repeat(5000)}`) } catch { /* reported below */ }
+  ok(J(junkOut) === '[]', 'line-break junk after a prefix: [] and no throw')
+}
+
+H('returnmail: the mailto link')
+{
+  const code = encodeCode(env)
+  const words = { subject: 'Team survey — response', body: 'Here is my sealed response to “Team survey”.', bodyFile: 'Attach the file.' }
+  for (const good of ['owner@example.org', 'first.last+forms@mail.example.co.uk', 'a_b-c@x-y.io']) {
+    ok(isReturnAddress(good), `offered: ${good}`)
+  }
+  const bad: [string, unknown][] = [
+    ['a query (?cc=)', 'owner@example.org?cc=evil@example.com'],
+    ['an ampersand', 'owner@example.org&bcc=evil@example.com'],
+    ['a hash', 'owner@example.org#x'],
+    ['a percent-encoded line break', 'owner@example.org%0ABcc:evil@example.com'],
+    ['a raw line break', 'owner@example.org\r\nBcc: evil@example.com'],
+    ['a comma (second recipient)', 'owner@example.org,evil@example.com'],
+    ['a semicolon', 'owner@example.org;evil@example.com'],
+    ['two @', 'a@b@example.org'],
+    ['a space', 'own er@example.org'],
+    ['a quote', '"owner"@example.org'],
+    ['angle brackets', '<owner@example.org>'],
+    ['an equals sign', 'owner=1@example.org'],
+    ['a javascript: scheme', 'javascript:alert(1)//@example.org'],
+    ['no domain dot', 'owner@localhost'],
+    ['an IP address', 'owner@10.0.0.1'],
+    ['a leading dot', '.owner@example.org'],
+    ['two dots', 'ow..ner@example.org'],
+    ['a label ending in -', 'owner@example-.org'],
+    ['non-ASCII', 'ownér@example.org'],
+    ['too long', `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.org`],
+    ['a 65-character local part', `${'a'.repeat(65)}@example.org`],
+    ['empty', ''],
+    ['a number', 5],
+    ['an object', { toString: () => 'owner@example.org' }],
+  ]
+  for (const [name, v] of bad) {
+    ok(!isReturnAddress(v) && returnAddress({ returnTo: v }) === null && (typeof v !== 'string' || returnMail(v, code, words) === null), `not offered: ${name}`)
+  }
+  ok(returnAddress(undefined) === null && returnAddress({}) === null, 'no settings, no address')
+
+  const m = returnMail('first.last+forms@example.org', code, words)!
+  ok(!!m && m.viaFile === false, 'a 1 KiB-bucket code fits in the link')
+  ok(m.href.startsWith('mailto:first.last%2Bforms@example.org?subject='), `the address is encoded part by part, the @ raw (${m.href.slice(0, 48)})`)
+  const u = new URL(m.href)
+  ok(u.protocol === 'mailto:' && J([...u.searchParams.keys()]) === J(['subject', 'body']), 'exactly two fields: subject and body (no cc, bcc or to)')
+  ok(decodeURIComponent(m.href.match(/[?&]subject=([^&]*)/)![1]) === words.subject, 'the subject decodes to the words given')
+  const body = decodeURIComponent(m.href.match(/[?&]body=([^&]*)/)![1])
+  ok(body === `${words.body}\r\n\r\n${code}\r\n`, 'the body is the sentence, a blank line, the code: CRLF line breaks')
+  ok(J(readEnvelopes(body)) === J([env]), 'and the body reads back as the envelope')
+  ok(!/[\s"<>]/.test(m.href) && !/[?&#]/.test(m.href.slice(m.href.indexOf('body=') + 5)), 'no raw whitespace, quotes or delimiters in the link')
+  const nasty = returnMail('owner@example.org', code, { ...words, subject: 'x&bcc=evil@example.com\r\nBcc: e@x.io', body: '#?&=%' })!
+  const nu = new URL(nasty.href)
+  ok(J([...nu.searchParams.keys()]) === J(['subject', 'body']) && !nasty.href.includes('\r') && !nasty.href.includes('\n'), 'subject and body text cannot add a field or a header')
+  ok(m.href.length <= MAILTO_MAX, `the link is within MAILTO_MAX (${m.href.length} <= ${MAILTO_MAX})`)
+
+  const big = await seal(payload('x'.repeat(5000)), to)
+  const bigCode = encodeCode(big)
+  const f = returnMail('owner@example.org', bigCode, words)!
+  ok(bigCode.length > MAILTO_MAX && f.viaFile === true, `a long code (${bigCode.length} characters) goes the file way`)
+  ok(!f.href.includes(CODE_PREFIX.slice(0, 10)) && f.href.length < 1000, 'that link carries no code, and is short')
+  ok(decodeURIComponent(f.href.match(/[?&]body=([^&]*)/)![1]) === words.bodyFile, 'its body is the attach-the-file words')
+  const edge = returnMail('first.last+forms@example.org', code, words, m.href.length)!
+  const over = returnMail('first.last+forms@example.org', code, words, m.href.length - 1)!
+  ok(edge.viaFile === false && over.viaFile === true, 'the limit is inclusive: at it, the code; one past it, the file')
+  ok(subjectTitle('A\r\nB\u2028C') === 'A B C' && Array.from(subjectTitle('😀'.repeat(200))).length === 120, 'the subject title is one line, cut by characters, never a broken pair')
 }
 
 H('fingerprint')
