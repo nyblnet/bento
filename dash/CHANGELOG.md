@@ -23,9 +23,18 @@ status is the authority. The first published version will say so here.
   and typing edits the top-left cell. As in Excel, merging keeps the upper-left
   value and asks before it discards the others (one undo puts them back), a
   formula reads a covered cell as empty, and fill or paste that would split a
-  merge is refused with Excel's message. Merges sync between collaborators.
-  Stored as an optional `merges` list on the sheet; older builds keep it when
-  they save.
+  merge is refused with Excel's message. Tab and Enter inside a selected range
+  treat a merge as one stop and wrap past it; an array formula that would
+  spill into a merged cell shows #SPILL!, as in Excel; and Merge refuses a
+  ⌘-click multiple selection ("This action won't work on multiple
+  selections.") rather than merging the box around it, while Unmerge acts on
+  each selected range only. Merges sync between collaborators (two people
+  merging on one sheet at the same moment keep one person's merges — see
+  docs/DECISIONS.md). Stored as an optional `merges` list on the sheet; older
+  builds keep it when they save. Not yet in .xlsx: a workbook still imports
+  as datasets and exports datasets only, so merges wait for the
+  spreadsheet-kind .xlsx path (the `<mergeCells>` reader and writer are ready
+  for it).
 
 ## [0.3.0] — unreleased
 
