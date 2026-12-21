@@ -143,8 +143,41 @@ export interface PivotShowAs {
 export type DateLevel = 'years' | 'quarters' | 'months' | 'days'
 export const DATE_LEVELS: DateLevel[] = ['years', 'quarters', 'months', 'days']
 
-/** Names a value field by its identity — not its POSITION, which a drag changes. */
-export interface PivotValueRef { col: string; fn: AggFn }
+/**
+ * Names a value field by its identity — not its POSITION, which a drag changes.
+ * `showAs` is the referenced value's Show Values As mode (absent: the plain
+ * one), so "Sum of Revenue" and "Sum of Revenue as % of grand total" side by
+ * side are two different references, never the first one found.
+ */
+export interface PivotValueRef { col: string; fn: AggFn; showAs?: ShowAs }
+
+/** The mode a value is shown as, or null for "No calculation" (and for a mode
+ *  this build does not know, which it also draws plain). */
+export const showAsMode = (v: PivotValue): ShowAs | null => {
+  const sa = v.showAs
+  return isObj(sa) && SHOW_AS.includes(sa.mode as ShowAs) ? sa.mode as ShowAs : null
+}
+
+/** A value's identity, as a reference to it. */
+export const valueRef = (v: PivotValue): PivotValueRef => {
+  const m = showAsMode(v)
+  return { col: v.col, fn: v.fn, ...(m ? { showAs: m } : {}) }
+}
+
+/** Does this stored reference name this value? Exact: column, function AND mode. */
+export const refersTo = (by: unknown, v: PivotValue): boolean =>
+  isObj(by) && by.col === v.col && by.fn === v.fn
+  && ((typeof by.showAs === 'string' ? by.showAs : null) === showAsMode(v))
+
+/**
+ * A stored sort / Top N reference → its index in `values`. Absent is the first
+ * value (−1 when there is none); a reference that names no value is −1, and the
+ * caller REPORTS it rather than quietly sorting by something else.
+ */
+export function resolveValueRef(values: readonly PivotValue[], by: unknown): number {
+  if (by === undefined || by === null) return values.length ? 0 : -1
+  return values.findIndex((v) => refersTo(by, v))
+}
 
 /**
  * Per-field options, keyed by the field's column id in `PivotSpec.fieldOpts`.
@@ -675,6 +708,7 @@ export interface PivotHeaderCell {
  */
 export interface PivotFinding {
   kind: 'missing-column' | 'unknown-agg' | 'no-values' | 'empty-source' | 'unknown-show-as' | 'not-dates'
+    | 'missing-value'
   detail: string
 }
 
@@ -961,10 +995,21 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     const b = rn.cells.get(cn.id)
     return b ? finish(b, values[vi].fn, vi).v : undefined
   }
-  /** a stored value reference → its index in `values`; absent → the first */
-  const refIndex = (by: unknown): number => {
-    if (!isObj(by)) return values.length ? 0 : -1
-    return values.findIndex((v) => v.col === by.col && v.fn === by.fn)
+  /** a stored value reference → its index in `values`; absent → the first. One
+   *  that names no value (its aggregate changed, or it left Values, on a peer
+   *  or in a file the editor did not write) is REPORTED and does nothing — the
+   *  sort or Top N it drove is not quietly re-pointed at some other number. */
+  const refIndex = (by: unknown, what: string, field: string): number => {
+    const vi = resolveValueRef(values, by)
+    if (vi < 0 && values.length) {
+      const b = isObj(by) ? by : {}
+      const named = valueName({ col: String(b.col), fn: b.fn as AggFn }, nameOf)
+      findings.push({
+        kind: 'missing-value',
+        detail: `the ${what} of ${nameOf(field)} is by ${named}${typeof b.showAs === 'string' ? ` (${b.showAs})` : ''}, which is not in Values any more, so it is not applied`,
+      })
+    }
+    return vi
   }
   /** Each item of a row level, by the value in its grand-total column. */
   const keyOf = (node: Node, colRoot: Node, vi: number): number | null =>
@@ -982,7 +1027,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     const top = fieldOpts(lv.col)?.top
     if (!isObj(top)) return null
     const k = Math.floor(Number(top.n))
-    const vi = refIndex(top.by)
+    const vi = refIndex(top.by, 'Top N', lv.col)
     return Number.isFinite(k) && k > 0 && vi >= 0 ? { n: k, bottom: top.bottom === true, vi } : null
   })
   if (tops.some((x) => x)) {
@@ -1029,7 +1074,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
       if (axis !== 'row') return null
       const s = fieldOpts(lv.col)?.sort
       if (!isObj(s) || (s.dir !== 'asc' && s.dir !== 'desc')) return null
-      const vi = refIndex(s.by)
+      const vi = refIndex(s.by, 'sort', lv.col)
       if (vi < 0) return null
       const sign = s.dir === 'asc' ? 1 : -1
       return (a, b) => {
@@ -1328,8 +1373,26 @@ const totalCaption = (path: unknown[]): string =>
 
 /** The caption for a value field. Generated rather than stored, so renaming the
  *  source column renames the pivot's header with it. */
-export const valueName = (v: PivotValue, nameOf: (id: string) => string): string =>
-  v.as ?? `${t(AGG_LABEL[v.fn] ?? String(v.fn))} ${t('of')} ${nameOf(v.col)}`
+export const valueName = (v: PivotValue, nameOf: (id: string) => string): string => {
+  if (v.as !== undefined) return v.as
+  const base = `${t(AGG_LABEL[v.fn] ?? String(v.fn))} ${t('of')} ${nameOf(v.col)}`
+  // A value shown as something else says so: "Sum of Revenue" beside
+  // "Sum of Revenue" — one of them in percent — would read as a rendering bug.
+  const m = showAsMode(v)
+  return m ? `${base} (${showAsName(m)})` : base
+}
+
+/** "Show Values As" captions. LITERAL t() calls, so the i18n rig sees every one. */
+export const showAsName = (m: ShowAs | ''): string =>
+  m === '' ? t('No calculation')
+    : m === 'pctGrand' ? t('% of grand total')
+      : m === 'pctCol' ? t('% of column total')
+        : m === 'pctRow' ? t('% of row total')
+          : m === 'pctParentRow' ? t('% of parent row total')
+            : m === 'diffPrev' ? t('Difference from previous')
+              : m === 'pctDiffPrev' ? t('% difference from previous')
+                : m === 'runningTotal' ? t('Running total in')
+                  : t('Rank largest to smallest')
 
 /** A group label for display. A blank group is "(blank)" and NOT an empty
  *  string: an unlabelled row in the middle of an outline reads as a rendering
