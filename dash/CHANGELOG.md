@@ -12,6 +12,20 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Area, Donut and Combo charts, with a secondary axis.** The chart editor's
+  Type now offers Area (a line filled to the axis), Donut (a pie with Excel's
+  75% hole) and Combo (pick Bar or Line per series; Excel's default — the first
+  series columns, the rest lines). A combo series can go on a secondary axis,
+  drawn on the right in its own format, so £ and % share a chart without the
+  percentages flattening to nothing. An area, like a line, is refused over
+  categories with no order until you say "Draw a line anyway". Undoable like
+  every chart edit. Stored as a `variant` beside the chart's existing `kind`
+  (area → line, donut → pie, combo → bar), so an earlier build still draws the
+  chart, losing only the fill, the hole or the lines; a kind from a later build
+  is kept and drawn as columns.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
