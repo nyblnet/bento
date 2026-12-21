@@ -29,7 +29,9 @@
 .tk-pal-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
 .tk-pal-label { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .tk-pal-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
-.tk-pal-message .tk-pal-label { font-weight: 400; flex: 0 1 auto; }
+.tk-pal-message .tk-pal-label { font-weight: 400; flex: 0 1 auto; min-width: 4em; }
+/* the words of a message come before who wrote them: a long name gives way first */
+.tk-pal-message .tk-pal-detail { flex: 0 100 auto; }
 .tk-pal-keys { flex: none; display: flex; gap: 4px; }
 .tk-pal-keys kbd {
   font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 5px;
