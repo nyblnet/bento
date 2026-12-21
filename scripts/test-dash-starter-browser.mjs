@@ -252,6 +252,43 @@ try {
     ok(errors.length === 0, `no page errors while presenting (${errors.join(' | ') || 'none'})`)
     await ctx.close()
   })
+
+  await section('7 · the tour names only what is on screen — today, and with the insert tools icon-only', async () => {
+    // A tour line that says "Press Dashboard" is a lie once the bar hides that
+    // word: #1149 makes the insert group icon-only, and clicking by data-act
+    // (as §5 and §6 do) would stay green through it. So read the TOUR and the
+    // BAR as a reader does: no line may quote a bar label whose word is not
+    // visible, and the feature a line names must be the one the button's hover
+    // title names. Run twice: as shipped, and with #1149's rule injected.
+    const { ctx, page, errors } = await open()
+    const audit = () => page.evaluate(() => {
+      const tour = Object.entries(window.bento.doc.sheets[1].cells)
+        .filter(([k, c]) => /^D\d+$/.test(k) && typeof c.v === 'string').map(([, c]) => c.v)
+      const hidden = [...document.querySelectorAll('.dx-bar .dx-btn')].map((b) => {
+        const s = b.querySelector(':scope > span')
+        const r = s ? s.getBoundingClientRect() : null
+        return { word: s?.textContent.trim() ?? '', seen: !!r && r.width > 0 && r.height > 0 }
+      }).filter((x) => x.word && !x.seen).map((x) => x.word)
+      const quoted = tour.flatMap((line) => hidden.filter((w) => new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u').test(line)).map((w) => `${w} ← "${line}"`))
+      const title = (act) => document.querySelector(`.dx-bar [data-act="${act}"]`)?.getAttribute('title') ?? ''
+      return { tour, hidden, quoted, dash: title('dashboard'), story: title('story') }
+    })
+    const a = await audit()
+    ok(a.tour.length >= 10, `the tour has its lines (${a.tour.length})`)
+    ok(a.quoted.length === 0, `as shipped, no tour line quotes a hidden bar label (${a.quoted.join('; ') || 'none'})`)
+    ok(a.tour.some((l) => /the dashboard from the top bar/.test(l)) && /dashboard/i.test(a.dash),
+      `the tour's "dashboard" is what the button's hover title names ("${a.dash}")`)
+    ok(a.tour.some((l) => /the data story from the top bar/.test(l)) && /data story/i.test(a.story),
+      `the tour's "data story" is what the button's hover title names ("${a.story}")`)
+    // #1149's rule, verbatim (origin/dash-format-strip dash/src/styles.css)
+    await page.addStyleTag({ content: '.dx-bar .dx-insert > .dx-btn > span { display: none; }' })
+    await page.waitForTimeout(50)
+    const b = await audit()
+    ok(b.hidden.includes('Dashboard') && b.hidden.includes('Story'), `with the insert tools icon-only, their words are gone (${b.hidden.join(', ')})`)
+    ok(b.quoted.length === 0, `and still no tour line quotes one (${b.quoted.join('; ') || 'none'})`)
+    ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)
+    await ctx.close()
+  })
 } finally {
   await browser.close()
 }

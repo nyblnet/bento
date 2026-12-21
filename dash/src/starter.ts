@@ -289,8 +289,11 @@ export function starterScratch(w: Words = words()): CanvasSheet {
       D8: tip(t('Click ▾ on {col} and keep only {stage}: the totals row follows the filter.', { col: t('Stage'), stage: won })),
       D9: tip(t('Type anything but {a}, {b} or {c} in {col}, and the column warns you.', { a: w.stages[0], b: w.stages[1], c: w.stages[2], col: t('Stage') })),
       D10: tip(t('{sheet} is a pivot of the same deals: add or remove a field to regroup them.', { sheet: w.byRegion })),
-      D11: tip(t('Press {button}, then click a bar: every tile filters to it.', { button: t('Dashboard') })),
-      D12: tip(t('Press {button}, then {present}, to play four saved views of the pipeline.', { button: t('Story'), present: t('Present ▸').replace(/\s*▸$/, '') })),
+      // The FEATURE, not the button's word: the insert tools may go icon-only
+      // (#1149 hides their labels), and their hover title names the feature.
+      // test-dash-starter-browser.mjs §7 holds the tour to what is on screen.
+      D11: tip(t('Open the dashboard from the top bar, then click a bar: every tile filters to it.')),
+      D12: tip(t('Open the data story from the top bar, then press {present} to play four saved views of the pipeline.', { present: t('Present ▸').replace(/\s*▸$/, '') })),
       D13: tip(t('The biggest deal has a comment: click the triangle in its corner.')),
     },
   }
@@ -417,3 +420,7 @@ export function starterDoc(): DashDoc {
 //   · format-as-table (#1255), sparklines (#1221), icon sets (#1302) — a
 //     styled range and a trend column on Welcome.
 //   · command palette (#1214) — the tour's first line: "press ⌘K".
+//   · icon-only insert tools (#1149) — nothing to change: the tour names the
+//     dashboard and the story by FEATURE ("from the top bar"), never by a
+//     button word that #1149 hides. Keep it that way; §7 of the browser rig
+//     fails if a tour line quotes a bar label that is not visible.

@@ -231,7 +231,7 @@ console.log('\n4b · LOCALISED: built in every locale, it still adds up')
       `${tag}parses, and the validator is silent${validateDoc(d).findings.map((f: any) => ` — ${f.code}`).join('')}`)
     ok(d.sheets[1].name !== 'Welcome' && d.sheets[2].name !== 'By region' && d.sheets[0].data.stage.dict[1] !== 'Pending',
       `${tag}its sheet names and stages are in the reader’s language (${d.sheets.map((s: any) => s.name).join(' · ')})`)
-    const english = Object.values(d.sheets[1].cells).filter((c: any) => typeof c.v === 'string' && /^(Things to try|Type a new Target|Press )/.test(c.v))
+    const english = Object.values(d.sheets[1].cells).filter((c: any) => typeof c.v === 'string' && /^(Things to try|Type a new Target|Open the d)/.test(c.v))
     ok(english.length === 0, `${tag}and so is the tour on the Welcome tab`)
     numbers(d, tag)
   }

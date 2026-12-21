@@ -27,7 +27,9 @@ The version that came out of watching somebody use 0.2.0.
   other; and a four-step **story**. Sheet names, columns, stages, the tour
   and the story's captions are written in the reader's language when the
   file is created, and the formulas that name a translated sheet still add
-  up. It boots as fast as a one-cell workbook.
+  up. It boots as fast as a one-cell workbook. The tour sends you to the
+  dashboard and the story by what they are, “from the top bar”, so it stays
+  true when the bar's tools show icons only.
 - **Clicking a dashboard bar filters.** Clicking ON a bar did nothing — the
   bar sat over its click target — and only the empty space above it worked.
 - **A comment marker is no longer a Tab stop.** Tab at a dataset's last
