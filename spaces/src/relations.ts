@@ -227,7 +227,8 @@ export function outOfScope(doc: SpacesDoc, f: FieldSpec, v: unknown): string[] {
 // what a value READS as
 // ---------------------------------------------------------------------------
 
-const titleIn = (ctx: RelCtx) => (id: string): string | undefined => {
+/** A title lookup over a context already built — what propHtml takes. */
+export const titleIn = (ctx: RelCtx) => (id: string): string | undefined => {
   const p = ctx.byId.get(id)
   return p ? (p.title ?? '') : undefined
 }

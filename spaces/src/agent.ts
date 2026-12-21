@@ -43,7 +43,7 @@ import {
 } from './fields.ts'
 import { coerceValue, hrefOf, isLinkType, isChecked, initialValue, relIds } from './fieldkinds.ts'
 import {
-  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, type RelCtx,
+  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, type RelCtx,
 } from './relations.ts'
 
 // ---------------------------------------------------------------------------
@@ -272,7 +272,7 @@ function relationFindings(
       message: `"${key}" points at ${outside.map((o) => JSON.stringify(o)).join(', ')}, which its field's \`to\` (${JSON.stringify(f.to)}) does not admit — linked before the scope was narrowed. It is kept and shown.`,
       fix: 'Leave it, or set the relation again with pages inside the scope.' })
   }
-  const want = propHtml(f, value, titleResolver(doc))
+  const want = propHtml(f, value, titleIn(ctx))
   if (b.html !== want) {
     add({ code: 'prop-html-stale', severity: 'info', path: 'html',
       message: `This relation's readable form says ${JSON.stringify(b.html ?? '')} where its pages are now ${JSON.stringify(want)} — a page was renamed, removed or the value was written without it. This build shows the pages themselves; an older build, a thumbnail and a grep read the html.`,
