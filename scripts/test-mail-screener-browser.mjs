@@ -6,7 +6,8 @@
 // The engine's rules are in test-mail-rules.ts (fast). Here, through the app:
 //   - the inbox has tabs, Imbox / Feed / Paper Trail; a newsletter is in Feed
 //     and not in Imbox; Tab and Shift+Tab change split while focus is on the
-//     list, and not while typing in search or on a button (Tab moves focus);
+//     list (j from nothing puts it there), and not with focus on nothing,
+//     while typing in search or on a button (Tab moves focus);
 //   - the Screener is off until turned on; then mail imported from a
 //     first-time sender waits in it instead of the inbox, as a card;
 //   - y (Yes) lets the sender in: the rule is in what a save writes, and the
@@ -60,6 +61,17 @@ try {
     const tabs = await p.evaluate(() => [...document.querySelectorAll('.mv-splits .mv-split')].map((b) => b.querySelector('.mv-split-name').textContent))
     ok(JSON.stringify(tabs) === JSON.stringify(['Imbox', 'Feed', 'Paper Trail']), `the inbox has three tabs (${JSON.stringify(tabs)})`)
     ok(await tab() === 'imbox' && JSON.stringify(await subjects()) === JSON.stringify(['Lunch on Friday?']), `Imbox holds the person, not the newsletter or the receipt (${JSON.stringify(await subjects())})`)
+    // focus on nothing (just opened): Tab moves focus into the page as always, so it stays reachable
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('Tab')
+    ok(await tab() === 'imbox' && await p.evaluate(() => !!document.activeElement && document.activeElement !== document.body),
+      `Tab with focus on nothing moves focus into the page and leaves the split alone (${await tab()})`)
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('j')
+    ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'j from nothing puts the focus on the list')
+    await p.keyboard.press('Tab')
+    ok(await tab() === 'feed', `so Tab then changes split (${await tab()})`)
+    await p.keyboard.press('Shift+Tab')
     await p.focus('.mv-rows')
     await p.keyboard.press('Tab')
     ok(await tab() === 'feed' && JSON.stringify(await subjects()) === JSON.stringify(['Issue 42']), `Tab with focus on the list: Feed, holding the newsletter (${await tab()}, ${JSON.stringify(await subjects())})`)
@@ -106,6 +118,9 @@ try {
     await p.click('.mv-side-item[data-role="inbox"]')
     ok(!(await subjects()).includes('A first hello'), `and not in the inbox (${JSON.stringify(await subjects())})`)
     ok(JSON.stringify(await subjects()) === JSON.stringify(['Lunch on Friday?']), 'everyone already in the mailbox is let in')
+    const sideN = await p.evaluate(() => document.querySelector('.mv-side-item[data-role="inbox"] .mv-side-count')?.textContent ?? '')
+    const unseen = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.filter((m) => !m.flags.seen).length)
+    ok(sideN === String(unseen - 1), `the inbox's unread count leaves out the mail waiting in the Screener (${sideN}, ${unseen} unread in the folder)`)
 
     await p.click('.mv-side-item[data-list="screener"]')
     await p.focus('.mv-rows')

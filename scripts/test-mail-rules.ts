@@ -55,8 +55,8 @@ const inboxOf = (d: MailDoc): Folder => d.folders.find((f) => f.role === 'inbox'
 const verdicts = (d: MailDoc, me = 'you@example.com') => {
   const c = classifier(d, { me, tz: 'UTC' });
   const idx = buildThreads(d.folders);
-  const out: Record<string, { split: string; screen: string | null }> = {};
-  for (const th of idx.threads) { const v = c.thread(th); out[th.id] = { split: v.split, screen: v.screen }; }
+  const out: Record<string, { split: string; screen: string | null; sender: string }> = {};
+  for (const th of idx.threads) { const v = c.thread(th); out[th.id] = { split: v.split, screen: v.screen, sender: v.sender }; }
   return out;
 };
 
@@ -89,9 +89,15 @@ H('rules, splits and the Screener in the file: repair and additivity');
   ok(a.doc.rules[1].id !== a.doc.rules[2].id && /^r-1-/.test(a.doc.rules[1].id), `id-less rules get distinct derived ids (${a.doc.rules[1].id}, ${a.doc.rules[2].id})`);
   ok(said(a.repaired, /rules\[1\]: no id, derived/) && said(a.repaired, /rules\[3\]: dropped, duplicate id/) && said(a.repaired, /rules\[4\]: dropped, not an object/), 'each reported');
   same(a.doc.rules[0].note, 'kept', 'an unknown field on a rule rides along');
-  same(a.doc.rules[3].match, { future: { x: 1 } }, 'a known match field of the wrong type is dropped, an unknown one kept');
+  same(a.doc.rules[3].match, { future: { x: 1 }, from: 7 }, 'a known match field of the wrong type is kept as it is (dropping it would widen the rule), an unknown one kept');
   same(a.doc.rules[3].action, { later: true }, 'a screen that is not in/out and an empty label are dropped; an unknown action kept');
-  ok(said(a.repaired, /rules\[5\]\.match: dropped from of the wrong type/) && said(a.repaired, /rules\[5\]\.action: dropped label, screen/), 'reported');
+  ok(!said(a.repaired, /rules\[5\]\.match/) && said(a.repaired, /rules\[5\]\.action: dropped label, screen/), 'the dropped actions reported; the kept match is not a repair');
+  {
+    // the reason the match is kept: { from: 7, query } without its from would be a query rule for everyone
+    const wide = parseDoc(JSON.stringify({ ...base, rules: [{ id: 'w', match: { from: 7, query: 'hello' }, action: { screen: 'out' } }] }));
+    ok(wide.ok && liveRules(wide.doc.rules).length === 0 && wide.doc.rules[0].match.from === 7,
+      'a rule whose sender is not text is kept whole and never applied, not widened to its query alone');
+  }
   ok(said(a.repaired, /rules\[6\]\.match was not an object/), 'a rule with no match is kept, empty, and reported');
   same(a.doc.splits?.map((s) => [s.id, s.name]), [['s1', 'Clients'], ['s2', 's2']], 'splits: a built-in id, a duplicate and an id-less one dropped; a missing name set to the id');
   ok(said(a.repaired, /splits\[1\]: dropped, a built-in id "feed"/) && said(a.repaired, /splits\[2\]: dropped, duplicate/) && said(a.repaired, /splits\[3\]: name was not text/), 'reported');
@@ -199,6 +205,13 @@ H('the Screener');
   off.rules.push({ id: 'x', match: { from: '@spam.example' }, action: { screen: 'out' } });
   same(verdicts(off).d1.screen, 'out', 'a No stays a No with the Screener off');
   same(classifier(on, { me: '', tz: 'UTC' }).screenOf('Deals@Spam.example'), 'in', 'screenOf reads an address case-blind');
+  // a From that is not a plain address: no decision can name it, so it is not held
+  const odd = doc([msg({ id: 'q1', from: '@gmail.example', added: 2000 }), msg({ id: 'q2', from: 'foo', added: 2000, mid: 'q2@x' })], { screener: { on: true, since: SINCE } });
+  const vo = verdicts(odd);
+  same([vo.q1.sender, vo.q1.screen, vo.q2.sender, vo.q2.screen], ['', null, '', null], 'a sender of "@gmail.example" or "foo" has no sender to sort by and is not held');
+  const before = JSON.stringify(odd.rules);
+  same([setSenderAction(odd, '@gmail.example', { screen: 'out' }, () => 'r-z'), JSON.stringify(odd.rules)], [null, before],
+    'and a decision for "@gmail.example" is refused, not made a rule for the whole domain');
 }
 
 H('decisions are rules, one undo step each');

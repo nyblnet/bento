@@ -508,8 +508,12 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
 const SCREENS = ['in', 'out'] as const;
 
 /** One part of a rule (`match` or `action`): the known text fields kept when
- *  they are text, unknown fields carried along. */
-function rulePart(v: unknown, known: readonly string[], at: string, n: Notes): Record<string, unknown> {
+ *  they are text, unknown fields carried along. A `match` condition of
+ *  another type is KEPT as it is and not reported (`keepBad`), like a
+ *  condition this build does not know: dropping it would leave the rule wider
+ *  than its writer meant, while kept, the engine (rules.ts) never applies the
+ *  rule. A wrong action is dropped and reported: that only does less. */
+function rulePart(v: unknown, known: readonly string[], at: string, n: Notes, keepBad = false): Record<string, unknown> {
   if (!isObj(v)) {
     n.repaired.push(`${at} was not an object: read as empty, the rule does nothing`);
     return {};
@@ -520,6 +524,7 @@ function rulePart(v: unknown, known: readonly string[], at: string, n: Notes): R
     if (v[k] === undefined) continue;
     if (k === 'screen') { const s = SCREENS.find((x) => x === v[k]); if (s) out[k] = s; else bad.push(k); }
     else if (isId(v[k])) out[k] = v[k];
+    else if (keepBad) out[k] = clean(v[k], n);
     else bad.push(k);
   }
   if (bad.length) n.repaired.push(`${at}: dropped ${bad.join(', ')} of the wrong type`);
@@ -552,7 +557,7 @@ function readRules(raw: unknown, n: Notes): Rule[] {
     seen.add(id);
     out.push({
       ...unknownOf(r, KEYS, n), id,
-      match: rulePart(r.match, ['from', 'query'], `${at}.match`, n) as RuleMatch,
+      match: rulePart(r.match, ['from', 'query'], `${at}.match`, n, true) as RuleMatch,
       action: rulePart(r.action, ['split', 'label', 'folder', 'screen'], `${at}.action`, n) as RuleAction,
     });
   });

@@ -16,8 +16,9 @@
 // moved or deleted.
 //
 // Keys (commands.ts): y and n answer for the conversation under the cursor or
-// open; Tab and Shift+Tab change split, only while focus is on the list or on
-// nothing, so Tab still moves focus through the page's controls.
+// open; Tab and Shift+Tab change split, only while focus is on the list (a
+// click on it, or j / k, puts it there), so Tab still moves focus through the
+// page's controls everywhere else, from nothing included.
 //
 // Everything a message or the file says is put on screen with textContent.
 
@@ -55,6 +56,8 @@ export interface SplitsDeps {
   target(): Thread | null;
   /** leave a conversation about to go from the list, with the cursor on the next */
   stepPast(th: Thread): void;
+  /** is a conversation open? */
+  reading(): boolean;
   /** the words in the search box */
   searchText(): string;
 }
@@ -72,6 +75,9 @@ export interface Splits {
   lead(id: ListId): HTMLElement | null;
   empty(id: ListId): HTMLElement[];
   title(id: ListId): string;
+  /** unread messages in the inbox that the Screener holds or screened out:
+   *  the inbox's sidebar count leaves them out, as its list does */
+  heldUnread(): number;
   /** the sidebar entries that go under the inbox */
   sideItems(active: ListId | null): HTMLElement[];
   /** the tab strip; paint() shows it over the inbox */
@@ -396,10 +402,17 @@ export function createSplits(d: SplitsDeps): Splits {
     openMenu(anchor, items, t('Mail from {sender} goes to', { sender: who(v) }));
   }
 
-  /** Focus on the list, or on nothing: Tab is the split key only then. */
+  /** Focus on the list: Tab is the split key only then. With focus on
+   *  nothing (just opened, a dialog just closed) Tab moves focus into the page
+   *  as it always does, so the page stays reachable from the keyboard; j and k
+   *  put the focus on the list, after which Tab changes split. */
   const onList = (): boolean => {
     const a = document.activeElement;
-    return !a || a === document.body || a === document.documentElement || d.list.contains(a);
+    return !!a && d.list.contains(a);
+  };
+  const onNothing = (): boolean => {
+    const a = document.activeElement;
+    return !a || a === document.body || a === document.documentElement;
   };
 
   const targetVerdict = (): ThreadVerdict | null => { const th = d.target(); return th ? verdict(th) : null; };
@@ -412,8 +425,20 @@ export function createSplits(d: SplitsDeps): Splits {
       return threads.filter((th) => { const v = verdict(th); return !v.screen && v.split === current; });
     },
     listRows, card, lead, empty, sideItems, strip, paint, senderMenu,
+    heldUnread() {
+      let n = 0;
+      for (const th of inboxThreads()) {
+        if (!verdict(th).screen) continue;
+        for (const it of th.items) if (it.folder.role === 'inbox' && !it.msg.flags.seen && !it.msg.flags.draft) n++;
+      }
+      return n;
+    },
     title(id) { return id === 'screener' ? t('The Screener') : t('Screened out'); },
     key(e) {
+      // j and k start keyboard work on the list: the focus goes there too (the
+      // key still runs), so Tab then changes split
+      // (not while a conversation is open: the arrow keys scroll it)
+      if ((e.key === 'j' || e.key === 'k') && onNothing() && d.inboxShown() && !d.reading()) { d.list.focus({ preventScroll: true }); return false; }
       if (e.key !== 'Tab' || !d.inboxShown() || !onList()) return false;
       step(e.shiftKey ? -1 : 1);
       return true;

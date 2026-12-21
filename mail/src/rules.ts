@@ -33,7 +33,7 @@
 // kept in memory: nothing is added to the stored summary.
 //
 // THE SCREENER holds a conversation in the inbox when its latest message is
-// from a first-time sender: no screen decision for the address or its domain,
+// from a first-time sender (a plain address; see thread()): no screen decision for the address or its domain,
 // no mail from me to them, no mail of theirs in the file from before the
 // Screener was turned on, and no message from me in the conversation.
 // Screened-out mail is not moved: it stays where it is and leaves the inbox's
@@ -259,7 +259,11 @@ export function classifier(doc: MailDoc, cx: ClassifyContext): Classifier {
     }
     if (!latest) return { sender: '', fromName: '', split: 'imbox', screen: null };
     const v = message(latest.msg, latest.folder);
-    const sender = norm(latest.msg.sum.from);
+    // only a plain address is a sender a decision can name: a From of "@x.org"
+    // would make a Yes or a No a rule for the whole domain, and one of "foo"
+    // a rule nothing matches (a card that never leaves). Such mail has no
+    // sender to sort by: rules still place it, the Screener does not hold it.
+    const sender = fromTarget(latest.msg.sum.from).addr ?? '';
     let screen: ThreadVerdict['screen'] = null;
     if (v.screen === 'out') screen = 'out';
     else if (!v.screen && screening && sender && sender !== me && !mine && !wroteTo.has(sender) && !earlier.has(sender)) screen = 'waiting';
@@ -287,9 +291,12 @@ export function senderRule(rules: readonly Rule[], addr: string): Rule | undefin
 
 /**
  * Set actions on the sender's own rule, making it when there is none. Call
- * inside a store commit: one decision, one undo step. Returns the rule.
+ * inside a store commit: one decision, one undo step. Returns the rule, or
+ * null, changing nothing, when `addr` is not a plain address (an "@domain"
+ * would turn one sender's decision into one for a whole domain).
  */
-export function setSenderAction(doc: MailDoc, addr: string, action: Partial<Rule['action']>, newId: () => string): Rule {
+export function setSenderAction(doc: MailDoc, addr: string, action: Partial<Rule['action']>, newId: () => string): Rule | null {
+  if (!fromTarget(addr).addr) return null;
   let r = senderRule(doc.rules, addr);
   if (!r) {
     let id = newId();

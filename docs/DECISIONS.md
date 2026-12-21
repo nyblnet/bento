@@ -18688,7 +18688,11 @@ and its mutant rig.
   the file, not in viewer storage. Both are written only once used, so older files read unchanged. Repair is in
   `parseDoc` and reported; unknown fields on rules, match, action, splits and screener ride along.
 - **A rule with a match condition this build does not know is kept and never applied** (it may be narrower than
-  what this build reads). Unknown action keys are ignored; known ones still apply.
+  what this build reads). So is one whose known condition (`from`, `query`) is not text: it is kept as written, not
+  repaired by dropping the condition, which would widen it. Unknown action keys are ignored; known ones still apply.
+- **A decision names a plain address only.** A From that is not `local@domain` (`@gmail.com`, `foo`) has no sender
+  to sort by: the Screener does not hold it and Yes/No/Move sender are refused, so a hostile `From: @gmail.com`
+  cannot turn one No into a rule for a whole domain.
 - **Precedence:** exact address, then domain (longer first), then query; later in the list wins among equals.
   One "sender rule" (match exactly `{ from }`) per address carries both the screen answer and the split, so
   Yes-into-Feed and a later Move sender update one rule.
@@ -18702,5 +18706,6 @@ and its mutant rig.
   Trail), cached in memory by message id. Nothing is added to the stored summary.
 - **Keys (mail view):** `y` lets the sender in, `n` screens out (only while the target conversation is waiting;
   `n` in the calendar is quick add, scoped by view). Tab / Shift+Tab change split only while focus is on the list
-  or on nothing, so Tab keeps moving focus through controls; listed in the sheet as `shown` entries, handled in
+  (a click on it, or `j` / `k` from nothing, puts it there); with focus on nothing Tab moves focus into the page
+  as usual, so a keyboard user can always reach the controls; listed in the sheet as `shown` entries, handled in
   the view's key hook.

@@ -212,6 +212,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     target: () => target(),
     stepPast: (th) => stepPast(th),
     searchText: () => search.value.trim(),
+    reading: () => !!openMsg,
   });
   listPane.insertBefore(splits.strip, rowsBox);
 
@@ -287,7 +288,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     for (const f of orderedFolders()) {
       const drafts = f.role === 'drafts';
       const b = item(icon(f.role ? ROLE_ICON[f.role] : 'folder'), folderName(f),
-        drafts ? total.get(f.id) ?? 0 : unread.get(f.id) ?? 0,
+        drafts ? total.get(f.id) ?? 0 : (unread.get(f.id) ?? 0) - (f.role === 'inbox' ? splits.heldUnread() : 0),
         !query && sel.kind === 'folder' && sel.id === f.id, () => select({ kind: 'folder', id: f.id }), !drafts);
       b.dataset.folder = f.id;
       if (f.role) b.dataset.role = f.role;
