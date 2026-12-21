@@ -12,20 +12,26 @@
 // setCanvasCells, setOverrides). Neither mutates the document it is given.
 
 import { colToLetters, formatRef, mapNames, mapRefs, quoteSheet, sameSheet, type RefUnit } from './a1.ts'
-import { recalcWorkbook, workbookSources } from './cellformula.ts'
+import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding } from './promote.ts'
-import { recalc } from './formula.ts'
+import { isErr, recalc } from './formula.ts'
 import type { Patch } from './store.ts'
 import { mapStructured } from './a1.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 
 const key = (row: number, col: number): string => formatRef({ row, col, absRow: false, absCol: false })
 
+/**
+ * Why Format as table refused, for a caller that says it in the reader's
+ * language (`message` is the English, for scripts and the rig).
+ */
+export type TableizeRefusal = 'not-grid' | 'empty' | 'header-only' | 'no-room' | 'overlap'
+
 export type TableizeResult =
-  | { ok: true; patches: Patch[]; findings: PromoteFinding[]; placed: { on: string; r: number; c: number } }
-  | { ok: false; message: string; findings: PromoteFinding[] }
+  | { ok: true; patches: Patch[]; findings: PromoteFinding[]; placed: { on: string; r: number; c: number }; id: string }
+  | { ok: false; message: string; findings: PromoteFinding[]; code: TableizeRefusal }
 
 /**
  * Make `box` on grid `gridId` a table, in place.
@@ -40,13 +46,56 @@ export function formatAsTable(
   opts: { sheetId: string; name: string; header?: boolean | 'auto'; at?: string },
 ): TableizeResult {
   const grid = doc.sheets.find((s) => s.id === gridId)
-  if (!grid || grid.kind !== 'canvas') return { ok: false, findings: [], message: 'Only a range on a sheet can become a table.' }
+  if (!grid || grid.kind !== 'canvas') return { ok: false, findings: [], code: 'not-grid', message: 'Only a range on a sheet can become a table.' }
   const g = grid as CanvasSheet
+  // The range AS SELECTED may not touch a table (Excel judges the selection,
+  // before any trimming could shrink it clear of one).
+  const asked = { r0: box.top, c0: box.left, r1: box.bottom, c1: box.right }
+  const inside = placedOn(doc, gridId).find((p) => overlaps(p.rect, asked))
+  if (inside) {
+    return { ok: false, findings: [], code: 'overlap', message: `That range overlaps the table "${inside.table.name}".` }
+  }
   const computed = recalcWorkbook(workbookSources(doc)).get(gridId)?.values
-  const res = promoteRange({ cells: g.cells, computed }, box, {
+  const promote = (cells: Record<string, CanvasCell>) => promoteRange({ cells, computed }, box, {
     sheetId: opts.sheetId, name: opts.name, header: opts.header ?? 'auto', from: g.name, at: opts.at,
   })
-  if (!res.ok) return res
+  let res = promote(g.cells)
+  if (!res.ok) {
+    return { ...res, code: /^Every cell/.test(res.message) ? 'empty' : 'header-only' }
+  }
+  // FORMULAS. A column whose every cell holds the same formula became ONE
+  // column formula — Excel's calculated column, and it computes placed. A
+  // formula that differs from row to row would be a per-cell override, and a
+  // placed table reads an override in its OWN coordinates (placedsource.ts,
+  // KNOWN LIMIT): it would show its stored value, which promote leaves empty.
+  // So those cells keep the VALUE they computed, the finding says so, and one
+  // ⌘Z brings the formulas back (docs/DECISIONS.md, 2026-12-21).
+  if (res.sheet.cells && Object.values(res.sheet.cells).some((o) => typeof o?.f === 'string')) {
+    const left = res.used.left
+    const lifted = new Set(res.sheet.columns.flatMap((c, i) => (c.formula ? [left + i] : [])))
+    const firstBody = res.header ? res.used.top + 1 : res.used.top
+    const frozen: Record<string, CanvasCell> = { ...g.cells }
+    let n = 0
+    for (let row = firstBody; row <= res.used.bottom; row++) {
+      for (let col = res.used.left; col <= res.used.right; col++) {
+        const k = key(row, col)
+        const cell = g.cells[k]
+        if (lifted.has(col) || typeof cell?.f !== 'string') continue
+        const { f: _f, ...rest } = cell
+        const v = computed?.get(cellKey(row, col))
+        frozen[k] = { ...rest, v: isErr(v) ? v.code : v ?? null }
+        n++
+      }
+    }
+    const again = promote(frozen)
+    if (again.ok) {
+      res = again
+      res.findings.push({
+        severity: 'suspicious', code: 'formula-valued',
+        message: `${n} formula${n === 1 ? '' : 's'} that differ${n === 1 ? 's' : ''} from row to row ${n === 1 ? 'was' : 'were'} kept as the value${n === 1 ? '' : 's'} computed: a table's formula belongs to its whole column. Undo brings ${n === 1 ? 'it' : 'them'} back.`,
+      })
+    }
+  }
   const { used } = res
   let r = used.top
   if (!res.header) {
@@ -55,7 +104,7 @@ export function formatAsTable(
       .every((c) => isBlank(g.cells[key(r, c)]))
     if (!free) {
       return {
-        ok: false, findings: res.findings,
+        ok: false, findings: res.findings, code: 'no-room',
         message: 'This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.',
       }
     }
@@ -66,7 +115,7 @@ export function formatAsTable(
   const rect = tableRect(sheet, placed)
   const clash = placedOn(doc, gridId).find((p) => overlaps(p.rect, rect))
   if (clash) {
-    return { ok: false, findings: res.findings, message: `That range overlaps the table "${clash.table.name}".` }
+    return { ok: false, findings: res.findings, code: 'overlap', message: `That range overlaps the table "${clash.table.name}".` }
   }
   const cleared: Record<string, null> = {}
   for (let row = used.top; row <= used.bottom; row++) {
@@ -75,7 +124,9 @@ export function formatAsTable(
   const at = doc.sheets.findIndex((s) => s.id === gridId) + 1
   return {
     ok: true,
-    findings: res.findings,
+    id: sheet.id,
+    // in place, so the copy's reassurance ("the range is unchanged") is false here
+    findings: res.findings.filter((f) => f.code !== 'copy-not-move'),
     placed,
     patches: [
       { op: 'setSheet', id: sheet.id, sheet, at },

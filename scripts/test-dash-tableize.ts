@@ -25,6 +25,9 @@ function ok(cond: boolean, msg: string) {
 }
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
+/** JSON with object keys sorted: a cell map's insertion order is not content. */
+const canon = (x: unknown): string => JSON.stringify(x, (_k, v) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v)
 const apply = (d: DashDoc, patches: unknown[]): DashDoc => {
   const out = clone(d)
   for (const p of patches) applyPatch(out, p as never)
@@ -147,6 +150,155 @@ console.log('\nround trip: table → range → table leaves the workbook answeri
   const re = apply(ranged, again.ok ? again.patches : [])
   ok(JSON.stringify(answers(re)) === '[15,50,"Item",8]', `same answers after a full round trip (got ${JSON.stringify(answers(re))})`)
   ok(judgePlacements(re).honoured.has('inv2'), 'and the new table is placed')
+}
+
+console.log('\nformulas inside the range: a column of one shape stays a formula, the rest keep their values')
+{
+  const d = {
+    format: 'bento/dash', version: 1, docId: 'd', title: 't',
+    sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells: {
+      A1: { v: 'Item' }, B1: { v: 'Qty' }, C1: { v: 'Twice' }, D1: { v: 'Odd' },
+      A2: { v: 'Tea' }, B2: { v: 2 }, C2: { f: '=B2*2' }, D2: { f: '=B2+1' },
+      A3: { v: 'Jam' }, B3: { v: 5 }, C3: { f: '=B3*2' }, D3: { f: '=B2*B3' },
+      F1: { f: '=SUM(D2:D3)' }, G1: { f: '=C3' }, G2: { f: '=D2' }, G3: { f: '=D3' },
+    } } as CanvasSheet],
+  } as unknown as DashDoc
+  ok(val(d, 'g', 'F1') === 13, `CONTROL: before, =SUM(D2:D3) reads 3 + 10 = 13 (got ${val(d, 'g', 'F1')})`)
+  const r = formatAsTable(d, 'g', box('A1', 'D3'), { sheetId: 'tt', name: 'Table1', header: true })
+  ok(r.ok, `formatAsTable succeeds (${r.ok ? '' : r.message})`)
+  const after = apply(d, r.ok ? r.patches : [])
+  const tt = after.sheets.find((s) => s.id === 'tt') as TableSheet
+  const twice = tt.columns.find((c) => c.name === 'Twice')
+  ok(typeof twice?.formula === 'string' && val(after, 'g', 'G1') === 10,
+    `a column whose every cell is the same formula becomes a CALCULATED column, as Excel's does, and computes placed (=C3 reads ${val(after, 'g', 'G1')})`)
+  const odd = tt.columns.find((c) => c.name === 'Odd')
+  ok(!odd?.formula && !Object.keys(tt.cells ?? {}).some((k) => k.startsWith(`${odd?.id}:`)),
+    'formulas that differ row to row are NOT per-cell overrides (a placed table would read those in its own coordinates)')
+  ok(val(after, 'g', 'G2') === 3 && val(after, 'g', 'G3') === 10 && val(after, 'g', 'F1') === 13,
+    `…they keep the values they computed, so =D2, =D3 and =SUM(D2:D3) still read 3, 10, 13 (got ${val(after, 'g', 'G2')}, ${val(after, 'g', 'G3')}, ${val(after, 'g', 'F1')})`)
+  ok(r.ok && r.findings.some((f) => f.code === 'formula-valued' && /2 formulas/.test(f.message)),
+    'and a finding says two formulas were kept as values, and that undo brings them back')
+  ok(r.ok && !r.findings.some((f) => f.code === 'copy-not-move'), 'no "the range is unchanged" reassurance: in place, it is not')
+  ok(r.ok && r.id === 'tt', 'the result names the new table')
+}
+
+console.log('\nrefusals carry a code the UI words in the reader\'s language')
+{
+  const empty = formatAsTable(invoice(), 'g', box('H10', 'I12'), { sheetId: 'x', name: 'X' })
+  ok(!empty.ok && empty.code === 'empty', `an empty range: 'empty' (got ${!empty.ok ? empty.code : 'ok'})`)
+  const one = formatAsTable(invoice(), 'g', box('B2', 'C2'), { sheetId: 'x', name: 'X', header: true })
+  ok(!one.ok && one.code === 'header-only', `a header and nothing under it: 'header-only' (got ${!one.ok ? one.code : 'ok'})`)
+  const over = formatAsTable(tabled, 'g', box('C4', 'E6'), { sheetId: 'y', name: 'Y', header: true })
+  ok(!over.ok && over.code === 'overlap', `overlapping a table: 'overlap' (got ${!over.ok ? over.code : 'ok'})`)
+  const notGrid = formatAsTable(tabled, 'inv', box('A1', 'B2'), { sheetId: 'y', name: 'Y' })
+  ok(!notGrid.ok && notGrid.code === 'not-grid', `on a dataset: 'not-grid' (got ${!notGrid.ok ? notGrid.code : 'ok'})`)
+}
+
+console.log('\n⌘T / ctrl+T (and ctrl+L) is Format as table, and the shortcut card says so')
+{
+  const { keyToAction } = await import('../dash/src/select.ts')
+  const { readFileSync } = await import('node:fs')
+  // help.ts imports its stylesheet, so node reads its label table as text
+  const helpSrc = readFileSync(new URL('../dash/src/help.ts', import.meta.url), 'utf8')
+  ok(keyToAction({ key: 't', metaKey: true })?.kind === 'formatTable' && keyToAction({ key: 't', ctrlKey: true })?.kind === 'formatTable',
+    '⌘T and ctrl+T are formatTable')
+  ok(keyToAction({ key: 'l', ctrlKey: true })?.kind === 'formatTable', "ctrl+L, Excel's older key, too")
+  ok(keyToAction({ key: 'T', ctrlKey: true, shiftKey: true }) === null, '⇧⌘T stays the browser\'s (reopen a closed tab)')
+  ok(keyToAction({ key: 't' }) === null, 'CONTROL: a bare t types a t')
+  ok(/'formatTable': \['clip', 'Format the selection as a table'\]/.test(helpSrc), 'the card has a labelled row for it')
+}
+
+console.log('\na structured reference can be TYPED into a grid cell')
+{
+  const { cellFormulaProblem } = await import('../dash/src/cellformula.ts')
+  ok(cellFormulaProblem('=SUM(Table1[Amount])') === null, 'the editor does not refuse =SUM(Table1[Amount]) as a stray bracket')
+  ok(cellFormulaProblem('=Table1[[#Totals],[Amount]]') === null, '…nor =Table1[[#Totals],[Amount]]')
+  ok(cellFormulaProblem('=SUM(Table1[Amount]')?.code === 'unclosed', 'CONTROL: an unclosed bracket is still refused')
+  ok(cellFormulaProblem('=SUM(Table1[Amount]) +')?.code === 'incomplete', 'CONTROL: a formula that ends on an operator is still refused')
+}
+
+console.log('\none undo step each way, through the real store')
+{
+  const { Store } = await import('../dash/src/store.ts')
+  const store = new Store(invoice())
+  const fp = () => canon(store.doc.sheets)
+  const start = fp()
+  const r = formatAsTable(store.doc, 'g', box('B2', 'C5'), { sheetId: 'inv', name: 'Table1', header: true })
+  store.commit(r.ok ? r.patches : [])
+  ok(store.doc.sheets.some((s) => s.id === 'inv') && !byId(store.doc, 'g').cells.B3, 'committed: the table stands where the range was')
+  store.undo()
+  ok(fp() === start, 'ONE undo puts the range back exactly')
+  store.redo()
+  const c = convertToRange(store.doc, 'inv')
+  const tabledFp = fp()
+  store.commit(c.ok ? c.patches : [])
+  ok(!store.doc.sheets.some((s) => s.id === 'inv') && byId(store.doc, 'g').cells.B3?.v === 'Tea', 'Convert to range: plain cells again')
+  store.undo()
+  ok(fp() === tabledFp, 'ONE undo brings the table back exactly')
+}
+
+console.log('\ncollab: Format as table against a concurrent edit converges')
+{
+  // As sync/session.ts does it: ops for what the engine can express, and a
+  // whole-state snapshot (mergeSnapshot) when a patch left it `unsynced` —
+  // a new sheet (`setSheet`) is one of those, for Insert ▸ Table too.
+  const { DashSync, committable } = await import('../dash/src/sync/crdt.ts')
+  type Patch = import('../dash/src/store.ts').Patch
+  type Sent = { ops: unknown[]; snap?: { doc: DashDoc; state: unknown } }
+  class Rep {
+    doc: DashDoc
+    state: InstanceType<typeof DashSync>
+    constructor(actor: string) { this.doc = invoice(); this.state = new DashSync(actor); this.state.adopt(this.doc) }
+    commit(patches: Patch[]): Sent {
+      const list = patches.filter((p) => committable(this.doc, p))
+      const ops = this.state.local(this.doc, list)
+      for (const p of list) applyPatch(this.doc, p)
+      this.state.settle(this.doc)
+      if (!this.state.unsynced) return { ops }
+      this.state.unsynced = false
+      return { ops, snap: { doc: clone(this.doc), state: clone(this.state.toJSON()) } }
+    }
+    receive(m: Sent) {
+      this.state.apply(this.doc, m.ops as never)
+      if (m.snap) this.state.mergeSnapshot(this.doc, clone(m.snap.doc), clone(m.snap.state) as never)
+      this.state.settle(this.doc)
+    }
+    // KNOWN, NOT THIS CHANGE'S: a sheet that arrives by snapshot has no
+    // order key, so mergeSnapshot puts it first on the peer — the same for
+    // Insert ▸ Table and the tab strip's + take that path too (reported). A placed
+    // table has no tab, so its index is invisible; content is compared here,
+    // and the ORDER of the sheets that DO have tabs separately.
+    fp() {
+      const d = clone(this.doc) as unknown as { sheets: Array<{ id: string }>; modified?: string }
+      delete d.modified
+      d.sheets.sort((a, b) => (a.id < b.id ? -1 : 1))
+      return canon(d)
+    }
+    tabs() { return this.doc.sheets.filter((s) => isTab(this.doc, s)).map((s) => s.id).join() }
+  }
+  const A = new Rep('A')
+  const B = new Rep('B')
+  const made = formatAsTable(A.doc, 'g', box('B2', 'C5'), { sheetId: 'inv', name: 'Table1', header: true })
+  const oa = A.commit(made.ok ? made.patches : [])
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'g', cells: { H1: { v: 'peer' } } } as Patch])
+  A.receive(ob); B.receive(oa)
+  ok(A.fp() === B.fp(), 'a Format as table and a concurrent edit elsewhere converge')
+  ok(A.tabs() === B.tabs() && A.tabs() === 'g,other', `the tabs read the same on both (${A.tabs()} / ${B.tabs()})`)
+  ok(B.doc.sheets.some((s) => s.id === 'inv') && byId(B.doc, 'g').cells.H1?.v === 'peer' && !byId(B.doc, 'g').cells.B3,
+    'both survive on the peer: the table (its range consumed) AND the peer\'s cell')
+  const conv = convertToRange(A.doc, 'inv')
+  const oc = A.commit(conv.ok ? conv.patches : [])
+  B.receive(oc)
+  const cellsOf = (r: Rep) => canon(byId(r.doc, 'g').cells)
+  ok(cellsOf(A) === cellsOf(B) && byId(B.doc, 'g').cells.B3?.v === 'Tea' && byId(B.doc, 'g').cells.C2?.v === 'Price',
+    'Convert to range: the plain cells, header row included, reach the peer exactly')
+  // KNOWN, NOT THIS CHANGE'S (reported with the PR): removing a sheet is a
+  // `setSheet` with no sheet, which the engine ships only as a snapshot, and a
+  // snapshot carries no tombstone — so the PEER keeps the table, drawn over
+  // the cells that came back (a sheet added then removed this way; the tab
+  // strip's Delete takes the same path, unverified here). Printed,
+  // not asserted, until the sync engine mints sheetIns/sheetDel for setSheet.
+  console.log(`  note  the peer ${B.doc.sheets.some((s) => s.id === 'inv') ? 'still holds' : 'dropped'} the removed table (sheet removal by snapshot)`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

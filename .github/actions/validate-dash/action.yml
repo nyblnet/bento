@@ -793,6 +793,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-structured.ts
 
+    - name: dash — Format as table and Convert to range, in place
+      # A range (or the block a cell stands in) becomes a table PLACED where
+      # it was, and back, each as patches applied with the store's own
+      # applyPatch and the workbook recalculated: formulas pointing in give the
+      # same answer before, during and after; a column of one formula becomes
+      # a calculated column, the rest keep their values; refusals carry codes;
+      # ctrl+T is the key; one undo each way through the real Store; a
+      # concurrent edit converges and the cells reach the peer.
+      shell: bento-step {0}
+      run: node scripts/test-dash-tableize.ts
+
     - name: dash — document strings reach markup only as values
       # parseDoc repairs a column width that is not a number, a column id that
       # cannot sit in markup (its data, cells and totals move with it) and
