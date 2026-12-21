@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.": "Regeln der bedingten Formatierung auf „{sheet}“, die in der Datei fehlen, weil es hier keine Excel-Entsprechung gibt ({why}): {n}.",
+  "rules on dates, which Excel compares as numbers": "Regeln auf Datumswerten, die Excel als Zahlen vergleicht",
+  "ranges dash cannot read": "Bereiche, die dash nicht lesen kann",
+  "rules with no Excel spelling": "Regeln ohne Excel-Schreibweise",
   "3 arrows": "3 Pfeile",
   "3 symbols": "3 Symbole",
   "3 traffic lights": "3 Ampeln",
@@ -54,7 +58,6 @@ export const de: Catalog = {
   "rules ranking several columns together": "Regeln, die mehrere Spalten gemeinsam ordnen",
   "Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.": "Nicht aus „{sheet}“ importierte Regeln der bedingten Formatierung: {n} ({why}). Die Zellen behalten ihre Werte.",
   "Conditional formatting rules from “{sheet}” widened from part of a column to all of it, because in dash a rule belongs to the column: {n}.": "Regeln der bedingten Formatierung aus „{sheet}“, die von einem Teil einer Spalte auf die ganze Spalte erweitert wurden, weil in dash eine Regel zur Spalte gehört: {n}.",
-  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here (formula rules, mostly): {n}.": "Regeln der bedingten Formatierung auf „{sheet}“, die in der Datei fehlen, weil es hier keine Excel-Entsprechung gibt (meist Formelregeln): {n}.",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

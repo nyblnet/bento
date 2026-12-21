@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.": "“{sheet}”中因在此没有对应的 Excel 写法而未写入文件的条件格式规则（{why}）：{n} 条。",
+  "rules on dates, which Excel compares as numbers": "针对日期的规则（Excel 将日期作为数字比较）",
+  "ranges dash cannot read": "dash 无法读取的区域",
+  "rules with no Excel spelling": "无法用 Excel 表示的规则",
   "3 arrows": "3 个箭头",
   "3 symbols": "3 个符号",
   "3 traffic lights": "3 个红绿灯",
@@ -54,7 +58,6 @@ export const zhHans: Catalog = {
   "rules ranking several columns together": "对多列一起排名的规则",
   "Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.": "未从“{sheet}”导入的条件格式规则：{n} 条（{why}）。单元格保留其值。",
   "Conditional formatting rules from “{sheet}” widened from part of a column to all of it, because in dash a rule belongs to the column: {n}.": "“{sheet}”中从列的一部分扩展到整列的条件格式规则：{n} 条，因为在 dash 中规则属于列。",
-  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here (formula rules, mostly): {n}.": "“{sheet}”中因在此没有对应的 Excel 写法而未写入文件的条件格式规则（主要是公式规则）：{n} 条。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

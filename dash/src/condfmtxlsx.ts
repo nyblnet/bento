@@ -24,12 +24,23 @@
 //     means the same thing per column, so it is split across the columns it
 //     covers and widened to the whole column, and the finding says so.
 //
-// WHAT IS NOT CARRIED: `expression` rules (their A1 formula would need
-// translating into dash's column-named one — left for a pass with a real
-// translator), `stdDev` averages, icon sets this build cannot draw, theme
-// colours (xlsx.ts `rgbOf` explains why only an explicit rgb is read), and
-// Excel 2010's `x14` extension rules (in `extLst`, which this reader skips).
-// Every one is counted, never guessed at.
+// FORMULA RULES cross through cfexpr.ts: Excel's `expression` (an A1 formula
+// for the range's top-left cell) and dash's `formula` (a column expression)
+// agree on a subset — same-row references, whole-column aggregates, a
+// whitelist of functions — and only that subset is translated.
+//
+// DATES ARE NUMBERS IN EXCEL and ISO text in dash. A date column goes out as
+// serials, so a rule on one must mean the same thing against serials: a
+// comparison with a date goes out with the date as a serial (and comes back
+// as the ISO date), while a rule that would read the dates differently — a
+// ranking rule (dash ranks numbers only; Excel would rank the serials), a text
+// test, `between` (dash compares numbers only) — is not carried either way.
+//
+// WHAT IS NOT CARRIED: formulas outside cfexpr.ts's subset, the date cases
+// above, `stdDev` averages, icon sets this build cannot draw, ranges this
+// reader cannot parse, theme colours (xlsx.ts `rgbOf` explains why only an
+// explicit rgb is read), and Excel 2010's `x14` extension rules (in `extLst`,
+// which this reader skips). Every one is counted, never guessed at.
 //
 // PURE: no DOM, no zip. xlsx.ts calls in with the sheet's XML and its own
 // geometry, and gets rules or XML back.
@@ -39,8 +50,31 @@ import {
   type CellStyle, type DatePeriod, type IconThreshold, type Rule,
 } from './condfmt.ts'
 import { colToLetters } from './a1.ts'
-import { refBox } from './datavalid.ts'
+import { dashToExcel, excelToDash } from './cfexpr.ts'
 import { t } from './i18n.ts'
+
+/** A sheet column, as the translator and the date checks need it. */
+export interface CfCol {
+  id: string
+  name: string
+  type?: string
+}
+
+/** The kinds that rank the column's numbers: on dates, dash paints none. */
+const RANKS_NUMBERS = new Set(['topN', 'topPercent', 'average', 'iconSet', 'colorScale', 'dataBar'])
+const COMPARES = new Set(['>', '>=', '<', '<=', '=', '<>'])
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/
+const NUMERIC_TYPES = new Set(['number', 'money', 'percent'])
+
+/**
+ * Whether a rule on a DATE column means the same thing against Excel's
+ * serials (header). `cellValue` comparisons are the caller's to convert.
+ */
+function dateSafe(rule: Rule): boolean {
+  if (RANKS_NUMBERS.has(rule.kind)) return false
+  if (rule.kind !== 'cellValue') return true
+  return rule.op === 'blank' || rule.op === 'notBlank' || COMPARES.has(rule.op)
+}
 
 // --- small XML helpers -------------------------------------------------------
 
@@ -143,14 +177,24 @@ export function readDxfs(stylesXml: string): CellStyle[] {
 export interface CondFmtOut {
   /** the `<conditionalFormatting>` elements, '' for none */
   xml: string
-  /** rules that had no Excel spelling here (formula rules, mostly) */
+  /** rules that had no Excel spelling here */
   skipped: number
+  /** why (fixed reasons, never document text) */
+  reasons: string[]
 }
 
-/** An Excel formula literal for a dash operand: a number, or quoted text. */
-function literal(v: unknown): string | null {
+/**
+ * An Excel formula literal for a dash operand: a number, or quoted text.
+ * `numeric`: the column holds numbers, where dash compares "100" AS 100 —
+ * so it goes out as 100, or Excel would compare a number with text.
+ */
+function literal(v: unknown, numeric = false): string | null {
   if (typeof v === 'number' && Number.isFinite(v)) return String(v)
-  if (typeof v === 'string') return `"${v.replace(/"/g, '""')}"`
+  if (typeof v === 'string') {
+    const n = v.trim() === '' ? NaN : Number(v.trim())
+    if (numeric && Number.isFinite(n)) return String(n)
+    return `"${v.replace(/"/g, '""')}"`
+  }
   return null
 }
 
@@ -182,8 +226,12 @@ const cfvo = (type: string, val?: number, gt?: boolean): string =>
  * One rule's `<cfRule>` (without priority, which the caller numbers), or null
  * when the rule has no Excel spelling.
  */
-function ruleXml(rule: Rule, a: string, dxf: (s: CellStyle | undefined) => number): string | null {
+function ruleXml(
+  rule: Rule, a: string, dxf: (s: CellStyle | undefined) => number,
+  at: { ci: number; cols: ReadonlyArray<CfCol>; rows: number },
+): string | null {
   const style = (rule as { style?: CellStyle }).style
+  const numeric = NUMERIC_TYPES.has(at.cols[at.ci]?.type ?? '')
   const d = (): string => ` dxfId="${dxf(style)}"`
   switch (rule.kind) {
     case 'cellValue': {
@@ -203,11 +251,11 @@ function ruleXml(rule: Rule, a: string, dxf: (s: CellStyle | undefined) => numbe
         return `<cfRule type="${type}"${d()} PRI operator="${type}" text="${esc(text)}"><formula>${esc(f)}</formula></cfRule>`
       }
       const xop = CELL_IS[op]
-      const f1 = literal(rule.value)
+      const f1 = literal(rule.value, numeric)
       if (!xop || f1 === null) return null
       let fs = `<formula>${esc(f1)}</formula>`
       if (op === 'between') {
-        const f2 = literal(rule.to)
+        const f2 = literal(rule.to, numeric)
         if (f2 === null) return null
         fs += `<formula>${esc(f2)}</formula>`
       }
@@ -259,11 +307,33 @@ function ruleXml(rule: Rule, a: string, dxf: (s: CellStyle | undefined) => numbe
       const hi = typeof rule.max === 'number' ? cfvo('num', rule.max) : cfvo('max')
       return `<cfRule type="dataBar" PRI><dataBar>${lo}${hi}<color rgb="${c}"/></dataBar></cfRule>`
     }
+    case 'formula': {
+      const f = dashToExcel(rule.expr, at.ci, at.cols, at.rows)
+      if (f === null) return null
+      return `<cfRule type="expression"${d()} PRI><formula>${esc(f)}</formula></cfRule>`
+    }
     default:
-      // `formula` (dash's column-named expression has no A1 translation yet)
-      // and any kind from a later build.
+      // any kind from a later build
       return null
   }
+}
+
+/** A date column's comparison operand as a serial, or null. */
+function dateOperand(v: unknown, toSerial: (iso: string) => number | null): number | null {
+  if (typeof v !== 'string' || !ISO_DATE.test(v.trim())) return null
+  const n = toSerial(v.trim())
+  return n !== null && Number.isFinite(n) ? n : null
+}
+
+/**
+ * A rule as it must go out on a DATE column (header), or null when it cannot:
+ * comparison operands become serials.
+ */
+function forDateExport(rule: Rule, toSerial: (iso: string) => number | null): Rule | null {
+  if (!dateSafe(rule)) return null
+  if (rule.kind !== 'cellValue' || !COMPARES.has(rule.op)) return rule
+  const n = dateOperand(rule.value, toSerial)
+  return n === null ? null : { ...rule, value: n }
 }
 
 /**
@@ -274,13 +344,15 @@ function ruleXml(rule: Rule, a: string, dxf: (s: CellStyle | undefined) => numbe
  * header. `dxf` registers a style and returns its index in `<dxfs>`.
  */
 export function writeCondFmt(
-  condfmt: unknown, cols: ReadonlyArray<{ id: string }>, rows: number,
+  condfmt: unknown, cols: ReadonlyArray<CfCol>, rows: number,
   dxf: (s: CellStyle | undefined) => number,
+  toSerial: (iso: string) => number | null = () => null,
 ): CondFmtOut {
-  if (!condfmt || typeof condfmt !== 'object' || rows < 1) return { xml: '', skipped: 0 }
+  if (!condfmt || typeof condfmt !== 'object' || rows < 1) return { xml: '', skipped: 0, reasons: [] }
   const map = condfmt as Record<string, unknown>
   let priority = 0
   let skipped = 0
+  const reasons = new Set<string>()
   const out: string[] = []
   cols.forEach((c, i) => {
     const list = map[c.id]
@@ -290,16 +362,25 @@ export function writeCondFmt(
     const parts: string[] = []
     // last rule first: it is the strongest (header)
     for (let k = list.length - 1; k >= 0; k--) {
-      const rule = list[k] as Rule
+      let rule = list[k] as Rule
       if (!rule || typeof rule !== 'object') continue
-      const x = ruleXml(rule, a, dxf)
-      if (x === null) { skipped++; continue }
+      if (c.type === 'date') {
+        const r = forDateExport(rule, toSerial)
+        if (!r) { skipped++; reasons.add(t('rules on dates, which Excel compares as numbers')); continue }
+        rule = r
+      }
+      const x = ruleXml(rule, a, dxf, { ci: i, cols, rows })
+      if (x === null) {
+        skipped++
+        reasons.add(rule.kind === 'formula' ? t('formula rules') : t('rules with no Excel spelling'))
+        continue
+      }
       const pri = ` priority="${++priority}"${stopsIfTrue(rule) ? ' stopIfTrue="1"' : ''}`
       parts.push(x.replace(' PRI', pri))
     }
     if (parts.length) out.push(`<conditionalFormatting sqref="${L}2:${L}${rows + 1}">${parts.join('')}</conditionalFormatting>`)
   })
-  return { xml: out.join(''), skipped }
+  return { xml: out.join(''), skipped, reasons: [...reasons] }
 }
 
 // --- import ------------------------------------------------------------------
@@ -443,51 +524,135 @@ function toRule(a: Map<string, string>, body: string, dxfs: readonly CellStyle[]
   }
 }
 
+/** The largest sheet Excel has: 1,048,576 rows by 16,384 columns. */
+const LAST_ROW = 1_048_575
+const LAST_COL = 16_383
+
+interface Box { top: number; bottom: number; left: number; right: number }
+
+const colOf = (s: string): number => {
+  let n = 0
+  for (const ch of s) n = n * 26 + (ch.charCodeAt(0) - 64)
+  return n - 1
+}
+
+/**
+ * One `sqref` part as a box, or null. Besides `A1` and `A1:B9`, the WHOLE
+ * COLUMN (`A:A`, `$B:$D`) and WHOLE ROW (`1:1048576`) forms — what Excel
+ * writes whenever a format was put on a whole column.
+ */
+export function sqrefBox(ref: string): Box | null {
+  const r = ref.replace(/\$/g, '').toUpperCase()
+  let m = /^([A-Z]{1,3})(\d{1,7})(?::([A-Z]{1,3})(\d{1,7}))?$/.exec(r)
+  if (m) {
+    const c1 = colOf(m[1]); const r1 = Number(m[2]) - 1
+    const c2 = m[3] ? colOf(m[3]) : c1; const r2 = m[4] ? Number(m[4]) - 1 : r1
+    if (r1 < 0 || r2 < 0) return null
+    return { top: Math.min(r1, r2), bottom: Math.max(r1, r2), left: Math.min(c1, c2), right: Math.max(c1, c2) }
+  }
+  m = /^([A-Z]{1,3}):([A-Z]{1,3})$/.exec(r)
+  if (m) {
+    const c1 = colOf(m[1]); const c2 = colOf(m[2])
+    return { top: 0, bottom: LAST_ROW, left: Math.min(c1, c2), right: Math.max(c1, c2) }
+  }
+  m = /^(\d{1,7}):(\d{1,7})$/.exec(r)
+  if (m) {
+    const r1 = Number(m[1]) - 1; const r2 = Number(m[2]) - 1
+    if (r1 < 0 || r2 < 0) return null
+    return { top: Math.min(r1, r2), bottom: Math.max(r1, r2), left: 0, right: LAST_COL }
+  }
+  return null
+}
+
+/**
+ * A rule as it must come in on a DATE column (header), or null when it
+ * cannot: a serial operand becomes the ISO date dash compares as text.
+ */
+function forDateImport(rule: Rule, fromSerial: (n: number) => string | null): Rule | null {
+  if (!dateSafe(rule)) return null
+  if (rule.kind !== 'cellValue' || !COMPARES.has(rule.op)) return rule
+  if (typeof rule.value !== 'number') return null
+  const iso = fromSerial(rule.value)
+  return iso === null ? null : { ...rule, value: iso }
+}
+
 /**
  * A worksheet's conditional formats, as dash column rules.
  *
- * `colIdAt(ci)` gives the dash column for a 0-based sheet column (undefined
- * for none); `firstData`/`lastData` are the data body's 0-based sheet rows.
+ * `cols[ci]` is the dash column at 0-based sheet column ci (undefined for
+ * none); `firstData`/`lastData` are the data body's 0-based sheet rows;
+ * `fromSerial` reads a date serial in the workbook's epoch.
  */
 export function readCondFmt(
   sheetXml: string, dxfs: readonly CellStyle[],
-  colIdAt: (ci: number) => string | undefined, firstData: number, lastData: number,
+  cols: ReadonlyArray<CfCol | undefined>, firstData: number, lastData: number,
+  fromSerial: (n: number) => string | null = () => null,
 ): CondFmtIn {
   const found: Array<{ col: string; pri: number; rule: Rule }> = []
   let skipped = 0
   let widened = 0
   const reasons = new Set<string>()
   for (const cf of tags(sheetXml, 'conditionalFormatting')) {
-    const sqref = cf.a.get('sqref')
-    if (!sqref) continue
-    const boxes = sqref.trim().split(/\s+/).map((r) => refBox(r.replace(/\$/g, ''))).filter((b): b is NonNullable<typeof b> => !!b)
-    if (!boxes.length) continue
-    for (const r of tags(cf.body, 'cfRule')) {
-      const got = toRule(r.a, r.body, dxfs)
-      if ('why' in got) {
+    const parts = (cf.a.get('sqref') ?? '').trim().split(/\s+/).filter(Boolean)
+    const boxes = parts.map(sqrefBox)
+    const rules = [...tags(cf.body, 'cfRule')]
+    // A range this reader cannot place is COUNTED, never dropped in silence.
+    if (!parts.length || boxes.some((b) => b === null)) {
+      if (rules.length) { skipped += rules.length; reasons.add(t('ranges dash cannot read')) }
+      continue
+    }
+    const bx = boxes as Box[]
+    // Excel writes a rule's formula for the top-left cell of the FIRST range
+    const anchor = { row: bx[0].top, col: bx[0].left }
+    const full = bx.every((b) => b.top <= firstData && b.bottom >= lastData)
+    const lefts = new Set(bx.map((b) => b.left))
+    const several = lefts.size > 1 || bx.some((b) => b.right !== b.left)
+    // only columns that exist can hold a rule (a whole-row range is 16,384 wide)
+    const colsHit = new Set<number>()
+    for (const b of bx) for (let ci = b.left; ci <= Math.min(b.right, cols.length - 1); ci++) colsHit.add(ci)
+    for (const r of rules) {
+      const type = r.a.get('type') ?? ''
+      const got = type === 'expression' ? null : toRule(r.a, r.body, dxfs)
+      if (got && 'why' in got) {
         skipped++
         reasons.add(got.why === 'formula' ? t('formula rules') : t('kinds dash does not have'))
         continue
       }
-      const type = r.a.get('type') ?? ''
-      const full = boxes.every((b) => b.top <= firstData && b.bottom >= lastData)
-      const colsHit = new Set<number>()
-      for (const b of boxes) for (let ci = b.left; ci <= b.right; ci++) colsHit.add(ci)
       if (RANKING.has(type)) {
-        if (colsHit.size !== 1) { skipped++; reasons.add(t('rules ranking several columns together')); continue }
+        if (several) { skipped++; reasons.add(t('rules ranking several columns together')); continue }
         if (!full) { skipped++; reasons.add(t('rules ranking part of a column')); continue }
-      } else if (!full) widened++
-      const pri = Number(r.a.get('priority'))
-      const rule: Rule = r.a.get('stopIfTrue') === '1' || r.a.get('stopIfTrue') === 'true'
-        ? { ...got, stopIfTrue: true } as unknown as Rule : got
-      let placed = false
-      for (const ci of colsHit) {
-        const col = colIdAt(ci)
-        if (!col) continue
-        placed = true
-        found.push({ col, pri: Number.isFinite(pri) ? pri : 1e9, rule: structuredClone(rule) })
       }
-      if (!placed) { skipped++; reasons.add(t('rules on cells outside the data')) }
+      const pri = Number(r.a.get('priority'))
+      const stop = r.a.get('stopIfTrue') === '1' || r.a.get('stopIfTrue') === 'true'
+      // per column: a formula's relative references shift, a date column
+      // reads its operand as a date
+      const perCol: Array<{ col: string; rule: Rule }> = []
+      let lost: string | null = null
+      for (const ci of colsHit) {
+        const col = cols[ci]
+        if (!col) continue
+        let rule: Rule | null
+        if (got === null) {
+          const di = Number(r.a.get('dxfId'))
+          const style: CellStyle = Number.isInteger(di) && dxfs[di] ? { ...dxfs[di] } : {}
+          const f = firstTag(r.body, 'formula')
+          const expr = f ? excelToDash(unesc(f.body), ci, anchor, cols, firstData, lastData) : null
+          rule = expr === null ? null : { kind: 'formula', expr, style }
+          if (!rule) { lost = t('formula rules'); break }
+        } else {
+          rule = structuredClone(got)
+          if (col.type === 'date') {
+            rule = forDateImport(rule, fromSerial)
+            if (!rule) { lost = t('rules on dates, which Excel compares as numbers'); break }
+          }
+        }
+        perCol.push({ col: col.id, rule: stop ? { ...rule, stopIfTrue: true } as unknown as Rule : rule })
+      }
+      // all of a rule or none of it: half a rule paints half the cells
+      if (lost) { skipped++; reasons.add(lost); continue }
+      if (!perCol.length) { skipped++; reasons.add(t('rules on cells outside the data')); continue }
+      if (!RANKING.has(type) && !full) widened++
+      for (const p of perCol) found.push({ ...p, pri: Number.isFinite(pri) ? pri : 1e9 })
     }
   }
   // weakest first: priority DESCENDING (header). Stable for equal priorities.

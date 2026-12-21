@@ -1912,7 +1912,8 @@ function readOneSheet(
   // CONDITIONAL FORMATTING (condfmtxlsx.ts), onto the columns just built.
   const firstData = firstRow + bodyStart
   const cfIn = rowCount
-    ? readCondFmt(xml, styles.dxfs ?? [], (ci) => columns[ci]?.id, firstData, firstData + rowCount - 1)
+    ? readCondFmt(xml, styles.dxfs ?? [], columns, firstData, firstData + rowCount - 1,
+      (n) => serialToIso(n, epoch1904, n % 1 !== 0))
     : null
   if (cfIn && cfIn.skipped) {
     findings.push({
@@ -2622,12 +2623,12 @@ function writeSheet(
   const dv = writeValidations(cols, rows, sheet.name, findings)
 
   // CONDITIONAL FORMATTING sits BEFORE `<dataValidations>` in CT_Worksheet.
-  const cf = writeCondFmt((sheet as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st))
+  const cf = writeCondFmt((sheet as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st), isoToSerial)
   if (cf.skipped) {
     findings.push({
       code: 'conditional-format', sheet: sheet.name,
-      message: t('Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here (formula rules, mostly): {n}.', {
-        n: cf.skipped, sheet: sheet.name,
+      message: t('Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.', {
+        n: cf.skipped, sheet: sheet.name, why: cf.reasons.join(', '),
       }),
     })
   }

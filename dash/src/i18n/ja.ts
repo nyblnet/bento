@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.": "「{sheet}」の条件付き書式ルールのうち、ここでは対応する Excel の表現がないためファイルに含めなかったもの（{why}）: {n} 件。",
+  "rules on dates, which Excel compares as numbers": "日付に対するルール（Excel は日付を数値として比較します）",
+  "ranges dash cannot read": "dash が読み取れない範囲",
+  "rules with no Excel spelling": "Excel で表せないルール",
   "3 arrows": "3 つの矢印",
   "3 symbols": "3 つの記号",
   "3 traffic lights": "3 つの信号",
@@ -54,7 +58,6 @@ export const ja: Catalog = {
   "rules ranking several columns together": "複数の列をまとめて順位付けするルール",
   "Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.": "「{sheet}」からインポートされなかった条件付き書式ルール: {n} 件（{why}）。セルの値はそのままです。",
   "Conditional formatting rules from “{sheet}” widened from part of a column to all of it, because in dash a rule belongs to the column: {n}.": "「{sheet}」の条件付き書式ルールのうち、列の一部から列全体に広げたもの: {n} 件。dash ではルールは列に属するためです。",
-  "Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here (formula rules, mostly): {n}.": "「{sheet}」の条件付き書式ルールのうち、ここでは対応する Excel の表現がないためファイルに含めなかったもの（主に数式ルール）: {n} 件。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",
