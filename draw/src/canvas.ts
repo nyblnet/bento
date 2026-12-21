@@ -856,6 +856,8 @@ export class Canvas {
     // a click takes the whole group; ⌘/Ctrl-click one member (arrange.ts)
     const pick = e.metaKey || e.ctrlKey ? [it.id] : groupMembers(this.page, it.id)
     if (!sel.has(it.id)) this.store.select(toggle ? [...sel, ...pick] : pick)
+    // and inside a group already selected, it picks that member out of it
+    else if (pick.length === 1 && !toggle && sel.size > 1 && groupMembers(this.page, it.id).length > 1) this.store.select(pick)
     if (ro) return
     const ids = this.withMembers(this.store.selection)
     const orig = new Map<string, string>()

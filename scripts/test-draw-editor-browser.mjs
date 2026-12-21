@@ -94,9 +94,10 @@
 //      three shapes up on screen in one step; Alt+Shift+H leaves equal gaps;
 //      ⌘G draws one box round the group; a click takes the group, a drag
 //      moves it whole, a double-click picks a member and the next edits it,
-//      Ctrl-click picks one; a copy is a new group; ⇧⌘G and undo; one shape
-//      lines up in its frame, and alone has no Arrange; the palette runs
-//      Tidy; the saved file keeps the groups.
+//      Ctrl-click picks one, also out of the group already selected; a copy
+//      is a new group; ⇧⌘G and undo; one shape lines up in its frame, and
+//      alone has no Arrange; the palette runs Tidy; the saved file keeps the
+//      groups.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -166,7 +167,9 @@
 //      --bkm-max-height measured from the button in moremenu.ts fill -> Tb
 //      goes red (the 800 x 600 row, where the bar wraps onto two rows).
 //   U. red on base: the build before arrange.ts has no Arrange, no groups and
-//      no group box, so its rows go red there.
+//      no group box, so its rows go red there. In canvas.ts onDown, drop the
+//      branch that lets Ctrl-click pick a member of the selected group -> U
+//      goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2185,6 +2188,19 @@ try {
       await p.keyboard.up('Control')
       await frames(p)
       ok(JSON.stringify(await sel()) === '["c"]', `Ctrl-click picks one member (${JSON.stringify(await sel())})`)
+      // and with the whole group already selected, Ctrl-click still picks the one
+      await p.keyboard.press('Escape')
+      await p.mouse.click(cm.x, cm.y)
+      await frames(p)
+      const whole = await sel()
+      const am2 = await midOf(p, 'a')
+      await p.keyboard.down('Control')
+      await p.mouse.click(am2.x, am2.y)
+      await p.keyboard.up('Control')
+      await frames(p)
+      ok(JSON.stringify(whole) === JSON.stringify(['a', 'ab', 'b', 'c']) && JSON.stringify(await sel()) === '["a"]',
+        `Ctrl-click inside the selected group picks that member out of it (${JSON.stringify(whole)} → ${JSON.stringify(await sel())})`)
+      await p.keyboard.press('Escape')
 
       // a copy of a group is a group of its own
       await p.mouse.click(am.x + 60, am.y + 40)
