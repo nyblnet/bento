@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+//
+// Read-only sync of JMAP accounts (RFC 8620 / 8621) into the open document.
+//
+// WHAT GOES WHERE (DECISIONS 2026-12-21, "bento/mail: server mail is a cache").
+//   - The FILE holds the account's descriptor { id, kind: 'jmap', name,
+//     address, session } and nothing else of it.
+//   - The TOKEN is in grants.ts custody: memory only on file://, wrapped in
+//     IndexedDB on https. A reload of a local file therefore says "sign in
+//     again"; nothing here ever writes a token anywhere else.
+//   - The MAIL is the provider's. This device keeps a working copy in the
+//     mail cache (cache.ts: memory only on file://), and remote.ts projects it
+//     into the open document's folders so the views and the reader work on it
+//     unchanged. outgoing.ts leaves it out of every file.
+//   - Hosts beyond the session's own origin that the person allowed the token
+//     to go to (jmap.ts' endpoint rule) are viewer state: localStorage, keyed
+//     by document and account. Not a secret, and not the document's.
+//
+// WHEN. On open, for every account whose token this device holds; on "Sync
+// now"; when the browser comes back online. One run per account at a time; a
+// request during a run queues exactly one more.
+//
+// HOW. Session discovery, Mailbox/get (in full: mailboxes are few), then
+// Email/changes from the cached state when there is one, or, the first time
+// and whenever the server can no longer list changes, Email/query + Email/get
+// for the newest `recent` messages of each mailbox. Each message's source is
+// downloaded as RFC 5322 bytes from the download URL, so the reader opens it
+// like any message in the file.
+//
+// Errors become a STATUS per account, never a dialog: a server's own words
+// never reach the screen (JmapError carries fixed sentences; the UI maps the
+// reason to its own text).
+//
+// No DOM of its own. `fetch` is injected (the page's by default).
+
+import { openSession, JmapClient, JmapError, type JmapOptions, type RemoteMessage } from './jmap.ts';
+import { openCache, CacheError, type AccountCache, type CachedMailbox } from './cache.ts';
+import { Grants, chooseBackend, type GrantBackend } from './grants.ts';
+import { project, type RemoteBox, type RemoteState } from './remote.ts';
+import { uid, type Account } from './model.ts';
+import type { Store, StoreEvent } from './store.ts';
+import { t } from './i18n.ts';
+
+export type SyncState = 'connected' | 'syncing' | 'offline' | 'signedout' | 'error';
+/** Why a state is 'error' (or 'offline': 'network'). The UI words each. */
+export type SyncReason = '' | 'auth' | 'network' | 'http' | 'protocol' | 'method' | 'endpoint' | 'cache' | 'unexpected';
+export interface AccountStatus { state: SyncState; reason: SyncReason; at: number; messages: number }
+
+/** What a failed connect says: a reason, and for 'endpoint' the host the
+ *  server wants the token sent to, which the person may allow. */
+export type ConnectResult = { ok: true; id: string } | { ok: false; reason: SyncReason; host?: string };
+
+/** The newest messages kept per mailbox. */
+export const RECENT = 500;
+const PAGE = 100;
+const SOURCES_AT_ONCE = 4;
+const CHANGE_ROUNDS = 10;
+/** A token shorter than this is refused (grants.ts' own floor). */
+export const MIN_TOKEN = 8;
+
+interface Rt {
+  acct: Account;
+  cache: AccountCache | null;
+  boxes: RemoteBox[];
+  mail: Map<string, RemoteMessage>;
+  raws: Map<string, string>;
+  status: AccountStatus;
+  running: Promise<void> | null;
+  again: boolean;
+  loaded: boolean;
+}
+
+// ───────────────────────────────────────────────────── allowed hosts (viewer)
+
+const hostKey = (docId: string, id: string) => `bento-mail-hosts-${JSON.stringify([docId, id])}`;
+export function allowedHosts(docId: string, id: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(hostKey(docId, id)) ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((h): h is string => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/.test(h)) : [];
+  } catch { return []; }
+}
+function setAllowedHosts(docId: string, id: string, hosts: string[]): void {
+  try {
+    if (hosts.length) localStorage.setItem(hostKey(docId, id), JSON.stringify(hosts));
+    else localStorage.removeItem(hostKey(docId, id));
+  } catch { /* private mode: asked again next time */ }
+}
+
+/** A session address the person typed: https, or http on this machine. */
+export function sessionUrlOk(s: string): boolean {
+  let u: URL;
+  try { u = new URL(s); } catch { return false; }
+  if (u.username || u.password) return false;
+  return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
+}
+
+function reasonOf(e: unknown): { state: SyncState; reason: SyncReason; host?: string } {
+  if (e instanceof JmapError) {
+    if (e.kind === 'network') return { state: 'offline', reason: 'network' };
+    if (e.kind === 'protocol' && (e.type === 'endpointHost' || e.type === 'insecureUrl' || e.type === 'redirect' || e.type === 'endpointUrl')) {
+      const host = e.type === 'endpointHost' && e.detail && /^[a-z0-9.-]{1,253}$/i.test(e.detail) ? e.detail.toLowerCase() : undefined;
+      return host ? { state: 'error', reason: 'endpoint', host } : { state: 'error', reason: 'endpoint' };
+    }
+    if (e.kind === 'state') return { state: 'error', reason: 'protocol' };
+    return { state: 'error', reason: e.kind };
+  }
+  if (e instanceof CacheError) return { state: 'error', reason: 'cache' };
+  return { state: 'error', reason: 'unexpected' };
+}
+
+const toBox = (b: CachedMailbox): RemoteBox => ({ id: b.id, name: b.name, role: b.role, parentId: b.parentId, sort: b.sort });
+
+export interface SyncOptions {
+  fetch?: typeof fetch;
+  backend?: GrantBackend;
+  recent?: number;
+}
+
+export class SyncEngine {
+  #store: Store;
+  #fetch: typeof fetch;
+  #grants: Grants;
+  #recent: number;
+  #rt = new Map<string, Rt>();
+  #listeners = new Set<() => void>();
+
+  constructor(store: Store, o: SyncOptions = {}) {
+    this.#store = store;
+    this.#fetch = o.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#grants = new Grants(store.doc.docId, o.backend ?? chooseBackend());
+    this.#recent = Math.max(1, Math.min(RECENT, o.recent ?? RECENT));
+    store.on((_doc, why: StoreEvent) => {
+      if (why === 'remote' || why === 'saved') return;
+      // after the event: a store listener must not change the store mid-emit
+      queueMicrotask(() => {
+        this.#reconcile();
+        if (why !== 'commit') this.#project();
+      });
+    });
+    if (typeof addEventListener === 'function') {
+      addEventListener('online', () => {
+        for (const rt of this.#rt.values()) if (rt.status.state === 'offline') void this.sync(rt.acct.id);
+      });
+      addEventListener('offline', () => {
+        for (const rt of this.#rt.values()) if (rt.status.state === 'connected') this.#set(rt, 'offline', 'network');
+      });
+    }
+  }
+
+  /** The provider accounts of the open document. */
+  accounts(): Account[] {
+    return this.#store.doc.accounts.filter((a) => a.kind === 'jmap');
+  }
+
+  status(id: string): AccountStatus {
+    return this.#rt.get(id)?.status ?? { state: 'signedout', reason: '', at: 0, messages: 0 };
+  }
+
+  /** Called on every status change. Returns the unsubscribe. */
+  onStatus(fn: () => void): () => void { this.#listeners.add(fn); return () => this.#listeners.delete(fn); }
+
+  /** At boot: show what the cache holds, and sync every account this device
+   *  holds a token for. */
+  start(): void { this.#reconcile(); }
+
+  /** Check the address and token against the server, then add the account. */
+  async connect(o: { session: string; token: string; name?: string; allowHosts?: string[] }): Promise<ConnectResult> {
+    if (!sessionUrlOk(o.session)) return { ok: false, reason: 'endpoint' };
+    if (o.token.length < MIN_TOKEN) return { ok: false, reason: 'auth' };
+    const hosts = [...new Set((o.allowHosts ?? []).map((h) => h.toLowerCase()))];
+    const docId = this.#store.doc.docId;
+    let session;
+    try {
+      session = await openSession({ sessionUrl: o.session, token: o.token, fetch: this.#fetch, allowHosts: hosts });
+    } catch (e) {
+      const r = reasonOf(e);
+      return r.host ? { ok: false, reason: r.reason, host: r.host } : { ok: false, reason: r.reason };
+    }
+    let id = uid('a');
+    while (this.#store.doc.accounts.some((a) => a.id === id)) id = uid('a');
+    try {
+      await this.#grants.put(id, { token: o.token, kind: 'bearer', obtained: Date.now() });
+    } catch {
+      return { ok: false, reason: 'unexpected' };
+    }
+    setAllowedHosts(docId, id, hosts);
+    const user = session.username;
+    let host = '';
+    try { host = new URL(o.session).hostname; } catch { /* checked above */ }
+    const acct: Account = { id, kind: 'jmap', name: (o.name ?? '').trim() || user || host, session: o.session };
+    if (/^[^\s@]+@[^\s@]+$/.test(user)) acct.address = user;
+    this.#store.commit((doc) => { doc.accounts.push(acct); }, t('Add account'));
+    this.#reconcile();             // starts the first sync: the token is held
+    return { ok: true, id };
+  }
+
+  /** A token again, for an account the file already names. */
+  async signIn(id: string, token: string): Promise<void> {
+    const rt = this.#rt.get(id);
+    if (!rt) return;
+    if (token.length < MIN_TOKEN) { this.#set(rt, 'error', 'auth'); return; }
+    await this.#grants.put(id, { token, kind: 'bearer', obtained: Date.now() });
+    await this.sync(id);
+  }
+
+  /** Forget the token and the cached mail, take the mail out of view, and
+   *  remove the descriptor (one undo step; an undo brings back the
+   *  descriptor, signed out). */
+  async remove(id: string): Promise<void> {
+    const rt = this.#rt.get(id);
+    this.#rt.delete(id);
+    try { await this.#grants.forget(id); } catch { /* the store refused; the token goes with the page */ }
+    try { await rt?.cache?.clear(); } catch { /* best effort: a cache is disposable */ }
+    setAllowedHosts(this.#store.doc.docId, id, []);
+    this.#project();
+    if (this.#store.doc.accounts.some((a) => a.id === id)) {
+      this.#store.commit((doc) => { doc.accounts = doc.accounts.filter((a) => a.id !== id); }, t('Remove account'));
+    }
+    this.#emit();
+  }
+
+  /** Sync every account (Sync now). */
+  syncAll(): Promise<void> {
+    return Promise.all(this.accounts().map((a) => this.sync(a.id))).then(() => undefined);
+  }
+
+  /** Sync one account. Never throws: the outcome is its status. */
+  sync(id: string): Promise<void> {
+    const rt = this.#rt.get(id);
+    if (!rt) return Promise.resolve();
+    if (rt.running) { rt.again = true; return rt.running; }
+    const go = async (): Promise<void> => {
+      do {
+        rt.again = false;
+        await this.#run(rt);
+      } while (rt.again && this.#rt.get(id) === rt);
+    };
+    rt.running = go().finally(() => { rt.running = null; });
+    return rt.running;
+  }
+
+  // ─────────────────────────────────────────────────────────── internals
+
+  #emit(): void { for (const fn of this.#listeners) { try { fn(); } catch { /* a listener's own trouble */ } } }
+
+  #set(rt: Rt, state: SyncState, reason: SyncReason = ''): void {
+    let n = 0;
+    for (const id of rt.mail.keys()) if (rt.raws.has(id)) n++;
+    rt.status = { state, reason, at: Date.now(), messages: n };
+    this.#emit();
+  }
+
+  /** Accounts in the document ↔ the engine's: add what is new, drop what went. */
+  #reconcile(): void {
+    const ids = new Set<string>();
+    for (const a of this.accounts()) {
+      if (!a.session) continue;
+      ids.add(a.id);
+      const have = this.#rt.get(a.id);
+      if (have) { have.acct = a; continue; }
+      const rt: Rt = {
+        acct: a, cache: null, boxes: [], mail: new Map(), raws: new Map(),
+        status: { state: 'signedout', reason: '', at: 0, messages: 0 }, running: null, again: false, loaded: false,
+      };
+      this.#rt.set(a.id, rt);
+      void this.#boot(rt);
+    }
+    let gone = false;
+    for (const id of [...this.#rt.keys()]) if (!ids.has(id)) { this.#rt.delete(id); gone = true; }
+    if (gone) this.#project();
+    this.#emit();
+  }
+
+  /** A new account in view: what the cache holds, then a sync if signed in. */
+  async #boot(rt: Rt): Promise<void> {
+    try { await this.#load(rt); } catch { /* an empty cache is still a cache */ }
+    this.#project();
+    let held = false;
+    try { held = !!(await this.#grants.get(rt.acct.id)); } catch { held = false; }
+    if (this.#rt.get(rt.acct.id) !== rt) return;
+    if (held) void this.sync(rt.acct.id);
+    else this.#set(rt, 'signedout');
+  }
+
+  async #openCache(rt: Rt): Promise<AccountCache> {
+    if (!rt.cache) rt.cache = await openCache({ docId: this.#store.doc.docId, accountId: rt.acct.id, sealed: false });
+    return rt.cache;
+  }
+
+  /** Mailboxes, messages and sources from the cache into memory. */
+  async #load(rt: Rt): Promise<void> {
+    const cache = await this.#openCache(rt);
+    rt.boxes = (await cache.mailboxes()).map(toBox);
+    const all = await cache.messages({});
+    rt.mail = new Map(all.map((m) => [m.id, m]));
+    for (const id of [...rt.raws.keys()]) if (!rt.mail.has(id)) rt.raws.delete(id);
+    if (!rt.loaded) {
+      for (const m of all) {
+        if (rt.raws.has(m.id)) continue;
+        const raw = await cache.source(m.id);
+        if (raw !== null) rt.raws.set(m.id, raw);
+      }
+      rt.loaded = true;
+    }
+  }
+
+  #states(): RemoteState[] {
+    const out: RemoteState[] = [];
+    for (const rt of this.#rt.values()) {
+      const mail = [];
+      for (const m of rt.mail.values()) {
+        const raw = rt.raws.get(m.id);
+        if (raw !== undefined) mail.push({ id: m.id, mailboxIds: m.mailboxIds, flags: m.flags, sum: m.sum, raw, receivedAt: m.receivedAt });
+      }
+      out.push({ accountId: rt.acct.id, boxes: rt.boxes, mail });
+    }
+    return out;
+  }
+
+  #project(): void {
+    const states = this.#states();
+    this.#store.project((doc) => project(doc, states));
+  }
+
+  async #run(rt: Rt): Promise<void> {
+    const id = rt.acct.id;
+    const live = () => this.#rt.get(id) === rt;
+    let grant;
+    try { grant = await this.#grants.get(id); } catch { grant = null; }
+    if (!live()) return;
+    if (!grant || !rt.acct.session) { this.#set(rt, 'signedout'); return; }
+    this.#set(rt, 'syncing');
+    try {
+      const o: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, id) };
+      const session = await openSession(o);
+      const client = new JmapClient(session, o);
+      const cache = await this.#openCache(rt);
+
+      // Mailboxes, in full.
+      const mb = await client.mailboxes();
+      if (!live()) return;
+      const had = await cache.mailboxes();
+      const now = new Set(mb.list.map((b) => b.id));
+      const lost = had.filter((b) => !now.has(b.id)).map((b) => b.id);
+      if (lost.length) await cache.removeMailboxes(lost);
+      await cache.putMailboxes(mb.list, mb.state);
+
+      // Messages: what changed, or the newest of each mailbox.
+      let since = await cache.state('email');
+      let full = !since;
+      if (since) {
+        try {
+          for (let round = 0; round < CHANGE_ROUNDS; round++) {
+            const ch = await client.messageChanges(since);
+            if (ch.created.length || ch.updated.length) await cache.putMessages([...ch.created, ...ch.updated]);
+            if (ch.destroyed.length) await cache.removeMessages(ch.destroyed);
+            await cache.setState('email', ch.state);
+            since = ch.state;
+            if (!ch.more) break;
+          }
+        } catch (e) {
+          if (e instanceof JmapError && e.kind === 'state') full = true; else throw e;
+        }
+      }
+      if (full) {
+        const seen = new Map<string, RemoteMessage>();
+        let state = '';
+        for (const b of mb.list) {
+          let pos = 0;
+          while (pos < this.#recent) {
+            const pg = await client.page({ mailboxId: b.id, position: pos, limit: Math.min(PAGE, this.#recent - pos) });
+            if (!state) state = pg.state;
+            for (const m of pg.list) seen.set(m.id, m);
+            pos += pg.list.length;
+            if (!pg.list.length || pos >= pg.total) break;
+          }
+          if (!live()) return;
+        }
+        if (seen.size) await cache.putMessages([...seen.values()]);
+        const stale = (await cache.messages({})).filter((m) => !seen.has(m.id)).map((m) => m.id);
+        if (stale.length) await cache.removeMessages(stale);
+        if (state) await cache.setState('email', state);
+      }
+      await this.#load(rt);
+      rt.boxes = mb.list.map(toBox);
+      this.#project();
+
+      // Sources, a few at a time; the list fills in as they arrive.
+      const need = [...rt.mail.values()].filter((m) => !rt.raws.has(m.id))
+        .sort((a, b) => b.receivedAt - a.receivedAt);
+      let next = 0, since_ = 0;
+      const worker = async () => {
+        while (next < need.length && live()) {
+          const m = need[next++];
+          const raw = await client.source(m.blobId);
+          rt.raws.set(m.id, raw);
+          try { await cache.putSource(m.id, raw); } catch (e) {
+            if (!(e instanceof CacheError)) throw e;   // a full device keeps it in memory only
+          }
+          if (++since_ >= 25) { since_ = 0; this.#project(); }
+        }
+      };
+      await Promise.all(Array.from({ length: SOURCES_AT_ONCE }, worker));
+      if (!live()) return;
+      this.#project();
+      this.#set(rt, 'connected');
+    } catch (e) {
+      if (!live()) return;
+      this.#project();
+      const r = reasonOf(e);
+      this.#set(rt, r.state, r.reason);
+    }
+  }
+}

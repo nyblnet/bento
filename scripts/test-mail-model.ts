@@ -24,6 +24,8 @@
 import assert from 'node:assert/strict';
 import { parseDoc, forFile, emptyDoc, uid, FORMAT, VERSION, type MailDoc, type ParseResult } from '../mail/src/model.ts';
 import { Store } from '../mail/src/store.ts';
+import { project, withoutRemote, isRemoteMessage, type RemoteState } from '../mail/src/remote.ts';
+import { outgoing } from '../mail/src/outgoing.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -444,6 +446,38 @@ H('the store — one step per commit, content undone, identity kept');
     const r = load(base({ accounts: [{ id: 'a1', kind: 'jmap', name: 'Work', session }] }));
     ok(!JSON.stringify(r.doc).includes('SECRET') && !r.repaired.join().includes('SECRET') && r.repaired.some((m) => /carries a sign-in/.test(m)), `a session address with a sign-in in it is dropped and never quoted (${session.replace('SECRET', '…')})`);
   }
+}
+
+{
+  H('mail synced from an account is shown, and never written');
+  const doc = load(base()).doc;
+  const local = JSON.stringify(forFile(doc));
+  const sum = msg().sum;
+  const st = (mail: Array<{ id: string; boxes: string[]; seen?: boolean }>): RemoteState => ({
+    accountId: 'a-work',
+    boxes: [{ id: 'B-in', name: 'Inbox', role: 'inbox', parentId: null, sort: 1 }, { id: 'B-arc', name: 'Archive', role: 'archive', parentId: null, sort: 2 },
+            { id: 'B-p', name: 'Projects', role: '', parentId: 'B-arc', sort: 3 }],
+    mail: mail.map((m) => ({ id: m.id, mailboxIds: m.boxes, flags: { seen: !!m.seen }, sum: { ...sum, subject: m.id }, raw: `Subject: ${m.id}\r\n\r\nx\r\n`, receivedAt: 5 })),
+  });
+  const where = (d: MailDoc, id: string) => d.folders.find((f) => f.messages.some((m) => m.id === `r:a-work:${id}`));
+  const store = new Store(doc);
+  store.project((d) => project(d, [st([{ id: 'E1', boxes: ['B-in'] }, { id: 'E2', boxes: ['B-p', 'B-arc'] }, { id: 'E3', boxes: ['B-in', 'B-arc'] }])]));
+  ok(where(store.doc, 'E1')?.role === 'inbox' && where(store.doc, 'E3')?.role === 'inbox' && where(store.doc, 'E2')?.name === 'Projects',
+    'by role into the document\'s own folders; a mailbox with no role is a folder; the inbox wins over the archive');
+  ok(!store.dirty && !store.canUndo, 'putting it in is not an edit: no undo step, not unsaved');
+  ok(JSON.stringify(outgoing('doc', store.doc)) === local, 'what is written is the document as it was, byte for byte: no synced mail, no folder made for it');
+  store.commit((d) => { const f = where(d, 'E1')!; const m = f.messages.find((x) => x.id === 'r:a-work:E1')!; f.messages = f.messages.filter((x) => x !== m); d.folders.find((x) => x.role === 'archive')!.messages.push(m); }, 'Archive');
+  store.project((d) => project(d, [st([{ id: 'E1', boxes: ['B-in'] }, { id: 'E2', boxes: ['B-p', 'B-arc'] }, { id: 'E3', boxes: ['B-arc'], seen: true }])]));
+  ok(where(store.doc, 'E1')?.role === 'archive', 'a sync leaves a message where the person filed it here');
+  ok(where(store.doc, 'E3')?.role === 'archive' && store.doc.folders.flatMap((f) => f.messages).find((m) => m.id === 'r:a-work:E3')?.flags.seen === true, 'and follows the server\'s own moves and flags');
+  ok(JSON.stringify({ ...outgoing('doc', store.doc), modified: '' }) === JSON.stringify({ ...JSON.parse(local), modified: '' }), 'still nothing of it in what is written, after an edit to it');
+  store.project((d) => project(d, []));
+  ok(!store.doc.folders.some((f) => f.messages.some((m) => isRemoteMessage(m.id))) && !store.doc.folders.some((f) => f.name === 'Projects'), 'an account gone takes its mail and its folders out of view');
+  store.undo();
+  ok(store.doc.folders.some((f) => f.messages.some((m) => m.id === 'r:a-work:E1')) && JSON.stringify({ ...outgoing('doc', store.doc), modified: '' }) === JSON.stringify({ ...JSON.parse(local), modified: '' }),
+    'an undo that brings back a snapshot holding synced mail: still recognised, still not written');
+  const plain = load(base()).doc;
+  same(withoutRemote(plain), plain, 'a document with nothing synced is written as it is');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);
