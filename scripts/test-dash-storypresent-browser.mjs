@@ -81,6 +81,8 @@ writeFileSync(FILE, spliced)
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 860 }, reducedMotion: 'reduce' })
+  // Short waits: a missing surface is a FAIL in seconds, not a 30 s hang.
+  ctx.setDefaultTimeout(6000)
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -236,6 +238,8 @@ try {
   ok(await page.locator('.ds-overlay').count() === 0, 'Escape ends it')
 
   ok(errors.length === 0, `no page errors${errors.length ? ' — ' + errors.join('; ') : ''}`)
+} catch (e) {
+  ok(false, `the rig could not continue: ${String(e?.message || e).split('\n')[0]}`)
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })
