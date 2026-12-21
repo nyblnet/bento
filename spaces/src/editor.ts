@@ -3779,12 +3779,13 @@ export class Editor {
     // AN EQUATION'S SOURCE IS TEXT TOO, with one difference: ⏎ is DONE (the
     // caret goes on to the next line of the page) and ⇧⏎ is the newline a
     // multi-line formula needs — the keys its hint line shows. Esc closes it.
-    if (b.type === 'math' && e.key === 'Enter' && !e.shiftKey && !mod) { e.preventDefault(); this.leaveMath(cur.id); return }
+    // (never while an input method is composing: its ⏎ picks a candidate)
+    if (b.type === 'math' && e.key === 'Enter' && !e.shiftKey && !mod && !e.isComposing) { e.preventDefault(); this.leaveMath(cur.id); return }
     if (b.type === 'math' && e.key === 'Escape') { e.preventDefault(); cur.host.blur(); return }
     if (b.type === 'code' || b.type === 'math') {
       // Shift is not a modifier here: there is no "soft break" in source code,
       // so both Enters are the same newline.
-      if (e.key === 'Enter') { e.preventDefault(); insertText('\n'); return }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); insertText('\n'); return }
       if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey) insertText('  '); return }
       if (e.key === '/' || e.key === '[') return
       if (markKey(e, mod)) { e.preventDefault(); return }
