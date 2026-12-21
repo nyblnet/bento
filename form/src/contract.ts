@@ -133,7 +133,8 @@ export const CODE_PREFIX = 'bento-form-response:1:'
 //   perDay(responses): Timeline     responses per day by the respondent's
 //                                   clock (read in the viewer's time zone),
 //                                   gaps filled with zero; by month when the
-//                                   span is longer than a year
+//                                   span is longer than a year, by year past
+//                                   twenty; years outside 0001..9999 left out
 //   histogram(nums): Bin[]          number answers in columns: one per value
 //                                   for a few whole numbers, else 4..10 even
 //                                   bins of a round width
@@ -167,7 +168,7 @@ export interface Bin { lo: number; hi: number; n: number }
 /** Net Promoter Score of a 0..10 scale: promoters 9-10, passives 7-8,
  *  detractors 0-6; score = % promoters - % detractors (-100..100). */
 export interface Nps { promoters: number; passives: number; detractors: number; score: number }
-export interface Timeline { unit: 'day' | 'month'; bins: { key: string; n: number }[] }
+export interface Timeline { unit: 'day' | 'month' | 'year'; bins: { key: string; n: number }[] }
 
 export interface OptionCount { id: string; label: string; n: number }
 /** ranking: one option's average position (1 = first). */

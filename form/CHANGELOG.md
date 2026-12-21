@@ -22,7 +22,11 @@ bento/form has not been released yet.
   for a 0..10 scale (the number, a stacked bar and the three groups in
   words), a small bar per ranked option, and a heatmap for a grid. A
   responses-per-day timeline leads the summary, labelled as the
-  respondent's clock. Light and dark each have their own colour steps.
+  respondent's clock (by month past a year, by year past twenty). Light and
+  dark each have their own colour steps; right to left, the charts read from
+  the right. A stranger's answer or clock can be any finite number, so a
+  number answer of 1e20 or 1e308 still gives a few columns and a clock off
+  by millennia is left out of the timeline, rather than hanging Results.
   A filter narrows Results by date range, by one answer ("Pet is Dog",
   "Drinks includes Tea") and with or without test responses (left out by
   default), says "Showing N of M responses", and applies to the summary, the

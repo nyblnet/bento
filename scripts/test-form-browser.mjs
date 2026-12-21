@@ -1399,6 +1399,41 @@ try {
       return { over, small, scroll: document.documentElement.scrollWidth <= window.innerWidth }
     })
     ok(phone.over === 0 && phone.small.length === 0 && phone.scroll, `at 390 px the filter and the pager fit, every control at least 44 px tall (${JSON.stringify(phone)})`)
+
+    // right to left, the charts read from the right like the bar lists beside them (measured, not a style read)
+    await res.setViewportSize({ width: 1280, height: 900 })
+    const xsOf = () => res.evaluate(() => {
+      const mid = (e) => { const b = e.getBoundingClientRect(); return Math.round(b.left + b.width / 2) }
+      const time = [...document.querySelectorAll('#fm-panel-results .fm-res-time .fm-ch-bar')].map(mid)
+      const nps = [...document.querySelectorAll('#fm-panel-results .fm-res-nps .fm-ch-part')].map(mid)
+      return { time, nps }
+    })
+    await tabIn('Summary').click()
+    const ltrXs = await xsOf()
+    await res.evaluate(() => { document.documentElement.dir = 'rtl' })
+    await tabIn('Responses').click()
+    await tabIn('Summary').click()
+    const rtlXs = await xsOf()
+    await res.evaluate(() => { document.documentElement.dir = 'ltr' })
+    const rising = (a) => a.length > 1 && a.every((x, i) => i === 0 || x > a[i - 1])
+    const falling = (a) => a.length > 1 && a.every((x, i) => i === 0 || x < a[i - 1])
+    ok(rising(ltrXs.time) && rising(ltrXs.nps) && falling(rtlXs.time) && falling(rtlXs.nps),
+      `the first day and the detractors sit at the reading side: left to right, then right to left (${JSON.stringify({ ltrXs, rtlXs })})`)
+
+    // a stranger's number and clock can be anything finite: 1e20 and the year 255,000 must not hang or break Results
+    const wild = []
+    wild.push(encodeCode(await seal({ rid: 'wild1', at: 8e15, rev: 'r', answers: { age: 1e20 } }, { docId: made.docId, pub: made.pub })))
+    wild.push(encodeCode(await seal({ rid: 'wild2', at: -8e15, rev: 'r', answers: { age: -1e308 } }, { docId: made.docId, pub: made.pub })))
+    const shownBefore = Number(/Showing (\d+)/.exec(await showing())?.[1])
+    const wildGot = await res.evaluate((c) => window.bento.importResponses(c), wild)
+    const t0 = Date.now()
+    const wildView = await res.evaluate(() => {
+      const sec = [...document.querySelectorAll('#fm-panel-results .fm-res-q')].find((s) => s.querySelector('.fm-res-q-h')?.textContent === 'Age')
+      const bars = [...(sec?.querySelectorAll('.fm-ch-bar') ?? [])].filter((e) => e.getBoundingClientRect().height > 0).length
+      return { bars, days: document.querySelectorAll('#fm-panel-results .fm-res-time .fm-ch-col').length, showing: document.querySelector('#fm-panel-results .fm-res-showing')?.textContent ?? '' }
+    })
+    ok(wildGot.added === 2 && Date.now() - t0 < 4000 && wildView.bars >= 1 && wildView.bars <= 11 && wildView.days === 4 && wildView.showing.includes(`Showing ${shownBefore + 2} of`),
+      `an answer of 1e20 or -1e308 and a clock 250,000 years off: Results still draws, a few columns, the timeline its four days (${JSON.stringify(wildView)})`)
     } catch (e) {
       ok(false, `results: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
     }

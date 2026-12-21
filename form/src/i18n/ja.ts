@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Responses per year": "年別の回答数",
   "% promoters minus % detractors": "推奨者の割合 − 批判者の割合",
   "Answer": "回答",
   "Any question": "すべての質問",

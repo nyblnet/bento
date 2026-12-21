@@ -459,29 +459,38 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       li.append(dot, p.text)
       legend.append(li)
     }
-    box.append(head, chartBox(stacked(parts.map((p) => ({ n: p.n, cls: p.cls, tip: p.text })))), legend,
+    box.append(head, chartBox(stacked(parts.map((p) => ({ n: p.n, cls: p.cls, tip: p.text })), { rtl: rtl() })), legend,
       h('p', 'fm-res-dim', t('% promoters minus % detractors')))
     return box
   }
+
+  /** Right to left the charts read from the right, as the bar lists do
+   *  (charts.ts rule 5). Read at each paint: the page's direction can change. */
+  const rtl = (): boolean => getComputedStyle(root).direction === 'rtl'
 
   /** Responses per day (or month), by the respondent's clock, over the top. */
   function timelineSection(rs: Response[]): HTMLElement | null {
     const line = perDay(rs)
     if (!line.bins.length) return null
     const sec = h('section', 'fm-res-q fm-res-time')
-    const byDay = line.unit === 'day'
+    const unit = line.unit
     const name = (key: string): string => {
       const [y, m, d] = key.split('-').map(Number)
-      const date = new Date(y, m - 1, d || 1)
-      return byDay
+      // setFullYear: the Date constructor reads a year under 100 as 19xx
+      const date = new Date(2000, 0, 1)
+      date.setFullYear(y, (m || 1) - 1, d || 1)
+      return unit === 'day'
         ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-        : date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+        : unit === 'month'
+          ? date.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+          : date.toLocaleDateString(undefined, { year: 'numeric' })
     }
     const top = line.bins.reduce((a, b) => (b.n > a.n ? b : a))
     sec.append(
-      h('h3', 'fm-res-q-h', byDay ? t('Responses per day') : t('Responses per month')),
+      h('h3', 'fm-res-q-h', unit === 'day' ? t('Responses per day') : unit === 'month' ? t('Responses per month') : t('Responses per year')),
       h('p', 'fm-res-dim', t("By the respondent's clock, which this file cannot check. Busiest: {when} ({n}).", { when: name(top.key), n: top.n })),
       chartBox(columns(line.bins.map((b) => ({ n: b.n, label: name(b.key) })), {
+        rtl: rtl(),
         height: 120,
         label: t('{n} responses from {first} to {last}', { n: rs.length, first: name(line.bins[0].key), last: name(line.bins[line.bins.length - 1].key) }),
       })),
@@ -525,9 +534,9 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
         if (type === 'multi') {
           // most chosen first; the list under it keeps the form's order
           const order = [...s.counts].sort((a, b) => b.n - a.n)
-          sec.append(chartBox(columns(order.map((c) => ({ n: c.n, label: countLabel(s.item, c), tip: `${countLabel(s.item, c)}: ${c.n}` })))))
+          sec.append(chartBox(columns(order.map((c) => ({ n: c.n, label: countLabel(s.item, c), tip: `${countLabel(s.item, c)}: ${c.n}` })), { rtl: rtl() })))
         } else if (type === 'scale' || type === 'rating') {
-          sec.append(chartBox(columns(s.counts.map((c) => ({ n: c.n, label: c.label })), { ticks: 'all' })))
+          sec.append(chartBox(columns(s.counts.map((c) => ({ n: c.n, label: c.label })), { ticks: 'all', rtl: rtl() })))
         }
         sec.append(bars(s.item, s.counts, s.answered))
       }
@@ -535,6 +544,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     if (s.bins?.length) {
       const range = (b: { lo: number; hi: number }): string => (b.lo === b.hi ? fmt(b.lo) : `${fmt(b.lo)}–${fmt(b.hi)}`)
       sec.append(chartBox(columns(s.bins.map((b) => ({ n: b.n, label: range(b) })), {
+        rtl: rtl(),
         label: s.bins.map((b) => t('{range}: {n}', { range: range(b), n: b.n })).join(', '),
       })))
     }

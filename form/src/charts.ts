@@ -18,6 +18,8 @@
 //      dark take their own steps of the same hues.
 //   4. SIZES ARE THE PAGE'S. No viewBox scaling on the bar charts: x is in
 //      percent, y in pixels, so text stays its size on a phone.
+//   5. RIGHT TO LEFT, A CHART READS FROM THE RIGHT like the bar lists beside
+//      it (`rtl`): the first column or part is drawn at the right edge.
 
 const NS = 'http://www.w3.org/2000/svg'
 
@@ -96,7 +98,7 @@ export interface Column {
 
 /** Vertical columns from one baseline, a column per entry, one scale. The
  *  count sits over each column when there are few enough to read. */
-export function columns(cols: Column[], o: { height?: number; label?: string; ticks?: 'all' | 'ends' } = {}): SVGSVGElement {
+export function columns(cols: Column[], o: { height?: number; label?: string; ticks?: 'all' | 'ends'; rtl?: boolean } = {}): SVGSVGElement {
   const k = Math.max(1, cols.length)
   const H = o.height ?? 140
   const values = k <= 16
@@ -108,6 +110,8 @@ export function columns(cols: Column[], o: { height?: number; label?: string; ti
   // a few columns stay slim instead of stretching across a wide page
   svg.style.maxWidth = `${Math.max(240, k * 72)}px`
   const slot = 100 / k
+  // rule 5: the slot a column sits in, counted from the reading side
+  const at = (i: number): number => (o.rtl ? k - 1 - i : i)
   const fill = k <= 12 ? 0.62 : k <= 40 ? 0.78 : 0.88
   const all = (o.ticks ?? (k <= 14 ? 'all' : 'ends')) === 'all'
   const ticks = all ? cols.map((_, i) => i) : [...new Set([0, Math.floor((k - 1) / 2), k - 1])]
@@ -118,23 +122,25 @@ export function columns(cols: Column[], o: { height?: number; label?: string; ti
     const bh = c.n > 0 ? Math.max(2, (c.n / max) * ph) : 0
     const g = titled(el('g', { class: `fm-ch-col ${c.cls ?? ''}`.trim() }), c.tip ?? `${c.label}: ${c.n}`)
     // the hit target is the whole slot, taller and wider than the mark
-    g.append(el('rect', { x: pct(i * slot), width: pct(slot), y: 0, height: top + ph, class: 'fm-ch-hit' }))
+    g.append(el('rect', { x: pct(at(i) * slot), width: pct(slot), y: 0, height: top + ph, class: 'fm-ch-hit' }))
     if (bh) {
       g.append(el('rect', {
-        x: pct(i * slot + (slot * (1 - fill)) / 2), width: pct(slot * fill),
+        x: pct(at(i) * slot + (slot * (1 - fill)) / 2), width: pct(slot * fill),
         y: top + ph - bh, height: bh, rx: Math.min(3, bh / 2), class: 'fm-ch-bar',
       }))
     }
     if (values) {
-      const v = el('text', { x: pct(i * slot + slot / 2), y: top + ph - bh - 5, 'text-anchor': 'middle', class: 'fm-ch-val' })
+      const v = el('text', { x: pct(at(i) * slot + slot / 2), y: top + ph - bh - 5, 'text-anchor': 'middle', class: 'fm-ch-val' })
       v.textContent = String(c.n)
       g.append(v)
     }
     svg.append(g)
   })
   for (const i of ticks) {
-    const edge = !all && k > 1 ? (i === 0 ? 'start' : i === k - 1 ? 'end' : 'middle') : 'middle'
-    const x = edge === 'start' ? i * slot : edge === 'end' ? (i + 1) * slot : i * slot + slot / 2
+    // the end labels hug the chart's own edges; SVG anchors are left / right
+    const j = at(i)
+    const edge = !all && k > 1 ? (j === 0 ? 'start' : j === k - 1 ? 'end' : 'middle') : 'middle'
+    const x = edge === 'start' ? j * slot : edge === 'end' ? (j + 1) * slot : j * slot + slot / 2
     const tx = el('text', { x: pct(x), y: H - 6, 'text-anchor': edge, class: 'fm-ch-tick' })
     tx.textContent = all ? shorten(cols[i].label, chars) : cols[i].label
     svg.append(tx)
@@ -146,7 +152,7 @@ export function columns(cols: Column[], o: { height?: number; label?: string; ti
 
 /** One bar split into parts by share, in order, with a hair of surface
  *  between them. */
-export function stacked(parts: { n: number; cls: string; tip?: string }[]): SVGSVGElement {
+export function stacked(parts: { n: number; cls: string; tip?: string }[], o: { rtl?: boolean } = {}): SVGSVGElement {
   const svg = describe(el('svg', { class: 'fm-ch fm-ch-stack', width: '100%', height: 16 }))
   const total = parts.reduce((a, p) => a + p.n, 0)
   if (!total) return svg
@@ -156,7 +162,8 @@ export function stacked(parts: { n: number; cls: string; tip?: string }[]): SVGS
   for (const p of parts) {
     if (p.n <= 0) continue
     const w = (p.n / total) * 100
-    svg.append(titled(el('rect', { x: pct(at), width: pct(Math.max(0.2, w - gap)), y: 0, height: 16, rx: 3, class: `fm-ch-part ${p.cls}` }), p.tip))
+    const width = Math.max(0.2, w - gap)
+    svg.append(titled(el('rect', { x: pct(o.rtl ? 100 - at - width : at), width: pct(width), y: 0, height: 16, rx: 3, class: `fm-ch-part ${p.cls}` }), p.tip))
     at += w
   }
   return svg

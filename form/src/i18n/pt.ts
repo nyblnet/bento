@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Responses per year": "Respostas por ano",
   "% promoters minus % detractors": "% de promotores menos % de detratores",
   "Answer": "Resposta",
   "Any question": "Qualquer pergunta",

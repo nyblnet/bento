@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Responses per year": "每年回复数",
   "% promoters minus % detractors": "推荐者百分比减去贬损者百分比",
   "Answer": "答案",
   "Any question": "任意问题",

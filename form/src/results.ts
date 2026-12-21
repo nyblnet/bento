@@ -81,31 +81,46 @@ export function filterResponses(doc: FormDoc, f: ResultsFilter = {}): Response[]
 
 // ───────────────────────────────────────────────────────────────── charts' numbers
 
-/** Days in a timeline before it is drawn by month instead. */
+/** Days in a timeline before it is drawn by month instead, and months
+ *  before it is drawn by year. */
 const MAX_DAYS = 366
+const MAX_MONTHS = 240
 
 /** Responses per day by the respondent's clock (rule: it is THEIR clock, so a
  *  wrong one puts a response on a wrong day; it is shown, never trusted).
- *  From the first day to the last, every day in between included at zero. */
+ *  From the first day to the last, every day in between included at zero; by
+ *  month past a year, by year past twenty. A time outside the years 0001..9999
+ *  is left out of the timeline (one stranger's clock must not make it a
+ *  million columns long). */
 export function perDay(rs: Response[]): Timeline {
-  const days = rs.map((r) => localDay(r.at)).filter(Boolean).sort()
+  const days = rs.map((r) => localDay(r.at)).filter((d) => DAY.test(d) && d >= '0001').sort()
   if (!days.length) return { unit: 'day', bins: [] }
   const n = new Map<string, number>()
   const [y0, m0, d0] = days[0].split('-').map(Number)
   const [y1, m1, d1] = days[days.length - 1].split('-').map(Number)
-  const span = Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y0, m0 - 1, d0)) / 86_400_000) + 1
-  const unit = span > MAX_DAYS ? 'month' : 'day'
-  for (const d of days) { const k = unit === 'day' ? d : d.slice(0, 7); n.set(k, (n.get(k) ?? 0) + 1) }
+  // setUTCFullYear, not Date.UTC: that one reads a year under 100 as 19xx
+  const utc = (y: number, m: number, d: number): number => new Date(0).setUTCFullYear(y, m - 1, d)
+  const start = utc(y0, m0, d0)
+  const span = Math.round((utc(y1, m1, d1) - start) / 86_400_000) + 1
+  const months = (y1 - y0) * 12 + (m1 - m0) + 1
+  const unit = span <= MAX_DAYS ? 'day' : months <= MAX_MONTHS ? 'month' : 'year'
+  const keyOf = (d: string): string => (unit === 'day' ? d : unit === 'month' ? d.slice(0, 7) : d.slice(0, 4))
+  for (const d of days) { const k = keyOf(d); n.set(k, (n.get(k) ?? 0) + 1) }
   const bins: { key: string; n: number }[] = []
   if (unit === 'day') {
     for (let i = 0; i < span; i++) {
-      const d = new Date(Date.UTC(y0, m0 - 1, d0 + i))
+      const d = new Date(start + i * 86_400_000)
       const k = `${String(d.getUTCFullYear()).padStart(4, '0')}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
       bins.push({ key: k, n: n.get(k) ?? 0 })
     }
-  } else {
+  } else if (unit === 'month') {
     for (let y = y0, m = m0; y < y1 || (y === y1 && m <= m1); m === 12 ? (y++, m = 1) : m++) {
       const k = `${String(y).padStart(4, '0')}-${pad(m)}`
+      bins.push({ key: k, n: n.get(k) ?? 0 })
+    }
+  } else {
+    for (let y = y0; y <= y1; y++) {
+      const k = String(y).padStart(4, '0')
       bins.push({ key: k, n: n.get(k) ?? 0 })
     }
   }
@@ -119,17 +134,41 @@ function niceStep(raw: number): number {
   return 10 * p
 }
 
-const tidy = (x: number): number => Number(x.toPrecision(12))
+/** Edges that read well: `x` rounded to the decimals step `w` has, when that
+ *  is a sane number of decimals; else as it is. */
+function roundTo(x: number, w: number): number {
+  const dec = -Math.floor(Math.log10(w))
+  if (dec <= 0) return Math.round(x / w) * w
+  return dec <= 100 ? Number(x.toFixed(dec)) : x
+}
+
+/** Every edge finite and each one past the last, so no column is empty of
+ *  width (a stranger's answer can be any finite number, 1e308 or 5e-324). */
+const sane = (edges: number[]): boolean => edges.every((e, i) => Number.isFinite(e) && (i === 0 || e > edges[i - 1]))
+
+/** Columns from edges: x goes in the column `at(x)` says, clamped. */
+function fill(edges: number[], xs: number[], at: (x: number) => number): Bin[] {
+  const out: Bin[] = []
+  for (let i = 0; i + 1 < edges.length; i++) out.push({ lo: edges[i], hi: edges[i + 1], n: 0 })
+  for (const x of xs) {
+    const i = at(x)
+    out[Math.min(out.length - 1, Math.max(0, Number.isFinite(i) ? i : 0))].n++
+  }
+  return out
+}
 
 /** Number answers in columns. A few whole numbers (12 or fewer values from
- *  lowest to highest) get a column each; otherwise 4..10 columns of a round
- *  width, the last one closed at both ends. */
+ *  lowest to highest) get a column each; otherwise up to 10 columns of a round
+ *  width, the last one closed at both ends. Any finite numbers, however far
+ *  apart or close together, give at most 11 columns: never a hang, never a
+ *  throw (rule 2: the answers are a stranger's). */
 export function histogram(nums: number[]): Bin[] {
   const xs = nums.filter((x) => Number.isFinite(x))
   if (!xs.length) return []
   let lo = Infinity, hi = -Infinity
   for (const x of xs) { if (x < lo) lo = x; if (x > hi) hi = x }
-  if (xs.every(Number.isInteger) && hi - lo < 12) {
+  // safe integers only: past 2^53 a `v++` stops moving
+  if (xs.every(Number.isSafeInteger) && hi - lo < 12) {
     const out: Bin[] = []
     for (let v = lo; v <= hi; v++) out.push({ lo: v, hi: v, n: 0 })
     for (const x of xs) out[x - lo].n++
@@ -137,16 +176,27 @@ export function histogram(nums: number[]): Bin[] {
   }
   if (lo === hi) return [{ lo, hi, n: xs.length }]
   const k = Math.min(10, Math.max(4, Math.ceil(Math.log2(xs.length)) + 1))
-  const w = niceStep((hi - lo) / k)
-  const start = tidy(Math.floor(lo / w) * w)
-  const count = Math.max(1, Math.ceil(tidy((hi - start) / w)))
-  const out: Bin[] = []
-  for (let i = 0; i < count; i++) out.push({ lo: tidy(start + i * w), hi: tidy(start + (i + 1) * w), n: 0 })
-  for (const x of xs) {
-    const i = Math.min(count - 1, Math.max(0, Math.floor(tidy((x - start) / w))))
-    out[i].n++
+  // a round width, when the span and its steps are numbers this machine can hold apart
+  const span = hi - lo
+  if (Number.isFinite(span)) {
+    const w = niceStep(span / k)
+    const start = roundTo(Math.floor(lo / w) * w, w)
+    const count = Math.max(1, Math.ceil(Number(((hi - start) / w).toPrecision(12))))
+    if (w > 0 && Number.isFinite(w) && count <= k + 1) {
+      const edges: number[] = []
+      for (let i = 0; i <= count; i++) edges.push(roundTo(start + i * w, w))
+      if (sane(edges) && edges[0] <= lo && edges[count] >= hi) {
+        return fill(edges, xs, (x) => Math.floor(Number(((x - start) / w).toPrecision(12))))
+      }
+    }
   }
-  return out
+  // else k even columns, worked in halves so ±1e308 stays finite
+  const w = hi / k - lo / k
+  const edges: number[] = [lo]
+  for (let i = 1; i < k; i++) edges.push(lo * (1 - i / k) + hi * (i / k))
+  edges.push(hi)
+  if (!(w > 0) || !sane(edges)) return [{ lo, hi, n: xs.length }]
+  return fill(edges, xs, (x) => Math.floor(x / w - lo / w))
 }
 
 /** The Net Promoter Score of a 0..10 scale's answers. */

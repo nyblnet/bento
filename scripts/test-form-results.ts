@@ -372,6 +372,23 @@ H('the numbers behind the charts')
   ok(dec.every((b) => String(b.lo).length < 8 && String(b.hi).length < 8) && dec.reduce((a, b) => a + b.n, 0) === 5, `decimals: tidy edges (${J(dec)})`)
   ok(histogram([1, Number.NaN, Infinity, 2]).reduce((a, b) => a + b.n, 0) === 2, 'what is not a finite number is not counted')
 
+  // a stranger's number can be any finite number: never a hang, a throw or a column of no width
+  const wild = [[1e20], [1e20, 1e20 + 1e5], [-1e308, 1e308], [-Number.MAX_VALUE, 0, Number.MAX_VALUE], [-5e-324, 5e-324], [0, 1e-320], [1e15, 1e15 + 3.5], [2 ** 53, 2 ** 53 + 2]]
+  const wildOk = wild.map((xs) => {
+    try {
+      const b = histogram(xs)
+      return b.length >= 1 && b.length <= 11 && b.reduce((a, x) => a + x.n, 0) === xs.length
+        && b.every((x, i) => Number.isFinite(x.lo) && Number.isFinite(x.hi) && x.lo <= x.hi && (i === 0 || x.lo >= b[i - 1].hi) && (b.length === 1 || x.lo < x.hi))
+    } catch { return false }
+  })
+  ok(wildOk.every(Boolean), `histogram: huge, tiny and far-apart answers give a few finite columns holding every answer (${J(wildOk)})`)
+  const big = perDay([r('a', at(1)), r('b', 1e15), r('c', -8.64e15), r('d', 8.64e15)])
+  ok(big.unit === 'day' && big.bins.length === 1 && big.bins[0].n === 1, `a clock past the year 9999 (or before 0001) is left out of the timeline, not drawn as a million columns (${big.unit} ${big.bins.length})`)
+  const ages2 = perDay([r('a', at(1)), r('b', new Date(1980, 0, 1, 12).getTime())])
+  ok(ages2.unit === 'year' && ages2.bins.length === 47 && ages2.bins[0].key === '1980' && ages2.bins[46].key === '2026' && ages2.bins[46].n === 1, `past twenty years: by year (${ages2.unit} ${ages2.bins.length})`)
+  const y50 = new Date(2000, 0, 1, 12); y50.setFullYear(50)
+  ok(J(perDay([r('a', y50.getTime())]).bins) === J([{ key: '0050-01-01', n: 1 }]), 'a year under 100 is that year, not 19xx')
+
   ok(J(nps([10, 9, 9, 8, 7, 6, 0, 3, 10, 5])) === J({ promoters: 4, passives: 2, detractors: 4, score: 0 }), 'NPS: 9-10 promote, 7-8 pass, 0-6 detract')
   ok(nps([10, 9, 9, 9, 9, 8, 7, 6, 0, 1]).score === 20 && nps([9]).score === 100 && nps([6]).score === -100 && nps([7]).score === 0 && nps([]).score === 0,
     'NPS = % promoters - % detractors, from -100 to 100')
