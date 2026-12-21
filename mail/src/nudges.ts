@@ -7,8 +7,10 @@
 //
 //   WAITING ON THEM ('sent'): the conversation's newest message is one I sent
 //   (filed in Sent, or from one of my addresses), not a draft, to someone
-//   other than me who is not an automated address, at least `sentDays`
-//   calendar days ago. Nothing anyone else wrote is newer, by construction.
+//   other than me who is not an automated address, in a conversation with no
+//   list or machine mail in it (a post to a mailing list waits on no one), at
+//   least `sentDays` calendar days ago. Nothing anyone else wrote is newer, by
+//   construction.
 //
 //   WAITING ON ME ('received'): the newest message is from a person (no
 //   List-Id, List-Unsubscribe, Auto-Submitted, Precedence bulk/list/junk, and
@@ -207,6 +209,8 @@ export function findNudges(index: ThreadIndex, o: NudgeOptions, automatedOf: (m:
       if (!to.length || to.every(robotAddress)) continue;
       const key = conversationKey(th);
       if (o.dismissed.has(key)) continue;
+      // a reply to a list, or to a machine, is not waiting on a person
+      if (th.items.some((it) => !it.msg.flags.draft && automatedOf(it.msg))) continue;
       out.push({ thread: th, kind: 'sent', key, days });
     } else {
       if (days < replyDays) continue;

@@ -12,7 +12,9 @@
 //   - Shift+D on the conversation under the cursor dismisses it: the
 //     dismissal is in what a save writes (serialize), ⌘Z brings it back;
 //   - the × on the line dismisses too; e on a follow-up with nothing in the
-//     inbox dismisses it and never moves mail out of Sent;
+//     inbox dismisses it and never moves mail out of Sent; e on a follow-up
+//     whose conversation has inbox mail archives that mail and dismisses the
+//     nudge in one undo step, so the row does not stay behind at the top;
 //   - the sheet lists the key; nothing is requested; no page error.
 import { buildMessage, summarize } from '../mail/src/mime.ts'
 
@@ -122,6 +124,34 @@ try {
   const off = await subjects()
   ok(JSON.stringify(off) === JSON.stringify(base) && (await lines()).every((l) => !l), `off: the inbox is exactly as before (${JSON.stringify(off)})`)
   ok(await p.locator('.mv-side-nudges').count() === 0, 'and the Follow up list is gone')
+
+  H('e on a follow-up whose conversation is in the inbox: archived and off the list, one undo')
+  await p.evaluate(({ inbox, sent }) => {
+    const d = JSON.parse(window.bento.serialize())
+    for (const f of d.folders) f.messages = []
+    delete d.nudges
+    d.folders.find((f) => f.role === 'inbox').messages.push(...inbox)
+    d.folders.find((f) => f.role === 'sent').messages.push(...sent)
+    window.bento.loadDoc(JSON.stringify(d))
+  }, {
+    inbox: [stored('c1', { from: 'frank@example.org', subject: 'Contract', text: 'Can you sign?\n', at: NOW - 8 * DAY, mid: 'c1@example.net' }),
+      stored('i3', { subject: 'Lunch notes', at: NOW - 1 * DAY })],
+    sent: [stored('c2', { from: ME, to: ['frank@example.org'], subject: 'Re: Contract', text: 'Signed. Any news?\n', at: NOW - 4 * DAY, mid: 'c2@example.net', irt: 'c1@example.net', refs: ['c1@example.net'] })],
+  })
+  await p.keyboard.press(`${mod}+,`)
+  await p.locator('.m-prefs input[type="checkbox"]').check()
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-nudge').first().waitFor()
+  ok(JSON.stringify(await subjects()) === JSON.stringify(['Contract', 'Lunch notes']) && (await lines())[0] === 'Sent 4 days ago · no reply', `the conversation I answered is at the top (${JSON.stringify(await subjects())})`)
+  await blur()
+  for (let i = 0; i < 3; i++) await p.keyboard.press('k')
+  await p.keyboard.press('e')
+  const folderOf = (id) => p.evaluate((id) => JSON.parse(window.bento.serialize()).folders.find((f) => f.messages.some((m) => m.id === id))?.role, id)
+  ok(JSON.stringify(await subjects()) === JSON.stringify(['Lunch notes']), `e: the row leaves the inbox, not left behind as a follow-up (${JSON.stringify(await subjects())})`)
+  ok(await folderOf('c1') === 'archive' && await folderOf('c2') === 'sent' && JSON.stringify((await saved())?.dismissed) === JSON.stringify(['c1@example.net']),
+    `its inbox mail is archived, Sent untouched, the nudge dismissed (${await folderOf('c1')}, ${await folderOf('c2')}, ${JSON.stringify(await saved())})`)
+  await p.keyboard.press(`${mod}+z`)
+  ok(await folderOf('c1') === 'inbox' && (await subjects())[0] === 'Contract' && (await lines())[0] === 'Sent 4 days ago · no reply', 'one ⌘Z brings back both the mail and the nudge')
 
   ok(requests.length === 0, `nothing was requested (${JSON.stringify(requests)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)

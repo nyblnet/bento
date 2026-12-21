@@ -129,6 +129,15 @@ H('newsletters and machines are never nudged');
     const m = ask('q1', NOW - 6 * DAY, { subject: 'Your weekly digest: what did you miss?', ...extra });
     ok(automated(m) && run(box([m])).length === 0, `${what}: never nudged`);
   }
+  {
+    // my reply to a mailing-list post: the list address is not noreply-style, but nobody owes me an answer
+    const post = msg({ id: 'l1', from: 'bo@example.org', to: ['dev@lists.example.org'], mid: 'l1@x', at: NOW - 9 * DAY, head: 'List-Id: Dev <dev.lists.example.org>\r\n' });
+    const re = mine('l2', NOW - 5 * DAY, { to: ['dev@lists.example.org'], mid: 'l2@x', irt: 'l1@x', refs: ['l1@x'] });
+    ok(run(box([post], [re])).length === 0, 'my reply to a list conversation is not nudged as waiting on them');
+    const robot = msg({ id: 'b1', from: 'billing@shop.example', mid: 'b1@x', at: NOW - 9 * DAY, head: 'Auto-Submitted: auto-generated\r\n' });
+    const re2 = mine('b2', NOW - 5 * DAY, { to: ['billing@shop.example'], mid: 'b2@x', irt: 'b1@x', refs: ['b1@x'] });
+    ok(run(box([robot], [re2])).length === 0, 'nor my reply to a machine\'s mail');
+  }
   ok(!automated(ask('q1', NOW - 6 * DAY, { head: 'Auto-Submitted: no\r\n' })), 'Auto-Submitted: no is a person');
   ok(!robotAddress('noreen@example.org') && robotAddress('do-not-reply@x.example') && robotAddress('NoReply+abc@x.example'), 'noreply is the local part, not any name starting "no"');
   ok(asks('Are we on?') && asks('Could you look') && !asks('Thanks for lunch.'), 'what asks something');

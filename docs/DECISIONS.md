@@ -18698,3 +18698,7 @@ and its mutant rig.
   already written.
 - **Key `D` (Shift+D)** dismisses the nudge on the conversation under the cursor (mail view). `e` on a nudged
   conversation with nothing in the Inbox (my own unanswered mail) dismisses instead of moving Sent mail to Archive.
+  `e` on a nudged *waiting on them* conversation that does have Inbox mail archives that mail and dismisses the
+  nudge in one undo step (otherwise the row stays at the top of the Inbox, looking unarchived). A conversation with
+  any list or machine mail in it (the same header test) is never *waiting on them*: a post to a mailing list waits
+  on no one.

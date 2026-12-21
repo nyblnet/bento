@@ -732,7 +732,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (openedThread() === th) { openMsg = ''; setPane('list'); }
   }
 
-  function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string) {
+  function moveTo(th: Thread, items: ThreadMessage[], role: FolderRole | null, folderId: string, label: string, done: string,
+    also?: (doc: MailDoc) => void) {
     const ids = new Set(items.filter((it) => (role ? it.folder.role !== role : it.folder.id !== folderId)).map((it) => it.msg.id));
     if (!ids.size) return;
     stepPast(th);
@@ -753,6 +754,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         f.messages = keep;
       }
       dest.messages.push(...moved);
+      also?.(doc);
     }, label);
     ctx.toast(done);
   }
@@ -761,8 +763,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = target();
     if (!th) return;
     // A follow-up with nothing in the inbox (mail I sent): done with it is dismissing it, never moving Sent mail.
-    if (nudgeOf.has(th.id) && !th.items.some((it) => it.folder.role === 'inbox')) { dismissNudge(th); return; }
-    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived. Undo with ⌘Z.'));
+    const n = nudgeOf.get(th.id);
+    if (n && !th.items.some((it) => it.folder.role === 'inbox')) { dismissNudge(th); return; }
+    // Archiving a conversation I am waiting on is being done with it: the nudge goes too, in the same undo step,
+    // or the row would stay at the top of the inbox looking unarchived.
+    moveTo(th, movable(th), 'archive', '', t('Archive'), t('Archived. Undo with ⌘Z.'),
+      n?.kind === 'sent' ? (doc) => addDismissal(doc, n.key) : undefined);
   }
 
   function remove() {

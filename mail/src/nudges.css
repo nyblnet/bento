@@ -14,5 +14,7 @@
 }
 .mv-nudge-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .mv-nudge-x:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+/* a finger needs more than 20px; the negative margin keeps the row's height */
+@media (pointer: coarse) { .mv-nudge-x { width: 32px; height: 32px; margin-block: -6px; } }
 .m-pref-check { width: 18px; height: 18px; accent-color: var(--accent); }
 .m-pref-nudges { cursor: pointer; }
