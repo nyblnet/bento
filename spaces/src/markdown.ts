@@ -22,6 +22,7 @@ import { takeDefinitions, mergeNotes, renameRefs } from './footnotes.ts'
 import { parseEmbedLine, linkEmbeds } from './embed.ts'
 import { keepClasses, PALETTE } from './marks.ts'
 import { readDesignFrontMatter } from './designs.ts'
+import { diagramHtml } from './diagram/source.ts'
 
 /** A tab indents four columns. Nothing here depends on the exact number; it
  *  only has to be the same everywhere so nesting is consistent. */
@@ -703,6 +704,10 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
         if (structured.cards) canvases.push({ block: structured.block, cards: structured.cards })
         continue
       }
+      // ```mermaid is a DIAGRAM: GitHub and Obsidian draw that fence, and so
+      // does this app (diagram/). The source is kept verbatim, whatever kind of
+      // diagram it is; one this build cannot draw shows as its source.
+      if (lang === 'mermaid') { add(mk('diagram', { html: diagramHtml(buf.join('\n')) }), owner); continue }
       add(mk('code', { html: esc(buf.join('\n')), ...(fence[2] ? { lang } : {}) }), owner)
       continue
     }

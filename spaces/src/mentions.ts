@@ -444,7 +444,7 @@ export interface Mention {
 }
 
 /** Block types whose content is literal and must never be scanned. */
-const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'embed'])
+const CODE_TYPES = new Set(['code', 'katex', 'math', 'mermaid', 'diagram', 'embed'])
 
 const SNIPPET_PAD = 60
 

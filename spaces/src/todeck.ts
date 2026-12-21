@@ -71,7 +71,9 @@ import { cardPos } from './canvas.ts'
 import {
   viewRows, sortRows, passesFilter, fieldsOf, fieldByKey, optionOf,
 } from './fields.ts'
-import { esc } from './sanitize.ts'
+import { esc, escText } from './sanitize.ts'
+import { mermaidToDiagram, PALETTE, type DElement, type Palette } from './diagram/mermaid.ts'
+import { diagramSource, diagramKind } from './diagram/source.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
   BentoDoc, Slide, SlideElement, TextElement, ShapeElement, ImageElement,
@@ -168,6 +170,8 @@ export type DeckNoteCode =
   | 'rtl'               // the space is right-to-left; a deck has no such switch
   | 'comments'          // review threads stay behind
   | 'icon-glyph'        // a page icon from the app's own set, not an emoji
+  | 'diagram-source'    // a Mermaid diagram of a kind this build cannot draw went as its source
+  | 'diagram-partial'   // a line of a diagram's source could not be read and is not drawn
 
 export interface DeckNote {
   code: DeckNoteCode
@@ -355,6 +359,7 @@ export interface DeckOpts {
  */
 export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}): DeckResult {
   seq = 0
+  diagramSeq = 0
   const page = doc.pages.find((p) => p.id === pageId)
   const theme = doc.theme ?? {}
   const bg = safeColor(theme.background, '#FFFFFF')
@@ -490,6 +495,17 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
     if (b.type === 'image') { flush(); imageSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'media') { flush(); mediaSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'canvas') { flush(); canvasSlide(deck, slides, current.title, b, page, eff, byId, ctx, ink, accent, headFamily); continue }
+    if (b.type === 'diagram') {
+      const src = diagramSource(b.html)
+      const kind = diagramKind(src).kind
+      if (kind === 'flowchart') { flush(); diagramSlide(deck, slides, current.title, src, ctx, ink, accent, headFamily, bg); continue }
+      if (kind === 'empty') { ctx.note('empty-block', ctx.where()); continue }
+      // a kind this build cannot draw: its source, as a code block would go
+      ctx.note('diagram-source', ctx.where())
+      const chunk = blockChunk({ ...b, type: 'code', html: escText(src) }, inlineForDeck(escText(src)), ctx)
+      if (chunk) current.chunks.push(chunk)
+      continue
+    }
 
     // a run of adjacent list items becomes ONE text element with real <ul>/<ol>
     if (LIST_TYPES.has(b.type)) {
@@ -1055,6 +1071,73 @@ function canvasSlide(
   out.push(newSlide(deck, c.els))
 }
 
+/**
+ * A Mermaid flowchart → a slide of REAL shapes, labels and connectors.
+ *
+ * Not a picture of a diagram, which is what Notion and Obsidian hand over: the
+ * very elements mermaid.ts lays out (diagram/), so in slides every node is a
+ * shape you can restyle and move, every label is text you can edit, and every
+ * edge is a connector whose `from`/`to` keep it attached — its ends sit
+ * exactly where slides' syncConnectors puts them, so nothing jumps on the
+ * first edit. The diagram is laid out INTO the body area (scaled down to fit,
+ * never up, and centred), under the slide's title.
+ *
+ * Ids are prefixed per diagram, so two diagrams naming a node `A` stay two
+ * nodes, and every connector end and group is renamed with them. Colours an
+ * author set in the source go through only if slides' colour policy takes
+ * them (hex or rgb); anything else becomes the palette's colour for that role.
+ */
+let diagramSeq = 0
+function diagramSlide(
+  deck: BentoDoc, out: Slide[], title: string, src: string, ctx: Ctx,
+  ink: string, accent: string, headFamily: string, bg: string,
+): void {
+  const c = chrome(title, ink, accent, headFamily)
+  const light = isLight(bg)
+  const P: Palette = light
+    ? { ...PALETTE, ink }
+    : { fill: '#26303D', stroke: '#9AA8BC', ink, edge: '#9AA8BC', groupFill: 'rgba(255,255,255,0.05)', groupStroke: '#4A5668' }
+  const { elements, warnings } = mermaidToDiagram(src, { w: BODY_W, h: BODY_BOTTOM - c.top, palette: P, fontFamily: DECK_FAMILY })
+  if (warnings.some((w) => /could not read/.test(w))) ctx.note('diagram-partial', title)
+  const pre = `sp-dg${++diagramSeq}-`
+  const ok = (v: string, fallback: string): string =>
+    /^#[0-9a-f]{3,8}$/i.test(v) || /^rgba?\([\d\s.,%]+\)$/i.test(v) || v === 'transparent' || v === 'none' ? v : fallback
+  const ref = <T extends { el: string }>(end: T | undefined): T | undefined => (end ? { ...end, el: pre + end.el } : undefined)
+  for (const e of elements as DElement[]) {
+    const at = { id: pre + e.id, x: Math.round((e.x + M) * 100) / 100, y: Math.round((e.y + c.top) * 100) / 100, ...(e.groupId ? { groupId: pre + e.groupId } : {}) }
+    if (e.type === 'text') {
+      const t: TextElement = {
+        ...at, type: 'text', w: e.w, h: e.h, rotation: e.rotation, opacity: e.opacity, html: e.html,
+        fontSize: e.fontSize, fontFamily: DECK_FAMILY, fontWeight: e.fontWeight, color: ok(e.color, P.ink),
+        align: e.align, valign: e.valign, lineHeight: e.lineHeight,
+      }
+      c.els.push(t)
+    } else {
+      const edge = !!e.from || e.shape === 'line'
+      const group = e.role === 'subgraph'
+      // FIELD BY FIELD, not a spread: what reaches another app's format is
+      // exactly what mermaid.ts writes and slides reads
+      const s: ShapeElement = {
+        ...at, type: 'shape', shape: e.shape, w: e.w, h: e.h, rotation: e.rotation, opacity: e.opacity,
+        fill: ok(e.fill, edge ? (e.shape === 'line' ? P.edge : 'none') : group ? P.groupFill : P.fill),
+        stroke: ok(e.stroke, edge ? P.edge : group ? P.groupStroke : P.stroke),
+        strokeWidth: e.strokeWidth, radius: e.radius,
+        ...(e.strokeStyle ? { strokeStyle: e.strokeStyle } : {}),
+        ...(e.lineStart ? { lineStart: e.lineStart } : {}),
+        ...(e.lineEnd ? { lineEnd: e.lineEnd } : {}),
+        ...(e.d !== undefined ? { d: e.d } : {}),
+        ...(e.pathBox ? { pathBox: e.pathBox } : {}),
+        ...(e.role ? { role: e.role } : {}),
+        from: ref(e.from), to: ref(e.to),
+      }
+      if (!s.from) delete s.from
+      if (!s.to) delete s.to
+      c.els.push(s)
+    }
+  }
+  out.push(newSlide(deck, c.els))
+}
+
 // --- assets ------------------------------------------------------------------
 
 /**
@@ -1137,4 +1220,6 @@ const NOTE_TEXT: Record<DeckNoteCode, string> = {
   rtl: 'this space reads right-to-left; a deck has no such setting',
   comments: 'review comments stayed behind, on purpose',
   'icon-glyph': 'the page’s icon is one of this app’s own glyphs and did not travel',
+  'diagram-source': 'a diagram of a kind this app cannot draw travelled as its Mermaid source',
+  'diagram-partial': 'a line of a diagram’s Mermaid source could not be read and is not drawn',
 }

@@ -38,6 +38,7 @@ import { renderCanvasHead, placeCard } from './canvas.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
+import { renderDiagram } from './diagram/block.ts'
 
 export interface RenderOpts {
   /** editable per-block hosts (the editor); false for reader/print */
@@ -595,6 +596,13 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
     case 'view': {
       el.classList.add('sp-view')
       renderView(el, b, doc, opts)
+      return el
+    }
+
+    case 'diagram': {
+      // Mermaid source → an inline svg (diagram/block.ts). The source is the
+      // block's html; editing it is diagramedit.ts's, on top of this.
+      renderDiagram(el, b, opts.editable === true)
       return el
     }
 
