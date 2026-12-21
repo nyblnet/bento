@@ -626,14 +626,17 @@ export function parseDoc(json: string): ParseResult {
 
   const repaired: string[] = []
   const seen = new Set<string>()
-  /** first occurrence in pre-order keeps the id; later duplicates are repaired */
-  const claim = (want: unknown, scope: string, ordinal: number, content: string): string => {
+  /** first occurrence in pre-order keeps the id; later duplicates are repaired.
+   *  `content` is a thunk: it is only needed for a repair, and building it
+   *  concatenated every block's html on every open. */
+  const claim = (want: unknown, scope: string, ordinal: number, content: () => string): string => {
     const id = typeof want === 'string' && want ? want : ''
     if (id && !seen.has(id)) { seen.add(id); return id }
     if (frozen && id) return id // frozen: never rewrite, even a duplicate
+    const text = content()
     let salt = 0
-    let next = repairId(scope, ordinal, content, salt)
-    while (seen.has(next)) next = repairId(scope, ordinal, content, ++salt)
+    let next = repairId(scope, ordinal, text, salt)
+    while (seen.has(next)) next = repairId(scope, ordinal, text, ++salt)
     seen.add(next)
     repaired.push(id || '(missing id)')
     return next
@@ -641,23 +644,30 @@ export function parseDoc(json: string): ParseResult {
 
   // Pages repair FIRST, in pre-order, so a block's owning page id is final
   // before its own replacement is derived from it.
+  //
+  // IN PLACE, not copied. `raw` is this function's own fresh JSON.parse, so
+  // nothing else holds these objects, and writing the repaired fields onto
+  // them gives exactly what the spread `{ ...b, id, type, html }` gave: an
+  // existing key keeps its position, a missing one is appended, in the same
+  // order. The copy was one object per block on every open — 300,000 of them
+  // in a 10,000-page space, for nothing.
   const pages: Page[] = (raw.pages as unknown[]).map((p, pi) => {
     const src = isObj(p) ? p : {}
     const title = typeof src.title === 'string' ? src.title : 'Untitled'
-    const pid = claim(src.id, String(src.parent ?? ''), pi, title)
+    const pid = claim(src.id, String(src.parent ?? ''), pi, () => title)
     const blocksRaw = Array.isArray(src.blocks) ? src.blocks : []
     const blocks: Block[] = blocksRaw.map((b, bi) => {
       const bs = isObj(b) ? b : {}
       const type = typeof bs.type === 'string' && bs.type ? bs.type : 'p'
       const html = typeof bs.html === 'string' ? bs.html : undefined
-      return {
-        ...bs,
-        id: claim(bs.id, pid, bi, `${type}${html ?? ''}`),
-        type,
-        ...(html !== undefined ? { html } : {}),
-      } as Block
+      bs.id = claim(bs.id, pid, bi, () => `${type}${html ?? ''}`)
+      bs.type = type
+      return bs as unknown as Block
     })
-    return { ...src, id: pid, title, blocks } as Page
+    src.id = pid
+    src.title = title
+    src.blocks = blocks
+    return src as unknown as Page
   })
 
   // A parent naming something that does not exist is DROPPED rather than left
@@ -836,7 +846,37 @@ export function descendantsOf(page: Page, id: string): Set<string> {
   return out
 }
 
-export function buildIndex(doc: SpacesDoc): SpaceIndex {
+/**
+ * Every page a block refers to, in the order `buildIndex` records them: the
+ * `#p/…` hrefs in its link source first, then its page reference.
+ *
+ * The ONE reading of "what does this block link to", shared by `buildIndex`
+ * and by the typing run's check that a keystroke left the index standing
+ * (liveindex.ts) — two readers that disagreed would let a stale backlink
+ * survive. `page` is the index's page map (named as buildIndex names it),
+ * which resolves a block-level target to its page (`linkTarget`).
+ */
+export function blockLinks(b: Block, page: Map<string, Page>): string[] {
+  const out: string[] = []
+  // See buildIndex for why `rows` is read only when `html` is absent.
+  const linkSrc = b.html || (Array.isArray(b.rows) ? tableCellsText(b.rows) : '')
+  // `includes` first: most blocks link nowhere, and the scan below allocates
+  // a match object per link — the cheap test decides the common case.
+  if (linkSrc && linkSrc.includes('href="#p/')) {
+    for (const m of linkSrc.matchAll(LINK_RE)) out.push(linkTarget(m[1], page))
+  }
+  if (isPageRef(b)) out.push(String(b.page))
+  return out
+}
+
+/**
+ * Build the derived index.
+ *
+ * `sigs`, when given, receives each page's links as one string (targets and
+ * block ids, in index order) — what liveindex.ts compares a page against after
+ * a keystroke to decide whether this index still describes the document.
+ */
+export function buildIndex(doc: SpacesDoc, sigs?: Map<string, string>): SpaceIndex {
   const page = new Map<string, Page>()
   const children = new Map<string, Page[]>()
   const block = new Map<string, { block: Block; pageId: string }>()
@@ -846,6 +886,7 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
   for (const p of doc.pages) {
     // a parent that does not resolve shows at root, never disappears
     pushInto(children, p.parent && page.has(p.parent) ? p.parent : '', p)
+    let sig = ''
     for (const b of p.blocks) {
       block.set(b.id, { block: b, pageId: p.id })
       // WHERE A BLOCK'S LINKS LIVE. Normally in `html`. A table keeps its
@@ -864,22 +905,21 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
       // the same links by construction, and scanning both would report every
       // cell link twice — which is why extending this to always scan `rows`
       // was tried during the starter work and reverted.
-      const linkSrc = b.html || (Array.isArray(b.rows) ? tableCellsText(b.rows) : '')
-      if (linkSrc) {
-        for (const m of linkSrc.matchAll(LINK_RE)) {
-          pushInto(backlinks, linkTarget(m[1], page), { pageId: p.id, blockId: b.id })
-        }
-      }
+      //
       // AN EMBED IS A REFERENCE, so it backlinks exactly as a pagelink does.
       // "Linked from" is how an author finds out who depends on a page before
       // rewriting it, and an embed is the strongest dependency in the model —
       // the page it names is not merely mentioned, it is being SHOWN
       // somewhere else. Leaving embeds out would make the one reference you
       // most need to be warned about the one the panel does not list.
-      if (isPageRef(b)) {
-        pushInto(backlinks, String(b.page), { pageId: p.id, blockId: b.id })
+      //
+      // Both live in `blockLinks`, above, in this order.
+      for (const target of blockLinks(b, page)) {
+        pushInto(backlinks, target, { pageId: p.id, blockId: b.id })
+        if (sigs) sig += `${target}\u0001${b.id}\u0002`
       }
     }
+    if (sigs) sigs.set(p.id, sig)
   }
   return { page, children, block, backlinks }
 }

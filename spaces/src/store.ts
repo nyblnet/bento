@@ -13,7 +13,8 @@
 
 type Scope = 'doc' | 'page'
 
-import { type SpacesDoc, type Page, type Block, buildIndex, type SpaceIndex, homePage } from './model'
+import { type SpacesDoc, type Page, type Block, type SpaceIndex, homePage } from './model'
+import { buildLiveIndex, indexHolds } from './liveindex.ts'
 import { buildTagIndex, type TagIndex } from './tags.ts'
 import {
   FROM_LIVE, applyRestore, validateRestoreRules, type RestoreDirection, type RestoreRules,
@@ -219,7 +220,7 @@ export class Store {
 
   constructor(doc: SpacesDoc) {
     this.doc = doc
-    this.index = buildIndex(doc)
+    this.index = buildLiveIndex(doc)
     this.pageId = homePage(doc)?.id ?? ''
   }
 
@@ -261,13 +262,26 @@ export class Store {
    * see and re-home beat pages that quietly stopped existing.
    */
   tree(parent = '', depth = 0, seen: Set<string> = new Set()): Array<{ page: Page; depth: number }> {
+    // THE WHOLE TREE IS ASKED FOR ON EVERY SIDEBAR PAINT, and a page switch
+    // paints the sidebar twice. It is a pure function of the index — `children`
+    // and, for the cycle fallback, which pages exist and are archived, all of
+    // which only change through a rebuild, which makes a NEW index object — so
+    // it is kept per index. The array is shared: every caller only reads it.
+    const whole = parent === '' && depth === 0 && seen.size === 0
+    if (whole && this.treeOf?.index === this.index) return this.treeOf.rows
     const out: Array<{ page: Page; depth: number }> = []
-    for (const p of this.index.children.get(parent) ?? []) {
-      if (seen.has(p.id)) continue
-      seen.add(p.id)
-      out.push({ page: p, depth })
-      out.push(...this.tree(p.id, depth + 1, seen))
+    // Pre-order into one array. The recursion used to return a fresh array per
+    // page and spread it into its parent's, which copies every row once per
+    // level above it.
+    const walk = (at: string, d: number): void => {
+      for (const p of this.index.children.get(at) ?? []) {
+        if (seen.has(p.id)) continue
+        seen.add(p.id)
+        out.push({ page: p, depth: d })
+        walk(p.id, d + 1)
+      }
     }
+    walk(parent, depth)
     // Anything a cycle kept off the root walk, listed rather than lost.
     if (parent === '' && depth === 0) {
       for (const p of this.doc.pages) {
@@ -276,8 +290,10 @@ export class Store {
         out.push({ page: p, depth: 0 })
       }
     }
+    if (whole) this.treeOf = { index: this.index, rows: out }
     return out
   }
+  private treeOf: { index: SpaceIndex; rows: Array<{ page: Page; depth: number }> } | null = null
 
   // ---- writes -------------------------------------------------------------
   /**
@@ -308,8 +324,12 @@ export class Store {
       this.checkpoint('page')
       this.runBlock = blockId
     }
+    // The page this run writes, read BEFORE the mutation (a cell's run key is
+    // `<block>:<row>:<col>` and a title's is not a block at all — both are the
+    // page in view, which touch() checks anyway).
+    const on = this.index.block.get(blockId)?.pageId
     mutate()
-    this.touch()
+    this.touch(on)
     clearTimeout(this.runTimer)
     this.runTimer = setTimeout(() => this.endRun(), RUN_IDLE_MS)
   }
@@ -324,8 +344,12 @@ export class Store {
     void id
   }
 
-  /** Model changed without a new undo entry (mid-run). */
-  touch(): void {
+  /**
+   * Model changed without a new undo entry (mid-run). `pageId` is the page
+   * the change was written to, when the caller knows it; the page in view is
+   * checked either way.
+   */
+  touch(pageId?: string): void {
     this.revision++
     // A typing run deliberately does NOT emit 'doc' per keystroke — that is the
     // whole point of the run. But the FIRST keystroke changes something the
@@ -335,7 +359,14 @@ export class Store {
     const wasClean = !this.dirty
     this.dirty = true
     this.doc.modified = new Date().toISOString()
-    this.reindex()
+    // A KEYSTROKE IS NOT A REINDEX. A run writes text into one page, and the
+    // index only has to be rebuilt when that text moved a link or the page's
+    // blocks are not the ones indexed — liveindex.ts proves which, in one
+    // pass over this page instead of one over the space. The tag index is
+    // derived from text, so it is dropped either way (it is lazy).
+    const pages = pageId && pageId !== this.pageId ? [pageId, this.pageId] : [this.pageId]
+    if (indexHolds(this.index, this.doc, pages)) this.tagIx = null
+    else this.reindex()
     if (wasClean) this.emit('doc')
   }
 
@@ -370,7 +401,7 @@ export class Store {
    * the only writer was the store itself.
    */
   reindex(): void {
-    this.index = buildIndex(this.doc)
+    this.index = buildLiveIndex(this.doc)
     this.tagIx = null
     if (!this.index.page.has(this.pageId)) this.pageId = homePage(this.doc)?.id ?? ''
   }
@@ -407,7 +438,12 @@ export class Store {
     let bytes = 0
     for (let i = this.undoStack.length - 1; i >= 0; i--) {
       bytes += this.undoStack[i].json.length
-      if (bytes > UNDO_BUDGET) { this.undoStack.splice(0, i + 1); break }
+      // NEVER the entry just taken. A space whose whole-document snapshot is
+      // itself over the budget (about 6,000 pages of prose) used to evict its
+      // own checkpoint here — and then ⌘Z did not fail, it undid the step
+      // BEFORE the one you meant: a rename undone by reverting a paragraph you
+      // typed a minute earlier. The newest step is always kept.
+      if (bytes > UNDO_BUDGET) { this.undoStack.splice(0, Math.min(i + 1, this.undoStack.length - 1)); break }
     }
   }
 

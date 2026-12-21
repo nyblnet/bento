@@ -93,6 +93,8 @@ const RIGS = [
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
+  // the typing run keeps the index only when a full rebuild would equal it
+  { name: 'liveindex', file: 'scripts/test-spaces-liveindex.ts', bundle: true },
 ]
 
 // A rig that exists but is not listed here would never run locally, and the
