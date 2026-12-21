@@ -5,11 +5,15 @@
 
 /* ————— gallery ————— */
 .dxv-gwrap { display: flex; gap: 12px; align-items: flex-start; }
+/* the card size (galleryform.ts CARD_SIZES) is the minimum card width */
+.dxv-gallery { --dxv-card-w: 240px; }
+.dxv-gallery[data-size="small"] { --dxv-card-w: 180px; }
+.dxv-gallery[data-size="large"] { --dxv-card-w: 320px; }
 .dxv-gallery {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(var(--dxv-card-w, 240px), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--dxv-card-w), 100%), 1fr));
   gap: 12px;
   align-content: start;
 }

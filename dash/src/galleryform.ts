@@ -35,8 +35,7 @@ import { laneOptions } from './views.ts'
 
 export const CARD_SIZES = ['small', 'medium', 'large'] as const
 export type CardSize = typeof CARD_SIZES[number]
-/** The minimum card width per size, in CSS px — the grid fits as many as fit. */
-export const CARD_WIDTH: Record<CardSize, number> = { small: 180, medium: 240, large: 320 }
+// the minimum card width per size is viewcards.css's, keyed by `data-size`
 
 export const cardSize = (v: TableView): CardSize =>
   (CARD_SIZES as readonly unknown[]).includes(v.cardSize) ? v.cardSize as CardSize : 'medium'

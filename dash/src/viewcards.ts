@@ -30,7 +30,7 @@ import type { Get } from './filter.ts'
 import { formatValue } from './format.ts'
 import { galleryCards, ridAt, rowOfRid } from './views.ts'
 import {
-  CARD_SIZES, CARD_WIDTH, cardSize, coverSrc, formEdit, inputFor, readForm, submitForm,
+  CARD_SIZES, cardSize, coverSrc, formEdit, inputFor, readForm, submitForm,
 } from './galleryform.ts'
 
 export interface CardsHost {
@@ -97,7 +97,6 @@ export function mountCards(h: CardsHost): Cards {
     const wrap = el('div', 'dxv-gwrap')
     const grid = el('div', 'dxv-gallery')
     grid.dataset.size = cardSize(v)
-    grid.style.setProperty('--dxv-card-w', `${CARD_WIDTH[cardSize(v)]}px`)
     const hasCover = !!v.cover && s.columns.some((c) => c.id === v.cover)
     for (const c of cards.slice(0, GALLERY_CAP)) {
       const card = el('article', 'dxv-gcard')
