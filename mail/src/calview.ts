@@ -154,6 +154,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
   }
   const zoneBtn = tool('cal-outline cal-zonectl', '', '', 'zone', () => openZoneMenu());
   const newBtn = tool('m-primary', '', '', 'new', () => newEvent());
+  const quickBtn = tool('cal-wide-only cal-outline', '', '', 'quick', () => quickAdd());
   const importBtn = tool('cal-wide-only', '', '', 'import', () => fileIn.click());
   const exportBtn = tool('cal-wide-only', '', '', 'export', () => openExportMenu(exportBtn));
   const moreBtn = tool('cal-narrow-only cal-icon', '⋯', '', 'more', () => {
@@ -161,10 +162,11 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       const item = (label: string, fn: () => void) => { const b = button('cal-menuitem', () => { close(); fn(); }); b.textContent = label; box.append(b); };
       item(t('Import .ics'), () => fileIn.click());
       item(t('Export .ics'), () => openExportMenu(moreBtn));
+      item(t('Quick add event'), () => quickAdd());
     });
   });
   const notice = el('span', 'cal-notice');
-  bar.append(sideBtn, todayBtn, prevBtn, nextBtn, titleEl, notice, el('span', 'cal-grow'), seg, zoneBtn, importBtn, exportBtn, moreBtn, newBtn);
+  bar.append(sideBtn, todayBtn, prevBtn, nextBtn, titleEl, notice, el('span', 'cal-grow'), seg, zoneBtn, importBtn, exportBtn, moreBtn, quickBtn, newBtn);
 
   /** Labels, tooltips and pressed states: everything in the bar that is text, repainted (not rebuilt) so focus stays put. */
   function paintChrome() {
@@ -185,10 +187,12 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     newBtn.textContent = narrow ? '＋' : t('New event');
     newBtn.title = t('New event (N)');
     newBtn.setAttribute('aria-label', t('New event'));
+    quickBtn.textContent = t('Quick add');
+    quickBtn.title = t('Quick add event (n)');
     importBtn.textContent = t('Import .ics');
     importBtn.title = t('Add events from .ics files (or drop them on the calendar)');
     exportBtn.textContent = t('Export .ics');
-    moreBtn.title = t('Import and export'); moreBtn.setAttribute('aria-label', t('Import and export'));
+    moreBtn.title = t('More'); moreBtn.setAttribute('aria-label', t('More'));
     titleEl.textContent = periodTitle();
     notice.textContent = truncated ? t('Too many events: not all are shown') : '';
     notice.hidden = !truncated;

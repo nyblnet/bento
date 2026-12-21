@@ -282,11 +282,25 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     const at = text.selectionStart ?? text.value.length, end = text.selectionEnd ?? at;
     const before = text.value.slice(0, at), after = text.value.slice(end);
     const block = `${before && !before.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n${after && !after.startsWith('\n') ? '\n' : ''}`;
+    const was = { value: text.value, at, end };
     text.value = before + block + after;
     const caret = before.length + block.length;
     text.focus();
     text.setSelectionRange(caret, caret);
+    // setting the value wipes the field's own undo; until the text is changed
+    // again, Ctrl+Z (⌘Z) takes the insert back
+    availUndo = { ...was, inserted: text.value };
   };
+  let availUndo: { value: string; at: number; end: number; inserted: string } | null = null;
+  text.addEventListener('keydown', (e) => {
+    if (!availUndo || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+    const u = availUndo;
+    availUndo = null;
+    if (text.value !== u.inserted) return;
+    e.preventDefault();
+    text.value = u.value;
+    text.setSelectionRange(u.at, u.end);
+  });
 
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),

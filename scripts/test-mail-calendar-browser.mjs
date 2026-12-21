@@ -10,7 +10,9 @@
 //      dragging in the week grid; Esc closes the dialog and changes nothing;
 //      quick add: n, a line of words, a live preview, Enter (one undo step),
 //      the event drawn at its time in the week it jumped to; Esc adds nothing;
-//      Insert availability in the composer writes the free time as text;
+//      the Quick add button, and the ⋯ menu on a phone, open the same field;
+//      Insert availability in the composer writes the free time as text, and
+//      one undo in the message takes it back;
 //   2. edit through the dialog; an end before the start is refused;
 //   3. move and resize by dragging. The event is in ANOTHER zone, so its wall
 //      time must move and its zone must stay; the drawn block is measured;
@@ -214,6 +216,26 @@ try {
     ok(await field('title').inputValue() === 'Offsite' && await field('startDate').inputValue() === '2027-01-05', 'Shift+Enter opens the full editor on the same draft')
     await p.keyboard.press('Escape')
     ok(!(await events()).some((e) => e.title === 'Offsite'), 'and closing it adds nothing')
+
+    // the mouse has its way in too: the Quick add button beside New event
+    await p.click('[data-act="quick"]')
+    await p.waitForSelector('.cal-quickadd [data-field="quick"]', { timeout: 3000 })
+    ok(await p.evaluate(() => document.activeElement?.getAttribute('data-field') === 'quick'), 'the Quick add button opens the same field, focused')
+    await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 820, height: 900 })
+    await p.waitForTimeout(200)
+    const bar820 = await p.evaluate(() => ({
+      page: document.documentElement.scrollWidth,
+      out: Array.from(document.querySelectorAll('.cal-bar button')).filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.right > innerWidth + 1 || q.left < -1) }).length,
+      more: document.querySelector('[data-act="more"]').getBoundingClientRect().width > 0,
+    }))
+    ok(bar820.page <= 820 && bar820.out === 0 && bar820.more, `at 820 px, just above the phone layout, every toolbar button is on screen and ⋯ (which lists quick add) is one of them (${JSON.stringify(bar820)})`)
+    await p.click('[data-act="more"]')
+    await p.locator('.cal-menu button', { hasText: 'Quick add event' }).click({ timeout: 3000 })
+    await p.waitForSelector('.cal-quickadd [data-field="quick"]', { timeout: 3000 })
+    await p.keyboard.press('Escape')
+    await p.setViewportSize({ width: 1280, height: 900 })
+    await p.waitForTimeout(200)
   } catch (e) {
     ok(false, `quick add: ${String(e.message).split('\n')[0]}`)
     for (let i = 0; i < 3; i++) {
@@ -254,6 +276,8 @@ try {
       'Tue 8 Dec: 09:00–17:00 (Europe/Berlin)',
     ].join('\n')
     ok(body.startsWith(want), `the next five working days' free time is inserted as text (${JSON.stringify(body)})`)
+    await p.keyboard.press('Control+z')
+    ok(await p.locator('.mv-compose textarea').inputValue() === 'Hi Bo,\n', 'one undo in the message takes the insert back')
     await p.keyboard.press('Escape')
     if (await p.locator('.mv-compose').count()) await p.locator('.mv-dialog button', { hasText: 'Discard' }).last().click()
     await p.waitForTimeout(100)
@@ -422,6 +446,23 @@ try {
   await save()
   await p.waitForSelector('.cal-editor', { state: 'detached' })
   ok((await events()).some((e) => e.title === 'From a phone'), 'and creating an event works there')
+  try {
+    // a phone has no n key: quick add is in the ⋯ menu, and its popover fits
+    await p.click('[data-act="more"]')
+    await p.locator('.cal-menu button', { hasText: 'Quick add event' }).click({ timeout: 3000 })
+    await p.waitForSelector('.cal-quickadd [data-field="quick"]', { timeout: 3000 })
+    await p.keyboard.type('Phone call tomorrow 4pm')
+    const qfit = await box('.cal-quickadd')
+    const qdoc = await p.evaluate(() => document.documentElement.scrollWidth)
+    await p.click('.cal-quickadd [data-act="quick-add"]')
+    await p.waitForSelector('.cal-quickadd', { state: 'detached' })
+    const tapped = (await events()).find((e) => e.title === 'Phone call')
+    ok(qfit.x >= 0 && qfit.x + qfit.width <= 391 && qdoc <= 390 && tapped?.start === '2026-12-03T16:00',
+      `quick add from the ⋯ menu fits the phone and Add adds it (${JSON.stringify([qfit, qdoc, tapped?.start])})`)
+  } catch (e) {
+    ok(false, `quick add on a phone: ${String(e.message).split('\n')[0]}`)
+    await p.keyboard.press('Escape')
+  }
 
   ok(requests.length === 0 && popups.length === 0, `the whole run made no request and opened nothing (${JSON.stringify(requests)})`)
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)

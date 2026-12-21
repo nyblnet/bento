@@ -353,3 +353,9 @@ textarea.cal-memo { resize: vertical; min-height: 64px; margin: 0; max-height: 4
 .cal-qa-more { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .cal-qa-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cal-qa-hint { color: var(--muted); font-size: 12px; }
+/* between the phone layout and a roomy bar, the Quick add button gives its
+   place back to the title and the zone; ⋯ (which lists it) stands in */
+@media (max-width: 1040px) {
+  .cal-bar .cal-btn[data-act="quick"] { display: none; }
+  .cal-bar .cal-btn[data-act="more"] { display: inline-flex; }
+}
