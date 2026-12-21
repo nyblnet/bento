@@ -32,6 +32,17 @@
 //             message is gone is not listed, a dotted key an older shape
 //             wrote is folded back, and a file without the field loads byte
 //             for byte.
+//
+//   DISAPPEARING  a channel's optional `ttl`: only the offered values are set,
+//             who and when are recorded, a value below a minute is off, and
+//             expire() deletes exactly the messages older than their
+//             channel's ttl with their reactions, pins and unshared files —
+//             judged by `at`, never by `edited`, and by first sight for a
+//             message dated in the future. The fields survive load and every
+//             copy. Mutant by hand (2026-12-21, judged by exit code): in
+//             talk/src/model.ts bornAt, return `m.edited ?? m.at` first → "an edit
+//             does not restart" goes red; drop the reacts loop in expire →
+//             "its reactions go" goes red.
 
 
 import {
@@ -42,6 +53,7 @@ import {
   filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
+  setTtl, ttlOf, expire, expiring, danglingReacts, DAY, TTL_CHOICES, MIN_TTL, FUTURE_SLACK,
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
@@ -544,6 +556,97 @@ console.log('bento/talk — the format\n')
   const racing = adoptFile(() => late, key, good)
   late.channels[0].messages = []
   ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
+}
+
+// ---- disappearing messages ----------------------------------------------------
+{
+  const NOW = 1_800_000_000_000
+  const d = emptyDoc('Gone')
+  const side = addChannel(d, 'side')!
+  ok(JSON.stringify(TTL_CHOICES) === JSON.stringify([0, DAY, 7 * DAY, 30 * DAY, 90 * DAY]), 'the offered values are off, 1, 7, 30 and 90 days')
+  ok(!setTtl(d, GENERAL, 3 * DAY, ANA.by, NOW) && d.channels[0].ttl === undefined, 'a value that is not offered is refused')
+  ok(!setTtl(d, 'c-nope', DAY, ANA.by, NOW), 'and so is a channel that is not here')
+  ok(setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) && d.channels[0].ttl === 7 * DAY && d.channels[0].ttlBy === ANA.by && d.channels[0].ttlAt === NOW,
+    'setting it records the value, who set it and when')
+  ok(!setTtl(d, GENERAL, 7 * DAY, BEN.by, NOW + 1) && d.channels[0].ttlBy === ANA.by, 'setting the same value again changes nothing')
+  ok(ttlOf(d.channels[1]) === 0, 'another channel is not affected')
+  ok(ttlOf({ id: 'x', name: 'x', messages: [], ttl: 2 * 3_600_000 }) === 2 * 3_600_000, 'a newer build\'s other value is obeyed')
+  ok([MIN_TTL - 1, 0, -5, NaN, Infinity, '7d', null].every((v) => ttlOf({ id: 'x', name: 'x', messages: [], ttl: v as number }) === 0),
+    'a value under a minute, or not a finite number, is off: a damaged field cannot empty a channel')
+
+  // messages: old, fresh, edited lately, from the future, in another channel
+  const at = (msAgo: number): number => NOW - msAgo
+  const old = post(d, GENERAL, ANA, 'old', undefined, at(8 * DAY))!
+  const fresh = post(d, GENERAL, BEN, 'fresh', undefined, at(DAY))!
+  const edited = post(d, GENERAL, ANA, 'old but edited', undefined, at(9 * DAY))!
+  editMessage(d, edited.id, 'old but edited yesterday', at(DAY))
+  const ahead = post(d, GENERAL, BEN, 'from the future', undefined, NOW + 365 * DAY)!
+  const elsewhere = post(d, side.id, ANA, 'side, old', undefined, at(400 * DAY))!
+  const reply = post(d, GENERAL, BEN, 'a reply to the old one', old.id, at(DAY))!
+  // what belongs to the old message
+  toggleReact(d, old.id, '👍', BEN.by, at(8 * DAY))
+  toggleReact(d, fresh.id, '👍', ANA.by, at(DAY))
+  togglePin(d, old.id, ANA.by, at(8 * DAY))
+  togglePin(d, fresh.id, ANA.by, at(DAY))
+  const bytes = bytesToAsset(new Uint8Array([1, 2, 3]))
+  const shared = bytesToAsset(new Uint8Array([4, 5, 6]))
+  const withFile = post(d, GENERAL, ANA, '', undefined, at(10 * DAY), undefined, [
+    { key: 'sOnly', name: 'only.bin', mime: '', size: 3, dataUri: bytes },
+    { key: 'sShared', name: 'shared.bin', mime: '', size: 3, dataUri: shared },
+  ])!
+  post(d, GENERAL, BEN, '', undefined, at(DAY), undefined, [{ key: 'sShared', name: 'again.bin', mime: '', size: 3, dataUri: shared }])
+
+  const due = expiring(d, NOW)
+  ok(JSON.stringify(due.get(GENERAL)?.slice().sort()) === JSON.stringify([old.id, edited.id, withFile.id].sort()) && !due.has(side.id),
+    'expiring() names the messages older than the ttl, in channels that have one')
+  const before = JSON.stringify(d)
+  const n = expire(d, NOW)
+  const ids = d.channels[0].messages.map((m) => m.id)
+  ok(n === 3 && !ids.includes(old.id) && !ids.includes(withFile.id), `expire() deletes them and says how many (${n})`)
+  ok(ids.includes(fresh.id) && ids.includes(reply.id), 'a message younger than the ttl stays')
+  ok(!ids.includes(edited.id), 'an edit does not restart a message\'s clock: it goes by when it was written')
+  ok(ids.includes(ahead.id), 'a message dated in the future stays, with nothing else to judge it by')
+  ok(d.channels[1].messages.some((m) => m.id === elsewhere.id), 'a channel without a ttl keeps everything, however old')
+  ok(!Object.keys(d.reacts ?? {}).some((k) => k.startsWith(old.id + ' ')) && reactionsOf(d, fresh.id).length === 1, 'its reactions go, and only its')
+  ok(!isPinned(d, old.id) && isPinned(d, fresh.id), 'its pin goes, and only its')
+  ok(!Object.hasOwn(d.assets ?? {}, 'sOnly') && Object.hasOwn(d.assets ?? {}, 'sShared'), 'the bytes of its file go, unless another message carries them')
+  ok(threadRoot(d, reply.id) === reply.id, 'a reply to it stands alone')
+  ok(!JSON.stringify(d).includes('"old"') && before.includes('"old"'), 'and none of its text is left in the document')
+  ok(expire(d, NOW) === 0, 'a second run finds nothing')
+
+  // first sight, for a message dated in the future
+  const seen = (id: string): number | undefined => (id === ahead.id ? NOW - 8 * DAY : undefined)
+  ok(ahead.at > NOW + FUTURE_SLACK && expire(d, NOW, seen) === 1 && !d.channels[0].messages.some((m) => m.id === ahead.id),
+    'a message dated in the future goes by when this reader first saw it')
+  const late = post(d, GENERAL, ANA, 'sent late', undefined, at(DAY))!
+  ok(expire(d, NOW, () => NOW - 30 * DAY) === 0 && d.channels[0].messages.some((m) => m.id === late.id),
+    'a first sight counts only for a message dated in the future: it never makes an ordinary one go early')
+
+  // a shorter ttl takes effect on what is already there; off keeps everything
+  ok(setTtl(d, GENERAL, 0, BEN.by, NOW) && d.channels[0].ttl === undefined && d.channels[0].ttlBy === BEN.by && d.channels[0].ttlAt === NOW,
+    'turning it off removes the value and records who did')
+  ok(expire(d, NOW + 1000 * DAY) === 0, 'and then nothing expires')
+}
+{
+  // the fields are content: they load, and every copy keeps them
+  const d = emptyDoc('Kept')
+  setTtl(d, GENERAL, 30 * DAY, ANA.by, 77)
+  const round = parseDoc(JSON.stringify(d))
+  ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === JSON.stringify(d), 'a talk with a ttl loads byte for byte')
+  const off = emptyDoc('Plain')
+  ok(JSON.stringify(parseDoc(JSON.stringify(off)).ok && (parseDoc(JSON.stringify(off)) as { doc: TalkDoc }).doc) === JSON.stringify(off) && !('ttl' in off.channels[0]),
+    'and a talk without one has no such field, and loads byte for byte')
+  const ttlFields = (x: TalkDoc): string => JSON.stringify([x.channels[0].ttl, x.channels[0].ttlBy, x.channels[0].ttlAt])
+  ok([readingCopy(d), forClipboard(d), duplicateAsNew(d, false)].every((c) => ttlFields(c) === ttlFields(d)),
+    'a reading copy, the clipboard and a fresh talk keep the channel\'s ttl')
+}
+{
+  // reactions left by a merge to a message that is gone
+  const d = emptyDoc('R')
+  const m = post(d, GENERAL, ANA, 'here', undefined, 1)!
+  d.reacts = { [`${m.id} 👍 u-ben`]: 1, 'mGone 👍 u-ben': 2, 'mLate 👍 u-ana': 3 }
+  const left = danglingReacts(d, (id) => id === 'mGone')
+  ok(JSON.stringify(left) === JSON.stringify(['mGone 👍 u-ben']), 'a reaction to a message known to be deleted is found; one that may be early is not')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

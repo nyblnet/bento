@@ -19,3 +19,10 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- **Disappearing messages per channel.** A channel can delete its messages
+  after 1, 7, 30 or 90 days (the channel's topic dialog, or the timer badge in
+  its header). The rule is applied to the document itself — on opening, before
+  every save, copy and export, after every merge and once a minute — so no
+  saved file or copy holds an expired message. Additive channel fields `ttl`,
+  `ttlBy`, `ttlAt`.

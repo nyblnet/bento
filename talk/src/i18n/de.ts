@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "1 day": "1 Tag",
+  "{n} days": "{n} Tage",
+  "1 hour": "1 Stunde",
+  "{n} hours": "{n} Stunden",
+  "{n} minutes": "{n} Minuten",
+  "You": "Du",
+  "Off": "Aus",
+  "Messages disappear after {time}": "Nachrichten verschwinden nach {time}",
+  "{name} turned on disappearing messages: {time}": "{name} hat selbstlöschende Nachrichten eingeschaltet: {time}",
+  "{name} turned off disappearing messages": "{name} hat selbstlöschende Nachrichten ausgeschaltet",
+  "Messages in #{name} are deleted for everyone once they are older than this: from the talk, from every copy saved after that, and from the Markdown export.": "Nachrichten in #{name} werden für alle gelöscht, sobald sie älter sind als dies: aus der Unterhaltung, aus jeder danach gespeicherten Kopie und aus dem Markdown-Export.",
+  "Delete messages after": "Nachrichten löschen nach",
+  "Everyone’s copy deletes them by its own clock. A copy opened by an older version of bento/talk keeps them until a newer one opens it.": "Jede Kopie löscht sie nach ihrer eigenen Uhr. Eine Kopie, die mit einer älteren Version von bento/talk geöffnet wird, behält sie, bis eine neuere sie öffnet.",
+  "Disappearing messages": "Selbstlöschende Nachrichten",
+  "{n} message(s) already older than that will be deleted now, for everyone.": "{n} Nachricht(en), die schon älter sind, werden jetzt für alle gelöscht.",
+  "Disappearing messages…": "Selbstlöschende Nachrichten…",
   "(edited)": "(bearbeitet)",
   "1 reply": "1 Antwort",
   "1 reply · last reply {time}": "1 Antwort · letzte Antwort {time}",

@@ -29,6 +29,11 @@
 //    theirs. A pin is the talk's (everyone sees it). What a reader MUTED is
 //    rule 2's: theirs, and never here.
 //
+// 5. A channel may say its messages DISAPPEAR (`ttl`). That is a rule every
+//    copy applies to the document itself, not a filter on what is shown: a
+//    message older than its channel's ttl is deleted (expire()), so no saved
+//    file or copy holds it (docs/DECISIONS.md "disappearing messages").
+//
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
 
@@ -76,6 +81,13 @@ export interface Channel {
   id: string
   name: string
   topic?: string
+  /** Disappearing messages: a message older than this many ms is deleted from
+   *  the talk (rule 5). Absent means off. */
+  ttl?: number
+  /** Who last set or cleared `ttl` (an author id: a CLAIM, as `Message.by`
+   *  is), and when (their clock). Shown, never obeyed. */
+  ttlBy?: string
+  ttlAt?: number
   messages: Message[]
   [extra: string]: unknown
 }
@@ -469,6 +481,111 @@ export function togglePin(doc: TalkDoc, messageId: string, by: string, now = Dat
   if (pinsOf(doc, hit.channel.id).length >= MAX_PINS) return 'full'
   map[messageId] = { by, at: now }
   return 'pinned'
+}
+
+// ───────────────────────────────────────────────────────────────── disappearing
+//
+// A channel's `ttl` is a retention rule over the document: every copy deletes,
+// as an ordinary change, each message whose time is more than `ttl` ago. Every
+// replica applies the same rule on load, before every write, on a timer and
+// after every remote merge, so a message that has expired cannot come back
+// through a copy that kept it (DECISIONS.md, "disappearing messages").
+
+const HOUR = 3_600_000
+export const DAY = 24 * HOUR
+/** What the control offers: off, then 1, 7, 30 and 90 days. */
+export const TTL_CHOICES = [0, DAY, 7 * DAY, 30 * DAY, 90 * DAY] as const
+/** A ttl shorter than this is read as off: a damaged or hand-made value must
+ *  not empty a channel at once. A newer build's other values are obeyed. */
+export const MIN_TTL = 60_000
+/** A message dated further than this into the future is judged by when this
+ *  reader first saw it (disappear.ts), so a wrong clock cannot keep it alive. */
+export const FUTURE_SLACK = 10 * 60_000
+
+/** The ttl a channel enforces, in ms, or 0 when it does not. */
+export function ttlOf(ch: Channel | undefined): number {
+  const v = ch?.ttl
+  return typeof v === 'number' && Number.isFinite(v) && v >= MIN_TTL ? v : 0
+}
+
+/**
+ * Set or clear a channel's disappearing messages. Only TTL_CHOICES are taken;
+ * 0 clears. `who` and `now` are recorded either way, so the change can be told
+ * ("Ana turned off disappearing messages"). False when nothing changed.
+ *
+ * The three fields are written together, every time, in one order: the engine
+ * merges each as its own register, and a race between two people setting it
+ * then resolves every field the same way.
+ */
+export function setTtl(doc: TalkDoc, channelId: string, ttl: number, who: string, now = Date.now()): boolean {
+  const ch = channelOf(doc, channelId)
+  if (!ch || !(TTL_CHOICES as readonly number[]).includes(ttl) || ttlOf(ch) === ttl) return false
+  if (ttl) ch.ttl = ttl
+  else delete ch.ttl
+  ch.ttlBy = who
+  ch.ttlAt = now
+  return true
+}
+
+/** When a message's time runs from: its `at` (the sender's clock), or, for a
+ *  message dated more than FUTURE_SLACK ahead of `now`, when this reader first
+ *  saw it if that is earlier. Never `edited`: an edit does not restart a
+ *  message's clock, or editing would keep it forever. */
+const bornAt = (m: Message, now: number, seen?: (id: string) => number | undefined): number => {
+  if (!(m.at > now + FUTURE_SLACK)) return m.at
+  const s = seen?.(m.id)
+  return typeof s === 'number' && Number.isFinite(s) && s < m.at ? s : m.at
+}
+
+/** The messages expire() would delete now: channel id → message ids. */
+export function expiring(doc: TalkDoc, now = Date.now(), seen?: (id: string) => number | undefined): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const ch of doc.channels) {
+    const ttl = ttlOf(ch)
+    if (!ttl) continue
+    const ids = ch.messages.filter((m) => bornAt(m, now, seen) + ttl <= now).map((m) => m.id)
+    if (ids.length) out.set(ch.id, ids)
+  }
+  return out
+}
+
+/**
+ * Delete every message older than its channel's ttl, with what belongs to it:
+ * its reactions, its pin, and the bytes of files no other message carries.
+ * Returns how many messages went. A plain change to the document, so the sync
+ * engine sends it like any delete (and a delete beats a concurrent edit).
+ *
+ * `seen` gives this reader's first sight of a message dated in the future.
+ */
+export function expire(doc: TalkDoc, now = Date.now(), seen?: (id: string) => number | undefined): number {
+  let n = 0
+  const keys: string[] = []
+  for (const [chId, ids] of expiring(doc, now, seen)) {
+    const ch = channelOf(doc, chId)!
+    const gone = new Set(ids)
+    for (const m of ch.messages) if (gone.has(m.id)) keys.push(...filesOf(m).map((f) => f.key))
+    ch.messages = ch.messages.filter((m) => !gone.has(m.id))
+    if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (gone.has(k.slice(0, k.indexOf(' ')))) delete doc.reacts[k]
+    if (isObj(doc.pins)) for (const id of gone) if (Object.hasOwn(doc.pins, id)) delete doc.pins[id]
+    n += gone.size
+  }
+  if (keys.length) dropUnusedAssets(doc, keys)
+  return n
+}
+
+/** Reaction keys whose message is known to be DELETED. A reaction made while
+ *  its message was being deleted elsewhere (or expired) survives the merge as
+ *  its own key; this finds it. `gone` decides, as for pins: a reaction can
+ *  arrive before its message. */
+export function danglingReacts(doc: TalkDoc, gone: (messageId: string) => boolean): string[] {
+  const reacts = doc.reacts
+  if (!isObj(reacts)) return []
+  const ids = new Set<string>()
+  for (const c of doc.channels) for (const m of c.messages) ids.add(m.id)
+  return Object.keys(reacts).filter((k) => {
+    const id = k.slice(0, Math.max(0, k.indexOf(' ')))
+    return !!id && !ids.has(id) && gone(id)
+  })
 }
 
 // ───────────────────────────────────────────────────────────────── files

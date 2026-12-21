@@ -79,6 +79,16 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. disappearing messages: a file whose channel has a ttl opens without its
+//      expired message (never drawn), its file's bytes, pin and reaction; the
+//      header badge and the "who turned it on" line show; a message put
+//      straight into the document is not in serialize(), serializeAuto(),
+//      markdown(), read() or a reading copy; a reading copy opened later hides
+//      what expired since; the topic dialog sets it, warning first how many
+//      go at once; in two tabs the change and its deletes reach the other, and
+//      the rule re-runs after a remote change; with the clock moved on, a
+//      message leaves within the minute while the talk is open.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1616,6 +1626,144 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. disappearing messages ------------------------------------------------------------------------
+  {
+    const DAY = 24 * 3600_000
+    const net0 = { outside: outside.length, sockets }
+    const dc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await dc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await dc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await dc.addInitScript(() => {
+      delete window.showSaveFilePicker
+      // was an expired message EVER drawn? (instrument the screen, not a sample of it)
+      window.__drawn = []
+      new MutationObserver(() => {
+        const t = document.getElementById('tkList')?.textContent ?? ''
+        for (const w of ['EXPIRED-AT-LOAD']) if (t.includes(w) && !window.__drawn.includes(w)) window.__drawn.push(w)
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    const fileOf = (msgs, ttl, extra = {}) => ({
+      format: 'bento/talk', version: 1, docId: 'doc-ttl-18-' + Math.random().toString(36).slice(2), title: 'Disappearing',
+      channels: [{ id: 'c-general', name: 'general', ...(ttl ? { ttl, ttlBy: 'u-ana', ttlAt: Date.now() - 3 * DAY } : {}), messages: msgs }],
+      ...extra,
+    })
+    const msg = (id, text, agoMs, more = {}) => ({ id, by: 'u-ana', name: 'Ana', at: Date.now() - agoMs, text, ...more })
+    const inDoc = (pg, w) => pg.evaluate((w) => JSON.stringify(window.bento.doc).includes(w), w)
+
+    // A. a file that holds an expired message opens without it, and never draws it
+    const oldBytes = 'data:application/octet-stream;base64,' + Buffer.from('EXPIRED-FILE-BYTES').toString('base64')
+    pages.set('/ttl-load.html', withDoc(shell, fileOf([
+      msg('m-old', 'EXPIRED-AT-LOAD', 2 * DAY, { files: [{ key: 'sOLD', name: 'old.txt', mime: 'text/plain', size: 18 }] }),
+      msg('m-kept', 'kept message', 3600_000),
+    ], DAY, { assets: { sOLD: oldBytes }, pins: { 'm-old': { by: 'u-ana', at: 1 } }, reacts: { 'm-old 👍 u-ben': 1, 'm-kept 👍 u-ben': 2 } })))
+    const x = await openIn(dc, '/ttl-load.html')
+    await x.waitForSelector('#tkList .tk-msg')
+    const loaded = await x.evaluate(() => ({
+      texts: [...document.querySelectorAll('#tkList .tk-msg .tk-text')].map((n) => n.textContent),
+      drawn: window.__drawn, assets: Object.keys(window.bento.doc.assets ?? {}), pins: Object.keys(window.bento.doc.pins ?? {}), reacts: Object.keys(window.bento.doc.reacts ?? {}),
+    }))
+    ok(loaded.texts.join() === 'kept message' && loaded.drawn.length === 0 && !(await inDoc(x, 'EXPIRED-AT-LOAD')),
+      `a message older than its channel's ttl is gone on opening, and was never drawn (${JSON.stringify(loaded.texts)}, drawn ${JSON.stringify(loaded.drawn)})`)
+    ok(loaded.assets.length === 0 && loaded.pins.length === 0 && loaded.reacts.join() === 'm-kept 👍 u-ben', `its file's bytes, its pin and its reaction went with it (${JSON.stringify(loaded)})`)
+    const badge = await x.$eval('#tkTtl', (b) => ({ hidden: b.hidden, title: b.title, text: b.textContent }))
+    ok(!badge.hidden && badge.title === 'Messages disappear after 1 day' && badge.text === '1 day', `the channel header shows the timer badge (${JSON.stringify(badge)})`)
+    const sys = await x.$$eval('#tkList .tk-sys', (ns) => ns.map((n) => n.textContent))
+    ok(sys.length === 1 && sys[0] === 'Ana turned on disappearing messages: 1 day', `and a line in the channel says who turned it on (${JSON.stringify(sys)})`)
+    ok(await x.$eval('#tkSave', (n) => n.textContent.includes('•')), 'the talk is marked unsaved: the file on disk still holds it until the next save')
+
+    // B. every way out of the tab runs the rule first: a message put straight into the document (no event) never leaves in one
+    const plant = (pg, w) => pg.evaluate((w) => { window.bento.doc.channels[0].messages.push({ id: 'm-' + w, by: 'u-ana', name: 'Ana', at: Date.now() - 2 * 24 * 3600_000, text: w }) }, w)
+    await plant(x, 'EXPIRED-SERIALIZE')
+    const ser = await x.evaluate(() => window.bento.serialize())
+    ok(!ser.includes('EXPIRED-SERIALIZE') && !ser.includes('EXPIRED-AT-LOAD') && !ser.includes('EXPIRED-FILE-BYTES') && ser.includes('kept message') && docOf(ser).channels[0].ttl === DAY,
+      'serialize(), the bytes ⌘S writes, holds no expired message, file or text, and keeps the ttl')
+    await plant(x, 'EXPIRED-AUTO')
+    const auto = await x.evaluate(() => window.bento.serializeAuto())
+    ok(!auto.includes('EXPIRED-AUTO') && auto.includes('kept message'), 'nor does serializeAuto()')
+    await plant(x, 'EXPIRED-MD')
+    ok(!(await x.evaluate(() => window.bento.markdown())).includes('EXPIRED-MD'), 'nor the Markdown export')
+    await plant(x, 'EXPIRED-READ')
+    ok(!JSON.stringify(await x.evaluate(() => window.bento.read())).includes('EXPIRED-READ'), 'nor read()')
+    await plant(x, 'EXPIRED-READING-COPY')
+    const reading = await downloadOf(x, () => menuItem(x, 'Save a reading copy…'))
+    ok(!reading.includes('EXPIRED-READING-COPY') && reading.includes('kept message') && docOf(reading).readonly === true && docOf(reading).channels[0].ttl === DAY,
+      'nor a reading copy, which keeps the ttl')
+    // the reading copy is opened later: what has expired since is not shown there either
+    const rd = docOf(reading)
+    rd.channels[0].messages.push({ id: 'm-later', by: 'u-ana', name: 'Ana', at: Date.now() - 3 * DAY, text: 'EXPIRED-SINCE-COPY' })
+    pages.set('/ttl-reading.html', withDoc(shell, rd))
+    const rc = await openIn(dc, '/ttl-reading.html')
+    ok(!(await rc.$eval('#tkList', (n) => n.textContent)).includes('EXPIRED-SINCE-COPY') && await rc.$eval('#tkComposer', (n) => n.hidden),
+      'a reading copy opened after its messages expired does not show them, though it cannot write')
+    await rc.close()
+    await x.close()
+
+    // C. the control: in the topic dialog, with a warning when it deletes at once
+    pages.set('/ttl-ui.html', withDoc(shell, fileOf([msg('m-a', 'OLD-BEFORE-TTL', 8 * DAY), msg('m-b', 'from yesterday', DAY)], 0)))
+    const u = await openIn(dc, '/ttl-ui.html')
+    ok(await u.$eval('#tkTtl', (b) => b.hidden) && (await texts(u)).includes('OLD-BEFORE-TTL'), 'with it off, no badge, and nothing old is touched')
+    await u.click('#tkTopic')
+    await u.locator('.bkd-card .tk-ttl-open').click()
+    await u.waitForSelector('#tkTtlPick')
+    const offered = await u.$$eval('#tkTtlPick option', (os) => os.map((o) => o.textContent))
+    ok(offered.join() === 'Off,1 day,7 days,30 days,90 days', `the channel's topic dialog leads to the choices (${offered})`)
+    await u.selectOption('#tkTtlPick', String(7 * DAY))
+    const warn = await u.$eval('.tk-ttl-form .tk-gate-err', (n) => n.textContent)
+    ok(warn === '1 message(s) already older than that will be deleted now, for everyone.' && await u.locator('.bkd-actions .tk-danger').count() === 1,
+      `choosing a time that deletes messages at once says how many first (${JSON.stringify(warn)})`)
+    await u.locator('.bkd-actions button', { hasText: 'Save' }).click()
+    await u.waitForFunction(() => !JSON.stringify(window.bento.doc).includes('OLD-BEFORE-TTL'))
+    const set = await u.evaluate(() => ({ ch: window.bento.doc.channels[0], me: localStorage.getItem('bento-talk-author-id') }))
+    ok(set.ch.ttl === 7 * DAY && set.ch.ttlBy === set.me && typeof set.ch.ttlAt === 'number' && (await texts(u)).join() === 'from yesterday',
+      'Save sets 7 days as this person, and the older message leaves the screen and the document')
+    ok(await u.$eval('#tkTtl', (b) => !b.hidden && b.title === 'Messages disappear after 7 days')
+      && (await u.$$eval('#tkList .tk-sys', (ns) => ns.map((n) => n.textContent))).join() === 'You turned on disappearing messages: 7 days',
+      'the badge and the line follow ("You", for the person who did it)')
+    const uSaved = await u.evaluate(() => window.bento.serialize())
+    await u.close()
+
+    // D. two tabs of one file: the change, and the rule re-run after a remote change
+    const two = docOf(uSaved)
+    delete two.channels[0].ttl
+    two.channels[0].messages.push({ id: 'm-two', by: 'u-ben', name: 'Ben', at: Date.now() - 3 * DAY, text: 'TWO-TAB-OLD' })
+    pages.set('/ttl-two.html', withDoc(shell, two))
+    const y1 = await openIn(dc, '/ttl-two.html')
+    const y2 = await openIn(dc, '/ttl-two.html')
+    ok((await texts(y2)).includes('TWO-TAB-OLD'), 'two tabs of a file with it off both show an old message')
+    await y1.click('#tkTopic')
+    await y1.locator('.bkd-card .tk-ttl-open').click()
+    await y1.selectOption('#tkTtlPick', String(DAY))
+    await y1.locator('.bkd-actions button', { hasText: 'Save' }).click()
+    await y2.waitForFunction(() => !JSON.stringify(window.bento.doc).includes('TWO-TAB-OLD'), null, { timeout: 5000 }).catch(() => {})
+    ok(!(await texts(y2)).includes('TWO-TAB-OLD') && await y2.$eval('#tkTtl', (b) => !b.hidden && b.title === 'Messages disappear after 1 day'),
+      'turned on in one tab, the other shows the badge and the old message leaves it too')
+    await plant(y2, 'MERGED-OLD') // as if a merge had just handed this tab an expired message
+    await y1.evaluate(() => window.bento.post('ping'))
+    await y2.waitForFunction(() => window.bento.doc.channels[0].messages.some((m) => m.text === 'ping'), null, { timeout: 5000 }).catch(() => {})
+    await y2.waitForFunction(() => !JSON.stringify(window.bento.doc).includes('MERGED-OLD'), null, { timeout: 3000 }).catch(() => {})
+    ok(!(await inDoc(y2, 'MERGED-OLD')), 'and after a change arrives from the other tab, the rule runs again')
+    await y1.close(); await y2.close()
+
+    // E. while the talk is open, a message goes when its time is up, with nothing else happening
+    const tc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await tc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await tc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const tp = await tc.newPage()
+    await tp.clock.install()
+    pages.set('/ttl-timer.html', withDoc(shell, fileOf([msg('m-soon', 'GOES-IN-A-MOMENT', DAY - 20_000), msg('m-new', 'stays', 60_000)], DAY)))
+    await tp.goto(ORIGIN + '/ttl-timer.html')
+    await tp.waitForFunction(() => window.bento && window.bento.doc)
+    const before = await texts(tp)
+    await tp.clock.fastForward('01:30')
+    await tp.waitForFunction(() => !JSON.stringify(window.bento.doc).includes('GOES-IN-A-MOMENT'), null, { timeout: 3000 }).catch(() => {})
+    const after = await texts(tp)
+    ok(before.includes('GOES-IN-A-MOMENT') && !after.includes('GOES-IN-A-MOMENT') && after.includes('stays'),
+      `a message whose time runs out while the talk is open leaves within the minute (${JSON.stringify(before)} → ${JSON.stringify(after)})`)
+    await tc.close()
+    ok(outside.length === net0.outside && sockets === net0.sockets, 'and none of it touched the network')
+    await dc.close()
   }
 } finally {
   await browser.close()

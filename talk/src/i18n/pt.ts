@@ -11,6 +11,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "1 day": "1 dia",
+  "{n} days": "{n} dias",
+  "1 hour": "1 hora",
+  "{n} hours": "{n} horas",
+  "{n} minutes": "{n} minutos",
+  "You": "Você",
+  "Off": "Desativado",
+  "Messages disappear after {time}": "As mensagens desaparecem após {time}",
+  "{name} turned on disappearing messages: {time}": "{name} ativou as mensagens temporárias: {time}",
+  "{name} turned off disappearing messages": "{name} desativou as mensagens temporárias",
+  "Messages in #{name} are deleted for everyone once they are older than this: from the talk, from every copy saved after that, and from the Markdown export.": "As mensagens em #{name} são apagadas para todos quando ficam mais antigas que isso: da conversa, de toda cópia salva depois e da exportação em Markdown.",
+  "Delete messages after": "Apagar mensagens após",
+  "Everyone’s copy deletes them by its own clock. A copy opened by an older version of bento/talk keeps them until a newer one opens it.": "A cópia de cada pessoa as apaga pelo próprio relógio. Uma cópia aberta numa versão mais antiga do bento/talk as mantém até que uma versão mais nova a abra.",
+  "Disappearing messages": "Mensagens temporárias",
+  "{n} message(s) already older than that will be deleted now, for everyone.": "{n} mensagem(ns) já mais antiga(s) que isso será(ão) apagada(s) agora, para todos.",
+  "Disappearing messages…": "Mensagens temporárias…",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

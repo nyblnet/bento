@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "1 day": "1 日",
+  "{n} days": "{n} 日",
+  "1 hour": "1 時間",
+  "{n} hours": "{n} 時間",
+  "{n} minutes": "{n} 分",
+  "You": "あなた",
+  "Off": "オフ",
+  "Messages disappear after {time}": "メッセージは {time} 後に消えます",
+  "{name} turned on disappearing messages: {time}": "{name} さんが消えるメッセージをオンにしました: {time}",
+  "{name} turned off disappearing messages": "{name} さんが消えるメッセージをオフにしました",
+  "Messages in #{name} are deleted for everyone once they are older than this: from the talk, from every copy saved after that, and from the Markdown export.": "#{name} のメッセージは、この期間より古くなると全員から削除されます。トークからも、その後に保存されるすべてのコピーからも、Markdown エクスポートからも削除されます。",
+  "Delete messages after": "メッセージを削除するまでの期間",
+  "Everyone’s copy deletes them by its own clock. A copy opened by an older version of bento/talk keeps them until a newer one opens it.": "各自のコピーは自分の時計に従って削除します。古いバージョンの bento/talk で開いたコピーは、新しいバージョンで開かれるまでメッセージを保持します。",
+  "Disappearing messages": "消えるメッセージ",
+  "{n} message(s) already older than that will be deleted now, for everyone.": "すでにこれより古い {n} 件のメッセージが、今すぐ全員から削除されます。",
+  "Disappearing messages…": "消えるメッセージ…",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

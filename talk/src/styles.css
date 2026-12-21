@@ -181,6 +181,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-pins { flex: none; gap: 5px; min-height: 28px; padding: 3px 9px; font-size: 13px; }
 .tk-pins-icon { display: inline-flex; }
 .tk-pins-n { font-weight: 700; }
+.tk-ttl { flex: none; gap: 5px; min-height: 28px; padding: 3px 9px; font-size: 13px; color: var(--accent-text); }
+.tk-ttl:disabled { opacity: 1; cursor: default; }
+.tk-ttl-icon { display: inline-flex; }
+.tk-day.tk-sys { font-weight: 500; }
+@media (max-width: 700px) { .tk-ttl-word { display: none; } }
 .tk-mute { flex: none; min-height: 28px; min-width: 28px; padding: 3px; }
 .tk-mute.on { color: var(--accent-text); }
 .tk-pinlist { display: flex; flex-direction: column; gap: 2px; min-width: min(420px, 78vw); max-height: 60vh; overflow-y: auto; }

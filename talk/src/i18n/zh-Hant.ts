@@ -8,6 +8,22 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "1 day": "1 天",
+  "{n} days": "{n} 天",
+  "1 hour": "1 小時",
+  "{n} hours": "{n} 小時",
+  "{n} minutes": "{n} 分鐘",
+  "You": "你",
+  "Off": "關閉",
+  "Messages disappear after {time}": "訊息將在 {time}後消失",
+  "{name} turned on disappearing messages: {time}": "{name} 開啟了限時訊息：{time}",
+  "{name} turned off disappearing messages": "{name} 關閉了限時訊息",
+  "Messages in #{name} are deleted for everyone once they are older than this: from the talk, from every copy saved after that, and from the Markdown export.": "#{name} 中的訊息一旦早於此時長，就會為所有人刪除：從對話中、從此後儲存的每個副本中，以及從 Markdown 匯出中。",
+  "Delete messages after": "多久後刪除訊息",
+  "Everyone’s copy deletes them by its own clock. A copy opened by an older version of bento/talk keeps them until a newer one opens it.": "每個人的副本依自己的時鐘刪除。用舊版 bento/talk 開啟的副本會保留這些訊息，直到新版本開啟它。",
+  "Disappearing messages": "限時訊息",
+  "{n} message(s) already older than that will be deleted now, for everyone.": "已有 {n} 則訊息早於此時長，將立即為所有人刪除。",
+  "Disappearing messages…": "限時訊息…",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",
