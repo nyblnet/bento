@@ -1663,8 +1663,8 @@ try {
     const [anaId, benId] = [await me18(a), await me18(b)]
     for (const pg of [a, b]) await pg.evaluate(() => window.bento.open('c-general'))
 
-    const off = { label: await a.$eval('#tkReceipts', (n) => n.textContent), seen: await keys(a) }
-    ok(/off/.test(off.label) && off.seen.length === 0 && !(await a.evaluate(() => 'seen' in window.bento.doc)), `read receipts are off by default, and the talk holds none (${JSON.stringify(off)})`)
+    const off = { label: await a.$eval('#tkReceipts', (n) => n.textContent).catch(() => null), seen: await keys(a) }
+    ok(/off/.test(off.label ?? '') && off.seen.length === 0 && !(await a.evaluate(() => 'seen' in window.bento.doc)), `read receipts are off by default, and the talk holds none (${JSON.stringify(off)})`)
 
     // Ben writes; Ana turns receipts on, reads, and her receipt is written
     await send(b, 'hello from ben')
