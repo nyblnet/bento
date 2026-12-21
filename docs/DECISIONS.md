@@ -18677,3 +18677,47 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: a toggle heading is a heading with `toggle: true`; a section fold is the reader's
+
+- **The format addition.** A toggle heading is `{ type: 'h1'|'h2'|'h3', toggle: true, open }`, owning the blocks
+  whose `parent` is its id, exactly as a `toggle` owns its body. `open` has the toggle's meaning (absent or
+  false = shut). `toggle` means nothing on any other type and must be literally `true`. `blocks.ts containerOf(b)`
+  is now the one answer to "is this block a container": the registry's per-TYPE `container`, plus `'fold'` for a
+  toggle heading. render.ts, mdLayout, the editor's find reveal and ⏎ ask it; todeck.ts keeps asking the type, so
+  a deck shows a toggle heading as its heading followed by its content.
+- **Why a field and not a type (`toggle-h2`, or a `toggle` with a `level`).** An older build: (1) draws `h2` as a
+  real `<h2>` (every build since 0.1.0 knows the type) where an unknown type draws as one unstyled line; (2) opens
+  no container for a heading, so its forward pass draws every child at the top level straight after the heading,
+  which is the page the author wrote with the fold open; (3) keeps `toggle`, `open` and each child's `parent`
+  through load and re-save, like any field it does not know. Checked against a real build of main @ 2fffc69, not
+  only asserted: the children render, an edit to one and a ⌘S keep all three fields. The node rig pins the same
+  three facts (`scripts/test-spaces-toggle-headings.ts`, "what an older build does with it").
+- **The body goes AFTER the heading, not inside it** (render.ts, `.sp-th-body[data-fold-of]`): a heading holds
+  phrasing content only, and blocks inside an `<h2>` would be read as part of its name and set in its size.
+- **Markdown follows the toggle's precedent.** `<details[ open]>` + `<summary><hN>text</hN></summary>`, the children
+  between, `</details>` after the last (mdLayout). The import reads a summary that is exactly one `<h1>`–`<h6>` as a
+  toggle heading (h4–h6 → h3, as `####` does), reading only the level from the tag. An older importer drops the
+  `<hN>` it does not allow and keeps a toggle with the same words and children. A plain heading's export is
+  unchanged (`## text`).
+- **A section fold on an ordinary heading is VIEW state**, not a format change: `localStorage`
+  `bento-sp-folds:<docId>` → `{ pageId: [headingId, …] }`, beside the pane width and the other viewer
+  preferences. Never in the document, the store, the undo stack or a peer's view. A fold naming a block that is
+  no longer an ordinary heading with a section hides nothing and is dropped. The section is POSITIONAL: it ends
+  at the next heading of the same or higher level at the same depth (effective parent), or at its container's
+  edge; deeper headings and nested blocks are inside it (`sections.ts sectionRange`, the one rule).
+- **Turn into a toggle heading takes the section.** Converting a heading that has words makes the blocks of its
+  section at its own depth its children (deeper blocks keep their parents, so pre-order holds). Turning it back
+  leaves the children on a heading that owns nothing, which draws identically, so the two conversions undo
+  each other. A toggle heading being typed (`> ` then `# `, or `# ` then `> `) takes nothing.
+- **⏎ around a fold** (`sections.ts splitPlacement`): an OPEN toggle or toggle heading puts the new line inside as
+  its first child; a SHUT one puts it after its whole subtree (it used to land between the toggle and its body,
+  which drew the body outside the toggle); a heading whose section this reader folded puts it after the section.
+  This extends to OPEN folds what splitBlock's callout rule ("⏎ inside an always-open container goes in")
+  deliberately left out for toggles; the reason given there (a shut fold would swallow the line) still holds,
+  and is why a shut fold puts it after.
+- **Print, find, links.** Folded sections print expanded (the print render never applies view state, and the print
+  stylesheet reverts `.sp-fold-away`), as toggles always have. ⌘F and a followed `#p/<page>/<block>` link open the
+  section folds hiding the target (view state) and, as before, the toggles above it. That toggle reveal still
+  writes `open` directly rather than through a commit (editor.revealBlock, unchanged here: "searching never lands
+  on the undo stack"); it now also reaches toggle headings.
