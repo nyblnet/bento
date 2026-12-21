@@ -18677,3 +18677,25 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: mutes and blocks are doc-level lists; a mute is a conversation, a block is an address (provisional; unreleased)
+
+- **Format (additive).** Two top-level lists: `mutes: [{ key, subject?, at? }]` and `blocks: [{ address, at? }]`.
+  Absent (every older file) reads as empty and is not a repair; bad entries are dropped and reported, a block's
+  address is stored trimmed and lower case, unknown fields ride along. An older build keeps both as unknown
+  top-level fields.
+- **A mute is a conversation, not a sender and not a rule.** Its key is the conversation's root Message-ID (the
+  first References entry of its oldest message, else that message's Message-ID). New mail is muted when its
+  Message-ID or any id it references is a key or belongs to a message already in a muted conversation, the same
+  reference-chain rule as thread.ts, never the subject; Trash and Spam never join. Muted new mail is filed in
+  Archive. Overlap: #1289 (notes) annotates conversations in `doc.threads`; a mute stays in `doc.mutes` so a file
+  without notes can still be muted, and if both land, `doc.threads` may carry a `muted` mirror only as a view,
+  never as the source.
+- **A block is an exact From address, without regard to case; never a display name.** It moves existing mail
+  from Inbox, Archive and user folders to Spam in one commit, and files new mail from it in Spam. A block wins
+  over a mute. Not spam moves a conversation back to the inbox and unblocks its senders. If #1246 (screener,
+  `doc.rules`) merges, a block should become the rule `{ match: { from: address }, action: { folder: 'spam' } }`,
+  with a pure, tested migration from `blocks` that keeps the old list readable; until then `rules` stays
+  reserved and untouched by this.
+- **Where it applies.** Every path that adds received mail to the file must file through `fileNew()` in
+  `mail/src/mute.ts` (today: .eml/.mbox import). A sync path (#1200) should call the same function.

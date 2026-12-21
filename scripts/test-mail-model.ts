@@ -50,7 +50,7 @@ const base = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   folders: [{ id: 'f-inbox', name: 'Inbox', role: 'inbox', messages: [msg()] }],
   labels: [{ id: 'l1', name: 'Work', color: '#aa0000' }],
   calendars: [{ id: 'c-home', name: 'Calendar', color: '#3B82F6', tz: '', events: [evt()] }],
-  rules: [], templates: [], signatures: [], ...over,
+  rules: [], templates: [], signatures: [], mutes: [], blocks: [], ...over,
 });
 const parse = (v: unknown): ParseResult => parseDoc(typeof v === 'string' ? v : JSON.stringify(v));
 /** parse something that must load */
@@ -103,6 +103,11 @@ H('round trip — a well-formed document loads with nothing to repair');
   const full = load(base());
   same(full.repaired, [], 'a full, valid document reports no repairs');
   same(full.doc, base(), 'and comes back unchanged');
+  const older = load(base({ mutes: undefined, blocks: undefined }));
+  same([older.doc.mutes, older.doc.blocks, older.repaired], [[], [], []], 'a file from before mutes and blocks reads both as empty lists, with no repair');
+  const lists = load(base({ mutes: [{ key: 'r@x', x: 1 }, { key: 'r@x' }], blocks: [{ address: ' A@B.example ' }] }));
+  same([lists.doc.mutes, lists.doc.blocks], [[{ key: 'r@x', x: 1 }], [{ address: 'a@b.example' }]], 'mutes and blocks: a duplicate dropped, an address trimmed and lower case, unknown fields kept');
+  ok(lists.repaired.length === 2, `and each repair is reported (${lists.repaired.join('; ')})`);
   ok(/^m-[0-9a-z]{8}$/.test(uid()) && /^x-/.test(uid('x')) && uid() !== uid(), 'uid(prefix) gives a short prefixed id');
 }
 

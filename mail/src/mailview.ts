@@ -40,6 +40,8 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { mountMuteUi } from './mute-ui.ts';
+import { fileNew, muteKeys, threadMuted } from './mute.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -49,7 +51,7 @@ const ROLE_ICON: Record<FolderRole, string> = { inbox: 'inbox', drafts: 'drafts'
 const WINDOW = 200;
 const PARSE_CACHE = 24;
 
-type Selection = { kind: 'folder' | 'label'; id: string };
+type Selection = { kind: 'folder' | 'label' | 'muted'; id: string };
 type Pane = 'folders' | 'list' | 'reader';
 
 export function mountMailView(root: HTMLElement, ctx: AppContext): View {
@@ -298,7 +300,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     foot.append(imp, fileInput);
 
     const scroll = el('div', 'mv-side-scroll');
-    scroll.append(folders, labelsHead, labels);
+    scroll.append(folders, labelsHead, labels, muteUi.side(!query && sel.kind === 'muted'));
     side.replaceChildren(top, scroll, foot);
   }
 
@@ -367,6 +369,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const q = query;
       const labels = store.doc.labels;
       rows = index.threads.filter((th) => th.items.some((it) => matches(q, it.msg, { folder: it.folder, labels, tz, body: bodyOf })));
+    } else if (sel.kind === 'muted') {
+      const keys = muteKeys(store.doc);
+      rows = index.threads.filter((th) => threadMuted(th, keys));
     } else if (sel.kind === 'label') rows = threadsLabelled(index, sel.id);
     else rows = threadsIn(index, sel.id);
     rowAt = new Map();
@@ -476,6 +481,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (!keep) limit = WINDOW;
     const f = currentFolder();
     if (query) listTitle.textContent = t('Search results');
+    else if (sel.kind === 'muted') listTitle.textContent = t('Muted');
     else if (sel.kind === 'label') listTitle.textContent = store.doc.labels.find((l) => l.id === sel.id)?.name ?? t('Label');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
@@ -555,6 +561,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     g1.append(
       tool('archive', t('Archive (e)'), () => archive()),
       tool('trash', t('Delete (#)'), () => remove()),
+      tool('spam', t('Report spam (!)'), () => muteUi.spam()),
       tool('folder', t('Move to…'), (b) => moveMenu(b)),
       tool('tag', t('Label…'), (b) => labelMenu(b)),
     );
@@ -571,6 +578,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const more = tool('more', t('More'), (b) => openMenu(b, [
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
+      ...muteUi.menu(),
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
@@ -604,6 +612,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       chip.addEventListener('click', () => setLabel(th, l.id, false));
       meta.append(chip);
     }
+    if (threadMuted(th, muteKeys(store.doc))) meta.append(el('span', 'mv-pill mv-pill-muted', t('Muted')));
     if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
     readHead.replaceChildren(subject, meta);
     toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
@@ -849,13 +858,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         cancelled: () => cancelImport,
       });
       if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
+      let routed = { muted: 0, blocked: 0 };
       if (res.added.length) {
-        // one commit: one undo takes the whole import back
-        store.commit((doc) => {
-          let inbox = doc.folders.find((f) => f.role === 'inbox');
-          if (!inbox) { inbox = { id: doc.folders.some((f) => f.id === 'f-inbox') ? uid('f') : 'f-inbox', name: 'Inbox', role: 'inbox', messages: [] }; doc.folders.unshift(inbox); }
-          for (const m of res.added) inbox.messages.push(m);
-        }, t('Import'));
+        // one commit: one undo takes the whole import back. Mutes and blocks
+        // decide where each message is filed (mute.ts).
+        store.commit((doc) => { routed = fileNew(doc, res.added); }, t('Import'));
       }
       const said: string[] = [];
       if (res.added.length || res.skipped) {
@@ -863,6 +870,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
           ? t('Imported {n}, skipped {m} already here', { n: count(res.added.length), m: count(res.skipped) })
           : t('Imported {n}', { n: count(res.added.length) }));
       }
+      if (routed.muted) said.push(t('{n} to muted conversations, kept out of the inbox', { n: count(routed.muted) }));
+      if (routed.blocked) said.push(t('{n} from blocked senders, filed in Spam', { n: count(routed.blocked) }));
       if (res.notMail.length === 1) said.push(t('{name} is not a mail file', { name: res.notMail[0] }));
       else if (res.notMail.length > 1) said.push(t('{n} files are not mail files', { n: count(res.notMail.length) }));
       if (res.calendars) said.push(t('Open the calendar to import .ics'));
@@ -930,6 +939,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     refresh();
   });
 
+  const muteUi = mountMuteUi({
+    ctx, view, target, stepPast,
+    listRole: () => (query ? '' : sel.kind === 'muted' ? 'muted' : currentFolder()?.role ?? ''),
+    openMuted: () => select({ kind: 'muted', id: '' }),
+  });
+
   buildToolbar();
   refresh();
 
@@ -950,6 +965,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.reply', 'write', () => t('Reply'), ['r'], () => actOnFocused('reply')),
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
     mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
+    ...muteUi.commands(),
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );

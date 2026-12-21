@@ -47,6 +47,8 @@ block like every Bento document.
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `mutes[]` | muted conversations: `{ key, subject?, at? }`, `key` the conversation's root Message-ID. New mail that joins one by reference is filed in Archive (`src/mute.ts`) |
+| `blocks[]` | blocked senders: `{ address, at? }`, lower case. Mail from that exact address is filed in Spam; display names are never matched |
 
 Three rules the format is built on:
 

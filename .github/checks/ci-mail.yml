@@ -176,3 +176,35 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-mute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail mute, block and report spam rig
+        # A mute is a conversation, matched by reference chain only (In-Reply-To
+        # alone joins it), never by subject; Trash and Spam never join one. A
+        # block is an exact From address without regard to case, never a
+        # display name. The doc lists are read with repair, unknown fields
+        # kept; each change is one commit one undo takes back.
+        run: node scripts/test-mail-mute.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mute, block and report spam by key in the built shell
+        # m mutes: out of the inbox, a reply imported later stays out too.
+        # Shift+B blocks: existing and newly imported mail in Spam. ! reports
+        # spam and offers the block; ! in Spam is Not spam. Undo takes back
+        # each; the lists are in serialize().
+        run: node scripts/test-mail-mute-browser.mjs
