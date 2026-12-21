@@ -104,7 +104,8 @@ a password (below), light and dark themes, a phone layout, translations
   `src/activity.ts` from `re`, `mentions`, the thread walk and this reader's
   read marks; nothing new is stored, in the file or in the browser. A muted
   channel brings only what mentions you, as its badge does. While the pane is
-  over a channel, that channel is not marked read.
+  over a channel, that channel is not marked read. Esc closes it, and
+  ⌘/Ctrl K closes it on the way to the search box.
 
 ### Markdown export
 

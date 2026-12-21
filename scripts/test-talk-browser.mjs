@@ -1725,6 +1725,20 @@ try {
     await waitBadge(a, '')
     ok(await a.$eval('#tkActivityPane', (n) => n.hidden) && await a.evaluate(() => document.activeElement?.id) === 'tkInput' && await badge(a) === '',
       'Esc closes the pane, hands the keyboard to the composer, and the channel is read')
+    // the search box is under the pane (inert): ⌘/Ctrl K makes the pane give way.
+    // Esc with the focus on the page itself closes it too. Mutation (by hand,
+    // 2026-12-21, judged by exit code): drop activity-view.ts's window keydown
+    // listener → both rows go red.
+    await a.click('#tkActivity')
+    await a.keyboard.press('Control+k')
+    ok(await a.evaluate(() => document.activeElement?.id === 'tkSearch' && document.querySelector('#tkActivityPane').hidden),
+      `⌘/Ctrl K with the pane open closes it and lands in the search box (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
+    await a.press('#tkSearch', 'Escape')
+    await a.click('#tkActivity')
+    await a.evaluate(() => document.activeElement?.blur())
+    await a.keyboard.press('Escape')
+    ok(await a.evaluate(() => document.querySelector('#tkActivityPane').hidden && document.activeElement?.id === 'tkInput'),
+      'Esc with the focus on the page closes the pane and hands the keyboard to the composer')
 
     // All unreads: five in standup while Ana reads general
     for (let i = 1; i <= 5; i++) await b.evaluate(([n, id]) => window.bento.post('standup note ' + n, id), [i, standup])

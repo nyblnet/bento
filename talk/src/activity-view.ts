@@ -146,6 +146,24 @@ export class Activity {
 
     // another channel, a replaced talk: the reader has moved on
     host.store.on('view', () => this.hide(false))
+
+    // Before the view's own keys (capture, on window): ⌘/Ctrl K goes to the
+    // search box, which is under the pane and inert while it is open, so the
+    // pane makes way first. Esc pressed with the focus nowhere in particular
+    // (the page, or the channel list) closes the pane, as it does inside it;
+    // in a field, a menu or a dialog it means something there and is left alone.
+    window.addEventListener('keydown', (e) => {
+      if (!this.open) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { this.hide(false); return }
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const on = e.target as HTMLElement | null
+      if (on && this.pane.contains(on)) return // the pane's own handler
+      const loose = !on || on === document.body || on === document.documentElement ||
+        (!!on.closest?.('#tkNav') && !on.closest('input, textarea, [contenteditable]'))
+      if (!loose || document.querySelector('.bkd-overlay, .bkm-open')) return
+      e.preventDefault()
+      this.hide(true)
+    }, true)
   }
 
   private navButton(id: string, icon: string, run: () => void): HTMLButtonElement {
