@@ -32,6 +32,11 @@ status is the authority. The first published version will say so here.
   and wide), print area and title rows on dataset sheets, page break preview,
   and Print_Area / Print_Titles in xlsx for spreadsheet sheets until dash
   exports those sheets to Excel.
+  An Excel "fit to W pages wide by H tall" the presets cannot say (2 by 3,
+  say) shows in the dialog as its own choice and is kept on OK, never
+  rewritten to one page; and fitting to one page wide no longer drops the
+  last column onto a second page when the fitted width rounds a hair over
+  the paper's.
 
 ## [0.3.0] — unreleased
 
