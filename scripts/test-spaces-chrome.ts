@@ -529,7 +529,9 @@ async function browser(chrome: string, html: string): Promise<void> {
       await key('Escape', 0, 'Escape')
     }
     ok(menuOff.length === 0 && barCaps.length === WANT_GROUP.filter((g) => g.endsWith('▾')).length, `Text ▾, Image ▾ and View ▾ are slides' Shape menu: ${SLIDES_MENU.pad} inside, ≥ ${SLIDES_INS.menuMin} wide, 30px rows at ${SLIDES_INS.font}, inside the window (${menuOff.join('; ') || barCaps.join(', ')})`)
-    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle', 'Bulleted list', 'Numbered list', 'To-do', 'Divider']) &&
+    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle', 'Bulleted list', 'Numbered list', 'To-do', 'Divider',
+      // blocks side by side, behind a rule (inserts.ts): a layout, not a kind of text
+      ...(has('columns') ? ['2 columns', '3 columns', '4 columns'] : [])]) &&
       JSON.stringify(famRows.Image) === JSON.stringify(['Image', 'Video', 'Audio', 'Link card', 'Link to page', ...(has('embed') ? ['Embed a page'] : [])]) &&
       JSON.stringify(famRows.View?.slice(0, 4)) === JSON.stringify(['Board', 'List', 'Table view', 'Gallery']) && famRows.View?.at(-1) === 'Canvas',
       `the families hold the approved members, in order (Text: ${famRows.Text?.join(', ')} | Image: ${famRows.Image?.join(', ')} | View: ${famRows.View?.join(', ')})`)
@@ -578,14 +580,19 @@ async function browser(chrome: string, html: string): Promise<void> {
       const type = after.types[at]
       const wantType = k.split(':')[0]
       const variant = k.split(':')[1]
-      const variantOk = !variant || (wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant) : after.kind[at] === variant)
+      // A LAYOUT IS SEVERAL BLOCKS (columns.ts): the layout, then each column
+      // with a first line in it — `columns:3` is the layout and three of each
+      const cols = wantType === 'columns'
+      const madeCols = after.types.filter((t: string, i: number) => t === 'column' && fresh.includes(after.ids[i])).length
+      const variantOk = !variant || (cols ? madeCols === Number(variant)
+        : wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant) : after.kind[at] === variant)
       const focusOk = !TEXTUAL.has(type) || after.ae === fresh[0]
       // Escape whatever it opened (the link card), then one undo
       await key('Escape', 0, 'Escape')
       await js(`document.querySelector('.sp-main').focus?.(); 1`)
       await tap(`document.querySelector('.sp-bar button[aria-label^="Undo"]')`)
       const undone = await js<any[]>(`${pageBlocks}.map(b => b.id)`)
-      const good = fresh.length === 1 && after.ids[at - 1] === firstP && type === wantType && variantOk && focusOk && JSON.stringify(undone) === JSON.stringify(before)
+      const good = fresh.length === (cols ? 1 + 2 * Number(variant) : 1) && after.ids[at - 1] === firstP && type === wantType && variantOk && focusOk && JSON.stringify(undone) === JSON.stringify(before)
       if (!good) placed.push(`${k}: ${JSON.stringify({ fresh: fresh.length, prev: after.ids[at - 1] === firstP, type, variantOk, focusOk, undone: JSON.stringify(undone) === JSON.stringify(before) })}`)
     }
     ok(placed.length === 0 && barSeq.length >= 20, `each of the ${barSeq.length} bar inserts lands right after the caret's block, is the member it names, takes the caret where it can, and one undo removes it (${placed.join('; ') || 'all'})`)

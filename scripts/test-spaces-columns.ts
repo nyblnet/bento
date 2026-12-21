@@ -104,7 +104,7 @@ console.log('\nthe registry: two container types, one of them never offered alon
 const {
   LAYOUT, COLUMN, MAX_COLUMNS, MIN_SHARE, shares, writeShares, widthPct, dragGap, insertLayout, columnsFromBlock,
   layoutSpot, sideAim, canSideDrop, sideDrop, moveNear, canMoveNear, dissolve, addColumn, fillColumn, evenOut,
-  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd,
+  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd, lineAfter,
 } = await import(pathToFileURL(join(root, 'spaces/src/columns.ts')).href) as typeof Columns
 
 // the instrument first: a checker that cannot fail proves nothing
@@ -254,6 +254,10 @@ console.log('\nunwrap, add, fill, even out, delete')
   ok(first === 'a' && ids(page).join() === `a,a2,a3,b,${fill},z` && page.find((x) => x.id === 'a3')!.parent === 'a2'
     && ['a', 'a2', 'b', fill].every((id) => page.find((x) => x.id === id)!.parent === undefined),
     'Unwrap: every column\'s blocks in order, at the layout\'s level, nesting inside them kept', shape(page))
+  const tail = [b('callout', { id: 'K', html: 'box' }), b(LAYOUT, { id: 'T', parent: 'K' }), b(COLUMN, { id: 'T1', parent: 'T' }), p('in', { parent: 'T1' })]
+  const below = lineAfter(tail, 'T')!
+  ok(tail[tail.length - 1].id === below && tail[tail.length - 1].parent === 'K' && !wellFormed(tail),
+    'Add a block below: a line after the whole layout, at the layout\'s own level (here, still in its callout)')
   const gone = [b(LAYOUT, { id: 'L' }), b(COLUMN, { id: 'C', parent: 'L' }), p('x', { parent: 'C' }), p('keep', { id: 'k' })]
   removeLayout(gone, 'L')
   ok(ids(gone).join() === 'k', 'Delete: the layout and everything in it, nothing else')

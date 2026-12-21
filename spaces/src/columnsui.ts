@@ -32,7 +32,7 @@ import { row, type Menu } from './menus.ts'
 import {
   isLayout, isColumn, columnsOf, shares, writeShares, dragGap, sideAim, canSideDrop, sideDrop,
   canMoveNear, moveNear, inColumns, columnHolding, dissolve, addColumn, evenOut, removeLayout,
-  fillColumn, backspaceAt, removeColumn, childrenOf, columnsFromBlock, layoutSpot, insertLayout,
+  fillColumn, lineAfter, backspaceAt, removeColumn, childrenOf, columnsFromBlock, layoutSpot, insertLayout,
   MAX_COLUMNS,
 } from './columns.ts'
 
@@ -368,6 +368,17 @@ function openLayoutMenu(anchor: HTMLElement, host: ColumnsHost, layoutId: string
       run: () => {
         let id: string | null = null
         host.commit(() => { id = addColumn(page.blocks, layoutId) })
+        host.repaint()
+        if (id) host.focus(id)
+      },
+    })
+    // the way to write BELOW a layout that ends the page: every line inside
+    // it belongs to a column
+    row(m, {
+      icon: ICONS.plus, label: t('Add a block below'),
+      run: () => {
+        let id: string | null = null
+        host.commit(() => { id = lineAfter(page.blocks, layoutId) })
         host.repaint()
         if (id) host.focus(id)
       },

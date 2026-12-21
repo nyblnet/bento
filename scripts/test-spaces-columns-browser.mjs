@@ -150,7 +150,7 @@ ok(Math.abs(A2.w - A0.w) < 2, 'and the columns are even again on screen')
 await gap.click()
 await page.waitForTimeout(60)
 const items = await page.getByRole('menuitem').allInnerTexts()
-ok(['Add a column', 'Unwrap the columns', 'Delete the columns'].every((x) => items.some((i) => i.includes(x))), 'a click on the handle opens the layout\'s options', items)
+ok(['Add a column', 'Add a block below', 'Unwrap the columns', 'Delete the columns'].every((x) => items.some((i) => i.includes(x))), 'a click on the handle opens the layout\'s options', items)
 await page.keyboard.press('Escape')
 
 // ---------------------------------------------------------------------------

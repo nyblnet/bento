@@ -523,6 +523,17 @@ export function addColumn(blocks: Blocks, layoutId: string): string | null {
   return p.id
 }
 
+/** A plain line right after a layout, at the layout's own level — the way to
+ *  write below a layout that ends the page. Returns its id. */
+export function lineAfter(blocks: Blocks, layoutId: string): string | null {
+  const li = indexOf(blocks, layoutId)
+  if (li < 0) return null
+  const p = newBlock('p')
+  setParent(p, blocks[li].parent)
+  blocks.splice(spanEnd(blocks, li), 0, p)
+  return p.id
+}
+
 /** A first line for an empty column. Returns its id. */
 export function fillColumn(blocks: Blocks, columnId: string): string | null {
   const ci = indexOf(blocks, columnId)
