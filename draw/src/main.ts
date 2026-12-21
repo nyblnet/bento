@@ -12,6 +12,7 @@
 import './styles.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
+import '../../kernel/src/ui/panel.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, saveFile, serializeAuto, currentFileName, canWriteInPlace, parseEnvelope,
@@ -32,6 +33,7 @@ import { NEW_ROUTER } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
+import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
@@ -92,7 +94,13 @@ const ICON = {
   save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
   style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
-  mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
+  // the suite's mark (slides' square and colours), holding a small diagram
+  mark: '<svg class="d-logo-mark" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16273E"/><path d="M11 10.5h5.5v11H21" fill="none" stroke="#5E7699" stroke-width="2.4" stroke-linejoin="round"/><rect x="4.5" y="6" width="11" height="9" rx="2.5" fill="#FF9E8A"/><circle cx="22" cy="21.5" r="5.5" fill="#F0EBE0"/></svg>',
+  turn: icon('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'),
+  waypoint: icon('<path d="M4 18h6V6h10"/><circle cx="10" cy="12" r="2.4" fill="currentColor"/>'),
+  alignL: icon('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'),
+  alignC: icon('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'),
+  alignR: icon('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>'),
 }
 
 /** What the chrome that is built ONCE says: run when it is built, and again
@@ -232,14 +240,33 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   if (saved.snap === false) canvas.snap = false
   canvas.small = phone.matches
-  phone.addEventListener('change', () => { canvas.small = phone.matches })
+  phone.addEventListener('change', () => { canvas.small = phone.matches; paintProps() })
   // a still of the first page in every save; the kernel keeps it out of an
   // encrypted one
   registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
 
+  // the Format panel, at the end edge as slides has its own
+  const format = createFormat({
+    store, canvas,
+    icons: { front: ICON.front, back: ICON.back, copy: ICON.copy, trash: ICON.trash, bold: ICON.bold, turn: ICON.turn, waypoint: ICON.waypoint, alignL: ICON.alignL, alignC: ICON.alignC, alignR: ICON.alignR },
+    storageKey: 'bento-draw-panels-format',
+    snapChanged: () => saveView(),
+    renamePage: (v) => { const p = store.page; store.changeDoc(() => { p.name = v }) },
+  })
+  say(() => { format.panel.root.setAttribute('aria-label', t('Format')); format.panel.resizer.title = t('Drag to resize; double-click to reset') })
+  main.append(format.panel.root)
+
   // ── the bar
-  const mark = el('span', 'd-mark')
+  // the wordmark, as slides has it; it opens About
+  const mark = el('button', 'd-logo')
+  mark.type = 'button'
   mark.innerHTML = ICON.mark
+  const word = el('b')
+  const slash = el('span', 'd-slash', '/')
+  word.append('bento', slash, 'draw')
+  mark.append(word)
+  say(() => { mark.title = t('About bento/draw'); mark.setAttribute('aria-label', t('About bento/draw')) })
+  mark.addEventListener('click', () => aboutDialog())
   const title = el('input', 'd-title')
   title.value = doc.title
   title.dir = 'auto'
@@ -251,18 +278,22 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') title.blur() })
 
-  const tool = (ico: string, tip: () => string, tl: Tool, on: (x: Tool) => boolean): HTMLButtonElement => {
+  const tool = (ico: string, tip: () => string, tl: Tool, on: (x: Tool) => boolean, key: string): HTMLButtonElement => {
     const b = button(ico, tip, () => { canvas.setTool(tl); canvas.root.focus() })
+    // its key, as a small corner letter (slides' tool letters); the tip says it too
+    const k = el('span', 'd-key', key)
+    k.setAttribute('aria-hidden', 'true')
+    b.append(k)
     toolButtons.push([b, on])
     return b
   }
   const placing = (kind: string) => (x: Tool): boolean => x.t === 'place' && x.kind === kind
-  const bSelect = tool(ICON.select, () => t('Select (V)'), { t: 'select' }, (x) => x.t === 'select')
-  const bPan = tool(ICON.pan, () => t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan')
-  const bSticky = tool(ICON.sticky, () => t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'))
-  const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
-  const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
-  const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+  const bSelect = tool(ICON.select, () => t('Select (V)'), { t: 'select' }, (x) => x.t === 'select', 'V')
+  const bPan = tool(ICON.pan, () => t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan', 'H')
+  const bSticky = tool(ICON.sticky, () => t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'), 'N')
+  const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'), 'T')
+  const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'), 'F')
+  const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge', 'C')
   bSelect.classList.add('on')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
@@ -563,16 +594,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   // ── the selection's properties
-  const FILLS: Array<[string, string]> = [
-    ['none', msg('No fill')], ['#FFFFFF', msg('White')], ['#EEF2F8', msg('Grey')], ['#FFE08A', msg('Yellow')], ['#BFE8B2', msg('Green')],
-    ['#B5D8FF', msg('Blue')], ['#FFC2D9', msg('Pink')], ['#FFCF9E', msg('Orange')], ['#D9C7FF', msg('Purple')],
-  ]
-  const STROKES: Array<[string, string]> = [
-    ['none', msg('No outline')], ['#5B6B82', msg('Slate')], ['#1E2A3A', msg('Ink')], ['#2F6FED', msg('Blue')], ['#1C7A45', msg('Green')],
-    ['#C0392B', msg('Red')], ['#D98200', msg('Orange')],
-  ]
-  const TIPS: Array<[Tip, string]> = [['none', msg('No tip')], ['arrow', msg('Arrow')], ['triangle', msg('Triangle')], ['dot', msg('Dot')], ['diamond', msg('Diamond')], ['bar', msg('Bar')]]
-
   function swatches(caption: string, list: Array<[string, string]>, current: string, ring: boolean, pick: (v: string) => void): HTMLElement {
     const g = el('span', 'd-group')
     g.setAttribute('role', 'group')
@@ -618,7 +639,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const at = document.activeElement
     const had = at && props.contains(at) ? at.getAttribute('aria-label') : null
     props.replaceChildren()
-    props.hidden = !items.length || store.readOnly
+    // the panel is not shown at phone width (styles.css), so it holds nothing there
+    if (phone.matches) format.panel.content.replaceChildren()
+    else format.paint()
+    // wider than a phone, the Format panel holds all of this
+    props.hidden = !items.length || store.readOnly || !phone.matches
     if (props.hidden) { styling(false); return }
     // on a phone these wait behind one button, so the drawing stays in view
     const style = el('div', 'd-style')
@@ -727,6 +752,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   paintStatus()
   paintPages()
+  paintProps()
 
   /** Switch the interface to another language. The drawing is not touched:
    *  nothing here is an edit, and the choice is kept by this browser. */
