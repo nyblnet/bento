@@ -394,6 +394,9 @@ export function propOf(use: FieldUse, raw: Raw): Block | null {
 
 // ---- frontmatter → fields, across an import ----------------------------------
 
+/** New fields one import's frontmatter may add; the rest stay yaml. */
+export const MAX_FRONT_FIELDS = 100
+
 export interface FrontmatterResult {
   /** pages whose frontmatter gave at least one field, alias or tag */
   mapped: number
@@ -450,8 +453,15 @@ export function mapFrontmatter(pages: Page[], planner: FieldPlanner): Frontmatte
       byKey.set(k, slot)
     }
   }
+  // THE MOST-USED KEYS FIRST, and at most MAX_FRONT_FIELDS new fields. A
+  // vault's plugins each leave a key or two, and a hostile one can carry a
+  // hundred thousand distinct keys; past the cap a key is simply not mapped,
+  // which is lossless — it stays in the folded yaml exactly as written.
   const uses = new Map<string, FieldUse | null>()
-  for (const [k, slot] of [...byKey].sort((a, b) => a[0].localeCompare(b[0]))) {
+  const addedBefore = planner.added.length
+  const order = [...byKey].sort((a, b) => b[1].raws.length - a[1].raws.length || a[0].localeCompare(b[0]))
+  for (const [k, slot] of order) {
+    if (planner.added.length - addedBefore >= MAX_FRONT_FIELDS) { uses.set(k, null); continue }
     uses.set(k, planner.decide(slot.label, slot.raws, 3))
   }
 

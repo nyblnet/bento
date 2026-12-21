@@ -34,7 +34,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { planMigration, mergeFields, type Migration } from '../spaces/src/migrate.ts'
 import { stripNotionId, isNotionExport, parseCsv, planNotion } from '../spaces/src/notion.ts'
-import { readFrontmatter, classifyColumn, parseDate, slashOrder, FieldPlanner } from '../spaces/src/frontprops.ts'
+import { readFrontmatter, classifyColumn, parseDate, slashOrder, FieldPlanner, MAX_FRONT_FIELDS } from '../spaces/src/frontprops.ts'
 import { DEFAULT_FIELDS, type FieldSpec } from '../spaces/src/fields.ts'
 import { SPECS } from '../spaces/src/blocks.ts'
 import { listZip, safeEntryPath, ZipRefused, ZIP_LIMITS } from '../spaces/src/zipin.ts'
@@ -255,6 +255,27 @@ eq(props(alpha).proto, 'evil', 'a `__proto__` key is a property like any other')
 eq(Object.getOwnPropertyNames(Object.prototype).sort().join(','), protoBefore, '…and Object.prototype is untouched')
 eq([v.report.frontmatterMapped, v.report.frontmatterKept, v.report.aliases, v.report.tagged], [4, 2, 2, 2], 'the report counts what mapped and what was kept')
 eq(v.report.danglingNames, ['Nowhere'], 'an unresolved [[link]] is named')
+
+{
+  // a vault whose notes each carry a key of their own (a plugin's, or a
+  // hostile file's) adds at most MAX_FRONT_FIELDS fields, the most-used keys
+  // first; every key past the cap stays in the yaml, verbatim
+  const notes = Array.from({ length: MAX_FRONT_FIELDS + 50 }, (_, i) => ({
+    path: `big/n${i}.md`, text: `---\nshared: ${i}\nonly-${i}: v${i}\n---\n# N${i}\n`,
+  }))
+  const t0 = performance.now()
+  const m = plan(notes)
+  const ms = performance.now() - t0
+  eq(m.report.fieldsAdded.length, MAX_FRONT_FIELDS, 'frontmatter adds at most MAX_FRONT_FIELDS fields')
+  eq(m.report.fieldsAdded[0], 'shared', 'the key most notes use is decided first')
+  const kept = m.plan.pages.filter((p) => {
+    const i = Number(p.title.slice(1))
+    const yaml = String(p.blocks.find((b) => b.type === 'code')?.html ?? '')
+    return /^N\d+$/.test(p.title) && props(p).shared === i && yaml === `only-${i}: v${i}` && !(`only-${i}` in props(p))
+  })
+  eq(kept.length, notes.length - (MAX_FRONT_FIELDS - 1), 'a key past the cap stays in the yaml, verbatim, beside the mapped ones')
+  ok(ms < 2000, `and it stays quick (${Math.round(ms)} ms)`)
+}
 
 section('the fields this space already has')
 {
