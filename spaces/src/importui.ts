@@ -9,7 +9,7 @@
 // person what came in, what did not, and why.
 
 import { t } from './i18n'
-import { listZip, ZipRefused, type ZipSkip } from './zipin'
+import { listZip, ZipRefused, ZIP_LIMITS, type ZipSkip } from './zipin'
 import { humanBytes } from './assets'
 import type { MigrationReport } from './migrate'
 
@@ -26,6 +26,16 @@ export const ZIP_EXT = /\.zip$/i
 export const MAX_TEXT_BYTES = 16 * 1024 * 1024
 /** The archive itself. Past this a browser tab is in trouble before we are. */
 const MAX_ZIP_BYTES = 1024 * 1024 * 1024
+
+/**
+ * What an import READS out of an archive: notes, tables, the images a note can
+ * show, a zip inside the zip, and a saved space. Anything else (a PDF, a video,
+ * a spreadsheet) is an ATTACHMENT, which a space does not keep: it is listed by
+ * name so links to it can be re-pointed and the report can say so, but its
+ * bytes are never inflated and never count against the archive's budget — a
+ * workspace export with a gigabyte of recordings must not crowd its notes out.
+ */
+const READ_EXT = /\.(md|markdown|mdown|mkd|csv|zip|png|jpe?g|gif|webp|avif|svg|bmp|html?|json)$/i
 
 /** A name in an export that is the exporting system's, not the author's. */
 const junk = (path: string): boolean =>
@@ -48,15 +58,29 @@ export async function expandArchives(
 ): Promise<{ files: Picked[]; skipped: Skipped[] }> {
   const files: Picked[] = []
   const skipped: Skipped[] = []
+  // ONE budget for the whole drop, not one per archive: a zip holding six
+  // 128 MB Part zips must not get six times the limit. A Part zip's own bytes
+  // are handed back once it has been opened, so the export inside it is not
+  // charged twice.
+  let spent = 0
   const open = async (name: string, bytes: Uint8Array, depth: number): Promise<void> => {
     let listing
+    const attachments: string[] = []
     try {
-      listing = listZip(bytes, (p) => !junk(p))
+      listing = listZip(bytes, (p) => {
+        if (junk(p)) return false
+        if (READ_EXT.test(p)) return true
+        attachments.push(p)
+        return false
+      }, { ...ZIP_LIMITS, maxTotal: Math.max(0, ZIP_LIMITS.maxTotal - spent) })
     } catch (e) {
       skipped.push({ path: name, reason: e instanceof ZipRefused ? (e.code === 'too-many' ? 'too-many' : e.code === 'too-large' ? 'too-large' : e.code === 'damaged' ? 'damaged' : 'not-zip') : 'not-zip' })
       return
     }
     for (const s of listing.skipped) skipped.push({ path: s.path, reason: s.reason })
+    for (const item of listing.items) spent += item.size
+    // a name and no bytes: the editor re-points links to it and reports it
+    for (const path of attachments) files.push({ path, file: new File([], path.slice(path.lastIndexOf('/') + 1)) })
     let n = 0
     for (const item of listing.items) {
       if (++n % 25 === 0) {
@@ -70,7 +94,10 @@ export async function expandArchives(
       }
       if (ZIP_EXT.test(item.path)) {
         if (depth >= 1) skipped.push({ path: item.path, reason: 'nested' })
-        else await open(item.path, data, depth + 1)
+        else {
+          spent -= item.size
+          await open(item.path, data, depth + 1)
+        }
         continue
       }
       const base = item.path.slice(item.path.lastIndexOf('/') + 1)

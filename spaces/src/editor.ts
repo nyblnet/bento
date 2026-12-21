@@ -41,7 +41,7 @@ import {
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
 import type { SourceFile } from './markdown'
-import { planMigration } from './migrate'
+import { planMigration, mergeFields } from './migrate'
 import { expandArchives, renderImportReport, breathe, ZIP_EXT, MAX_TEXT_BYTES, type Skipped } from './importui'
 import { extractSpace, planGraft } from './portable'
 import { headingsOf } from './embed.ts'
@@ -5988,7 +5988,9 @@ export class Editor {
       // the fields the databases and frontmatter brought — the WHOLE list
       // (defaults written down beside them, fields.ts withField's reason), and
       // only when something was added, so a plain import leaves it absent
-      if (mig.fields) s.doc.fields = mig.fields
+      // laid over the fields as they are NOW, not as they were when the plan
+      // was made: the awaits above leave room for a peer's edit (mergeFields)
+      if (mig.fields) s.doc.fields = mergeFields(fieldsOf(s.doc), mig.fields)
     })
     const designed = plan.pages.filter((p) => p.design !== undefined).length
     if (plan.pages[0]) s.goToPage(plan.pages[0].id)

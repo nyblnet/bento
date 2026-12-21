@@ -32,7 +32,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { planMigration, type Migration } from '../spaces/src/migrate.ts'
+import { planMigration, mergeFields, type Migration } from '../spaces/src/migrate.ts'
 import { stripNotionId, isNotionExport, parseCsv, planNotion } from '../spaces/src/notion.ts'
 import { readFrontmatter, classifyColumn, parseDate, slashOrder, FieldPlanner } from '../spaces/src/frontprops.ts'
 import { DEFAULT_FIELDS, type FieldSpec } from '../spaces/src/fields.ts'
@@ -283,6 +283,27 @@ section('the fields this space already has')
   const m = plan([{ path: 'v/C# notes.md', text: 'x' }, { path: 'v/b.md', text: 'see [[C# notes]] and [it](C%23%20notes.md)' }])
   const b = byTitle(m, 'b')!, c = byTitle(m, 'C# notes')!
   ok(c && b.blocks[0].html!.includes(`#p/${c.id}`), 'a vault\'s names are untouched and its wikilinks still resolve')
+}
+
+{
+  // THE COMMIT, NOT THE PLAN, DECIDES THE LIST. Between planning and the
+  // commit an import awaits (the zip, every image, a confirm) and a peer may
+  // add a field or an option meanwhile; assigning the planned list whole
+  // took those back. mergeFields lays the import's additions over the list
+  // as it is at commit time.
+  const mine: FieldSpec[] = [{ key: 'kind', label: 'Kind', vt: 'select', options: [{ id: 'bug', label: 'Bug' }] }]
+  const m = plan([{ path: 'db.csv', text: 'Name,Kind,Size\nA,Bug,1\nB,feature,2\n' }], [], mine)
+  eq(mergeFields(mine, m.fields!), m.fields, 'with nothing changed in between, the commit writes exactly the plan')
+  const now: FieldSpec[] = [
+    { key: 'kind', label: 'Kind', vt: 'select', options: [{ id: 'bug', label: 'Bug' }, { id: 'chore', label: 'Chore' }] },
+    { key: 'owner', label: 'Owner', vt: 'person' },
+  ]
+  const merged = mergeFields(now, m.fields!)
+  eq(merged.map((f) => f.key), ['kind', 'owner', 'size'], 'a field a peer added meanwhile survives the import, beside the import\'s own')
+  eq(merged[0].options?.map((o) => o.id), ['bug', 'chore', 'feature'], 'an option a peer added survives, and the import\'s joins it')
+  eq(now[0].options!.length, 2, 'the live list is not mutated: the merge is a copy')
+  const clash = mergeFields([{ key: 'size', label: 'Size', vt: 'text' }], m.fields!)
+  eq(clash.find((f) => f.key === 'size')?.vt, 'text', 'a key a peer meanwhile gave another type keeps the peer\'s spec')
 }
 
 // ---- scale --------------------------------------------------------------------

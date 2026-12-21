@@ -113,6 +113,34 @@ function linkAliases(files: SourceFile[]): SourceFile[] {
   })
 }
 
+/**
+ * The planned field list, laid over the fields the space has NOW.
+ *
+ * The plan was made from a snapshot, and an import has awaits between that
+ * and its commit — reading a zip, embedding every image, a confirm — while a
+ * peer (or this tab) may add a field or an option. Assigning the planned list
+ * whole would quietly take those back. So the commit starts from the current
+ * list and adds only what the import brought: fields under a key the space
+ * still lacks, and options a select still lacks. A key a peer has meanwhile
+ * given a different type keeps the peer's spec — the import's values for it
+ * then read as that field's (a value a type cannot show stays in its html).
+ * With nothing changed in between, the result is exactly `planned`.
+ */
+export function mergeFields(current: FieldSpec[], planned: FieldSpec[]): FieldSpec[] {
+  const out = current.map((f) => ({ ...f, ...(f.options ? { options: f.options.map((o) => ({ ...o })) } : {}) }))
+  for (const p of planned) {
+    const have = out.find((f) => f.key === p.key)
+    if (!have) {
+      out.push({ ...p, ...(p.options ? { options: p.options.map((o) => ({ ...o })) } : {}) })
+      continue
+    }
+    if (have.vt !== p.vt || !p.options?.length) continue
+    const opts = (have.options ??= [])
+    for (const o of p.options) if (!opts.some((x) => x.id === o.id)) opts.push({ ...o })
+  }
+  return out
+}
+
 /** Turn the plan's database pages into databases: values on the rows, a
  *  table view on the database page. Mutates the plan's pages. */
 function applyDatabases(

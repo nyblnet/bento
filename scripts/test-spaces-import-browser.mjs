@@ -15,7 +15,8 @@
 // The archive is built here from scripts/fixtures/spaces-notion/notion, plus
 // three hostile entries: a name that climbs out of the export, an absolute
 // Windows path and a 3 MB run that compresses ~1000:1. None may arrive, each
-// must be named in the report, and the page must raise no error.
+// must be named in the report, and the page must raise no error. The same
+// run as a .mp4 is an attachment: named, never inflated, never a bomb.
 //
 // Geometry is measured (getBoundingClientRect), never read back from a style.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -54,6 +55,11 @@ const entries = walk(notionRoot).map((f) => ({ name: relative(notionRoot, f).spl
 entries.push({ name: '../evil.md', data: new TextEncoder().encode('# Evil\n\nClimbed out.\n') })
 entries.push({ name: 'C:/Windows/evil.md', data: new TextEncoder().encode('# Evil too\n') })
 entries.push({ name: 'Export-1a2b3c4d-0000-1111-2222-333344445555/bomb.md', data: new Uint8Array(3 * 1024 * 1024).fill(97) })
+// the same ~1000:1 run as an ATTACHMENT: a file a space does not keep is
+// listed by name and never inflated, so it is reported as an attachment and
+// is not even looked at as a bomb (a workspace's recordings must not cost
+// the import their size in memory, or crowd its notes out of the budget)
+entries.push({ name: 'Export-1a2b3c4d-0000-1111-2222-333344445555/Home 0123456789abcdef0123456789abcdef/recording.mp4', data: new Uint8Array(3 * 1024 * 1024).fill(98) })
 const zip = Buffer.from(await writeZip(entries)).toString('base64')
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
@@ -101,6 +107,7 @@ try {
       ok(/outside the export/.test(why('C:/Windows/evil.md')), 'report: an absolute Windows path is refused, and says so')
       ok(/zip bomb/.test(why('Export-1a2b3c4d-0000-1111-2222-333344445555/bomb.md')), 'report: a ~1000:1 entry is refused as a possible zip bomb')
       ok(/attachment/.test(why('Home/report.pdf')), 'report: an attachment is listed under the name it would have had, with why')
+      ok(/attachment/.test(why('Home/recording.mp4')), `report: an attachment is listed by name, never inflated, so never taken for a bomb (${why('Home/recording.mp4')})`)
       const dangling = rep.lists.find((l) => /not in the import/.test(l.caption))?.items.map(([n]) => n) ?? []
       ok(dangling.includes('Gone page'), 'report: the page missing from the export is named')
       ok(rep.h <= rep.vh && rep.w >= 500, `report: the card fits the window (${Math.round(rep.w)}×${Math.round(rep.h)})`)
