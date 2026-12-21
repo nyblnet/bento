@@ -91,6 +91,7 @@ import {
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
 import { openPalette, type EditorHost } from './palette.ts'
+import { homePage } from './model'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -6596,7 +6597,10 @@ export class Editor {
   }
 
   private fromHash(): void {
-    const id = this.resolveAnchor(location.hash)
+    // NO FRAGMENT is the entry the file opened on, which showed the home page
+    // (store.ts): Back onto it has to arrive there, or the first Back after
+    // following a link changed the address and left the page as it was
+    const id = this.resolveAnchor(location.hash) ?? (location.hash ? null : homePage(this.store.doc)?.id ?? null)
     if (id) this.store.goToPage(id, { push: false })
   }
 

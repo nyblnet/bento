@@ -42,13 +42,29 @@ import {
   type DocHost,
 } from './doccmds.ts'
 import {
-  allCommands, rank, rankItems, sectionLabel, shownSection, offLabel,
+  allCommands, rank, rankItems, sectionLabel, shownSection, offLabel, offReason,
   type Command, type CommandHost, type PickOpts, type Ranked, type PickItem,
 } from './commands.ts'
 import './palette.css'
 
+// THE ENTRY THIS DOCUMENT OPENED ON, tagged at load, so "Back" can tell an
+// entry of this space from the page before the file (commands.ts go:back).
+// Every later in-space entry is the store's pushState(null) or a fragment
+// link, so an untagged state is always one of ours. Only the state is
+// replaced, never the URL — legal from an opaque file:// origin. A reload on a
+// later entry tags THAT one: Back is then off a step early, never late.
+const OPENED_ON = 'bento-sp-opened-on'
+let tagged = false
+try {
+  if (history.state == null) history.replaceState({ [OPENED_ON]: true }, '')
+  tagged = (history.state as Record<string, unknown> | null)?.[OPENED_ON] === true
+} catch { /* no history to tag: Back stays off */ }
+function canGoBack(): boolean {
+  try { return tagged && history.state == null } catch { return false }
+}
+
 /** What the editor hands over: the commands' host, less what is built here. */
-export type EditorHost = Omit<CommandHost, 'doc' | 'pick' | 't' | 'toggleDark' | 'languages'> & {
+export type EditorHost = Omit<CommandHost, 'doc' | 'pick' | 't' | 'toggleDark' | 'languages' | 'canGoBack'> & {
   docHost(): DocHost
   exportDeck(): void
   /** take down whatever overlay the editor has up (a menu, a popover) */
@@ -80,6 +96,7 @@ function fullHost(e: EditorHost): CommandHost {
     t: t as CommandHost['t'],
     toggleDark: () => { setTheme(resolvedTheme() === 'dark' ? 'light' : 'dark') },
     languages: () => localeChoices().map((c) => ({ code: c.code, label: c.label })),
+    canGoBack,
     pick: (o: PickOpts) => open(e, { pick: o }),
     doc: {
       encrypted: () => isEncryptionActive(),
@@ -326,8 +343,12 @@ function open(e: EditorHost, o: { query?: string; pick?: PickOpts }): void {
     const r = rows[i]
     if (!r) return
     if (r.ranked) {
-      if (r.ranked.off) { status.textContent = offLabel(r.ranked.off, t); return }
       const cmd: Command = r.ranked.cmd
+      // ASKED AGAIN AT ⏎, not trusted from the paint: a collaborator can
+      // delete the caret's block, or the file turn read-only, while the list
+      // sits open — and a command must not run on a world that has moved
+      const off = r.ranked.off ?? offReason(cmd, h)
+      if (off) { status.textContent = offLabel(off, t); return }
       remember(cmd.id)
       d.close()
       cmd.run(h)

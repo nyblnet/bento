@@ -154,6 +154,8 @@ export interface CommandHost {
   goToPage(id: string): void
   openHelp(): void
   openAbout(): void
+  /** is the entry before this one a page of THIS space? (palette.ts) */
+  canGoBack(): boolean
   languages(): Array<{ code: string; label: string }>
   chooseLanguage(code: string): void
   repaint(): void
@@ -251,7 +253,8 @@ export function subtreeOf(doc: SpacesDoc, id: string): Set<string> {
  * disagree with itself (templates.ts instantiateBlocks says the same). Not
  * copied: comment threads (a review of the original is not a review of the
  * copy), the journal date (two entries for one day would be a fork of the
- * diary) and the archived flag (you duplicate a page to work on it).
+ * diary) and the archived flag (you duplicate a page to work on it); nor the
+ * journal home flag, aliases or the created/edited stamps.
  * Pure: the caller commits.
  */
 export function duplicatePage(page: Page, id: string, newId: (p: string) => string, title: string): Page {
@@ -260,6 +263,13 @@ export function duplicatePage(page: Page, id: string, newId: (p: string) => stri
   copy.title = title
   delete copy.journal
   delete copy.archived
+  // nor what makes a page one of a kind: the journal's home (two would split
+  // the diary), its other names (an alias naming two pages resolves to
+  // neither cleanly — validate() reports it) and its dates (the copy is new)
+  delete copy.journalHome
+  delete copy.aliases
+  delete copy.created
+  delete copy.edited
   delete (copy as { comments?: unknown }).comments
   const map = new Map<string, string>()
   for (const b of copy.blocks) map.set(b.id, newId('b'))
@@ -462,8 +472,13 @@ export function allCommands(): Command[] {
       run: (h) => h.pick({ title: h.t('Go to page…'), placeholder: h.t('Find a page…'), items: pageItems(h), onPick: (id) => h.goToPage(id) }) },
     { id: 'go:search', section: 'Go', icon: 'search', label: (t) => t('Search all pages'), keys: ['mod', 'K'],
       run: (h) => h.openSearch() },
+    // BACK STAYS IN THE SPACE. history.back() on the page the file opened on
+    // leaves the document — measured: opened from another page, "Back" was
+    // that page, and with no unload guard the unsaved edits went with it.
+    // The browser's own Back button may do that; a command named in the app
+    // means the app's previous page, so it is off where there is none.
     { id: 'go:back', section: 'Go', icon: 'chevronLeft', label: (t) => t('Back'), keywords: ['history'],
-      run: () => { history.back() } },
+      enabled: (h) => h.canGoBack(), run: (h) => { if (h.canGoBack()) history.back() } },
     { id: 'go:forward', section: 'Go', icon: 'chevronRight', label: (t) => t('Forward'), keywords: ['history'],
       run: () => { history.forward() } },
     { id: 'go:prev', section: 'Go', icon: 'up', label: (t) => t('Previous page'),
@@ -524,6 +539,9 @@ export interface Match {
   score: number
   /** matched character positions in the text */
   hits: number[]
+  /** the hits that are LOOSE: neither at a word start nor right after the
+   *  hit before — the "d…u…p" strung across "Document Export PDF" */
+  loose: number[]
 }
 
 const SEP = /[\s\-—·/:.,()[\]_›]/
@@ -542,7 +560,7 @@ const SEP = /[\s\-—·/:.,()[\]_›]/
 export function fuzzy(query: string, text: string): Match | null {
   const q = query.toLowerCase().replace(/\s+/g, '')
   const s = text.toLowerCase()
-  if (!q) return { score: 0, hits: [] }
+  if (!q) return { score: 0, hits: [], loose: [] }
   const n = q.length, m = s.length
   if (n > m) return null
   const NEG = -1e9
@@ -585,7 +603,8 @@ export function fuzzy(query: string, text: string): Match | null {
   if (bj < 0 || bs <= NEG / 2) return null
   const hits: number[] = []
   for (let i = n - 1, j = bj; i >= 0 && j >= 0; j = from[i][j], i--) hits.unshift(j)
-  return { score: bs - m * 0.01, hits }
+  const loose = hits.filter((j, i) => !(j === 0 || SEP.test(s[j - 1]) || (i > 0 && hits[i - 1] === j - 1)))
+  return { score: bs - m * 0.01, hits, loose }
 }
 
 export interface Ranked {
@@ -636,19 +655,30 @@ export function rank(cmds: Command[], query: string, h: CommandHost, recent: str
     const take = (score: number, labelHits: number[], sectionHits: number[]) => {
       if (!acc.best || score > acc.best.score) acc.best = { cmd, off: null, labelHits, sectionHits, score }
     }
+    // THE SECTION IS A PREFIX, NOT A LETTER POOL. Through "Section label" a
+    // loose letter in the section strung any query across the whole section:
+    // measured, "dup" listed "Document Export PDF (print)" (D·u from
+    // "Document", p from "PDF") and nine more Document rows under the three
+    // real duplicates. The section may be matched by its word starts and runs
+    // ("turn h2", "tih2"); a loose letter there drops that alignment.
+    const viaSection = (m: Match | null, secLen: number): Match | null =>
+      m && m.loose.every((j) => j > secLen) ? m : null
     const a = fuzzy(q, label)
     if (a) take(a.score + 0.5, a.hits, [])
-    const b = shown ? fuzzy(q, `${sec} ${label}`) : null
+    const b = shown ? viaSection(fuzzy(q, `${sec} ${label}`), sec.length) : null
     if (b) take(b.score, b.hits.filter((i) => i > sec.length).map((i) => i - sec.length - 1), b.hits.filter((i) => i < sec.length))
-    for (const alt of [cmd.label(en), `${sectionLabel(cmd.section, en)} ${cmd.label(en)}`]) {
-      const c = fuzzy(q, alt)
+    const enSec = sectionLabel(cmd.section, en)
+    for (const c of [fuzzy(q, cmd.label(en)), shown ? viaSection(fuzzy(q, `${enSec} ${cmd.label(en)}`), enSec.length) : null]) {
       if (c) take(c.score - 0.25, [], [])
     }
+    // keywords are hidden words (a hint, a type key), so the row cannot show
+    // why they matched: only an exact word, or one matched by word starts and
+    // runs, counts — never letters fished out of a sentence-long hint
     for (const k of cmd.keywords ?? []) {
       if (!k) continue
       if (k.toLowerCase() === ql) { take(40 + k.length, [], []); continue }
       const c = fuzzy(q, k)
-      if (c) take(c.score - 1, [], [])
+      if (c && !c.loose.length) take(c.score - 1, [], [])
     }
     if (!acc.best) continue
     acc.best.off = offReason(cmd, h)

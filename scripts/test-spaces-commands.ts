@@ -251,6 +251,34 @@ for (const [name, o, why] of [
   ok(pagePath(loop, loop.pages[0], (p: { title: string }) => p.title) === 'Y', 'a parent cycle in a hand-edited file does not hang the path')
   const page = { id: 'q', title: 'Q', blocks: [{ id: 'k', type: 'p', parent: 'gone' }] } as any
   ok(!('parent' in duplicatePage(page, 'q2', (p) => p + '-n', 'Q2').blocks[0]), 'a parent outside the page is dropped, as parseDoc drops it')
+  // what makes a page one of a kind does not come with the copy: a second
+  // journal home splits the diary, a shared alias names two pages
+  const home = { id: 'j', title: 'Journal', journalHome: true, aliases: ['Diary'], created: '2026-01-01', edited: '2026-02-02', icon: '📓', blocks: [] } as any
+  const dup = duplicatePage(home, 'j2', (p) => p + '-n', 'Journal (copy)')
+  ok(!('journalHome' in dup) && !('aliases' in dup) && !('created' in dup) && !('edited' in dup) && dup.icon === '📓',
+    `the copy is not a second journal home and answers to no alias of the original (${Object.keys(dup).join(',')})`)
+}
+
+// ---- 7. matching is not letter fishing (measured: "dup" listed ten Document rows)
+{
+  const { h } = hostFor()
+  const ids = (q: string) => rank(cmds, q, h).map((r) => r.cmd.id)
+  ok(ids('dup').join() === 'block:duplicate,page:duplicate,doc:duplicate',
+    `"dup" lists the three duplicates and nothing strung across "Document …" (${ids('dup').join()})`)
+  ok(fuzzy('dup', 'Document Export PDF (print)')?.loose.length === 1, 'fuzzy names the loose letter in "Document Export PDF"')
+  ok(top('turn h2', h) === 'turn:h2' && top('tih2', h) === 'turn:h2', 'a section matched by its word starts still counts ("turn h2", "tih2")')
+  ok(/^(page:move|block:down)$/.test(top('mv', h) ?? '') && ids('mv').includes('page:move'),
+    `a label stays forgiving: "mv" finds the Move commands (${ids('mv').join()})`)
+  ok(!ids('dup').some((id) => id.startsWith('insert:')), 'a sentence-long hint is not a pool of letters')
+}
+
+// ---- 8. Back stays in the space
+{
+  const { h } = hostFor()
+  const back = byId.get('go:back')!
+  const at = (v: boolean) => new Proxy(h, { get: (t, k) => (k === 'canGoBack' ? () => v : (t as any)[k]) }) as CommandHost
+  ok(offReason(back, at(false)) === 'here', 'Back is off on the entry the file opened on — history.back() there leaves the document')
+  ok(offReason(back, at(true)) === null, 'and runs once a page of this space is behind it')
 }
 
 void ({} as Command)

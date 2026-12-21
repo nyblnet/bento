@@ -156,6 +156,21 @@ async function run() {
   ok(after.focused && after.inHost && after.offset === before.offset && after.collapsed,
     `Esc returns focus to the block with the caret where it was (offset ${after.offset})`)
 
+  // ---- 2b. Back stays in the space. The rig came from about:blank, so the
+  // entry before this one is ANOTHER document: history.back() would unload
+  // the space with its unsaved edits.
+  await page.evaluate(() => { window.__sameDocument = true })
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP')
+  await page.waitForSelector('.sp-pal-card')
+  await page.keyboard.type('back')
+  p = await palette()
+  const back0 = p?.rows.find((r) => r.cmd === 'go:back')
+  ok(!!back0 && back0.off, `on the page the file opened on, Back is listed off ("${back0?.text}")`)
+  await page.keyboard.press('Enter')
+  ok(!!(await palette()) && await page.evaluate(() => window.__sameDocument === true), '⏎ on it leaves the document where it is')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.sp-pal-card', { state: 'detached' })
+
   // ---- 3. `h2` ⏎ turns the block into a heading, as one commit
   ok(await typeOf() === 'p', 'the block starts as a paragraph')
   await page.keyboard.press('ControlOrMeta+Shift+KeyP')
@@ -277,6 +292,19 @@ async function run() {
   await page.keyboard.press('Enter')
   await page.waitForSelector('.sp-pal-card', { state: 'detached' })
   ok(await page.evaluate((id) => location.hash.includes(id), target.id), `⏎ goes to “${target.title}”`)
+  // now a page of this space IS behind: Back runs, and stays in the document
+  await page.keyboard.press('ControlOrMeta+Shift+KeyP')
+  await page.waitForSelector('.sp-pal-card')
+  await page.keyboard.type('back')
+  p = await palette()
+  ok(p?.rows[0]?.cmd === 'go:back' && !p.rows[0].off, 'after Go to page…, Back runs')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction((id) => !location.hash.includes(id), target.id)
+  ok(await page.evaluate(() => window.__sameDocument === true && !!window.bento?.doc), 'Back stepped to the previous entry of this space, in the same document')
+  // …and SHOWS it: the entry the file opened on has no fragment, and once
+  // read as "no page named" the address changed while the page stayed
+  await page.waitForFunction((t) => document.querySelector('[data-page-title]')?.textContent !== t, target.title).catch(() => {})
+  ok(await page.evaluate((t) => document.querySelector('[data-page-title]')?.textContent !== t, target.title), `Back shows the page it went back to, not “${target.title}” still`)
   await page.locator('.sp-readtoggle').first().click()
   await page.waitForFunction(() => !document.querySelector('.sp-app.sp-reading'))
 
