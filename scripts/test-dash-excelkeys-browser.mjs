@@ -368,6 +368,53 @@ await section(async () => {
   await ctx.close()
 })
 
+// ── 6. a dataset's formulas address the FILE, not the view ───────────────────
+// Hidden columns count and a sorted view's row 1 is not the file's row 1
+// (cellformula.ts `tableCellSource`), so ⌘R, ⌘Enter and Alt+= must translate
+// through the file's positions the way paste and pointing do.
+console.log('dataset: hidden column and sorted view')
+await section(async () => {
+  const { ctx, page } = await fresh(false)
+  const over = (key) => page.evaluate((k) => window.bento.doc.sheets[0].cells?.[k]?.f ?? null, key)
+  // File order: region(A) owner(B) stage(C) value(D) closed(E). Hide stage, so
+  // Owner and Value are visible neighbours two FILE columns apart.
+  await page.evaluate(() => { const s = window.bento.doc.sheets[0]; window.bento.commit({ op: 'setColumn', sheet: s.id, col: 'stage', patch: { hidden: true } }) })
+  await page.waitForTimeout(150)
+  await clickCell(page, 0, 1)
+  await page.keyboard.type('=D1'); await press(page, 'Enter')
+  await clickCell(page, 0, 1); await press(page, 'Shift+ArrowRight')
+  await press(page, `${MOD}+r`)
+  ok(await over('value:1') === '=F1', `⌘R across a hidden column moves references by FILE columns (${await over('value:1')})`)
+  await clickCell(page, 2, 1); await press(page, 'Shift+ArrowRight')
+  await page.keyboard.type('=D3'); await press(page, `${MOD}+Enter`)
+  ok(await over('value:3') === '=F3', `⌘Enter across a hidden column moves references by FILE columns (${await over('value:3')})`)
+  await ctx.close()
+})
+await section(async () => {
+  const { ctx, page } = await fresh(false)
+  // Hide Region: Value is visible column C but file column D.
+  await page.evaluate(() => { const s = window.bento.doc.sheets[0]; window.bento.commit({ op: 'setColumn', sheet: s.id, col: 'region', patch: { hidden: true } }) })
+  await page.waitForTimeout(150)
+  await clickCell(page, 8, 2)                      // the appender row, under Value
+  await press(page, 'Alt+=')
+  ok(await editorText(page) === '=SUM(D1:D8)', `Alt+= with a hidden column names the FILE's column (${await editorText(page)})`)
+  await press(page, 'Escape')
+  // Sort Value Z → A: the numbers above view row 4 are file rows 6, 8, 3 — no
+  // one A1 range names them, so AutoSum proposes nothing rather than a range
+  // over other cells (before the fix: =SUM(D1:D3), which held the cell itself).
+  await page.click('.dg-h[data-ci="2"] .dg-name', { button: 'right' }); await page.waitForTimeout(150)
+  await page.locator('.dx-pop :is(button,[role=menuitem])', { hasText: 'Sort and filter' }).first().click(); await page.waitForTimeout(200)
+  await page.locator('button', { hasText: 'Sort Z → A' }).first().click(); await page.waitForTimeout(200)
+  await press(page, 'Escape')
+  const shown = (await page.locator(cellSel(0, 2)).first().textContent()).trim()
+  ok(shown === '£22,750', `control: the view is sorted, largest first (${shown})`)
+  await clickCell(page, 3, 2)
+  await press(page, 'Alt+=')
+  ok(await editorText(page) === '=SUM()', `Alt+= on a sorted view proposes no range (${await editorText(page)})`)
+  await press(page, 'Escape')
+  await ctx.close()
+})
+
 ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)

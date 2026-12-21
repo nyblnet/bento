@@ -30,6 +30,11 @@ status is the authority. The first published version will say so here.
   number counts up, a series is copied — and double-clicking the handle fills
   down as far as the neighbouring column goes, stopping before any cell that
   already holds something.
+- **On a dataset, these keys address the file's cells, not the screen's.**
+  ⌘R and ⌘Enter move a formula's references by the file's columns, hidden
+  ones included, as paste does; Alt+= names the file's rows and columns, and
+  on a sorted or filtered view whose numbers are not one run of the file it
+  proposes an empty =SUM() rather than a range over other cells.
 
 ## [0.3.0] — unreleased
 

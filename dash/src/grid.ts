@@ -2326,7 +2326,7 @@ export class Grid {
       for (let i = 0; i < rows; i++) {
         const seed = this.sourceAt(b.top + i, b.left)
         filled.push(seed.f !== undefined
-          ? { f: translateCellFormula(seed.f, 0, c - b.left), src: i }
+          ? { f: translateCellFormula(seed.f, 0, this.fileColDelta(b.left, c)), src: i }
           : { v: seed.v })
       }
       out.set(c, filled)
@@ -2367,12 +2367,53 @@ export class Grid {
     for (let c = b.left; c <= b.right; c++) {
       const col = vis[c]
       if (!col) continue
-      const f = formula ? translateCellFormula(text.trim(), 0, c - cur.col) : undefined
+      const f = formula ? translateCellFormula(text.trim(), 0, this.fileColDelta(cur.col, c)) : undefined
       out.set(c, Array.from({ length: b.bottom - b.top + 1 }, () => f !== undefined
         ? { f, src: cur.row - b.top }
         : { v: coerceForColumn(text, col.type) }))
     }
     this.writeTableFill(b, 0, out)
+  }
+
+  /**
+   * How many columns a formula moves going from visible column `from` to
+   * visible column `to`. On a spreadsheet that is the visible distance; a
+   * dataset formula addresses the FILE's columns, so a hidden column between
+   * them counts (the same rule paste and `refFor` follow).
+   */
+  private fileColDelta(from: number, to: number): number {
+    if (this.canvas) return to - from
+    const s = this.sheet
+    const vis = cols(s)
+    const a = s.columns.indexOf(vis[from])
+    const z = s.columns.indexOf(vis[to])
+    return a < 0 || z < 0 ? to - from : z - a
+  }
+
+  /**
+   * AutoSum's proposal as a dataset formula spells it, or '' to propose an
+   * empty `=SUM()`. The run AutoSum found is in VISIBLE positions; it is only
+   * a range of the file when its rows are consecutive file rows in file order
+   * and its columns consecutive file columns. A sorted or filtered view, or a
+   * hidden column inside the run, makes the cells on screen something no one
+   * A1 range names, so nothing is proposed rather than a range over other cells.
+   */
+  private autoSumRef(box: Box): string {
+    if (this.canvas) {
+      return box.top === box.bottom && box.left === box.right ? canvasKey(box.top, box.left)
+        : `${canvasKey(box.top, box.left)}:${canvasKey(box.bottom, box.right)}`
+    }
+    const s = this.sheet
+    const vis = cols(s)
+    const r0 = this.canonicalRow(box.top)
+    for (let r = box.top; r <= box.bottom; r++) {
+      if (r0 < 0 || this.canonicalRow(r) !== r0 + (r - box.top)) return ''
+    }
+    const c0 = s.columns.indexOf(vis[box.left])
+    for (let c = box.left; c <= box.right; c++) {
+      if (c0 < 0 || s.columns.indexOf(vis[c]) !== c0 + (c - box.left)) return ''
+    }
+    return this.refFor({ row: box.top, col: box.left }, { row: box.bottom, col: box.right })
   }
 
   /** ⌘` — formulas shown in their cells instead of their results. A VIEW: never stored. */
@@ -2405,10 +2446,8 @@ export class Grid {
           return typeof v === 'number' && Number.isFinite(v) ? 'number'
             : v == null || v === '' ? 'blank' : 'other'
         }, this.sel.cursor.row, this.sel.cursor.col)
-        const range = box === null ? ''
-          : box.top === box.bottom && box.left === box.right ? canvasKey(box.top, box.left)
-            : `${canvasKey(box.top, box.left)}:${canvasKey(box.bottom, box.right)}`
-        if (this.typeInto(`=SUM(${range})`) && box === null) {
+        const range = box === null ? '' : this.autoSumRef(box)
+        if (this.typeInto(`=SUM(${range})`) && range === '') {
           // nothing to propose: the caret waits between the brackets
           getSelection()?.modify('move', 'backward', 'character')
         }
