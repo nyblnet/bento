@@ -125,7 +125,9 @@ export function openImport(host: ImportHost): void {
     if (!file) return
     if (file.size > LIMITS.archive) { tell(errorText({ code: 'too-large' })); return }
     host.status(t('Reading the export…'))
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    // a file the browser cannot hold in memory is refused, not left hanging on "Reading…"
+    const bytes = await file.arrayBuffer().then((b) => new Uint8Array(b), () => null)
+    if (!bytes) { host.status(''); tell(errorText({ code: 'too-large' })); return }
     const res = await readHistory(bytes, file.name)
     host.status('')
     if (!res.ok) { tell(errorText(res.error)); return }
