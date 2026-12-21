@@ -98,6 +98,7 @@ export function wireArrange(o: { store: Store; canvas: Canvas; toast: (msg: stri
 
   function importMermaid(text: string): ReturnType<Arrange['importMermaid']> {
     if (store.readOnly) return null
+    canvas.cancelDrag()
     let got: MermaidImport
     try { got = place(text) } catch (e) {
       if (!(e instanceof MermaidError)) throw e
@@ -138,6 +139,9 @@ export function wireArrange(o: { store: Store; canvas: Canvas; toast: (msg: stri
 
   function tidy(dir: Dir | 'auto' = 'auto'): number {
     if (store.readOnly) return 0
+    // a drag in progress is put back first: it holds where its shapes were,
+    // and would carry them off again, or put them back over the tidy on Escape
+    canvas.cancelDrag()
     const page = store.page
     const plan = planTidy(page, store.selection, dir)
     if (!plan.moves.length) { toast(t('Nothing to tidy up: select some shapes, or use it on a page that has some.')); return 0 }

@@ -35,6 +35,10 @@ export interface TidyPlan {
 
 /** Room left inside a frame around what it holds. */
 const PAD = 32
+/** How many times a layout is run again on its own result, at most, and up
+ *  to how many shapes in a group it is (a count, never time: past it, one run). */
+const SETTLE = 6
+const SETTLE_MAX = 400
 
 const OUT: Record<Dir, Side> = { TB: 'bottom', BT: 'top', LR: 'right', RL: 'left' }
 const IN: Record<Dir, Side> = { TB: 'top', BT: 'bottom', LR: 'left', RL: 'right' }
@@ -56,8 +60,30 @@ export function dominantDir(shapes: readonly Shape[], edges: readonly Edge[]): D
   return sy < 0 ? 'BT' : 'TB'
 }
 
-/** Work out a tidy of `page`. `selection` empty or null: the whole page. */
+/** Work out a tidy of `page`. `selection` empty or null: the whole page.
+ *  'auto' takes the way most connectors run, unless what is chosen is already
+ *  tidy one of the four ways: then that way, and nothing moves (a tidy laid
+ *  out wide can look sideways to that count, and a second press must not turn
+ *  it round). */
 export function planTidy(page: Page, selection: ReadonlySet<string> | null, want: Dir | 'auto' = 'auto'): TidyPlan {
+  const first = planOnce(page, selection, want)
+  if (want !== 'auto' || first.moves.length > SETTLE_MAX || still(page, first)) return first
+  for (const d of ['TB', 'LR', 'BT', 'RL'] as const) {
+    if (d === first.dir) continue
+    const p = planOnce(page, selection, d)
+    if (still(page, p)) return p
+  }
+  return first
+}
+
+/** A plan that moves and grows nothing. */
+function still(page: Page, plan: TidyPlan): boolean {
+  if (plan.grow.length) return false
+  const by = new Map(page.shapes.map((s) => [s.id, s]))
+  return plan.moves.every((m) => { const s = by.get(m.id); return !!s && isShape(s) && s.x === m.x && s.y === m.y })
+}
+
+function planOnce(page: Page, selection: ReadonlySet<string> | null, want: Dir | 'auto'): TidyPlan {
   const shapes = page.shapes.filter(isShape)
   const frames = shapes.filter((s) => s.kind === 'frame')
   // the smallest frame a point is in; equal areas decided by id
@@ -113,19 +139,55 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
   for (const key of keys) {
     const g = groups.get(key)!
     const boxes = new Map(g.map((s) => [s.id, shapeBounds(s)]))
-    // tie-break by where shapes stand now, across the layers, then by id
-    const along = (s: Shape): number => (horiz ? boxes.get(s.id)!.y : boxes.get(s.id)!.x)
-    const deep = (s: Shape): number => (horiz ? boxes.get(s.id)!.x : boxes.get(s.id)!.y)
-    const order = g.slice().sort((a, b) => along(a) - along(b) || deep(a) - deep(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    const keyOf = new Map<string, string>()
-    order.forEach((s, i) => keyOf.set(s.id, String(i).padStart(6, '0')))
-    const idOf = new Map(order.map((s) => [keyOf.get(s.id)!, s]))
-    const nodes: LNode[] = order.map((s) => ({ id: keyOf.get(s.id)!, w: boxes.get(s.id)!.w, h: boxes.get(s.id)!.h }))
     const mine = edges.filter((e) => home.get(e.from.el!) === key)
-    const links: LEdge[] = mine.map((e) => ({ from: keyOf.get(e.from.el!)!, to: keyOf.get(e.to.el!)! }))
-    const lay = layered(nodes, links, {
-      dir, gap: horiz ? 32 : 48, rankGap: (horiz ? 80 : 64) + (labelled ? 24 : 0), compGap: 64,
-    })
+    const opts = { dir, gap: horiz ? 32 : 48, rankGap: (horiz ? 80 : 64) + (labelled ? 24 : 0), compGap: 64 }
+    // The layout's tie-breaks are its node ids, so the ids say where shapes
+    // stand: along the flow first (a cycle is broken where it is entered from
+    // upstream), then across it, then by id. That alone would make a second
+    // tidy reshuffle what the first placed, since the order it reads is the
+    // one the first wrote. So the layout is run again on its own result until
+    // a result comes round again (a fixed number of times at most), and of
+    // the results that keep coming round the first in a fixed order is
+    // taken: a tidy of a tidied group finds the same ones, and leaves it be.
+    const lay1 = (at: (s: Shape) => { x: number; y: number }) => {
+      const byId = (a: Shape, b: Shape): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      const along = (s: Shape): number => (horiz ? at(s).y : at(s).x)
+      // the middle, as the flow runs: a layer's shapes share it (to the half
+      // pixel), whatever their sizes
+      const flow = (s: Shape): number => {
+        const b = boxes.get(s.id)!, p = at(s)
+        const c = horiz ? p.x + b.w / 2 : p.y + b.h / 2
+        return dir === 'BT' || dir === 'RL' ? -c : c
+      }
+      // rows: what stands within a pixel of the one before it is one row
+      const byFlow = g.slice().sort((a, b) => flow(a) - flow(b) || byId(a, b))
+      const row = new Map<string, number>()
+      byFlow.forEach((s, i) => row.set(s.id, i && flow(s) - flow(byFlow[i - 1]) <= 1 ? row.get(byFlow[i - 1].id)! : i))
+      const order = g.slice().sort((a, b) => row.get(a.id)! - row.get(b.id)! || along(a) - along(b) || byId(a, b))
+      const keyOf = new Map<string, string>()
+      order.forEach((s, i) => keyOf.set(s.id, String(i).padStart(6, '0')))
+      const idOf = new Map(order.map((s) => [keyOf.get(s.id)!, s]))
+      const nodes: LNode[] = order.map((s) => ({ id: keyOf.get(s.id)!, w: boxes.get(s.id)!.w, h: boxes.get(s.id)!.h }))
+      const links: LEdge[] = mine.map((e) => ({ from: keyOf.get(e.from.el!)!, to: keyOf.get(e.to.el!)! }))
+      const lay = layered(nodes, links, opts)
+      const posOf = (s: Shape): { x: number; y: number } => lay.pos.get(keyOf.get(s.id)!)!
+      // in the group's own order, so two runs compare as text
+      const sig = g.map((s) => { const q = posOf(s); return `${q.x},${q.y}` }).join(' ')
+      return { lay, keyOf, idOf, posOf, sig }
+    }
+    const runs = [lay1((s) => boxes.get(s.id)!)]
+    let run = runs[0]
+    for (let again = 0; again < (g.length <= SETTLE_MAX ? SETTLE : 0); again++) {
+      const next = lay1(runs[runs.length - 1].posOf)
+      const seen = runs.findIndex((r) => r.sig === next.sig)
+      if (seen >= 0) {
+        run = runs.slice(seen).reduce((a, b) => (b.sig < a.sig ? b : a))
+        break
+      }
+      runs.push(next)
+      run = next
+    }
+    const { lay, keyOf, idOf } = run
     let x0 = Infinity, y0 = Infinity
     for (const b of boxes.values()) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y) }
     x0 = Math.round(x0); y0 = Math.round(y0)
@@ -163,7 +225,11 @@ export function planTidy(page: Page, selection: ReadonlySet<string> | null, want
     for (const e of mine) {
       const la = lay.layer.get(keyOf.get(e.from.el!)!)!, lb = lay.layer.get(keyOf.get(e.to.el!)!)!
       const end = (was: End, side: Side | undefined): End => {
-        const n: End = { el: was.el, x: was.x ?? 0, y: was.y ?? 0 }
+        // where on the shape it was fixed goes, with the old place; anything
+        // else on the end stays (a newer build's keys among it: format additivity)
+        const n: End = { ...was, x: was.x ?? 0, y: was.y ?? 0 }
+        delete n.side
+        delete n.at
         if (side) n.side = side
         return n
       }

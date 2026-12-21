@@ -152,15 +152,27 @@ export function layered(nodesIn: readonly LNode[], edgesIn: readonly LEdge[], op
     H = Math.max(H, y + rowH)
   }
 
+  // The boxes start at (0, 0) and the size is theirs: a long edge's lane may
+  // lie outside them, and must not push them off the corner (a tidy keeps the
+  // corner of what it placed, and would creep sideways each time otherwise).
+  let c0 = Infinity, d0 = Infinity, c1 = 0, d1 = 0
+  for (let i = 0; i < N; i++) {
+    const d = dir === 'BT' || dir === 'RL' ? H - dpos[i] - deep[i] : dpos[i]
+    c0 = Math.min(c0, cpos[i]); d0 = Math.min(d0, d)
+  }
+  if (!N) c0 = d0 = 0
   const pos = new Map<string, { x: number; y: number }>()
   const layer = new Map<string, number>()
   for (let i = 0; i < N; i++) {
-    let c = cpos[i], d = dpos[i]
+    const c = cpos[i] - c0
+    let d = dpos[i]
     if (dir === 'BT' || dir === 'RL') d = H - d - deep[i]
+    d -= d0
+    c1 = Math.max(c1, c + cross[i]); d1 = Math.max(d1, d + deep[i])
     pos.set(ids[i], horiz ? { x: d, y: c } : { x: c, y: d })
     layer.set(ids[i], layerOf[i])
   }
-  return { pos, layer, w: horiz ? H : W, h: horiz ? W : H, reversed }
+  return { pos, layer, w: horiz ? d1 : c1, h: horiz ? c1 : d1, reversed }
 }
 
 /** One connected component. Writes local positions (from 0) into cpos and dpos. */

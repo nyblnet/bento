@@ -74,7 +74,9 @@
 //      a note per line; the dialog refuses another kind of diagram and changes
 //      nothing. Shift+L tidies a messy selection into layers with nothing
 //      overlapping on screen, leaves a locked shape where it was, and is one
-//      undo step; so is the menu's left-to-right tidy.
+//      undo step; so is the menu's left-to-right tidy. Pressed again it moves
+//      nothing and adds no step; pressed mid-drag it puts the drag back first,
+//      so the rest of the drag carries nothing off and it all undoes at once.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -134,7 +136,11 @@
 //   W. in main.ts, paste without the looksLikeMermaid branch; in arrange.ts,
 //      push each imported item in its own store.change, or place it at the
 //      middle of the view without freeSpot, or drop stopPropagation from the Shift+L
-//      listener, or apply a tidy outside store.change -> W goes red.
+//      listener, or apply a tidy outside store.change -> W goes red. In
+//      arrange.ts tidy(), drop canvas.cancelDrag(), or in tidy.ts set SETTLE
+//      to 0 -> W goes red (carried off by the drag; moved on a second press).
+//      (The layout's corner, the 'auto' re-check and an end's unknown keys
+//      are held by test-draw-layout.ts section 7.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1949,6 +1955,52 @@ try {
     ok(lr[1].x >= lr[0].x + lr[0].w && lr[3].x >= lr[2].x + lr[2].w && lr[4].x >= lr[3].x + lr[3].w, `the menu tidies left to right (${lr.map((r) => r.x.toFixed(0)).join(', ')})`)
     await undo()
     ok(isDeepStrictEqual(await snap(), beforeTidy), 'and that is one undo step too')
+    // pressed in the middle of a drag: the drag is put back, the tidy stands,
+    // and the rest of the drag carries nothing off
+    await p.evaluate((ids) => { window.bento.select(ids); window.bento.fit(); window.bento.canvas.root.focus() }, mess.ids)
+    await frames(p)
+    const grab = await midOf(p, mess.ids[2]) // clear of the toast at the foot
+    const stepsD = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.mouse.move(grab.x, grab.y)
+    await p.mouse.down()
+    for (let i = 1; i <= 4; i++) await p.mouse.move(grab.x + i * 15, grab.y + i * 10)
+    const during = (await item(p, mess.ids[2])).x !== beforeTidy.find((x) => x.id === mess.ids[2]).x
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const mid = await snap()
+    for (let i = 5; i <= 8; i++) await p.mouse.move(grab.x + i * 15, grab.y + i * 10)
+    await p.mouse.up()
+    await frames(p)
+    const dragged = await snap()
+    const stepsE = await p.evaluate(() => window.bento.store.undoStack.length)
+    const carried = mid.filter((a) => { const b = dragged.find((x) => x.id === a.id); return a.kind !== 'edge' && (a.x !== b.x || a.y !== b.y) }).map((a) => a.text)
+    ok(during && carried.length === 0 && stepsE === stepsD + 1, `Shift+L in the middle of a drag puts the drag back first: the rest of it moves nothing, and it is one step (dragging ${during}; carried ${JSON.stringify(carried)}; steps ${stepsD} → ${stepsE})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), beforeTidy), 'one undo then puts the page back as it was before the drag')
+    // a second press leaves a tidied drawing be: no shape moves, no undo
+    // step (a drawing with a loop, of the kind that used to reshuffle)
+    await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[300, 100], [320, 110], [500, 600], [200, 900], [260, 1400], [900, 50]].map(([x, y], i) => b.add(i % 2 ? 'decision' : 'process', x, y, `n${i}`))
+      b.connect(ids[0], ids[1]); b.connect(ids[0], ids[2]); b.connect(ids[1], ids[3]); b.connect(ids[2], ids[3]); b.connect(ids[3], ids[4]); b.connect(ids[4], ids[0])
+      b.select([])
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const loopBefore = await snap()
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const once = await snap()
+    const steps1 = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const twice = await snap()
+    const steps2 = await p.evaluate(() => window.bento.store.undoStack.length)
+    const shifted = once.filter((a) => { const b = twice.find((x) => x.id === a.id); return a.kind !== 'edge' && (a.x !== b.x || a.y !== b.y) }).map((a) => a.text)
+    ok(!isDeepStrictEqual(once, loopBefore) && shifted.length === 0 && steps2 === steps1, `pressed again, Shift+L moves nothing and adds no undo step (moved ${JSON.stringify(shifted)}; steps ${steps1} → ${steps2})`)
+    await undo()
+    ok(isDeepStrictEqual(await snap(), loopBefore), 'and one undo puts every shape back')
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

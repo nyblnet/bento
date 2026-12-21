@@ -17,6 +17,11 @@
 //      and locked shapes never do; a frame grows to keep its shapes; a group
 //      keeps its corner unless something that stays is in the way; connectors
 //      lose their waypoints and face each other; one plan, applied, is exact.
+//   7. A SECOND TIDY MOVES NOTHING. The boxes of a layout start at (0, 0) even
+//      when a long edge's lane runs outside them (else each tidy crept
+//      sideways by that lane); a tidy of a tidied drawing, any way and 'auto',
+//      with or without cycles, leaves every shape where it is; a connector's
+//      end keeps the keys this build does not know.
 //
 // The 500-node timing is printed, never asserted. Node 22+; no DOM.
 
@@ -241,6 +246,68 @@ H('6. a free spot for an import')
   const many = Array.from({ length: 30 }, (_, i) => ({ x: (i % 6) * 180, y: Math.floor(i / 6) * 140, w: 150, h: 100 }))
   const a1 = freeSpot(many, 300, 200, 500, 300), a2 = freeSpot(shuffle(many, rng(3)), 300, 200, 500, 300)
   ok(JSON.stringify(a1) === JSON.stringify(a2) && many.every((b) => !(a1.x < b.x + b.w + 32 && b.x < a1.x + 332 && a1.y < b.y + b.h + 32 && b.y < a1.y + 232)), `among many shapes, clear of all of them, whatever their order (${JSON.stringify(a1)})`)
+}
+
+H('7. a second tidy moves nothing')
+{
+  // a long edge whose lane the order puts left of every box
+  const nodes: LNode[] = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, w: 100, h: 40 }))
+  const edges: LEdge[] = [{ from: 'a', to: 'e' }, { from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'b', to: 'e' }]
+  let corner = true
+  for (const dir of ['TB', 'BT', 'LR', 'RL'] as Dir[]) {
+    for (let k = 0; k < 40; k++) {
+      const g = graph(700 + k, 6 + (k % 9), 4, k % 2 === 1)
+      const L = layered(g.nodes, g.edges, { dir })
+      let x0 = Infinity, y0 = Infinity, x1 = 0, y1 = 0
+      for (const n of g.nodes) { const q = L.pos.get(n.id)!; x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + n.w); y1 = Math.max(y1, q.y + n.h) }
+      if (x0 !== 0 || y0 !== 0 || x1 !== L.w || y1 !== L.h) { corner = false; console.log(`    ${dir} seed ${700 + k}: boxes from ${x0},${y0} to ${x1},${y1}, layout ${L.w}×${L.h}`); break }
+    }
+    const L = layered(nodes, edges, { dir })
+    let x0 = Infinity, y0 = Infinity
+    for (const q of L.pos.values()) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y) }
+    if (x0 !== 0 || y0 !== 0) { corner = false; console.log(`    ${dir}: the boxes start at ${x0},${y0}`) }
+  }
+  ok(corner, 'the boxes of a layout start at (0, 0) and its size is theirs, whatever lanes the long edges take')
+
+  // drawings of the kind people tidy: up to 40 shapes, with and without cycles
+  const drawing = (seed: number, n: number, cyc: boolean, mixed: boolean): Page => {
+    const r = rng(seed)
+    const shapes: Array<Shape | Edge> = []
+    for (let i = 0; i < n; i++) {
+      shapes.push({ id: `s${i}`, kind: 'process', x: Math.round(r() * 1600), y: Math.round(r() * 1600), w: mixed ? 80 + Math.floor(r() * 6) * 15 : 150, h: mixed ? 40 + Math.floor(r() * 4) * 15 : 72 })
+    }
+    for (let k = 0; k < n + 2; k++) {
+      let a = Math.floor(r() * n), b = Math.floor(r() * n)
+      if (a === b) continue
+      if (!cyc && a > b) [a, b] = [b, a]
+      shapes.push({ id: `e${k}`, kind: 'edge', from: { el: `s${a}`, x: 0, y: 0 }, to: { el: `s${b}`, x: 0, y: 0 } })
+    }
+    return { id: 'p', name: 'P', shapes }
+  }
+  const crept: string[] = []
+  let tried = 0
+  for (const dir of ['auto', 'TB', 'BT', 'LR', 'RL'] as Array<Dir | 'auto'>) {
+    for (let k = 0; k < 24; k++) {
+      const pg = drawing(9000 + k, 4 + (k % 12) * 3, k % 2 === 1, k % 3 === 0)
+      applyTidy(pg, planTidy(pg, null, dir))
+      const once = JSON.stringify(pg.shapes)
+      applyTidy(pg, planTidy(pg, null, dir))
+      tried++
+      if (JSON.stringify(pg.shapes) !== once) crept.push(`${dir}/${9000 + k}`)
+    }
+  }
+  ok(crept.length === 0, `a tidy of a tidied drawing moves nothing, in ${tried} drawings, every way and auto (moved: ${crept.join(' ') || 'none'})`)
+
+  const kept: Page = {
+    id: 'p', name: 'P', shapes: [
+      { id: 'a', kind: 'process', x: 0, y: 0, w: 150, h: 72 }, { id: 'b', kind: 'process', x: 500, y: 600, w: 150, h: 72 },
+      { id: 'e', kind: 'edge', from: { el: 'a', x: 0, y: 0, at: [0.5, 1], later: 7 } as Edge['from'], to: { el: 'b', x: 0, y: 0, side: 'left' } },
+    ],
+  }
+  applyTidy(kept, planTidy(kept, null, 'TB'))
+  const ke = kept.shapes.find(isEdge)!
+  ok((ke.from as Record<string, unknown>).later === 7 && ke.from.at === undefined && ke.from.side === 'bottom' && ke.to.side === 'top',
+    `a tidied connector keeps the keys this build does not know on its ends, and loses only where it was fixed (${JSON.stringify(ke)})`)
 }
 
 H('timing (printed, not asserted)')

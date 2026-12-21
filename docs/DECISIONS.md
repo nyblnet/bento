@@ -18722,3 +18722,26 @@ and its mutant rig.
 
 Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
 section W of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: a second "Tidy up" moves nothing (provisional; unreleased)
+
+Settles a property the entry above left open, found by its adversarial review:
+- **Tidy up is idempotent.** Pressing it again on what it just tidied moves no
+  shape and records no undo step. Before, the tie-break order it read from the
+  page was the one the previous tidy wrote, so a second press reshuffled about
+  one in ten of a random sample of small drawings without loops and four in
+  ten with one, and a press could creep right by the width of a long edge's
+  lane.
+- **How:** a layout's boxes start at (0, 0) and its size is theirs (lanes may
+  lie outside); Tidy up orders its ids along the flow, then across it (rows
+  within a pixel are one row); it reruns the layout on its own result until a
+  result comes round again (at most 6 reruns, for groups of up to 400 shapes:
+  counts, never time) and takes the least of that cycle by its text, so a tidy
+  of a tidied group finds the same one. `auto` first checks whether the
+  selection is already tidy one of the four ways and then keeps that way.
+  Past 400 shapes in a group a second press may still move things.
+- **A connector's end keeps unknown keys** when tidied (format additivity);
+  only `side` and `at` are replaced.
+
+Guarded by `scripts/test-draw-layout.ts` section 7 and section W of
+`scripts/test-draw-editor-browser.mjs`.

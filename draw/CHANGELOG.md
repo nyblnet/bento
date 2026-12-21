@@ -88,7 +88,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   left to right, whichever way most of them already run, or the way you
   choose in the menu. Nothing overlaps, the selection keeps its top-left
   corner, frames and locked shapes stay where they are, and a frame grows to
-  hold what was tidied inside it. One undo puts it all back.
+  hold what was tidied inside it. One undo puts it all back. Pressed again
+  it leaves a tidied drawing where it is, and pressed in the middle of a drag
+  it puts the drag back first.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A
