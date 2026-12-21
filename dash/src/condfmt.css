@@ -25,24 +25,8 @@
   font-weight: 600;
 }
 
-/* --- icon sets (condfmt.ts cfIconSlot, cficons.ts) -------------------------
-   On the cell's LEFT edge, where Excel draws them, whatever the column's
-   alignment: condCellCss gives the cell the room. Absolutely placed so a
-   right-aligned number keeps its alignment. */
-.dg-cfi {
-  position: absolute;
-  left: 5px;
-  top: 0;
-  bottom: 0;
-  width: 14px;
-  display: flex;
-  align-items: center;
-  z-index: 1;
-  pointer-events: none;
-}
-.dg-cfi-svg { display: block; width: 14px; height: 14px; }
 /* the panel's preview of the chosen set, and a cut-off's type + value pair */
 .dp-cf-icons { display: inline-flex; gap: 4px; align-items: center; }
 .dp-cf-cut { display: inline-flex; gap: 4px; min-width: 0; }
-.dp-cf-cut > select { flex: 1 1 60%; min-width: 0; }
-.dp-cf-cut > input { flex: 1 1 40%; min-width: 0; }
+.dp-cf-cut > select { flex: 1 1 auto; min-width: 0; }
+.dp-cf-cut > input { flex: 0 0 48px; min-width: 0; }

@@ -16,6 +16,7 @@
 // in light and dark alike, and Excel's icons are what a reader matches them
 // against.
 
+import './cficons.css'
 import { ICON_SETS, isIconSet, type IconSetName } from './condfmt.ts'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -83,6 +84,8 @@ export function iconSvg(set: unknown, i: unknown, doc: Document = document): SVG
   if (!isIconSet(set)) return null
   const k = Number(i)
   if (!Number.isInteger(k) || k < 0 || k >= ICON_SETS[set]) return null
+  // a document without SVG support (a text-only DOM) draws no icon, never throws
+  if (typeof doc?.createElementNS !== 'function') return null
   const svg = doc.createElementNS(SVG, 'svg')
   svg.setAttribute('viewBox', '0 0 16 16')
   svg.setAttribute('width', '14')
