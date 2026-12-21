@@ -78,6 +78,12 @@
 //      reaches further than a mouse. On a shape turned a quarter the arrow
 //      drawn below adds the copy below, and Ctrl+arrow joins from the side
 //      that faces that way. Ctrl+arrow mid-drag adds and records nothing.
+//      The copy's label is drawn where the source's is, an Enter pressed on
+//      its open label notwithstanding. With nothing selected Alt/Ctrl/Cmd+
+//      Left/Right on the canvas or bare page are kept from the browser (its
+//      Back), never in a text field. At 390 px a copy past the edge or under
+//      the bottom bar is panned into view, label and all, zoom kept; a tap
+//      on an arrow leaves the copy's label open.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -139,8 +145,12 @@
 //      drop the Alt+arrow binding; skip the quickable() test in quickAdd;
 //      give a finger the mouse's reach for them; pass the handle's own side
 //      as the page direction (no turnSide); drop the `this.drag` test in
-//      quickAdd. In quick.ts: drop the sibling stacking or the isFree check,
-//      or glue from the page direction (no sideFacingDir) -> S goes red.
+//      quickAdd; drop the empty-label Enter guard in quickAdd, or call
+//      reveal() in place of showQuick(); preventDefault only when quickAdd or
+//      walkToward act; drop the Alt/Cmd+Left/Right line in main.ts's window
+//      keydown; drop the touch mousedown guard in onUp. In quick.ts: drop
+//      the sibling stacking or the isFree check, or glue from the page
+//      direction (no sideFacingDir) -> S goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1842,6 +1852,93 @@ try {
     })()
     ok(t.byMouse === 1 && t.radius >= 9.5 && isDeepStrictEqual(t.tapped.sort(), ['edge', 'rect']) && isDeepStrictEqual(t.at, [200, 0]) && t.terr.length === 0,
       `on a touch screen the arrows are larger, and a tap 18 px off one still adds the copy, where a mouse click there does not (${JSON.stringify(t)})`)
+
+    // the copy's words sit where the source's do: an Enter pressed out of
+    // habit on its already open label does not start it with an empty line
+    await put(p, [box('a', 0, 0, { text: 'Step' })])
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.keyboard.press('Enter')
+    await p.keyboard.type('Step')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const lab = await p.evaluate(() => window.bento.store.page.shapes.filter((x) => x.kind === 'rect').map((x) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((d) => d.dataset.id === x.id)
+      const box = n.getBoundingClientRect(), tx = n.querySelector('text')?.getBoundingClientRect()
+      return { text: x.text, dy: tx ? tx.y - box.y : null, h: tx?.height ?? null }
+    }))
+    ok(lab.length === 2 && lab[1].text === 'Step' && lab[0].dy !== null && lab[1].dy !== null && near(lab[0].dy, lab[1].dy, 0.5) && near(lab[0].h, lab[1].h, 0.5),
+      `a copy's label is drawn where its source's is, an Enter on the open label notwithstanding (${JSON.stringify(lab)})`)
+
+    // with nothing selected, Alt/Ctrl+Left/Right on the canvas or the bare
+    // page are still the drawing's, never the browser's Back; in a field
+    // they are the field's
+    await put(p, [box('a', 0, 0)], [])
+    const prevented = await p.evaluate(() => {
+      const fire = (at, init) => { const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); at.dispatchEvent(ev); return ev.defaultPrevented }
+      const root = window.bento.canvas.root
+      root.focus()
+      const onCanvas = [fire(root, { key: 'ArrowLeft', altKey: true }), fire(root, { key: 'ArrowRight', altKey: true }), fire(root, { key: 'ArrowLeft', ctrlKey: true }), fire(root, { key: 'ArrowLeft', metaKey: true })]
+      root.blur()
+      const onBody = [document.activeElement === document.body, fire(document.body, { key: 'ArrowLeft', altKey: true }), fire(document.body, { key: 'ArrowRight', metaKey: true })]
+      const field = document.createElement('input')
+      document.body.append(field)
+      field.focus()
+      const inField = fire(field, { key: 'ArrowLeft', altKey: true }) || fire(field, { key: 'ArrowLeft', ctrlKey: true })
+      field.remove()
+      root.focus()
+      return { onCanvas, onBody, inField, sel: window.bento.store.selection.size, n: window.bento.store.page.shapes.length }
+    })
+    ok(prevented.onCanvas.every(Boolean) && prevented.onBody.every(Boolean) && !prevented.inField && prevented.sel === 0 && prevented.n === 1,
+      `with nothing selected, Alt+Left/Right and Ctrl/Cmd+Left/Right are kept from the browser on the canvas and the bare page, and left alone in a text field (${JSON.stringify(prevented)})`)
+
+    // on a phone, a copy that would land past the screen's edge is brought
+    // into view: the least pan, zoom kept, the copy and its label clear of
+    // the edges and of the bottom bar
+    const ph = await (async () => {
+      const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await pctx.route(/^https?:/, (r) => r.abort())
+      const pp = await pctx.newPage()
+      const perr = []
+      pp.on('pageerror', (er) => perr.push(er.message))
+      await pp.goto(SHELL_URL)
+      await pp.waitForFunction(() => window.bento?.doc)
+      await put(pp, [box('a', 0, 0)])
+      // the source at the right of the screen, a copy below would be under the bar
+      await pp.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); window.bento.canvas.setCamera({ x: -(r.width - 140), y: -(r.height - 200), z: 1 }) })
+      await frames(pp)
+      const before = await pp.evaluate(() => ({ ...window.bento.canvas.cam }))
+      const ar = await arrows(pp)
+      await pp.touchscreen.tap(arrow(ar, 1).x, arrow(ar, 1).y)
+      await frames(pp)
+      const right = await pp.evaluate(() => {
+        const c = window.bento.canvas, root = c.root.getBoundingClientRect(), foot = document.querySelector('.d-foot')?.getBoundingClientRect()
+        const id = [...window.bento.store.selection][0]
+        const r = [...document.querySelectorAll('.d-world .d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect()
+        const ta = document.querySelector('.d-edit')?.getBoundingClientRect()
+        return { id, root: { l: root.left, r: root.right, t: root.top }, footTop: foot?.top ?? root.bottom, shape: r && { l: r.left, r: r.right, t: r.top, b: r.bottom }, ta: ta && { l: ta.left, r: ta.right, t: ta.top, b: ta.bottom }, z: c.cam.z, cam: { ...c.cam } }
+      })
+      await pp.keyboard.press('Escape')
+      await pp.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+      await frames(pp)
+      await pp.keyboard.press('Control+ArrowDown')
+      await frames(pp)
+      const down = await pp.evaluate(() => {
+        const c = window.bento.canvas, foot = document.querySelector('.d-foot')?.getBoundingClientRect(), root = c.root.getBoundingClientRect()
+        const id = [...window.bento.store.selection][0]
+        const r = [...document.querySelectorAll('.d-world .d-item')].find((n) => n.dataset.id === id)?.getBoundingClientRect()
+        const ta = document.querySelector('.d-edit')?.getBoundingClientRect()
+        return { footTop: foot?.top ?? root.bottom, shape: r && { t: r.top, b: r.bottom }, ta: ta && { t: ta.top, b: ta.bottom }, z: c.cam.z }
+      })
+      await pctx.close()
+      return { before, right, down, perr }
+    })()
+    const inside = (b, o) => !!b && b.l >= o.root.l + 15 && b.r <= o.root.r - 15 && b.t >= o.root.t + 15 && b.b <= o.footTop
+    ok(!!ph.right.shape && inside(ph.right.shape, ph.right) && inside(ph.right.ta, ph.right) && ph.right.z === ph.before.z
+      && ph.right.shape.r >= ph.right.root.r - 16 - 12 && ph.right.cam.y === ph.before.y,
+      `at 390 px, a copy that would land past the right edge is panned into view, with its label, 16 px in, by the least move and at the same zoom (${JSON.stringify(ph.right)})`)
+    ok(!!ph.down.shape && ph.down.shape.b <= ph.down.footTop - 8 && !!ph.down.ta && ph.down.ta.b <= ph.down.footTop && ph.down.z === ph.before.z && ph.perr.length === 0,
+      `at 390 px, a copy below the bottom bar is panned up clear of it, label and all (${JSON.stringify(ph.down)})`)
 
     ok(requests.length === 0 && errors.length === 0 && ro.requests.length === 0 && ro.errors.length === 0, `no request and no page error (${JSON.stringify([errors, ro.errors])})`)
     await ctx.close()

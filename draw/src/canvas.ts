@@ -41,7 +41,7 @@ import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
-import { dropBox, linkedShapes, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
+import { dropBox, linkedShapes, panToShow, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -750,9 +750,31 @@ export class Canvas {
     })
     if (!made) return false
     this.store.select([made])
-    this.reveal(made)
     this.editText(made)
+    // the label is already open: an Enter out of habit ("Enter edits") would
+    // start it with an empty line, which sinks the words half a line
+    const ta = this.editing?.ta
+    ta?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ta.value) e.preventDefault() })
+    this.showQuick(made)
     return true
+  }
+
+  /** Rule 4 of quick.ts: the least pan, zoom kept, that shows the new copy
+   *  and its open label with a margin, above a phone's bottom bar. */
+  private showQuick(id: string): void {
+    const it = itemOf(this.page, id)
+    if (!it) return
+    const z = this.cam.z
+    let b = this.boundsOf(it)
+    const ta = this.editing?.id === id ? this.editing.ta.getBoundingClientRect() : null
+    if (ta && ta.width) {
+      const r = this.root.getBoundingClientRect()
+      const x = this.cam.x + (ta.left - r.left) / z, y = this.cam.y + (ta.top - r.top) / z
+      b = unionBox([b, { x, y, w: ta.width / z, h: ta.height / z }]) ?? b
+    }
+    const m = (this.small ? 16 : 24) / z
+    const at = panToShow(this.viewBox(), b, { left: m, top: m, right: m, bottom: (this.small ? 76 : 24) / z })
+    if (at.x !== this.cam.x || at.y !== this.cam.y) this.setCamera({ ...at, z })
   }
 
   /** The turn quick-connect reads a shape's sides by: none under rule set 1,
@@ -1181,7 +1203,14 @@ export class Canvas {
         const moved = Math.hypot(d.quick.p.x - r.a.x, d.quick.p.y - r.a.y) * this.cam.z >= 40
         // the arrow is on the shape's own side: on a turned shape it points
         // that side's way on the page
-        if (src) this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
+        const added = !!src && this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
+        if (added && e.pointerType === 'touch') {
+          // the mousedown a browser sends after a tap would take the focus
+          // back from the copy's open label, closing it
+          const keep = (m: MouseEvent): void => m.preventDefault()
+          this.root.addEventListener('mousedown', keep, { capture: true, once: true })
+          setTimeout(() => this.root.removeEventListener('mousedown', keep, { capture: true }), 1000)
+        }
         this.paintOverlay()
         return
       }
@@ -1564,9 +1593,11 @@ export class Canvas {
     if (mod && key === '0') { this.zoomAt(1); done(); return }
     // Ctrl/Cmd+arrow adds a connected copy that way; Alt+arrow walks the
     // connections (quick.ts). Plain arrows nudge, below.
+    // Both are the canvas's whether they act or not: Alt+Left and Cmd+Left
+    // are the browser's Back, which would leave the drawing.
     const toSide = sideOfKey(key)
-    if (toSide && mod && !e.altKey && !e.shiftKey) { if (this.quickAdd(toSide)) done(); return }
-    if (toSide && e.altKey && !mod && !e.shiftKey) { if (this.walkToward(toSide)) done(); return }
+    if (toSide && mod && !e.altKey && !e.shiftKey) { e.preventDefault(); if (this.quickAdd(toSide)) done(); return }
+    if (toSide && e.altKey && !mod && !e.shiftKey) { e.preventDefault(); if (this.walkToward(toSide)) done(); return }
     if (mod || e.altKey) return
     if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
     if (key === ',' || key === '.') { this.rotate(key === ',' ? -15 : 15); done(); return }

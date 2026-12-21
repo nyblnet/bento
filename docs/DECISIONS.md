@@ -18711,3 +18711,27 @@ Provisional (recommended).
 
 Guarded by `scripts/test-draw-quick.ts` and section S of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: quick-connect fix pass (keys kept from the browser, the copy is shown)
+
+Provisional (recommended). Follows the quick-connect entry above.
+
+- **`Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right are the drawing's** whenever
+  the canvas, or the bare page with no field focused, has the focus: they are
+  `preventDefault`ed even when they do nothing (nothing selected, nothing
+  joined that way), because they are the browser's Back and Forward and would
+  leave an unsaved drawing. In a text field they are the field's. A command
+  registry taking over these keys must keep that.
+- **A quick copy is shown.** After the copy is made the camera pans the least
+  it must, zoom untouched, so the copy and its open label sit 24 px (16 on a
+  phone) inside the view and clear of a phone's 76 px bottom bar
+  (`panToShow` in `draw/src/quick.ts`, rule 4). Not `reveal()`, which
+  centres.
+- **The copy's label opens already editing**, so a plain Enter on it while it
+  is empty is swallowed (the habit "Enter edits the label" otherwise starts
+  the label with an empty line, which drew it half a line low). Nothing is
+  copied from the source that changes label layout; the copy carries no
+  `text`.
+
+Guarded by `scripts/test-draw-quick.ts` (8) and section S of
+`scripts/test-draw-editor-browser.mjs`.

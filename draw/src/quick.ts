@@ -32,6 +32,11 @@
 //    the other way, and so on. Otherwise, and when the whole column is taken,
 //    the copy steps further along the direction. Deterministic: the same page
 //    always gives the same spot, whatever order its shapes are stored in.
+//
+// 4. THE COPY IS SHOWN. Once it is made the camera moves the least it must,
+//    zoom untouched, so the copy and its open label sit inside the view with
+//    a margin (and above a phone's bottom bar): on a phone a copy to the
+//    right is usually past the screen's edge.
 
 import { isEdge, isShape, shapeBounds, type Box, type Edge, type End, type Item, type Page, type Pt, type Shape, type Side } from './model.ts'
 
@@ -182,6 +187,25 @@ export function cloneShape(src: Shape, box: Box, id: string): Shape {
     ;(out as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(v)) as unknown
   }
   return out
+}
+
+/** Room kept between what is shown and the edge of the view, in page units. */
+export interface Margins { left: number; top: number; right: number; bottom: number }
+
+/**
+ * Rule 4: the least pan (the view's new top left corner) that puts `b` inside
+ * `v` less `m`. Each axis on its own: a box already inside keeps that axis
+ * still; one wider or taller than the room left is lined up with its start
+ * (the left or top edge), where a label is read from.
+ */
+export function panToShow(v: Box, b: Box, m: Margins): Pt {
+  const axis = (v0: number, vw: number, lo: number, hi: number, b0: number, bw: number): number => {
+    const a = v0 + lo, z = v0 + vw - hi
+    if (bw > z - a || b0 < a) return v0 + (b0 - a)
+    if (b0 + bw > z) return v0 + (b0 + bw - z)
+    return v0
+  }
+  return { x: axis(v.x, v.w, m.left, m.right, b.x, b.w), y: axis(v.y, v.h, m.top, m.bottom, b.y, b.h) }
 }
 
 /** The middle of a shape's side on the page, its turn included: where a glued

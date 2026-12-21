@@ -1017,6 +1017,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
     if (typing()) return
+    // Alt+Left/Right and Cmd/Ctrl+Left/Right belong to the canvas (quick-
+    // connect); with no field focused they must not be the browser's Back
+    const at = document.activeElement
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && mod !== e.altKey && !e.shiftKey && (!at || at === document.body || at === canvas.root)) e.preventDefault()
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
   })

@@ -23,6 +23,9 @@
 //      side's way on the page (to the nearest quarter turn), and the
 //      connector to a copy leaves from the side that faces it; under rule
 //      set 1 (rot passed as 0) the shape is read upright.
+//   8. SHOWN: panToShow moves the view the least it must, axis by axis, to
+//      put a box inside it with a margin; a box already inside moves nothing;
+//      one too big for the room is lined up with its start.
 //
 // Mutations, each judged by exit code: in quick.ts, drop the `QUICK_GAP` term
 // from quickBox's distance (2 red); let isFree count frames (3 red); try the
@@ -30,11 +33,12 @@
 // sideways); copy `text` (2 red); write `route: 'elbow'` in joinEdge (5 red);
 // score `toward` by distance alone (6 red); glue quickConnect's connector
 // from the page direction instead of sideFacingDir (1 red); leave joinEdge's
-// `rot` at the shape's own turn under rule set 1 (1 red).
+// `rot` at the shape's own turn under rule set 1 (1 red); centre the box in
+// panToShow instead of the least move (8 red).
 
 import {
   QUICK_GAP, OPPOSITE, cloneShape, dropBox, facing, isFree, joinEdge, linkedShapes, quickBox, quickConnect, quickable,
-  scanNear, sideFacingDir, sideMid, sideOfKey, toward, turnSide,
+  panToShow, scanNear, sideFacingDir, sideMid, sideOfKey, toward, turnSide,
 } from '../draw/src/quick.ts';
 import { Store } from '../draw/src/store.ts';
 import { emptyDoc, isEdge, type Edge, type Item, type Page, type Shape, type Side } from '../draw/src/model.ts';
@@ -212,6 +216,23 @@ H('7. a turned source');
   const r1 = quickConnect(p1, a1, 'right', { shape: 'c', edge: 'ce' }, scanNear(p1), undefined, 0);
   ok(r1.edge.from.side === 'right' && J([r1.edge.from.x, r1.edge.from.y]) === J([120, 40]),
     `under rule set 1 (read upright) it is joined from its right, and its end falls back to the upright right side (${J(r1.edge.from)})`);
+}
+
+// ────────────────────────────────────────────────────────────────── 8
+H('8. the copy is shown');
+{
+  const v = { x: 0, y: 0, w: 390, h: 700 };
+  const m = { left: 16, top: 16, right: 16, bottom: 76 };
+  ok(J(panToShow(v, { x: 100, y: 100, w: 120, h: 80 }, m)) === J({ x: 0, y: 0 }), 'a box already inside, margin and all, moves nothing');
+  // past the right edge: the view moves just far enough that its right side is 16 in
+  ok(J(panToShow(v, { x: 360, y: 100, w: 120, h: 80 }, m)) === J({ x: 106, y: 0 }), `past the right edge, the least move right (${J(panToShow(v, { x: 360, y: 100, w: 120, h: 80 }, m))})`);
+  ok(J(panToShow(v, { x: -50, y: 100, w: 120, h: 80 }, m)) === J({ x: -66, y: 0 }), 'past the left edge, the least move left');
+  // below: clear of the 76 at the bottom (the phone's bar)
+  ok(J(panToShow(v, { x: 100, y: 600, w: 120, h: 80 }, m)) === J({ x: 0, y: 56 }), `below, clear of the bottom margin (${J(panToShow(v, { x: 100, y: 600, w: 120, h: 80 }, m))})`);
+  ok(J(panToShow(v, { x: 100, y: -30, w: 120, h: 80 }, m)) === J({ x: 0, y: -46 }), 'above, the least move up');
+  ok(J(panToShow(v, { x: 500, y: 0, w: 1000, h: 80 }, m)) === J({ x: 484, y: -16 }), 'wider than the room: its left edge is shown, 16 in (and its top, 16 down)');
+  const mv = panToShow({ x: -200, y: 40, w: 390, h: 700 }, { x: 300, y: 900, w: 120, h: 80 }, m);
+  ok(mv.x === 300 + 120 + 16 - 390 && mv.y === 900 + 80 + 76 - 700, `a view that is not at the origin moves from where it is (${J(mv)})`);
 }
 
 console.log(`\ntest-draw-quick: ${checks - failures}/${checks} checks passed${failures ? `, ${failures} FAILED` : ''}`);
