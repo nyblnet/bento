@@ -35,6 +35,7 @@ import * as attach from '../form/src/attach.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 import { Store } from '../form/src/store.ts'
 import { questionsKey, versionOf, heldResponses, HELD } from '../form/src/history.ts'
@@ -950,6 +951,96 @@ H('the "Send this form" sheet says only what is safe to paste')
   const lines = lintLines(bad)
   ok(lines.length >= 1 && /^Question 1 has no label$/.test(lines[0]), `a lint problem reads as the builder words it (${JSON.stringify(lines)})`)
   ok(lintLines(starterDoc()).length === 0, 'the starter form has nothing to fix')
+}
+
+H('Draft with AI: the prompt, and a pasted reply that can never take the file over')
+{
+  const cur = starterDoc()
+  cur.collect = { v: 1, pub: 'PUBKEY', priv: 'PRIVATE-KEY-SECRET' }
+  cur.responses = { r1: { rid: 'r1', at: 1, rev: 'x', answers: { 'q-name': 'Ada' } } }
+  const guide = formatGuide()
+  ok(ITEM_TYPES.every((t) => guide.includes(`"${t}"`) && typeof TYPE_NOTES[t] === 'string' && TYPE_NOTES[t].length > 10),
+    'the format guide names every ITEM_TYPE, each with a note')
+  ok(['"param"', '"accept"', '"maxSize"', '"minLength"', '"pattern"', '"patternHint"', '"minPick"', '"maxPick"', '"integer"', '"minDate"', '"maxDate"'].every((f) => guide.includes(f))
+    && /"signature":/.test(guide) && /"file":/.test(guide) && /"hidden":/.test(guide),
+    'the guide describes the hidden field\'s name, the file\'s accept and size, the signature, and every validation rule an item may carry')
+  const fresh = buildPrompt('a cooking class feedback form', 'new', cur)
+  const better = buildPrompt('shorter please', 'improve', cur)
+  ok(fresh.includes('a cooking class feedback form') && fresh.includes(guide) && /ONE JSON OBJECT ONLY/.test(fresh),
+    'a new-form prompt holds the description, the format and the one-object instruction')
+  ok(!fresh.includes(cur.pages[0].items[0].label) && !fresh.includes('"pages":[{'),
+    'a new-form prompt does not carry the current form')
+  ok(better.includes(draftSource(cur)) && better.includes(cur.pages[0].items[0].label),
+    'an improve prompt carries the current form\'s JSON')
+  ok(!better.includes('PRIVATE-KEY-SECRET') && !better.includes('PUBKEY') && !better.includes(cur.docId) && !better.includes('"Ada"'),
+    'and never its private key, public key, docId or responses')
+
+  const form = { format: 'bento/form', version: 1, title: 'Cooking class', pages: [{ id: 'p1', items: [
+    { id: 'q1', type: 'rating', label: 'How was it?', max: 5 },
+    { id: 'q2', type: 'paragraph', label: 'What would you change?' },
+  ] }] }
+  const body = JSON.stringify(form, null, 2)
+  const replies: [string, string][] = [
+    ['bare JSON', body],
+    ['a ```json fence after prose', `Sure! Here is your form:\n\n\`\`\`json\n${body}\n\`\`\`\n\nLet me know {if} you want changes.`],
+    ['a bare ``` fence', `\`\`\`\n${body}\n\`\`\``],
+    ['prose with stray braces first', `Using {curly} notes, the form is: ${body} — enjoy {it}.`],
+  ]
+  for (const [name, text] of replies) {
+    const got = extractJson(text)
+    ok(got !== null && JSON.stringify(JSON.parse(got)) === JSON.stringify(form), `extraction from ${name}`)
+  }
+  ok(extractJson('no json here, sorry') === null && extractJson('{ "a": ') === null, 'a reply with no object gives nothing')
+
+  const hostile = { ...form, docId: 'attacker-doc', collect: { v: 1, pub: 'EVIL', priv: 'EVIL' }, responses: { x: { rid: 'x', at: 1, rev: 'r', answers: {} } },
+    copy: 'form', collects: 'other', sealed: [], collab: { room: 'x' }, format: 'something/else', version: 99 }
+  const r = readDraft(`\`\`\`json\n${JSON.stringify(hostile)}\n\`\`\``)
+  ok(r.ok && r.doc.format === FORMAT && r.doc.version === VERSION, 'format and version are forced to this build\'s (a draft is never frozen)')
+  ok(r.ok && !('collect' in r.doc) && !('responses' in r.doc) && !('copy' in r.doc) && !('collects' in r.doc) && !('sealed' in r.doc) && !('collab' in r.doc) && r.doc.docId !== 'attacker-doc',
+    'identity, key, responses and copy marks are stripped from a reply')
+  ok(r.ok && ['docId', 'collect', 'responses', 'copy', 'collects', 'sealed', 'collab'].every((k) => r.stripped.includes(k)) && DRAFT_STRIPPED.length >= 6,
+    `and named (${r.ok ? r.stripped.join(',') : ''})`)
+  ok(r.ok && isOwnerFile(r.doc), 'so a pasted "copy": "form" cannot make the owner file a form copy')
+  const s = r.ok ? draftSummary(r.doc) : null
+  ok(!!s && s.title === 'Cooking class' && s.pages === 1 && s.questions === 2 && s.unknown === 0, 'the summary counts pages and questions')
+  const bad = readDraft('```json\n{"title": "x", "pages": "nope"}\n```')
+  ok(!bad.ok && bad.err === 'shape' && /no pages/.test(bad.detail), 'a reply parseDoc refuses is refused with its error')
+  ok(!readDraft('').ok && readDraft('just words').ok === false, 'an empty or wordy reply is refused')
+  const rep = readDraft(JSON.stringify({ title: 'x', pages: [{ items: [{ type: 'choice', label: 'A', options: [{ label: 'a' }, { label: 'b' }] }, { type: 'warp', label: 'B' }] }] }))
+  ok(rep.ok && rep.repaired.length > 0 && draftSummary(rep.doc).unknown === 1, 'repairs are reported and an unknown type is counted')
+  const items = readDraft(JSON.stringify({ title: 'x', items: [{ id: 'a', type: 'text', label: 'A' }] }))
+  ok(items.ok && items.doc.pages.length === 1 && items.doc.pages[0].items.length === 1, 'a reply that forgot the pages gets one')
+  ok(readDraft('{"title":"<img src=x onerror=alert(1)>","pages":[]}').ok, 'markup in a reply is only text (shown with textContent)')
+
+  const keep = readDraft(JSON.stringify({ title: 'y', pages: [{ id: 'p', items: [{ id: 'q-name', type: 'text', label: 'Name' }] }] }))
+  const drop = readDraft(JSON.stringify(form))
+  ok(keep.ok && drop.ok && orphanedResponses(cur, keep.doc) === 0 && orphanedResponses(cur, drop.doc) === 1,
+    'a draft that drops an answered question counts the responses it orphans')
+
+  // review: what the reply may not set, what Replace keeps, and replies the first pass misread
+  const tags = readDraft(JSON.stringify({ ...form, policy: 'bento/evil', revisions: [{ at: 1 }], trail: ['x'] }))
+  ok(tags.ok && !('policy' in tags.doc) && !('revisions' in tags.doc) && !('trail' in tags.doc) && ['policy', 'revisions', 'trail'].every((k) => tags.stripped.includes(k)),
+    'a reply cannot set the kernel\'s file tags (policy, revisions, trail) either')
+  ok(extractJson(`Start with a { and end with a }? No: type { first. ${body}`) !== null
+    && JSON.stringify(JSON.parse(extractJson(`An unclosed { in the prose, then ${body}`) ?? 'null')) === JSON.stringify(form),
+    'an unclosed brace in the prose before the form does not hide the form')
+  const snippet = `A condition looks like {"q": "q1", "op": "answered"}. The form:\n\n${body}`
+  ok(JSON.stringify(JSON.parse(extractJson(snippet) ?? 'null')) === JSON.stringify(form),
+    'an example object before the form is passed over for the form itself')
+  ok(extractJson('only {"a": 1} here') === '{"a": 1}', 'with no form in sight, the first object is still the answer')
+  const old = { ...cur, responses: { ...cur.responses, r2: { rid: 'r2', at: 2, rev: 'y', answers: { 'long-gone': 'x' } } } }
+  const sameQs = readDraft(JSON.stringify({ title: 'same', pages: cur.pages }))
+  ok(sameQs.ok && orphanedResponses(old, sameQs.doc) === 0,
+    'answers to a question deleted long ago are not counted against a draft that keeps every current question')
+  const owned = { ...cur, settings: { confirm: 'Thanks!' }, policy: 'bento/deflate-b64', newerField: { keep: true }, created: '2026-01-01T00:00:00.000Z' }
+  const m = keep.ok ? mergeDraft(owned as typeof cur, keep.doc) : null
+  ok(!!m && m.docId === cur.docId && m.title === 'y' && m.pages.length === 1 && m.settings?.confirm === 'Thanks!' && m.policy === 'bento/deflate-b64'
+    && JSON.stringify(m.newerField) === '{"keep":true}' && m.created === owned.created && JSON.stringify(m.collect) === JSON.stringify(cur.collect) && !('responses' in m),
+    'Replace keeps the file\'s identity, tags, settings (when the draft has none) and fields a newer build added')
+  const withSettings = readDraft(JSON.stringify({ title: 'z', settings: { confirm: 'Merci' }, pages: [] }))
+  const m2 = withSettings.ok ? mergeDraft(owned as typeof cur, withSettings.doc) : null
+  ok(!!m2 && m2.settings?.confirm === 'Merci' && !('quiz' in m2) && m2.description === undefined,
+    'and the draft\'s own settings, quiz and description win')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

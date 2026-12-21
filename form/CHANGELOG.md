@@ -247,6 +247,21 @@ bento/form has not been released yet.
   script, holding that one response, to hand back to the person who answered.
   The Summary names the most missed questions and says under each graded one
   how often it was answered right.
+- **Draft with AI…, with no network and no vendor.** The owner file's menu
+  opens a dialog: describe the form you want, choose "New form" or "Improve
+  this form", and "Copy prompt" copies a self-contained prompt for any chat
+  assistant (the description, the format generated from the model's own
+  constants, and, to improve, the current questions without key, identity or
+  answers). Paste the reply back, fenced or wrapped in prose: it is read like
+  a file's form (refused with the reason, repairs reported) and previewed with
+  its title, page and question counts and what needs fixing. "Replace
+  questions" is one undoable step that keeps this file's identity, key and
+  responses, and warns first, with the count, when answered questions would
+  disappear; "Save as new form…" writes it as another owner file. A reply can
+  never set the docId, key, responses, copy marks or the file's encoding
+  tags: they are dropped and named. Settings and fields the draft does not
+  define stay as the file has them.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

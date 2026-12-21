@@ -18950,3 +18950,15 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   saves a static HTML page for that one response: built with DOM calls and serialized (all text escaped), no
   script, no handler, CSP `default-src 'none'; style-src 'unsafe-inline'`. It is not a bento document and
   carries no docId; it is a printout the owner hands to one person.
+## 2026-12-21 — bento/form: what a pasted AI reply may set (owner: bento/form)
+
+- **Decision.** "Draft with AI…" (form/src/aiprompt.ts) reads an assistant's reply as author content through
+  `parseDoc`, after forcing `format`/`version` to the build's and DROPPING `docId`, `collect`, `responses`,
+  `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created`, `modified`, and the kernel's file
+  tags `policy`, `revisions` and `trail` (the fields `sync/crdt.ts` never adopts from a peer) — `DRAFT_STRIPPED`.
+  "Replace questions" puts in `mergeDraft(current, draft)`: the draft defines `title`, `description`, `pages`,
+  `quiz` (and `settings` when it brings some); every other top-level field stays the open file's, so a newer
+  build's fields survive (rule 5). It goes through `store.replaceDoc`, which keeps the live identity, key and
+  responses in any case. No
+  new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
+  `Record<ItemType, …>`, so a new item type without a description does not compile).
