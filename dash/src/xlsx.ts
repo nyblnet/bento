@@ -2462,6 +2462,7 @@ function writeSheet(
   const colStyle = cols.map((c, i) => styles.at(formatFor(c, timed[i])))
 
   const out: string[] = []
+  let sparklines = 0
   out.push(`<row r="1">${cols.map((c, i) =>
     `<c r="${colToLetters(i)}1" s="${headStyle}" t="s"><v>${strings.id(c.name)}</v></c>`).join('')}</row>`)
 
@@ -2500,7 +2501,12 @@ function writeSheet(
         // is what lets an xlsx → dash round trip keep a formula column's TYPE
         // instead of reading a column of empty cells as text.
         const cached = over && 'v' in over ? over.v : readCell(sheet.data[col.id], r)
-        const cachedXml = cached === null || cached === undefined || cached === ''
+        // SPARKLINE is Sheets', not Excel's: the text goes out as written so
+        // nothing is lost, with NO cached value (a sparkline's value is blank,
+        // and a stale number under it would be a lie), and a finding says so.
+        const spark = /\bSPARKLINE\s*\(/i.test(body)
+        if (spark) sparklines++
+        const cachedXml = spark || cached === null || cached === undefined || cached === ''
           ? '' : cachedValue(cached, col.type)
         cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f>${cachedXml}</c>`)
         continue
@@ -2514,6 +2520,13 @@ function writeSheet(
       if (cell) cells.push(cell)
     }
     if (cells.length) out.push(`<row r="${r + 2}">${cells.join('')}</row>`)
+  }
+
+  if (sparklines) {
+    findings.push({
+      code: 'formula-not-live', sheet: sheet.name,
+      message: t('Cells on “{sheet}” use SPARKLINE, which Excel doesn’t have. The formulas were exported as written, with no value, and Excel shows #NAME? there until they are replaced with its own sparklines (Insert ▸ Sparklines).', { sheet: sheet.name }),
+    })
   }
 
   for (const col of cols) {
