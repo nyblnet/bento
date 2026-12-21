@@ -28,3 +28,9 @@ below once a change is user-visible in a shipped file.
 - The Markdown export heads a message at the far edge of what a Date holds
   (a year past 9999 or before 0) with its whole day, not just its month, and
   the view writes a year before 1 with its era.
+- The keyboard focus survives a message being redrawn: a reaction (anyone's,
+  arriving live), a pin, an edit, a new reply or a file's bytes arriving no
+  longer drop it on the page. It stays on the same control (or link) of the
+  message, also when a delete dialog is cancelled after such a change;
+  deleting the focused message moves it to the neighbouring one. Same in the
+  thread pane.

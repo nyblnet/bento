@@ -73,3 +73,12 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk focus across a row repaint
+      # A row is redrawn as a new node when a reaction (a peer's too), a pin,
+      # an edit or a delete changes it; the focus inside it must not fall to
+      # <body>. The pure half of talk/src/focuskeep.ts: which control the new
+      # row gives the focus to, and which neighbour takes it when the row is
+      # gone. The browser half is section 18 of test-talk-browser.mjs.
+      shell: bento-step {0}
+      run: node scripts/test-talk-focus.ts

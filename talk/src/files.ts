@@ -154,7 +154,7 @@ export const fileStamp = (doc: TalkDoc, files: FileRef[]): unknown[] =>
 /** A message's files. `zoom` shows an image larger, in the page. */
 export function fileList(doc: TalkDoc, files: FileRef[], zoom: (url: string, name: string, save: () => void) => void): HTMLElement {
   const box = el('div', 'tk-files')
-  for (const f of files) {
+  for (const [i, f] of files.entries()) {
     const name = shownFileName(f.name) || t('Unnamed file')
     const h = hold(doc, f.key)
     const bytes = h.bytes
@@ -177,6 +177,7 @@ export function fileList(doc: TalkDoc, files: FileRef[], zoom: (url: string, nam
       img.decoding = 'async'
       b.appendChild(img)
       b.onclick = () => zoom(h.url, name, save)
+      b.dataset.ctl = 'file:' + i // focus survives a repaint (focuskeep.ts)
       box.appendChild(b)
       continue
     }
@@ -198,6 +199,7 @@ export function fileList(doc: TalkDoc, files: FileRef[], zoom: (url: string, nam
     dl.type = 'button'
     dl.setAttribute('aria-label', t('Download {name}', { name }))
     dl.onclick = save
+    dl.dataset.ctl = 'file:' + i // focus survives a repaint (focuskeep.ts)
     row.appendChild(dl)
     box.appendChild(row)
   }
