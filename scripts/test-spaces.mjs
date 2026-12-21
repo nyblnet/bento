@@ -78,6 +78,9 @@ const RIGS = [
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
   { name: 'mentions', file: 'scripts/test-spaces-mentions.ts' },
+  // columns: the model, the Markdown, the older-build path, the CRDT and the
+  // deck (bundled: the exporter reaches the kernel's save modules)
+  { name: 'columns', file: 'scripts/test-spaces-columns.ts', bundle: true },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -86,6 +89,8 @@ const RIGS = [
   // every chrome field styled, light and dark — the built shell in Chromium
   { name: 'fields-browser', file: 'scripts/test-spaces-fields-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
+  // columns on the built shell: drag beside, resize, drag out, phone, keys
+  { name: 'columns-browser', file: 'scripts/test-spaces-columns-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },
   // a sealed space (identity seal or password) on the build:sealtest shell:

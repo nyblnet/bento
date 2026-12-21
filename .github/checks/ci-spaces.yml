@@ -61,6 +61,17 @@ jobs:
         # the shared field look and amber focus ring in light, dark and
         # OS-dark, never the UA's dress. "Also known as" shipped in it.
         run: node scripts/test-spaces-fields-browser.mjs
+      - name: Columns in Chromium (spaces)
+        # Blocks side by side, driven with trusted mouse input on the built
+        # shell: a block dragged by its grip to another's edge becomes a
+        # column beside it (measured side by side), a third joins an existing
+        # layout, the gap handle resizes by the distance dragged, the last
+        # block dragged out dissolves the layout — each ONE undo step; a phone
+        # stacks, reading view keeps the row; /columns, arrows across columns,
+        # Tab and Shift-Tab never leave a column; and the older-build path
+        # (unknown container types) draws every block in order and saves the
+        # file it opened byte for byte.
+        run: node scripts/test-spaces-columns-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
