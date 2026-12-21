@@ -18693,3 +18693,18 @@ and its mutant rig.
   row; the cell path passes `array: true` to the evaluator, and CONCAT is the only function that reads it.
 - **RAND and RANDBETWEEN are not added.** The volatile rule (frozen at commit, re-committed as a real edit)
   is not built for a value that is not a function of the document, so they stay `#NAME?` until it is.
+
+## 2026-12-21 — dash: an empty formula argument is Excel's missing argument; a LAMBDA is never a cell value
+
+- **Empty arguments parse.** `=SEQUENCE(3,,5)` and `=SUM(1,)` are accepted at entry, as Excel accepts them;
+  `scripts/test-dash-entryparse.ts` moved `=SUM(1,)` from its refused list to its accepted one. A missing
+  argument evaluates to `undefined` in `dash/src/formula.ts`, which optional-argument checks read as "not given"
+  (`given`) and arithmetic reads as blank; returned as the whole answer it is 0 (`=IF(TRUE,)`).
+- **A LAMBDA lives only where a function is expected** (the last argument of MAP and its family, a LET value,
+  or straight before its own call brackets). Reaching a cell uncalled is `#CALC!`; it is not added to `Cell`.
+  Scope is lexical. Named LAMBDAs through defined names are not built: `DefinedName` holds a literal or a
+  reference, and a formula-valued name is a format change that needs its own decision.
+- **The array-shaping functions read a range at the size written** (`__at`), not the size the binder clipped
+  it to, so `TAKE(A1:A10,-1)` is A10. Blank cells stay blank (Excel prints 0), the engine-wide rule for `=A9`.
+- **`.xlsx` formulas carry `_xlfn.`/`_xlpm.`** on export (`dash/src/xlfn.ts`); import strips them only from
+  functions dash computes, so an unknown `_xlfn.GROUPBY` round-trips with its prefix.
