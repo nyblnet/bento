@@ -40,6 +40,12 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   commands matched, and at phone width fills the column with finger-sized rows.
   The `?` sheet lists ⇧⌘P and opens the palette from its own button.
 
+  The palette's Back stays inside the space: on the page the file opened on it
+  is off, because the step before that is whatever page you opened the file
+  from, and leaving would take unsaved work with it. Going back to that first
+  page — from the palette or the browser's own Back — now shows it again;
+  before, the address changed and the page you had left stayed on screen.
+
   Rebinding the keys is the next step; the registry the palette reads
   (`spaces/src/commands.ts`) is the list a key map will be built from.
 

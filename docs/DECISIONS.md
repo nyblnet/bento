@@ -18697,3 +18697,7 @@ and its mutant rig.
   longer search for text that begins with `>`.
 - **Off is shown, not hidden, once you ask.** An empty query lists only what runs; a query also lists matching
   commands that are off, dimmed with the reason, and ⏎ on one does nothing.
+- **The palette's Back never leaves the document.** palette.ts tags the history entry the file opened on
+  (`history.state = { 'bento-sp-opened-on': true }`, state only, never the URL) and Back is off there; every later
+  in-space entry is the store's untagged pushState. Nothing else may write `history.state` without keeping that
+  tag. An empty fragment means that opening entry, so `fromHash` shows the home page for it.
