@@ -89,6 +89,8 @@ load contract and format additivity.
 | `src/assets.ts` | content-addressed images and the downscale |
 | `src/portable.ts` | the two exits: a page out as its own space, another space in under a page |
 | `src/todeck.ts` | a page out as a **`bento/slides` document** — the mapping, and what it says it dropped. Pure and DOM-free |
+| `src/exporthtml.ts`, `src/exportdocx.ts` | a page out as standalone HTML (no script, pictures inside, anchors between exported pages) and as a Word document (real headings, numbering, footnotes, tables). Pure and DOM-free; `src/exportcommon.ts` holds what they share |
+| `src/exportimage.ts`, `src/exportui.ts` | a block as a PNG or SVG — the renderer's own output, copied with inline computed styles — and the menus and dialog that reach all three exports |
 | `src/about.ts` | updates, language, password, exports |
 | `src/i18n/` | per-locale catalogs; `packed.ts` is generated and is what ships |
 
