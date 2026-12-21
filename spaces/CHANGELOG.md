@@ -14,6 +14,36 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Formula properties.** Choose **Formula** in "New property" and write an
+  expression over the page's other properties — `dateBetween(prop("Due"),
+  today(), "days")` for *Days left*, `if({Days left} < 0, "Late", "On time")`,
+  `prop("Estimate") * 2`. The editor completes property and function names as
+  you type, shows the result on the page you are on as you type it, and says
+  what is wrong and where, in a sentence, before anything is saved: an unknown
+  property, a date where a number belongs (with the way out: `dateAdd()`,
+  `dateBetween()`), a formula that would refer back to itself. Division by zero
+  gives an empty value with a hint, never an error. There are the functions
+  you would expect — `if`, `concat`, `length`, `contains`, `lower`, `upper`,
+  `round`, `floor`, `ceil`, `abs`, `min`, `max`, `now`, `today`, `dateAdd`,
+  `dateBetween`, `formatDate`, `empty`, `toNumber`, `format` — and a Notion
+  formula written with `prop("…")` and these functions works as it is.
+
+  The value is **computed, never stored**: change Due and Days left follows at
+  once, on the page and in every view. A formula shows in a page's header
+  (where the page has what it reads), as a column in a table, and on gallery
+  cards; sort by it (numbers as numbers, dates in order), filter it with the
+  conditions of what it returns ("is less than" for a number, "this week" for a
+  date), and group a board by it when it returns text or a checkbox. A
+  checkbox result is a tick you can read but not change. Click a formula's name
+  to edit it; renaming it updates the formulas that use it. Markdown exports
+  the value as text (`**Days left:** 4`), and agents read it in
+  `bento.issues()`.
+
+  **An older version opens these spaces without losing anything.** It shows
+  no formula (there is no stored value to show), keeps the definition, and
+  saves it back untouched; a view filtered by a formula shows everything else
+  it filters by, with its "newer than this build" note.
+
 - **Four more property types: Checkbox, URL, Email and Phone.** "New property"
   now shows every type as its icon and its name, and the four new ones work
   everywhere a property does. A **checkbox** is a real checkbox in the page's

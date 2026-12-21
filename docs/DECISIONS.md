@@ -18712,3 +18712,40 @@ and its mutant rig.
 - **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
   c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
   the export writes the readable form, and import reads it as prose, as it does for every field today.
+
+## 2026-12-21 — bento/spaces: formula properties, computed and never stored, additive
+
+- **Decision.** `doc.fields[].vt` gains `formula`, and a formula entry carries one more key, `formula`, the expression
+  as typed (`{ "key": "days-left", "label": "Days left", "vt": "formula", "formula": "dateBetween(prop(\"Due\"),
+  today(), \"days\")" }`). Both are format and permanent. **No page stores a value for a formula**: there is no `prop`
+  block, and none is ever written. The value is derived at every paint, view, export and `issues()` call from the
+  page's other values — the rule magic notes (calc.ts) settled: the answer cannot go stale on disk, and nothing
+  downstream has to be kept in step when Due changes.
+- **A condition on a formula is stored in `filter.computed`, not `filter.where`.** Same clause shape, read together
+  with `where` (and combined by the same `any`). The reason is an older build: it would evaluate `days-left < 5` in
+  `where` against a value no page stores and hide every row, silently. `computed` is a filter key it does not know, so
+  it applies the rest, shows a superset, and says "A filter here is newer than this build and was not applied." This
+  build evaluates a formula condition in `where` too (an agent may write one); the editor writes `computed`.
+- **What an older build does**, measured in Chromium on a build of 72a482c (origin/claude/spaces-field-types) with a
+  formula field, a table sorted by it and filtered on it: the table draws no formula column (no row carries a value),
+  the header strip draws none, the sort leaves page order, the filter shows the banner and applies its `where` part,
+  `validate()` reports `unknown-field-type` as info only, and editing another property then saving keeps the schema
+  entry and the view block byte for byte. No page error. The one thing it can do is offer "Days left" as a Text
+  property in "Add a property" and write a `prop` block for it; this build ignores that block's value (the formula
+  wins, drawn in its place) and `validate()` reports it as `formula-has-value`, info. Held in
+  `scripts/test-spaces-formula.ts` by frozen copies of that build's functions.
+- **The language is a fixed grammar with no `eval`**, bounded four ways: 2,000 characters (checked before lexing, so a
+  megabyte of `(` costs one compare), 64 levels of nesting, 600 AST nodes, and 20,000 evaluation steps per page
+  (formulas reading formulas are memoised within a page, so a diamond is linear). Names are looked up in Maps and
+  arrays, never on objects. Errors are values with a code and a position, never exceptions; division by zero and
+  overflow make the value EMPTY with a hint, not an error. Notion's syntax where it has one: `prop("Name")`, `if()`,
+  `dateBetween`, `formatDate`; `{Name}` and bare one-word names also resolve, label first (case-insensitively), then
+  key. Renaming a formula in the editor rewrites references to it in the other formulas, in the same commit.
+- **Dates are civil-day integer arithmetic** (Hinnant's days-from-civil), never `new Date(iso)`; months clamp to the
+  month's end. `today()`/`now()` are the reader's local day and minute from one instant held per paint, so a table
+  cannot show two rows computed a minute apart.
+- **Where a formula appears**: on the pages that carry a property it reads (Days left where there is a Due), and,
+  for one that reads none, on every page that has properties. A schema is one flat vocabulary for a whole space, so
+  "every page" would put Days left on every book.
+- **Not decided here.** Relations and rollups (a sibling branch), list values, per-collection schemas, a number
+  format for a formula's result, and formulas over other pages.
