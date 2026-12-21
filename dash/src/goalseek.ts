@@ -33,10 +33,18 @@
 // the same workbook recalculation the grid paints with (cellformula.ts's
 // `workbookSources` + `recalcWorkbook`). No patch is committed per iteration —
 // a collaborator sees nothing, the undo stack sees nothing — and the one write
-// is the caller's, made only when the reader presses OK, as one patch.
+// is the caller's, made only when the reader presses OK, as one patch. And
+// only the formulas the set cell reads are recomputed per candidate — see
+// `goalEvaluator` — so a search costs about two full recalculations, not a
+// hundred.
 
-import { parseRef, formatRef } from './a1.ts'
-import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { mapRefs, parseRef, formatRef, type RangeRef } from './a1.ts'
+import {
+  cellKey, expandNames, formulaBody, recalcWorkbook, workbookSources,
+  type CellSource, type SheetSource,
+} from './cellformula.ts'
+import { viewerDecimal } from './format.ts'
+import { readEntryNumber } from './import.ts'
 import { isErr, recalc, type Cell, type Vec } from './formula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { t } from './i18n.ts'
@@ -264,25 +272,60 @@ function storedNumber(cell: CanvasCell | undefined): number | null {
   return null
 }
 
-/** A typed target. Excel takes a number only; so does this. */
-function parseTarget(v: string | number): number | null {
+/**
+ * A typed target, read the way a cell entry is read: in the viewer's own
+ * decimal separator (`0,5` is a half in German, not five), with grouping,
+ * a sign, a percent (`50%` is 0.5) or a currency symbol allowed. Never by
+ * stripping commas, which turned `12,75` into 1275 and solved for it.
+ */
+export function parseTarget(v: string | number, prefer: '.' | ',' = viewerDecimal()): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
-  const s = v.trim().replace(/,/g, '')
+  const s = v.trim()
   if (s === '') return null
-  const n = Number(s)
-  return Number.isFinite(n) ? n : null
+  const r = readEntryNumber(s, { prefer })
+  return r && Number.isFinite(r.n) ? r.n : null
 }
 
 /**
  * A function from "what the changing cell holds" to "what the set cell
- * computes", over a scratch copy of the document. Exported for the rig.
+ * computes". Exported for the rig.
+ *
+ * `live` is how many formulas each candidate recomputes, and `full` whether
+ * that is every formula in the workbook (the fallback) or only the set cell's
+ * precedents (the normal case).
+ */
+export interface GoalEvaluator {
+  (x: number): Cell
+  live: number
+  full: boolean
+}
+
+/**
+ * ONLY WHAT THE SET CELL READS IS RECOMPUTED, as Excel recalculates only the
+ * cells that depend on the changing one. A workbook of twenty thousand formulas
+ * and a Goal Seek on `=A1^2` used to recompute all twenty thousand a hundred
+ * times over, synchronously, and lock the page for a minute.
+ *
+ * So the workbook is computed ONCE, and the set cell's PRECEDENT CONE — the
+ * formulas it reads, the formulas they read, and so on, a spill's anchor
+ * standing in for every cell it covers — is found by walking the references
+ * each formula writes (names expanded and structured references desugared
+ * first, exactly as the engine does). Every other formula is FROZEN at its
+ * computed value: nothing the set cell reads can change because of it, so its
+ * value is irrelevant to the answer. Each candidate then runs the SAME
+ * `recalcWorkbook` over sources that hold only the cone's formulas.
+ *
+ * This is an optimisation, and `goalSeek` treats it as one: the answer it
+ * reports is re-checked against a full recalculation, and on any difference the
+ * whole search is re-run the slow way. `full` forces that slow way.
  */
 export function goalEvaluator(
   doc: DashDoc,
   sheetId: string,
   set: { row: number; col: number },
   change: { row: number; col: number },
-): (x: number) => Cell {
+  opts: { full?: boolean } = {},
+): GoalEvaluator {
   const changeKey = formatRef({ ...change, absRow: false, absCol: false })
   // A dataset's column formulas read only its own columns, so nothing the
   // search changes can reach them: computed ONCE, not per candidate.
@@ -294,19 +337,208 @@ export function goalEvaluator(
     return memo.get(tb.id)
   }
   const at = cellKey(set.row, set.col)
-  return (x: number): Cell => {
-    const sheets = doc.sheets.map((s) => {
-      if (s.id !== sheetId) return s
-      const cv = s as CanvasSheet
-      const was = cv.cells[changeKey]
-      return { ...cv, cells: { ...cv.cells, [changeKey]: { ...(was ?? {}), v: x } } }
+  if (opts.full) {
+    let live = 0
+    const fullEv = ((x: number): Cell => {
+      const sheets = doc.sheets.map((s) => {
+        if (s.id !== sheetId) return s
+        const cv = s as CanvasSheet
+        const was = cv.cells[changeKey]
+        return { ...cv, cells: { ...cv.cells, [changeKey]: { ...(was ?? {}), v: x } } }
+      })
+      const scratch = { ...doc, sheets } as DashDoc
+      const srcs = workbookSources(scratch, computed)
+      if (!live) for (const s of srcs) live += formulaList(s.source).length
+      const rc = recalcWorkbook(srcs, doc.modified).get(sheetId)
+      const v = rc?.values.get(at)
+      return v === undefined ? null : v
+    }) as GoalEvaluator
+    Object.defineProperty(fullEv, 'live', { get: () => live })
+    fullEv.full = true
+    return fullEv
+  }
+
+  const sources = workbookSources(doc, computed)
+  const base = recalcWorkbook(sources, doc.modified)
+  const self = sources.findIndex((s) => (s.id ?? s.name) === sheetId)
+  const byName = new Map<string, number>()
+  sources.forEach((s, i) => {
+    const k = s.name.toLowerCase()
+    if (!byName.has(k)) byName.set(k, i)
+  })
+  // every sheet's formulas, by position, and its spill anchors with their boxes
+  const formulas = sources.map((s) => {
+    const m = new Map<string, { row: number; col: number; src: string }>()
+    for (const f of formulaList(s.source)) m.set(cellKey(f.row, f.col), f)
+    return m
+  })
+  const resultOf = (i: number) => base.get(sources[i]!.id ?? sources[i]!.name)
+  const anchors = sources.map((_, i) => {
+    const out = new Map<string, { row: number; col: number; rows: number; cols: number }>()
+    for (const claim of resultOf(i)?.spills.values() ?? []) {
+      if (out.has(claim.anchor)) continue
+      const p = keyPos(claim.anchor)
+      if (p) out.set(claim.anchor, { ...p, rows: claim.rows, cols: claim.cols })
+    }
+    return out
+  })
+
+  // THE CONE: a breadth-first walk back from the set cell.
+  const cone = sources.map(() => new Set<string>())
+  const queue: Array<[number, string]> = []
+  const add = (i: number, k: string) => {
+    if (cone[i]!.has(k) || !formulas[i]!.has(k)) return
+    cone[i]!.add(k)
+    queue.push([i, k])
+  }
+  add(self, at)
+  while (queue.length) {
+    const [i, k] = queue.shift()!
+    const f = formulas[i]!.get(k)!
+    const s = sources[i]!
+    let text = s.structured ? s.structured(f.src, f.row) : f.src
+    text = expandNames(formulaBody(text), s.names).expr
+    mapRefs(text, (u) => {
+      const j = u.sheet === undefined ? i : byName.get(u.sheet.toLowerCase()) ?? -1
+      if (j < 0) return u.text
+      const to = u.to ?? u.from
+      const r0 = Math.min(u.from.row, to.row)
+      const r1 = Math.max(u.from.row, to.row)
+      const c0 = Math.min(u.from.col, to.col)
+      const c1 = Math.max(u.from.col, to.col)
+      if (r0 === r1 && c0 === c1) add(j, cellKey(r0, c0))
+      else {
+        for (const [fk, g] of formulas[j]!) {
+          if (g.row >= r0 && g.row <= r1 && g.col >= c0 && g.col <= c1) add(j, fk)
+        }
+      }
+      // a spill read through any cell it covers reads its anchor
+      for (const [ak, a] of anchors[j]!) {
+        if (a.row <= r1 && a.row + a.rows - 1 >= r0 && a.col <= c1 && a.col + a.cols - 1 >= c0) add(j, ak)
+      }
+      return u.text
     })
-    const scratch = { ...doc, sheets } as DashDoc
-    const rc = recalcWorkbook(workbookSources(scratch, computed), doc.modified).get(sheetId)
+  }
+
+  // FROZEN: every other formula's value, and every cell its spill covers.
+  let live = 0
+  const wrapped: SheetSource[] = sources.map((s, i) => {
+    const mine = cone[i]!
+    live += mine.size
+    const coneList = [...mine].map((k) => formulas[i]!.get(k)!)
+    const r = resultOf(i)
+    const frozen = new Map<string, Cell>()
+    let rows = s.source.rows
+    let cols = s.source.cols
+    const reach = (row: number, col: number) => {
+      if (row + 1 > rows) rows = row + 1
+      if (col + 1 > cols) cols = col + 1
+    }
+    for (const k of formulas[i]!.keys()) {
+      if (!mine.has(k)) frozen.set(k, r?.values.get(k) ?? null)
+    }
+    for (const [k, claim] of r?.spills ?? []) {
+      if (mine.has(claim.anchor) || frozen.has(k)) continue
+      frozen.set(k, r?.values.get(k) ?? null)
+      const p = keyPos(k)
+      if (p) reach(p.row, p.col)
+    }
+    const isChange = i === self
+    if (isChange) reach(change.row, change.col)
+    const farRows = rows
+    const farCols = cols
+    const baseClip = (q: RangeRef): RangeRef | null => {
+      if (s.source.clipRange) return s.source.clipRange(q)
+      const c0 = Math.min(q.from.col, q.to.col)
+      const r0 = Math.min(q.from.row, q.to.row)
+      if (c0 < 0 || r0 < 0 || c0 >= s.source.cols || r0 >= s.source.rows) return null
+      return {
+        from: q.from,
+        to: {
+          ...q.to,
+          col: Math.min(Math.max(q.from.col, q.to.col), s.source.cols - 1),
+          row: Math.min(Math.max(q.from.row, q.to.row), s.source.rows - 1),
+        },
+      }
+    }
+    const extended = farRows > s.source.rows || farCols > s.source.cols || frozen.size > 0 || isChange
+    const source: CellSource = {
+      rows: farRows,
+      cols: farCols,
+      spill: s.source.spill,
+      unavailable: s.source.unavailable,
+      formulaAt: (row, col) => {
+        const k = cellKey(row, col)
+        return mine.has(k) ? formulas[i]!.get(k)!.src : undefined
+      },
+      valueAt: (row, col) => {
+        if (isChange && row === change.row && col === change.col) return current
+        const k = cellKey(row, col)
+        if (frozen.has(k)) return frozen.get(k)!
+        if (row >= s.source.rows || col >= s.source.cols) return null
+        return s.source.valueAt(row, col)
+      },
+      formulaCells: () => coneList,
+      // The tail of a range reaches the frozen spills and the changing cell
+      // even where nothing is stored — the head never moves (see CellSource).
+      clipRange: (q) => {
+        const b = baseClip(q)
+        if (!extended) return b
+        const c0 = Math.min(q.from.col, q.to.col)
+        const c1 = Math.max(q.from.col, q.to.col)
+        const r0 = Math.min(q.from.row, q.to.row)
+        const r1 = Math.max(q.from.row, q.to.row)
+        if (c0 < 0 || r0 < 0) return b
+        const lastRow = Math.min(r1, farRows - 1)
+        const lastCol = Math.min(c1, farCols - 1)
+        if (lastRow < r0 || lastCol < c0) return b
+        const abs = { absCol: false, absRow: false }
+        if (b === null) return { from: { col: c0, row: r0, ...abs }, to: { col: lastCol, row: lastRow, ...abs } }
+        return {
+          from: b.from,
+          to: { col: Math.max(b.to.col, lastCol), row: Math.max(b.to.row, lastRow), ...abs },
+        }
+      },
+    }
+    return { ...s, source }
+  })
+  let current: Cell = 0
+  const ev = ((x: number): Cell => {
+    current = x
+    const rc = recalcWorkbook(wrapped, doc.modified).get(sheetId)
     const v = rc?.values.get(at)
     return v === undefined ? null : v
-  }
+  }) as GoalEvaluator
+  ev.live = live
+  ev.full = false
+  return ev
 }
+
+/** Every formula a source holds — from its own index when it keeps one. */
+function formulaList(src: CellSource): Array<{ row: number; col: number; src: string }> {
+  if (src.formulaCells) return [...src.formulaCells()]
+  const out: Array<{ row: number; col: number; src: string }> = []
+  for (let r = 0; r < src.rows; r++) {
+    for (let c = 0; c < src.cols; c++) {
+      const f = src.formulaAt(r, c)
+      if (f !== undefined) out.push({ row: r, col: c, src: f })
+    }
+  }
+  return out
+}
+
+/** `col,row` back to a position. */
+function keyPos(k: string): { row: number; col: number } | null {
+  const i = k.indexOf(',')
+  if (i < 0) return null
+  const col = Number(k.slice(0, i))
+  const row = Number(k.slice(i + 1))
+  return Number.isInteger(col) && Number.isInteger(row) ? { row, col } : null
+}
+
+/** Two computed values are the same answer: identical, or the same error. */
+const sameCell = (a: Cell, b: Cell): boolean =>
+  Object.is(a, b) || (isErr(a) && isErr(b) && String(a) === String(b))
 
 const asNumber = (v: Cell): number =>
   typeof v === 'number' && !isErr(v) ? v : NaN
@@ -345,7 +577,15 @@ export function goalSeek(
   if (start === null) return { problem: 'change-number' }
 
   const ev = goalEvaluator(doc, req.sheetId, set, change)
-  const r = solve((x) => asNumber(ev(x)), target, start, opts)
+  let r = solve((x) => asNumber(ev(x)), target, start, opts)
+  // The cone is an optimisation; the answer is not taken on trust. One full
+  // recalculation at the answer, and on any disagreement the search is run
+  // again the slow way, so a case the cone walk missed costs time, never a
+  // wrong number.
+  const full = goalEvaluator(doc, req.sheetId, set, change, { full: true })
+  if (!sameCell(full(r.x), ev(r.x))) {
+    r = solve((x) => asNumber(full(x)), target, start, opts)
+  }
   // A found solution is kept as computed. A miss keeps the CLOSEST try —
   // or the start, untouched, when no try was closer — so Cancel and OK on a
   // miss differ only when the search actually got somewhere.
