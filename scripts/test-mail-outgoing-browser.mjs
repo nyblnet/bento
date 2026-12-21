@@ -252,6 +252,8 @@ try {
   const openPdfTab = async () => {
     await p.evaluate(() => document.querySelector('.m-alert-x').click())
     const before = context.pages().length
+    // a build with no previews has no PDF chip: the row is red, not a stalled run
+    if (!await p.locator('.mv-att[data-kind="pdf"]').count()) return { opened: -1, alert: await shown(p) }
     await p.locator('.mv-att[data-kind="pdf"]').click()
     await p.locator('.mv-attp .mv-btn', { hasText: 'Open in a new tab' }).click()
     await p.locator('.mv-dialog .mv-btn', { hasText: /^Open$/ }).click()
