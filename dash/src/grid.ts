@@ -3280,7 +3280,7 @@ export class Grid {
         const move = (m: MouseEvent) => {
           const w = at(m)
           cell.style.width = `${w}px`
-          this.table.querySelectorAll<HTMLElement>(`.dg-cell[data-ci="${c}"]`)
+          this.table.querySelectorAll<HTMLElement>(`.dg-cell[data-ci="${c}"]:not(.dg-merge)`)
             .forEach((x) => { x.style.width = `${w}px` })
         }
         const up = (m: MouseEvent) => {
