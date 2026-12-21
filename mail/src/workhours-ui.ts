@@ -32,6 +32,8 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
 
   /** the stored value the grid shows, so an undo (or any other writer) repaints it */
   let painted = '';
+  /** a comparison key only: nothing here leaves the app */
+  const keyOf = (h: WorkHours | undefined): string => JSON.stringify(h ?? null);
   let own = false;
   const commit = (fn: (h: WorkHours) => WorkHours | undefined, label = t('Working hours')) => {
     own = true;
@@ -42,11 +44,11 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
         if (next) doc.workHours = next; else delete doc.workHours;
       }, label);
     } finally { own = false; }
-    painted = JSON.stringify(ctx.store.doc.workHours ?? null);
+    painted = keyOf(ctx.store.doc.workHours);
   };
   const off = ctx.store.on(() => {
     if (!box.isConnected) { off(); return; }
-    if (own || JSON.stringify(ctx.store.doc.workHours ?? null) === painted) return;
+    if (own || keyOf(ctx.store.doc.workHours) === painted) return;
     const at = document.activeElement as HTMLElement | null;
     paint(at && box.contains(at) ? at.dataset.focus : undefined);
   });
@@ -54,7 +56,7 @@ export function workHoursSection(ctx: AppContext): HTMLElement {
   function paint(focus?: string) {
     box.replaceChildren();
     const hours = ctx.store.doc.workHours;
-    painted = JSON.stringify(hours ?? null);
+    painted = keyOf(hours);
     const head = el('div', 'm-pref');
     head.append(el('span', 'm-pref-k', t('Working hours')));
     const onOff = button('cal-btn wh-onoff', () => {
