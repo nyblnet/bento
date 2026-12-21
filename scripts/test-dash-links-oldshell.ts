@@ -61,12 +61,17 @@ const git = (...args: string[]) => execFileSync('git', ['-C', ROOT, ...args], { 
 const has = (ref: string): boolean => { try { git('cat-file', '-e', `${ref}^{commit}`); return true } catch { return false } }
 
 function extract(r: typeof REFS[number]): string | null {
-  if (!has(r.ref)) {
+  // Another oldshell rig (test-dash-dates-oldshell.ts) fetches the same tag in
+  // the same CI job, and two concurrent shallow fetches race for .git/shallow.lock:
+  // the loser fails. So a failed fetch is retried, and the ref may simply have
+  // arrived through the other rig's fetch meanwhile.
+  for (let attempt = 0; attempt < 6 && !has(r.ref); attempt++) {
+    if (attempt) execFileSync('sleep', [String(attempt)])
     try {
       const why = shallowFetch(ROOT, ['origin', ...r.fetch])
-      if (why) console.log(`  (${r.name} is not in this clone and was not fetched: ${why}. Run: git fetch origin ${r.fetch.join(' ')})`)
+      if (why) { console.log(`  (${r.name} is not in this clone and was not fetched: ${why}. Run: git fetch origin ${r.fetch.join(' ')})`); break }
     } catch (e) {
-      console.log(`  (fetch of ${r.name} failed: ${String((e as Error).message).split('\n')[0]})`)
+      console.log(`  (fetch of ${r.name} failed, attempt ${attempt + 1}: ${String((e as Error).message).split('\n')[0]})`)
     }
   }
   if (!has(r.ref)) return null
