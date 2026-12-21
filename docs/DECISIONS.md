@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash: sheet add / delete / move are CRDT ops, and a sheet re-insert supersedes everything older inside it
+
+- **Decision.** `setSheet` (add, remove) and `reorderSheets` mint the engine's existing `ins` / `del` / `ord` ops on
+  the `s␟<id>` node in `dash/src/sync/crdt.ts` instead of falling to the whole-state snapshot. No `SYNC_V` bump:
+  every SYNC_V 2 build already applies those ops (they were minted by `sheetIns`/`sheetDel`), so the wire format
+  is unchanged. `setSheet` REPLACING an existing sheet stays on the snapshot fallback (an `ins` re-birth skips
+  the structural fields), as does any patch the engine cannot express.
+- **Rule: delete wins** (docs/dash-collab.md §6.3, slides' slide rule). A sheet's (re)birth is a whole-node
+  assignment for everything inside it — dataset cells and spreadsheet cells/sizes minted before it are
+  superseded however late they arrive; writes minted after it that land while the sheet is dead on a replica
+  are parked and replayed when the re-insert arrives. A newer re-insert over a live copy is applied as
+  delete-then-insert, so the winner's content replaces the loser's.
+- **Not yet covered (deferred):** row inserts/deletes, overrides and column ops racing an undone sheet delete
+  are not gated by the sheet's birth; the snapshot merge's rebirth path still uses `assignNode`. Rig:
+  `scripts/test-dash-sheetsync.ts` (+ `-browser.mjs`).
