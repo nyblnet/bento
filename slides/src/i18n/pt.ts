@@ -14,7 +14,7 @@ export const pt: Catalog = {
   "Slide has no title": "O slide não tem título",
   "Same title as slide {n}": "Mesmo título do slide {n}",
   "Text is very small": "O texto é muito pequeno",
-  "Read in a different order than shown": "É lido numa ordem diferente da exibida",
+  "Read in a different order than shown": "É lido em uma ordem diferente da exibida",
   "Empty text box": "Caixa de texto vazia",
   "Chart tells series apart by colour alone": "O gráfico distingue as séries só pela cor",
   "Moves without end": "Move-se sem parar",

@@ -76,8 +76,10 @@ try {
 
   console.log('\n1. opening it\n')
   await p.click('.ed-logo')
-  await p.waitForSelector('.ed-file-menu [data-cmd="a11y-check"]', { state: 'visible' })
-  await p.click('.ed-file-menu [data-cmd="a11y-check"]')
+  const item = await p.waitForSelector('.ed-file-menu [data-cmd="a11y-check"]', { state: 'visible', timeout: 5000 }).catch(() => null)
+  ok(!!item, 'the File menu has Check accessibility')
+  if (!item) throw new Error('no Check accessibility in the File menu: nothing further to drive')
+  await item.click()
   await p.waitForSelector('.ed-a11y-pane')
   const pane = await p.evaluate(() => {
     const el = document.querySelector('.ed-a11y-pane')
@@ -240,6 +242,9 @@ try {
   await r.close()
 
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
+} catch (e) {
+  // a flow that stops part way is a failed row, never a silent crash
+  ok(false, `the flow ran to its end (${String(e?.message ?? e).split('\n')[0]})`)
 } finally {
   await browser.close()
 }
