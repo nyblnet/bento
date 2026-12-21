@@ -3052,6 +3052,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
           source: f.name, at: new Date().toISOString(),
           idPrefix: `xl-${Math.floor(Date.now() % 1e8).toString(36)}`,
           names: true,
+          layout: 'auto',   // the same door as a drop: see dropopen.ts
         })
         store.doc.sheets.push(...r.sheets)
         installNames(store.doc, r.names)
@@ -3076,12 +3077,12 @@ async function saveXlsx(
   store: Store, host: HTMLElement,
   shown: { id: string; computed: Map<string, unknown[]> } | null,
 ): Promise<void> {
-  // WHAT IS NOT IN THE FILE HAS TO BE SAID. `exportXlsx` writes dataset sheets
-  // and skips every other kind in silence, so a workbook of two datasets and a
-  // spreadsheet downloads as a plausible-looking .xlsx that is quietly missing a
-  // third of the work. It reports the no-datasets case itself; the dropped ones
+  // WHAT IS NOT IN THE FILE HAS TO BE SAID. `exportXlsx` writes datasets and
+  // spreadsheets and skips every other kind (pivots, dashboards) in silence,
+  // so a workbook with a pivot downloads as a plausible-looking .xlsx that is
+  // quietly missing part of the work. It reports the no-datasets case itself; the dropped ones
   // it does not, and a colleague opening the file has no way to know.
-  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table')
+  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table' && s.kind !== 'canvas')
   if (dropped.length === store.doc.sheets.length) {
     showFindings(host, [{
       message: t('This workbook has no dataset sheet, and .xlsx export writes datasets. Nothing was downloaded.'),
