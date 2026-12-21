@@ -50,12 +50,9 @@
 }
 .t-wpop[hidden] { display: none; }
 .t-wpop label { display: grid; gap: 6px; color: var(--ink-2); }
-.t-wpop input {
-  font: inherit; color: var(--ink); background: var(--chrome);
-  border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px;
-  font-variant-numeric: tabular-nums;
-}
-.t-wpop input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* the input wears the suite's shared field look (styles.css :where(input)),
+   focus ring included — --accent-text, never --accent */
+.t-wpop input { font-variant-numeric: tabular-nums; }
 .t-wpop input[aria-invalid="true"] { border-color: var(--bad); }
 .t-wpop-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
 .t-wpop-row button {
