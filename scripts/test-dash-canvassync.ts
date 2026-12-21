@@ -45,6 +45,7 @@ import type { Op, SyncStateJSON } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc } from '../dash/src/model.ts'
+import { planGroup, planCollapse, planShowLevel, groupsOf, outlineOf, isHidden } from '../dash/src/outline.ts'
 
 let failures = 0
 let checks = 0
@@ -596,6 +597,48 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   const ops = A.state.local(A.doc, [rowIns])
   ok(ops.length === 0, 'no cvc ops were minted over the addresses it would move')
   ok(A.state.unsynced, 'and the whole-state snapshot is armed instead — coarse and correct')
+}
+
+{
+  // GROUP ROWS AND COLUMNS (outline.ts) ride on `setSheetProps` — one register
+  // per AXIS per sheet (`rowOutline`, `colOutline`), the bargain `validations`
+  // and `condfmt` make. Rows against columns never collide.
+  console.log('one person groups and collapses ROWS while another groups COLUMNS — both keep theirs…')
+  const [A, B] = pair()
+  const sa = cv(A.doc, 'c1')!
+  const ga = planGroup(sa, 'rows', 1, 2).patch!
+  const oa1 = A.commit([ga])
+  const g = groupsOf(outlineOf(cv(A.doc, 'c1'), 'rows').levels)[0]
+  const oa2 = A.commit([planCollapse(cv(A.doc, 'c1')!, 'rows', g)!])
+  const ob = B.commit([planGroup(cv(B.doc, 'c1')!, 'cols', 2, 3).patch!])
+  A.receive(ob)
+  B.receive([...oa1, ...oa2])
+  ok(A.fingerprint() === B.fingerprint(), 'rows-vs-columns outline converged')
+  ok(A.stateFingerprint() === B.stateFingerprint(), 'and the sync state with it')
+  ok(isHidden(cv(B.doc, 'c1'), 'rows', 1) && isHidden(cv(B.doc, 'c1'), 'rows', 2), 'B sees rows 2-3 collapsed')
+  ok(JSON.stringify(cv(A.doc, 'c1')?.colOutline) === '{"levels":[[2,3,1]]}', 'A sees the column group')
+}
+{
+  console.log('two people group ROWS of one sheet at once — one outline wins, on both…')
+  const [A, B] = pair()
+  const oa = A.commit([planGroup(cv(A.doc, 'c1')!, 'rows', 0, 1).patch!])
+  const ob = B.commit([planGroup(cv(B.doc, 'c1')!, 'rows', 4, 5).patch!])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent row groups converged (one register — the documented bargain)')
+}
+{
+  console.log('collapse to level 1, then undo it while a peer types under the collapsed rows…')
+  const [A, B] = pair()
+  B.receive(A.commit([planGroup(cv(A.doc, 'c1')!, 'rows', 1, 2).patch!]))
+  const oa = A.commit([planShowLevel(cv(A.doc, 'c1')!, 'rows', 1)!])
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { A3: { v: 'typed' } } }])
+  A.receive(ob)
+  B.receive(oa)
+  const ou = A.undo()
+  B.receive(ou)
+  ok(A.fingerprint() === B.fingerprint(), 'collapse + undo + concurrent write converged')
+  ok(!isHidden(cv(B.doc, 'c1'), 'rows', 1) && cell(B, 'A3')?.v === 'typed', 'the rows are shown again and the typed value survived')
 }
 
 console.log(`\n${failures ? `${failures} FAILURES` : 'ALL PASS'} (${checks} checks)`)

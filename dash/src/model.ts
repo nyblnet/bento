@@ -318,6 +318,11 @@ export interface CanvasSheet {
   cells: Record<string, CanvasCell>
   cols?: Record<string, number>
   rows?: Record<string, number>
+  /** Data ▸ Group: outline levels, hidden (collapsed) rows/columns and the
+   *  collapsed flags, per axis, run-length and 0-based. Optional and additive —
+   *  absent means no outline; an older build shows every row. See outline.ts. */
+  rowOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
+  colOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   [extra: string]: unknown
 }
 
