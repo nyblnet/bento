@@ -446,4 +446,5 @@ console.log('older builds: lossless, and readable as an ordinary page')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
-if (failures) process.exit(1)
+// explicit: the resolve hooks keep an esbuild service alive behind us
+process.exit(failures ? 1 : 0)
