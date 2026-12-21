@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Message when closed": "关闭时的消息",
+  "Message when the answer does not match": "答案不匹配时的消息",
+  "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "请原样保留每个 {{…}}：它会被填入答案或数字。在此之前显示原文。",
   "Switch between Summary, Responses and Individual, on their tabs": "在标签上切换“汇总”“回复”和“单份”",
   "In Individual: the previous or next response (not while typing in a field)": "在“单份”中：上一份或下一份回复（在字段中输入时除外）",
   "Presenting results": "演示结果时",

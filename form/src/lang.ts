@@ -15,11 +15,12 @@
 //
 // Every string a translator can see is an ENTRY with a stable key:
 //
-//   title  description  confirm
+//   title  description  confirm  closed
 //   page:<pageId>
 //   item:<itemId>:label   item:<itemId>:help
-//   item:<itemId>:minLabel   item:<itemId>:maxLabel
+//   item:<itemId>:minLabel   item:<itemId>:maxLabel   item:<itemId>:patternHint
 //   item:<itemId>:option:<optionId>   item:<itemId>:row:<rowId>
+//   ending:<endingId>:title   ending:<endingId>:text
 //
 // The keys are what "Copy for translation" hands out and "Paste translation"
 // reads back, so a translation made elsewhere lands on the right string even
@@ -27,7 +28,7 @@
 
 import {
   HAS_OPTIONS, MAX_LABEL, MAX_LANGUAGES, isLangCode,
-  type DocTr, type FormDoc, type Item, type ItemTr, type Page, type PageTr,
+  type DocTr, type EndingTr, type FormDoc, type Item, type ItemTr, type Page, type PageTr,
 } from './model.ts'
 
 /** The `format` of a translation hand-off ("Copy for translation"). */
@@ -105,8 +106,17 @@ export function languageName(code: string, inLang = code): string {
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined =>
   map && typeof map === 'object' && Object.hasOwn(map, key) ? map[key] : undefined
 
-/** The translation if there is one worth showing, else the base text. */
-const pick = (base: string, tr: unknown): string => (typeof tr === 'string' && tr.trim() ? tr : base)
+/** A recall token `{{q1}}` or a calculation's `{{var:x}}` (recall.ts, logic.ts). */
+const TOKEN_RE = /\{\{[A-Za-z0-9_:-]{1,80}\}\}/g
+
+/** Whether `tr` keeps every token `base` holds: a token is filled in with an
+ *  answer or a number, and a translation that dropped one would drop it. */
+export const keepsTokens = (base: string, tr: string): boolean =>
+  (base.match(TOKEN_RE) ?? []).every((tok) => tr.includes(tok))
+
+/** The translation if there is one worth showing, else the base text. A
+ *  translation that lost a token of the base is not worth showing. */
+const pick = (base: string, tr: unknown): string => (typeof tr === 'string' && tr.trim() && keepsTokens(base, tr) ? tr : base)
 
 /**
  * The form as a reader of `lang` sees it: a copy whose base fields hold the
@@ -124,6 +134,14 @@ export function localize(doc: FormDoc, lang: string): FormDoc {
     copy.title = pick(copy.title, d.title)
     if (typeof copy.description === 'string') copy.description = pick(copy.description, d.description)
     if (typeof copy.settings?.confirm === 'string') copy.settings.confirm = pick(copy.settings.confirm, d.confirm)
+    if (typeof copy.settings?.closedMessage === 'string') copy.settings.closedMessage = pick(copy.settings.closedMessage, d.closed)
+  }
+  // endings: what the reader sees after Submit, in their language too
+  if (Array.isArray(copy.endings)) for (const e of copy.endings) {
+    const x = e && typeof e === 'object' ? own<EndingTr>(e.tr, lang) : undefined
+    if (!x) continue
+    if (typeof e.title === 'string') e.title = pick(e.title, x.title)
+    if (typeof e.text === 'string') e.text = pick(e.text, x.text)
   }
   for (const page of copy.pages) {
     const p = own<PageTr>(page.tr, lang)
@@ -135,6 +153,7 @@ export function localize(doc: FormDoc, lang: string): FormDoc {
       if (typeof item.help === 'string') item.help = pick(item.help, x.help)
       if (typeof item.minLabel === 'string') item.minLabel = pick(item.minLabel, x.minLabel)
       if (typeof item.maxLabel === 'string') item.maxLabel = pick(item.maxLabel, x.maxLabel)
+      if (typeof item.patternHint === 'string') item.patternHint = pick(item.patternHint, x.patternHint)
       for (const o of item.options ?? []) o.label = pick(o.label, own(x.options, o.id))
       for (const r of item.rows ?? []) r.label = pick(r.label, own(x.rows, r.id))
     }
@@ -144,7 +163,8 @@ export function localize(doc: FormDoc, lang: string): FormDoc {
 
 // ───────────────────────────────────────────────────────────── entries
 
-export type EntryKind = 'title' | 'description' | 'confirm' | 'page' | 'label' | 'help' | 'minLabel' | 'maxLabel' | 'option' | 'row'
+export type EntryKind = 'title' | 'description' | 'confirm' | 'closed' | 'page' | 'label' | 'help' | 'minLabel' | 'maxLabel' | 'patternHint' | 'option' | 'row'
+  | 'endingTitle' | 'endingText'
 
 /** One string a translator sees: its key, what kind of string it is, where it
  *  sits, its base text and its translation into the language asked ('' when
@@ -152,7 +172,8 @@ export type EntryKind = 'title' | 'description' | 'confirm' | 'page' | 'label' |
 export interface Entry {
   key: string
   kind: EntryKind
-  /** the page this string is on (1-based), 0 for the form's own strings */
+  /** the page this string is on (1-based), 0 for the form's own strings;
+   *  for an ending's, the ending's number (1-based) */
   page: number
   /** the item it belongs to, if any */
   item?: Item
@@ -191,9 +212,17 @@ export function entries(doc: FormDoc, lang: string): Entry[] {
         add(`${at}minLabel`, 'minLabel', pi + 1, item.minLabel, x?.minLabel, false, item)
         add(`${at}maxLabel`, 'maxLabel', pi + 1, item.maxLabel, x?.maxLabel, false, item)
       }
+      if (typeof item.pattern === 'string' && item.pattern) add(`${at}patternHint`, 'patternHint', pi + 1, item.patternHint, x?.patternHint, false, item)
     }
   })
   add('confirm', 'confirm', 0, doc.settings?.confirm, d?.confirm, true)
+  if (Array.isArray(doc.endings)) doc.endings.forEach((e, ei) => {
+    if (!e || typeof e !== 'object') return
+    const x = own<EndingTr>(e.tr, lang)
+    add(`ending:${e.id}:title`, 'endingTitle', ei + 1, e.title, x?.title, false)
+    add(`ending:${e.id}:text`, 'endingText', ei + 1, e.text, x?.text, true)
+  })
+  add('closed', 'closed', 0, doc.settings?.closedMessage, d?.closed, true)
   return out
 }
 
@@ -244,13 +273,18 @@ export function setEntry(doc: FormDoc, lang: string, key: string, text: string):
     return true
   }
   const docH = doc as Record<string, unknown>
-  if (key === 'title' || key === 'description' || key === 'confirm') return put(docH, key)
+  if (key === 'title' || key === 'description' || key === 'confirm' || key === 'closed') return put(docH, key)
+  const endM = /^ending:([A-Za-z0-9_-]+):(title|text)$/.exec(key)
+  if (endM) {
+    const e = (Array.isArray(doc.endings) ? doc.endings : []).find((x) => x && typeof x === 'object' && x.id === endM[1])
+    return e ? put(e, endM[2]) : false
+  }
   const pageM = /^page:([A-Za-z0-9_-]+)$/.exec(key)
   if (pageM) {
     const page = doc.pages.find((p) => p.id === pageM[1])
     return page ? put(page, 'title') : false
   }
-  const m = /^item:([A-Za-z0-9_-]+):(label|help|minLabel|maxLabel|option|row)(?::([A-Za-z0-9_-]+))?$/.exec(key)
+  const m = /^item:([A-Za-z0-9_-]+):(label|help|minLabel|maxLabel|patternHint|option|row)(?::([A-Za-z0-9_-]+))?$/.exec(key)
   if (!m) return false
   const item = doc.pages.flatMap((p) => p.items).find((i) => i.id === m[1])
   if (!item) return false
@@ -297,6 +331,7 @@ export function removeLanguage(doc: FormDoc, code: string): void {
     drop(page)
     for (const item of page.items) drop(item)
   }
+  if (Array.isArray(doc.endings)) for (const e of doc.endings) if (e && typeof e === 'object') drop(e)
 }
 
 // ───────────────────────────────────────────────────────────── hand-off
@@ -313,7 +348,7 @@ export function translationJSON(doc: FormDoc, lang: string): string {
     format: TRANSLATION_FORMAT,
     from: baseLanguage(doc) ?? '',
     to: lang,
-    note: 'Fill in each "text" with the "source" translated. Leave the keys as they are.',
+    note: 'Fill in each "text" with the "source" translated. Leave the keys as they are, and keep every {{...}} in a text exactly as it is: it is filled in with an answer or a number.',
     strings,
   }, null, 2)
 }

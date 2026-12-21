@@ -18909,3 +18909,15 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   a catalog exists. The chosen content language is per-browser viewer state (`bento-form-lang-<docId>`), never
   in the file.
 
+## 2026-12-21 — bento/form: content languages reach endings, closing and validation hints (owner: bento/form)
+
+- **Three more translatable strings, additive.** An ending carries `tr: { <code>: { title?, text? } }` like an
+  item; the form's `tr.<code>.closed` translates `settings.closedMessage`; an item's `tr.<code>.patternHint`
+  translates its pattern hint. Entry keys `ending:<id>:title`, `ending:<id>:text`, `closed`,
+  `item:<id>:patternHint`. parseDoc repairs them like the other `tr` maps; an older build keeps them as unknown
+  fields and shows the base text. `tr` stays out of revisionText.
+- **A translation never drops a token.** A translated string that has lost a `{{…}}` the base text holds (a recall
+  token or `{{var:…}}`) is not shown: the base text is, so the answer or the number still appears. The Translate
+  view says so beside the field. Order at render: translate, then fill `{{var:…}}`, then recall, all as text.
+- **A collector does not remember a person's content language.** It opens in the browser's best match, keeps no
+  choice in storage, and "Next person" goes back to that language (and to the chrome language it opened in).

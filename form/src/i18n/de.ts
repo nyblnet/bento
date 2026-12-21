@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Message when closed": "Nachricht, wenn geschlossen",
+  "Message when the answer does not match": "Nachricht, wenn die Antwort nicht passt",
+  "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "Lassen Sie jedes {{…}} unverändert: Es wird durch eine Antwort oder eine Zahl ersetzt. Bis dahin wird der Ausgangstext angezeigt.",
   "Switch between Summary, Responses and Individual, on their tabs": "Auf ihren Tabs zwischen Zusammenfassung, Rückmeldungen und Einzeln wechseln",
   "In Individual: the previous or next response (not while typing in a field)": "In Einzeln: die vorige oder nächste Rückmeldung (nicht beim Tippen in einem Feld)",
   "Presenting results": "Beim Präsentieren der Ergebnisse",

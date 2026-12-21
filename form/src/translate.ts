@@ -16,7 +16,7 @@ import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale } from './i18n.ts'
 import {
   COMMON_LANGUAGES, addLanguage, applyTranslationJSON, baseLanguage, contentLanguages, entries,
-  isRtlLanguage, languageName, progress, removeLanguage, setEntry, translationJSON, type Entry, type PasteResult,
+  isRtlLanguage, keepsTokens, languageName, progress, removeLanguage, setEntry, translationJSON, type Entry, type PasteResult,
 } from './lang.ts'
 import { isLangCode, type FormDoc } from './model.ts'
 import type { Store } from './store.ts'
@@ -62,6 +62,10 @@ function where(e: Entry, num: Map<string, number>): string {
     case 'title': return t('Form title')
     case 'description': return t('Form description')
     case 'confirm': return t('Confirmation message')
+    case 'closed': return t('Message when closed')
+    case 'patternHint': return `${of} · ${t('Message when the answer does not match')}`
+    case 'endingTitle': return `${t('Ending {n}', { n: e.page })} · ${t('Ending title')}`
+    case 'endingText': return `${t('Ending {n}', { n: e.page })} · ${t('Ending text')}`
     case 'page': return t('Page {n} title', { n: e.page })
     case 'label': return of
     case 'help': return `${of} · ${t('Help')}`
@@ -305,6 +309,19 @@ export function openTranslate(host: TranslateHost): void {
           all[all.indexOf(field) + (ev.shiftKey ? -1 : 1)]?.focus()
         })
       }
+      // a token the translation dropped: the base text shows instead (lang.ts pick)
+      const lost = h('p', 'fm-tr-lost', t('Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.'))
+      lost.id = `fm-tr-lost-${idx}`
+      const check = (): void => {
+        const bad = field.value.trim() !== '' && !keepsTokens(e.base, field.value)
+        lost.hidden = !bad
+        if (bad) field.setAttribute('aria-invalid', 'true')
+        else field.removeAttribute('aria-invalid')
+        field.setAttribute('aria-describedby', bad ? `${src.id} ${lost.id}` : src.id)
+      }
+      check()
+      field.addEventListener('input', check)
+      left.append(lost)
       row.append(left, field)
       grid.append(row)
     })

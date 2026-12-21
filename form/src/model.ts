@@ -258,6 +258,15 @@ export interface ItemTr {
   rows?: Record<string, string>
   minLabel?: string
   maxLabel?: string
+  /** text / paragraph: the words shown when an answer does not match its pattern */
+  patternHint?: string
+  [extra: string]: unknown
+}
+
+/** An ending in one other language. */
+export interface EndingTr {
+  title?: string
+  text?: string
   [extra: string]: unknown
 }
 
@@ -271,6 +280,8 @@ export interface DocTr {
   description?: string
   /** settings.confirm */
   confirm?: string
+  /** settings.closedMessage */
+  closed?: string
   [extra: string]: unknown
 }
 
@@ -281,6 +292,8 @@ export interface Ending {
   title?: string
   text: string
   showIf?: ShowIf
+  /** Rule 8: this ending's words in other content languages. */
+  tr?: Record<string, EndingTr>
   [extra: string]: unknown
 }
 
@@ -805,11 +818,12 @@ function repairLanguages(doc: FormDoc, repaired: string[]): void {
       }
     }
   }
-  map(doc as Record<string, unknown>, '', ['title', 'description', 'confirm'], [])
+  map(doc as Record<string, unknown>, '', ['title', 'description', 'confirm', 'closed'], [])
   doc.pages.forEach((page, pi) => {
     map(page, `page ${pi + 1}: `, ['title'], [])
-    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel'], ['options', 'rows']))
+    page.items.forEach((item, ii) => map(item, `page ${pi + 1} item ${ii + 1}: `, ['label', 'help', 'minLabel', 'maxLabel', 'patternHint'], ['options', 'rows']))
   })
+  if (Array.isArray(doc.endings)) doc.endings.forEach((e, ei) => { if (isObj(e)) map(e, `ending ${ei + 1}: `, ['title', 'text'], []) })
 }
 
 // ───────────────────────────────────────────────────────────────── copies

@@ -333,7 +333,8 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   const lang = h('select', 'fm-lang')
   const printBtn = barButton('', ICON.print(), '', 'fm-print-btn')
   printBtn.dataset.printBlank = ''
-  printBtn.addEventListener('click', () => printSheet(blankSheet(doc)))
+  // in the content language the reader chose (const content, below)
+  printBtn.addEventListener('click', () => printSheet(blankSheet(content ? content.view() : doc)))
   head.append(brand(), lang, printBtn)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
@@ -713,7 +714,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     if (!(await exclusive(fileHolds))) { dirty = true; paint() }
   }
 
-  const content = contentPicker(doc)
+  const content = contentPicker(doc, { remember: false })
   if (content) document.title = content.view().title || document.title
   const base = fillOpts(doc, false, content)
   // NOTHING A PERSON TYPED IS EVER STORED UNSEALED. A change of language draws
@@ -747,7 +748,17 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
       return current
     }),
     collector: {
-      onNext: () => { current = null; status('') },
+      onNext: () => {
+        current = null
+        status('')
+        // the next person starts in the language the collector opened in, not
+        // the one the last person picked (fill.ts rule 6)
+        if (content?.reset()) {
+          document.title = content.view().title || document.title
+          draw()
+          main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
+        }
+      },
       state: collectState,
       watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
       retry: () => { void store() },

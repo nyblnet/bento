@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Message when closed": "受付終了時のメッセージ",
+  "Message when the answer does not match": "回答が一致しないときのメッセージ",
+  "Keep every {{…}} as it is: it is filled in with an answer or a number. Until then the base text shows.": "{{…}} はそのまま残してください。回答または数値が入ります。残すまでは元の文が表示されます。",
   "Switch between Summary, Responses and Individual, on their tabs": "タブで「集計」「回答」「個別」を切り替える",
   "In Individual: the previous or next response (not while typing in a field)": "「個別」で前または次の回答へ（入力欄で入力中を除く）",
   "Presenting results": "結果の発表中",

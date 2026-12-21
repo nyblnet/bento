@@ -1189,6 +1189,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const next = button('fm-btn fm-primary', t('Next person'), () => {
       if (!c.state().next) return
       c.onNext()
+      // the host drew the form again (another language): that mount starts blank
+      if (dead) return
       startOver()
     })
     next.dataset.nextPerson = ''

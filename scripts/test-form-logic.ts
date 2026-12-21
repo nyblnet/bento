@@ -14,7 +14,7 @@
 //   3. EVERY PROBLEM CODE AND EVERY SCORING RULE has a row that goes red when
 //      it is removed.
 
-import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
+import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, parseDoc, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
 import * as attach from '../form/src/attach.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone, pathOf, endingFor, varsOf, storedVars, fillVars } from '../form/src/logic.ts'
 import { compilePattern, safeShape, patternCap, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
@@ -1075,6 +1075,39 @@ H('content languages: adding, removing, and the JSON hand-off')
   ok(J(d.languages) === J(['en', 'fr']), 'the base cannot be removed')
   removeLanguage(d, 'fr')
   ok(d.languages === undefined && d.pages[0].items[0].tr === undefined, 'removing the last other language leaves a form in one language, as it was')
+}
+
+H('where languages (#1253) meet endings, closing, validation (#1184, #1180) and recall (#1211)')
+{
+  const d = one([
+    { id: 'nm', type: 'text', label: 'Your name' },
+    { id: 'hi', type: 'text', label: 'Hello {{nm}}', pattern: '[0-9]+', patternHint: 'Digits only, please' },
+  ], {
+    languages: ['en', 'de'],
+    settings: { closedMessage: 'We are closed', confirm: 'Thanks {{nm}}, you scored {{var:s}}' },
+    endings: [{ id: 'e1', title: 'Well done {{nm}}', text: 'Score {{var:s}}' }],
+  })
+  ok(setEntry(d, 'de', 'ending:e1:title', 'Gut gemacht {{nm}}') && setEntry(d, 'de', 'ending:e1:text', 'Punkte {{var:s}}')
+    && setEntry(d, 'de', 'closed', 'Geschlossen') && setEntry(d, 'de', 'item:hi:patternHint', 'Nur Ziffern')
+    && setEntry(d, 'de', 'item:hi:label', 'Hallo {{nm}}') && !setEntry(d, 'de', 'ending:gone:title', 'x'),
+    'an ending\'s title and text, the closed message and a pattern hint take a translation; an ending that is not there does not')
+  const keys = entries(d, 'de').map((e) => e.key)
+  ok(['ending:e1:title', 'ending:e1:text', 'closed', 'item:hi:patternHint'].every((k) => keys.includes(k)), `the translator is shown them (${keys.join(' ')})`)
+  const de = localize(d, 'de')
+  ok(de.endings![0].title === 'Gut gemacht {{nm}}' && de.endings![0].text === 'Punkte {{var:s}}' && de.settings!.closedMessage === 'Geschlossen'
+    && de.pages[0].items[1].patternHint === 'Nur Ziffern' && de.pages[0].items[1].label === 'Hallo {{nm}}',
+  'a German reader gets the ending, the closed message and the hint in German, with the tokens kept for recall and calculations to fill')
+  ok(resolveRecall(de, de.pages[0].items[1].label, { nm: 'Ada' }, 1) === 'Hallo Ada', 'a translated label recalls the answer: translated first, then resolved')
+  setEntry(d, 'de', 'item:hi:label', 'Hallo du')
+  setEntry(d, 'de', 'ending:e1:text', 'Gut')
+  const lost = localize(d, 'de')
+  ok(lost.pages[0].items[1].label === 'Hello {{nm}}' && lost.endings![0].text === 'Score {{var:s}}',
+    'a translation that dropped a token is not shown: the base text keeps the answer and the number')
+  const parsed = parseDoc(JSON.stringify({ ...d, endings: [{ id: 'e1', text: 'x', tr: { de: { title: 5, text: 'ok' }, 'not a code!': {} } }] }))
+  ok(parsed.ok && J(parsed.doc.endings![0].tr) === J({ de: { text: 'ok' } }) && parsed.repaired.some((r) => r.startsWith('ending 1: tr')),
+    `an ending's translations are repaired like the rest (${parsed.ok ? J(parsed.repaired) : ''})`)
+  removeLanguage(d, 'de')
+  ok(d.endings![0].tr === undefined && !J(d).includes('Geschlossen'), 'removing a language removes its endings and closed message too')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
