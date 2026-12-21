@@ -154,7 +154,16 @@ export function planMove<T extends SlideS>(slides: T[], selected: Iterable<numbe
       else if (parentOf(slides, drop) !== startP) drop = drop - sec.start <= sec.end - drop ? sec.start : sec.end
     }
   }
-  if (drop < slides.length && movingSet.has(parentOf(slides, drop))) return null
+  if (drop < slides.length && movingSet.has(parentOf(slides, drop))) {
+    // Dropping a block where it already starts changes no order, but it can
+    // still change membership: a section's first slide dropped after the
+    // previous section's last slide (join 'prev') joins that section. Only a
+    // contiguous block dropped at its own start qualifies; anywhere else
+    // inside the selection is no move at all.
+    const idx = expand(slides, moving)
+    const contiguous = idx.every((v, k) => v === idx[0] + k)
+    if (sectionMove || !contiguous || drop !== idx[0]) return null
+  }
   const order = moveBlock(slides, moving, drop)
   const { member, names } = membershipOf(slides)
   if (!sectionMove && secs.length) {

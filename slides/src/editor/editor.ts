@@ -2309,7 +2309,7 @@ export class Editor {
    *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
   private openLayoutPicker(
     anchor: HTMLElement,
-    action: { kind: 'insert'; at: number } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },
+    action: { kind: 'insert'; at: number; intoSection?: boolean } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },
   ) {
     document.querySelector('.ed-layoutpick')?.remove()
     const pick = div('ed-layoutpick')
@@ -2334,7 +2334,7 @@ export class Editor {
         item.appendChild(name)
         item.addEventListener('click', () => {
           pick.remove()
-          if (action.kind === 'insert') this.insertSlideFromLayout(ly, action.at)
+          if (action.kind === 'insert') this.insertSlideFromLayout(ly, action.at, !!action.intoSection)
           else this.applyLayoutToCurrent(ly)
         })
         if (custom) {
@@ -2374,14 +2374,17 @@ export class Editor {
     setTimeout(() => document.addEventListener('pointerdown', close, true))
   }
 
-  private insertSlideFromLayout(layout: Slide, at: number) {
+  /** `intoSection`: only the sidebar gap UNDER a section's header passes it —
+   *  that gap inserts into the section below (the new slide starts it and
+   *  takes the name). Every other insert (New slide after X, the picker's
+   *  default) lands after X and stays in X's section, even when X is the last
+   *  slide of its section. */
+  private insertSlideFromLayout(layout: Slide, at: number, intoSection = false) {
     const slide = instantiateLayout(layout)
     this.store.commit(() => {
       const slides = this.store.doc.slides
-      // the gap under a section's header inserts INTO that section: the new
-      // slide starts it, and the name moves up to it
       const head = slides[at]
-      if (head && !head.stateOf && head.section && sectionsOf(slides).some((sec) => sec.start === at)) { slide.section = head.section; delete head.section }
+      if (intoSection && head && !head.stateOf && head.section && sectionsOf(slides).some((sec) => sec.start === at)) { slide.section = head.section; delete head.section }
       slides.splice(at, 0, slide)
     }, 'slides')
     this.store.goTo(at)
@@ -2409,7 +2412,7 @@ export class Editor {
     plus.textContent = '＋'
     plus.tabIndex = -1
     gap.appendChild(plus)
-    gap.addEventListener('click', () => this.openLayoutPicker(gap, { kind: 'insert', at }))
+    gap.addEventListener('click', () => this.openLayoutPicker(gap, { kind: 'insert', at, intoSection: true }))
     return gap
   }
 
@@ -2472,6 +2475,8 @@ export class Editor {
         if (ev.clientY > r.bottom) continue // a collapsed section's thumbs are all zero
         const i = Number(item.dataset.index)
         const unit = expand(slides, [i])
+        // a thumbnail that is itself moving is no drop target (see sorter.ts)
+        if (expand(slides, this.dragFrom).includes(i)) return null
         return ev.clientY < r.top + r.height / 2 ? { to: unit[0], join: 'next' } : { to: unit[unit.length - 1] + 1, join: 'prev' }
       }
       return { to: slides.length, join: 'prev' }

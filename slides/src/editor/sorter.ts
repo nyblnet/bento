@@ -172,6 +172,8 @@ export class SlideSorter {
     this.offs.splice(0).forEach((off) => off())
     clearTimeout(this.refreshTimer)
     this.gen++
+    this.cache.clear() // pictures are only kept while the sorter is open
+    this.ctxSig = ''
     this.el.remove()
     this.mount.classList.remove('ed-sorting')
     this.host.closed()
@@ -191,10 +193,13 @@ export class SlideSorter {
 
   private contextSig(): string {
     const d = this.doc
-    // what a slide's picture depends on besides the slide: the theme, size,
-    // fields ({{page}} reads the order and the title), fonts and pictures
-    return JSON.stringify([d.title, d.meta, d.size, d.theme, d.present, d.layouts?.length, (d.fonts ?? []).length,
-      Object.keys(d.assets ?? {}).length, d.slides.map((s) => s.id)])
+    // what a slide's picture depends on besides the slide and its page
+    // number (in the per-slide sig): the theme, size, title and properties
+    // ({{title}}, {{pages}}), fonts and pictures — by key AND length, so
+    // "Compress pictures" (same keys, new bytes) re-renders
+    const assets = Object.entries(d.assets ?? {}).map(([k, v]) => `${k}:${v.length}`)
+    return JSON.stringify([d.title, d.meta, d.size, d.theme, d.present, d.layouts?.length, d.fonts ?? [], assets,
+      d.slides.filter((s) => !s.stateOf).length])
   }
 
   private tileWidth() { return this.zoom }
@@ -229,10 +234,11 @@ export class SlideSorter {
     this.grid.style.setProperty('--tile', `${this.tileWidth()}px`)
     const aspect = this.doc.size.height / this.doc.size.width
     this.grid.style.setProperty('--tile-h', `${Math.round(this.tileWidth() * aspect)}px`)
-    const pending: Array<[HTMLElement, Slide]> = []
+    const pending: Array<[HTMLElement, Slide, string]> = []
     const seen = new Set<string>()
-    let sec = -1
+    let sec = -1, page = 0
     slides.forEach((slide, i) => {
+      if (!slide.stateOf) page++
       if (parentOf(slides, i) !== i) return // states ride inside their parent's tile
       const at = secs.findIndex((s) => s.start === i || (s.key === '' && i === s.parents[0]))
       if (at >= 0 && at !== sec) { sec = at; this.grid.appendChild(this.header(secs[at])) }
@@ -240,10 +246,12 @@ export class SlideSorter {
       if (sec >= 0 && this.host.isCollapsed(secs[sec].key)) tile.classList.add('ed-sec-collapsed')
       this.grid.appendChild(tile)
       seen.add(slide.id)
-      const sig = JSON.stringify(slide)
+      // {{page}} reads the position, so a moved slide re-renders; the rest of
+      // a reordered deck keeps its pictures
+      const sig = `${page}|${JSON.stringify(slide)}`
       const hit = this.cache.get(slide.id)
       const frame = tile.querySelector<HTMLElement>('.ed-sorter-frame')!
-      if (hit && hit.sig === sig) { this.fit(hit.box, this.tileWidth()); frame.appendChild(hit.box) } else pending.push([frame, slide])
+      if (hit && hit.sig === sig) { this.fit(hit.box, this.tileWidth()); frame.appendChild(hit.box) } else pending.push([frame, slide, sig])
     })
     for (const id of [...this.cache.keys()]) if (!seen.has(id)) this.cache.delete(id)
     this.grid.scrollTop = scroll
@@ -252,12 +260,12 @@ export class SlideSorter {
   }
 
   /** Build missing pictures a few per frame, newest rebuild only. */
-  private renderChunks(queue: Array<[HTMLElement, Slide]>, gen: number) {
+  private renderChunks(queue: Array<[HTMLElement, Slide, string]>, gen: number) {
     const step = () => {
       if (gen !== this.gen || !this.open) return
-      for (const [frame, slide] of queue.splice(0, CHUNK)) {
+      for (const [frame, slide, sig] of queue.splice(0, CHUNK)) {
         const box = renderThumbnail(slide, this.doc, this.tileWidth())
-        this.cache.set(slide.id, { sig: JSON.stringify(slide), box })
+        this.cache.set(slide.id, { sig, box })
         frame.querySelector('.bento-thumb-surface')?.remove()
         frame.appendChild(box)
       }
@@ -491,6 +499,9 @@ export class SlideSorter {
       }
     }
     if (!tile) return { to: slides.length, join: 'prev', mark: this.grid, cls: 'drop-after' }
+    // a tile that is itself moving is no drop target (a twitch on the press
+    // must not re-home a slide on a section boundary)
+    if (expand(slides, this.drag.from).includes(Number(tile.dataset.index))) return null
     const r = tile.getBoundingClientRect()
     const rtl = getComputedStyle(this.grid).direction === 'rtl'
     const mid = r.left + r.width / 2
@@ -518,6 +529,12 @@ export class SlideSorter {
       if (!mod && !ev.altKey && k.length === 1 && k !== ' ' && !PASS_KEYS.has(k)) { ev.preventDefault(); ev.stopPropagation() }
       return
     }
+    // the sorter's own buttons (toolbar, Done, a header's caret and ⋯) are
+    // activated by Enter and Space like any button: never the grid's Enter,
+    // and never the hidden canvas's Space-to-pan (which swallows the keydown,
+    // so the button would never click). Stopping the event, not preventing
+    // it, keeps the browser's own activation.
+    if ((k === 'Enter' || k === ' ') && !mod && !ev.altKey && tgt instanceof Element && tgt.closest('button, a[href], [role="button"], [role="menuitem"]')) { ev.stopPropagation(); return }
     const slides = this.doc.slides
     const take = () => { ev.preventDefault(); ev.stopPropagation() }
     const ro = this.host.readOnly()

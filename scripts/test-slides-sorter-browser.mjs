@@ -19,6 +19,10 @@
 //      thumbnails but keeps them in the DOM; Move section up from its header
 //      menu swaps the blocks in one step; dragging a section by its header
 //      moves it whole; deleting a selection takes the states along;
+//      a section's first slide dropped after the previous section's last
+//      slide joins it; "New slide" after a section's last slide stays in
+//      that section; the toolbar's buttons and a header's caret answer
+//      Enter and Space (the grid's Enter does not take them over);
 //   5. a double-click opens a slide; validate() knows `section` and the
 //      saved file keeps it;
 //   6. read-only (a reader copy): the sorter opens to look around, and
@@ -284,6 +288,90 @@ try {
     ok(gone >= 3 && !d5.some((s) => s.stateOf && !d5.some((x) => x.id === s.stateOf)), `Delete removes both slides and the states with them (${gone} gone), no orphan state`)
     await undo()
     ok(d4.length === (await deck()).length, 'one undo restores them')
+  }
+
+  console.log('\n4b. at a section boundary; the sorter\'s own buttons by keyboard\n')
+  {
+    const sec = (d, id) => { // the section name a slide id belongs to, by the format rule
+      let cur = null
+      for (const s of d) { if (!s.stateOf && s.section) cur = s.section; if (s.id === id) return s.stateOf ? null : cur }
+      return undefined
+    }
+    let d = await deck()
+    const laterId = d.find((s) => s.section === 'Later')?.id
+    const li = d.findIndex((s) => s.id === laterId)
+    const tiles = await p.evaluate(() => [...document.querySelectorAll('.ed-sorter-tile')].map((t) => Number(t.dataset.index)))
+    const lt = tiles.indexOf(li)
+    ok(lt > 0 && tiles.filter((i) => i >= li).length >= 2, `"Later" starts at tile ${lt + 1} and has more than one slide`)
+
+    // drag "Later"'s first slide onto the end half of the tile before it
+    // (Intro's last slide): it joins Intro, and "Later" moves to the next slide
+    const before = await json()
+    await click(tile(lt))
+    const from = await tile(lt).boundingBox()
+    const to = await tile(lt - 1).boundingBox()
+    await p.mouse.move(from.x + from.width / 2, from.y + 30)
+    await p.mouse.down()
+    for (let k = 1; k <= 8; k++) await p.mouse.move(from.x + from.width / 2 + (to.x + to.width - 20 - from.x - from.width / 2) * k / 8, to.y + 30)
+    await p.waitForTimeout(80)
+    const marked = await p.evaluate(() => !!document.querySelector('.ed-sorter-tile.drop-after'))
+    await p.mouse.up()
+    await p.waitForTimeout(300)
+    d = await deck()
+    const nextParent = d.find((s, i) => i > li && !s.stateOf)
+    ok(marked, 'the drop point is drawn after the previous section\'s last slide')
+    ok(sec(d, laterId) === 'Intro' && !d[li].section && nextParent?.section === 'Later',
+      `"Later"'s first slide dragged after Intro's last joins Intro; "Later" goes on from the next slide (${sec(d, laterId)}, ${nextParent?.section})`)
+    await undo()
+    ok(await json() === before, 'one undo puts it back')
+
+    // "New slide" from the slide list's menu on the slide right before
+    // "Later" goes after that slide and stays in its section
+    const prevSec = sec(d = await deck(), d[li - 1].stateOf ? d.find((s) => s.id === d[li - 1].stateOf).id : d[li - 1].id)
+    const thumb = p.locator(`.ed-sidebar .ed-thumb[data-index="${li - 1}"]`)
+    await thumb.scrollIntoViewIfNeeded()
+    const tb = await thumb.boundingBox()
+    await p.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2, { button: 'right' })
+    await p.waitForTimeout(150)
+    await p.locator('.ed-ctxmenu [role="menuitem"]').filter({ hasText: 'New slide' }).first().click()
+    await p.waitForTimeout(150)
+    await p.locator('.ed-layoutpick-item').first().click()
+    await p.waitForTimeout(300)
+    d = await deck()
+    const made = d[li]
+    ok(d.length === JSON.parse(before).length + 1 && made && made.id !== laterId && !made.section && sec(d, made.id) === prevSec && d[li + 1]?.id === laterId && d[li + 1].section === 'Later',
+      `"New slide" after a section's last slide stays in that section (${sec(d, made?.id)}), "Later" still starts with its own slide`)
+    await undo()
+    ok(await json() === before, 'one undo removes it')
+    if (!(await p.evaluate(() => !!document.querySelector('.ed-sorter')))) { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('g'); await p.waitForTimeout(300) }
+
+    // the toolbar's buttons and a header's caret work from the keyboard
+    await click(tile(1))
+    const n0 = (await deck()).length
+    await p.locator('.ed-sorter-bar .ed-sorter-btn').nth(1).focus()
+    await p.keyboard.press('Space')
+    await p.waitForTimeout(250)
+    const n1 = (await deck()).length
+    ok(n1 === n0 + 1 && await p.evaluate(() => !!document.querySelector('.ed-sorter')), `Space on the focused Duplicate button duplicates (${n0} → ${n1})`)
+    await undo()
+    await click(tile(1))
+    await p.locator('.ed-sorter-bar .ed-sorter-btn').nth(1).focus()
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(250)
+    const n2 = (await deck()).length
+    ok(n2 === n0 + 1 && await p.evaluate(() => !!document.querySelector('.ed-sorter')), `Enter on it duplicates too, and the sorter stays open (${n0} → ${n2})`)
+    await undo()
+    ok(await json() === before, 'each was one undo step')
+    const caret = p.locator(`.ed-sorter .ed-sec-head[data-key="${laterId}"] .ed-sec-caret`)
+    await caret.focus()
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    const folded = await caret.getAttribute('aria-expanded')
+    ok(folded === 'false' && await p.evaluate(() => !!document.querySelector('.ed-sorter')), 'Enter on a header\'s caret collapses the section')
+    await p.locator(`.ed-sorter .ed-sec-head[data-key="${laterId}"] .ed-sec-caret`).focus()
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    ok(await p.locator(`.ed-sorter .ed-sec-head[data-key="${laterId}"] .ed-sec-caret`).getAttribute('aria-expanded') === 'true', 'and Enter again expands it')
   }
 
   console.log('\n5. open a slide; the format\n')

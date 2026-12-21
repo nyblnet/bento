@@ -98,6 +98,13 @@ console.log('\nmoving slides')
   ok(!!p && ids(p.order as S[]) === ids(mk()) && shape(apply(mk(), p)) === '-:ab|A:cd|B:efg|C:h', 'same order, joining the section below is still a change')
   ok(planMove(mk(), [5], 6, 'prev') === null, 'the same drop joining the section it is in: nothing to do')
   ok(planMove(mk(), [3], 3) === null && planMove(mk(), [3], 4) === null, 'a drop onto the selection itself: nothing')
+  // the mirror: B's first slide dropped after A's last slide joins A, and B
+  // carries on from the next slide (order unchanged, membership changed)
+  const q = planMove(mk(), [6], 6, 'prev')
+  ok(!!q && ids(q.order as S[]) === ids(mk()) && shape(apply(mk(), q)) === '-:ab|A:cdef|B:g|C:h',
+    `a section's first slide dropped after the previous section's last slide joins it (${q ? shape(apply(mk(), q)) : 'null'})`)
+  ok(planMove(mk(), [6, 7], 6, 'prev') === null, 'but a whole section dropped where it starts: nothing')
+  ok(planMove(mk(), [3, 6], 3, 'prev') === null, 'and a scattered selection dropped onto itself: nothing')
 
   // whole sections: land on a boundary, never inside another
   s = apply(mk(), planMove(mk(), [6, 7], 3))

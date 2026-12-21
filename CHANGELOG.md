@@ -23,8 +23,8 @@ pre-1.0.
   double-click, and move or remove it from its ⋯ menu (removing a section
   never deletes slides). Drag a section by its header in the sorter to move it
   whole. Sections only organise the editor: the show, slide numbers and PDF
-  export are unchanged, and older versions of Bento open these files and keep
-  the section names.
+  export are unchanged, and older versions of Bento open these files as
+  before, simply without the headers.
 
 ## [1.3.2] — 2026-12-10
 
