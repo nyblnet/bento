@@ -1284,6 +1284,8 @@ try {
       'and keeps this file\'s docId, key and responses, whatever the reply said')
     ok(await owner.evaluate(() => !window.__pwned && !document.querySelector('.fm-ai')) && /Questions replaced/.test(await owner.locator('.fm-status').innerText()),
       'the dialog closes, the status says so, and nothing in the reply ran')
+    ok(await owner.evaluate(() => document.activeElement?.getAttribute('aria-haspopup') === 'menu'),
+      'and focus lands back on the menu that opened it, not on the page body')
     await owner.locator('.fm-bar-btn[aria-label="Undo"], .fm-bar-btn[title="Undo"]').first().click()
     const undone = await live()
     ok(undone.pages === before.pages && undone.title === before.title && undone.docId === before.docId && undone.responses === before.responses,
@@ -1301,6 +1303,21 @@ try {
     const still = await live()
     ok(/not a form this file can use: .*no pages/.test(err.p) && err.off && /No JSON object/.test(err2) && still.pages === before.pages && still.title === before.title,
       `a malformed reply shows the error, offers no button and changes nothing ("${err.p}" / "${err2}")`)
+
+    // right to left: the JSON boxes stay left to right, the draft's title follows its own script
+    await owner.evaluate(() => { document.documentElement.dir = 'rtl' })
+    await openDraft()
+    await owner.locator('.fm-ai-reply').fill(JSON.stringify({ title: 'استبيان الطبخ', pages: [{ id: 'p1', items: [{ id: 'a', type: 'text', label: 'A' }] }] }))
+    const rtl = await owner.evaluate(() => {
+      const reply = document.querySelector('.fm-ai-reply'), title = document.querySelector('.fm-ai-title'), card = document.querySelector('.bkd-card').getBoundingClientRect()
+      const r = document.createRange(); r.selectNodeContents(title); const tr = r.getBoundingClientRect()
+      return { reply: getComputedStyle(reply).direction, card: getComputedStyle(document.querySelector('.fm-ai')).direction, titleRight: Math.round(card.right - tr.right) }
+    })
+    await owner.keyboard.press('Escape')
+    const back = await owner.evaluate(() => document.activeElement?.getAttribute('aria-haspopup'))
+    await owner.evaluate(() => { document.documentElement.dir = 'ltr' })
+    ok(rtl.card === 'rtl' && rtl.reply === 'ltr' && rtl.titleRight < 60 && back === 'menu',
+      `under dir=rtl the dialog is right to left, the reply box stays left to right, an Arabic title sits at the right edge, and Escape returns focus to the menu (${JSON.stringify(rtl)}, ${back})`)
 
     // the phone
     await owner.setViewportSize({ width: 390, height: 844 })

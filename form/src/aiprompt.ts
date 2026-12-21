@@ -68,7 +68,16 @@ const OP_NOTES: Record<CondOp, string> = {
 export const DRAFT_STRIPPED = [
   'docId', 'collect', 'responses', 'copy', 'collects', 'sealed',
   'collab', 'readonly', 'template', 'created', 'modified',
+  // the kernel's file-level tags (the fields sync/crdt.ts never adopts from a
+  // peer): an encoding tag a loader freezes on, and the file's own history
+  'policy', 'revisions', 'trail',
 ] as const
+
+/** What a draft defines when it replaces the questions. Every OTHER top-level
+ *  field of the open file (its identity and tags, and anything a newer build
+ *  added: rule 5) stays the file's own; `settings` is kept too when the draft
+ *  brings none. */
+export const DRAFT_CONTENT = ['title', 'description', 'pages', 'quiz'] as const
 
 /** A reply longer than this is not read (a form at its bounds is far smaller). */
 export const MAX_REPLY_CHARS = 2 * 1024 * 1024
@@ -163,18 +172,28 @@ function objectEnd(text: string, start: number): number {
 export function extractJson(text: string): string | null {
   if (text.length > MAX_REPLY_CHARS) return null
   const tryAt = (s: string): string | null => {
-    // at most this many candidate braces: prose full of { is not worth a quadratic scan
+    // at most this many candidate braces and this much scanning: prose full
+    // of { is not worth a quadratic scan
     let tries = 0
-    for (let i = s.indexOf('{'); i >= 0 && tries < 200; i = s.indexOf('{', i + 1), tries++) {
+    let budget = 8 * MAX_REPLY_CHARS
+    let first: string | null = null
+    for (let i = s.indexOf('{'); i >= 0 && tries < 200 && budget > 0; i = s.indexOf('{', i + 1), tries++) {
       const end = objectEnd(s, i)
-      if (end < 0) return null
+      // an unclosed brace ("type { to start") is prose: try the next one
+      budget -= (end < 0 ? s.length : end) - i
+      if (end < 0) continue
       const cand = s.slice(i, end + 1)
       try {
         const v: unknown = JSON.parse(cand)
-        if (v && typeof v === 'object' && !Array.isArray(v)) return cand
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          // a form beats an example snippet (a lone condition, an option) before it
+          if ('pages' in v || 'items' in v) return cand
+          first ??= cand
+          i = end
+        }
       } catch { /* not this one */ }
     }
-    return null
+    return first
   }
   const fence = /```[A-Za-z0-9_-]*[^\S\n]*\n([\s\S]*?)```/g
   for (let m = fence.exec(text); m; m = fence.exec(text)) {
@@ -237,11 +256,36 @@ export function draftSummary(doc: FormDoc): DraftSummary {
  * question shows them any more.
  */
 export function orphanedResponses(current: FormDoc, draft: FormDoc): number {
-  const keep = new Set<string>()
-  for (const i of questions(draft)) { keep.add(i.id); keep.add(otherKey(i.id)) }
+  // only what the CURRENT form shows and the draft would hide: answers to a
+  // question deleted long ago are not this draft's doing
+  const kept = new Set(questions(draft).map((i) => i.id))
+  const dropped = new Set<string>()
+  for (const i of questions(current)) {
+    if (!kept.has(i.id)) { dropped.add(i.id); dropped.add(otherKey(i.id)) }
+  }
+  if (!dropped.size) return 0
   let n = 0
   for (const r of Object.values(current.responses ?? {})) {
-    if (Object.keys(r.answers ?? {}).some((k) => !keep.has(k))) n++
+    if (Object.keys(r.answers ?? {}).some((k) => dropped.has(k))) n++
   }
   return n
+}
+
+/**
+ * The document "Replace questions" puts in: the draft's content over the open
+ * file. Identity, key, responses and copy marks are the file's (replaceDoc
+ * keeps the live ones in any case); every other top-level field the draft does
+ * not define stays as the file has it.
+ */
+export function mergeDraft(current: FormDoc, draft: FormDoc): FormDoc {
+  const next = JSON.parse(JSON.stringify(draft)) as FormDoc
+  const content = new Set<string>(DRAFT_CONTENT)
+  for (const [k, v] of Object.entries(current)) {
+    // the responses stay the live ones (replaceDoc): no need to copy them
+    if (k === 'responses' || content.has(k)) continue
+    if (k === 'settings' && Object.hasOwn(next, 'settings')) continue
+    if ((DRAFT_STRIPPED as readonly string[]).includes(k) || !Object.hasOwn(next, k)) next[k] = JSON.parse(JSON.stringify(v)) as unknown
+  }
+  next.docId = current.docId
+  return next
 }

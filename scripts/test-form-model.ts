@@ -28,7 +28,7 @@ import {
 import { starterDoc } from '../form/src/starter.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
-import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
+import { buildPrompt, extractJson, readDraft, draftSource, draftSummary, orphanedResponses, mergeDraft, formatGuide, TYPE_NOTES, DRAFT_STRIPPED } from '../form/src/aiprompt.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
@@ -538,6 +538,31 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
   const drop = readDraft(JSON.stringify(form))
   ok(keep.ok && drop.ok && orphanedResponses(cur, keep.doc) === 0 && orphanedResponses(cur, drop.doc) === 1,
     'a draft that drops an answered question counts the responses it orphans')
+
+  // review: what the reply may not set, what Replace keeps, and replies the first pass misread
+  const tags = readDraft(JSON.stringify({ ...form, policy: 'bento/evil', revisions: [{ at: 1 }], trail: ['x'] }))
+  ok(tags.ok && !('policy' in tags.doc) && !('revisions' in tags.doc) && !('trail' in tags.doc) && ['policy', 'revisions', 'trail'].every((k) => tags.stripped.includes(k)),
+    'a reply cannot set the kernel\'s file tags (policy, revisions, trail) either')
+  ok(extractJson(`Start with a { and end with a }? No: type { first. ${body}`) !== null
+    && JSON.stringify(JSON.parse(extractJson(`An unclosed { in the prose, then ${body}`) ?? 'null')) === JSON.stringify(form),
+    'an unclosed brace in the prose before the form does not hide the form')
+  const snippet = `A condition looks like {"q": "q1", "op": "answered"}. The form:\n\n${body}`
+  ok(JSON.stringify(JSON.parse(extractJson(snippet) ?? 'null')) === JSON.stringify(form),
+    'an example object before the form is passed over for the form itself')
+  ok(extractJson('only {"a": 1} here') === '{"a": 1}', 'with no form in sight, the first object is still the answer')
+  const old = { ...cur, responses: { ...cur.responses, r2: { rid: 'r2', at: 2, rev: 'y', answers: { 'long-gone': 'x' } } } }
+  const sameQs = readDraft(JSON.stringify({ title: 'same', pages: cur.pages }))
+  ok(sameQs.ok && orphanedResponses(old, sameQs.doc) === 0,
+    'answers to a question deleted long ago are not counted against a draft that keeps every current question')
+  const owned = { ...cur, settings: { confirm: 'Thanks!' }, policy: 'bento/deflate-b64', newerField: { keep: true }, created: '2026-01-01T00:00:00.000Z' }
+  const m = keep.ok ? mergeDraft(owned as typeof cur, keep.doc) : null
+  ok(!!m && m.docId === cur.docId && m.title === 'y' && m.pages.length === 1 && m.settings?.confirm === 'Thanks!' && m.policy === 'bento/deflate-b64'
+    && JSON.stringify(m.newerField) === '{"keep":true}' && m.created === owned.created && JSON.stringify(m.collect) === JSON.stringify(cur.collect) && !('responses' in m),
+    'Replace keeps the file\'s identity, tags, settings (when the draft has none) and fields a newer build added')
+  const withSettings = readDraft(JSON.stringify({ title: 'z', settings: { confirm: 'Merci' }, pages: [] }))
+  const m2 = withSettings.ok ? mergeDraft(owned as typeof cur, withSettings.doc) : null
+  ok(!!m2 && m2.settings?.confirm === 'Merci' && !('quiz' in m2) && m2.description === undefined,
+    'and the draft\'s own settings, quiz and description win')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

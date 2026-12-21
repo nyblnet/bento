@@ -1229,7 +1229,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       )
     })
     menu.item(t('Replace from JSON…'), () => replaceFromJson(), { off: locked })
-    menu.item(t('Draft with AI…'), () => openAiDraft({ store, status, saveAsNew: duplicateFrom }), {
+    menu.item(t('Draft with AI…'), () => openAiDraft({ store, status, saveAsNew: duplicateFrom, opener: menu.trigger }), {
       hint: t('Any chat assistant. This file sends nothing anywhere.'), off: locked,
     })
     menu.separator()

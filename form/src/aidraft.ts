@@ -17,13 +17,16 @@ import { allItems, type FormDoc, type Item } from './model.ts'
 import { lint } from './logic.ts'
 import type { Lint } from './contract.ts'
 import type { Store } from './store.ts'
-import { buildPrompt, readDraft, draftSummary, orphanedResponses, type DraftMode } from './aiprompt.ts'
+import { buildPrompt, readDraft, draftSummary, orphanedResponses, mergeDraft, type DraftMode } from './aiprompt.ts'
 
 export interface AiDraftOpts {
   store: Store
   status: (text: string, ms?: number) => void
   /** Write `doc` as another owner file (Duplicate as new form's path). */
   saveAsNew: (doc: FormDoc) => Promise<void>
+  /** Where focus lands when the dialog closes and what opened it (a menu
+   *  item) is gone: a keyboard user is never dropped on the page body. */
+  opener?: HTMLElement
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -83,6 +86,8 @@ export function openAiDraft(o: AiDraftOpts): void {
   const descLabel = el('label', 'fm-ai-field')
   const desc = el('textarea', 'fm-json fm-ai-desc')
   desc.rows = 3
+  // the owner's own words, in whatever script they write
+  desc.dir = 'auto'
   desc.placeholder = t('For example: a 5-question feedback form for a cooking class, with a 1-5 rating and one open question')
   descLabel.append(el('span', 'fm-ai-label', t('Describe the form you want')), desc)
 
@@ -97,6 +102,9 @@ export function openAiDraft(o: AiDraftOpts): void {
   promptOut.readOnly = true
   promptOut.rows = 5
   promptOut.hidden = true
+  // the prompt and the reply are JSON and English instructions: left to right
+  // under an RTL interface too, or their braces and quotes are mirrored
+  promptOut.dir = 'ltr'
   promptOut.setAttribute('aria-label', t('The prompt'))
 
   copyBtn.onclick = () => {
@@ -111,6 +119,9 @@ export function openAiDraft(o: AiDraftOpts): void {
     if (!navigator.clipboard) { fallback(); return }
     navigator.clipboard.writeText(prompt).then(() => {
       promptOut.hidden = true
+  // the prompt and the reply are JSON and English instructions: left to right
+  // under an RTL interface too, or their braces and quotes are mirrored
+  promptOut.dir = 'ltr'
       copyNote.textContent = t('Prompt copied. Paste it into any chat assistant.')
     }, fallback)
   }
@@ -120,6 +131,7 @@ export function openAiDraft(o: AiDraftOpts): void {
   const reply = el('textarea', 'fm-json fm-ai-reply')
   reply.rows = 6
   reply.spellcheck = false
+  reply.dir = 'ltr'
   reply.placeholder = '{ "format": "bento/form", … }'
   replyLabel.append(el('span', 'fm-ai-label', t('Paste the answer')), reply)
 
@@ -140,7 +152,11 @@ export function openAiDraft(o: AiDraftOpts): void {
   asNew.type = 'button'
   const replace = el('button', 'fm-bar-btn fm-primary fm-ai-replace', t('Replace questions'))
   replace.type = 'button'
-  const d = createDialog({ title: t('Draft with AI'), content: body, actions: [cancel, asNew, replace], dismissOnBackdrop: false })
+  const land = (): void => {
+    const at = document.activeElement
+    if ((!at || at === document.body || !at.isConnected) && o.opener?.isConnected) o.opener.focus()
+  }
+  const d = createDialog({ title: t('Draft with AI'), content: body, actions: [cancel, asNew, replace], dismissOnBackdrop: false, onClose: land })
   d.card.classList.add('fm-ai-card')
 
   let draft: FormDoc | null = null
@@ -163,6 +179,7 @@ export function openAiDraft(o: AiDraftOpts): void {
       draft = res.doc
       const s = draftSummary(res.doc)
       const title = el('p', 'fm-ai-title', s.title.trim() || t('Untitled form'))
+      title.dir = 'auto'
       const counts = el('p', 'fm-ai-counts', t('Pages: {pages} · Questions: {n}', { pages: s.pages, n: s.questions }))
       preview.append(title, counts)
       const notes: string[] = []
@@ -195,13 +212,12 @@ export function openAiDraft(o: AiDraftOpts): void {
       replace.focus()
       return
     }
-    const next = draft
-    // the open file's identity; replaceDoc keeps its key and responses
-    next.docId = store.doc.docId
-    if (store.doc.created) next.created = store.doc.created
-    else delete next.created
+    // the open file's identity, tags and fields the draft does not define;
+    // replaceDoc keeps its key and responses in any case
+    const next = mergeDraft(store.doc, draft)
     d.close()
     store.replaceDoc(next)
+    land()
     o.status(t('Questions replaced. Undo brings the old ones back.'), 9000)
   }
   asNew.onclick = () => {

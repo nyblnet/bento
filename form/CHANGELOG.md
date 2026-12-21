@@ -26,8 +26,9 @@ bento/form has not been released yet.
   questions" is one undoable step that keeps this file's identity, key and
   responses, and warns first, with the count, when answered questions would
   disappear; "Save as new form…" writes it as another owner file. A reply can
-  never set the docId, key, responses or copy marks: they are dropped and
-  named.
+  never set the docId, key, responses, copy marks or the file's encoding
+  tags: they are dropped and named. Settings and fields the draft does not
+  define stay as the file has them.
 
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
