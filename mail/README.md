@@ -47,6 +47,7 @@ block like every Bento document.
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
 | `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `nudges` | optional: `{ dismissed: [key, ...] }`, the follow-up nudges dismissed, by the conversation's root Message-ID (`src/nudges.ts`) |
 
 Three rules the format is built on:
 

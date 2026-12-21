@@ -18677,3 +18677,24 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: follow-up nudges (provisional; unreleased)
+
+- **Local and explainable.** `mail/src/nudges.ts` decides from the file alone: *waiting on them* is a conversation
+  whose newest message (drafts, Trash and Spam left out) is mine (filed in Sent, or from one of my addresses), to
+  someone other than me who is not a noreply-style address, at least 3 calendar days old; *waiting on me* is one
+  whose newest message is from a person, names me in To, asks something (a `?` or a few request phrases), is still
+  in the Inbox, has no Answered flag, and is at least 5 days old. Never past 30 days. Days are calendar days in the
+  viewer's zone. "Automated" is List-Id, List-Unsubscribe, Auto-Submitted other than `no`, Precedence
+  bulk/list/junk, or a noreply-style From; if `rules.ts` (claude/mail-screener) merges, these heuristics should
+  share one helper with its splits.
+- **On/off is a viewer preference** (localStorage `bento-mail-nudges`), not a mailbox setting: no format change for
+  how one person likes to read.
+- **Dismissals are in the file**, additively: `doc.nudges = { dismissed: [conversation key, ...] }`, the key being
+  the conversation's root Message-ID (first References entry of the oldest message held, else its Message-ID).
+  Absent stays absent; a non-object is dropped and a bad entry removed, both reported; unknown keys beside
+  `dismissed` ride along. **If #1289 (claude/mail-notes, `doc.threads` annotations keyed the same way) merges, the
+  dismissal should fold into that per-conversation record**, reading `doc.nudges.dismissed` on load for files
+  already written.
+- **Key `D` (Shift+D)** dismisses the nudge on the conversation under the cursor (mail view). `e` on a nudged
+  conversation with nothing in the Inbox (my own unanswered mail) dismisses instead of moving Sent mail to Archive.

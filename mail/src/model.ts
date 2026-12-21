@@ -82,8 +82,13 @@ export interface MailDoc {
   rules: unknown[];
   templates: unknown[];
   signatures: unknown[];
+  /** follow-up nudges the person dismissed, by conversation key (nudges.ts).
+   *  Absent until the first dismissal. */
+  nudges?: NudgeState;
   [k: string]: unknown;
 }
+
+export interface NudgeState { dismissed: string[]; [k: string]: unknown }
 
 export type ParseResult =
   | { ok: true; doc: MailDoc; repaired: string[] }
@@ -471,6 +476,23 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
   return out;
 }
 
+/**
+ * `nudges`: `{ dismissed: [conversation key, ...] }`. Absent stays absent. A
+ * value that is not an object is dropped; a `dismissed` that is not a list is
+ * read as empty; entries that are not text, and repeats, are dropped. Every
+ * repair is reported; unknown keys beside `dismissed` ride along.
+ */
+function readNudges(raw: unknown, n: Notes): NudgeState | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { n.repaired.push('nudges was not an object: dropped'); return undefined; }
+  const list = listOf(raw.dismissed, 'nudges.dismissed', n);
+  const keys: string[] = [];
+  let bad = 0;
+  for (const k of list) { if (isId(k) && !keys.includes(k)) keys.push(k); else bad++; }
+  if (bad) n.repaired.push(`nudges.dismissed: dropped ${bad} entr${bad === 1 ? 'y' : 'ies'} that were not text or were repeated`);
+  return { ...unknownOf(raw, ['dismissed'], n), dismissed: keys };
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -531,7 +553,7 @@ export function parseDoc(text: string): ParseResult {
   }
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
-                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures'];
+                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures', 'nudges'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -550,6 +572,8 @@ export function parseDoc(text: string): ParseResult {
       templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
       signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
     };
+    const nudges = readNudges(json.nudges, n);
+    if (nudges) doc.nudges = nudges;
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };
