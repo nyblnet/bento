@@ -167,13 +167,14 @@
 //      frame took the note in; focus left on the page body).
 //      (The layout's corner, the 'auto' re-check and an end's unknown keys
 //      are held by test-draw-layout.ts section 7.)
-//   AF. in mindmap-ui.ts: drop the `walked === it.id` check (a walk through a
-//      map adds topics), or make grow() add in one store.change and select in
-//      another that writes (two steps); in mindmap.ts add(): skip layoutMap
-//      (topics overlap, siblings out of order); in canvas.ts: drop the
-//      onLabel call (the long label does not widen) -> AF goes red. (Tree
-//      geometry, determinism and the non-tree and locked cases are held by
-//      test-draw-mindmap.ts.)
+//   AF. in mindmap-ui.ts: never honour `walked` (a walk through a map adds
+//      topics); in mindmap.ts add(): skip layoutMap (generations and sibling
+//      order wrong on screen), or skip it there and lay out in a second
+//      store.change from grow() (fourteen steps, not twelve); in canvas.ts:
+//      drop the onLabel call (the long label does not widen); in main.ts: fit
+//      the label in a change of its own (seventeen steps) -> AF goes red.
+//      (Tree geometry, determinism and the non-tree and locked cases are held
+//      by test-draw-mindmap.ts.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

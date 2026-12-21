@@ -25,6 +25,10 @@
 //      child; colours: one per main branch, inherited below; a long label
 //      widens its topic and the map makes room.
 //
+// Mutations, each run: take the children in input order (no sort) -> 2, 3
+// and 5 go red; lay out a map with a locked topic -> 5 goes red; skip the
+// contour separation -> 1, 2, 3 and 5 go red.
+//
 // Node 22+; no DOM.
 
 import { tree, type Dir, type LEdge, type TNode } from '../draw/src/layout.ts'
