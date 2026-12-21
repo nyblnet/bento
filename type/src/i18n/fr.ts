@@ -4,12 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Les versions « Dans le fichier » accompagnent chaque copie, mais ne gardent que le texte, pas celui des notes de bas de page. Celles de « Ce navigateur » ne sont gardées qu’ici, pendant 30 jours.",
+  "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "Version du {when} restaurée. Les versions enregistrées ne gardent pas le texte des notes de bas de page : {n} note(s) supprimée(s) depuis n’ont pas pu revenir. ⌘Z l’annule.",
   "This document is sealed, so this browser keeps no copies of it.": "Ce document est scellé : ce navigateur n’en conserve aucune copie.",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "Pas encore de version antérieure. Ce navigateur en garde une pendant que vous modifiez, et « Nommer la version actuelle » en enregistre une dans le fichier.",
   "Earlier versions": "Versions antérieures",
   "Today": "Aujourd’hui",
   "Yesterday": "Hier",
-  "“In the file” versions travel with every copy. “This browser” versions are kept only here, for 30 days.": "Les versions « Dans le fichier » accompagnent chaque copie. Celles de « Ce navigateur » ne sont gardées qu’ici, pendant 30 jours.",
   "In the file": "Dans le fichier",
   "This browser": "Ce navigateur",
   "Autosaved": "Enregistrement automatique",

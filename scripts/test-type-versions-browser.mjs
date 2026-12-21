@@ -139,6 +139,44 @@ try {
   await p.waitForTimeout(300)
   ok((await firstText(p)) === before.text, 'one ⌘Z returns to the text before the restore')
 
+  // ---- an in-file revision keeps the BODY only: a footnote deleted since must not come back dangling
+  {
+    const noteInfo = await p.evaluate(() => {
+      const b = window.bento.doc.body.find((x) => x.notes?.length)
+      return b ? { id: b.notes[0].id, block: b.id } : null
+    })
+    ok(!!noteInfo, 'the document has a footnote to delete')
+    // named now, while the footnote exists
+    need(await openDrawer(p), 'to name a version with a footnote')
+    await p.getByRole('button', { name: 'Name current version…' }).click()
+    await p.keyboard.type('With the note')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(300)
+    // then the footnote is deleted (anchor and text), as one edit
+    await p.evaluate(({ id, block }) => window.bento.store.commit((d) => {
+      const b = d.body.find((x) => x.id === block)
+      b.notes = b.notes.filter((n) => n.id !== id)
+      if (!b.notes.length) delete b.notes
+      delete d.footnotes[id]
+    }), noteInfo)
+    await p.waitForTimeout(300)
+    need(await openDrawer(p), 'to restore the version with the note')
+    await p.locator('.t-hist .t-hist-row', { hasText: 'With the note' }).click()
+    await p.getByRole('button', { name: 'Restore this version' }).click()
+    await p.waitForTimeout(400)
+    const st = await p.evaluate(() => {
+      const d = window.bento.doc
+      const dangling = d.body.flatMap((b) => (b.notes ?? []).filter((n) => !(n.id in d.footnotes)))
+      return { dangling: dangling.length, toast: [...document.body.querySelectorAll('div')].filter((n) => !n.childElementCount && n.closest('#app') === null).map((n) => n.textContent).find((t) => /Footnote text isn’t kept/.test(t ?? '')) ?? '' }
+    })
+    ok(st.dangling === 0, `restoring an in-file version leaves no footnote anchor pointing at a deleted note (${st.dangling})`)
+    ok(/1 footnote/.test(st.toast), `and says so: "${st.toast.slice(0, 90)}…"`)
+    const bb2 = await p.locator('#paper p[data-kind=para]').first().boundingBox()
+    await p.mouse.click(bb2.x + bb2.width - 4, bb2.y + 6)
+    await p.keyboard.press('Meta+z')
+    await p.waitForTimeout(300)
+  }
+
   // ---- name a device version; it survives a reload in this browser
   need(await openDrawer(p), 'to name a device version')
   await p.locator('.t-hist .t-hist-row', { hasText: 'This browser' }).first().click()

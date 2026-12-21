@@ -15,7 +15,7 @@
 //      stored map is input like any other (file:// local storage is shared by
 //      every page from disk), so junk in it is dropped, never trusted.
 
-import { buildTimeline, groupByDay, bodyWords, cleanName, parseNames, withName, deltaText, NAME_MAX, NAMES_MAX, type VersionIn } from '../type/src/versions.ts';
+import { pruneNotes, buildTimeline, groupByDay, bodyWords, cleanName, parseNames, withName, deltaText, NAME_MAX, NAMES_MAX, type VersionIn } from '../type/src/versions.ts';
 import type { Block } from '../type/src/model.ts';
 
 let checks = 0, failures = 0;
@@ -84,6 +84,22 @@ ok(!('1000' in names), 'an empty name clears it');
 for (let i = 0; i < NAMES_MAX + 10; i++) names = withName(names, i + 1, `v${i}`);
 ok(Object.keys(names).length === NAMES_MAX && names[String(NAMES_MAX + 10)] === `v${NAMES_MAX + 9}` && !('1' in names),
   `keeps the newest ${NAMES_MAX} names`);
+
+// ---- footnote anchors on restoring an in-file revision (it keeps the body only)
+{
+  const body: Block[] = [
+    { id: 'a', kind: 'para', text: 'one two', notes: [{ id: 'n1', at: 3 }, { id: 'gone', at: 7 }] },
+    { id: 'b', kind: 'para', text: 'three', notes: [{ id: 'gone2', at: 5 }] },
+    para('c', 'four'),
+  ];
+  const r = pruneNotes(body, { n1: 'kept note' });
+  ok(r.dropped === 2, 'an anchor whose footnote was deleted since is counted as dropped');
+  ok(r.body[0].notes?.length === 1 && r.body[0].notes[0].id === 'n1', 'an anchor whose footnote still exists is kept');
+  ok(!('notes' in r.body[1]), 'a block left with no anchors carries no empty notes field');
+  ok(r.body[2] === body[2] && body[0].notes!.length === 2, 'untouched blocks are shared and the input is not mutated');
+  ok(r.body.every(b => (b.notes ?? []).every(n => n.id === 'n1')), 'no anchor is left dangling');
+  ok(pruneNotes(body, { ['__proto__' as string]: 'x', toString: 'y' } as Record<string, string>).dropped === 3, 'only the footnotes object\'s OWN keys count (no prototype hits)');
+}
 
 // ---- delta text
 ok(deltaText(12) === '+12' && deltaText(-3) === '\u22123' && deltaText(0) === '±0' && deltaText(null) === '', 'deltaText signs');

@@ -4,12 +4,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "“在文件中”的版本随每个副本一起传递，但只保存正文，不含脚注文字。“此浏览器”的版本仅保存在这里，保留 30 天。",
+  "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "已恢复 {when} 的版本。保存的版本不含脚注文字，因此之后删除的 {n} 条脚注无法恢复。按 ⌘Z 可撤销。",
   "This document is sealed, so this browser keeps no copies of it.": "此文档已封存，因此此浏览器不保留其副本。",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "还没有早期版本。编辑时此浏览器会保留版本，“命名当前版本”会在文件中记录一个版本。",
   "Earlier versions": "早期版本",
   "Today": "今天",
   "Yesterday": "昨天",
-  "“In the file” versions travel with every copy. “This browser” versions are kept only here, for 30 days.": "“在文件中”的版本随每个副本一起传递。“此浏览器”的版本仅保存在这里，保留 30 天。",
   "In the file": "在文件中",
   "This browser": "此浏览器",
   "Autosaved": "自动保存",

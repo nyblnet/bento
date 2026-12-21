@@ -49,7 +49,7 @@ import { showComparison } from './redlineview.ts';
 import { knownAuthor } from './comments.ts';
 import { t } from './i18n.ts';
 import {
-  buildTimeline, groupByDay, parseNames, withName, cleanName, deltaText,
+  buildTimeline, groupByDay, parseNames, withName, cleanName, deltaText, pruneNotes,
   NAME_MAX, type VersionEntry, type VersionIn,
 } from './versions.ts';
 
@@ -172,7 +172,7 @@ async function paint(ctx: FeatureContext): Promise<void> {
     body.append(list);
   }
 
-  const foot = el('p', 't-hist-foot', t('“In the file” versions travel with every copy. “This browser” versions are kept only here, for 30 days.'));
+  const foot = el('p', 't-hist-foot', t('“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.'));
   drawer.replaceChildren(head, body, foot);
 }
 
@@ -250,14 +250,23 @@ function restore(ctx: FeatureContext, e: VersionEntry): void {
     return;
   }
   const next = JSON.parse(JSON.stringify(ctx.store.doc)) as TypeDoc;
-  next.body = JSON.parse(JSON.stringify(e.body)) as Block[];
-  finish(ctx, next, e);
+  // An in-file revision records the BODY only — footnote text is not in it
+  // (model.ts Revision). So the text of a note comes from the document as it
+  // is now, and an anchor whose note has since been deleted is dropped HERE,
+  // explicitly and reported, rather than left dangling for parseDoc to drop
+  // silently on the next save.
+  const pruned = pruneNotes(JSON.parse(JSON.stringify(e.body)) as Block[], next.footnotes);
+  next.body = pruned.body;
+  finish(ctx, next, e, pruned.dropped);
 }
 
-function finish(ctx: FeatureContext, next: TypeDoc, e: VersionEntry): void {
+function finish(ctx: FeatureContext, next: TypeDoc, e: VersionEntry, droppedNotes = 0): void {
   ctx.store.restore(next, 'back');
   ctx.refresh();
-  ctx.toast(t('Restored the version of {when}. ⌘Z undoes it.', { when: fmtWhen(e.at) }));
+  const when = fmtWhen(e.at);
+  ctx.toast(droppedNotes
+    ? t('Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.', { when, n: String(droppedNotes) })
+    : t('Restored the version of {when}. ⌘Z undoes it.', { when }));
   selected = null;
   void paint(ctx);
 }

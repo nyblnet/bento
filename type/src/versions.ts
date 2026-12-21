@@ -151,3 +151,26 @@ export function deltaText(d: number | null): string {
   if (d === 0) return '±0';
   return d > 0 ? `+${d}` : `\u2212${-d}`;
 }
+
+/**
+ * Drop footnote anchors whose note no longer exists.
+ *
+ * An in-file revision keeps the body only (model.ts Revision has no
+ * footnotes), so restoring one takes note TEXT from the live document. An
+ * anchor to a note deleted since would dangle — and parseDoc drops dangling
+ * anchors silently on the next read. Dropping them here makes that loss
+ * explicit, so the caller can say so. Returns how many were dropped.
+ */
+export function pruneNotes(body: Block[], footnotes: Readonly<Record<string, string>>): { body: Block[]; dropped: number } {
+  let dropped = 0;
+  const out = body.map(b => {
+    if (!b.notes?.length) return b;
+    const keep = b.notes.filter(n => Object.prototype.hasOwnProperty.call(footnotes, n.id));
+    dropped += b.notes.length - keep.length;
+    if (keep.length === b.notes.length) return b;
+    const nb = { ...b };
+    if (keep.length) nb.notes = keep; else delete nb.notes;
+    return nb;
+  });
+  return { body: out, dropped };
+}
