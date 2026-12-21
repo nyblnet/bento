@@ -346,5 +346,16 @@ H('a signature and a file: what the dataset gets')
   'a signature is "signed" or blank, a file its name as text; no stroke and no byte reaches the dataset')
 }
 
+H('a form in several languages: the language column is the CSV\'s')
+{
+  const items: Item[] = [{ id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }] }]
+  const d = { ...form(items, [resp('r1', 0, { pet: 'c' }, { lang: 'de' }), resp('r2', 1, { pet: 'c' })]), languages: ['en', 'de'] } as FormDoc
+  const l = land(d)
+  clean(l, 'a multilingual form')
+  ok(names(l.sheet).includes('language') && names(l.sheet).indexOf('language') === names(l.sheet).indexOf('revision') + 1, 'a language column after the revision')
+  const at = names(l.sheet).indexOf('language')
+  ok(J((l.sheet.data[l.sheet.columns[at].id] as { v: unknown[] }).v) === J(['de', null]), 'holding the language, blank where none was recorded')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

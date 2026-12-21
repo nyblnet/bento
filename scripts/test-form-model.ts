@@ -30,6 +30,7 @@ import { previewContent, PREVIEW_QUESTIONS, PREVIEW_OPTIONS } from '../form/src/
 import * as attach from '../form/src/attach.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
+import { MAX_LANGUAGES, MAX_LABEL, isLangCode } from '../form/src/model.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
@@ -775,6 +776,68 @@ H('hidden fields: a new item type, additive')
   const older = parseDoc(JSON.stringify({ ...doc, pages: [{ id: 'p1', items: [{ id: 'x', type: 'hidden-v9', label: '', param: 'src' }] }] }))
   ok(older.ok && older.doc.pages[0].items[0].type === 'hidden-v9' && older.doc.pages[0].items[0].param === 'src' && older.repaired.length === 0,
     'an item type a build does not know keeps its type and fields, unrepaired (the rule an older build applies to hidden)')
+}
+
+H('content languages (rule 8): parse, repair, copies, revision')
+{
+  const tr = () => owner({
+    languages: ['en', 'de'],
+    tr: { de: { title: 'Mittagessen', description: 'Kurz', confirm: 'Danke', future: 'kept' } },
+    pages: pages().map((p, pi) => ({
+      ...p,
+      ...(pi === 0 ? { tr: { de: { title: 'Über Sie' } } } : {}),
+      items: p.items.map((i) => i.id === 'q2'
+        ? { ...i, tr: { de: { label: 'Farbe', options: { o1: 'Rot', o2: 'Blau' }, help: 'Eine', extra: 1 } } }
+        : i.id === 'q1' ? { ...i, tr: { de: { label: 'Ihr Name' } } } : i),
+    })),
+  })
+  const good = parseDoc(J(tr()))
+  ok(good.ok && good.repaired.length === 0, 'a well-formed translated form parses with no repairs')
+  ok(good.ok && J(good.doc.tr) === J(tr().tr) && J(good.doc.pages[0].items[1].tr) === J(tr().pages[0].items[1].tr), 'translations and their unknown fields survive a round trip')
+  ok(isLangCode('de') && isLangCode('zh-Hant') && isLangCode('pt-BR') && !isLangCode('__proto__') && !isLangCode('d') && !isLangCode('en_US') && !isLangCode(7), 'isLangCode takes BCP 47 shapes only')
+
+  const bad = J(owner({
+    languages: ['en', 'EN', 'de', 'not a code', 7, 'fr'],
+    tr: { de: { title: 5, description: 'ok' }, PROTO: { title: 'x' }, xx_bad: { title: 'y' }, fr: 'not an object' },
+    pages: [{ id: 'p1', tr: 'junk', items: [
+      { id: 'q1', type: 'choice', label: 'L', options: [{ id: 'o1', label: 'A' }],
+        tr: { de: { label: 'x'.repeat(MAX_LABEL + 1), options: { o1: 'Ä', 'bad id': 'z', o2: 3 }, rows: 'nope' } } },
+    ] }],
+  })).replace('"PROTO"', '"__proto__"')
+  ok(bad.includes('"__proto__":{"title"'), '(the fixture carries a __proto__ language key as JSON does)')
+  const a = parseDoc(bad), b = parseDoc(bad)
+  ok(a.ok && b.ok && J(a.doc) === J(b.doc) && J(a.repaired) === J(b.repaired), 'repairs to translations are deterministic')
+  if (a.ok) {
+    ok(J(a.doc.languages) === J(['en', 'de', 'fr']), 'languages: codes only, each once (case-insensitive), in order')
+    ok(a.repaired.includes('languages'), 'and the repair is reported')
+    ok(J(Object.keys(a.doc.tr ?? {})) === J(['de']) && a.doc.tr!.de.title === undefined && a.doc.tr!.de.description === 'ok', 'doc tr: a non-code key, a non-object entry and a non-text field are dropped; the rest stays')
+    ok(Object.getPrototypeOf(a.doc.tr) === Object.prototype, 'a __proto__ language key never becomes a prototype')
+    ok(a.doc.pages[0].tr === undefined, 'a page tr that is not a map is dropped')
+    const it = a.doc.pages[0].items[0].tr!.de
+    ok(it.label === undefined && J(it.options) === J({ o1: 'Ä' }) && it.rows === undefined, 'item tr: an oversize label, a bad option id or value and a non-map list are dropped')
+    ok(a.repaired.some((r) => r.startsWith('page 1 item 1: tr de options')), 'each drop is reported by where it was')
+  }
+  const many = parseDoc(J(owner({ languages: Array.from({ length: MAX_LANGUAGES + 5 }, (_, i) => `l${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`) })))
+  ok(many.ok && many.doc.languages!.length === MAX_LANGUAGES, `at most ${MAX_LANGUAGES} languages are kept`)
+  const none = parseDoc(J(owner({ languages: 'en' })))
+  ok(none.ok && none.doc.languages === undefined && none.repaired.includes('languages'), 'languages that is not a list is dropped and reported')
+
+  const copy = respondentCopy(tr())!
+  ok(J(copy.languages) === J(['en', 'de']) && J(copy.tr) === J(tr().tr) && J(copy.pages[0].items[1].tr) === J(tr().pages[0].items[1].tr) && J(copy.pages[0].tr) === J(tr().pages[0].tr), 'the form copy carries the languages and every translation')
+  ok(J(collectorCopy(tr())!.tr) === J(tr().tr), 'and so does the collector')
+  const plain = owner()
+  const rev = await formRev(plain)
+  ok(await formRev(tr()) === rev, 'translations do not change the revision: a response in any language answers the same ids')
+  ok(await formRev(copy) === rev, 'and the form copy agrees')
+}
+
+H('readResponse keeps the language a response was given in')
+{
+  const d = owner()
+  const base = { rid: 'r9', at: 5, rev: 'rv', answers: { q1: 'Ada' } }
+  ok(readResponse(d, { ...base, lang: 'de' })?.lang === 'de', 'a well-formed code is kept')
+  ok(J(Object.keys(readResponse(d, { ...base, lang: 'de' })!).sort()) === J(['answers', 'at', 'lang', 'rev', 'rid']), 'and is the only field it adds')
+  for (const bad of ['__proto__', 'x'.repeat(40), 7, { de: 1 }, '<b>']) ok(readResponse(d, { ...base, lang: bad })!.lang === undefined, `a language of ${J(bad).slice(0, 20)} is dropped, the response kept`)
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

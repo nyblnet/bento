@@ -140,7 +140,18 @@ owner file to a form copy, a sealed response and back, and the password gate.
 
 The interface follows the reader, never the file: a form written in one
 language opens with the reader's chrome, and what the author typed (titles,
-questions, options) is shown as written. Every interface string goes through
+questions, options) is shown as written.
+
+A form can also be written in **several content languages** (`languages` and
+`tr` in `src/model.ts`, rule 8; resolution in `src/lang.ts`). The owner adds
+them in ⋯ → "Translate…", a side-by-side grid of every string the form shows,
+with "Copy for translation" and "Paste translation…" as JSON for a translator
+or an AI. A form copy's header then lists the form's languages instead of the
+chrome's: the default is the reader's browser language when the form has it,
+switching changes the questions and, where a catalog exists, the chrome, and a
+string with no translation shows its base text. Answers stay keyed by id, so
+responses in every language are summarised together; each records the
+language it was given in, which the results and the exports show. Every interface string goes through
 `t()` with the English sentence as its key. The translations are the
 per-locale files in `src/i18n/`; what ships is `src/i18n/packed.ts`, generated
 from them. The list of languages is `LOCALES` in

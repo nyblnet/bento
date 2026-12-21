@@ -21,13 +21,14 @@
 //      single response and both exports (the host is told through onFilter),
 //      and it is never written into the document.
 
-import { t } from './i18n.ts'
+import { t, locale } from './i18n.ts'
 import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
-import { FILTER_TYPES, counted, filterResponses, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
+import { FILTER_TYPES, counted, filterResponses, hasLanguageColumn, languageOf, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
 import type { VarSummary } from './results.ts'
 import { columns, donut, heatmap, slotClass, stacked } from './charts.ts'
 import { varsList } from './logic.ts'
 import { headingOf } from './heading.ts'
+import { languageName } from './lang.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { openPresent } from './present.ts'
 import { cleanAnswer, hasOther, otherText } from './logic.ts'
@@ -693,6 +694,14 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
         out.push(h('p', 'fm-res-score', t('Average score: {got} of {max}', { got: fmt(got), max: fmt(max) })))
       }
     }
+    // a form in several languages: which ones its answers came in (they are
+    // counted together below, since answers are ids)
+    if (hasLanguageColumn(doc)) {
+      const by = new Map<string, number>()
+      for (const r of rs) { const l = languageOf(r); by.set(l, (by.get(l) ?? 0) + 1) }
+      const parts = [...by].sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l ? languageName(l, locale()) : t('Not recorded')}: ${n}`)
+      out.push(h('p', 'fm-res-dim fm-res-langs', t('Answered in: {list}', { list: parts.join(' · ') })))
+    }
     for (const s of summarize(doc, filter)) out.push(summarySection(s))
     const vars = summarizeVars(doc, filter)
     if (vars.length) {
@@ -723,6 +732,8 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       headRow.append(th)
     }
     col(t('Submitted'))
+    const langCol = hasLanguageColumn(doc)
+    if (langCol) col(t('Language'))
     qs.forEach((q, i) => col(headingOf(store.doc, q, t('Question {n}', { n: i + 1 })), true))
     const vars = varsList(doc)
     const varsFor = varMemo(doc)
@@ -743,6 +754,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       // the time is the respondent's own clock, so this is a claim, and it says so
       if (afterClosing(doc, r.at)) th.append(h('span', 'fm-res-late', t("After closing (by the respondent's clock, which may be wrong)")))
       tr.append(th)
+      if (langCol) { const l = languageOf(r); tr.append(h('td', 'fm-res-lang', l ? languageName(l, locale()) : '')) }
       for (const q of qs) {
         const art = attachNode(q, r)
         const td = h('td', undefined, art ? undefined : answerText(q, r))

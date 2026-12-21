@@ -45,7 +45,7 @@ import type { FormDoc, Item, Option, Response } from './model.ts'
 import { isRealDate, varsList } from './logic.ts'
 import { readFile } from './attach.ts'
 import type { ResultsFilter } from './contract.ts'
-import { LEAD_HEADS, answerOf, counted, headOf, isoUTC, optionHead, uniqueHeads, varHead, varMemo } from './results.ts'
+import { LEAD_HEADS, answerOf, counted, hasLanguageColumn, headOf, isoUTC, languageOf, optionHead, uniqueHeads, varHead, varMemo } from './results.ts'
 
 const DASH_FORMAT = 'bento/dash'
 const DASH_VERSION = 1
@@ -165,6 +165,7 @@ export function toDashDoc(doc: FormDoc, filter?: ResultsFilter): object {
     { head: LEAD_HEADS.submitted, type: 'date', cell: (r) => dateUTC(r.at) },
     { head: `${LEAD_HEADS.submitted} (UTC)`, type: 'text', cell: (r) => isoUTC(r.at) || null },
     { head: LEAD_HEADS.revision, type: 'text', cell: (r) => String(r.rev) },
+    ...(hasLanguageColumn(doc) ? [{ head: LEAD_HEADS.language, type: 'text' as const, cell: (r: Response) => languageOf(r) || null }] : []),
     ...questions(doc).flatMap(draftsOf),
     // calculated variables: a number column each, as in the CSV
     ...varsList(doc).map((v): Draft => ({ head: varHead(v), type: 'number', cell: (r) => varsFor(r)[v.id] ?? null })),

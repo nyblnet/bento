@@ -18884,3 +18884,28 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   answers that were sealed, all as textContent. An ending's title and text recall answers as the confirmation
   does; a collector's confirmation and endings recall none (rule 6 of fill.ts). A recalled answer is never read
   for tokens again.
+## 2026-12-21 — bento/form: content languages are additive fields beside the text (owner: bento/form)
+
+- **Format.** `FormDoc.languages?: string[]` names the content languages, base first (BCP 47 shapes, distinct
+  case-insensitively, at most 24). `tr?: { [lang]: … }` sits beside the text it translates: on the document
+  (`title`, `description`, `confirm` for `settings.confirm`), on a page (`title`) and on an item (`label`,
+  `help`, `minLabel`, `maxLabel`, `options: { optionId: text }`, `rows: { rowId: text }`). Every text is bounded
+  by MAX_LABEL; parseDoc drops a malformed entry deterministically and reports it, and keeps unknown keys. The
+  base fields always hold the base language, so an older build shows a multilingual form in its base language
+  and keeps `languages` and every `tr` as unknown fields.
+- **Not in the revision.** `revisionText` leaves `tr` out on pages and items (the document-level fields were
+  never in it). Answers are keyed by id, so a translation never changes what a response means, and adding or
+  editing one does not make collected responses read as "an earlier version". A form without translations keeps
+  its revision byte for byte. An OLDER build computing the revision of a translated form includes `tr` and so
+  gets a different value; that only shows the "earlier version" notice, nothing is lost.
+- **Travels to respondents.** `respondentCopy` carries `languages` and every `tr` (they are what respondents
+  read); nothing of them is owner-only.
+- **The language a response was given in.** The sealed payload gains an optional `lang` (a well-formed code,
+  else dropped by `readResponse`); an older owner build drops it, as `readResponse` keeps only known fields.
+  The CSV and the bento/dash hand-off add a `language` column after `revision` only when the form is
+  multilingual or a response carries one, so a one-language form exports exactly as before.
+- **Chrome vs content.** The chrome language stays the reader's (PLATFORM.md §8). In a form copy of a
+  multilingual form the header picker lists the form's languages; choosing one also switches the chrome where
+  a catalog exists. The chosen content language is per-browser viewer state (`bento-form-lang-<docId>`), never
+  in the file.
+

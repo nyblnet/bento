@@ -183,6 +183,23 @@ bento/form has not been released yet.
   the last person's edits, and the confirmation left on screen for them
   recalls nothing. Results and exports keep the raw label: the screen
   reads a token as `[Q2]`, the CSV keeps `{{id}}`.
+- **Forms in several languages.** ⋯ → "Translate…" opens a side-by-side grid:
+  the base text of every string the form shows (title, description, page
+  titles, questions, help, options, matrix rows, scale ends, confirmation)
+  with its translation beside it, a count of what is still to do per language,
+  and "Copy for translation" / "Paste translation…" as JSON for a translator
+  or an AI. A form copy's header then lists the form's own languages, each
+  named in itself; it opens in the reader's browser language when the form
+  has it, and switching changes the questions and, where bento/form has a
+  catalog, the buttons too. A string not yet translated shows its original.
+  The form is marked with the language it is showing, so a screen reader
+  reads it in that language, and a right-to-left language (Arabic, Hebrew…)
+  lays the form out right to left even without a catalog for its buttons.
+  Answers are still keyed by id, so responses in every language are counted
+  together; each records its language, shown in Results and as a `language`
+  column in the CSV and the bento/dash hand-off. Format: `languages` and `tr`
+  (additive; left out of the revision).
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

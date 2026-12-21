@@ -483,5 +483,21 @@ H('hidden fields and recall tokens in the export')
   ok(!!s && s.answered === 1 && s.texts?.[0] === '=HYPERLINK("x")', 'the summary lists a hidden field\'s values like short answers')
 }
 
+H('a form in several languages: one summary, a language column')
+{
+  const multi = (rs: Response[]) => ({ ...form(ITEMS, rs), languages: ['en', 'de'] }) as FormDoc
+  const rs = [resp('r1', 0, { pet: 'c', name: 'Ada' }, { lang: 'en' }), resp('r2', 1, { pet: 'c', name: 'Bea' }, { lang: 'de' }), resp('r3', 2, { pet: 'd' })]
+  const s = by(multi(rs))
+  ok(ns(s.pet) === '2,1,0' && s.name.answered === 2, 'answers in different languages are counted together, by id')
+  const csv = toCSV(multi(rs)).split('\r\n')
+  ok(csv[0].startsWith('response,submitted,revision,language,Name,'), 'the export gains a language column after the revision')
+  ok(csv[1].split(',')[3] === 'en' && csv[2].split(',')[3] === 'de' && csv[3].split(',')[3] === '', 'holding each response\'s language, blank where none was recorded')
+  ok(!toCSV(form(ITEMS, RESPONSES)).split('\r\n')[0].includes('language'), 'a form in one language exports exactly as before')
+  ok(toCSV(form(ITEMS, [resp('r1', 0, {}, { lang: 'de' })])).startsWith('response,submitted,revision,language,'), 'a response that names a language shows the column even if the form has since dropped it')
+  // an owner file edited by hand: a lang that is not a code is neither shown nor exported
+  const odd = form(ITEMS, [resp('r1', 0, {}, { lang: '=HYPERLINK("http://x")' })])
+  ok(!toCSV(odd).includes('HYPERLINK') && !toCSV(odd).split('\r\n')[0].includes('language'), 'a lang that is not a language code never reaches the export')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

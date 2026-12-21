@@ -19,6 +19,10 @@ import * as attach from '../form/src/attach.ts'
 import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone, pathOf, endingFor, varsOf, storedVars, fillVars } from '../form/src/logic.ts'
 import { compilePattern, safeShape, patternCap, isClosed, afterClosing, PATTERN_PRESETS } from '../form/src/rules.ts'
 import { resolveRecall, answerWords, readFragment, prefillAnswers, prefillFragment, freeParam, recallReadable, RECALL_BLANK, PREFILL_MAX_PAIRS, PREFILL_MAX_VALUE, PREFILL_MAX_CHARS } from '../form/src/recall.ts'
+import {
+  bestLanguage, chromeLocaleFor, localize, entries, progress, setEntry, addLanguage, removeLanguage,
+  translationJSON, applyTranslationJSON, languageName, isMultilingual, isRtlLanguage,
+} from '../form/src/lang.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -987,6 +991,90 @@ H('prefill: the URL fragment, bounded and validated')
     && J(prefillAnswers(dt, readFragment('#dd=2026-12-21&tt=09:30'))) === '{"dd":"2026-12-21","tt":"09:30"}',
   'a date or a time is filled in only when its box can show it: a malformed one would be an error on a field that looks empty')
   ok(freeParam(d) === 'field1' && freeParam(one([{ id: 'h', type: 'hidden', label: '', param: 'field1' }])) === 'field2', 'a new hidden field gets a name nobody uses')
+}
+
+H('content languages: picking one')
+{
+  ok(bestLanguage(['en', 'de', 'fr'], ['de-AT', 'en']) === 'de', 'de-AT reads the German content (primary subtag)')
+  ok(bestLanguage(['en', 'de-CH'], ['de']) === 'de-CH', 'de reads de-CH')
+  ok(bestLanguage(['en', 'pt', 'pt-BR'], ['pt-BR']) === 'pt-BR', 'an exact match wins over a primary one')
+  ok(bestLanguage(['en', 'de'], ['ja', 'fr']) === 'en', 'no match: the base language')
+  ok(bestLanguage(['en', 'de'], ['ja', 'DE']) === 'de', 'preferences are tried in order, case-insensitively')
+  ok(bestLanguage(['en', 'zh-Hans', 'zh-Hant'], ['zh-TW']) === 'zh-Hant' && bestLanguage(['en', 'zh-Hans', 'zh-Hant'], ['zh-CN']) === 'zh-Hans'
+    && bestLanguage(['en', 'zh-Hant'], ['zh-CN']) === 'zh-Hant', 'Chinese follows the script: zh-TW reads zh-Hant even listed second, and any Chinese beats none')
+  const chrome = ['en', 'ja', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'it', 'pt']
+  ok(chromeLocaleFor('de-AT', chrome) === 'de' && chromeLocaleFor('pt-BR', chrome) === 'pt' && chromeLocaleFor('fr', chrome) === 'fr', 'the chrome follows to the nearest catalog')
+  ok(chromeLocaleFor('zh-TW', chrome) === 'zh-Hant' && chromeLocaleFor('zh', chrome) === 'zh-Hans' && chromeLocaleFor('zh-Hant', chrome) === 'zh-Hant', 'Chinese by script')
+  ok(chromeLocaleFor('nl', chrome) === null, 'a language with no catalog leaves the chrome alone')
+  ok(languageName('de') === 'Deutsch' && languageName('de', 'en') === 'German', 'languages are named in themselves, or in the language asked')
+  ok(languageName('qq-zzzz-x') === 'qq-zzzz-x' || typeof languageName('qq-zzzz-x') === 'string', 'an unknown code falls back without throwing')
+  ok(isRtlLanguage('ar') && isRtlLanguage('he-IL') && !isRtlLanguage('de'), 'right-to-left content languages are known')
+}
+
+H('content languages: the text of a string in a language, with fallback')
+{
+  const d = one([
+    { id: 'q', type: 'choice', label: 'Colour', help: 'Pick one', options: opts('r', 'b'),
+      tr: { de: { label: 'Farbe', options: { r: 'Rot', b: '  ' } } } },
+    { id: 's', type: 'scale', label: 'Mood', min: 1, max: 5, minLabel: 'Low', maxLabel: 'High', tr: { de: { minLabel: 'Tief' } } },
+    { id: 'm', type: 'matrix', label: 'Grid', rows: opts('x'), options: opts('c1', 'c2'), tr: { de: { rows: { x: 'Zeile' } } } },
+  ], { languages: ['en', 'de'], description: 'Desc', settings: { confirm: 'Thanks' }, tr: { de: { title: 'Titel', confirm: 'Danke' } } })
+  const de = localize(d, 'de')
+  ok(de !== d && de.title === 'Titel' && de.description === 'Desc' && de.settings?.confirm === 'Danke', 'form strings translate, and an untranslated one falls back to the base')
+  const [q, sc, m] = de.pages[0].items
+  ok(q.label === 'Farbe' && q.help === 'Pick one', 'a question translates string by string')
+  ok(q.options![0].label === 'Rot' && q.options![1].label === 'B', 'an option translates; a blank translation falls back')
+  ok(sc.minLabel === 'Tief' && sc.maxLabel === 'High' && m.rows![0].label === 'Zeile', 'scale ends and matrix rows translate')
+  ok(J(de.pages[0].items.map((i) => [i.id, i.options?.map((o) => o.id)])) === J(d.pages[0].items.map((i) => [i.id, i.options?.map((o) => o.id)])), 'ids are untouched, so answers to the translated form are answers to the form')
+  ok(d.pages[0].items[0].label === 'Colour', 'the form itself is not changed')
+  ok(localize(d, 'en') === d && localize(d, 'fr') === d && localize(one([]), 'de').title === 'T', 'the base, an unknown language and a one-language form are the form itself')
+  ok(isMultilingual(d) && !isMultilingual(one([])) && !isMultilingual(one([], { languages: ['en'] })), 'a form is multilingual with two languages or more')
+}
+
+H('content languages: the strings a translator sees, and setting them')
+{
+  const d = one([
+    { id: 'q', type: 'choice', label: 'Colour', options: opts('r', 'b'), tr: { de: { label: 'Farbe' } } },
+    { id: 'e', type: 'text', label: '' },
+  ], { languages: ['en', 'de'], description: 'D' })
+  const keys = entries(d, 'de').map((e) => e.key)
+  ok(J(keys) === J(['title', 'description', 'item:q:label', 'item:q:option:r', 'item:q:option:b']), 'every string with base text, in reading order; empty ones are left out')
+  ok(J(progress(d, 'de')) === J({ done: 1, total: 5 }), 'progress counts the translated strings')
+  ok(setEntry(d, 'de', 'item:q:option:r', 'Rot') && (d.pages[0].items[0].tr as any).de.options.r === 'Rot', 'setEntry writes an option translation')
+  ok(setEntry(d, 'de', 'title', 'Titel') && (d.tr as any).de.title === 'Titel', 'and a form string')
+  ok(!setEntry(d, 'de', 'item:q:option:zz', 'x') && !setEntry(d, 'de', 'item:nope:label', 'x') && !setEntry(d, 'de', 'item:q:bogus', 'x'), 'a key the form does not have changes nothing')
+  ok(!setEntry(d, '__proto__', 'title', 'x') && Object.getPrototypeOf(d.tr) === Object.prototype, 'nor does a language that is not a code')
+  setEntry(d, 'de', 'item:q:option:r', '')
+  setEntry(d, 'de', 'item:q:label', ' ')
+  ok(d.pages[0].items[0].tr === undefined, 'clearing the last translation of an item removes its tr entirely')
+  setEntry(d, 'de', 'title', '')
+  ok(d.tr === undefined, 'and of the form')
+}
+
+H('content languages: adding, removing, and the JSON hand-off')
+{
+  const d = one([{ id: 'q', type: 'choice', label: 'Colour', options: opts('r') }])
+  ok(addLanguage(d, 'de', 'en') && J(d.languages) === J(['en', 'de']), 'the first language added names the base too')
+  ok(!addLanguage(d, 'DE', 'en') && !addLanguage(d, 'not a code', 'en'), 'a language already there, or not a code, is refused')
+  ok(addLanguage(d, 'fr', 'xx') && J(d.languages) === J(['en', 'de', 'fr']), 'later ones are appended; the base stays')
+  setEntry(d, 'de', 'item:q:label', 'Farbe')
+  setEntry(d, 'fr', 'item:q:label', 'Couleur')
+  const json = translationJSON(d, 'de')
+  const parsed = JSON.parse(json)
+  ok(parsed.format === 'bento/form-translation' && parsed.from === 'en' && parsed.to === 'de' && parsed.strings['item:q:label'].source === 'Colour' && parsed.strings['item:q:label'].text === 'Farbe', 'Copy for translation: source and text per key')
+  parsed.strings['item:q:option:r'].text = 'Rot'
+  parsed.strings['item:gone:label'] = { source: 'x', text: 'y' }
+  const res = applyTranslationJSON(d, JSON.stringify(parsed), 'fr')
+  ok(res.ok && res.lang === 'de' && res.applied === 2 && res.skipped === 2, 'Paste translation: the language the JSON names; unknown keys and empty texts skipped and counted')
+  ok(localize(d, 'de').pages[0].items[0].options![0].label === 'Rot', 'and the pasted text shows')
+  ok(applyTranslationJSON(d, JSON.stringify({ 'item:q:label': 'Couleur !' }), 'fr').ok && localize(d, 'fr').pages[0].items[0].label === 'Couleur !', 'a plain key-to-text map reads too')
+  ok(!applyTranslationJSON(d, '{nope', 'de').ok && !applyTranslationJSON(d, '[]', 'de').ok && !applyTranslationJSON(d, JSON.stringify({ format: 'bento/form-translation', to: 'en', strings: {} }), 'de').ok, 'junk, or a translation into the base, is refused')
+  removeLanguage(d, 'de')
+  ok(J(d.languages) === J(['en', 'fr']) && !(d.pages[0].items[0].tr as any).de, 'removing a language drops its translations')
+  removeLanguage(d, 'en')
+  ok(J(d.languages) === J(['en', 'fr']), 'the base cannot be removed')
+  removeLanguage(d, 'fr')
+  ok(d.languages === undefined && d.pages[0].items[0].tr === undefined, 'removing the last other language leaves a form in one language, as it was')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
