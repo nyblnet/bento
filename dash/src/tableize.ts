@@ -15,9 +15,9 @@ import { colToLetters, formatRef, mapNames, mapRefs, quoteSheet, sameSheet, type
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
-import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding } from './promote.ts'
+import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
 import { isErr, recalc } from './formula.ts'
-import type { Patch } from './store.ts'
+import { readCell, type Patch } from './store.ts'
 import { mapStructured } from './a1.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 
@@ -27,11 +27,15 @@ const key = (row: number, col: number): string => formatRef({ row, col, absRow: 
  * Why Format as table refused, for a caller that says it in the reader's
  * language (`message` is the English, for scripts and the rig).
  */
-export type TableizeRefusal = 'not-grid' | 'empty' | 'header-only' | 'no-room' | 'overlap'
+export type TableizeRefusal = 'not-grid' | 'empty' | 'header-only' | 'no-room' | 'overlap' | 'formulas'
 
 export type TableizeResult =
   | { ok: true; patches: Patch[]; findings: PromoteFinding[]; placed: { on: string; r: number; c: number }; id: string }
-  | { ok: false; message: string; findings: PromoteFinding[]; code: TableizeRefusal }
+  | {
+      ok: false; message: string; findings: PromoteFinding[]; code: TableizeRefusal
+      /** code 'formulas': the cells whose formulas would become values, A1 spelling */
+      cells?: string[]
+    }
 
 /**
  * Make `box` on grid `gridId` a table, in place.
@@ -40,10 +44,24 @@ export type TableizeResult =
  * needs the row ABOVE for its header, and that row must be empty across the
  * table's columns — Excel inserts a row there, which would move cells other
  * formulas point at, so this asks for room instead of making it.
+ *
+ * VALUES ARE KEPT EXACTLY. The range is consumed, so every formula elsewhere
+ * that reads it reads the TABLE now: a column is typed only when typing changes
+ * no value in it ('02134' stays text, and a column of 5, "n/a", 7 keeps its
+ * numbers as numbers), otherwise it is a text column holding each value as it
+ * was (`keepValues`).
+ *
+ * FORMULAS. A column whose every cell is the same row-relative formula becomes
+ * a calculated column, as in Excel. Any OTHER formula in the range — one that
+ * reads outside it (a `$F$1` rate, a running total), or differs from row to row
+ * — cannot stay a live formula in a placed table (placedsource.ts, KNOWN
+ * LIMIT). It is never frozen silently: without `freeze` this REFUSES with code
+ * 'formulas' and the cells, so the caller can ask; with `freeze: true` those
+ * cells keep the value they compute now and a finding names them.
  */
 export function formatAsTable(
   doc: DashDoc, gridId: string, box: CellBox,
-  opts: { sheetId: string; name: string; header?: boolean | 'auto'; at?: string },
+  opts: { sheetId: string; name: string; header?: boolean | 'auto'; at?: string; freeze?: boolean },
 ): TableizeResult {
   const grid = doc.sheets.find((s) => s.id === gridId)
   if (!grid || grid.kind !== 'canvas') return { ok: false, findings: [], code: 'not-grid', message: 'Only a range on a sheet can become a table.' }
@@ -60,42 +78,53 @@ export function formatAsTable(
     sheetId: opts.sheetId, name: opts.name, header: opts.header ?? 'auto', from: g.name, at: opts.at,
   })
   let res = promote(g.cells)
+  let source = g.cells
   if (!res.ok) {
     return { ...res, code: /^Every cell/.test(res.message) ? 'empty' : 'header-only' }
   }
-  // FORMULAS. A column whose every cell holds the same formula became ONE
-  // column formula — Excel's calculated column, and it computes placed. A
-  // formula that differs from row to row would be a per-cell override, and a
-  // placed table reads an override in its OWN coordinates (placedsource.ts,
-  // KNOWN LIMIT): it would show its stored value, which promote leaves empty.
-  // So those cells keep the VALUE they computed, the finding says so, and one
-  // ⌘Z brings the formulas back (docs/DECISIONS.md, 2026-12-21).
-  if (res.sheet.cells && Object.values(res.sheet.cells).some((o) => typeof o?.f === 'string')) {
+  // FORMULAS that cannot stay formulas: everything not lifted into a
+  // calculated column — per-cell ones (a placed table would read them in its
+  // own coordinates and show a stale value), ones promote dropped because they
+  // read outside the range, and a formula in the header row (a column name is
+  // text, as in Excel).
+  {
     const left = res.used.left
     const lifted = new Set(res.sheet.columns.flatMap((c, i) => (c.formula ? [left + i] : [])))
     const firstBody = res.header ? res.used.top + 1 : res.used.top
-    const frozen: Record<string, CanvasCell> = { ...g.cells }
-    let n = 0
-    for (let row = firstBody; row <= res.used.bottom; row++) {
+    const lost: string[] = []
+    for (let row = res.used.top; row <= res.used.bottom; row++) {
       for (let col = res.used.left; col <= res.used.right; col++) {
-        const k = key(row, col)
-        const cell = g.cells[k]
-        if (lifted.has(col) || typeof cell?.f !== 'string') continue
-        const { f: _f, ...rest } = cell
-        const v = computed?.get(cellKey(row, col))
-        frozen[k] = { ...rest, v: isErr(v) ? v.code : v ?? null }
-        n++
+        if (typeof g.cells[key(row, col)]?.f !== 'string') continue
+        if (row >= firstBody && lifted.has(col)) continue
+        lost.push(key(row, col))
       }
     }
-    const again = promote(frozen)
-    if (again.ok) {
+    if (lost.length && !opts.freeze) {
+      return {
+        ok: false, code: 'formulas', cells: lost, findings: res.findings,
+        message: `${lost.length} formula${lost.length === 1 ? '' : 's'} in the range (${lost.slice(0, 4).join(', ')}${lost.length > 4 ? ', …' : ''}) cannot stay ${lost.length === 1 ? 'a formula' : 'formulas'} in a table: a table's formula belongs to its whole column and reads only its own row. Nothing was changed.`,
+      }
+    }
+    if (lost.length) {
+      const frozen: Record<string, CanvasCell> = { ...g.cells }
+      for (const k of lost) {
+        const { f: _f, ...rest } = g.cells[k]
+        const p = posOfKey(k)
+        const v = computed?.get(cellKey(p.row, p.col))
+        frozen[k] = { ...rest, v: isErr(v) ? v.code : v ?? null }
+      }
+      const again = promote(frozen)
+      if (!again.ok) return { ...again, code: 'header-only' }
       res = again
+      source = frozen
+      const n = lost.length
       res.findings.push({
         severity: 'suspicious', code: 'formula-valued',
-        message: `${n} formula${n === 1 ? '' : 's'} that differ${n === 1 ? 's' : ''} from row to row ${n === 1 ? 'was' : 'were'} kept as the value${n === 1 ? '' : 's'} computed: a table's formula belongs to its whole column. Undo brings ${n === 1 ? 'it' : 'them'} back.`,
+        message: `${n} formula${n === 1 ? '' : 's'} (${lost.slice(0, 4).join(', ')}${n > 4 ? ', …' : ''}) ${n === 1 ? 'was' : 'were'} replaced by the value${n === 1 ? '' : 's'} computed now: a table's formula belongs to its whole column. Undo brings ${n === 1 ? 'it' : 'them'} back; Convert to range does not.`,
       })
     }
   }
+  keepValues(res, source)
   const { used } = res
   let r = used.top
   if (!res.header) {
@@ -126,13 +155,65 @@ export function formatAsTable(
     ok: true,
     id: sheet.id,
     // in place, so the copy's reassurance ("the range is unchanged") is false here
-    findings: res.findings.filter((f) => f.code !== 'copy-not-move'),
+    findings: res.findings.filter((f) => f.code !== 'copy-not-move' && f.code !== 'formula-dropped'),
     placed,
     patches: [
       { op: 'setSheet', id: sheet.id, sheet, at },
       ...(Object.keys(cleared).length ? [{ op: 'setCanvasCells', sheet: gridId, cells: cleared } as Patch] : []),
     ],
   }
+}
+
+/**
+ * Make every non-formula column of `res` hold EXACTLY what its cells held.
+ *
+ * promote.ts types a column for a COPY, where coercing is a fair reading of
+ * the data and the originals stay on the spreadsheet. In place there is no
+ * original: the table is what every formula reads. So a column keeps the type
+ * promote inferred only when that type changes no value; otherwise it is a
+ * text column whose stored values are the cells' own (numbers stay numbers,
+ * so =SUM over it still adds them; '02134' stays '02134'). `source` is the
+ * cell map the final promote read, formulas already frozen to values.
+ */
+function keepValues(res: Extract<PromoteResult, { ok: true }>, source: Record<string, CanvasCell>): void {
+  const { used, sheet } = res
+  const firstBody = res.header ? used.top + 1 : used.top
+  const n = used.bottom - firstBody + 1
+  sheet.columns.forEach((col, i) => {
+    if (typeof col.formula === 'string' && col.formula.trim()) return
+    const orig: unknown[] = []
+    for (let r = 0; r < n; r++) {
+      const cell = source[key(firstBody + r, used.left + i)]
+      const v = cell && 'v' in cell ? cell.v : null
+      orig.push(v === undefined || v === '' ? null : v)
+    }
+    const same = orig.every((v, r) => {
+      const got = readCell(sheet.data[col.id], r)
+      return got === v || (v === null && got == null)
+    })
+    if (same) return
+    let sample = ''
+    orig.some((v, r) => {
+      const got = readCell(sheet.data[col.id], r)
+      if (got === v || (v === null && got == null)) return false
+      sample = `${JSON.stringify(v)} would have read ${got == null ? 'blank' : JSON.stringify(got)}`
+      return true
+    })
+    const was = col.type
+    col.type = 'text'
+    delete col.parsed
+    delete col.failed
+    sheet.data[col.id] = { enc: 'raw', v: orig as Array<string | number | boolean | null> }
+    res.findings = res.findings.filter((f) => !(f.column === col.name && (f.code === 'coerce-failed' || f.code === 'date-ambiguous')))
+    res.findings.push({
+      severity: 'note', code: 'values-kept', column: col.name,
+      message: `"${col.name}" is a text column holding every value exactly as it was: as ${was} it would have changed (${sample}).`,
+    })
+  })
+  // Promote's "the error is still on the sheet": in place a calculated column
+  // computes its error again, live, as the cells did.
+  res.findings = res.findings.filter((f) => f.code !== 'formula-error'
+    || !sheet.columns.some((c) => c.name === f.column && typeof c.formula === 'string'))
 }
 
 const isBlank = (c: CanvasCell | undefined): boolean =>
@@ -315,11 +396,24 @@ function columnFormulaToA1(t: TableSheet, expr: string, anchor: { r: number; c: 
     if (/^(TRUE|FALSE)$/i.test(name)) continue
     if (colAt(name) < 0) unknown = true
   }
+  // A column called Q1, FY2024 or Tax1 is spelled bare in the expression, and
+  // the scanner reads it as a CELL ADDRESS, so mapNames never sees it. Emitted
+  // unchanged it would point the grid formula at cell Q1 — a wrong number that
+  // looks right. Every address-shaped word must be a column of this table, and
+  // is translated like any other name; one that is not makes the column keep
+  // its values instead.
+  mapRefs(expr, (u: RefUnit) => {
+    if (u.sheet || u.to || colAt(u.text) < 0) unknown = true
+    return u.text
+  })
   if (unknown) return null
   return (row: number) => {
     const cell = (name: string) => `${colToLetters(anchor.c + colAt(name))}${row + 1}`
-    let out = expr.replace(/\[([^\]]+)\]/g, (_, name: string) => cell(name))
+    // addresses first: the cells written next are addresses too, and must not
+    // be read back as column names
+    let out = mapRefs(expr, (u: RefUnit) => cell(u.text))
     out = mapNames(out, (w) => (/^(TRUE|FALSE)$/i.test(w) ? w : cell(w)))
+    out = out.replace(/\[([^\]]+)\]/g, (_, name: string) => cell(name))
     return `=${out}`
   }
 }

@@ -175,6 +175,48 @@ try {
   await page.waitForTimeout(80)
   ok((await tables()).length === 0, 'Cancel makes nothing')
 
+  // ---- formulas a table cannot keep live are never frozen without asking
+  await page.evaluate(() => window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, sheets: [{ id: window.__gridId, name: 'Grid', kind: 'canvas', cells: {
+    A1: { v: 'Item' }, B1: { v: 'Qty' }, C1: { v: 'Cost' },
+    A2: { v: 'Tea' }, B2: { v: 10 }, C2: { f: '=B2*$F$1' },
+    A3: { v: 'Jam' }, B3: { v: 20 }, C3: { f: '=B3*$F$1' },
+    F1: { v: 0.5 }, H1: { f: '=C2+C3' },
+  } }] })))
+  await page.locator('.dx-tab', { hasText: 'Grid' }).first().click()
+  await page.waitForTimeout(150)
+  const rated = await cells()
+  await pick('B2')
+  await page.keyboard.press(`${mod}+t`)
+  await page.waitForSelector('.dx-about', { timeout: 2000 }).catch(() => {})
+  await page.locator('.dx-about button', { hasText: 'Create table' }).click()
+  await page.waitForTimeout(150)
+  const ask = await page.evaluate(() => document.querySelector('.dx-about')?.textContent ?? '')
+  ok(/can’t stay formulas in a table: C2, C3/.test(ask) && /Keep values/.test(ask),
+    `a $F$1 rate formula: a second question names C2, C3 and offers Keep values (${ask.slice(0, 120)})`)
+  await page.locator('.dx-about button', { hasText: 'Cancel' }).click()
+  await page.waitForTimeout(100)
+  ok((await tables()).length === 0 && canon(await cells()) === canon(rated), 'Cancel: no table, every cell and formula as it was')
+  await page.keyboard.press(`${mod}+t`)
+  await page.waitForSelector('.dx-about', { timeout: 2000 }).catch(() => {})
+  await page.locator('.dx-about button', { hasText: 'Create table' }).click()
+  await page.waitForTimeout(150)
+  await page.locator('.dx-about button', { hasText: 'Keep values' }).click()
+  await page.waitForTimeout(200)
+  ok((await tables()).length === 1 && await text('H1') === '15', `Keep values: the table is made, and =C2+C3 still reads 15 (${await text('H1')})`)
+  await page.keyboard.press(`${mod}+z`)
+  await page.waitForTimeout(150)
+  ok((await tables()).length === 0 && canon(await cells()) === canon(rated), 'ONE ctrl+Z: the formulas are back')
+
+  // ---- a mixed number/text column keeps every value, so =SUM over it holds
+  await page.evaluate(() => window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, sheets: [{ id: window.__gridId, name: 'Grid', kind: 'canvas', cells: {
+    A1: { v: 'V' }, A2: { v: 5 }, A3: { v: 'n/a' }, A4: { v: 7 }, F1: { f: '=SUM(A2:A4)' },
+  } }] })))
+  await page.locator('.dx-tab', { hasText: 'Grid' }).first().click()
+  await page.waitForTimeout(150)
+  const mixed = await page.evaluate(() => window.bento.formatAsTable({ range: 'A1:A4', header: true }))
+  await page.waitForTimeout(150)
+  ok(mixed.ok && await text('F1') === '12' && await text('A3') === 'n/a', `5, "n/a", 7 as a table: =SUM still 12, A3 still n/a (${await text('F1')}, ${await text('A3')})`)
+
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
 } finally {
   await browser.close()

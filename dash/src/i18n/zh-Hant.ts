@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.": "這些公式在表格中無法保持為公式：{cells}。表格的公式屬於整欄，且只讀取自己所在的列。",
+  "Keep the values they compute now instead? Undo brings the formulas back; Convert to range does not.": "改為保留它們現在計算出的值？復原可還原公式；轉換為範圍則不行。",
+  "Keep values": "保留值",
   "Format the selection as a table": "將選取範圍格式化為表格",
   "A table can’t overlap another table.": "表格不能與另一個表格重疊。",
   "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "此範圍沒有標題列，且其上方的列不是空的。請加入一列欄名，或在範圍上方留出空間。",

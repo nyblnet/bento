@@ -164,7 +164,11 @@ console.log('\nformulas inside the range: a column of one shape stays a formula,
     } } as CanvasSheet],
   } as unknown as DashDoc
   ok(val(d, 'g', 'F1') === 13, `CONTROL: before, =SUM(D2:D3) reads 3 + 10 = 13 (got ${val(d, 'g', 'F1')})`)
-  const r = formatAsTable(d, 'g', box('A1', 'D3'), { sheetId: 'tt', name: 'Table1', header: true })
+  // Formulas that cannot stay formulas are never frozen without being asked.
+  const asked = formatAsTable(d, 'g', box('A1', 'D3'), { sheetId: 'tt', name: 'Table1', header: true })
+  ok(!asked.ok && asked.code === 'formulas' && asked.cells?.join() === 'D2,D3',
+    `without consent, formulas that would become values REFUSE, naming the cells (got ${asked.ok ? 'ok' : `${asked.code} ${asked.cells}`})`)
+  const r = formatAsTable(d, 'g', box('A1', 'D3'), { sheetId: 'tt', name: 'Table1', header: true, freeze: true })
   ok(r.ok, `formatAsTable succeeds (${r.ok ? '' : r.message})`)
   const after = apply(d, r.ok ? r.patches : [])
   const tt = after.sheets.find((s) => s.id === 'tt') as TableSheet
@@ -176,10 +180,114 @@ console.log('\nformulas inside the range: a column of one shape stays a formula,
     'formulas that differ row to row are NOT per-cell overrides (a placed table would read those in its own coordinates)')
   ok(val(after, 'g', 'G2') === 3 && val(after, 'g', 'G3') === 10 && val(after, 'g', 'F1') === 13,
     `…they keep the values they computed, so =D2, =D3 and =SUM(D2:D3) still read 3, 10, 13 (got ${val(after, 'g', 'G2')}, ${val(after, 'g', 'G3')}, ${val(after, 'g', 'F1')})`)
-  ok(r.ok && r.findings.some((f) => f.code === 'formula-valued' && /2 formulas/.test(f.message)),
-    'and a finding says two formulas were kept as values, and that undo brings them back')
+  ok(r.ok && r.findings.some((f) => f.code === 'formula-valued' && /2 formulas \(D2, D3\)/.test(f.message) && /Undo brings them back/.test(f.message)),
+    'and a finding names the two formulas kept as values, and says undo brings them back')
+  ok(r.ok && !r.findings.some((f) => /still on the spreadsheet|still on the sheet/.test(f.message)),
+    'no finding claims an original is "still on the spreadsheet": in place, the range was consumed')
   ok(r.ok && !r.findings.some((f) => f.code === 'copy-not-move'), 'no "the range is unchanged" reassurance: in place, it is not')
   ok(r.ok && r.id === 'tt', 'the result names the new table')
+}
+
+console.log('\nvalues are kept EXACTLY: the table is what every formula reads now')
+{
+  const grid = (cells: Record<string, CanvasCell>) => ({
+    format: 'bento/dash', version: 1, docId: 'd', title: 't',
+    sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells } as CanvasSheet],
+  } as unknown as DashDoc)
+  // A mixed number/text column: as a COPY, promote types it number and blanks
+  // "n/a"; in place that would leave =SUM reading strings, or nothing.
+  const mixed = grid({ A1: { v: 'V' }, A2: { v: 5 }, A3: { v: 'n/a' }, A4: { v: 7 }, F1: { f: '=SUM(A2:A4)' }, F2: { f: '=A3' } })
+  ok(val(mixed, 'g', 'F1') === 12, `CONTROL: =SUM(A2:A4) over 5, "n/a", 7 is 12 (got ${val(mixed, 'g', 'F1')})`)
+  const m = formatAsTable(mixed, 'g', box('A1', 'A4'), { sheetId: 'm', name: 'Table1', header: true })
+  const ma = apply(mixed, m.ok ? m.patches : [])
+  ok(val(ma, 'g', 'F1') === 12 && val(ma, 'g', 'F2') === 'n/a',
+    `a mixed column keeps every value: =SUM still 12, =A3 still "n/a" (got ${val(ma, 'g', 'F1')}, ${JSON.stringify(val(ma, 'g', 'F2'))})`)
+  ok(m.ok && m.findings.some((f) => f.code === 'values-kept' && f.column === 'V'), 'and a finding says the column holds its values as they were')
+  // Leading zeros: '02134' is text a person typed, not the number 2134.
+  const zips = grid({ A1: { v: 'Zip' }, A2: { v: '02134' }, A3: { v: '00501' }, B1: { v: 'Code' }, B2: { v: '007' }, B3: { v: '010' },
+    F1: { f: '=A2' }, F2: { f: '=LEN(A2)' }, F3: { f: '=B2' } })
+  const z = formatAsTable(zips, 'g', box('A1', 'B3'), { sheetId: 'z', name: 'Table1', header: true })
+  const za = apply(zips, z.ok ? z.patches : [])
+  ok(val(za, 'g', 'F1') === '02134' && val(za, 'g', 'F2') === 5 && val(za, 'g', 'F3') === '007',
+    `leading zeros survive: =A2 "02134", =LEN(A2) 5, =B2 "007" (got ${JSON.stringify([val(za, 'g', 'F1'), val(za, 'g', 'F2'), val(za, 'g', 'F3')])})`)
+  // …and Convert to range writes back exactly what was there.
+  const mb = convertToRange(ma, 'm')
+  const mback = byId(apply(ma, mb.ok ? mb.patches : []), 'g')
+  ok(mback.cells.A2?.v === 5 && mback.cells.A3?.v === 'n/a' && mback.cells.A4?.v === 7,
+    `round trip: 5, "n/a", 7 come back as 5, "n/a", 7 (got ${JSON.stringify([mback.cells.A2?.v, mback.cells.A3?.v, mback.cells.A4?.v])})`)
+  const zb = convertToRange(za, 'z')
+  const zback = byId(apply(za, zb.ok ? zb.patches : []), 'g')
+  ok(zback.cells.A2?.v === '02134' && zback.cells.B2?.v === '007', `round trip: "02134" and "007" stay text (got ${JSON.stringify([zback.cells.A2?.v, zback.cells.B2?.v])})`)
+  // CONTROL: a clean numeric column is still typed number.
+  const clean = formatAsTable(grid({ A1: { v: 'N' }, A2: { v: 1 }, A3: { v: 2 } }), 'g', box('A1', 'A3'), { sheetId: 'n', name: 'T', header: true })
+  const cs = clean.ok ? (clean.patches[0] as { sheet: TableSheet }).sheet : null
+  ok(cs?.columns[0].type === 'number', `CONTROL: a column of numbers is still a number column (got ${cs?.columns[0].type})`)
+}
+
+console.log('\nformulas that read OUTSIDE the range are not frozen silently')
+{
+  const d = {
+    format: 'bento/dash', version: 1, docId: 'd', title: 't',
+    sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells: {
+      A1: { v: 'Item' }, B1: { v: 'Qty' }, C1: { v: 'Cost' },
+      A2: { v: 'Tea' }, B2: { v: 10 }, C2: { f: '=B2*$F$1' },
+      A3: { v: 'Jam' }, B3: { v: 20 }, C3: { f: '=B3*$F$1' },
+      F1: { v: 0.5 }, Z1: { f: '=C2+C3' },
+    } } as CanvasSheet],
+  } as unknown as DashDoc
+  const r = formatAsTable(d, 'g', box('A1', 'C3'), { sheetId: 't', name: 'Table1', header: true })
+  ok(!r.ok && r.code === 'formulas' && r.cells?.join() === 'C2,C3' && /Nothing was changed/.test(r.message),
+    `a $F$1 rate formula: refused, naming C2 and C3 (got ${r.ok ? 'ok' : `${r.code} ${r.cells}`})`)
+  const f = formatAsTable(d, 'g', box('A1', 'C3'), { sheetId: 't', name: 'Table1', header: true, freeze: true })
+  ok(f.ok && f.findings.some((x) => x.code === 'formula-valued' && /C2, C3/.test(x.message) && /Convert to range does not/.test(x.message))
+    && !f.findings.some((x) => /still on the spreadsheet/.test(x.message)),
+    'with consent they become values, and the finding names them and says what undo does — no "the original is still there"')
+  // A running total differs by row: the same refusal.
+  const run = {
+    ...d, sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells: {
+      A1: { v: 'N' }, B1: { v: 'Run' }, A2: { v: 1 }, B2: { f: '=A2' }, A3: { v: 2 }, B3: { f: '=B2+A3' }, A4: { v: 3 }, B4: { f: '=B3+A4' },
+    } } as CanvasSheet],
+  } as unknown as DashDoc
+  const rr = formatAsTable(run, 'g', box('A1', 'B4'), { sheetId: 't', name: 'Table1', header: true })
+  ok(!rr.ok && rr.code === 'formulas', `a running total: refused, not frozen (got ${rr.ok ? 'ok' : rr.code})`)
+}
+
+console.log('\nConvert to range: a calculated column over columns NAMED like addresses (Q1, FY2024)')
+{
+  const d = {
+    format: 'bento/dash', version: 1, docId: 'd', title: 't',
+    sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells: {
+      H1: { v: 'FY2024' }, I1: { v: 'FY2025' }, J1: { v: 'Growth' },
+      H2: { v: 100 }, I2: { v: 130 }, J2: { f: '=I2-H2' },
+      H3: { v: 200 }, I3: { v: 240 }, J3: { f: '=I3-H3' },
+      F2: { f: '=SUM(J2:J3)' },
+      FY2024: { v: 999 },
+    } } as CanvasSheet],
+  } as unknown as DashDoc
+  ok(val(d, 'g', 'F2') === 70, `CONTROL: =SUM(J2:J3) is 70 (got ${val(d, 'g', 'F2')})`)
+  const r = formatAsTable(d, 'g', box('H1', 'J3'), { sheetId: 't', name: 'Table1', header: true })
+  const on = apply(d, r.ok ? r.patches : [])
+  const growth = (on.sheets.find((s) => s.id === 't') as TableSheet | undefined)?.columns.find((c) => c.name === 'Growth')
+  ok(typeof growth?.formula === 'string' && val(on, 'g', 'F2') === 70, `CONTROL: it lifts to a calculated column and still reads 70 (${growth?.formula})`)
+  const c = convertToRange(on, 't')
+  const after = apply(on, c.ok ? c.patches : [])
+  const g = byId(after, 'g')
+  ok(g.cells.J2?.f === '=I2-H2' && g.cells.J3?.f === '=I3-H3', `FY2025-FY2024 becomes =I2-H2, not =FY2025-FY2024 (got ${g.cells.J2?.f}, ${g.cells.J3?.f})`)
+  ok(val(after, 'g', 'F2') === 70, `=SUM(J2:J3) still reads 70 (got ${val(after, 'g', 'F2')})`)
+  // Q1/Q2/Total, the reviewer's other spelling, with the header row at the top.
+  const q = {
+    ...d, sheets: [{ id: 'g', name: 'Grid', kind: 'canvas', cells: {
+      A1: { v: 'Q1' }, B1: { v: 'Q2' }, C1: { v: 'Total' },
+      A2: { v: 1 }, B2: { v: 2 }, C2: { f: '=A2+B2' }, A3: { v: 3 }, B3: { v: 4 }, C3: { f: '=A3+B3' },
+      E1: { f: '=C2+C3' },
+    } } as CanvasSheet],
+  } as unknown as DashDoc
+  const qr = formatAsTable(q, 'g', box('A1', 'C3'), { sheetId: 't', name: 'Table1', header: true })
+  const qon = apply(q, qr.ok ? qr.patches : [])
+  const qc = convertToRange(qon, 't')
+  const qafter = apply(qon, qc.ok ? qc.patches : [])
+  ok(byId(qafter, 'g').cells.C2?.f === '=A2+B2' && val(qafter, 'g', 'E1') === 10,
+    `Total = Q1+Q2 comes back as =A2+B2 and =C2+C3 is still 10 (got ${byId(qafter, 'g').cells.C2?.f}, ${val(qafter, 'g', 'E1')})`)
 }
 
 console.log('\nrefusals carry a code the UI words in the reader\'s language')
@@ -292,13 +400,74 @@ console.log('\ncollab: Format as table against a concurrent edit converges')
   const cellsOf = (r: Rep) => canon(byId(r.doc, 'g').cells)
   ok(cellsOf(A) === cellsOf(B) && byId(B.doc, 'g').cells.B3?.v === 'Tea' && byId(B.doc, 'g').cells.C2?.v === 'Price',
     'Convert to range: the plain cells, header row included, reach the peer exactly')
-  // KNOWN, NOT THIS CHANGE'S (reported with the PR): removing a sheet is a
-  // `setSheet` with no sheet, which the engine ships only as a snapshot, and a
-  // snapshot carries no tombstone — so the PEER keeps the table, drawn over
-  // the cells that came back (a sheet added then removed this way; the tab
-  // strip's Delete takes the same path, unverified here). Printed,
-  // not asserted, until the sync engine mints sheetIns/sheetDel for setSheet.
-  console.log(`  note  the peer ${B.doc.sheets.some((s) => s.id === 'inv') ? 'still holds' : 'dropped'} the removed table (sheet removal by snapshot)`)
+  // Removing a sheet is a TOMBSTONE now (crdt.ts `setSheet`): a snapshot
+  // carried none, so the peer kept the table drawn over the cells that came
+  // back, and its next snapshot resurrected it on the converting replica.
+  ok(!B.doc.sheets.some((s) => s.id === 'inv'), 'Convert to range: the PEER drops the table too')
+  // B's next sheet insert still travels as a snapshot; it must not bring the
+  // converted table back on A.
+  A.receive(B.commit([{ op: 'setCanvasCells', sheet: 'g', cells: { I1: { v: 'n' }, H2: { v: 'x' }, I2: { v: 1 } } } as Patch]))
+  const made2 = formatAsTable(B.doc, 'g', box('H1', 'I2'), { sheetId: 't2', name: 'Table2', header: true })
+  ok(made2.ok, `CONTROL: the peer can format another block (${made2.ok ? '' : made2.message})`)
+  const ob2 = B.commit(made2.ok ? made2.patches : [])
+  ok(!!ob2.snap, 'CONTROL: a new sheet still travels as a whole-state snapshot')
+  A.receive(ob2)
+  ok(!A.doc.sheets.some((s) => s.id === 'inv') && A.doc.sheets.some((s) => s.id === 't2'),
+    `the peer's snapshot does NOT resurrect the converted table on A (inv ${A.doc.sheets.some((s) => s.id === 'inv')}, t2 ${A.doc.sheets.some((s) => s.id === 't2')})`)
+  ok(A.fp() === B.fp(), 'and the two workbooks are identical')
+}
+
+console.log('\ncollab: undo of Format as table, and undo of Convert to range, converge')
+{
+  const { DashSync, committable } = await import('../dash/src/sync/crdt.ts')
+  const { Store } = await import('../dash/src/store.ts')
+  type Patch = import('../dash/src/store.ts').Patch
+  type Msg = { ops: unknown[]; snap?: { doc: DashDoc; state: unknown } }
+  // As sync/session.ts wires it: the store's beforePatch/afterPatch hooks, so
+  // undo and redo go through the same op minting as a commit.
+  const rep = (actor: string) => {
+    const store = new Store(invoice())
+    const state = new DashSync(actor)
+    state.adopt(store.doc)
+    const out: Msg[] = []
+    let ops: unknown[] = []
+    const s = store as unknown as { beforePatch(fn: (p: Patch[]) => Patch[]): void; afterPatch(fn: () => void): void }
+    s.beforePatch((patches) => { const list = patches.filter((p) => committable(store.doc, p)); ops = state.local(store.doc, list); return list })
+    s.afterPatch(() => {
+      state.settle(store.doc)
+      const m: Msg = { ops }
+      if (state.unsynced) { state.unsynced = false; m.snap = { doc: clone(store.doc), state: clone(state.toJSON()) } }
+      out.push(m)
+    })
+    const receive = (m: Msg) => {
+      state.apply(store.doc, m.ops as never)
+      if (m.snap) state.mergeSnapshot(store.doc, clone(m.snap.doc), clone(m.snap.state) as never)
+      state.settle(store.doc)
+    }
+    const fp = () => {
+      const d = clone(store.doc) as unknown as { sheets: Array<{ id: string }>; modified?: string }
+      delete d.modified
+      d.sheets.sort((a, b) => (a.id < b.id ? -1 : 1))
+      return canon(d)
+    }
+    return { store, out, receive, fp, has: (id: string) => store.doc.sheets.some((x) => x.id === id) }
+  }
+  const A = rep('A'), B = rep('B')
+  const flush = () => { for (const m of A.out.splice(0)) B.receive(m); for (const m of B.out.splice(0)) A.receive(m) }
+  const made = formatAsTable(A.store.doc, 'g', box('B2', 'C5'), { sheetId: 'inv', name: 'Table1', header: true })
+  A.store.commit(made.ok ? made.patches : []); flush()
+  ok(B.has('inv') && A.fp() === B.fp(), 'Format as table reaches the peer')
+  A.store.undo(); flush()
+  ok(!A.has('inv') && !B.has('inv') && byId(B.store.doc, 'g').cells.B3?.v === 'Tea' && A.fp() === B.fp(),
+    `⌘Z of Format as table: the table is gone on BOTH, the cells are back (A ${A.has('inv')}, B ${B.has('inv')})`)
+  A.store.redo(); flush()
+  ok(A.has('inv') && B.has('inv') && A.fp() === B.fp(), `redo brings it back on both (A ${A.has('inv')}, B ${B.has('inv')})`)
+  const conv = convertToRange(A.store.doc, 'inv')
+  A.store.commit(conv.ok ? conv.patches : []); flush()
+  ok(!A.has('inv') && !B.has('inv') && A.fp() === B.fp(), 'Convert to range converges')
+  A.store.undo(); flush()
+  ok(A.has('inv') && B.has('inv') && A.fp() === B.fp(),
+    `⌘Z of Convert to range: a sheet buried by a tombstone comes back on both (A ${A.has('inv')}, B ${B.has('inv')})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

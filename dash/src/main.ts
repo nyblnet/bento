@@ -2589,8 +2589,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     addComment: () => comments.commentOnSelection(),
     /** Place a new table on a grid: `{ on?, at?: 'C3', name?, columns?, rows?, totals?, data? }`. */
     placeTable: (args?: PlaceTableArgs) => placeTable(store, grid, args),
-    /** Format as table: `{ range?: 'A1:C4', header?: boolean }` (default the selection, header guessed). */
-    formatAsTable: (args?: { range?: string; header?: boolean }) => scriptFormatAsTable(store, grid, args),
+    /** Format as table: `{ range?: 'A1:C4', header?: boolean, freeze?: boolean }` (default the selection, header guessed; `freeze` agrees to formulas a table cannot keep becoming values). */
+    formatAsTable: (args?: { range?: string; header?: boolean; freeze?: boolean }) => scriptFormatAsTable(store, grid, args),
     /** Convert to range: the table's name or id. */
     convertToRange: (table: string) => commitConvertToRange(store, table),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),

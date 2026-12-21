@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.": "これらの数式はテーブル内では数式のままにできません: {cells}。テーブルの数式は列全体に属し、自分の行だけを参照します。",
+  "Keep the values they compute now instead? Undo brings the formulas back; Convert to range does not.": "代わりに現在の計算値を残しますか？元に戻すと数式は戻りますが、範囲に変換では戻りません。",
+  "Keep values": "値を残す",
   "Format the selection as a table": "選択範囲をテーブルとして書式設定",
   "A table can’t overlap another table.": "テーブルを別のテーブルと重ねることはできません。",
   "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "この範囲には見出し行がなく、その上の行も空ではありません。列名の行を追加するか、範囲の上に空きを作ってください。",

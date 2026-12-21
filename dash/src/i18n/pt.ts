@@ -20,6 +20,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.": "Estas fórmulas não podem continuar sendo fórmulas em uma tabela: {cells}. A fórmula de uma tabela pertence à coluna inteira e lê apenas a própria linha.",
+  "Keep the values they compute now instead? Undo brings the formulas back; Convert to range does not.": "Manter em vez disso os valores que elas calculam agora? Desfazer traz as fórmulas de volta; Converter em intervalo não.",
+  "Keep values": "Manter valores",
   "Format the selection as a table": "Formatar a seleção como tabela",
   "A table can’t overlap another table.": "Uma tabela não pode se sobrepor a outra tabela.",
   "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "Este intervalo não tem linha de cabeçalho, e a linha acima dele não está vazia. Adicione uma linha com os nomes das colunas ou abra espaço acima do intervalo.",

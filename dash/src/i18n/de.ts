@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.": "Diese Formeln können in einer Tabelle keine Formeln bleiben: {cells}. Die Formel einer Tabelle gehört zu ihrer ganzen Spalte und liest nur ihre eigene Zeile.",
+  "Keep the values they compute now instead? Undo brings the formulas back; Convert to range does not.": "Stattdessen die Werte behalten, die sie jetzt berechnen? Rückgängig stellt die Formeln wieder her; In Bereich konvertieren nicht.",
+  "Keep values": "Werte behalten",
   "Format the selection as a table": "Auswahl als Tabelle formatieren",
   "A table can’t overlap another table.": "Eine Tabelle kann keine andere Tabelle überlappen.",
   "This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.": "Dieser Bereich hat keine Kopfzeile, und die Zeile darüber ist nicht leer. Fügen Sie eine Zeile mit Spaltennamen hinzu oder schaffen Sie Platz über dem Bereich.",

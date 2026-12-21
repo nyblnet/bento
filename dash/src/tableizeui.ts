@@ -35,12 +35,13 @@ export interface TableizeHost {
 }
 
 /** Why Format as table was refused, in words. */
-export function refusalText(code: TableizeRefusal): string {
+export function refusalText(code: TableizeRefusal, cells: string[] = []): string {
   switch (code) {
     // Excel's own sentence, cut to the one case a dash grid can hold.
     case 'overlap': return t('A table can’t overlap another table.')
     case 'no-room': return t('This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.')
     case 'header-only': return t('A table needs a row of data under its header. Untick “My table has headers” to use this row as data.')
+    case 'formulas': return t('These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.', { cells: cells.join(', ') || '…' })
     case 'not-grid': return problemText('no-host')
     default: return problemText('bad-anchor')
   }
@@ -62,14 +63,18 @@ export function tableBox(doc: DashDoc, cv: CanvasSheet, b: CellBox): CellBox | n
   return trimBox(v, box) ? box : null
 }
 
-/** Commit Format as table over `box`. Never asks. */
-export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, header: boolean | 'auto'):
-  { ok: true; id: string; name: string; findings: PromoteFinding[] } | { ok: false; code: TableizeRefusal | 'read-only'; message: string } {
+/**
+ * Commit Format as table over `box`. Never asks: formulas that would become
+ * values refuse with code 'formulas' (and the cells) unless `freeze` says the
+ * reader already agreed.
+ */
+export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, header: boolean | 'auto', freeze = false):
+  { ok: true; id: string; name: string; findings: PromoteFinding[] } | { ok: false; code: TableizeRefusal | 'read-only'; message: string; cells?: string[] } {
   if (store.readOnly) return { ok: false, code: 'read-only', message: 'This workbook is open read-only.' }
   const doc = store.doc
   const name = newTableName(doc)
-  const r = formatAsTable(doc, gridId, box, { sheetId: mintSheetId(doc), name, header })
-  if (!r.ok) return { ok: false, code: r.code, message: r.message }
+  const r = formatAsTable(doc, gridId, box, { sheetId: mintSheetId(doc), name, header, freeze })
+  if (!r.ok) return { ok: false, code: r.code, message: r.message, ...(r.cells ? { cells: r.cells } : {}) }
   // ONE commit: the new table and the cells it consumed are one undo step.
   store.commit(r.patches)
   return { ok: true, id: r.id, name, findings: r.findings }
@@ -98,14 +103,29 @@ export function formatOrInsertTable(host: TableizeHost): void {
   if (!box || !used || used.bottom === used.top) { insertTableFromSelection(store, grid, say); return }
   let header = detectHeader(v, used).header
   const d = openDialog(t('Create table'))
-  const go = () => {
+  const go = (freeze = false) => {
     d.close()
-    const r = commitFormatAsTable(store, cv.id, box, header)
+    const r = commitFormatAsTable(store, cv.id, box, header, freeze)
+    if (!r.ok && r.code === 'formulas' && r.cells) { askFreeze(r.cells); return }
     if (!r.ok) { if (r.code !== 'read-only') say(refusalText(r.code)); return }
     if (r.findings.length) host.report(r.findings)
     grid.focusGrid()
   }
-  const ok = d.button(t('Create table'), go)
+  // Formulas a table cannot keep live: never frozen without asking.
+  const askFreeze = (cells: string[]) => {
+    const q = openDialog(t('Create table'))
+    const keep = q.button(t('Keep values'), () => { q.close(); go(true) })
+    const list = cells.slice(0, 6).join(', ') + (cells.length > 6 ? ', …' : '')
+    q.card.append(
+      q.h(t('Create table')),
+      q.note(t('These formulas can’t stay formulas in a table: {cells}. A table’s formula belongs to its whole column and reads only its own row.', { cells: list })),
+      q.note(t('Keep the values they compute now instead? Undo brings the formulas back; Convert to range does not.')),
+      q.actions(q.button(t('Cancel'), () => { q.close(); grid.focusGrid() }), keep),
+    )
+    q.mount()
+    keep.focus()
+  }
+  const ok = d.button(t('Create table'), () => go())
   d.card.append(
     d.h(t('Create table')),
     d.row(t('Where is the data for your table?'), d.value(describeBox(used))),
@@ -153,8 +173,8 @@ export function askConvertToRange(host: TableizeHost, tableId: string): void {
   yes.focus()
 }
 
-/** `formatAsTable({ range: 'A1:C4', header: true })` for the scripting surface. */
-export function scriptFormatAsTable(store: Store, grid: Grid, args: { range?: string; header?: boolean } = {}):
+/** `formatAsTable({ range: 'A1:C4', header: true, freeze? })` for the scripting surface. */
+export function scriptFormatAsTable(store: Store, grid: Grid, args: { range?: string; header?: boolean; freeze?: boolean } = {}):
   ReturnType<typeof commitFormatAsTable> {
   const cv = grid.canvas
   if (!cv) return { ok: false, code: 'not-grid', message: 'Only a range on a sheet can become a table.' }
@@ -167,5 +187,5 @@ export function scriptFormatAsTable(store: Store, grid: Grid, args: { range?: st
   }
   const box = tableBox(store.doc, cv, b)
   if (!box) return { ok: false, code: 'empty', message: 'There is nothing there to make a table of.' }
-  return commitFormatAsTable(store, cv.id, box, args.header ?? 'auto')
+  return commitFormatAsTable(store, cv.id, box, args.header ?? 'auto', args.freeze === true)
 }
