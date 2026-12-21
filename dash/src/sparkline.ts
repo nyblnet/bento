@@ -273,6 +273,42 @@ export interface SparkGeometry {
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 const r2 = (v: number): number => Math.round(v * 100) / 100
 
+/**
+ * The smallest and largest of `vals`, by a loop. NOT `Math.min(...vals)`: a
+ * spread passes every value as an argument, and a series of ~150k values (one
+ * `=SPARKLINE(A1:A200000)`) overflows the call stack — thrown during paint.
+ */
+function extent(vals: readonly number[]): { lo: number; hi: number } {
+  let lo = Infinity, hi = -Infinity
+  for (const v of vals) { if (v < lo) lo = v; if (v > hi) hi = v }
+  return { lo, hi }
+}
+
+/**
+ * Which points of an n-point line are worth drawing across `w` pixels.
+ *
+ * All of them while there are at most two per pixel. Past that, per pixel
+ * column the lowest and highest point (in the order they occur), plus the
+ * first and last point — so every peak and trough stays visible, the line
+ * still spans the cell, and the path is O(w) long however long the series is.
+ */
+function linePoints(vals: readonly number[], w: number): number[] {
+  const n = vals.length
+  const cap = Math.max(2, Math.ceil(w) * 2)
+  if (n <= cap) return Array.from({ length: n }, (_, i) => i)
+  const buckets = Math.max(1, Math.ceil(w))
+  const keep: number[] = [0]
+  for (let b = 0; b < buckets; b++) {
+    const s = Math.floor((b * n) / buckets), e = Math.floor(((b + 1) * n) / buckets)
+    if (e <= s) continue
+    let mn = s, mx = s
+    for (let i = s + 1; i < e; i++) { if (vals[i] < vals[mn]) mn = i; if (vals[i] > vals[mx]) mx = i }
+    for (const i of mn <= mx ? [mn, mx] : [mx, mn]) if (i !== keep[keep.length - 1]) keep.push(i)
+  }
+  if (keep[keep.length - 1] !== n - 1) keep.push(n - 1)
+  return keep
+}
+
 /** The colour of the i-th column/winloss mark — first/last beat high/low beat negative. */
 function markColor(spec: SparkSpec, i: number, v: number, lo: number, hi: number): string | undefined {
   let c = spec.color
@@ -315,8 +351,9 @@ export function sparkGeometry(spec: SparkSpec, w: number, h: number): SparkGeome
 
   if (spec.type === 'line') {
     const pad = Math.min(spec.linewidth / 2, h / 2)
-    let lo = spec.ymin ?? Math.min(...vals)
-    let hi = spec.ymax ?? Math.max(...vals)
+    const ext = extent(vals)
+    let lo = spec.ymin ?? ext.lo
+    let hi = spec.ymax ?? ext.hi
     if (lo > hi) [lo, hi] = [hi, lo]
     const span = hi - lo
     const fy = (v: number): number => {
@@ -327,7 +364,7 @@ export function sparkGeometry(spec: SparkSpec, w: number, h: number): SparkGeome
     if (n === 1) {
       out.path = `M${fx(0)} ${fy(vals[0])}L${fx(w)} ${fy(vals[0])}`
     } else {
-      out.path = vals.map((v, i) => `${i ? 'L' : 'M'}${fx((i / (n - 1)) * w)} ${fy(v)}`).join('')
+      out.path = linePoints(vals, w).map((i, k) => `${k ? 'L' : 'M'}${fx((i / (n - 1)) * w)} ${fy(vals[i])}`).join('')
     }
     return out
   }
@@ -335,8 +372,7 @@ export function sparkGeometry(spec: SparkSpec, w: number, h: number): SparkGeome
   const slot = w / n
   const gap = slot >= 4 ? slot * 0.2 : 0
   const bw = slot - gap
-  const dataLo = Math.min(...vals)
-  const dataHi = Math.max(...vals)
+  const { lo: dataLo, hi: dataHi } = extent(vals)
 
   if (spec.type === 'bar') {
     const total = vals.reduce((a, v) => a + Math.max(0, v), 0)

@@ -2985,7 +2985,12 @@ export class Grid {
       if (k === undefined) { k = sparkKey(sp.spec); this.sparkKeys.set(sp.spec, k) }
       const ck = `${w}x${h}:${k}`
       let svg = this.sparkCache.get(ck)
-      if (!svg) { svg = drawSparkline(document, sp.spec, w, h, label); this.sparkCache.set(ck, svg) }
+      // A sparkline is document data; one that cannot be drawn leaves its cell
+      // empty rather than throwing out of paint and stalling the whole grid.
+      if (!svg) {
+        try { svg = drawSparkline(document, sp.spec, w, h, label) } catch { return }
+        this.sparkCache.set(ck, svg)
+      }
       el.appendChild(svg.cloneNode(true))
     })
   }
