@@ -112,6 +112,12 @@
 //      summarise together, with a language column; the owner's Translate
 //      view is opened and a label translated by keyboard alone, and at
 //      390x844 it is one column with no sideways scroll.
+//  24. version history in the owner file: versions kept as the author edits
+//      and saves, listed newest first and restored by keyboard; the questions
+//      revert, a response that arrived after the version stays, one Undo brings
+//      the newer questions back; it fits a phone; a form copy has none; a
+//      password deletes the kept versions and turns it off, in the open window
+//      and in the encrypted file reopened at its gate.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -3142,6 +3148,221 @@ try {
       await owner.screenshot({ path: join(SHOTS, 'languages-translate-desktop.png') })
       await owner.keyboard.press('Escape')
     }
+  }
+
+  // ---- 24. version history: kept as the author edits, restored by keyboard,
+  // and the responses never roll back
+  {
+    const hc = await newContext()
+    // no save picker in a headless browser: a save is a download
+    await hc.addInitScript(() => { delete window.showSaveFilePicker })
+    const hp = await hc.newPage()
+    watch(hp, 'history owner')
+    await hp.goto(SHELL)
+    await hp.waitForFunction(() => window.bento?.doc)
+    await hp.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const firstLabel = await hp.evaluate(() => window.bento.doc.pages[0].items.find((i) => i.type !== 'note'))
+    const labelSel = `[data-k="${firstLabel.id}|label"]`
+    /** an edit through the builder's own fields */
+    const edit = async (title, label) => {
+      await hp.locator('[data-k="form|title"]').fill(title)
+      await hp.locator(labelSel).fill(label)
+      await hp.locator('[data-k="form|title"]').blur()
+    }
+    /** The rows the dialog lists, opened from the menu by keyboard alone. */
+    const openHistory = async () => {
+      await hp.locator('.fm-right .bkm-trigger').focus()
+      await hp.keyboard.press('Enter')
+      for (let i = 0; i < 12; i++) {
+        const at = await hp.evaluate(() => document.activeElement?.textContent ?? '')
+        if (at.startsWith('Version history')) break
+        await hp.keyboard.press('ArrowDown')
+      }
+      const focused = await hp.evaluate(() => document.activeElement?.textContent ?? '')
+      await hp.keyboard.press('Enter')
+      await hp.waitForSelector('[data-version-history]', { timeout: 5000 }).catch(() => {})
+      return focused
+    }
+    const rowsNow = () => hp.evaluate(() => [...document.querySelectorAll('[data-version-history] [role="option"]')].map((r) => ({
+      text: r.textContent, selected: r.getAttribute('aria-selected') === 'true', focused: r === document.activeElement,
+    })))
+
+    await edit('History one', 'First wording')
+    // the autosave keeps the first version 2.5s after the last change
+    await hp.waitForTimeout(3500)
+    await edit('History two', 'Second wording')
+    // a save is a checkpoint of its own
+    await Promise.all([hp.waitForEvent('download', { timeout: 5000 }).catch(() => null), hp.keyboard.press('Control+s')])
+    await hp.waitForTimeout(300)
+    await edit('History three', 'Third wording')
+    // a response that arrives AFTER both versions
+    const hCopy = join(tmp, 'history-form.bento.html')
+    writeFileSync(hCopy, await hp.evaluate(() => window.bento.serializeCopy()))
+    const hAns = await answer(hCopy, 'history copy')
+    const hImp = await hp.evaluate((c) => window.bento.importResponses([c]), hAns.code)
+    ok(hImp.added === 1, `a response is imported after the versions were kept (${JSON.stringify(hImp)})`)
+    await hp.waitForTimeout(500)
+
+    const menuRow = await openHistory()
+    ok(menuRow.startsWith('Version history…'), `the owner menu offers "Version history…", reached by keyboard (${JSON.stringify(menuRow)})`)
+    const listed = await rowsNow()
+    ok(listed.length === 2 && /Latest/.test(listed[0].text) && listed[0].selected && listed[0].focused
+      && listed.every((r) => /\d+ pages?\b/.test(r.text) && /\d+ questions?\b/.test(r.text) && /0 responses/.test(r.text)),
+    `two versions, newest first and focused, each with its counts and the responses it held (${JSON.stringify(listed.map((r) => r.text))})`)
+    const abs = await hp.evaluate(() => [...document.querySelectorAll('[data-version-history] time')].map((t) => t.dateTime))
+    ok(abs.length === 2 && Date.parse(abs[0]) >= Date.parse(abs[1]), `each version shows its time, newest first (${abs.join(', ')})`)
+    const note = await hp.evaluate(() => document.querySelector('[data-version-history]')?.textContent ?? '')
+    ok(/Every response in this file stays/.test(note), 'the dialog says a restore keeps every response')
+    // the file's key as it is before the restore (a version holds one too)
+    const keyBefore = await hp.evaluate(() => window.bento.doc.collect?.priv)
+    await hp.keyboard.press('ArrowDown')
+    const detail = await hp.evaluate(() => document.querySelector('[data-version-detail]')?.textContent ?? '')
+    const after = await rowsNow()
+    ok(after[1].selected && after[1].focused && /History one/.test(detail) && /First wording/.test(detail),
+      `ArrowDown selects the older version and its summary shows its title and questions (${JSON.stringify(detail.slice(0, 80))})`)
+    await hp.keyboard.press('Enter')
+    await hp.waitForSelector('[data-version-history]', { state: 'detached', timeout: 3000 }).catch(() => {})
+    const restored = await hp.evaluate((id) => ({
+      title: window.bento.doc.title,
+      label: window.bento.doc.pages[0].items.find((i) => i.id === id)?.label,
+      responses: Object.keys(window.bento.doc.responses ?? {}).length,
+      priv: window.bento.doc.collect?.priv,
+      status: document.querySelector('.fm-status')?.textContent ?? '',
+      focus: document.activeElement?.matches('.fm-right .bkm-trigger') ?? false,
+      held: 'fmHeldResponses' in window.bento.doc,
+    }), firstLabel.id)
+    ok(restored.title === 'History one' && restored.label === 'First wording',
+      `Enter restores the older version's questions (${restored.title} / ${restored.label})`)
+    ok(!restored.held, 'the count a version keeps in the browser never comes back into the form')
+    ok(restored.responses === 1 && !!restored.priv && restored.priv === keyBefore,
+      `the response that arrived after that version is still there, and the key is the file's (${restored.responses} held)`)
+    ok(/Every response stayed/.test(restored.status), `the status line says so (${JSON.stringify(restored.status)})`)
+    ok(restored.focus, 'after a restore the keyboard is back on the menu button that opened the dialog, not dropped on the page')
+    await hp.locator('.fm-right .bkm-trigger').focus()
+    await hp.keyboard.press('Control+z')
+    const undone = await hp.evaluate(() => ({ title: window.bento.doc.title, responses: Object.keys(window.bento.doc.responses ?? {}).length }))
+    ok(undone.title === 'History three' && undone.responses === 1,
+      `one Undo brings the newer questions back, the response still held (${undone.title}, ${undone.responses})`)
+
+    // on a phone: the dialog fits, its rows are touch-sized
+    await hp.setViewportSize({ width: 390, height: 844 })
+    await openHistory()
+    const phone = await hp.evaluate(() => {
+      const card = document.querySelector('.bkd-card').getBoundingClientRect()
+      const rows = [...document.querySelectorAll('[data-version-history] [role="option"]')].map((r) => r.getBoundingClientRect().height)
+      const btns = [...document.querySelectorAll('.fm-vh-card .bkd-actions button')].map((b) => b.getBoundingClientRect().height)
+      return { left: card.left, right: card.right, scroll: document.documentElement.scrollWidth, rows, btns }
+    })
+    ok(phone.left >= 0 && phone.right <= 390 && phone.scroll <= 390 && phone.rows.every((x) => x >= 44) && phone.btns.every((x) => x >= 44),
+      `at 390px the dialog fits and its rows and buttons are at least 44px (${JSON.stringify(phone)})`)
+    if (process.env.FORM_SHOTS) await hp.screenshot({ path: join(process.env.FORM_SHOTS, 'history-phone.png') })
+    await hp.keyboard.press('Escape')
+    await hp.setViewportSize({ width: 1280, height: 900 })
+    if (process.env.FORM_SHOTS) {
+      await openHistory()
+      await hp.screenshot({ path: join(process.env.FORM_SHOTS, 'history-desktop.png') })
+      await hp.keyboard.press('Escape')
+    }
+
+    // a form copy has no version history at all
+    const fc = await hc.newPage()
+    watch(fc, 'history form copy')
+    await fc.goto(pathToFileURL(hCopy).href)
+    await fc.waitForFunction(() => window.bento?.doc)
+    // every menu it has, opened: none of them offers it
+    for (const trig of await fc.locator('.bkm-trigger').all()) { await trig.click(); await fc.waitForTimeout(50) }
+    const copyRows = await fc.evaluate(() => ({
+      text: document.body.innerText.includes('Version history'),
+      rows: [...document.querySelectorAll('.bkm-item')].map((b) => b.textContent),
+      fill: !!document.querySelector('[data-fill]'),
+    }))
+    ok(copyRows.fill && !copyRows.text && !copyRows.rows.some((r) => r.includes('Version history')),
+      `a form copy offers no version history (${copyRows.rows.length} menu rows: ${JSON.stringify(copyRows.rows.slice(0, 4))})`)
+    await fc.close()
+
+    // a password: the versions this browser kept are deleted, none is listed,
+    // and the menu says history is off
+    /** How many versions the browser's store holds for this form (its own database). */
+    const versionsHeld = (id) => hp.evaluate((docId) => new Promise((resolve) => {
+      const req = indexedDB.open('bento-form-autosave')
+      req.onsuccess = () => {
+        const db = req.result
+        const r = db.transaction('versions').objectStore('versions').index('docId').count(IDBKeyRange.only(docId))
+        r.onsuccess = () => { resolve(r.result); db.close() }
+        r.onerror = () => resolve(-1)
+      }
+      req.onerror = () => resolve(-1)
+    }), id)
+    const docId = await hp.evaluate(() => window.bento.doc.docId)
+    const kept = await versionsHeld(docId)
+    ok(kept === 2, `the positive control: this browser holds the two versions (${kept})`)
+    // a version kept once a response is in the file holds how many there
+    // were, never the answers: a response deleted from the file ("It cannot
+    // be brought back") must not live on in the browser's versions
+    await Promise.all([hp.waitForEvent('download', { timeout: 5000 }).catch(() => null), hp.keyboard.press('Control+s')])
+    await hp.waitForFunction((id) => new Promise((resolve) => {
+      const req = indexedDB.open('bento-form-autosave')
+      req.onsuccess = () => {
+        const r = req.result.transaction('versions').objectStore('versions').index('docId').count(IDBKeyRange.only(id))
+        r.onsuccess = () => { resolve(r.result === 3); req.result.close() }
+        r.onerror = () => resolve(false)
+      }
+      req.onerror = () => resolve(false)
+    }), docId, { timeout: 5000 }).catch(() => {})
+    const stored = await hp.evaluate((docId) => new Promise((resolve) => {
+      const req = indexedDB.open('bento-form-autosave')
+      req.onsuccess = () => {
+        const r = req.result.transaction('versions').objectStore('versions').index('docId').getAll(IDBKeyRange.only(docId))
+        r.onsuccess = () => { resolve(r.result.map((v) => v.json)); req.result.close() }
+        r.onerror = () => resolve([])
+      }
+      req.onerror = () => resolve([])
+    }), docId)
+    const heldNow = stored.map((j) => JSON.parse(j)).map((d) => ({ responses: 'responses' in d, held: d.fmHeldResponses }))
+    ok(stored.length === 3 && heldNow.some((v) => v.held === 1) && heldNow.every((v) => !v.responses) && !stored.some((j) => j.includes(NAME)),
+      `a version keeps the number of responses, never a response or its answers (${JSON.stringify(heldNow)})`)
+    const listed3 = (await openHistory(), await rowsNow())
+    ok(listed3.length === 3 && /1 response\b/.test(listed3[0].text) && /0 responses/.test(listed3[1].text),
+      `the dialog shows how many responses each version's form held (${JSON.stringify(listed3.map((r) => r.text))})`)
+    await hp.keyboard.press('Escape')
+    ok(await hp.evaluate(() => document.activeElement?.matches('.fm-right .bkm-trigger') ?? false),
+      'Escape closes the dialog and gives the keyboard back to the menu button')
+    await hp.locator('.fm-right .bkm-trigger').click()
+    await hp.locator('.bkm-item', { hasText: 'Set password' }).click()
+    const pw = hp.locator('.bkd-card input[type="password"]')
+    await pw.nth(0).fill('correct horse')
+    await pw.nth(1).fill('correct horse')
+    await hp.locator('.bkd-card button', { hasText: /^Set password$/ }).click()
+    await hp.waitForTimeout(300)
+    const left = await versionsHeld(docId)
+    ok(left === 0, `setting a password deletes every version this browser kept (${left} left)`)
+    await hp.locator('.fm-right .bkm-trigger').click()
+    const offRow = await hp.evaluate(() => {
+      const r = [...document.querySelectorAll('.bkm-item')].find((b) => b.textContent.startsWith('Version history'))
+      return r ? { text: r.textContent, off: r.getAttribute('aria-disabled') } : null
+    })
+    ok(!!offRow && offRow.off === 'true' && /off while a password is set/.test(offRow.text),
+      `while a password is set the row is off and says why (${JSON.stringify(offRow)})`)
+    await hp.keyboard.press('Escape')
+    // the encrypted file, opened at its gate, says the same
+    const sealedFile = join(tmp, 'history-sealed.bento.html')
+    writeFileSync(sealedFile, await hp.evaluate(() => window.bento.serializeAuto()))
+    const sp = await hc.newPage()
+    watch(sp, 'history sealed')
+    await sp.goto(pathToFileURL(sealedFile).href)
+    await sp.waitForSelector('[data-gate] input')
+    await sp.fill('[data-gate] input', 'correct horse')
+    await sp.keyboard.press('Enter')
+    await sp.waitForFunction(() => window.bento?.doc)
+    await sp.locator('.fm-right .bkm-trigger').click()
+    const sealedRow = await sp.evaluate(() => {
+      const r = [...document.querySelectorAll('.bkm-item')].find((b) => b.textContent.startsWith('Version history'))
+      return r ? { text: r.textContent, off: r.getAttribute('aria-disabled') } : null
+    })
+    ok(!!sealedRow && sealedRow.off === 'true' && /off while a password is set/.test(sealedRow.text),
+      `an encrypted owner file shows version history as off (${JSON.stringify(sealedRow)})`)
+    await hc.close()
+    contexts.splice(contexts.indexOf(hc), 1)
   }
 
   // ---- and through all of it

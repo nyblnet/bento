@@ -18921,3 +18921,16 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   view says so beside the field. Order at render: translate, then fill `{{var:…}}`, then recall, all as text.
 - **A collector does not remember a person's content language.** It opens in the browser's best match, keeps no
   choice in storage, and "Next person" goes back to that language (and to the chrome language it opened in).
+## 2026-12-21 — bento/form keeps a version history; a restore never rolls responses back
+
+- **Owner: bento/form.** The owner file writes the kernel's version timeline (`addVersion`, as slides does): at
+  most one version per two minutes while editing, one at every save, none when the newest version already holds
+  the same questions. "Version history…" lists them and restores one through `store.replaceDoc`, so a restore is
+  ONE undoable step that keeps the live docId, key and every response, including responses that arrived after
+  the version (store.ts `LIVE_ON_UNDO`). No format change: versions live in the browser only, never in the file.
+- **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
+  deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
+  and a collector never write one.
+- **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
+  (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
+  response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
