@@ -1790,6 +1790,11 @@ try {
     ok(unreadBefore >= 2 && titleBefore.startsWith('* ') && await a.$$eval('#tkChannels .tk-badge', (ns) => ns.length) === 0 && await titleOf() === plainTitle,
       `Shift+Esc marks every channel read: no badge, no mark in the title (${unreadBefore} badges, "${titleBefore}" before)`)
 
+    // the switch is Ana's, in her browser: on in her storage, in no byte of her
+    // talk (looked at here, while serialize() is still the plain path)
+    const anaFile = await a.evaluate(() => window.bento.serialize())
+    const anaKept = await a.evaluate((id) => localStorage.getItem('bento-talk-view-' + id), docId18)
+
     // a sealed talk says nothing: neither the title nor a notification
     await b.evaluate((id) => window.bento.post('unread again', id), side18)
     await a.waitForFunction(() => document.title.startsWith('* '), null, { timeout: 8000 }).catch(() => {})
@@ -1813,7 +1818,8 @@ try {
     const n3 = await a.evaluate(() => window.__notes.at(-1))
     ok(n3?.title === 'bento/talk' && n3.body === 'New mention' && await titleOf() === 'bento/talk',
       `and its notification says only "New mention", under the neutral name (${JSON.stringify(n3)})`)
-    ok(!JSON.stringify(docOf(await b.evaluate(() => window.bento.serialize()))).includes('notify'), 'the reader\'s switch is in no byte of the talk')
+    ok(JSON.parse(anaKept ?? '{}').notify === true && !anaFile.includes('notify') && !JSON.stringify(docOf(anaFile)).includes('notify'),
+      `the reader's switch is on in her browser's storage and in no byte of her talk (${anaKept})`)
     await ac.close(); await bc.close()
   }
 } finally {

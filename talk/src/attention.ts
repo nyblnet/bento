@@ -145,10 +145,25 @@ export interface NoticeWords {
   files: (n: number) => string
 }
 
-/** One line of someone else's text, never longer than `max`. */
+/**
+ * One line of someone else's text, never longer than `max` characters.
+ *
+ * A system notification draws its title and body as ONE run of text, the
+ * sender's name glued to the message: a name holding a right-to-left override
+ * (U+202E) or an unclosed isolate would turn the rest of the line around, so
+ * "Ana: pay 100" could read as something else. Those direction controls are
+ * dropped (the in-page list keeps each name in its own element, notifications
+ * cannot). And the cut counts code points, never halving an emoji into a lone
+ * surrogate; a half left by md.ts `plain`'s own cut goes too.
+ */
 const oneLine = (s: string, max: number): string => {
-  const flat = String(s ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()
-  return flat.length > max ? flat.slice(0, max - 1) + '…' : flat
+  const flat = String(s ?? '')
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ')
+    .replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+    .replace(/\s+/g, ' ').trim()
+  const cps = Array.from(flat)
+  return cps.length > max ? cps.slice(0, max - 1).join('') + '…' : flat
 }
 
 /**

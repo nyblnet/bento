@@ -15,8 +15,9 @@
 //              never a reply to someone else's.
 //   ARRIVALS   opening a talk is not news; only what came after is, once.
 //   WORDS      a notification is plain text: markdown marks dropped, control
-//              characters and newlines flattened, cut short; a sealed talk's
-//              says only "New mention" / "New reply".
+//              characters and newlines flattened, a peer's direction controls
+//              (RLO, isolates) dropped, cut short by code points (no lone
+//              surrogate); a sealed talk's says only "New mention" / "New reply".
 //   READER     the notification switch and "mark all read" live in this
 //              browser's storage by docId, never in the talk.
 //
@@ -25,7 +26,9 @@
 // muted row goes red; tabTitle, drop the `if (sealed)` line → both sealed
 // rows go red; noticeOf, use `n.text` instead of `plain(n.text, 160)` → the
 // plain-text row and the one after it go red; Arrivals.take, drop
-// `this.primed = true` → "a message that came after is news" goes red.
+// `this.primed = true` → "a message that came after is news" goes red;
+// oneLine, drop the direction-control or the lone-surrogate replace → the
+// matching row goes red (red on the branch's first version, 2026-12-21).
 
 // a localStorage for viewer.ts, before it is imported
 const mem = new Map<string, string>()
@@ -128,6 +131,15 @@ console.log('bento/talk — attention signals\n')
   const sealed = noticeOf({ why: 'mention', sealed: true, name: 'Ana', text: 'the secret plan', files: 0, channelName: 'secret-room', talkTitle: 'Private' }, w)
   ok(sealed.title === 'bento/talk' && sealed.body === 'New mention', `a sealed talk's notification names nobody and says nothing of the text (${JSON.stringify(sealed)})`)
   ok(noticeOf({ why: 'reply', sealed: true, name: 'A', text: 'x', files: 0, channelName: 'c', talkTitle: 't' }, w).body === 'New reply', 'and a reply says "New reply"')
+  // a name that turns the line around, a channel with an unclosed isolate
+  const spoof = noticeOf({ why: 'mention', sealed: false, name: 'Ana\u202Eevil\u2067', text: 'pay \u202Dme\u200F', files: 0, channelName: 'gen\u2066x', talkTitle: 'T\u061C' }, w)
+  ok(!/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(spoof.title + spoof.body) && spoof.body === 'Anaevil: pay me' && spoof.title === '#genx — T',
+    `direction controls from a peer cannot turn a notification's line around (${JSON.stringify(spoof)})`)
+  // an emoji at the cut, both md.ts plain's and this file's own
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+  const emo = noticeOf({ why: 'mention', sealed: false, name: '😀'.repeat(70), text: 'x'.repeat(158) + '😀😀😀', files: 0, channelName: 'c', talkTitle: '' }, w)
+  ok(!lone.test(emo.body) && emo.body.endsWith('…') && Array.from(emo.body.split(': ')[0]).length === 60,
+    `a cut never halves an emoji into a lone surrogate (${JSON.stringify(emo.body.slice(-6))})`)
   ok(noticeTag('d1', 'c1') !== noticeTag('d1', 'c2') && noticeTag('d1', 'c1') === noticeTag('d1', 'c1'), 'one notification tag per channel, so a newer one replaces the last')
 }
 
