@@ -57,6 +57,7 @@ import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
 import { adoptFile } from '../talk/src/tabfiles.ts'
 import { starterDoc } from '../talk/src/starter.ts'
 import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
+import { activity, activityCount, allUnreads, unreadIn } from '../talk/src/activity.ts'
 import { readerCopy, readingCopy, duplicateAsNew, forClipboard, copyCanWrite, isReaderCopy, isOwner, inviteCopy } from '../talk/src/share.ts'
 
 let failures = 0
@@ -296,6 +297,100 @@ console.log('bento/talk — the format\n')
   const withField = JSON.stringify(d)
   const round = parseDoc(withField)
   ok(round.ok && round.repaired.length === 0 && JSON.stringify(round.doc) === withField, 'and a file that has the field loads byte for byte too')
+}
+
+// ---- activity: what is for this reader ------------------------------------------------------
+// activity.ts computes the Activity inbox and All unreads from `re`, `mentions`,
+// the thread walk and the reader's read marks; nothing is stored. Every input
+// is a peer's claim, so a missing parent, a self-reply and a cycle must all
+// resolve, the same way each time. Mutant (by hand, 2026-12-21, judged by exit
+// code): in activity.ts drop `if (message.by === me) return` → "my own
+// messages are never my activity" goes red; drop the `hush` line → the muted
+// reply row goes red.
+{
+  const ME = ANA.by
+  const CY = { by: 'u-cy', name: 'Cy' }
+  const d = emptyDoc('Activity')
+  const ops = addChannel(d, 'ops')!
+  const mine = post(d, GENERAL, ANA, 'the plan', undefined, 1)!
+  const toMe = post(d, GENERAL, BEN, 'looks good', mine.id, 2)!
+  const inThread = post(d, GENERAL, CY, 'agreed with Ben', toMe.id, 3)!
+  const elsewhere = post(d, GENERAL, BEN, 'another topic', undefined, 4)!
+  const notMine = post(d, GENERAL, CY, 'on the other topic', elsewhere.id, 5)!
+  const at = post(d, GENERAL, BEN, 'ask @Ana', undefined, 6, [ME])!
+  post(d, GENERAL, ANA, 'note to @Ana', undefined, 7, [ME])
+  const opsAt = post(d, ops.id, BEN, 'ops needs @Ana', undefined, 6, [ME])!
+  post(d, ops.id, BEN, 'ops chatter', undefined, 9)
+  const before = JSON.stringify(d)
+  const none = (): undefined => undefined
+  const items = activity(d, ME, none)
+  const ids = items.map((x) => x.message.id)
+  ok(ids.join() === [at.id, opsAt.id, inThread.id, toMe.id].join(),
+    `activity is mentions, replies to me and replies in my threads, newest first, a tie by the talk's channel order (${items.map((x) => x.message.text).join(' | ')})`)
+  ok(!ids.includes(notMine.id) && !ids.includes(elsewhere.id), 'a thread I never wrote in, and a message that names nobody, are not my activity')
+  ok(items.every((x) => x.message.by !== ME), 'my own messages are never my activity, even one that mentions me')
+  const kinds = Object.fromEntries(items.map((x) => [x.message.id, x.kinds.join('+')]))
+  ok(kinds[toMe.id] === 'reply+thread' && kinds[inThread.id] === 'thread' && kinds[at.id] === 'mention' && kinds[opsAt.id] === 'mention',
+    `each item says why it is there, strongest first (${JSON.stringify(kinds)})`)
+  ok(items.find((x) => x.message.id === inThread.id)!.root === mine.id && items.find((x) => x.message.id === at.id)!.root === undefined,
+    'a reply names the root of its thread (where a jump opens the pane); a root names none')
+  ok(items.every((x) => x.unread) && activityCount(d, ME, none) === 4, 'with no read mark yet, all of it is unread')
+  ok(JSON.stringify(d) === before, 'computing it writes nothing into the talk')
+
+  // read marks are the reader's: position in the channel decides
+  const marks: Record<string, string> = { [GENERAL]: inThread.id }
+  const read = (c: string): string | undefined => marks[c]
+  const after = activity(d, ME, read)
+  ok(after.filter((x) => x.unread).map((x) => x.message.id).join() === [at.id, opsAt.id].join() && activityCount(d, ME, read) === 2,
+    'a read mark clears what is at or above it in its channel, and only there')
+  ok(activityCount(d, ME, () => 'm-deleted-since') === 0, 'a mark whose message is gone calls nothing unread (the badge rule)')
+  ok(activity(d, ME, read).map((x) => x.message.id).join() === ids.join(), 'and read items stay listed, in the same order')
+
+  // muted: only what mentions me, as the badge does
+  const hush = (c: string): boolean => c === ops.id
+  const quiet = post(d, ops.id, BEN, 'reply in a muted channel', opsAt.id, 10)!
+  ok(!activity(d, ME, none, hush).some((x) => x.message.id === quiet.id) && activity(d, ME, none, hush).some((x) => x.message.id === opsAt.id),
+    'a muted channel brings what mentions me, nothing else')
+  const muteReply = post(d, ops.id, ANA, 'mine in ops', undefined, 11)!
+  const answer = post(d, ops.id, BEN, 'answering Ana in ops', muteReply.id, 12)!
+  ok(activity(d, ME, none).some((x) => x.message.id === answer.id) && !activity(d, ME, none, hush).some((x) => x.message.id === answer.id),
+    'a reply to me in a muted channel is listed only when the channel is not muted')
+
+  // all unreads: each channel's first few, oldest first; muted only for mentions
+  const groups = allUnreads(d, ME, read, () => false, 2)
+  ok(groups.map((g) => g.channel.id).join() === [GENERAL, ops.id].join(), 'all unreads lists the channels with something unread, in the talk\'s order')
+  const g0 = groups[0]
+  ok(g0.count === 3 && g0.first.map((m) => m.id).join() === [elsewhere.id, notMine.id].join() && g0.mentions === 1,
+    `with the count, the mentions among them, and the first few oldest first (${g0.count}, ${g0.first.map((m) => m.text).join(' | ')})`)
+  const hushed = allUnreads(d, ME, read, hush, 5).find((g) => g.channel.id === ops.id)!
+  ok(hushed.count === 1 && hushed.first[0].id === opsAt.id, 'a muted channel is there only with the messages that mention me')
+  ok(!allUnreads(d, ME, read, (c) => c === GENERAL, 5).some((g) => g.channel.id === GENERAL && g.first.some((m) => m.id === elsewhere.id)), 'and nothing else of it')
+  ok(allUnreads(d, ME, (c) => d.channels.find((x) => x.id === c)!.messages.at(-1)!.id).length === 0, 'with every channel read to its end, there is nothing')
+  ok(allUnreads(d, ME, read, () => false, 0)[0].first.length === 0, 'and n = 0 lists counts alone')
+
+  // what a peer can write: a gone parent, a self-reply, a cycle, a broken field
+  const h = emptyDoc('Hostile')
+  h.channels[0].messages = [
+    { id: 'a', by: ME, name: 'Ana', at: 1, text: 'a', re: 'c' },
+    { id: 'b', by: 'u-ben', name: 'Ben', at: 2, text: 'b', re: 'a' },
+    { id: 'c', by: 'u-ben', name: 'Ben', at: 3, text: 'c', re: 'b' },
+    { id: 'gone', by: 'u-ben', name: 'Ben', at: 4, text: 'answers a deleted one', re: 'm-gone' },
+    { id: 'self', by: 'u-ben', name: 'Ben', at: 5, text: 'answers itself', re: 'self' },
+    { id: 'junk', by: 'u-ben', name: 'Ben', at: Number.NaN, text: 'junk', mentions: ME as never },
+    { id: 'late', by: 'u-ben', name: '<img src=x onerror=alert(1)>', at: 'soon' as never, text: '@Ana', mentions: [ME, 7] as never },
+  ]
+  const hostile = activity(h, ME, none)
+  const hk = Object.fromEntries(hostile.map((x) => [x.message.id, x.kinds.join('+')]))
+  ok(hk.b === 'reply+thread' && hk.c === 'thread' && !('gone' in hk) && !('self' in hk) && !('junk' in hk) && hk.late === 'mention',
+    `a cycle resolves, a gone parent, a self-reply and a mentions field that is no list bring nothing (${JSON.stringify(hk)})`)
+  ok(hostile.map((x) => x.message.id).join() === 'c,b,late', 'a clock that is not a number sorts as the oldest')
+  const twice = activity(JSON.parse(JSON.stringify(h)), ME, none)
+  ok(JSON.stringify(twice.map((x) => [x.message.id, x.kinds, x.root, x.unread])) === JSON.stringify(hostile.map((x) => [x.message.id, x.kinds, x.root, x.unread])),
+    'two readers of that file, as the same person, get the same list')
+  ok(activity(h, '', none).length === 0 && activity(emptyDoc('Empty'), ME, none).length === 0, 'no author id, or an empty talk, has no activity')
+  ok(activity(d, ME, none, undefined, 2).length === 2, 'the list can be cut to the newest n')
+  ok(unreadIn(h.channels[0], 'c', ME).map((m) => m.id).join() === 'gone,self,junk,late' && unreadIn(h.channels[0], undefined, 'u-ben').map((m) => m.id).join() === 'a',
+    'unreadIn is the badge rule: after the mark, by someone else')
 }
 
 // ---- files ------------------------------------------------------------------------------

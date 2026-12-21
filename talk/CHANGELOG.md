@@ -60,3 +60,10 @@ below once a change is user-visible in a shipped file.
   is hidden, a "N new messages" bar with *Jump to first unread*, *Jump to
   present*, and Shift+Esc to mark everything read. Reader-local; a
   password-protected talk stays neutral.
+- **Activity and All unreads.** Two entries above the channels: *Activity*
+  lists, newest first, the messages that mention you, reply to you, or answer
+  a thread you wrote in, with an unread count and filters (All, Mentions,
+  Replies, Threads); *All unreads* lists each channel with unread messages and
+  its first few, with *Mark as read*. Picking an item opens it (a reply in its
+  thread). Computed from the talk and your read marks; nothing is written into
+  the file. A muted channel shows only what mentions you.

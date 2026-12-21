@@ -154,6 +154,19 @@ a password (below), light and dark themes, a phone layout, translations
     there is no badge, and a notification reads only "New mention" or "New
     reply". A notification leaves the page: the system keeps it, and may show
     it on a locked screen or another device.
+- **Activity and All unreads.** Two entries head the channel list. *Activity*
+  (with a count of what is unread) lists, newest first, every message by
+  someone else that mentions you, replies to a message of yours, or answers a
+  thread you wrote in, each with its channel, author, a few words, its time
+  and an unread dot; tabs filter it to Mentions, Replies or Threads. *All
+  unreads* lists each channel with unread messages, its first three and a
+  *Mark as read*. Picking an item (click or Enter) opens its channel at the
+  message, and a reply's thread beside it. Both are computed by
+  `src/activity.ts` from `re`, `mentions`, the thread walk and this reader's
+  read marks; nothing new is stored, in the file or in the browser. A muted
+  channel brings only what mentions you, as its badge does. While the pane is
+  over a channel, that channel is not marked read. Esc closes it, and
+  ⌘/Ctrl K closes it on the way to the search box.
 
 ### Markdown export
 

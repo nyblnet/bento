@@ -87,7 +87,8 @@
 //      they were written. The very edges a Date holds (±8.64e15) are dated,
 //      a year before 1 with its era, and search puts every unknown time
 //      below every real one, a time before 1970 included.
-//  18. the focus survives a row's repaint (talk/src/focuskeep.ts): a row is
+//
+//  19. the focus survives a row's repaint (talk/src/focuskeep.ts): a row is
 //      redrawn as a new node when a reaction, a pin, an edit or a delete
 //      changes it. A reaction chip a keyboard user is on keeps the focus when
 //      a PEER's reaction to the same message arrives live; the Pin button
@@ -101,7 +102,8 @@
 //      restoreFocus() call → the chip, pin, unpin, edit and link rows go red
 //      (focus on <body>); in confirmDelete drop the dialog's onClose (`back`)
 //      → the cancelled-dialog row goes red.
-//  18. search filters: the empty box offers them as chips; from:, from:"a
+//
+//  20. search filters: the empty box offers them as chips; from:, from:"a
 //      quoted name", in:#, has:file, before:/after:, mentions:me and an
 //      accent-blind word each find exactly their messages; results are
 //      grouped by channel and day with every match in a <mark> and the
@@ -110,10 +112,11 @@
 //      characters; an unreadable filter is named; Down then Enter opens the
 //      hit in its channel.
 //
-//  19. search, continued: a hit on a file's name shows the name, marked and
+//  21. search, continued: a hit on a file's name shows the name, marked and
 //      as text; a Greek final sigma finds the capital; a message from another
 //      tab joins open results and the focused result keeps the focus.
-//  18. attention: the tab title says "* " for unread and "(N) " for mentions
+//
+//  23. attention: the tab title says "* " for unread and "(N) " for mentions
 //      and clears once read, the app badge follows it; a password-protected
 //      talk keeps the neutral title and no badge. Desktop notifications are off
 //      until switched on in About (the permission is asked by that click), and
@@ -123,6 +126,12 @@
 //      channel with unread messages above the fold draws the "New" line above
 //      the first and a bar that jumps there; far up, Jump to present; Shift+Esc
 //      reads everything.
+//
+//  24. the Activity inbox and All unreads, two people live: a mention of Ana
+//      and a reply to her raise her count, the inbox lists them newest first
+//      and filters them, a pick jumps to the message (and its thread) and
+//      reads it, nothing is read under the pane, All unreads marks a channel
+//      read, and hostile names and text stay text.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -166,7 +175,8 @@
 // Mutation for 18, same way: in talk/src/when.ts timeEl, format the moment
 // with `new Date(at)` instead of the checked `v` → the page throws
 // "Invalid time value" and the rows of 18 that require no page error go red.
-// Mutation for 19, same way (2026-12-21): in talk/src/searchview.ts
+//
+// Mutation for 21, same way (2026-12-21): in talk/src/searchview.ts
 // paintSearchResults, drop the refocus after replaceChildren → "the focus
 // stays on the result it was on" goes red (f2 → BODY).
 //
@@ -174,7 +184,7 @@
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
 //
-//  18. ⌘K opens the quick switcher (palette.ts), no longer the search box: a
+//  22. ⌘K opens the quick switcher (palette.ts), no longer the search box: a
 //      modal dialog with a combobox over a listbox, the channel opened last
 //      first; typing part of a channel's name and Enter opens it, a command
 //      runs from the keyboard and with the mouse, Esc gives focus back; the
@@ -184,12 +194,13 @@
 //      the open switcher follows a peer's new message, and Alt+↓ in a message
 //      being edited stays the edit's.
 //
-// Mutation for 18, same way: in talk/src/palette.ts row(), set the label with
+// Mutation for 22, same way: in talk/src/palette.ts row(), set the label with
 // innerHTML instead of textContent → the two hostile-name rows go red; drop the
 // `.tk-editbox` guard in installPalette's keydown → "Alt+↓ in a message being
 // edited" goes red; drop the store.on('remote') repaint → "the open switcher
 // shows what a peer just wrote" goes red.
-// Mutation for 18, same way (2026-12-21): in talk/src/attentionui.ts arrived(),
+//
+// Mutation for 23, same way (2026-12-21): in talk/src/attentionui.ts arrived(),
 // drop the `isMuted` line → "a reply to her in a muted channel notifies
 // nothing" goes red (and so does the sealed row after it, which then finds
 // the muted channel's notification last).
@@ -1774,7 +1785,7 @@ try {
     await hc.close()
   }
 
-  // ---- 18. the focus survives a row's repaint -------------------------------------------------------
+  // ---- 19. the focus survives a row's repaint -------------------------------------------------------
   // Two people, live. Ana is a keyboard user: each row puts her focus on a
   // control of a message, then something redraws that message's row.
   {
@@ -1910,7 +1921,8 @@ try {
     await ac.close(); await bc.close()
   }
 
-  // ---- 18. search filters, grouped results, highlights, context ---------------------------------------
+
+  // ---- 20. search filters, grouped results, highlights, context ---------------------------------------
   {
     const EVIL = '<img src=x onerror="window.__pwned18=1">'
     const day = (d, h) => Date.UTC(2026, 10, d, h, 0)
@@ -2001,7 +2013,7 @@ try {
     await sc.close()
   }
 
-  // ---- 19. search results stay put while the talk moves; file names; Greek --------------------
+  // ---- 21. search results stay put while the talk moves; file names; Greek --------------------
   {
     const EVIL = '<img src=x onerror="window.__pwned19=1">'
     const at = Date.UTC(2026, 10, 10, 9, 0)
@@ -2045,7 +2057,8 @@ try {
     ok(tErrors.length === 0, `no page error (${JSON.stringify(tErrors)})`)
     await tc.close()
   }
-  // ---- 18. the ⌘K switcher and the channel keys ----------------------------------------------------------
+
+  // ---- 22. the ⌘K switcher and the channel keys ----------------------------------------------------------
   {
     const w18 = relayWorld()
     const peer18 = async () => {
@@ -2153,46 +2166,6 @@ try {
     await a.evaluate(() => window.bento.open('c-general'))
     await a.keyboard.press('Alt+Shift+ArrowDown')
     ok(await chan(a) === 'c-general', 'with nothing unread elsewhere, Alt+Shift+↓ stays put')
-  }
-
-  // ---- 18. attention: the tab title, the app badge, notifications, the new-messages bar ------------------
-  {
-    const w18 = relayWorld()
-    const peer18 = async (init) => {
-      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
-      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
-      await c.addInitScript(() => { delete window.showSaveFilePicker })
-      if (init) await c.addInitScript(init)
-      await w18.attach(c)
-      return c
-    }
-    // Ana's browser keeps every notification and badge instead of showing
-    // them, and can be told it is hidden (a driven page is always visible)
-    const stub = () => {
-      window.__notes = []
-      window.__live = []
-      window.__badge = []
-      window.__asked = 0
-      class N {
-        constructor(title, o = {}) { this.onclick = null; window.__live.push(this); window.__notes.push({ title, body: o.body, tag: o.tag }) }
-        close() {}
-        static async requestPermission() { window.__asked++; N.permission = 'granted'; return 'granted' }
-      }
-      N.permission = 'default'
-      window.Notification = N
-      navigator.setAppBadge = async (n) => { window.__badge.push(n === undefined ? 'mark' : n) }
-      navigator.clearAppBadge = async () => { window.__badge.push(null) }
-      window.__hide = (h) => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') })
-        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
-        document.dispatchEvent(new Event('visibilitychange'))
-      }
-    }
-    const ac = await peer18(stub), a = await openIn(ac, '/fresh.html')
-    await named(a, 'Ana Example')
-    const title18 = await a.evaluate(() => window.bento.doc.title)
-    const plainTitle = `${title18} — bento/talk`
-    const asks = await a.evaluate(() => window.bento.post('can someone check this?'))
     await a.click('#tkLive')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
@@ -2268,6 +2241,52 @@ try {
     ok(evilRow.label === hostile && evilRow.detail === '<script>window.__pwned=3</script>' && evilRow.made === 0 && pwned.every((x) => x === undefined),
       `a channel name and topic made of markup are text in the switcher, and nothing ran (${JSON.stringify({ ...evilRow, pwned })})`)
     await a.keyboard.press('Escape')
+    await ac.close(); await bc.close()
+  }
+
+  // ---- 23. attention: the tab title, the app badge, notifications, the new-messages bar ------------------
+  {
+    const w18 = relayWorld()
+    const peer18 = async (init) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      if (init) await c.addInitScript(init)
+      await w18.attach(c)
+      return c
+    }
+    // Ana's browser keeps every notification and badge instead of showing
+    // them, and can be told it is hidden (a driven page is always visible)
+    const stub = () => {
+      window.__notes = []
+      window.__live = []
+      window.__badge = []
+      window.__asked = 0
+      class N {
+        constructor(title, o = {}) { this.onclick = null; window.__live.push(this); window.__notes.push({ title, body: o.body, tag: o.tag }) }
+        close() {}
+        static async requestPermission() { window.__asked++; N.permission = 'granted'; return 'granted' }
+      }
+      N.permission = 'default'
+      window.Notification = N
+      navigator.setAppBadge = async (n) => { window.__badge.push(n === undefined ? 'mark' : n) }
+      navigator.clearAppBadge = async () => { window.__badge.push(null) }
+      window.__hide = (h) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') })
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    }
+    const ac = await peer18(stub), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    const title18 = await a.evaluate(() => window.bento.doc.title)
+    const plainTitle = `${title18} — bento/talk`
+    const asks = await a.evaluate(() => window.bento.post('can someone check this?'))
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer18(), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     await named(b, 'Ben Example')
     const ch = (id) => `#tkChannels .tk-ch[data-id="${id}"]`
     const titleOf = () => a.evaluate(() => document.title)
@@ -2411,6 +2430,149 @@ try {
       `and its notification says only "New mention", under the neutral name (${JSON.stringify(n3)})`)
     ok(JSON.parse(anaKept ?? '{}').notify === true && !anaFile.includes('notify') && !JSON.stringify(docOf(anaFile)).includes('notify'),
       `the reader's switch is on in her browser's storage and in no byte of her talk (${anaKept})`)
+    await ac.close(); await bc.close()
+  }
+
+  // ---- 24. the Activity inbox and All unreads -------------------------------------------------------
+  // Two people live through the real relay. Ben mentions Ana and answers her;
+  // her Activity count rises while she reads another channel, the inbox lists
+  // both newest first, filters by kind, and a pick jumps to the message (a
+  // reply opens its thread) and reads it. While the pane is over a channel,
+  // nothing in that channel is marked read. All unreads lists a channel's
+  // first unread messages and marks it read. A hostile name and text are text.
+  // Mutation (by hand, 2026-12-21, judged by exit code): in view.ts maybeRead
+  // drop `|| this.activity?.open` → "while the pane is over the channel…"
+  // goes red.
+  {
+    const w18 = relayWorld()
+    const peer18 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w18.attach(c)
+      return c
+    }
+    const EVIL18 = '<img src=x onerror=window.pwned18=1>'
+    const ac = await peer18(), a = await openIn(ac, '/fresh.html')
+    const aErrors = []
+    a.on('pageerror', (e) => aErrors.push(e.message))
+    await named(a, 'Ana Example')
+    const standup = await a.evaluate(() => window.bento.addChannel('standup'))
+    await a.evaluate(() => window.bento.open('c-general'))
+    const root = await a.evaluate(() => window.bento.post('the plan for monday'))
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+    const bc = await peer18(), b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await named(b, EVIL18)
+    await b.evaluate(() => window.bento.open('c-general'))
+    await b.waitForSelector(`#tkList .tk-msg[data-id="${root}"]`)
+    const mention = async (text) => {
+      await b.click('#tkInput')
+      await b.locator('#tkInput').pressSequentially(text + ' @Ana')
+      await b.waitForSelector('.tk-mentions:not([hidden])', { timeout: 5000 }).catch(() => {})
+      await b.press('#tkInput', 'Enter') // picks Ana
+      await b.press('#tkInput', 'Enter') // sends
+    }
+
+    const badge = (pg) => pg.$eval('#tkActivity', (n) => n.querySelector('.tk-badge')?.textContent ?? '')
+    const waitBadge = (pg, want) => pg.waitForFunction((w) => (document.querySelector('#tkActivity .tk-badge')?.textContent ?? '') === w, want, { timeout: 8000 }).catch(() => {})
+    ok(await a.isVisible('#tkActivity') && await a.isVisible('#tkUnreads') && await badge(a) === '', 'the channel list starts with Activity and All unreads, and nothing is waiting')
+
+    // Ana reads standup; Ben mentions her in general, then answers her plan
+    await a.evaluate((id) => window.bento.open(id), standup)
+    await mention(EVIL18)
+    await waitBadge(a, '1')
+    ok(await badge(a) === '1', `a mention of Ana raises her Activity count, live (${await badge(a)})`)
+    const replyText = '<script>window.pwned18=2</script> **agreed**'
+    const reply = await b.evaluate(([t, re]) => window.bento.post(t, 'c-general', re), [replyText, root])
+    await waitBadge(a, '2')
+    ok(await badge(a) === '2', 'and a reply to her message raises it again')
+    ok(/2/.test(await a.$eval('#tkActivity .tk-badge', (n) => n.getAttribute('aria-label')).catch(() => '')), 'the count says what it counts')
+
+    await a.click('#tkActivity')
+    await a.waitForSelector('#tkActivityPane:not([hidden])')
+    const listed = await a.$$eval('#tkActivityList .tk-act-item', (ns) => ns.map((n) => ({
+      kind: n.dataset.kind, unread: n.classList.contains('unread'), name: n.querySelector('.tk-name').textContent,
+      where: n.querySelector('.tk-time').textContent, text: n.querySelector('.tk-text').textContent,
+    })))
+    ok(listed.length === 2 && listed[0].kind === 'reply' && listed[1].kind === 'mention' && listed.every((x) => x.unread && x.where.startsWith('#general')),
+      `the pane lists the reply and the mention, newest first, unread, with their channel (${JSON.stringify(listed.map((x) => [x.kind, x.where]))})`)
+    const safe = await a.evaluate(() => ({ els: document.querySelectorAll('#tkActivityPane img, #tkActivityPane script').length, pwned: window.pwned18 }))
+    ok(listed.length === 2 && listed.every((x) => x.name === EVIL18) && listed[0].text.includes('<script>') && listed[1].text.includes(EVIL18) && safe.els === 0 && safe.pwned === undefined,
+      `a name and a text made of markup are listed as the characters they are (${JSON.stringify(safe)})`)
+    ok(await a.evaluate(() => document.activeElement?.classList.contains('tk-act-item')), 'opening the pane puts the keyboard on its newest item')
+    ok(await a.evaluate(() => [...document.querySelector('.tk-chan').children].filter((n) => n.id !== 'tkActivityPane').every((n) => n.inert)), 'and the channel under it cannot be reached')
+    const kindsIn = (tab) => a.getByRole('tab', { name: tab, exact: true }).click().then(() => a.$$eval('#tkActivityList .tk-act-item', (ns) => ns.map((n) => n.dataset.id)))
+    const ments = await kindsIn('Mentions'), reps = await kindsIn('Replies'), threads = await kindsIn('Threads')
+    ok(ments.length === 1 && ments[0] !== reply && reps.join() === reply && threads.join() === reply,
+      `the tabs filter by why: Mentions, Replies, Threads (${JSON.stringify([ments, reps, threads])})`)
+    ok((await kindsIn('All')).length === 2 && await a.$eval('[role=tab][aria-selected=true]', (n) => n.textContent) === 'All', 'and All shows both again')
+
+    // the reply: Enter on it opens general at the message and its thread
+    await a.focus(`#tkActivityList .tk-act-item[data-id="${reply}"]`)
+    await a.keyboard.press('Enter')
+    await a.waitForSelector('#tkThread:not([hidden])', { timeout: 5000 }).catch(() => {})
+    const landed = await a.evaluate((id) => ({
+      pane: document.querySelector('#tkActivityPane').hidden, channel: window.bento.channel,
+      row: !!document.querySelector(`#tkList .tk-msg[data-id="${id}"]`), thread: [...document.querySelectorAll('#tkThreadList .tk-msg')].map((n) => n.dataset.id),
+    }), reply)
+    ok(landed.pane && landed.channel === 'c-general' && landed.row && landed.thread.join() === [root, reply].join(),
+      `picking it closes the pane, opens its channel at the message and its thread beside it (${JSON.stringify(landed)})`)
+    await waitBadge(a, '')
+    ok(await badge(a) === '', 'and reading the channel clears the count')
+    await a.click('#tkActivity')
+    ok(await a.$$eval('#tkActivityList .tk-act-item', (ns) => ns.length === 2 && ns.every((n) => !n.classList.contains('unread') && !n.querySelector('.tk-act-dot[aria-label]'))),
+      'read items stay in the inbox, without the unread dot')
+
+    // the pane is over general: a new mention there is counted, not read, until Ana is back
+    await mention('again')
+    await waitBadge(a, '1')
+    ok(await badge(a) === '1' && await a.isVisible('#tkActivityPane'), 'while the pane is over the channel, a new mention in it is counted, not read')
+    ok(await a.evaluate(() => document.activeElement?.classList.contains('tk-act-item')), 'and the item in focus keeps it while the list repaints live')
+    await a.keyboard.press('Escape')
+    await waitBadge(a, '')
+    ok(await a.$eval('#tkActivityPane', (n) => n.hidden) && await a.evaluate(() => document.activeElement?.id) === 'tkInput' && await badge(a) === '',
+      'Esc closes the pane, hands the keyboard to the composer, and the channel is read')
+    // the search box is under the pane (inert): ⌘/Ctrl K makes the pane give way.
+    // Esc with the focus on the page itself closes it too. Mutation (by hand,
+    // 2026-12-21, judged by exit code): drop activity-view.ts's window keydown
+    // listener → both rows go red.
+    await a.click('#tkActivity')
+    await a.keyboard.press('Control+k')
+    ok(await a.evaluate(() => document.activeElement?.id === 'tkSearch' && document.querySelector('#tkActivityPane').hidden),
+      `⌘/Ctrl K with the pane open closes it and lands in the search box (${await a.evaluate(() => document.activeElement?.id || document.activeElement?.className)})`)
+    await a.press('#tkSearch', 'Escape')
+    await a.click('#tkActivity')
+    await a.evaluate(() => document.activeElement?.blur())
+    await a.keyboard.press('Escape')
+    ok(await a.evaluate(() => document.querySelector('#tkActivityPane').hidden && document.activeElement?.id === 'tkInput'),
+      'Esc with the focus on the page closes the pane and hands the keyboard to the composer')
+
+    // All unreads: five in standup while Ana reads general
+    for (let i = 1; i <= 5; i++) await b.evaluate(([n, id]) => window.bento.post('standup note ' + n, id), [i, standup])
+    await a.waitForFunction((id) => window.bento.doc.channels.find((c) => c.id === id).messages.length >= 5, standup, { timeout: 8000 })
+    await a.click('#tkUnreads')
+    await a.waitForSelector('#tkActivityPane:not([hidden]) .tk-act-group', { timeout: 5000 }).catch(() => {})
+    const group = await a.$eval(`#tkActivityList .tk-act-group[data-channel="${standup}"]`, (n) => ({
+      name: n.querySelector('.tk-act-group-name').textContent, n: n.querySelector('.tk-badge').textContent,
+      first: [...n.querySelectorAll('.tk-act-item .tk-text')].map((x) => x.textContent), more: n.querySelector('.tk-act-more')?.textContent ?? '',
+    })).catch(() => null)
+    ok(group?.name === '#standup' && group.n === '5' && group.first.join('|') === 'standup note 1|standup note 2|standup note 3' && /2/.test(group.more),
+      `All unreads lists the channel with its count and its first unread messages (${JSON.stringify(group)})`)
+    ok(await a.$$eval('#tkActivityList .tk-act-group', (ns) => ns.length) === 1, 'a channel with nothing unread is not listed')
+    await a.locator(`#tkActivityList .tk-act-group[data-channel="${standup}"] .tk-act-read`).click()
+    const cleared = await a.evaluate((id) => ({
+      groups: document.querySelectorAll('#tkActivityList .tk-act-group').length, empty: document.querySelector('#tkActivityList .tk-empty')?.textContent ?? '',
+      side: !!document.querySelector(`#tkChannels .tk-ch[data-id="${id}"] .tk-badge`),
+    }), standup)
+    ok(cleared.groups === 0 && cleared.empty.length > 0 && !cleared.side, `Mark as read empties it there and in the channel list (${JSON.stringify(cleared)})`)
+
+    // nothing of it is in the file
+    const file18 = docOf(await a.evaluate(() => window.bento.serialize()))
+    ok(!/"(activity|read|unread|lastRead|inbox)"/i.test(JSON.stringify(file18)), 'what Ana read and what her inbox holds are in no byte of the file')
+    ok(aErrors.length === 0, `no page errors (${aErrors.join('; ')})`)
     await ac.close(); await bc.close()
   }
 } finally {

@@ -17,6 +17,7 @@
 
 import { lsGet, lsSet, lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { uid, mentionsOf, type TalkDoc, type Author, type Message } from './model.ts'
+import { unreadIn } from './activity.ts'
 
 const NAME_KEY = 'bento-author' // shared with the suite's comment author name
 const ID_KEY = 'bento-talk-author-id'
@@ -77,12 +78,8 @@ export function mentionCount(doc: TalkDoc, channelId: string, self = authorId())
 
 function unread(doc: TalkDoc, channelId: string, self: string): Message[] {
   const ch = doc.channels.find((c) => c.id === channelId)
-  if (!ch || !ch.messages.length) return []
-  const mark = lastRead(doc.docId, channelId)
-  if (mark === undefined) return ch.messages.filter((m) => m.by !== self)
-  const at = ch.messages.findIndex((m) => m.id === mark)
-  if (at < 0) return []
-  return ch.messages.slice(at + 1).filter((m) => m.by !== self)
+  // one rule for the badges and the Activity inbox (activity.ts)
+  return ch ? unreadIn(ch, lastRead(doc.docId, channelId), self) : []
 }
 
 export const rememberedChannel = (docId: string): string | undefined => load(docId).channel
