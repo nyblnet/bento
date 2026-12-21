@@ -184,6 +184,25 @@ H('print-text: the words of an HTML body');
   eq(printableBody('Plain\r\nwins\r\n', '<p>HTML</p>'), 'Plain\nwins', 'the plain part, when there is one');
   eq(printableBody('  ', '<p>Only <i>HTML</i></p>'), 'Only HTML', 'otherwise the words of the HTML');
   eq(printableBody('', ''), '', 'nothing: nothing');
+  eq(htmlToText('a < b <p>c</p> d << e <!x f'), 'a < b\nc\n\nd << e <!x f', 'stray "<" among tags are text, and so is a "<!" that never closes');
+}
+
+H('print-text: a hostile body cannot stall the page');
+{
+  // A body of "<" with no ">" after them: reading it must take time in
+  // proportion to its length. Measured as a ratio (8 times the text, best of
+  // three each), so a slow machine does not fail it; rescanning the rest at
+  // every "<" made it about 40 times slower, linear is about 8.
+  const best = (s: string) => {
+    let b = Infinity;
+    for (let k = 0; k < 3; k++) { const t0 = performance.now(); htmlToText(s); b = Math.min(b, performance.now() - t0); }
+    return b;
+  };
+  for (const unit of ['<', '< ']) {
+    const small = best(unit.repeat(50_000 / unit.length)), big = best(unit.repeat(400_000 / unit.length));
+    const ratio = big / Math.max(small, 5); // a few ms is timer noise
+    ok(ratio < 22, `${JSON.stringify(unit)} repeated: 8 times the text takes ${ratio.toFixed(1)} times as long (${small.toFixed(0)} ms, ${big.toFixed(0)} ms), not the square`);
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

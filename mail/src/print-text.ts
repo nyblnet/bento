@@ -40,6 +40,7 @@ export function htmlToText(html: string): string {
   const lower = src.toLowerCase();
   let out = '';
   let i = 0;
+  let nextGt = -2; // not searched yet (-1: there is none)
   while (i < src.length) {
     const lt = src.indexOf('<', i);
     if (lt < 0) { out += decodeEntities(src.slice(i)); break; }
@@ -50,7 +51,10 @@ export function htmlToText(html: string): string {
       continue;
     }
     const m = /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/.exec(src.slice(lt, lt + 40));
-    const gt = src.indexOf('>', lt);
+    // The next ">" is searched for once and reused: a body of a great many
+    // "<" with no ">" after them would otherwise rescan the rest each time.
+    if (nextGt !== -1 && nextGt < lt) nextGt = src.indexOf('>', lt);
+    const gt = nextGt;
     if (!m) {
       // a "<" that opens no tag is text
       if (gt < 0 || !/^<[!?/]/.test(src.slice(lt, lt + 2))) { out += '<'; i = lt + 1; continue; }

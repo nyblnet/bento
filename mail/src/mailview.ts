@@ -971,6 +971,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
   const saveList = iconButton('download', t('Save these conversations as a new mailbox…'), () => handoverUi.openListed());
   saveList.classList.add('mh-save-list');
+  // Enter on the focused button presses it, not the page's Enter (open the conversation)
+  saveList.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
   listHead.append(saveList);
 
   function exportMailbox() {

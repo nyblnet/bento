@@ -146,6 +146,10 @@ try {
   await p.locator('.mv-menu-item', { hasText: 'Save as new mailbox' }).click()
   ok(/^Inbox — \d+ conversations$/.test(await p.locator('.mh-dialog .mh-title').inputValue()), `the File menu offers what the list shows (${await p.locator('.mh-dialog .mh-title').inputValue()})`)
   await p.keyboard.press('Escape')
+  await p.focus('.mh-save-list')
+  await p.keyboard.press('Enter')
+  ok(await p.locator('.mh-dialog').count() === 1, 'Enter on the focused save button opens the dialog (the page\'s Enter does not take it)')
+  await p.keyboard.press('Escape')
 
   H('print')
   const t = await page(SHELL)

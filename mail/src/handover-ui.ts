@@ -37,7 +37,7 @@ import { printableBody } from './print-text.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { parseMessage, type Address } from './mime.ts';
 import { openDialog, overlayOpen, count, fullDate, safeName } from './mail-ui.ts';
-import { serializeFile, writeUpdatedFileAs } from '../../kernel/src/save.ts';
+import { serializeFile, writeUpdatedFileAs, isBodySealed } from '../../kernel/src/save.ts';
 
 export interface HandoverHost {
   /** the conversations the list shows now (a folder, a label or a search) */
@@ -116,7 +116,9 @@ export function mountHandover(ctx: AppContext, host: HandoverHost): Handover {
     if (doc.templates.length) check('templates', t('Include templates'), t('The templates of this mailbox'));
     if (doc.signatures.length) check('signatures', t('Include signatures'), t('The signatures of this mailbox'));
 
-    body.push(el('p', 'mv-dialog-text mh-note', t('The new file has no accounts and no password. It opens anywhere, on its own. This mailbox is not changed.')));
+    body.push(el('p', 'mv-dialog-text mh-note', isBodySealed()
+      ? t('This mailbox is protected, the new file will not be: it has no accounts and no password, and anyone who has it can read it. This mailbox is not changed.')
+      : t('The new file has no accounts and no password. It opens anywhere, on its own. This mailbox is not changed.')));
     const err = el('p', 'mv-field-err');
     body.push(err);
 
