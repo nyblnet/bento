@@ -25,6 +25,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "تصاویر پیوندشده دانلود نمی‌شوند: پیوندهایشان در یادداشت‌های سخنران است",
   "Some text is still too long for its box": "بخشی از متن هنوز برای کادرش خیلی بلند است",
   "Slides from outline…": "اسلایدها از طرح کلی…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "یک طرح کلی یا Markdown بچسبانید: ‏# عنوان، ‏## اسلاید، ‏- گلوله‌ها. هر سرفصل اسلایدی می‌شود که متنش در آن جا می‌شود. با ⌘Z واگرد می‌شود.",

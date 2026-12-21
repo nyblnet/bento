@@ -21,6 +21,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Linkede billeder hentes ikke: deres links står i talernoterne",
   "Some text is still too long for its box": "Noget af teksten er stadig for lang til sit felt",
   "Slides from outline…": "Dias fra disposition…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Sæt en disposition eller Markdown ind: # titel, ## dias, - punkter. Hver overskrift bliver et dias, som teksten passer ind i. ⌘Z fortryder.",

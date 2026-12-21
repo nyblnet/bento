@@ -20,6 +20,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Bağlantılı görseller indirilmez: bağlantıları konuşmacı notlarında",
   "Some text is still too long for its box": "Metnin bir kısmı hâlâ kutusu için çok uzun",
   "Slides from outline…": "Ana hattan slaytlar…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Bir ana hat veya Markdown yapıştırın: # başlık, ## slayt, - madde işaretleri. Her başlık, metninin sığdığı bir slayt olur. ⌘Z geri alır.",

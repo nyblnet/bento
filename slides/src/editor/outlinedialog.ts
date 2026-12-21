@@ -13,8 +13,8 @@ import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import '../../../kernel/src/ui/dialog.css'
 import { t } from '../i18n'
 import { uid, type Slide } from '../model'
-import { measureElements } from '../measure'
-import { fitSlides, outlineToSlides, parseOutline } from '../outline'
+import { measureBoxOverflow, measureElements, measureTables } from '../measure'
+import { fitRich, fitSlides, internOutlineImages, outlineToSlides, parseOutline } from '../outline'
 import { parentOf, unitOf } from './slidesel'
 import type { Store } from '../store'
 
@@ -31,7 +31,7 @@ async function fontsSettled(ms = 1500): Promise<void> {
  * its states, so a parent is never parted from them). One commit = one undo
  * step. Null when there is nothing to add or the deck is read-only.
  */
-export async function addOutlineSlides(store: Store, text: string): Promise<{ at: number; n: number; overflowing: number } | null> {
+export async function addOutlineSlides(store: Store, text: string): Promise<{ at: number; n: number; overflowing: number; linked: number } | null> {
   if (store.readOnly) return null
   const outline = parseOutline(text)
   if (!outline.length) return null
@@ -40,16 +40,29 @@ export async function addOutlineSlides(store: Store, text: string): Promise<{ at
   if (!built.length) return null
   await fontsSettled()
   if (store.readOnly) return null // the deck went read-only while fonts loaded
+  // the blocks first (code, maths, tables), so a body continuation clones a
+  // block that is already its final size
+  const rich = fitRich(built, {
+    box: (els) => measureBoxOverflow(els, store.doc),
+    tableHeight: (els) => measureTables(els.map((e) => ({ ...e, h: 1 })), store.doc).map((m) => m.height),
+  })
   const { slides, overflowing } = fitSlides(
-    built,
+    rich.slides,
     (els) => measureElements(els, store.doc).map((m) => m.overflow ?? 0),
     () => uid('slide'),
   )
   const all = store.doc.slides
   const unit = unitOf(all, parentOf(all, store.currentIndex))
   const at = (unit.length ? Math.max(...unit) : store.currentIndex) + 1
-  store.commit(() => { store.doc.slides.splice(at, 0, ...(slides as Slide[])) }, 'slides')
-  return { at, n: slides.length, overflowing }
+  // embedded pictures move into doc.assets in the SAME commit (internAsset's
+  // contract): one undo step, one sync batch. Undo takes the slides back and,
+  // as for every picture, leaves the bytes parked (undodelta never drops them)
+  store.commit(() => {
+    internOutlineImages(store.doc, slides as Slide[])
+    store.doc.slides.splice(at, 0, ...(slides as Slide[]))
+  }, 'slides')
+  const linked = outline.reduce((n, o) => n + (o.linkedImages ?? 0), 0)
+  return { at, n: slides.length, overflowing: overflowing + rich.overflowing, linked }
 }
 
 /**

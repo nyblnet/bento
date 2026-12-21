@@ -25,6 +25,17 @@ pre-1.0.
   clicking in the slide list does the same; pasted onto the slide it is a
   text box, as before. The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
   this way open in older versions of Bento unchanged.
+- **Slides from outline: code, maths, tables and images.** A ``` code fence
+  in the outline becomes a real code block, coloured for its language
+  (```js, ```py…); `$$ … $$` becomes a formula; a Markdown table
+  (`| a | b |` over `|---|---|`) becomes a table, with its columns aligned as
+  the colons say; and a picture embedded in the text becomes a picture, with
+  its description kept for screen readers. A picture that is only a link is
+  never downloaded: its link goes to the speaker notes, and Bento says so.
+  Each is laid out beside or below the slide's text and made smaller until
+  it fits; long code and long tables carry on to the next slide. All of it
+  can be edited like anything you insert yourself, and ⌘Z still takes the
+  whole paste back in one step.
 
 ## [1.3.2] — 2026-12-10
 

@@ -29,6 +29,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Зображення за посиланнями не завантажуються: посилання на них — у нотатках доповідача",
   "Some text is still too long for its box": "Частина тексту все ще не вміщується у свою рамку",
   "Slides from outline…": "Слайди зі структури…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Вставте структуру або Markdown: # заголовок, ## слайд, - маркери. Кожен заголовок стає слайдом, на якому вміщується його текст. ⌘Z скасовує.",

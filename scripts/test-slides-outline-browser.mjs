@@ -24,8 +24,18 @@
 //      this, 93 s for 800), with no text-overflow; a title too long even at
 //      its floor is cut with … (no overflow, its text in the notes); a single
 //      line too long for an empty slide is reported in the toast.
+//   9. Rich blocks: a ```js fence becomes a Code element beside its text, a
+//      $$ formula a maths text box (MathML inside its box), a pipe table a
+//      Table (alignment kept, rows inside the box, no validate() overflow),
+//      an embedded picture an Image interned into doc.assets that decodes,
+//      a linked picture nothing but a notes line and a toast — and no request
+//      ever leaves for it; a 30-line wide fence shrinks onto two slides, every
+//      code block fitting its box on BOTH axes (scrollWidth and the rendered
+//      rects). One ⌘Z removes the slides (the picture's bytes stay parked in
+//      doc.assets, unreferenced: undo never drops a picture's bytes);
+//      ⇧⌘Z brings them back and the picture renders again.
 //   8. A read-only (reader) copy: no command, no File menu row, and a paste
-//      into its slide list adds nothing.
+//      into its slide list adds nothing. (Runs last: it opens another page.)
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,6 +70,9 @@ const errors = []
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
   await ctx.route(/^https?:/, (r) => r.abort())
+  // every request the page makes, aborted or not: a linked picture must never be fetched
+  const requests = []
+  ctx.on('request', (r) => requests.push(r.url()))
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto('file://' + SHELL)
@@ -224,6 +237,129 @@ try {
   const one = await pasteTimed('## One line\n' + 'word '.repeat(1500))
   ok(/too long/.test(one.toast), `a line too long for an empty slide is reported ("${one.toast}")`)
   await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+
+  console.log('\n9. rich blocks: code, maths, tables, pictures\n')
+  {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg=='
+    const CODE = 'function double(x) {\n  return x * 2\n}'
+    const WIDE = Array.from({ length: 30 }, (_, i) => `v${String(i).padStart(2, '0')} = "${'abcdefghij'.repeat(8)}"`)
+    const RICH = [
+      '## Code', 'Short intro', '```js', CODE, '```',
+      '## Formula', '$$', 'x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}', '$$',
+      '## Table', '| Item | Price | Note |', '|:--|--:|:-:|', '| Apples | 1.20 | fresh |', '| Pears | 2.00 | ripe |',
+      '## Picture', `![A red square](data:image/png;base64,${PNG})`, '- caption',
+      '## Linked', '![Logo](https://example.com/logo.png)', '- text',
+      '## Wide', '```py', ...WIDE, '```',
+    ].join('\n')
+    await thumb(0)
+    const ids0 = await ids()
+    const assets0 = await p.evaluate(() => Object.keys(window.bento.doc.assets ?? {}).sort().join())
+    await p.keyboard.press(`${MOD}+k`); await p.waitForSelector('.ed-cmdk')
+    await p.keyboard.type('Slides from outline'); await p.waitForTimeout(100); await p.keyboard.press('Enter')
+    await p.waitForSelector('.ed-outline-text')
+    await p.fill('.ed-outline-text', RICH)
+    await p.focus('.ed-outline-text')
+    await p.keyboard.press(`${MOD}+Enter`)
+    await p.waitForFunction(() => !document.querySelector('.bkd-card'), null, { timeout: 10000 })
+    await p.waitForTimeout(300)
+    const toast = await p.evaluate(() => [...document.querySelectorAll('.ed-toast')].map((x) => x.textContent).join(' | '))
+    const ids1 = await ids()
+    const added = ids1.filter((id) => !ids0.includes(id))
+    const slides = await p.evaluate((added) => window.bento.doc.slides.filter((s) => added.includes(s.id)), added)
+    const titleOf = (s) => s.elements.find((e) => e.id === 'ltc-title')?.html
+    const by = (t) => slides.filter((s) => titleOf(s) === t)
+    const el = (s, id) => s?.elements.find((e) => e.id === id)
+    ok(slides.map(titleOf).join(',') === 'Code,Formula,Table,Picture,Linked,Wide,Wide', `the six outline slides, Wide in two parts (${slides.map(titleOf).join(',')})`)
+    // visit a slide on the canvas and read the rendered geometry of its elements
+    const visit = async (id) => {
+      const i = (await ids()).indexOf(id)
+      await p.locator(`.ed-sidebar .ed-thumb[data-index="${i}"]`).scrollIntoViewIfNeeded()
+      await thumb(i)
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      return p.evaluate(() => {
+        const out = {}
+        for (const n of document.querySelectorAll('.ed-stage-scale [data-el-id]')) {
+          const r = n.getBoundingClientRect()
+          const pre = n.querySelector('pre.bento-code'), math = n.querySelector('math'), table = n.querySelector('.bento-table'), img = n.querySelector('img')
+          const rect = (x) => { const b = x.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } }
+          out[n.dataset.elId] = {
+            box: rect(n),
+            scale: r.width / n.offsetWidth,
+            ...(pre ? { pre: rect(pre), preScrollW: pre.scrollWidth, preClientW: n.offsetWidth } : {}),
+            ...(math ? { math: rect(math) } : {}),
+            ...(table ? { table: rect(table) } : {}),
+            ...(img ? { img: rect(img), natural: img.naturalWidth, imgSrc: img.src.slice(0, 30) } : {}),
+          }
+        }
+        return out
+      })
+    }
+    const codeFits = (g) => !!g?.pre && g.preScrollW <= g.preClientW + 1 && g.pre.h <= g.box.h + 1
+    // R1
+    const sCode = by('Code')[0]
+    const g1 = await visit(sCode.id)
+    ok(el(sCode, 'ol-code')?.type === 'code' && el(sCode, 'ol-code').grammarName === 'js' && el(sCode, 'ol-code').content === CODE, 'R1 the Code slide has ol-code, language js, the exact code')
+    ok(!!g1['ltc-body'] && !!g1['ol-code'] && g1['ltc-body'].box.r <= g1['ol-code'].box.l, `R1 rendered in two columns: text right edge ${Math.round(g1['ltc-body']?.box.r)} ≤ code left ${Math.round(g1['ol-code']?.box.l)}`)
+    ok(codeFits(g1['ol-code']), `R2 the code fits its box: scrollWidth ${g1['ol-code']?.preScrollW} ≤ ${g1['ol-code']?.preClientW}, height ${Math.round(g1['ol-code']?.pre?.h)} ≤ ${Math.round(g1['ol-code']?.box.h)}`)
+    // R3
+    const sF = by('Formula')[0]
+    const g3 = await visit(sF.id)
+    const m = g3['ol-math']
+    ok(el(sF, 'ol-math')?.type === 'text' && /^\$\$.*\$\$$/.test(el(sF, 'ol-math').html) && !el(sF, 'ltc-body'), 'R3 the Formula slide has ol-math ($$…$$) and no empty ltc-body')
+    ok(!!m?.math && m.math.l >= m.box.l - 1 && m.math.r <= m.box.r + 1 && m.math.t >= m.box.t - 1 && m.math.b <= m.box.b + 1,
+      `R3 the formula renders as MathML inside its box (${m?.math ? Math.round(m.math.w) + '×' + Math.round(m.math.h) : 'no <math>'})`)
+    // R4
+    const sT = by('Table')[0]
+    const g4 = await visit(sT.id)
+    const tbl = el(sT, 'ol-table')
+    ok(tbl?.type === 'table' && tbl.columns.length === 3 && tbl.rows.length === 3 && tbl.rows.every((r) => r.cells[1].align === 'right'), 'R4 ol-table: 3 columns, 3 rows, the Price column right-aligned')
+    ok(!!g4['ol-table']?.table && g4['ol-table'].table.h <= g4['ol-table'].box.h + 1, `R4 the rendered table fits its box (${Math.round(g4['ol-table']?.table?.h)} ≤ ${Math.round(g4['ol-table']?.box.h)})`)
+    const findings = await p.evaluate((added) => window.bento.validate().findings.filter((f) => added.includes(f.slide)), added)
+    ok(!findings.some((f) => ['table-overflow', 'text-overflow', 'duplicate-id', 'morph-key-collision'].includes(f.code)), `validate(): no overflow, duplicate id or morph-key collision on the new slides (${findings.map((f) => f.code).join(' ') || 'none'})`)
+    // R5
+    const sP = by('Picture')[0]
+    const img = el(sP, 'ol-image')
+    const key = img?.src?.startsWith('asset:') ? img.src.slice(6) : null
+    const stored = await p.evaluate((key) => (window.bento.doc.assets ?? {})[key]?.slice(0, 22) ?? null, key)
+    ok(!!key && stored === 'data:image/png;base64,' && img.alt === 'A red square', `R5 ol-image: src asset:<key>, the bytes in doc.assets, alt kept (${img?.src?.slice(0, 20)})`)
+    await visit(sP.id)
+    await p.evaluate(() => document.querySelector('.ed-stage-scale [data-el-id="ol-image"] img')?.decode?.().catch(() => {}))
+    const g5 = await visit(sP.id)
+    ok(g5['ol-image']?.natural > 0 && g5['ol-image'].box.l < g5['ltc-body'].box.l, `R5 the picture renders (naturalWidth ${g5['ol-image']?.natural}), left of the text`)
+    // R6
+    const sL = by('Linked')[0]
+    const everySrc = JSON.stringify(await p.evaluate(() => window.bento.doc.slides.flatMap((s) => s.elements.map((e) => e.src ?? ''))))
+    ok(!everySrc.includes('example.com') && sL.notes.includes('Logo <https://example.com/logo.png>'), 'R6 a linked picture makes no element; its link is in the notes')
+    ok(/speaker notes/i.test(toast), `R6 the toast says where the link went ("${toast}")`)
+    ok(requests.filter((u) => u.includes('example.com')).length === 0, `R6 nothing was requested from example.com (${requests.filter((u) => u.includes('example.com')).length})`)
+    // R7
+    const wides = by('Wide')
+    const gw = []
+    for (const s of wides) gw.push((await visit(s.id))['ol-code'])
+    ok(wides.length === 2 && wides.every((s) => el(s, 'ol-code')?.grammarName === 'py'), 'R7 30 lines → two Wide slides, each with ol-code')
+    ok(el(wides[0], 'ol-code').fontSize < el(sCode, 'ol-code').fontSize, `R7 the wide code shrank (${el(wides[0], 'ol-code').fontSize} < ${el(sCode, 'ol-code').fontSize})`)
+    ok(gw.every(codeFits), `R2/R7 every new code block fits its box on both axes (${gw.map((g) => g?.preScrollW + '/' + g?.preClientW).join(' ')})`)
+    // R8
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.locator('.ed-stage-scale').click({ position: { x: 5, y: 5 } })
+    await p.keyboard.press(`${MOD}+z`)
+    await p.waitForTimeout(300)
+    const assetsUndone = await p.evaluate(() => Object.keys(window.bento.doc.assets ?? {}).sort().join())
+    const refs = await p.evaluate((key) => JSON.stringify(window.bento.doc.slides).includes('asset:' + key), key)
+    // undodelta.ts never drops a picture's bytes on undo (another step, or a
+    // collaborator, may point at them): the interned picture stays parked,
+    // unreferenced, and the store is otherwise exactly as before
+    ok((await ids()).join() === ids0.join() && !refs && assetsUndone === [...assets0.split(',').filter(Boolean), key].sort().join(),
+      `R8 one ⌘Z removes every added slide; nothing refers to the picture, whose bytes stay parked as undo keeps every picture (${(await ids()).length} slides)`)
+    await p.keyboard.press(`${MOD}+Shift+z`)
+    await p.waitForTimeout(300)
+    const back = await p.evaluate((key) => !!(window.bento.doc.assets ?? {})[key], key)
+    ok((await ids()).join() === ids1.join() && back, 'R8 ⇧⌘Z puts back the slides and the picture')
+    await p.evaluate(() => document.querySelector('.ed-stage-scale [data-el-id="ol-image"] img')?.decode?.().catch(() => {}))
+    const g8 = await visit(sP.id)
+    ok(g8['ol-image']?.natural > 0, `R8 the picture renders again after redo (naturalWidth ${g8['ol-image']?.natural})`)
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+  }
 
   console.log('\n8. a read-only deck\n')
   const doc = await p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.collab = { role: 'reader', on: false }; return d })

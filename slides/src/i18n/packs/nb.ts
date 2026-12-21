@@ -23,6 +23,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Lenkede bilder lastes ikke ned: lenkene står i talernotatene",
   "Some text is still too long for its box": "Noe av teksten er fortsatt for lang for feltet sitt",
   "Slides from outline…": "Lysbilder fra disposisjon…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Lim inn en disposisjon eller Markdown: # tittel, ## lysbilde, - kulepunkter. Hver overskrift blir et lysbilde som teksten får plass på. ⌘Z angrer.",

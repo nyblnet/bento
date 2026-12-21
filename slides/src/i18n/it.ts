@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Le immagini collegate non vengono scaricate: i loro link sono nelle note del relatore",
   "Some text is still too long for its box": "Parte del testo è ancora troppo lunga per la sua casella",
   "Slides from outline…": "Diapositive da una scaletta…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Incolla una scaletta o del Markdown: # titolo, ## diapositiva, - elenchi puntati. Ogni intestazione diventa una diapositiva in cui il testo sta. ⌘Z annulla.",

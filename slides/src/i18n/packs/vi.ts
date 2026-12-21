@@ -19,6 +19,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Linked images are not downloaded: their links are in the speaker notes": "Hình ảnh liên kết không được tải xuống: liên kết của chúng nằm trong ghi chú của người thuyết trình",
   "Some text is still too long for its box": "Một phần văn bản vẫn quá dài so với khung của nó",
   "Slides from outline…": "Trang chiếu từ dàn ý…",
   "Paste an outline or Markdown: # title, ## slide, - bullets. Each heading becomes a slide that fits its text. ⌘Z undoes.": "Dán dàn ý hoặc Markdown: # tiêu đề, ## trang chiếu, - gạch đầu dòng. Mỗi đề mục thành một trang chiếu vừa với nội dung của nó. ⌘Z để hoàn tác.",

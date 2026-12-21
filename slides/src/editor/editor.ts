@@ -1554,8 +1554,12 @@ export class Editor {
     this.store.goTo(made.at)
     const pasted = made.n === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.n })
     // text the fit could not place (one line too long for an empty slide, a
-    // body past the continuation cap) still overflows: say so, never silently
-    this.toast(made.overflowing ? `${pasted}. ${t('Some text is still too long for its box')}` : pasted)
+    // body past the continuation cap) still overflows: say so, never silently;
+    // and a linked picture was not downloaded: say where its link went
+    const parts = [pasted]
+    if (made.overflowing) parts.push(t('Some text is still too long for its box'))
+    if (made.linked) parts.push(t('Linked images are not downloaded: their links are in the speaker notes'))
+    this.toast(parts.join('. '))
     return true
   }
 

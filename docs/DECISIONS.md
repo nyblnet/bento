@@ -18698,3 +18698,36 @@ and its mutant rig.
   Text other than a body (a title, a quote) still too long at its floor is cut at a word with `…`, its full text
   appended to the speaker notes; nothing over the untrusted gate's 64 KB html/notes limit is ever built (a body
   goes over several slides in 8 000-character parts), because the gate drops such a field whole.
+
+## 2026-12-21 — Outline rich blocks: code, maths, tables and pictures become elements
+
+- **What becomes a block.** In "Slides from outline", a closed ``` fence is a Code element (language from
+  `codefence.ts codeLanguage`, none for an unknown info string); ```` ```math ````, a closed `$$`…`$$` pair (no blank
+  line inside) and a line that is only `$$…$$` are maths; a GFM pipe table with its separator row is a Table
+  (`header:true`, separator colons → `TableCell.align`, ragged rows padded, extra cells joined into the last with
+  ` | `, `\|` a pipe; past 12 columns it is a code block of the raw lines); a Markdown picture alone on a line with
+  a `data:image/*` src is an Image with its alt. A formula past 2 000 characters is a `latex` code block. Nothing
+  is lost. ```` ```mermaid ```` stays a Code element here; a diagram feature (#1285) can opt in through
+  `codeLanguage` later rather than adding a second grammar.
+- **Maths is `$$…$$` text, not a new type.** A TextElement with escaped tex between `$$`, rendered at render time
+  like any formula. No format change at all: no new field, no model/untrusted/modelkeys/schema work.
+- **Linked pictures are never fetched, and make no element.** An http(s) or relative picture leaves the slide its
+  text and puts `alt <url>` in the speaker notes; the toast says so. A placeholder `<img src=http…>` would make the
+  renderer request it (stripRemoteRefs acts only in offline mode), and an empty frame would lie about the content.
+- **Fixed ids, one block per slide.** `ol-code`, `ol-math`, `ol-table`, `ol-image`: not layout ids, so a later Apply
+  layout keeps them as content; unique because a slide holds one block. `text A, block, text B, block, text C`
+  makes [A + block 1], [B + block 2 + C]; consecutive code slides share `ol-code`, so their tokens morph. Long code
+  (24 lines / 8 000 chars) and tables (12 rows, header repeated) are pre-chunked, pure and deterministic.
+- **Placed by outline.ts, not compact.ts.** Text still goes through compact (ids `ltc-*`); `placeBlock` adds the
+  block to the expanded slide before the untrusted gate (so the gate checks it): beside the text (code, a table of
+  up to 4 columns, a picture on the left), below it (maths, wider tables), or the whole body frame when there is no
+  text (the empty body placeholder is removed).
+- **fitRich before fitSlides.** Code and maths shrink until nothing runs past the box on EITHER axis
+  (measure.ts `measureBoxOverflow`: code never wraps, display MathML neither); a table takes the largest size whose
+  natural rows height fits and its box becomes that height. Never split or cut; still over at the floor = counted
+  in `overflowing` (the existing toast). Body continuations then clone the already-fitted block.
+- **Data pictures bypass the 200 000-character cap.** Image-only data lines are parked as tokens before the cap and
+  restored everywhere text leaves the parser (so a data URI inside a fence survives verbatim); at most 40 per
+  paste, each at most MEDIA_EMBED_BUDGET. They are interned with `internAsset` inside the one `'slides'` commit.
+  Undo takes the slides back but, as for every picture, `undodelta.ts` never drops an asset's bytes: the picture
+  stays parked in `doc.assets`, unreferenced (the browser rig asserts exactly that, not its removal).

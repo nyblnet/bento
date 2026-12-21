@@ -435,7 +435,10 @@ runs:
       # (compact.ts layout + role, ids kept so they morph): the grammar,
       # deterministic output, nothing dropped by the gate, markup escaped,
       # and the fit — shrink to a floor, then split a body onto
-      # continuation slides with the same title and ids (outline.ts).
+      # continuation slides with the same title and ids (outline.ts). Rich
+      # blocks: fences become Code, $$ maths, pipe tables Tables, embedded
+      # pictures Images (linked ones only a notes line, never fetched), one
+      # per slide with fixed ol-* ids beside or below the text; fitRich.
       shell: bento-step {0}
       run: node scripts/test-slides-outline.ts
 
