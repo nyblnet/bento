@@ -32,6 +32,14 @@
 //             message is gone is not listed, a dotted key an older shape
 //             wrote is folded back, and a file without the field loads byte
 //             for byte.
+//   TIMES     every time in a talk is a peer's number: one a Date cannot hold
+//             (1e300, -1e300, past ±8.64e15) is "unknown" to whatever orders
+//             or shows it (timeOf), orders as the oldest in search and pins
+//             (older than a real time before 1970 too: newestFirst), and is kept in the file exactly as written.
+//
+// Mutant for TIMES (by hand, 2026-12-21, judged by exit code): in
+// talk/src/model.ts timeOf, drop the `Math.abs(at) <= MAX_TIME` test → the
+// timeOf, search and pins rows of TIMES go red.
 
 
 import {
@@ -42,6 +50,7 @@ import {
   filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
+  timeOf, MAX_TIME,
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
@@ -544,6 +553,47 @@ console.log('bento/talk — the format\n')
   const racing = adoptFile(() => late, key, good)
   late.channels[0].messages = []
   ok(!(await racing) && late.assets === undefined, 'and bytes whose message was deleted while they were being checked')
+}
+
+// ---- times a Date cannot hold -----------------------------------------------------------
+// A peer (or a hand-made file) can write any finite number as a time; JSON has
+// no Infinity or NaN, but a live op can carry a string before any repair.
+{
+  const bad = [1e300, -1e300, MAX_TIME + 1, -MAX_TIME - 1, Number.NaN, Infinity, -Infinity, '5', null, undefined, {}]
+  ok(bad.every((v) => timeOf(v) === 0), 'timeOf: a number a Date cannot hold, and anything that is not a finite number, is unknown (0)')
+  ok(timeOf(MAX_TIME) === MAX_TIME && timeOf(-MAX_TIME) === -MAX_TIME && timeOf(-1000) === -1000 && timeOf(1764460800000) === 1764460800000,
+    'and every time a Date can hold is itself, the edges and a time before 1970 included')
+  ok(bad.filter((v) => typeof v === 'number').every((v) => Number.isNaN(new Date(timeOf(v)).getTime()) === false), 'so a Date made from it is always valid')
+
+  const raw = {
+    format: FORMAT, version: VERSION, docId: 'd-t', title: 'Times',
+    channels: [{ id: GENERAL, name: 'general', messages: [
+      { id: 'far', by: 'u', name: 'Ana', at: 1e300, text: 'far needle', edited: -1e300 },
+      { id: 'neg', by: 'u', name: 'Ana', at: -1e300, text: 'neg needle' },
+      { id: 'real', by: 'u', name: 'Ben', at: 1764460800000, text: 'real needle' },
+      { id: 'word', by: 'u', name: 'Ben', at: 'soon', text: 'word needle' },
+    ] }],
+    pins: { far: { by: 'u', at: 1e300 }, real: { by: 'u', at: 1764460800000 }, neg: { by: 'u', at: -1e300 } },
+  }
+  const r = parseDoc(JSON.stringify(raw))
+  if (!r.ok) throw new Error('times talk refused')
+  const m = r.doc.channels[0].messages
+  ok(m[0].at === 1e300 && m[0].edited === -1e300 && m[1].at === -1e300 && r.doc.pins!.far.at === 1e300,
+    'a time a Date cannot hold is kept as written on load (additivity): the file is not rewritten')
+  ok(m[3].at === 0, 'a time that is not a number is still repaired to 0, as before')
+  const back = JSON.parse(JSON.stringify(r.doc))
+  ok(back.channels[0].messages[0].at === 1e300 && back.pins.neg.at === -1e300, 'and it saves back unchanged')
+  const hits = search(r.doc, 'needle').map((h) => h.message.id)
+  ok(hits[0] === 'real' && hits.length === 4, `search lists a real time first and the unknown ones after it (${hits})`)
+  const pins = pinsOf(r.doc, GENERAL).map((p) => p.message.id)
+  ok(pins.join() === 'real,far,neg', `pins list a real time first; unknown ones after it, in id order as equals (${pins})`)
+  // unknown is older than every real time, one before 1970 included
+  r.doc.channels[0].messages.push({ id: 'old', by: 'u', name: 'Cy', at: -1e12, text: 'old needle' })
+  r.doc.pins!.old = { by: 'u', at: -1e12 }
+  const hits2 = search(r.doc, 'needle').map((h) => h.message.id)
+  ok(hits2.slice(0, 2).join() === 'real,old' && hits2.length === 5, `search puts a time before 1970 above every unknown one (${hits2})`)
+  const pins2 = pinsOf(r.doc, GENERAL).map((p) => p.message.id)
+  ok(pins2.join() === 'real,old,far,neg', `and so does the pin list (${pins2})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

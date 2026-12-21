@@ -94,11 +94,20 @@ a password (below), light and dark themes, a phone layout, translations
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
 
+- **Times are claims.** Every time in a talk is the sending copy's clock, and
+  a file can hold any number. One a Date cannot hold (past ±8.64e15 ms, such
+  as `1e300`) is shown as "Unknown time", orders as the oldest in search and
+  the pin list, and exports under "No date". It is never rewritten: the file
+  keeps what was written. A time that is not a number is still read as 0,
+  "unknown", as before.
+
 ### Markdown export
 
 *⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
 file. `window.bento.markdown({ channelId?, since? })` returns the same string.
 
+- A message with no usable time (0, or one a Date cannot hold) is listed
+  under "No date" with no clock time; one before 1970 is dated.
 - **The file does not depend on who exported it.** Dates and times are UTC, and
   the words the export adds ("(edited)", "(pinned)", "(a deleted message)", the weekday)
   are English in every interface language.

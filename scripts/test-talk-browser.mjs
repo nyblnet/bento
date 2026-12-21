@@ -79,6 +79,15 @@
 //      to what window.bento.markdown() returns, and in English under another
 //      interface language.
 //
+//  18. a time a Date cannot hold (1e300, -1e300, just past 8.64e15) — a
+//      message's, its edit's, a pin's, a reaction's, a thread reply's — is
+//      shown as "Unknown time": the talk opens with no page error, every
+//      message is on screen, search, the pin list, the thread line and the
+//      Markdown export all work, and the saved file keeps the numbers as
+//      they were written. The very edges a Date holds (±8.64e15) are dated,
+//      a year before 1 with its era, and search puts every unknown time
+//      below every real one, a time before 1970 included.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -117,6 +126,10 @@
 // → the recovery row; keep.ts without `restore` → the small file's race,
 // without `offer` → the large one's, without `drop` → the two delete rows,
 // without `forget` → the download one.
+//
+// Mutation for 18, same way: in talk/src/when.ts timeEl, format the moment
+// with `new Date(at)` instead of the checked `v` → the page throws
+// "Invalid time value" and the rows of 18 that require no page error go red.
 //
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
@@ -1616,6 +1629,90 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. a time a Date cannot hold ------------------------------------------------------------------
+  {
+    const hc = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await hc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await hc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await hc.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+    const now = Date.now()
+    const doc = { ...savedDoc, docId: 'd-hostile-time', title: 'Hostile times' }
+    delete doc.collab
+    doc.channels = [{ ...savedDoc.channels[0], messages: [
+      { id: 'h-real', by: 'u-ben', name: 'Ben', at: now - 60_000, text: 'needle real' },
+      { id: 'h-far', by: 'u-ana', name: 'Ana', at: 1e300, edited: -1e300, text: 'needle far' },
+      { id: 'h-neg', by: 'u-ben', name: 'Ben', at: -1e300, text: 'needle neg', re: 'h-real' },
+      { id: 'h-past', by: 'u-ana', name: 'Ana', at: 8.64e15 + 1, text: 'needle past' },
+      { id: 'h-max', by: 'u-ben', name: 'Ben', at: 8.64e15, text: 'edge max' },
+      { id: 'h-min', by: 'u-ben', name: 'Ben', at: -8.64e15, text: 'edge min' },
+      { id: 'h-old', by: 'u-ana', name: 'Ana', at: -1e12, text: 'edge old' },
+      { id: 'h-what', by: 'u-ana', name: 'Ana', at: 1e300, text: 'edge unknown' },
+    ] }]
+    doc.pins = { 'h-far': { by: 'u-ben', at: 1e300 }, 'h-real': { by: 'u-ben', at: now } }
+    doc.reacts = { 'h-far 👍 u-ben': 1e300 }
+    pages.set('/hostile-time.html', withDoc(shell, doc))
+    const h = await hc.newPage()
+    const herr = []
+    h.on('pageerror', (e) => herr.push(e.message))
+    await h.goto(ORIGIN + '/hostile-time.html')
+    await h.waitForFunction(() => window.bento && window.bento.doc, null, { timeout: 10000 }).catch(() => {})
+    await h.waitForTimeout(300)
+    const shown = await texts(h)
+    ok(herr.length === 0 && ['needle real', 'needle far', 'needle neg', 'needle past'].every((x) => shown.some((y) => y.startsWith(x))),
+      `a talk with times a Date cannot hold opens with no page error and every message on screen (errors ${JSON.stringify(herr)}; shown ${JSON.stringify(shown)})`)
+    const row = await h.evaluate(() => {
+      const m = (id) => document.querySelector(`#tkList .tk-msg[data-id="${id}"]`)
+      const tm = (id) => m(id)?.querySelector('.tk-meta .tk-time')
+      return {
+        far: tm('h-far')?.textContent, farIso: tm('h-far')?.getAttribute('datetime'), realIso: tm('h-real')?.getAttribute('datetime'),
+        edited: !!m('h-far')?.querySelector('.tk-edited'), chip: m('h-far')?.querySelector('.tk-chip')?.textContent,
+        days: [...document.querySelectorAll('#tkList .tk-day')].map((d) => d.textContent),
+        thread: m('h-real')?.querySelector('.tk-thread-link')?.textContent,
+      }
+    })
+    ok(row.far === 'Unknown time' && row.farIso === null && !!row.realIso && row.edited && row.chip === '👍1' && row.days.includes('Unknown time'),
+      `such a message says "Unknown time" (no machine time), keeps its "(edited)" and its reaction, and its day divider says the same (${JSON.stringify(row)})`)
+    ok(/last reply Unknown time/.test(row.thread ?? ''), `a thread whose last reply has such a time says so (${row.thread})`)
+    await h.fill('#tkSearch', 'needle')
+    await h.waitForSelector('#tkList .tk-hit', { timeout: 5000 }).catch(() => {})
+    const hits = await h.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => [n.querySelector('.tk-text')?.textContent, n.querySelector('.tk-time')?.textContent]))
+    ok(herr.length === 0 && hits.length === 4 && hits[0][0] === 'needle real' && hits.slice(1).every(([, w]) => /Unknown time$/.test(w)),
+      `search finds all four, the dated one first, the others marked "Unknown time" (${JSON.stringify(hits)}; errors ${JSON.stringify(herr)})`)
+    await h.fill('#tkSearch', '')
+    await h.waitForSelector('#tkList .tk-msg[data-id="h-max"]', { timeout: 5000 }).catch(() => {})
+    const edgeDays = await h.evaluate(() => ['h-max', 'h-min'].map((id) => {
+      let n = document.querySelector(`#tkList .tk-msg[data-id="${id}"]`)
+      while (n && !n.classList.contains('tk-day')) n = n.previousElementSibling
+      return n?.textContent ?? null
+    }))
+    ok(/275760/.test(edgeDays[0] ?? '') && /271822/.test(edgeDays[1] ?? '') && /BC|B\.C\./.test(edgeDays[1] ?? '') && !/BC|B\.C\./.test(edgeDays[0] ?? ''),
+      `the very edges a Date holds are dated, a year before 1 with its era (${JSON.stringify(edgeDays)})`)
+    await h.fill('#tkSearch', 'edge')
+    await h.waitForFunction(() => document.querySelectorAll('#tkList .tk-hit').length === 4, null, { timeout: 5000 }).catch(() => {})
+    const edgeHits = await h.$$eval('#tkList .tk-hit .tk-text', (ns) => ns.map((n) => n.textContent))
+    ok(edgeHits.join() === 'edge max,edge old,edge min,edge unknown',
+      `search puts an unknown time below every real one, one before 1970 and the earliest a Date holds included (${JSON.stringify(edgeHits)})`)
+    await h.fill('#tkSearch', '')
+    await h.click('#tkPins', { timeout: 5000 }).catch(() => {})
+    const pinned = await h.$$eval('.tk-pinlist .tk-hit', (ns) => ns.map((n) => [n.querySelector('.tk-text')?.textContent, n.querySelector('.tk-time')?.textContent]))
+    ok(herr.length === 0 && pinned.length === 2 && pinned[0][0] === 'needle real' && pinned[1][0] === 'needle far' && pinned[1][1] === 'Unknown time',
+      `the pin list holds both, the pin with a real time first, and the other message says "Unknown time" (${JSON.stringify(pinned)})`)
+    await h.locator('.bkd-actions button', { hasText: 'Done' }).click({ timeout: 5000 }).catch(() => {})
+    const [dl] = await Promise.all([h.waitForEvent('download', { timeout: 10000 }), (async () => {
+      await menuItem(h, 'Export as Markdown…')
+      await h.locator('.bkd-actions button', { hasText: 'Every channel' }).click()
+    })()]).catch(() => [null])
+    const md = dl ? readFileSync(await dl.path(), 'utf8') : ''
+    const api = await h.evaluate(() => { try { return window.bento.markdown() } catch (e) { return 'threw: ' + e } })
+    ok(herr.length === 0 && md === api && md.includes('### No date') && md.includes('needle far') && md.includes('#### Ana (edited) (pinned)'),
+      `Export as Markdown… works and puts those messages under "No date" (errors ${JSON.stringify(herr)}; ${JSON.stringify(api.slice(0, 160))})`)
+    const kept = docOf(await h.evaluate(() => window.bento.serialize()))
+    const km = Object.fromEntries(kept.channels[0].messages.map((m) => [m.id, m]))
+    ok(km['h-far'].at === 1e300 && km['h-far'].edited === -1e300 && km['h-neg'].at === -1e300 && km['h-past'].at === 8.64e15 + 1 && kept.pins['h-far'].at === 1e300,
+      'the saved file keeps every such time exactly as it was written')
+    await hc.close()
   }
 } finally {
   await browser.close()
