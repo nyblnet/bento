@@ -106,11 +106,11 @@ try {
 
     const col = await measure(page, 0, 2)
     ok(col.rects.length === 10, `the column type draws ten <rect>s (${col.rects.length})`)
-    ok(col.rects.every((r) => r.fill === 'rgb(255, 0, 0)'), `painted red (${[...new Set(col.rects.map((r) => r.fill))].join(' | ')})`)
-    ok(col.rects.every((r) => r.w > 2 && r.h > 0), 'every column has width and height on screen')
+    ok(col.rects.length > 0 && col.rects.every((r) => r.fill === 'rgb(255, 0, 0)'), `painted red (${[...new Set(col.rects.map((r) => r.fill))].join(' | ')})`)
+    ok(col.rects.length > 0 && col.rects.every((r) => r.w > 2 && r.h > 0), 'every column has width and height on screen')
     const tallest = col.rects.reduce((a, r) => Math.max(a, r.h), 0)
-    ok(Math.abs(col.rects[9].h - tallest) < 0.5 && col.rects[2].h < tallest / 5,
-      `heights follow the values: 10 is the tallest, 1 is a tenth of it (${col.rects[2].h.toFixed(1)} / ${tallest.toFixed(1)})`)
+    ok(col.rects.length === 10 && Math.abs(col.rects[9].h - tallest) < 0.5 && col.rects[2].h < tallest / 5,
+      `heights follow the values: 10 is the tallest, 1 is a tenth of it (${col.rects[2]?.h.toFixed(1)} / ${tallest.toFixed(1)})`)
 
     // a value change redraws
     await page.click(cellSel(2, 0))
@@ -118,7 +118,7 @@ try {
     await page.waitForTimeout(100)
     const after = await measure(page, 0, 2)
     const tall2 = after.rects.reduce((a, r) => Math.max(a, r.h), 0)
-    ok(Math.abs(after.rects[2].h - tall2) < 0.5, 'changing A3 to 100 redraws: its column is now the tallest')
+    ok(after.rects.length === 10 && Math.abs(after.rects[2].h - tall2) < 0.5, 'changing A3 to 100 redraws: its column is now the tallest')
     // a reader of the cell sees a blank
     await page.click(cellSel(0, 3))
     await page.keyboard.type('=B1+1'); await page.keyboard.press('Enter')
