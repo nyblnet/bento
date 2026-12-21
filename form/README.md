@@ -30,10 +30,12 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
 
 - The **owner file** holds the questions, the collection key pair and every
   response gathered so far. It opens into three tabs: Build, Preview, Results.
-- The **form copy** (menu → "Save form for respondents…") is the same document
+- The **form copy** (Send → "Save form copy…", or menu → "Save form for respondents…") is the same document
   without the private key, the responses and, unless the quiz gives instant
   feedback, the answer key. It opens straight into fill mode and cannot become
-  an owner file again, because the private key is not in it.
+  an owner file again, because the private key is not in it. Its foot shows the
+  key fingerprint that the Send sheet tells the owner to share, so the people
+  answering can check the form is theirs.
 - The **collector** (menu → "Save collector for one shared device…") is a form
   copy for one device and many people: answer, Submit, "Next person". Each
   response is kept only as its sealed envelope, in the file and in the

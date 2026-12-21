@@ -29,6 +29,7 @@ import { starterDoc } from '../form/src/starter.ts'
 import type { Envelope } from '../form/src/contract.ts'
 import { mintCollectKey, seal, open, encodeFileMany, readEnvelopes } from '../form/src/seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from '../form/src/collectorfile.ts'
+import { invitation, lintLines } from '../form/src/share.ts'
 
 /** The revision of the starter form as origin/main computed it BEFORE the
  *  second batch of question types landed. Adding types is additive: a form
@@ -475,6 +476,22 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+H('the "Send this form" sheet says only what is safe to paste')
+{
+  const msg = invitation({ title: real.title, fileName: 'Picnic-form.bento.html', fingerprint: 'a1b2-c3d4-e5f6-0718' })
+  ok(msg.startsWith(real.title + '\n') && msg.includes('"Picnic-form.bento.html"') && msg.includes('Form key: a1b2-c3d4-e5f6-0718'),
+    'the invitation holds the title, the file name and the key fingerprint')
+  ok(!!real.collect?.priv && !msg.includes(real.collect.priv) && !msg.includes(real.collect.pub) && !msg.includes(real.docId),
+    'and neither key nor the docId')
+  const none = invitation({ title: '  ', fileName: 'x.bento.html', fingerprint: '' })
+  ok(none.startsWith('Untitled form\n') && !/Form key/.test(none), 'an untitled form is named so, and no key line is made up when there is no key')
+  const bad = starterDoc()
+  bad.pages[0].items[1].label = ''
+  const lines = lintLines(bad)
+  ok(lines.length >= 1 && /^Question 1 has no label$/.test(lines[0]), `a lint problem reads as the builder words it (${JSON.stringify(lines)})`)
+  ok(lintLines(starterDoc()).length === 0, 'the starter form has nothing to fix')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

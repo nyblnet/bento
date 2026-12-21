@@ -46,6 +46,12 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. "Send this form": opened by keyboard from the bar, the sheet saves a
+//      form copy through a save picker (no private key, no response, under the
+//      name it showed), copies an invitation holding the title and the key
+//      fingerprint and nothing private, the copy shows the same key at its
+//      foot, a lint problem is listed with a way back to Build, and at
+//      390 x 844 it fits with 44 px targets.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1195,6 +1201,161 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. "Send this form": the sheet that hands the form out
+  {
+    // The owner file as it stands (the picnic's response is in it), opened in
+    // a profile whose save picker and clipboard are this rig's: what a save
+    // writes and what Copy message copies are read back here.
+    const ownerFile = join(tmp, 'picnic-owner.bento.html')
+    const ownerHtml = await owner.evaluate(() => window.bento.serialize())
+    writeFileSync(ownerFile, ownerHtml)
+    const sc = await newContext('en')
+    await sc.addInitScript(() => {
+      window.__saved = []
+      window.__picked = []
+      window.showSaveFilePicker = async (o) => {
+        window.__picked.push(o?.suggestedName ?? '')
+        const name = o?.suggestedName ?? 'x.bento.html'
+        return {
+          kind: 'file', name,
+          createWritable: async () => {
+            const parts = []
+            return { write: async (x) => { parts.push(x) }, close: async () => { window.__saved.push(await new Blob(parts).text()) }, abort: async () => {} }
+          },
+        }
+      }
+      window.__clip = null
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__clip = t } } })
+    })
+    const sp = await sc.newPage()
+    watch(sp, 'owner (send)')
+    await sp.goto(pathToFileURL(ownerFile).href)
+    await sp.waitForFunction(() => window.bento?.importResponses)
+    const held = await sp.evaluate(() => ({ priv: window.bento.doc.collect?.priv ?? '', pub: window.bento.doc.collect?.pub ?? '', docId: window.bento.doc.docId, title: window.bento.doc.title, n: Object.keys(window.bento.doc.responses ?? {}).length }))
+    ok(!!held.priv && held.n >= 1, `the owner file reopened holds its key and ${held.n} response(s)`)
+
+    sp.setDefaultTimeout(5000)
+    ok(await sp.locator('[data-send]').count() === 1, 'the owner file\'s bar has a Send button')
+    try { // a step that cannot go on fails here, and the rest of the rig still runs
+    // by keyboard: the bar's Send button, Enter, and focus is in the sheet
+    await sp.locator('[data-send]').focus()
+    await sp.keyboard.press('Enter')
+    await sp.waitForSelector('[data-share]')
+    await sp.waitForFunction(() => /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(document.querySelector('[data-share-fingerprint]')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    const sheet = await sp.evaluate(() => ({
+      inside: !!document.activeElement?.closest('[role="dialog"]'),
+      title: document.querySelector('[role="dialog"] .bkd-title')?.textContent ?? '',
+      fp: document.querySelector('[data-share-fingerprint]')?.textContent ?? '',
+      steps: document.querySelectorAll('.fm-share-step').length,
+      file: document.querySelector('.fm-share-file code')?.textContent ?? '',
+      lint: document.querySelectorAll('[data-share-lint]').length,
+      pw: document.querySelectorAll('[data-share-password]').length,
+    }))
+    ok(sheet.inside && sheet.title === 'Send this form' && sheet.steps === 5 && /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(sheet.fp)
+      && /-form\.bento\.html$/.test(sheet.file) && sheet.pw === 0,
+    `Enter on the bar's Send opens the sheet with focus inside it: five steps, the copy's file name and the key fingerprint (${JSON.stringify(sheet)})`)
+
+    // Save form copy, by keyboard, through the (fake) save picker
+    await sp.locator('[data-share-save]').focus()
+    await sp.keyboard.press('Enter')
+    await sp.waitForFunction(() => window.__saved.length === 1, null, { timeout: 5000 }).catch(() => {})
+    const saved = await sp.evaluate(() => ({ text: window.__saved[0] ?? '', picked: window.__picked[0] ?? '', said: document.querySelector('.fm-share-said')?.textContent ?? '' }))
+    const BLOCK = /<script type="application\/bento\+json" id="bento-doc">([^<]*)<\/script>/
+    let savedDoc = null
+    try { savedDoc = JSON.parse(BLOCK.exec(saved.text)[1]) } catch { /* stays null: the row below fails */ }
+    ok(!!savedDoc && savedDoc.copy === 'form' && savedDoc.collect?.pub === held.pub && !('priv' in savedDoc.collect) && !('responses' in savedDoc)
+      && !saved.text.includes(held.priv) && !saved.text.includes(NAME) && saved.picked === sheet.file && /saved/i.test(saved.said),
+    `"Save form copy…" in the sheet writes a form copy: the public key, no private key, no response, under the name the sheet showed (${JSON.stringify({ copy: savedDoc?.copy, picked: saved.picked, said: saved.said })})`)
+
+    // Copy message: the title, the fingerprint, and nothing private
+    await sp.locator('[data-share-copy]').focus()
+    await sp.keyboard.press('Enter')
+    await sp.waitForFunction(() => window.__clip !== null, null, { timeout: 3000 }).catch(() => {})
+    const clip = await sp.evaluate(() => window.__clip ?? '')
+    ok(clip.startsWith(held.title + '\n') && clip.includes(sheet.fp) && clip.includes(sheet.file)
+      && !clip.includes(held.priv) && !clip.includes(held.pub) && !clip.includes(held.docId) && !clip.includes(NAME),
+    `"Copy message" copies the title, the file name and the fingerprint, and no key, docId or answer (${JSON.stringify(clip)})`)
+
+    // the respondent's copy shows the same key at its foot
+    const copyPath = join(tmp, 'sent-form.bento.html')
+    writeFileSync(copyPath, saved.text)
+    const rp = await openIn(sc, pathToFileURL(copyPath).href, 'sent form copy')
+    await rp.waitForFunction(() => !document.querySelector('[data-form-key]')?.hidden, null, { timeout: 5000 }).catch(() => {})
+    const foot = await rp.locator('[data-form-key]').textContent()
+    ok(foot === `Form key: ${sheet.fp}`, `the form copy shows the same key at its foot ("${foot}")`)
+    await rp.close()
+
+    // Escape closes, and focus goes back to Send
+    await sp.keyboard.press('Escape')
+    const back = await sp.evaluate(() => ({ open: document.querySelectorAll('[data-share]').length, focus: document.activeElement?.hasAttribute('data-send') ?? false }))
+    ok(back.open === 0 && back.focus, `Escape closes the sheet and focus returns to Send (${JSON.stringify(back)})`)
+
+    // a form with a problem: the sheet lists it, and Fix in Build goes there
+    await sp.locator('[data-tab="build"]').click()
+    const firstQ = await sp.evaluate(() => window.bento.doc.pages.flatMap((p) => p.items).find((i) => i.type !== 'note')?.id ?? '')
+    await sp.locator(`[data-k="${firstQ}|label"]`).fill('')
+    await sp.locator('[data-send]').click()
+    await sp.waitForSelector('[data-share-lint]', { timeout: 3000 }).catch(() => {})
+    const lintText = await sp.locator('[data-share-lint] li').allTextContents()
+    ok(lintText.some((l) => /^Question 1 has no label$/.test(l)), `a form with a problem lists it in the sheet (${JSON.stringify(lintText)})`)
+    await sp.locator('[data-share-results]').click()
+    const toResults = await sp.evaluate(() => ({ open: document.querySelectorAll('[data-share]').length, tab: document.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab, focus: document.activeElement?.dataset?.tab }))
+    await sp.locator('[data-send]').click()
+    await sp.locator('[data-share-build]').click()
+    const toBuild = await sp.evaluate(() => ({ open: document.querySelectorAll('[data-share]').length, tab: document.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab }))
+    ok(toResults.open === 0 && toResults.tab === 'results' && toResults.focus === 'results' && toBuild.open === 0 && toBuild.tab === 'build',
+      `"Go to Results" and "Fix in Build" close the sheet and open that tab (${JSON.stringify({ toResults, toBuild })})`)
+    // a quiz that shows the right answers as people go: the sheet says the key travels
+    await sp.locator('[data-send]').click()
+    await sp.waitForSelector('[data-share]')
+    const noQuiz = await sp.locator('[data-share-key-travels]').count()
+    await sp.keyboard.press('Escape')
+    await sp.evaluate(() => window.bento.loadDoc({ ...window.bento.doc, quiz: { on: true, feedback: true } }))
+    await sp.locator('[data-send]').click()
+    const quizNote = await sp.locator('[data-share-key-travels]').count()
+    await sp.keyboard.press('Escape')
+    ok(noQuiz === 0 && quizNote === 1, `the sheet says the answer key travels only when the quiz gives feedback (${noQuiz} without, ${quizNote} with)`)
+    await sp.close()
+
+    // a phone: 390 x 844, the bar keeps Send, the sheet fits with no sideways scroll, 44 px targets
+    const mob = await sc.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    mob.setDefaultTimeout(5000)
+    watch(mob, 'owner (send, phone)')
+    await mob.setViewportSize({ width: 390, height: 844 })
+    await mob.goto(pathToFileURL(ownerFile).href)
+    await mob.waitForFunction(() => window.bento?.importResponses)
+    const sendBox = await mob.locator('[data-send]').boundingBox()
+    await mob.locator('[data-send]').click()
+    await mob.waitForSelector('[data-share]')
+    await mob.waitForFunction(() => /-/.test(document.querySelector('[data-share-fingerprint]')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    const phone = await mob.evaluate(() => {
+      const card = document.querySelector('[role="dialog"]')
+      const r = card.getBoundingClientRect()
+      const small = [...card.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.textContent)
+      return { left: r.left, right: r.right, sideways: card.scrollWidth > card.clientWidth + 1 || document.documentElement.scrollWidth > 390, small }
+    })
+    if (process.env.FORM_SHOTS) {
+      await mob.screenshot({ path: join(process.env.FORM_SHOTS, 'share-phone.png') })
+      await mob.locator('[data-share]').evaluate((c) => { c.scrollTop = c.scrollHeight })
+      await mob.screenshot({ path: join(process.env.FORM_SHOTS, 'share-phone-foot.png') })
+    }
+    ok(!!sendBox && sendBox.x >= 0 && sendBox.x + sendBox.width <= 390 && phone.left >= 0 && phone.right <= 390 && !phone.sideways && phone.small.length === 0,
+      `at 390 x 844 Send is in the bar and the sheet fits with no sideways scroll, every button at least 44 px (${JSON.stringify({ sendBox, phone })})`)
+    await mob.close()
+    if (process.env.FORM_SHOTS) {
+      const wide = await sc.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
+      await wide.goto(pathToFileURL(ownerFile).href)
+      await wide.waitForFunction(() => window.bento?.importResponses)
+      await wide.locator('[data-send]').click()
+      await wide.waitForFunction(() => /-/.test(document.querySelector('[data-share-fingerprint]')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+      await wide.screenshot({ path: join(process.env.FORM_SHOTS, 'share-desktop.png') })
+      await wide.close()
+    }
+    } catch (err) {
+      ok(false, `the Send sheet's rows could not go on: ${String(err?.message ?? err).split('\n')[0]}`)
+    }
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)
