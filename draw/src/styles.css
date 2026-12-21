@@ -188,7 +188,7 @@ html, body {
 .d-props {
   position: absolute; z-index: 10; top: 10px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: center;
-  max-width: calc(100% - 20px);
+  width: max-content; max-width: calc(100% - 20px);
   padding: 5px 8px; border-radius: 12px;
   background: var(--chrome); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
 }
@@ -209,6 +209,17 @@ html, body {
 }
 .d-lang { display: flex; align-items: center; gap: 8px; }
 .d-caption { font-size: 11px; color: var(--muted); padding: 0 2px 0 6px; }
+/* style presets (stylebar.ts): S M L XL as letters, the fill styles as icons */
+.d-presets .d-size { padding: 5px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+@media (min-width: 701px) and (pointer: fine) { .d-presets .d-size { min-width: 30px; } }
+.d-presets .d-sep { align-self: center; height: 20px; }
+.d-presets .d-size-pick { display: none; }
+@media (max-width: 700px) {
+  .d-presets .d-size { display: none; }
+  .d-presets .d-size-pick { display: inline-block; }
+  /* it shares its row with the line style, so the sheet keeps its height */
+  .d-props .d-presets { flex: 0 1 auto; }
+}
 
 .d-foot {
   position: absolute; z-index: 10; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));

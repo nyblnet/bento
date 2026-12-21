@@ -258,6 +258,15 @@ The first slice: one person, one file, diagrams and a whiteboard.
   Help) and never taller than the window: it scrolls, so its last rows can
   always be reached. Keys are written one way everywhere, at the end of a
   menu row: Ctrl off a Mac, ⌘ only on a Mac, and none on a touch-only device.
+- **Sizes, fill styles and a Sketch look.** The style bar sets a selection
+  to S, M, L or XL (line and words together), fills it solid, semi-transparent,
+  hatched or not at all, and draws its lines by hand with Sketch: the outline
+  wanders a little, the same way every time, while the shape, its connectors
+  and what a click hits stay exactly where they were. Each choice is one undo
+  step, and also becomes the style of your next shapes; with a tool in hand
+  and nothing selected, the bar sets only that. This browser remembers it.
+  Hatching and Sketch are in the SVG export too. An older version keeps them
+  and draws the shapes plain.
 - **Smarter connectors.** In a new drawing, elbow connectors go around the
   shapes in their way, and every connector meets a turned shape where it is
   drawn. Your own corners stay where you put them. Existing drawings keep

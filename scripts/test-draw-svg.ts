@@ -11,9 +11,11 @@
 //   1. NOTHING FROM AN ITEM BECOMES MARKUP. Hostile text, colours, kinds, ids,
 //      tips and route data are run through every entry point, and the output
 //      is PARSED by a strict checker written here (no dependency): only the
-//      eight elements and the known attributes may appear, no attribute may
-//      start with "on", none may hold "url(", and the text that comes back
-//      out of the parse is the text that went in.
+//      nine elements and the known attributes may appear, no attribute may
+//      start with "on", none may hold "url(" (save one shape: a fill naming a
+//      hatch <pattern> with a `bdh` id of [a-z0-9_], defined in the same
+//      output), and the text that comes back out of the parse is the text
+//      that went in.
 //
 //   2. THE OUTPUT IS WELL-FORMED XML WITH FINITE NUMBERS, whatever goes in:
 //      every kind at several sizes, broken boxes, broken routes, and a seeded
@@ -24,13 +26,25 @@
 //      shrink-to-fit and its floor, the tips, the bounds, and that the same
 //      input always gives the same string.
 //
+//   4. STYLE PRESETS (fill styles, the Sketch look, sizes): the sketch of a
+//      fixed item is a golden string, repeats, and does not depend on the
+//      order of items; an arc is flattened onto its ellipse; a hatch's id
+//      holds nothing of a hostile colour; an unknown fill style draws as none
+//      was given; parseDoc keeps the keys; the size presets write `sw` and
+//      `size` and nothing else.
+//
 // Routes are built by hand: the rig must not depend on router.ts.
 
 import type { Box, Edge, Item, Page, Routed, Shape } from '../draw/src/model.ts';
-import { KINDS } from '../draw/src/kinds.ts';
+import { KINDS, filled, lookOf } from '../draw/src/kinds.ts';
 import {
-  FONT, estimate, esc, safeColor, wrapLines, labelLayout, shapeMarkup, edgeMarkup, pageSvg, itemsBounds,
+  FONT, estimate, esc, safeColor, wrapLines, labelLayout, shapeMarkup, edgeMarkup, pageSvg, itemsBounds, hatchId,
 } from '../draw/src/svg.ts';
+import { flatten, hash32, wobble } from '../draw/src/sketch.ts';
+import { parseDoc } from '../draw/src/model.ts';
+import {
+  PLAIN, applyFillStyle, applySize, applySketch, decorate, fillStyleOf, readStyle, sizeOf, sizeValues,
+} from '../draw/src/presets.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -45,12 +59,15 @@ const C = (code: number) => String.fromCharCode(code);
 // stray "<" or "&") is an error, because the writer never has a reason to
 // produce one.
 
-const ELEMENTS = new Set(['svg', 'g', 'path', 'rect', 'text', 'tspan', 'title', 'desc']);
+const ELEMENTS = new Set(['svg', 'g', 'path', 'rect', 'text', 'tspan', 'title', 'desc', 'pattern']);
 const ATTRS = new Set([
   'xmlns', 'viewBox', 'width', 'height', 'role', 'transform', 'opacity', 'd', 'fill', 'stroke', 'stroke-width',
   'stroke-linejoin', 'stroke-linecap', 'stroke-dasharray', 'x', 'y', 'rx', 'font-family', 'font-size',
-  'font-weight', 'text-anchor', 'xml:space',
+  'font-weight', 'text-anchor', 'xml:space', 'fill-opacity', 'id', 'patternUnits', 'patternTransform',
 ]);
+/** The one id the writer makes, and the one url() it may write: a hatch. */
+const HATCH_ID = /^bdh[a-z0-9_]+$/;
+const HATCH_REF = /^url\(#(bdh[a-z0-9_]+)\)$/;
 const XML_BAD = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -128,15 +145,30 @@ function parse(xml: string): Parsed {
 function verdict(xml: string): string | null {
   const p = parse(xml);
   if (p.err) return p.err;
+  const patterns = new Set<string>();
+  for (const el of p.els) {
+    if (!('id' in el.attrs)) continue;
+    if (el.name !== 'pattern' || !HATCH_ID.test(el.attrs.id)) return `an id the writer never makes: <${el.name} id="${el.attrs.id}">`;
+    if (patterns.has(el.attrs.id)) return `the id ${el.attrs.id} twice in one picture`;
+    patterns.add(el.attrs.id);
+  }
   for (const el of p.els) {
     if (!ELEMENTS.has(el.name)) return `an element the writer never makes: <${el.name}>`;
+    if (el.name === 'pattern' && !('id' in el.attrs)) return 'a pattern with no id';
     for (const [k, v] of Object.entries(el.attrs)) {
       if (!ATTRS.has(k)) return `an attribute the writer never makes: ${k}`;
       if (/^on/i.test(k) || k === 'href' || k === 'style') return `a dangerous attribute: ${k}`;
+      if (k === 'fill' && /url/i.test(v)) {
+        const m = HATCH_REF.exec(v);
+        if (!m || !patterns.has(m[1])) return `fill holds "${v}", which names no hatch drawn here`;
+        continue;
+      }
+      if (k === 'patternTransform' && v !== 'rotate(45)') return `patternTransform holds "${v}"`;
+      if (k === 'patternUnits' && v !== 'userSpaceOnUse') return `patternUnits holds "${v}"`;
       if (/url\s*\(|javascript:|expression\s*\(|var\s*\(/i.test(v)) return `${k} holds "${v}"`;
       if (/NaN|Infinity|undefined|null|\[object/.test(v)) return `${k} holds "${v}"`;
       if (['d', 'viewBox', 'transform', 'stroke-dasharray'].includes(k) && !/^[A-Za-z0-9 .,()+-]*$/.test(v)) return `${k} holds "${v}"`;
-      if (['x', 'y', 'rx', 'width', 'height', 'font-size', 'stroke-width', 'opacity'].includes(k) && !/^-?[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?$/.test(v)) return `${k} is not a number: "${v}"`;
+      if (['x', 'y', 'rx', 'width', 'height', 'font-size', 'stroke-width', 'opacity', 'fill-opacity'].includes(k) && !/^-?[0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?$/.test(v)) return `${k} is not a number: "${v}"`;
     }
   }
   return null;
@@ -633,6 +665,7 @@ H('a seeded fuzz of random pages');
       text: maybe(text), fill: maybe(() => pick(colours)), stroke: maybe(() => pick(colours)), color: maybe(() => pick(colours)),
       sw: maybe(num), size: maybe(num), opacity: maybe(() => rnd() * 1.5), dash: maybe(() => pick(['solid', 'dashed', 'dotted', '<'])),
       bold: maybe(() => rnd() < 0.5), align: maybe(() => pick(['left', 'center', 'right', 'justify'])),
+      fillStyle: maybe(() => pick(['none', 'semi', 'solid', 'hatch', 'hatch', '<x>'])), look: maybe(() => pick(['sketch', 'sketch', 'clean'])),
       ...(rnd() < 0.15 ? { [pick(['text', 'fill', 'stroke', 'color', 'sw', 'size', 'opacity', 'dash', 'bold', 'align'])]: any() } : {}),
     });
     const routes = new Map<unknown, Routed>();
@@ -718,6 +751,13 @@ H('the checker itself rejects what it should');
     ['<path style="x"/>', 'a style attribute'],
     ['<path href="x"/>', 'an href'],
     ['<path fill="url(#a)"/>', 'a url() in an attribute'],
+    ['<path fill="url(#bdh1)"/>', 'a hatch url() that names no pattern drawn here'],
+    ['<pattern id="bdh1"/><path stroke="url(#bdh1)"/>', 'a url() anywhere but a fill'],
+    ['<pattern id="bdh1"/><path fill="url(https://x/#bdh1)"/>', 'a hatch url() with an address'],
+    ['<pattern id="bdh-1"/>', 'a pattern id outside [a-z0-9_]'],
+    ['<path id="bdh1"/>', 'an id on anything but a pattern'],
+    ['<pattern id="bdh1"/><pattern id="bdh1"/>', 'one id twice'],
+    ['<pattern id="bdh1" patternTransform="translate(1 1)"/>', 'a pattern turned any other way'],
     ['<path d="M0 NaN"/>', 'NaN in an attribute'],
     ['<rect x="1px"/>', 'a number with a unit'],
     ['<g><!-- c --></g>', 'a comment'],
@@ -727,6 +767,162 @@ H('the checker itself rejects what it should');
   ];
   for (const [xml, what] of rejects) ok(verdict(xml) !== null, `rejects ${what}`);
   ok(verdict('<g transform="translate(1 2)"><path d="M0 0L1 1" fill="none"/><text x="1" y="-2.5">a &amp; b</text></g>') === null, 'and accepts what the writer does make');
+  ok(verdict('<g><pattern id="bdh1_23fff" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)"><path d="M4 0V8"/></pattern><path d="M0 0" fill="url(#bdh1_23fff)"/></g>') === null, 'and a hatch, as the writer makes one');
+}
+
+H('style presets: fill styles, the Sketch look, sizes');
+{
+  const fnv = (str: string): string => hash32(str).toString(16).padStart(8, '0');
+  const sk = (over: Record<string, unknown> = {}): Shape => shape({ id: 'golden', x: 0, y: 0, w: 140, h: 80, look: 'sketch', ...over });
+  const paths = (xml: string): El[] => parse(xml).els.filter((e) => e.name === 'path');
+
+  // ── the Sketch look
+  const g1 = shapeMarkup(sk(), estimate);
+  const g2 = shapeMarkup(sk(), estimate);
+  const clean = shapeMarkup(sk({ look: undefined }), estimate);
+  good(g1, 'a sketched rectangle is well-formed and safe');
+  const ps = paths(g1);
+  ok(ps.length === 3 && ps[0].attrs.d === 'M0 0H140V80H0Z' && ps[0].attrs.stroke === 'none' && ps[0].attrs.fill === '#EEF2F8',
+    `its inside is the clean outline, unstroked (${JSON.stringify(ps[0]?.attrs)})`);
+  ok(ps[1].attrs.fill === 'none' && ps[2].attrs.fill === 'none' && ps[1].attrs['stroke-width'] === '1.5' && ps[2].attrs['stroke-width'] === '0.9'
+    && ps[1].attrs.d !== ps[2].attrs.d && ps[1].attrs.d !== 'M0 0H140V80H0Z',
+    'and its line is two different hand-drawn passes, the second thinner');
+  ok(g1 === g2, 'the same item sketches to the same string twice');
+  // GOLDEN: the exact string for this one item. Node, Chromium and WebKit must
+  // agree: only + - * / and sqrt are used, rounded to two decimals. A change
+  // here redraws every sketched drawing already on disk.
+  const GOLDEN_SKETCH = { head: 'M0.21 1C23.33 1.49 46.45 1.51 69.56 0.6C', fnv: 'ebfb6635' };
+  ok(ps[1].attrs.d.startsWith(GOLDEN_SKETCH.head) && fnv(g1) === GOLDEN_SKETCH.fnv,
+    `the sketch of the fixed rectangle is the golden one (head ${JSON.stringify(ps[1].attrs.d.slice(0, 40))}, fnv ${fnv(g1)})`);
+  ok(clean !== g1 && paths(clean).length === 1, 'without the look it is drawn clean, one path');
+  ok(shapeMarkup(sk({ look: 'clean' }), estimate) === clean && shapeMarkup(sk({ look: 42 }), estimate) === clean && shapeMarkup(sk({ look: '<sketch>' }), estimate) === clean,
+    'any other look is clean');
+  ok(shapeMarkup(sk({ id: 'another' }), estimate) !== g1, 'another item wobbles another way');
+  // stays near its outline: every number in the hand-drawn passes is within a few px of the box
+  const nums = (d: string): number[] => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const xs = nums(ps[1].attrs.d).filter((_, i) => i % 2 === 0), ys = nums(ps[1].attrs.d).filter((_, i) => i % 2 === 1);
+  ok(Math.min(...xs) > -4 && Math.max(...xs) < 144 && Math.min(...ys) > -4 && Math.max(...ys) < 84,
+    `the hand-drawn line stays within 4 px of the outline (x ${Math.min(...xs)}…${Math.max(...xs)}, y ${Math.min(...ys)}…${Math.max(...ys)})`);
+  // order: the same two items, listed both ways, draw each the same
+  const A = shape({ id: 'A', kind: 'ellipse', x: 0, y: 0, look: 'sketch' }), B = shape({ id: 'B', kind: 'diamond', x: 300, y: 0, look: 'sketch' });
+  const ab = pageSvg({ id: 'p', name: 'n', shapes: [A, B] }, route, estimate).svg;
+  const ba = pageSvg({ id: 'p', name: 'n', shapes: [B, A] }, route, estimate).svg;
+  const part = (svg: string, x: number): string => { const i = svg.indexOf(`<g transform="translate(${x} 0)">`); return svg.slice(i, svg.indexOf('</g>', i)); };
+  ok(part(ab, 0) === part(ba, 0) && part(ab, 300) === part(ba, 300) && part(ab, 0).length > 100, 'a shape sketches the same wherever it is in the list');
+  // every kind, sketched, with every fill style
+  let kindsBad = '';
+  for (const kind of Object.keys(KINDS)) {
+    for (const fillStyle of [undefined, 'none', 'semi', 'solid', 'hatch']) {
+      for (const dash of ['solid', 'dashed', 'dotted']) {
+        const xml = shapeMarkup(shape({ id: `k-${kind}`, kind, look: 'sketch', fillStyle, dash, w: 150, h: 90 }), estimate);
+        const v = verdict(xml);
+        const hand = paths(xml).filter((e) => e.attrs.fill === 'none' && e.attrs.stroke !== 'none').length;
+        if (v || (KINDS[kind].sw > 0 && hand < 2)) kindsBad ||= `${kind}/${fillStyle}/${dash}: ${v ?? `${hand} hand-drawn passes`}`;
+      }
+    }
+  }
+  ok(!kindsBad, `every kind sketches safely with every fill style and dash, a line drawn twice where it has one${kindsBad ? ` -> ${kindsBad}` : ''}`);
+  // an arc is flattened onto its ellipse, with no sine or cosine
+  const runs = flatten('M0 45A70 45 0 1 1 140 45A70 45 0 1 1 0 45Z')!;
+  const off = runs[0].pts.map((q) => Math.abs(((q.x - 70) / 70) ** 2 + ((q.y - 45) / 45) ** 2 - 1));
+  ok(runs.length === 1 && runs[0].closed && runs[0].pts.length === 16 && Math.max(...off) < 1e-9, `an ellipse flattens to 16 points on it (worst ${Math.max(...off)})`);
+  const quarter = flatten('M12 0A12 12 0 0 1 24 12')![0].pts;
+  ok(quarter.length === 5 && quarter.every((q) => Math.abs(Math.sqrt((q.x - 12) ** 2 + (q.y - 12) ** 2) - 12) < 1e-9) && quarter.every((q) => q.x >= 12 - 1e-9 && q.y <= 12 + 1e-9),
+    'a quarter turn stays on its quarter, the short way round');
+  ok(flatten('M0 0 S1 1 2 2') === null && flatten('M0 0L1 x') === null && wobble('"><script>', 1, 1) === null, 'a path it cannot read is refused, never guessed at');
+  ok(wobble('M0 0L100 0', 7, 1) === wobble('M0 0L100 0', 7, 1) && wobble('M0 0L100 0', 7, 1) !== wobble('M0 0L100 0', 8, 1), 'wobble is a function of its seed');
+  // connectors: the router's line, drawn by hand; the tips stay where they were
+  const er = straight(0, 0, 200, 0);
+  const es = edgeMarkup(edge({ id: 'golden-e', look: 'sketch', end: 'triangle' }), er, estimate);
+  const ec = edgeMarkup(edge({ id: 'golden-e', end: 'triangle' }), er, estimate);
+  good(es, 'a sketched connector is well-formed and safe');
+  const tipOf = (xml: string): string | undefined => paths(xml).find((e) => e.attrs.fill === '#5B6B82')?.attrs.d;
+  ok(paths(es).length === 3 && tipOf(es) === tipOf(ec) && !!tipOf(es), 'a sketched connector is two passes and the same tip');
+  ok(es === edgeMarkup(edge({ id: 'golden-e', look: 'sketch', end: 'triangle' }), er, estimate), 'and repeats');
+
+  // ── fill styles
+  const fillOf = (over: Record<string, unknown>): Record<string, string> => paths(shapeMarkup(shape(over), estimate))[0].attrs;
+  ok(fillOf({ fillStyle: 'none' }).fill === 'none', 'none: no fill');
+  ok(fillOf({ fillStyle: 'semi', fill: '#B5D8FF' }).fill === '#B5D8FF' && fillOf({ fillStyle: 'semi', fill: '#B5D8FF' })['fill-opacity'] === '0.5', 'semi: the fill at half');
+  // the fill colour wins: "No fill" from the swatches empties a solid or half shape
+  ok(fillOf({ fillStyle: 'solid', kind: 'frame' }).fill === 'none' && fillOf({ fillStyle: 'semi', fill: 'none' }).fill === 'none' && !('fill-opacity' in fillOf({ fillStyle: 'semi', fill: 'none' })),
+    'solid or semi with no fill colour paints nothing, as "No fill" says');
+  const plainRect = shapeMarkup(shape({}), estimate);
+  ok(['<b>', 'gradient', 42, null, {}, 'HATCH', ''].every((f) => shapeMarkup(shape({ fillStyle: f }), estimate) === plainRect), 'an unknown fill style draws exactly as none was given');
+  ok(shapeMarkup(shape({ fillStyle: 'solid' }), estimate) === plainRect, 'solid on a filled shape is what it always was');
+  ok(edgeMarkup(edge({ fillStyle: 'hatch' }), er, estimate) === edgeMarkup(edge({}), er, estimate), 'a connector has no inside: its fill style is ignored');
+  const hx = shapeMarkup(shape({ fillStyle: 'hatch', fill: '#FFE08A', stroke: '#1E2A3A' }), estimate);
+  good(hx, 'a hatched shape is well-formed and safe');
+  const pat = parse(hx).els.find((e) => e.name === 'pattern');
+  const body = paths(hx).find((e) => e.depth === 0);
+  ok(!!pat && body?.attrs.fill === `url(#${pat.attrs.id})` && pat.attrs.id === hatchId('s1', '#FFE08A', '#1E2A3A'),
+    `a hatch is a pattern beside the shape, named by its fill (${pat?.attrs.id})`);
+  ok(hatchId('s1', '#FFE08A', '#1E2A3A') !== hatchId('s2', '#FFE08A', '#1E2A3A') && hatchId('s1', '#FFE08A', '#1E2A3A') !== hatchId('s1', '#FFE08B', '#1E2A3A')
+    && hatchId('s1', 'rgb(1,2,3)', 'none') !== hatchId('s1', 'rgb(1,2,30)', 'none'), 'a hatch id differs by item and by each colour');
+  let hostileBad = '';
+  for (const h of [...HOSTILE, 'url(#bdhx)', 'rgb(1, 2, 3)', 'hsl(10deg 5% 5% / 1)', 'red', '#ABCDEF']) {
+    for (const id of [h, 'x']) {
+      const one = shapeMarkup(shape({ id, fillStyle: 'hatch', fill: h, stroke: h }), estimate);
+      const page = pageSvg({ id: 'p', name: 'n', shapes: [shape({ id, fillStyle: 'hatch', fill: h, stroke: h, look: 'sketch' }), shape({ id: `${id}2`, fillStyle: 'hatch', fill: h })] }, route, estimate).svg;
+      const v = verdict(`<g>${one}</g>`) ?? verdict(page);
+      const ids = parse(one + page).els.filter((e) => e.name === 'pattern').map((e) => e.attrs.id);
+      if (v || !ids.every((x) => HATCH_ID.test(x))) hostileBad ||= `${JSON.stringify(h)}: ${v ?? ids.join(',')}`;
+    }
+  }
+  ok(!hostileBad, `hostile colours and ids give a hatch with an id of [a-z0-9_] and nothing else${hostileBad ? ` -> ${hostileBad}` : ''}`);
+  ok(!filled(lookOf(shape({ fillStyle: 'none' }))) && filled(lookOf(shape({ fill: 'none', fillStyle: 'hatch' }))) && !filled(lookOf(shape({ kind: 'frame' }))) && filled(lookOf(shape({ fillStyle: 'bogus' }))),
+    'what counts as filled for hit testing follows the fill style');
+  ok(!filled(lookOf(shape({ fill: 'none', fillStyle: 'semi' }))) && !filled(lookOf(shape({ fill: 'transparent', fillStyle: 'solid' }))) && filled(lookOf(shape({ fillStyle: 'semi' }))),
+    'a solid or half fill style with no fill colour is hit as hollow, as it is drawn');
+
+  // ── an older build: the keys are kept
+  const doc = { format: 'bento/draw', version: 1, router: 2, docId: 'd', title: 'T', pages: [{ id: 'p', name: 'P', shapes: [
+    { id: 'a', kind: 'rect', x: 0, y: 0, w: 10, h: 10, fillStyle: 'hatch', look: 'sketch', sw: 5, size: 24 },
+    { id: 'b', kind: 'rect', x: 0, y: 0, w: 10, h: 10, fillStyle: 'crosshatch', look: 'watercolour', future: { x: 1 } },
+  ] }] };
+  const back = parseDoc(JSON.stringify(doc));
+  ok(back.ok && JSON.stringify(back.doc.pages[0].shapes) === JSON.stringify(doc.pages[0].shapes) && back.repaired.length === 0,
+    'parseDoc keeps fillStyle and look, known or not, and repairs nothing');
+
+  // ── sizes are a UI over sw and size
+  const r1 = shape({}); applySize(r1, 'xl');
+  ok(r1.sw === 5 && r1.size === 24 && sizeOf(r1) === 'xl', `XL on a rectangle: line 5, label 24 (${r1.sw}, ${r1.size})`);
+  applySize(r1, 'm');
+  ok(!('sw' in r1) && !('size' in r1) && sizeOf(r1) === 'm', 'M is the kind\'s own: both keys go');
+  const st = shape({ kind: 'sticky' }); applySize(st, 'l');
+  ok(!('sw' in st) && st.size === 21 && sizeOf(st) === 'l', `a sticky note keeps no line and scales its words (${JSON.stringify(st)})`);
+  const ed = edge({}); applySize(ed, 's');
+  ok(ed.sw === 1 && ed.size === 11 && sizeOf(ed) === 's', 'S on a connector: line 1, label 11');
+  ok(JSON.stringify(sizeValues(shape({}), 'l')) === '{"sw":3,"size":18}' && sizeOf(shape({ size: 15 })) === null, 'L is 3 and 18; a hand-set size is no preset');
+  const fs = shape({}); applyFillStyle(fs, 'solid');
+  ok(!('fillStyle' in fs) && fillStyleOf(fs) === 'solid', 'a fill style the shape already has is not written');
+  applyFillStyle(fs, 'hatch');
+  ok(fs.fillStyle === 'hatch', 'another one is');
+  // "none" is the fill every build reads, and the swatches go on working after a fill style
+  const fn = shape({ fill: '#FFE08A' }); applyFillStyle(fn, 'none');
+  ok(fn.fill === 'none' && !('fillStyle' in fn) && fillStyleOf(fn) === 'none', `No fill is written as fill "none", which an older build draws hollow too (${JSON.stringify(fn)})`);
+  applyFillStyle(fn, 'semi');
+  ok(!('fill' in fn) && fn.fillStyle === 'semi' && fillStyleOf(fn) === 'semi' && filled(lookOf(fn)), `a fill style on a shape with no colour gives it back its kind's colour (${JSON.stringify(fn)})`);
+  fn.fill = 'none'; // the "No fill" swatch
+  ok(fillStyleOf(fn) === 'none' && paths(shapeMarkup(fn, estimate))[0].attrs.fill === 'none', 'and the "No fill" swatch after it empties the shape');
+  fn.fill = '#B5D8FF'; // a colour swatch
+  ok(fillStyleOf(fn) === 'semi' && paths(shapeMarkup(fn, estimate))[0].attrs['fill-opacity'] === '0.5', 'a colour after that is half again');
+  const fz = shape({ fill: 'transparent' }); applyFillStyle(fz, 'solid');
+  ok(!('fill' in fz) && fillStyleOf(fz) === 'solid', 'Solid on a transparent shape fills it with its kind\'s colour');
+  // a lineless kind keeps the line its owner gave it
+  const tl = shape({ kind: 'text', stroke: '#000000', sw: 1.5 }); applySize(tl, 'xl');
+  ok(tl.sw === 1.5 && tl.size === 27 && sizeOf(tl) === 'xl', `XL on free text with a line keeps the line and is XL (${JSON.stringify(tl)})`);
+  applySize(tl, 'm');
+  ok(tl.sw === 1.5 && !('size' in tl) && sizeOf(tl) === 'm', 'and M after it still keeps the line');
+  const fr = shape({ kind: 'frame' }); applyFillStyle(fr, 'hatch'); applySketch(fr, true);
+  ok(!('fillStyle' in fr) && fr.look === 'sketch', 'a frame takes the Sketch look and no fill style');
+  ok(JSON.stringify(readStyle({ size: '<x>', fill: 'url(x)', sketch: 'yes' })) === JSON.stringify(PLAIN) && JSON.stringify(readStyle(null)) === JSON.stringify(PLAIN),
+    'a stored new-shape style that is not ours reads as plain');
+  const nw = shape({}); decorate(nw, { size: 'xl', fill: 'hatch', sketch: true });
+  const nt = shape({ kind: 'text' }); decorate(nt, { size: 'xl', fill: 'hatch', sketch: true });
+  const np = shape({}); decorate(np, PLAIN);
+  ok(nw.sw === 5 && nw.size === 24 && nw.fillStyle === 'hatch' && nw.look === 'sketch' && !('fillStyle' in nt) && !('look' in nt) && nt.size === 27
+    && JSON.stringify(np) === JSON.stringify(shape({})), 'a new shape gets the viewer\'s style where it applies, and the plain style changes nothing');
 }
 
 console.log(`\n${failures ? 'FAILED' : 'PASSED'}: ${checks - failures}/${checks} checks`);

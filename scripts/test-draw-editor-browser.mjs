@@ -300,6 +300,18 @@
 //      it is not presented. No request, no page error. (Chromium only.)
 // those sections, by hand (a list with a comma, DRAW_SECTIONS=AA,J, picks by
 // whole name). Both say what they did not run.
+//  AE. STYLE PRESETS. With a shape tool in hand and nothing selected, the bar
+//      offers the new shapes' style; XL chosen there gives the next shape the
+//      XL line and label (model), and is kept by this browser. A hatched fill
+//      is a <pattern> the shape's own node holds and its fill names, and it
+//      survives a save and a reopen. The Sketch look put on a selection of two
+//      is one undo step. A sketched, unfilled shape is hit on its CLEAN
+//      outline and not through its middle. "No fill" from the colour swatches
+//      empties a semi-transparent shape (drawn, shown and hit as hollow), and
+//      a size on free text keeps the line its owner gave it. Nothing asks the
+//      network.
+// those sections, by hand (a two-letter section, such as AE, runs when its
+// letters are named together). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -467,6 +479,12 @@
 //      guard; in minimap.ts start shown on a wide window, paint PAPER rather
 //      than the --map-paper variable, or fill every shape with mapFill
 //      -> AC goes red.
+//   AE. drop `this.decorate?.(s)` from Canvas.place, keep the props bar hidden
+//      with nothing selected, write the hatch without its <pattern>, restyle
+//      each item in its own store.change, or hit-test by `look.fill` again
+//      -> AE goes red. In svg.ts paint a semi fill with no colour in the
+//      shapes' grey, or in presets.ts applySize delete `sw` on a lineless
+//      kind -> AE goes red.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -6055,6 +6073,150 @@ try {
         `in the dark theme the map's paper and box are the app's dark chrome, the drawing's own fill is kept (${JSON.stringify({ dark, box: dm })})`)
       await lap.close()
     }
+  }
+
+  // ─────────────────────────────────────────────────────── AE. style presets
+  if (section('AE. style presets')) {
+    const { ctx, p, requests, errors } = await fresh()
+    /** Click a control of the bar; a control that is not there is a red row further on, not a crash. */
+    const press = (q, sel) => q.locator(sel).click({ timeout: 5000 }).then(() => true, () => false)
+    await p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p-1', name: 'AE', shapes: [] }]
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 })
+    })
+    await frames(p)
+    // a rectangle in hand, nothing selected: the bar offers the new shapes' style
+    await p.evaluate(() => window.bento.canvas.setTool({ t: 'place', kind: 'rect' }))
+    await frames(p)
+    const offered = await p.evaluate(() => {
+      const bar = document.querySelector('.d-props')
+      return { shown: !!bar && !bar.hidden && bar.getBoundingClientRect().height > 0, caption: bar?.querySelector('.d-presets .d-caption')?.textContent }
+    })
+    ok(offered.shown && offered.caption === 'For new shapes', `with a tool in hand the bar offers the style for new shapes (${JSON.stringify(offered)})`)
+    await press(p, '.d-props [aria-label="Size: Extra large"]')
+    await frames(p)
+    const kept = await p.evaluate(() => localStorage.getItem('bento-draw-new-style'))
+    const pressed = await p.locator('.d-props [aria-label="Size: Extra large"]').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
+    ok(JSON.parse(kept ?? '{}').size === 'xl' && pressed === 'true', `XL is pressed and kept by this browser (${kept})`)
+    const at = await toClient(p, { x: 300, y: 200 })
+    const n0 = (await items(p)).length
+    await p.mouse.click(at.x, at.y)
+    await frames(p)
+    const made = (await items(p)).filter((x) => x.kind === 'rect')
+    ok(made.length === 1 && n0 === 0 && made[0].sw === 5 && made[0].size === 24, `the next rectangle is XL: line 5, label 24 (${JSON.stringify(made[0])})`)
+    const r = made[0]
+    const geo = await rectOf(p, r.id)
+    ok(!!geo && near(geo.w, r.w) && near(geo.h, r.h), `it is on screen at its own size (${JSON.stringify(geo)})`)
+
+    // hatched: a pattern in the shape's own node, named by its fill
+    await p.evaluate((id) => window.bento.select([id]), r.id)
+    await frames(p)
+    const d0 = await p.evaluate(() => window.bento.store.undoDepth)
+    await press(p, '.d-props [aria-label="Fill style: Hatched"]')
+    await frames(p)
+    const hatchOf = (q, id) => q.evaluate((id) => {
+      const node = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)
+      const body = node?.querySelector(':scope > path')
+      const ref = /^url\(#([a-z0-9_]+)\)$/.exec(body?.getAttribute('fill') ?? '')
+      const pat = ref ? document.getElementById(ref[1]) : null
+      const box = pat ? pat.querySelector('path').getBoundingClientRect() : null
+      return { ref: ref?.[1] ?? null, isPattern: pat?.localName === 'pattern', inNode: !!pat && node.contains(pat), lines: !!box }
+    }, id)
+    const h1 = await hatchOf(p, r.id)
+    const d1 = await p.evaluate(() => window.bento.store.undoDepth)
+    ok((await item(p, r.id)).fillStyle === 'hatch' && d1 === d0 + 1, `Hatched writes fillStyle "hatch" as one undo step (${d0} → ${d1})`)
+    ok(h1.ref && h1.isPattern && h1.inNode, `its fill names a <pattern> held by its own node (${JSON.stringify(h1)})`)
+    const fileH = join(dir, 'hatch.bento.html')
+    writeFileSync(fileH, await p.evaluate(() => window.bento.file()))
+    const o = await fresh(pathToFileURL(fileH).href)
+    await o.p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await frames(o.p)
+    const h2 = await hatchOf(o.p, r.id)
+    ok((await item(o.p, r.id)).fillStyle === 'hatch' && h2.isPattern && h2.inNode, `saved and opened again, it is still hatched (${JSON.stringify(h2)})`)
+    await o.ctx.close()
+
+    // Sketch on a selection of two: one undo step
+    await p.evaluate(() => {
+      window.bento.store.change(() => {
+        window.bento.store.page.shapes.push(
+          { id: 'hol', kind: 'rect', x: 0, y: 400, w: 200, h: 120, fillStyle: 'none' },
+          { id: 'two', kind: 'ellipse', x: 400, y: 400, w: 140, h: 90 },
+        )
+      })
+      window.bento.select(['hol', 'two'])
+    })
+    await frames(p)
+    const s0 = await p.evaluate(() => window.bento.store.undoDepth)
+    await press(p, '.d-props [aria-label="Sketch: lines drawn by hand"]')
+    await frames(p)
+    const s1 = await p.evaluate(() => window.bento.store.undoDepth)
+    const both = (await items(p)).filter((x) => x.id === 'hol' || x.id === 'two').map((x) => x.look)
+    const passes = await p.evaluate(() => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'two').querySelectorAll('path[fill="none"]').length)
+    ok(both.join() === 'sketch,sketch' && s1 === s0 + 1 && passes === 2, `Sketch on two shapes is one undo step, drawn in two passes (${JSON.stringify([both, s0, s1, passes])})`)
+    await p.evaluate(() => window.bento.store.undo())
+    await frames(p)
+    const undone = (await items(p)).filter((x) => x.id === 'hol' || x.id === 'two').map((x) => x.look ?? '-')
+    ok(undone.join() === '-,-', `one undo takes it off both (${JSON.stringify(undone)})`)
+    await p.evaluate(() => { window.bento.store.redo(); window.bento.select([]) })
+    await frames(p)
+
+    // hit testing reads the clean outline: the unfilled sketch is hit on its edge, not through its middle
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -200, y: 200, z: 1 }))
+    await frames(p)
+    const edgePt = await toClient(p, { x: 0, y: 460 })
+    await p.mouse.click(edgePt.x, edgePt.y)
+    await frames(p)
+    const onEdge = await p.evaluate(() => [...window.bento.store.selection])
+    await p.evaluate(() => window.bento.select([]))
+    await frames(p)
+    const mid = await toClient(p, { x: 100, y: 460 })
+    await p.mouse.click(mid.x, mid.y)
+    await frames(p)
+    const inMiddle = await p.evaluate(() => [...window.bento.store.selection])
+    const sketched = (await items(p)).filter((x) => x.look === 'sketch').map((x) => x.id).sort()
+    const filledMid = await toClient(p, { x: 470, y: 445 })
+    await p.mouse.click(filledMid.x, filledMid.y)
+    await frames(p)
+    const onFilled = await p.evaluate(() => [...window.bento.store.selection])
+    ok(sketched.join() === 'hol,two' && onEdge.join() === 'hol' && inMiddle.length === 0 && onFilled.join() === 'two',
+      `a sketched shape is hit at its clean outline, an unfilled one not through its middle (${JSON.stringify([sketched, onEdge, inMiddle, onFilled])})`)
+
+    // the fill colour swatches keep working after a fill style: "No fill" empties a half-filled shape
+    await p.evaluate(() => window.bento.select(['two']))
+    await frames(p)
+    await press(p, '.d-props [aria-label="Fill style: Semi-transparent"]')
+    await frames(p)
+    const bodyFill = () => p.evaluate(() => {
+      const b = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === 'two')?.querySelector(':scope > path')
+      return [b?.getAttribute('fill') ?? null, b?.getAttribute('fill-opacity') ?? null]
+    })
+    const half = await bodyFill()
+    await press(p, '.d-props [aria-label="Fill: No fill"]')
+    await frames(p)
+    const emptied = await bodyFill()
+    const pressedNone = await p.locator('.d-props [aria-label="Fill style: No fill"]').getAttribute('aria-pressed', { timeout: 5000 }).catch(() => null)
+    await p.evaluate(() => window.bento.select([]))
+    await frames(p)
+    await p.mouse.click(filledMid.x, filledMid.y)
+    await frames(p)
+    const throughEmpty = await p.evaluate(() => [...window.bento.store.selection])
+    ok(half[1] === '0.5' && emptied[0] === 'none' && emptied[1] === null && pressedNone === 'true' && throughEmpty.length === 0,
+      `"No fill" from the swatches empties a semi-transparent shape, says so, and it is hit as hollow (${JSON.stringify([half, emptied, pressedNone, throughEmpty])})`)
+
+    // a size on free text keeps the line its owner gave it
+    await p.evaluate(() => {
+      window.bento.store.change(() => { window.bento.store.page.shapes.push({ id: 'tx', kind: 'text', x: 0, y: 700, w: 200, h: 40, text: 'words', stroke: '#1E2A3A', sw: 1.5 }) })
+      window.bento.select(['tx'])
+    })
+    await frames(p)
+    await press(p, '.d-props [aria-label="Size: Large"]')
+    await frames(p)
+    const tx = await item(p, 'tx')
+    ok(tx.sw === 1.5 && tx.size === 21, `Large on free text with a line keeps the line (${JSON.stringify(tx)})`)
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
   }
 } finally {
   await browser.close()

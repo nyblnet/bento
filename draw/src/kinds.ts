@@ -379,7 +379,19 @@ export interface Look {
   bold: boolean
   dash: 'solid' | 'dashed' | 'dotted'
   opacity: number
+  /** how the inside is painted (item key `fillStyle`); absent = as the fill says */
+  fillStyle?: FillStyle
+  /** drawn by hand (item key `look: 'sketch'`); the geometry is the same */
+  sketch: boolean
 }
+
+/** The fill styles a shape may name. Anything else is read as absent. */
+export type FillStyle = 'none' | 'semi' | 'solid' | 'hatch'
+export const FILL_STYLES: readonly FillStyle[] = ['none', 'semi', 'solid', 'hatch']
+
+/** What a fill style puts back when it is chosen for a shape whose fill
+ *  colour is none and whose kind has none of its own either (presets.ts). */
+export const STYLE_FILL = FILL
 
 export function lookOf(it: ItemBase): Look {
   const k = it.kind === 'edge' ? { ...base, ...EDGE, fill: 'none' } : kindOf(it.kind)
@@ -395,7 +407,22 @@ export function lookOf(it: ItemBase): Look {
     bold: it.bold === true,
     dash: it.dash === 'dashed' || it.dash === 'dotted' ? it.dash : 'solid',
     opacity: Math.min(1, pos(it.opacity, 1, 1)),
+    fillStyle: it.kind !== 'edge' && (FILL_STYLES as readonly unknown[]).includes(it.fillStyle) ? it.fillStyle as FillStyle : undefined,
+    sketch: it.look === 'sketch',
   }
+}
+
+const bare = (c: string): boolean => /^(none|transparent)$/i.test(c.trim())
+
+/** Is the inside of a shape painted? An unpainted one is hit on its edge and
+ *  its label only (canvas.ts). The fill COLOUR wins over a solid or half fill
+ *  style: "No fill" chosen from the swatches empties the shape, whatever
+ *  style it had (svg.ts paints the same way). Hatch lines are painted even
+ *  with no colour behind them. */
+export function filled(look: Look): boolean {
+  if (look.fillStyle === 'none') return false
+  if (look.fillStyle === 'hatch') return true
+  return !bare(look.fill)
 }
 
 /** Where a shape's label may sit, in the shape's own coordinates. */

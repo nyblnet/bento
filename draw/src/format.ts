@@ -55,6 +55,9 @@ export interface FormatDeps {
   /** Snap to grid is the reader's, kept beside the camera. */
   snapChanged(): void
   renamePage(name: string): void
+  /** (integration) the size and fill-style presets (stylebar.ts) for these
+   *  items, or with none selected for the shapes about to be drawn; null for none */
+  presets?(items: readonly Item[]): HTMLElement | null
 }
 
 export interface Format {
@@ -130,6 +133,7 @@ export function createFormat(deps: FormatDeps): Format {
     }
     head.addEventListener('click', flip)
     head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip() } })
+    body.dataset.key = key
     content.append(head, body)
     return body
   }
@@ -465,6 +469,13 @@ export function createFormat(deps: FormatDeps): Format {
     const items = store.page.shapes.filter((s) => store.selection.has(s.id))
     if (items.length) paintSelection(items)
     else paintPage()
+    // the presets (draw-style-presets) go in Fill, or in Outline for what has
+    // no fill; with nothing selected, in a section of their own
+    const presets = deps.presets?.(items)
+    if (presets) {
+      const host = items.length ? content.querySelector<HTMLElement>('.d-section-body[data-key="fill"], .d-section-body[data-key="line"]') : section('presets', t('Style for new shapes'))
+      host?.append(presets)
+    }
     content.scrollTop = scroll
     if (had) ([...content.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
   }

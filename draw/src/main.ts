@@ -41,6 +41,8 @@ import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { wireLive } from './live.ts'
 import { createCollab } from './collab.ts'
+import { decorate, readStyle, type NewStyle } from './presets.ts'
+import { presetControls } from './stylebar.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 import { wireCommands } from './menus.ts'
 import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.ts'
@@ -257,9 +259,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let mind: MindUi | null = null
   let paintInk = (): void => {}
   let minimap: Minimap | null = null // made with the stage's chrome, below
+  // the style this viewer's new shapes get (stylebar.ts); kept by this browser for every drawing
+  const STYLE_KEY = 'bento-draw-new-style'
+  let mine: NewStyle = readStyle(lsJson(STYLE_KEY, {}))
+  let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk() },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle() },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
       mind?.sync()
@@ -274,6 +280,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     onKey: (e) => commands.canvasKey(e),
   })
   if (saved.snap === false) canvas.snap = false
+  canvas.decorate = (it) => decorate(it, mine)
   canvas.small = phone.matches
   phone.addEventListener('change', () => { canvas.small = phone.matches; paintProps() })
   // a still of the first page in every save; the kernel keeps it out of an
@@ -295,6 +302,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     storageKey: 'bento-draw-panels-format',
     snapChanged: () => saveView(),
     renamePage: (v) => { const p = store.page; store.changeDoc(() => { p.name = v }) },
+    // the size and fill-style presets (stylebar.ts): for the selection, or
+    // with a drawing tool in hand, for the shapes about to be drawn
+    presets: (items) => (store.readOnly || (!items.length && canvas.tool.t !== 'place' && canvas.tool.t !== 'edge') ? null : presetControls(items, mine, {
+      restyle: (fn, only) => { if (items.length) store.change(() => { for (const it of items) if (only(it)) fn(it) }) },
+      remember: (c) => { mine = { ...mine, ...c }; lsSetJson(STYLE_KEY, mine); if (!items.length) paintProps() },
+    })),
   })
   say(() => { format.panel.root.setAttribute('aria-label', t('Format')); format.panel.resizer.title = t('Drag to resize; double-click to reset') })
   main.append(format.panel.root)
@@ -738,11 +751,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const at = document.activeElement
     const had = at && props.contains(at) ? at.getAttribute('aria-label') : null
     props.replaceChildren()
+    // with a drawing tool in hand and nothing selected, the presets are for
+    // the new shapes (stylebar.ts)
+    const tool = canvas.tool.t === 'place' || canvas.tool.t === 'edge'
     // the panel is not shown at phone width (styles.css), so it holds nothing there
     if (phone.matches) format.panel.content.replaceChildren()
     else format.paint()
-    // wider than a phone, the Format panel holds all of this
-    props.hidden = !items.length || store.readOnly || !phone.matches
+    // wider than a phone, the Format panel holds all of this, presets included
+    props.hidden = (!items.length && !tool) || store.readOnly || !phone.matches
     if (props.hidden) { styling(false); return }
     // on a phone these wait behind one button, so the drawing stays in view
     const style = el('div', 'd-style')
@@ -751,6 +767,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     bStyle.classList.add('d-narrow')
     props.append(bStyle)
     styling(props.classList.contains('open'))
+    const presets = presetControls(items, mine, {
+      restyle: (fn, only) => { if (items.length) store.change(() => { for (const it of items) if (only(it)) fn(it) }) },
+      remember: (c) => { mine = { ...mine, ...c }; lsSetJson(STYLE_KEY, mine); if (!items.length) paintProps() },
+    })
+    if (!items.length) {
+      style.append(presets)
+      props.append(style)
+      if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
+      return
+    }
     const shapes = items.filter(isShape)
     const edges = items.filter(isEdge)
     const first = items[0]
@@ -769,6 +795,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     }
     style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !(edges.length || shapes.some((s) => s.kind === 'ink'))), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
+    style.append(el('span', 'd-sep'), presets)
     if (edges.length) {
       const e = edges[0]
       style.append(el('span', 'd-sep'))
@@ -856,6 +883,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintProps()
     queueOutline()
   })
+  repaintStyle = paintProps
   paintStatus()
   paintPages()
   paintProps()
