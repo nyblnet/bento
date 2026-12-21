@@ -162,9 +162,30 @@ eq(n.report.danglingNames, ['Gone page'], 'and the report names it')
 ok(homeHtml.includes('<code>[Notes](Notes%20aaaabbbbccccddddeeeeffff00001111.md)</code>'), 'a link inside inline code is left exactly as written')
 ok(homeHtml.includes('[report.pdf](Home/report.pdf)'), 'an attachment link stays Markdown, under its id-free name')
 const img = home.blocks.find((b) => b.type === 'image')
-eq(img?.src, '/Home/diagram.png', 'an image points at its new path')
-eq(n.mediaPath('Export-1a2b3c4d-0000-1111-2222-333344445555/Home 0123456789abcdef0123456789abcdef/diagram.png'), 'Home/diagram.png',
+// `diagram (1).png`: Notion leaves parentheses unencoded in a link, and the
+// link has to survive them (the `(1)` is how Notion names a second image)
+eq(img?.src, '/Home/diagram%20%281%29.png', 'an image points at its new path, parentheses and all')
+eq(n.mediaPath('Export-1a2b3c4d-0000-1111-2222-333344445555/Home 0123456789abcdef0123456789abcdef/diagram (1).png'), 'Home/diagram (1).png',
   '…and the media file is renamed to match, so the browser half finds it')
+
+section('Notion export: parentheses in a linked name')
+{
+  // Notion encodes spaces as %20 and leaves ( ) alone, so a page called
+  // "Meeting (Q3)" is linked as `Meeting%20(Q3)%20<id>.md` — a link that
+  // stopped at the first `)` was left as raw Markdown with half a path
+  const H = (k: number) => k.toString(16).padStart(32, '0')
+  const m = plan([
+    { path: `Home ${H(1)}.md`, text: `# Home\n\nSee [Meeting (Q3)](Home%20${H(1)}/Meeting%20(Q3)%20${H(2)}.md).\n` },
+    { path: `Home ${H(1)}/Meeting (Q3) ${H(2)}.md`, text: `# Meeting (Q3)\n\nBack [home](<../Home ${H(1)}.md>).\n` },
+  ])
+  const home = byTitle(m, 'Home'), meet = byTitle(m, 'Meeting (Q3)')
+  const homeHtml = (home?.blocks ?? []).map((b) => b.html ?? '').join('\n')
+  ok(meet && homeHtml.includes(`#p/${meet.id}">Meeting (Q3)</a>`), 'a link whose path holds ( ) reaches its page')
+  ok(!homeHtml.includes('%20'), 'no half-path is left behind as text')
+  ok(home && meet?.blocks.some((b) => (b.html ?? '').includes(`#p/${home.id}`)), 'an <angle-bracketed> destination with spaces resolves too')
+  const rel = classifyColumn([`Meeting (Q3) (Home%20${H(1)}/Meeting%20(Q3)%20${H(2)}.md), Notes (Notes%20${H(3)}.md)`])[0]
+  eq(rel?.k === 'list' ? rel.items : rel, ['Meeting (Q3)', 'Notes'], 'a relation to a title with ( ) keeps the title whole')
+}
 
 section('Notion export: the database')
 eq(n.report.databases, [{ title: 'Tasks', rows: 3 }], 'the `_all` CSV is the one read (3 rows, not the filtered 1)')

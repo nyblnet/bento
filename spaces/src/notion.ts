@@ -262,9 +262,15 @@ function rewriteLinks(
   notion: boolean,
   count: { n: number },
 ): string {
+  // The destination may hold BALANCED parentheses — Notion leaves them
+  // unencoded, so "Meeting (Q3)" is linked as `Meeting%20(Q3)%20<id>.md` and
+  // its images as `Untitled%20(1).png` — or be wrapped in `<…>`. A pattern
+  // that stopped at the first `)` cut those links in half and left the rest
+  // of the path as text (CommonMark's own rule, one level deep).
   return mapOutsideCode(text, (part) => part.replace(
-    /(!?)\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?((?:\s+"[^"]*")?)\s*\)/g,
-    (m: string, bang: string, label: string, url: string, title: string) => {
+    /(!?)\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^()\s<>]|\([^()\s]*\))+))((?:\s+"[^"]*")?)\s*\)/g,
+    (m: string, bang: string, label: string, angled: string | undefined, bare: string | undefined, title: string) => {
+      const url = angled ?? bare ?? ''
       if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('#') || url.startsWith('/')) return m
       const ref = decodeRef(url.replace(/[?#].*$/, ''))
       const orig = joinRel(dir, ref)

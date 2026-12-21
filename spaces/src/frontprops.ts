@@ -102,7 +102,7 @@ const NUM_YAML = /^-?\d+(?:\.\d+)?$/
  * same with a notion.so url — comma-separated. The path is Notion's, and
  * means nothing here; the title is the value.
  */
-const RELATION_ITEM = /\s*\((?:[^()]*\.md|https?:\/\/(?:www\.)?notion\.so\/[^()\s]*)\)\s*$/i
+const RELATION_ITEM = /\s*\((?:(?:[^()]|\([^()]*\))*\.md|https?:\/\/(?:www\.)?notion\.so\/[^()\s]*)\)\s*$/i
 
 /** One CSV column, classified cell by cell (the column decides the slash
  *  order and whether commas separate items). */
