@@ -11,7 +11,9 @@
 //      pattern reported rather than thrown, and a typed space finding the
 //      NBSP contentEditable leaves behind;
 //   2. rich text is read as a person sees it: a match runs across inline tags,
-//      entities decode, a line break is a wall, attribute values are not text;
+//      entities decode (named ones too; an unknown name is one character no
+//      match enters), a line break is a wall, ^ and $ anchor at it, attribute
+//      values are not text (a quoted '>' does not end a tag, a bare '<' is text);
 //   3. field tokens and formulas are never found, so never changed — and the
 //      field pattern is exactly the one render.ts resolves;
 //   4. a replacement keeps the first character's formatting, is escaped (it
@@ -70,6 +72,24 @@ ok(texts('end<br>start', 'endstart').length === 0 && texts('end<br>start', 'star
 ok(texts('<p>one</p><p>two</p>', 'onetwo').length === 0 && texts('<ul><li>a</li><li>b</li></ul>', 'ab').length === 0, 'no match across paragraphs or list items')
 ok(texts('<a href="https://example.com/cat">dog</a>', 'cat').length === 0 && texts('<a href="https://x/">dog</a>', 'dog').length === 1, 'attribute values are not text')
 ok(texts('&#65;&#x42;C', 'abc').length === 1, 'numeric entities decode')
+ok(texts('x &mdash; y &hellip; &copy; 2025 &rsquo;s &eacute;t&eacute;', '—').length === 1 && texts('x &mdash; y', 'mdash').length === 0
+  && texts('&copy; 2025', '© 2025').length === 1 && texts('&eacute;t&eacute;', 'été').length === 1, 'named entities beyond the six decode (&mdash; is found as "—", never as "mdash")')
+{
+  // a name we do not carry is one opaque character: never found by its letters, never split
+  ok(texts('a &bigstar; b', 'bigstar').length === 0 && texts('a &bigstar; b', 'a . b', { regex: true }).length === 0 && texts('a &bigstar; b', 'b').length === 1,
+    'an unknown named entity is never matched into')
+  ok(replaceInHtml('&copy; 2025 copy', re('copy'), 'duplicate', LIT).html === '&copy; 2025 duplicate'
+    && replaceInHtml('x &mdash; y', re('mdash'), 'X', LIT).html === 'x &mdash; y'
+    && replaceInHtml('a &bigstar; b', re('bigstar'), 'X', LIT).html === 'a &bigstar; b', 'Replace never rewrites the letters of an entity')
+}
+ok(texts('3 < 5 and 6 > 4', 'and').length === 1 && texts('3 < 5 and 6 > 4', '5 and 6').length === 1, "a '<' that starts no tag is text, as the browser reads it")
+{
+  const h = '<span title="x>hello">hi</span>'
+  ok(texts(h, 'hello').length === 0 && texts(h, 'hi').length === 1, "a '>' inside a quoted attribute does not end the tag")
+  ok(replaceInHtml(h, re('hello'), '" onclick="x', LIT).html === h, 'so a replacement never lands inside an attribute')
+}
+ok(texts('<p>cat</p><p>cat</p>', '^cat', { regex: true }).length === 2 && texts('<p>a cat</p><p>cat b</p>', 'cat$', { regex: true }).length === 1,
+  'regex ^ and $ anchor at each line or paragraph')
 
 console.log('\nfields and formulas are protected\n')
 ok(texts('Page {{page:2}} of {{pages}}', 'page').length === 1, '"page" in prose is found, never inside {{page:2}} or {{pages}}')

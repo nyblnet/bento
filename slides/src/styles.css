@@ -895,7 +895,10 @@ body.ed-scrubbing, body.ed-scrubbing * { cursor: ew-resize; }
 .ed-find[hidden], .ed-find [hidden] { display: none; }
 .ed-find-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .ed-find-field { position: relative; flex: 1 1 140px; min-width: 0; display: flex; }
-.ed-find-q, .ed-find-r { flex: 1; min-width: 0; height: 28px; }
+.ed-find-q { flex: 1; min-width: 0; height: 28px; }
+/* the replacement keeps a usable width: below it, the buttons wrap under it */
+.ed-find-r { flex: 1 1 150px; min-width: 0; height: 28px; }
+.ed-find-tools { flex: none; display: flex; align-items: center; gap: inherit; margin-inline-start: auto; }
 .ed-find-q { padding-inline-end: 76px; }
 .ed-find-miss .ed-find-q:not(:focus-visible) { border-color: var(--danger); }
 .ed-find-count {

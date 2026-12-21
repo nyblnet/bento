@@ -27,8 +27,9 @@ import { MOD } from './commands'
 import type { NotesPaneHandle } from './notespane'
 import { HIT_CAP, compileQuery, fieldKey, findAll, findInPlain, replaceAll, replaceHit, type FindHit, type FindOpts } from '../findreplace'
 
+/** ⌘F on a Mac (Ctrl+F there is the text fields' forward-character), Ctrl+F elsewhere */
 export const isFindChord = (ev: KeyboardEvent) =>
-  (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'f'
+  (MOD === '⌘' ? ev.metaKey : ev.ctrlKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'f'
 /** ⌥⌘F on a Mac (⌥ turns f into ƒ, so the physical key); Ctrl+H elsewhere,
  *  as Office and Google do. Never Ctrl+Alt+F: that is AltGr+F on many layouts. */
 export const isReplaceChord = (ev: KeyboardEvent) => MOD === '⌘'
@@ -114,7 +115,11 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
   const opts1 = el('div', 'ed-find-opts')
   opts1.append(caseB, wordB, reB)
   const closeB = iconBtn('ed-find-close', ICON.close, t('Done'))
-  row1.append(expand, qWrap, prevB, nextB, opts1, closeB)
+  // the buttons wrap as ONE cluster under the query when the canvas is narrow,
+  // never one by one (a lone arrow or × on a line of its own)
+  const tools1 = el('div', 'ed-find-tools')
+  tools1.append(prevB, nextB, opts1, closeB)
+  row1.append(expand, qWrap, tools1)
 
   // row 2: [replacement] [Replace] [Replace all]
   const row2 = el('div', 'ed-find-row ed-find-rrow')
@@ -132,7 +137,9 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
   const allB = el('button', 'ed-btn ed-find-all')
   allB.type = 'button'
   allB.textContent = t('Replace all')
-  row2.append(r, oneB, allB)
+  const tools2 = el('div', 'ed-find-tools')
+  tools2.append(oneB, allB)
+  row2.append(r, tools2)
 
   // where the current hit is: "Slide 3 · Speaker notes"
   const where = el('div', 'ed-find-where')
@@ -150,6 +157,8 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
   /** a slide change we made ourselves, not the viewer */
   let steering = false
   let opener: HTMLElement | null = null
+  /** the bar's last act changed the deck: ⌘Z here takes that back, not the field's typing */
+  let deckUndo = false
 
   const slideIndex = (id: string) => store.doc.slides.findIndex((s) => s.id === id)
   const keyOf = (h: FindHit) => `${fieldKey(h.field)}#${h.ord}`
@@ -335,7 +344,13 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     try {
       if (idx >= 0 && idx !== store.currentIndex) store.goTo(idx)
       const f = h.field
-      if (f.kind === 'notes') { store.select([]); notes.reveal(h.start, h.end) }
+      if (f.kind === 'notes') {
+        store.select([])
+        // a textarea folds CRLF to LF, so its offsets run one short per CRLF before them
+        const raw = store.doc.slides[idx]?.notes ?? ''
+        const at = (n: number) => n - (raw.slice(0, n).match(/\r\n/g)?.length ?? 0)
+        notes.reveal(at(h.start), at(h.end))
+      }
       else if (f.kind === 'comment') store.select(f.elId && store.element(f.elId) ? [f.elId] : [])
       else store.select([f.elId])
     } finally { steering = false }
@@ -374,6 +389,7 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     const rx = re
     let put: number | null = null
     store.commit(() => { put = replaceHit(store.doc, h, rx, r.value, opts) })
+    if (put !== null) deckUndo = true
     if (put === null) { refresh(); return }
     // on to the next hit, past the text just written (which may match again)
     const fk = fieldKey(h.field)
@@ -392,6 +408,7 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     const rx = re
     let n = 0
     store.commit(() => { n = replaceAll(store.doc, rx, r.value, opts) })
+    if (n) deckUndo = true
     ctx.toast(t('Replaced: {n}', { n }))
     shown = false
     refresh('')
@@ -433,6 +450,7 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
   const close = () => {
     if (!isOpen) return
     isOpen = false
+    deckUndo = false
     clearTimeout(timer)
     bar.hidden = true
     clearHighlights()
@@ -445,7 +463,8 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
   }
 
   // --- wiring ----------------------------------------------------------------
-  q.addEventListener('input', () => { current = -1; shown = false; later() })
+  q.addEventListener('input', () => { current = -1; shown = false; deckUndo = false; later() })
+  r.addEventListener('input', () => { deckUndo = false })
   prevB.addEventListener('click', () => step(-1))
   nextB.addEventListener('click', () => step(1))
   closeB.addEventListener('click', close)
@@ -465,6 +484,12 @@ export function mountFindBar(ctx: { store: Store; host: HTMLElement; notes: Note
     if (ev.key === 'F3') { own(); step(ev.shiftKey ? -1 : 1); return }
     // ⌘G is Group on the canvas; inside the bar it is the browser's Find next
     if (mod && !ev.altKey && ev.key.toLowerCase() === 'g') { own(); step(ev.shiftKey ? -1 : 1); return }
+    // ⌘Z right after a Replace takes the replace back; once the viewer types, it is the field's again
+    if (mod && !ev.altKey && deckUndo && !store.readOnly) {
+      const k = ev.key.toLowerCase()
+      if (k === 'z' && !ev.shiftKey) { own(); store.undo(); return }
+      if ((k === 'z' && ev.shiftKey) || k === 'y') { own(); store.redo(); return }
+    }
     if (ev.key === 'Enter') {
       if (ev.target === q) { own(); step(ev.shiftKey ? -1 : 1); return }
       if (ev.target === r) { own(); if (mod) replaceEvery(); else replaceOne(); return }

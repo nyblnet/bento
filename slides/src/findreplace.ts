@@ -68,7 +68,8 @@ export function compileQuery(q: string, o: FindOpts): { re: RegExp | null; error
   let src = o.regex ? q : escRe(q).replace(/ /g, '[ \\u00a0]')
   if (o.wholeWord) src = `(?<![\\p{L}\\p{N}_])(?:${src})(?![\\p{L}\\p{N}_])`
   try {
-    return { re: new RegExp(src, o.matchCase ? 'gu' : 'giu'), error: false }
+    // m: ^ and $ anchor at each line or paragraph, the separator no match crosses
+    return { re: new RegExp(src, o.matchCase ? 'gmu' : 'gimu'), error: false }
   } catch {
     return { re: null, error: true }
   }
@@ -94,15 +95,54 @@ export function expandReplacement(repl: string, m: RegExpExecArray, o: FindOpts)
 // --- the searchable text of an html string ----------------------------------
 
 const BLOCK = /^<\/?(?:br|div|p|li|ul|ol|h[1-6])\b/i
-const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos|nbsp));/gi
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' }
+const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|([a-z][a-z0-9]*));/gi
+/** The named character references a deck realistically carries (typography,
+ *  currency, Latin-1). Any other name the browser may still decode, so it is
+ *  kept as ONE opaque character (OPAQUE) that no match may touch: it is never
+ *  found as its letters and never split by a replace. */
+const NAMED: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+  mdash: '\u2014', ndash: '\u2013', hellip: '\u2026', minus: '\u2212',
+  lsquo: '\u2018', rsquo: '\u2019', sbquo: '\u201a', ldquo: '\u201c', rdquo: '\u201d', bdquo: '\u201e',
+  laquo: '\u00ab', raquo: '\u00bb', lsaquo: '\u2039', rsaquo: '\u203a', prime: '\u2032', Prime: '\u2033',
+  bull: '\u2022', middot: '\u00b7', dagger: '\u2020', Dagger: '\u2021', permil: '\u2030',
+  copy: '\u00a9', reg: '\u00ae', trade: '\u2122', sect: '\u00a7', para: '\u00b6', deg: '\u00b0',
+  euro: '\u20ac', pound: '\u00a3', yen: '\u00a5', cent: '\u00a2', curren: '\u00a4',
+  times: '\u00d7', divide: '\u00f7', plusmn: '\u00b1', frac12: '\u00bd', frac14: '\u00bc', frac34: '\u00be',
+  sup1: '\u00b9', sup2: '\u00b2', sup3: '\u00b3', micro: '\u00b5', ordf: '\u00aa', ordm: '\u00ba',
+  iexcl: '\u00a1', iquest: '\u00bf', shy: '\u00ad', not: '\u00ac', brvbar: '\u00a6', uml: '\u00a8', acute: '\u00b4', cedil: '\u00b8', macr: '\u00af',
+  ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '\u200c', zwj: '\u200d', lrm: '\u200e', rlm: '\u200f',
+  larr: '\u2190', rarr: '\u2192', uarr: '\u2191', darr: '\u2193', harr: '\u2194', rArr: '\u21d2', lArr: '\u21d0', hArr: '\u21d4',
+  le: '\u2264', ge: '\u2265', ne: '\u2260', asymp: '\u2248', infin: '\u221e', check: '\u2713', hearts: '\u2665', star: '\u2606',
+  szlig: '\u00df',
+}
+// Latin-1 letters by their regular names: &Agrave; … &yuml;
+{
+  const marks: Array<[string, string, string]> = [
+    ['grave', 'AEIOUaeiou', '\u00c0\u00c8\u00cc\u00d2\u00d9\u00e0\u00e8\u00ec\u00f2\u00f9'],
+    ['acute', 'AEIOUYaeiouy', '\u00c1\u00c9\u00cd\u00d3\u00da\u00dd\u00e1\u00e9\u00ed\u00f3\u00fa\u00fd'],
+    ['circ', 'AEIOUaeiou', '\u00c2\u00ca\u00ce\u00d4\u00db\u00e2\u00ea\u00ee\u00f4\u00fb'],
+    ['tilde', 'ANOano', '\u00c3\u00d1\u00d5\u00e3\u00f1\u00f5'],
+    ['uml', 'AEIOUaeiouy', '\u00c4\u00cb\u00cf\u00d6\u00dc\u00e4\u00eb\u00ef\u00f6\u00fc\u00ff'],
+    ['ring', 'Aa', '\u00c5\u00e5'], ['cedil', 'Cc', '\u00c7\u00e7'], ['slash', 'Oo', '\u00d8\u00f8'],
+  ]
+  for (const [m, base, out] of marks) for (let i = 0; i < base.length; i++) NAMED[base[i] + m] = out[i]
+  Object.assign(NAMED, { AElig: '\u00c6', aelig: '\u00e6', ETH: '\u00d0', eth: '\u00f0', THORN: '\u00de', thorn: '\u00fe', OElig: '\u0152', oelig: '\u0153' })
+}
+/** an entity we cannot decode: one character no match may include */
+const OPAQUE = '\ufffc'
+
+/** A tag as the HTML tokenizer sees one: '<' then a letter, '/', '!' or '?'.
+ *  A '<' before anything else ('3 < 5') is text, and a '>' inside a quoted
+ *  attribute value does not end the tag. */
+const TAG = /(<!--[\s\S]*?-->|<[!?][^>]*>|<\/?[a-zA-Z](?:"[^"]*"|'[^']*'|[^>"'])*>)/
 
 /** The visible text of an html string, each character mapped back to its raw
  *  span. A separator (a block tag) maps to no raw characters: rs = -1. */
 interface Plain { text: string; rs: number[]; re: number[] }
 
 function plainOfHtml(html: string): Plain {
-  const parts = html.split(/(<[^>]*>)/) // even = text, odd = tag
+  const parts = html.split(TAG) // even = text, odd = tag
   let text = ''
   const rs: number[] = [], re: number[] = []
   let at = 0
@@ -116,7 +156,9 @@ function plainOfHtml(html: string): Plain {
       for (let e = ENTITY.exec(p); e; e = ENTITY.exec(p)) {
         for (; k < e.index; k++) { text += p[k]; rs.push(at + k); re.push(at + k + 1) }
         const cp = e[1] ? Number(e[1]) : e[2] ? parseInt(e[2], 16) : -1
-        const ch = cp >= 0 ? (cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '\ufffd') : NAMED[e[3]!.toLowerCase()]
+        // names are case-sensitive (&rArr; is not &rarr;); &AMP; and kin are accepted as browsers do
+        const ch = cp >= 0 ? (cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '\ufffd')
+          : NAMED[e[3]!] ?? (/^(?:amp|lt|gt|quot)$/i.test(e[3]!) ? NAMED[e[3]!.toLowerCase()] : OPAQUE)
         // an astral code point is two UTF-16 units; both map to the whole entity
         for (const u of ch.split('')) { text += u; rs.push(at + e.index); re.push(at + e.index + e[0].length) }
         k = e.index + e[0].length
@@ -160,7 +202,7 @@ function htmlMatches(html: string, re: RegExp): { plain: Plain; hits: Match[] } 
   const plain = plainOfHtml(html)
   const prot = protectedSpans(plain.text)
   const hits = matchesIn(plain.text, re, (s, e) => {
-    for (let i = s; i < e; i++) if (plain.rs[i] < 0) return false // never across a line
+    for (let i = s; i < e; i++) if (plain.rs[i] < 0 || plain.text[i] === OPAQUE) return false // never across a line, never into an entity we cannot read
     return !prot.some(([a, b]) => s < b && a < e)
   })
   return { plain, hits }

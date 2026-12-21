@@ -31,6 +31,10 @@
 //  11. Neither the query nor the replacement is ever written to storage.
 //  12. RTL: the bar sits at the inline end (the left); at a 320px phone it
 //      fits the canvas and the page does not scroll sideways.
+//  13. ⌘Z in the bar right after Replace all undoes the deck, not the field;
+//      a notes hit after CRLF line breaks selects the match itself.
+//  14. At tablet widths (744–900px, both panels open) the fields keep room
+//      and the buttons wrap as clusters, never one at a time.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -354,6 +358,67 @@ try {
     await r.p.evaluate(() => document.querySelector('.ed-find-all').click())
     ok(await r.p.evaluate(() => JSON.stringify(window.bento.doc.slides)) === was, 'and the deck cannot change')
     await r.ctx.close()
+  }
+
+  console.log('\nundo from the bar, CRLF notes\n')
+  {
+    const dk = deck()
+    dk.slides[3].notes = 'line one\r\nline two\r\nsay acme here'
+    const u = await open(fileWith(dk))
+    allErrors.push(u.errors)
+    const uj = () => u.p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; return JSON.stringify(d) })
+    await canvasClick(u.p)
+    await u.p.keyboard.press(REPLACE_CHORD)
+    await u.p.waitForTimeout(150)
+    await u.p.fill('.ed-find-q', 'acme')
+    await u.p.waitForTimeout(250)
+    // walk to the notes hit on slide 4: its selection must land on "acme", not two characters early
+    let sel = null
+    for (let i = 0; i < 12 && !sel; i++) {
+      await u.p.press('.ed-find-q', 'Enter')
+      await u.p.waitForTimeout(120)
+      sel = await u.p.evaluate(() => {
+        const a = document.querySelector('.ed-notespane-text')
+        // the fourth slide reads "Slide 3": a state slide has no number
+        return /Speaker notes/.test(document.querySelector('.ed-find-where').textContent) && a.value.includes('say') ? a.value.slice(a.selectionStart, a.selectionEnd) : null
+      })
+    }
+    ok(sel === 'acme', `a notes hit after CRLF line breaks selects the match itself (${JSON.stringify(sel)})`)
+    const pre = await uj()
+    await u.p.fill('.ed-find-r', 'Globex')
+    await u.p.press('.ed-find-r', `${MOD}+Enter`)
+    await u.p.waitForTimeout(300)
+    ok(await uj() !== pre, 'Replace all from the field changed the deck')
+    await u.p.press('.ed-find-r', `${MOD}+z`)
+    await u.p.waitForTimeout(300)
+    ok(await uj() === pre && await u.p.inputValue('.ed-find-r') === 'Globex', `${MOD}+Z in the bar right after it undoes the deck, not the field`)
+    await u.p.press('.ed-find-r', `${MOD}+Shift+z`)
+    await u.p.waitForTimeout(300)
+    ok(await uj() !== pre, `${MOD}+Shift+Z redoes it`)
+    await u.ctx.close()
+  }
+
+  console.log('\ntablet widths, panels open\n')
+  for (const [w, h] of [[744, 1133], [768, 1024], [834, 1194], [900, 800]]) {
+    const c = await browser.newContext({ viewport: { width: w, height: h } })
+    await c.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
+    await c.route(/^https?:/, (r) => r.abort())
+    const t = await open(fileWith(deck()), c)
+    allErrors.push(t.errors)
+    await canvasClick(t.p)
+    await t.p.keyboard.press(REPLACE_CHORD)
+    await t.p.waitForTimeout(250)
+    const g = await t.p.evaluate(() => {
+      const r = (s) => document.querySelector(s).getBoundingClientRect()
+      const b = r('.ed-find'), wr = r('.ed-canvas-wrap')
+      return { q: Math.round(r('.ed-find-q').width), rep: Math.round(r('.ed-find-r').width),
+        inside: b.left >= wr.left - 0.5 && b.right <= wr.right + 0.5,
+        // the buttons move as one cluster: the arrows, the toggles and × share a line
+        cluster: new Set(['.ed-find-prev', '.ed-find-next', '.ed-find-case', '.ed-find-close'].map((s) => Math.round(r(s).top))).size === 1,
+        acts: Math.round(r('.ed-find-one').top) === Math.round(r('.ed-find-all').top) }
+    })
+    ok(g.inside && g.q >= 120 && g.rep >= 120 && g.cluster && g.acts, `at ${w}px both fields keep room and the buttons wrap as a cluster (${JSON.stringify(g)})`)
+    await c.close()
   }
 
   console.log('\nRTL and a phone\n')
