@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "A lookup or rollup is computed from the linked records, so it cannot be typed over.": "Ein Nachschlage- oder Aggregationsfeld wird aus den verknüpften Datensätzen berechnet und kann nicht überschrieben werden.",
+  "This column is a field kind. Choose “Plain field” in its type menu before changing its type.": "Diese Spalte hat eine Feldart. Wählen Sie im Typmenü „Einfaches Feld“, bevor Sie ihren Typ ändern.",
   "Link to another record": "Mit anderem Datensatz verknüpfen",
   "Lookup": "Nachschlagen",
   "Rollup": "Aggregation",

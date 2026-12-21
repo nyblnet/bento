@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "A lookup or rollup is computed from the linked records, so it cannot be typed over.": "ルックアップとロールアップはリンクされたレコードから計算されるため、上書き入力できません。",
+  "This column is a field kind. Choose “Plain field” in its type menu before changing its type.": "この列はフィールドの種類が設定されています。型を変更する前に、型メニューで「標準フィールド」を選んでください。",
   "Link to another record": "別のレコードにリンク",
   "Lookup": "ルックアップ",
   "Rollup": "ロールアップ",

@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "A lookup or rollup is computed from the linked records, so it cannot be typed over.": "查找和汇总由关联的记录计算得出，不能直接输入覆盖。",
+  "This column is a field kind. Choose “Plain field” in its type menu before changing its type.": "此列设置了字段类型。更改类型前，请先在类型菜单中选择“普通字段”。",
   "Link to another record": "链接到其他记录",
   "Lookup": "查找",
   "Rollup": "汇总",

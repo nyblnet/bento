@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "A lookup or rollup is computed from the linked records, so it cannot be typed over.": "查閱和彙總由連結的記錄計算而來，無法直接輸入覆寫。",
+  "This column is a field kind. Choose “Plain field” in its type menu before changing its type.": "此欄設定了欄位類型。變更類型前，請先在類型選單中選擇「一般欄位」。",
   "Link to another record": "連結到其他記錄",
   "Lookup": "查閱",
   "Rollup": "彙總",

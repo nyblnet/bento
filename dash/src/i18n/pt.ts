@@ -20,6 +20,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "A lookup or rollup is computed from the linked records, so it cannot be typed over.": "Uma pesquisa ou um resumo é calculado a partir dos registros vinculados, por isso não pode ser sobrescrito.",
+  "This column is a field kind. Choose “Plain field” in its type menu before changing its type.": "Esta coluna tem um tipo de campo. Escolha “Campo simples” no menu de tipo antes de alterar o tipo.",
   "Link to another record": "Vincular a outro registro",
   "Lookup": "Pesquisa",
   "Rollup": "Resumo",
