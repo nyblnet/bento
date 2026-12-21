@@ -71,6 +71,9 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/meetings.ts` / `src/meetings-ui.ts`: join links (a service is named only
+  for its own host), the next meeting in the bar, Shift+J, and reminders
+  (viewer preference, page timers only). Joining always asks first.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
