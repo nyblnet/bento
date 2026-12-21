@@ -19,3 +19,8 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- A People panel: each person here now with the role their member key proves
+  and what vouches for who they are ("not verified" until an identity service
+  can be asked), and "Ana joined" / "Ana left", said once per real arrival
+  and departure.

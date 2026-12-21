@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { attachPeople } from './people.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -419,6 +420,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
   }
+
+  // The People panel and "Ana joined" / "Ana left" (people.ts). No identity
+  // agent: identityAgent() has one pinned caller, slides' People panel
+  // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
+  // proven identity reads "couldn't check", never a ✓ (vouch.ts).
+  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: armed })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

@@ -118,6 +118,19 @@
 // without `offer` → the large one's, without `drop` → the two delete rows,
 // without `forget` → the download one.
 //
+//  18. the People panel: alone it says "Only you" (and why); live, the person
+//      who comes is announced on the page that was here ("Ben joined") and
+//      not on the page that arrived, nor for this person's own other tab;
+//      the panel lists them with their typed name as TEXT, a role only their
+//      member key proves, and "not verified" with its reason (no identity
+//      agent in a test browser, nor in talk: vouch.ts); a row opens to say
+//      why; no message row carries a ✓; and "Ben left" is said once the
+//      departure has lasted the grace (Ana's page clock, fast-forwarded).
+//      Mutation, by hand (2026-12-21): talk/src/people.ts personRow without
+//      the `.tk-vouch` mark → the "not verified" row goes red; presence.ts
+//      Announcer.update without its quiet branch → the "the page that arrived
+//      announces nobody" row goes red.
+//
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
@@ -1616,6 +1629,114 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+  // ---- 18. the People panel, and who comes and goes ------------------------------------------------
+  {
+    const w18 = relayWorld()
+    const hostile = '<img src=x onerror=window.__p18=1>Ben ✓ via id.bento.page'
+    const peer18 = async (name) => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      // every toast this page shows, in order: the text a person would have read
+      await c.addInitScript(() => {
+        window.__toasts = []
+        new MutationObserver(() => {
+          const t = document.querySelector('.tk-toast.show')
+          if (t && t.textContent !== window.__lastToast) { window.__lastToast = t.textContent; window.__toasts.push(t.textContent) }
+          if (!t) window.__lastToast = null
+        }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] })
+      })
+      if (name) await c.addInitScript((n) => { localStorage.setItem('bento-author', n) }, name)
+      await w18.attach(c)
+      return c
+    }
+    const toasts = (pg) => pg.evaluate(() => window.__toasts.slice())
+    const ac = await peer18('Ana Example')
+    const a = await ac.newPage()
+    await a.clock.install()
+    await a.goto(ORIGIN + '/fresh.html')
+    await a.waitForFunction(() => window.bento && window.bento.doc)
+    const bootAt = Date.now()
+    const none = () => a.$eval('#tkPeople .tk-person-none', (n) => n.textContent).catch(() => '')
+    ok(/^Only you\. Start a live session/.test(await none()) && (await a.$$('#tkPeople .tk-person-peer')).length === 0,
+      `alone and not live, the panel says only you, and how to change that (${JSON.stringify(await none())})`)
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await a.waitForFunction(() => /so far/.test(document.querySelector('#tkPeople .tk-person-none')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    ok(/^Only you so far/.test(await none()), `live and alone: "only you so far" (${JSON.stringify(await none())})`)
+    pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+
+    // who comes in the first seconds after opening was there (presence.ts
+    // QUIET_MS): Ben comes later than that
+    await a.waitForTimeout(Math.max(0, 4500 - (Date.now() - bootAt)))
+    const bc = await peer18(hostile)
+    const b = await openIn(bc, '/invite18.html')
+    await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+    await a.waitForFunction(() => window.__toasts.some((t) => / joined$/.test(t)), null, { timeout: 10000 }).catch(() => {})
+    // the tick a name typed is not drawn: claimedName strips it (vouchstate.ts)
+    const shown = '<img src=x onerror=window.__p18=1>Ben via id.bento.page'
+    const aSaid = await toasts(a)
+    ok(aSaid.length === 1 && aSaid[0] === `${shown} joined`,
+      `the page that was here announces the person who came, their name as typed text with no tick of its own (${JSON.stringify(aSaid)})`)
+    await b.waitForSelector('#tkPeople .tk-person-peer', { timeout: 8000 }).catch(() => {})
+    await b.waitForTimeout(1500)
+    ok((await toasts(b)).length === 0, `the page that arrived announces nobody: Ana was already here (${JSON.stringify(await toasts(b))})`)
+
+    await a.waitForSelector('#tkPeople .tk-person-peer', { timeout: 8000 })
+    await a.waitForFunction(() => document.querySelector('#tkPeople .tk-person-peer .tk-role'), null, { timeout: 8000 }).catch(() => {})
+    const row = await a.$eval('#tkPeople .tk-person-peer', (n) => ({
+      name: n.querySelector('.tk-person-name').textContent,
+      vouch: n.querySelector('.tk-vouch')?.dataset.vouch, label: n.querySelector('.tk-vouch')?.textContent,
+      tip: n.querySelector('.tk-person-btn').title,
+      role: n.querySelector('.tk-role')?.textContent ?? null,
+      imgs: n.querySelectorAll('img').length,
+    }))
+    ok(row.name === shown && row.imgs === 0 && await a.evaluate(() => window.__p18 === undefined) &&
+      await a.$eval('.tk-toast', (n) => n.querySelectorAll('*').length === 0).catch(() => false),
+      `the People panel lists them by the name they typed, as text: no element, nothing run, no ✓ drawn by a name (${JSON.stringify(row.name)})`)
+    ok(row.vouch === 'unproven' && row.label === 'not verified' && /only what they typed/.test(row.tip),
+      `with no identity agent they read "not verified", and the row says why (${JSON.stringify([row.vouch, row.label])})`)
+    ok(row.role === 'editor', `the role their member key proves in this room is shown (${row.role})`)
+    await b.waitForFunction(() => document.querySelector('#tkPeople .tk-person-peer .tk-role'), null, { timeout: 8000 }).catch(() => {})
+    const anaOnBen = await b.$eval('#tkPeople .tk-person-peer', (n) => ({ role: n.querySelector('.tk-role')?.textContent ?? null, vouch: n.querySelector('.tk-vouch')?.dataset.vouch })).catch(() => null)
+    ok(anaOnBen?.role === 'owner' && anaOnBen.vouch === 'unproven', `and Ben sees Ana as the owner, not verified (${JSON.stringify(anaOnBen)})`)
+    await a.click('#tkPeople .tk-person-peer .tk-person-btn')
+    const why = await a.$eval('#tkPeople .tk-person-peer .tk-person-why', (n) => n.textContent).catch(() => '')
+    ok(/only what they typed/.test(why) && await a.$eval('#tkPeople .tk-person-peer .tk-person-btn', (n) => n.getAttribute('aria-expanded')) === 'true',
+      `a person's row opens to say, in words, what is and is not known (${JSON.stringify(why.slice(0, 60))})`)
+
+    // nothing verified here, so no row carries a ✓, even one that came live
+    await b.evaluate(() => window.bento.post('hello from Ben, live'))
+    await a.waitForFunction(() => [...document.querySelectorAll('#tkList .tk-text')].some((n) => n.textContent.includes('hello from Ben, live')), null, { timeout: 8000 })
+    ok((await a.$$('#tkList .tk-vouched')).length === 0, 'no message row carries a ✓ while nobody here is verified')
+
+    // Ana's own second tab is not someone joining
+    const a2 = await ac.newPage()
+    await a2.goto(ORIGIN + '/invite18.html')
+    await a2.waitForFunction(() => window.bento && window.bento.doc)
+    await a.waitForFunction(() => document.querySelectorAll('#tkPeople .tk-person-peer').length === 2, null, { timeout: 10000 }).catch(() => {})
+    await a.waitForTimeout(500)
+    ok((await a.$$('#tkPeople .tk-person-peer')).length === 2 && (await toasts(a)).length === 1,
+      `Ana's own other tab is listed but not announced (${JSON.stringify(await toasts(a))})`)
+    await a2.close({ runBeforeUnload: true })
+
+    // Ben goes: said only once it has lasted. A closed page sends no goodbye
+    // through the relay, so the session drops him when his beats stop (its
+    // PEER_TTL, 75 s, on Ana's clock), and only then does the grace begin
+    await b.close({ runBeforeUnload: true })
+    for (let i = 0; i < 12 && (await a.$$('#tkPeople .tk-person-peer')).length; i++) {
+      await a.clock.fastForward(10_000)
+      await a.waitForTimeout(250)
+    }
+    const gone = (await a.$$('#tkPeople .tk-person-peer')).length
+    ok(gone === 0 && (await toasts(a)).length === 1, `a departure is not said at once (${gone} listed; ${JSON.stringify(await toasts(a))})`)
+    await a.clock.fastForward(46_000)
+    await a.waitForFunction(() => window.__toasts.some((t) => / left$/.test(t)), null, { timeout: 5000 }).catch(() => {})
+    const left = await toasts(a)
+    ok(left.length === 2 && left[1] === `${shown} left`, `once it has lasted, "left" is said once (${JSON.stringify(left)})`)
+    ok(/^Only you so far/.test(await none()), 'and the panel is back to only you')
+    await ac.close(); await bc.close()
   }
 } finally {
   await browser.close()

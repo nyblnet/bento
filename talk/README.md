@@ -90,6 +90,26 @@ a password (below), light and dark themes, a phone layout, translations
   that opens the list, newest pin first. Pins are part of the talk, so everyone
   sees them. A channel holds 50 (checked by the copy that pins). Deleting a
   message removes its pin, and a fresh talk starts with none.
+- **People.** The sidebar lists everyone here now, each with the name they
+  typed (always text, with any tick-like mark removed so no name can draw its
+  own ✓), the role their member key proves in this session (owner, editor,
+  viewer; a role a copy only claims is not shown), and what vouches for who
+  they are, in the words bento/slides uses: ✓ via a voucher, ⚠ changed,
+  revoked, not verified, couldn't check, checking. A row opens to say why.
+  Alone it says "Only you", and how that changes. "Ana joined" and "Ana left"
+  are said once per real arrival and departure: never for who was already
+  here when the file opened, never for your own other tabs, a departure only
+  after it lasted 45 seconds, a throttled tab's flap not at all, and at most
+  three in 20 seconds.
+  - **No identity service is asked yet.** bento/slides' People panel is the
+    one caller of the host's identity agent the repository allows
+    (`scripts/test-identity.ts`), so talk asks none: everyone reads "not
+    verified", and someone who proves an identity key anyway reads "couldn't
+    check", never ✓. With an agent handed in, `src/vouch.ts` asks through the
+    live session exactly as slides does.
+  - **A ✓ beside an author's name on a message** would mean only that someone
+    verified is here now under that author and the message came while they
+    are. It is never drawn on history, because who wrote a message is a claim.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -233,6 +253,7 @@ node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
+node ../scripts/test-talk-people.ts         # the People panel: ✓, roles, joined/left, as data
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```

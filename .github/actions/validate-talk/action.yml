@@ -73,3 +73,13 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk People panel
+      # Who you are really talking to, as data: no ✓ without the identity
+      # agent's completeness marker (and none with no agent at all), a role only
+      # where the member key proves it, a ✓ on a message row only while someone
+      # verified is here under its author and never on history, and "joined" /
+      # "left" said once per real arrival and departure, never for who was
+      # already here, and only a few at a time.
+      shell: bento-step {0}
+      run: node scripts/test-talk-people.ts

@@ -33,6 +33,7 @@ import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
+import { paintPeople, markAuthors } from './people.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -641,21 +642,9 @@ export class View {
   }
 
   private paintPeople(): void {
-    const ul = this.$('tkPeople')
-    const self = el('li', 'tk-person')
-    self.appendChild(this.avatar(authorId(), authorName() || t('Guest')))
-    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || t('Guest') })))
-    const others = this.host.peers().map((p) => {
-      const li = el('li', 'tk-person' + (p.away ? ' away' : ''))
-      const dot = el('span', 'tk-avatar', initial(p.name))
-      dot.style.background = p.color
-      li.appendChild(dot)
-      li.appendChild(el('span', 'tk-person-name', p.name))
-      const where = channelOf(this.store.doc, p.where)
-      if (where) li.appendChild(el('span', 'tk-person-where', '#' + where.name))
-      return li
-    })
-    ul.replaceChildren(self, ...others)
+    // the People panel, and the ✓ beside authors on the rows (people.ts)
+    paintPeople(this.$('tkPeople'), this.store.doc)
+    markAuthors(this.root, this.store.doc)
   }
 
   private paintTyping(): void {
