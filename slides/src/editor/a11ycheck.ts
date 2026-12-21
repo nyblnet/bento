@@ -41,10 +41,12 @@ export interface A11yDeps {
   toast: (message: string) => void
 }
 
-let open: { close: (restore: boolean) => void } | null = null
+let open: { close: (restore: boolean) => void; shown: () => boolean } | null = null
 
 /** Open the pane, or close it when it is open (one instance). */
 export function openA11yCheck(deps: A11yDeps, opener?: HTMLElement | null): void {
+  // a pane the editor's rebuild (a language switch) took away is closed, not toggled
+  if (open && !open.shown()) open.close(false)
   if (open) { open.close(true); return }
   open = mount(deps, opener ?? null)
 }
@@ -355,7 +357,7 @@ function mount(deps: A11yDeps, opener: HTMLElement | null) {
     if (open === handle) open = null
     if (restoreFocus && opener?.isConnected && opener !== document.body) opener.focus()
   }
-  const handle = { close }
+  const handle = { close, shown: () => pane.isConnected }
 
   refresh()
   ;(list.querySelector<HTMLElement>('[data-part="go"]') ?? x).focus()
