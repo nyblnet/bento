@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Certaines images intégrées ont été ignorées : illisibles, trop volumineuses ou plus de {n} en un seul collage",
   "Linked images are not downloaded: their links are in the speaker notes": "Les images liées ne sont pas téléchargées : leurs liens sont dans les notes de l'orateur",
   "Some text is still too long for its box": "Une partie du texte est encore trop longue pour son cadre",
   "Slides from outline…": "Diapositives à partir d’un plan…",

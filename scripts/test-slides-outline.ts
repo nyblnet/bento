@@ -462,6 +462,38 @@ if (typeof (O as Record<string, unknown>).fitRich === 'function') {
   const codes8 = f8.slides.map((s) => elOf(s, 'ol-code') as CodeElement)
   ok(f8.slides.length >= 2 && codes8.every((c) => c && c.id === 'ol-code' && c.content === codes8[0].content && c.fontSize === codes8[0].fontSize),
     `F8 fitRich then fitSlides: every body continuation carries the same fitted ol-code (${f8.slides.length} slides)`)
+
+  console.log('\nrich blocks: hardening (unreadable pictures, said not silent, portrait, one table size)\n')
+  const hasDecodes = typeof (O as Record<string, unknown>).decodes === 'function'
+  ok(hasDecodes, 'outline.ts exports decodes (a data URI payload check)')
+  const bad = parseOutline('## Bad\n![bad](data:image/png;base64,abcde)\n- t')[0]
+  ok(!bad.blocks?.length && bad.droppedImages === 1 && bad.body.join('|') === '- t',
+    `H1 a malformed base64 picture never becomes a block (it would reach doc.assets and break the offload pass); counted (${JSON.stringify(bad)})`)
+  const badPct = parseOutline('## Bad\n![bad](data:image/svg+xml,%E0%A4%A)\n- t')[0]
+  ok(!badPct.blocks?.length && badPct.droppedImages === 1, 'H1 a non-base64 picture whose percent-encoding does not decode is left out and counted')
+  const junk = parseOutline('## Bad\n![bad](data:image/png;base64,ab$d)\n- t')[0]
+  ok(!junk.blocks?.length && junk.droppedImages === 1, 'H1 base64 with characters outside the alphabet is left out')
+  ok(parseOutline(`## Good\n![ok](${PNG})`)[0].blocks?.[0]?.k === 'image', 'H1 a well-formed picture still becomes one')
+  const over = parseOutline('## P\n' + Array.from({ length: OUTLINE_LIMITS.images + 2 }, (_, i) => `![p${i}](${PNG})`).join('\n'))
+  ok(over[0].droppedImages === 2, `H2 pictures past the per-paste limit are counted for the toast (${over[0].droppedImages})`)
+  const built2 = outlineToSlides(over, deck, counter())
+  ok(built2.every((x) => !('droppedImages' in x) && !('linkedImages' in x)), 'H2 the counts never reach a built slide (no new document field)')
+  const tok = parseOutline(`## T\nlook \uE0010\uE001 here\n![x](${PNG})`)
+  ok(tok.every((o) => !o.body.join('').includes('data:') && !o.title.includes('data:')), `H3 a literal parking token in the text is not replaced by a picture's URI (${JSON.stringify(tok.map((o) => o.body))})`)
+  const tall = JSON.parse(JSON.stringify(build('## Tall\n- some text')[0])) as Slide
+  const tb = text(tall, 'ltc-body')!
+  Object.assign(tb, { x: 60, y: 300, w: 900, h: 1400 })
+  O.placeBlock(tall, { k: 'code', text: 'const answer = computeTheAnswerToEverything(42, options)' }, { ...deck, size: { width: 1080, height: 1920 } })
+  const tc = elOf(tall, 'ol-code')
+  ok(tc.x === 60 && tc.w === 900 && tc.y > tb.y + tb.h - 1 && tb.w === 900,
+    `H4 a tall frame (portrait deck) stacks code below its text instead of squeezing it beside (${frame(tc)}; body ${frame(tb)})`)
+  const t30 = build('## Big\n| a | b |\n|-|-|\n' + Array.from({ length: 30 }, (_, i) => `| ${i} | x |`).join('\n'))
+  const rowsFit: O.RichMeasure = { ...fakeRich, tableHeight: (els) => els.map((t) => t.rows.length * (t.style.fontSize * 2.4 + 2 * t.style.cellPadY)) }
+  const r30 = O.fitRich(t30, rowsFit).slides.map((x) => elOf(x, 'ol-table') as TableElement)
+  ok(t30.length >= 3 && r30.every((x) => x.style.fontSize === r30[0].style.fontSize),
+    `H5 the parts of one split table share one type size (${r30.map((x) => x.style.fontSize).join(', ')})`)
+  const indep = O.fitRich([t30[0], ...build('## Other\n| a | b |\n|-|-|\n| 1 | 2 |')], rowsFit).slides.map((x) => elOf(x, 'ol-table') as TableElement)
+  ok(indep[1].style.fontSize > indep[0].style.fontSize, `H5 a different table on the next slide keeps its own size (${indep.map((x) => x.style.fontSize).join(', ')})`)
 } else ok(false, 'rich blocks: outline.ts has no fitRich (the section did not run)')
 
 console.log('\ninsertion point (the editor\'s)\n')

@@ -22,6 +22,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "חלק מהתמונות המוטמעות הושמטו: לא קריאות, גדולות מדי או יותר מ-{n} בהדבקה אחת",
   "Linked images are not downloaded: their links are in the speaker notes": "תמונות מקושרות אינן מורדות: הקישורים שלהן נמצאים בהערות הדובר",
   "Some text is still too long for its box": "חלק מהטקסט עדיין ארוך מדי לתיבה שלו",
   "Slides from outline…": "שקופיות מתוך מתאר…",

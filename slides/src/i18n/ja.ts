@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "一部の埋め込み画像を省きました（読み取れない、大きすぎる、または1回の貼り付けで{n}件を超えている）",
   "Linked images are not downloaded: their links are in the speaker notes": "リンクされた画像はダウンロードされません。リンクはスピーカーノートにあります",
   "Some text is still too long for its box": "一部のテキストがまだボックスに収まりません",
   "Slides from outline…": "アウトラインからスライドを作成…",

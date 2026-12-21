@@ -18731,3 +18731,12 @@ and its mutant rig.
   paste, each at most MEDIA_EMBED_BUDGET. They are interned with `internAsset` inside the one `'slides'` commit.
   Undo takes the slides back but, as for every picture, `undodelta.ts` never drops an asset's bytes: the picture
   stays parked in `doc.assets`, unreferenced (the browser rig asserts exactly that, not its removal).
+- **A data picture must decode before it is a block** (review follow-up). `extractDataImages` checks the payload
+  (canonical base64: alphabet, padding, length % 4; else `decodeURIComponent`). An unreadable one is left out and
+  counted, never interned: kernel `offloadPass` decodes EVERY asset after every edit and one bad asset made it
+  throw on each commit, stopping large-picture offload for the whole deck. (Kernel note, not fixed here: that pass
+  could skip an asset it cannot decode instead of aborting.) Left-out pictures are counted (`droppedImages`, parser
+  only, stripped before build like `linkedImages`) and the toast says so; a literal U+E001 is stripped from the
+  paste so it cannot restore as a picture's URI.
+- **A tall body frame stacks the block below the text**; the parts of one split table (adjacent slides, same title,
+  same header row) share one type size, the smallest any part needs.

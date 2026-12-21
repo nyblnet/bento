@@ -38,6 +38,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "May ilang naka-embed na larawan na hindi isinama: hindi mabasa, masyadong malaki, o higit sa {n} sa isang pag-paste",
   "Linked images are not downloaded: their links are in the speaker notes": "Hindi dina-download ang mga naka-link na larawan: nasa mga tala ng tagapagsalita ang mga link nila",
   "Some text is still too long for its box": "May tekstong masyado pa ring mahaba para sa kahon nito",
   "Slides from outline…": "Mga slide mula sa outline…",

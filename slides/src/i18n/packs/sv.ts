@@ -18,6 +18,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Vissa inbäddade bilder utelämnades: oläsliga, för stora eller fler än {n} i en inklistring",
   "Linked images are not downloaded: their links are in the speaker notes": "Länkade bilder laddas inte ned: länkarna finns i talaranteckningarna",
   "Some text is still too long for its box": "En del av texten är fortfarande för lång för sin ruta",
   "Slides from outline…": "Bilder från disposition…",

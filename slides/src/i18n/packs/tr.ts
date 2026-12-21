@@ -20,6 +20,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Bazı gömülü görseller atlandı: okunamıyor, çok büyük veya tek yapıştırmada {n} taneden fazla",
   "Linked images are not downloaded: their links are in the speaker notes": "Bağlantılı görseller indirilmez: bağlantıları konuşmacı notlarında",
   "Some text is still too long for its box": "Metnin bir kısmı hâlâ kutusu için çok uzun",
   "Slides from outline…": "Ana hattan slaytlar…",

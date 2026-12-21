@@ -148,6 +148,9 @@ export interface OutlineSlide {
   blocks?: Array<OutlineBlock & { before: number }>
   /** how many linked (never fetched) pictures went to the notes */
   linkedImages?: number
+  /** how many embedded pictures were left out (unreadable, too large, or
+   *  past OUTLINE_LIMITS.images); the caller says so */
+  droppedImages?: number
 }
 
 /** The fixed element ids of the blocks (one block per slide, so unique). */
@@ -208,16 +211,36 @@ function extractDataImages(text: string): { text: string; uris: string[]; ok: bo
   const uris: string[] = []
   const ok: boolean[] = []
   let good = 0
-  const out = text.replace(DATA_IMAGE, (_m, alt: string, uri: string) => {
+  // a literal parking character in the paste would restore as a picture's
+  // URI: it means nothing to anyone, so it goes, like the zero-width spaces
+  const out = text.replace(/\uE001/g, '').replace(DATA_IMAGE, (_m, alt: string, uri: string) => {
     const comma = uri.indexOf(',')
     const payload = uri.length - comma - 1
-    const bytes = /;base64,/i.test(uri.slice(0, comma + 1)) ? Math.floor(payload * 3 / 4) : payload
-    const fine = bytes <= MEDIA_EMBED_BUDGET && good < OUTLINE_LIMITS.images
+    const b64 = /;base64,/i.test(uri.slice(0, comma + 1))
+    const bytes = b64 ? Math.floor(payload * 3 / 4) : payload
+    const fine = bytes <= MEDIA_EMBED_BUDGET && good < OUTLINE_LIMITS.images && decodes(uri.slice(comma + 1), b64)
     if (fine) good++
     ok.push(fine)
     return `![${alt}](\uE001${uris.push(uri) - 1}\uE001)`
   })
   return { text: out, uris, ok }
+}
+
+/**
+ * Whether a data URI's payload decodes. A truncated copy of a Markdown file
+ * is enough to make one that does not, and a picture whose bytes cannot be
+ * read must never reach doc.assets: everything downstream (the blob offload
+ * pass over ALL assets) decodes it and would throw on every edit.
+ */
+export function decodes(payload: string, base64: boolean): boolean {
+  if (!payload) return false
+  if (base64) {
+    // atob is lenient about whitespace and missing padding; the asset path is
+    // not, so ask for canonical base64 only
+    if (payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) return false
+    try { atob(payload.slice(0, 4096)); atob(payload.slice(-4)); return true } catch { return false }
+  }
+  try { decodeURIComponent(payload); return true } catch { return false }
 }
 
 function prepare(text: string): Prepared {
@@ -330,7 +353,7 @@ const isTableLine = (l: Line | undefined) => !!l && !l.fenced && !blank(l.text) 
 type Found =
   | { block: OutlineBlock; next: number }
   | { linked: string; next: number }
-  | { dropped: true; next: number }
+  | { dropped: true; next: number; picture?: true }
 
 /**
  * The block starting at line `i`, if one does: a closed code or maths fence,
@@ -394,14 +417,19 @@ function blockAt(lines: Line[], i: number, p: Prepared): Found | null {
     if (tok) {
       const n = Number(tok[1])
       if (p.ok[n]) return { block: { k: 'image', src: p.uris[n], alt: alt.slice(0, ALT_CHARS) }, next: i + 1 }
-      console.info('[bento] outline: a picture was left out (too large, or past the limit of', OUTLINE_LIMITS.images, 'per paste)')
-      return { dropped: true, next: i + 1 }
+      // too large, unreadable, or past the per-paste limit: the caller counts
+      // it (the toast says so) and logs it once
+      return { dropped: true, picture: true, next: i + 1 }
     }
     if (m && src && !/^data:/i.test(src)) return { linked: alt ? `${alt} <${src}>` : `<${src}>`, next: i + 1 }
-    console.info('[bento] outline: an image line was left out —', l.text.trim().slice(0, 200))
-    return { dropped: true, next: i + 1 }
+    return { dropped: true, picture: true, next: i + 1 }
   }
   return null
+}
+
+/** A picture line that makes no picture: logged once (the toast counts it). */
+function logDropped(l: Line): void {
+  console.info('[bento] outline: a picture was left out (unreadable, over the size budget, or past the limit of', OUTLINE_LIMITS.images, 'per paste) —', l.text.trim().replace(/\uE001/g, '').slice(0, 120))
 }
 
 /** TeX lines → a maths block; past MATH_CHARS a latex code block (lossless). */
@@ -420,8 +448,12 @@ function outlineMode(toks: Line[], p: Prepared): OutlineSlide[] {
     if (blank(text) && !toks[i].fenced) continue
     const found = blockAt(toks, i, p)
     if (found) {
+      const line = toks[i]
       i = found.next - 1
-      if ('dropped' in found) continue
+      if ('dropped' in found) {
+        if (found.picture) { const c = ensure(); c.droppedImages = (c.droppedImages ?? 0) + 1; logDropped(line) }
+        continue
+      }
       const c = ensure()
       if ('linked' in found) {
         c.notes = [c.notes, found.linked].filter(Boolean).join('\n')
@@ -473,9 +505,11 @@ function finish(b: Block, p: Prepared): OutlineSlide[] {
   const body: string[] = []
   const blocks: OutlineBlock[] = []
   const linked: string[] = []
+  let droppedImages = 0
   for (let i = 0; i < lines.length; i++) {
     const found = blockAt(lines, i, p)
     if (found) {
+      if ('dropped' in found && found.picture) { droppedImages++; logDropped(lines[i]) }
       i = found.next - 1
       if ('linked' in found) linked.push(found.linked)
       else if ('block' in found) body.push(`\u0000B${blocks.push(found.block) - 1}`)
@@ -497,7 +531,7 @@ function finish(b: Block, p: Prepared): OutlineSlide[] {
   while (tidy.length && blank(tidy[tidy.length - 1])) tidy.pop()
   const placed = blocks.map((blk, i) => ({ ...blk, before: Math.min(at[i], tidy.length) }))
   const noteText = () => [notes.join('\n').trim(), ...linked].filter(Boolean).join('\n')
-  const extra = linked.length ? { linkedImages: linked.length } : {}
+  const extra = { ...(linked.length ? { linkedImages: linked.length } : {}), ...(droppedImages ? { droppedImages } : {}) }
   if (b.kind === 'title' || b.kind === 'section') {
     const [sub, ...rest] = tidy
     const more = rest.join('\n').trim()
@@ -747,6 +781,7 @@ function segment(o: OutlineSlide): Seg[] {
   const base: Seg = { ...o }
   delete base.blocks
   delete base.linkedImages
+  delete base.droppedImages
   if (!blocks.length) return [base]
   const trim = (ls: string[]) => {
     const a = [...ls]
@@ -836,13 +871,15 @@ export function placeBlock(slide: Slide, block: OutlineBlock, deck: Pick<BentoDo
   if (body && !withText) slide.elements = slide.elements.filter((e) => e !== body)
   let frame: Frame = B
   if (withText && body) {
-    const wide = block.k === 'math' || (block.k === 'table' && block.header.length >= 5)
-    if (block.k === 'image') {
+    // a tall frame (a portrait deck) has no room beside its text: stack
+    const tall = B.w < B.h
+    const wide = tall || block.k === 'math' || (block.k === 'table' && block.header.length >= 5)
+    if (block.k === 'image' && !tall) {
       const iw = Math.round((B.w - G) / 2)
       frame = { x: B.x, y: B.y, w: iw, h: B.h }
       Object.assign(body, { x: B.x + iw + G, w: B.w - iw - G })
     } else if (wide) {
-      const bh = Math.round((B.h - G) * (block.k === 'table' ? 0.3 : 0.4))
+      const bh = Math.round((B.h - G) * (block.k === 'table' && !tall ? 0.3 : 0.4))
       Object.assign(body, { h: bh })
       frame = { x: B.x, y: B.y + bh + G, w: B.w, h: B.h - bh - G }
     } else {
@@ -1176,12 +1213,27 @@ export function fitRich(input: Slide[], m: RichMeasure): { slides: Slide[]; shru
   let overflowing = 0
   const boxes: Array<CodeElement | TextElement> = []
   const tables: TableElement[] = []
+  // the parts of one source table split across slides: adjacent slides, same
+  // title, same header row. They take one size (the smallest any part needs)
+  // so stepping through them the table does not change type size
+  const group: number[] = []
+  type Mark = { title: string; head: string } | null
+  let prev = null as Mark
   for (const s of slides) {
+    let seen = null as Mark
+    const title = (s.elements.find((e) => e.type === 'text' && (e as TextElement).role === 'title') as TextElement | undefined)?.html ?? ''
     for (const el of s.elements) {
       if (!OL_SET.has(el.id)) continue
       if (el.type === 'code' || el.type === 'text') boxes.push(el)
-      else if (el.type === 'table') tables.push(el)
+      else if (el.type === 'table') {
+        const head = JSON.stringify(el.rows[0]?.cells.map((c) => c.html) ?? [])
+        const same = !!prev && prev.title === title && prev.head === head
+        group.push(same ? group[group.length - 1] : tables.length)
+        tables.push(el)
+        seen = { title, head }
+      }
     }
+    prev = seen
   }
   if (boxes.length) {
     const floor = (el: CodeElement | TextElement) => Math.max(el.type === 'code' ? 12 : 14, Math.round(0.5 * el.fontSize))
@@ -1214,21 +1266,30 @@ export function fitRich(input: Slide[], m: RichMeasure): { slides: Slide[]; shru
     const flat = plan.flatMap((p) => p.sizes.map((f) => ({ ...p.el, h: 1, style: p.at(f) })))
     const res = m.tableHeight(flat)
     let k = 0
-    for (const p of plan) {
+    const chosen = plan.map((p) => {
       const r = res.slice(k, k + p.sizes.length)
       k += p.sizes.length
       const idx = r.findIndex((v) => (v ?? Infinity) <= p.el.h)
-      if (idx >= 0) {
-        if (idx > 0) shrunk++
-        p.el.style = p.at(p.sizes[idx])
-        p.el.h = Math.max(1, Math.ceil(r[idx]))
-        continue
-      }
-      const f = p.sizes[p.sizes.length - 1]
+      return { r, idx }
+    })
+    // a group's size: the smallest any of its parts chose (by size, not by
+    // ladder index: the parts' frames, and so ladders, may differ)
+    const sizeOf = (i: number) => { const { idx } = chosen[i]; const z = plan[i].sizes; return z[idx >= 0 ? idx : z.length - 1] }
+    const groupSize = new Map<number, number>()
+    plan.forEach((_, i) => groupSize.set(group[i], Math.min(groupSize.get(group[i]) ?? Infinity, sizeOf(i))))
+    plan.forEach((p, i) => {
+      const { r, idx } = chosen[i]
+      const want = groupSize.get(group[i])!
+      // the largest step of its own ladder at or below the group's size
+      let j = p.sizes.findIndex((f) => f <= want)
+      if (j < 0) j = p.sizes.length - 1
+      const fit = (r[j] ?? Infinity) <= p.el.h
+      const f = p.sizes[j]
       if (f !== p.el.style.fontSize) shrunk++
       p.el.style = p.at(f)
+      if (idx >= 0 && fit) { p.el.h = Math.max(1, Math.ceil(r[j])); return }
       overflowing++
-    }
+    })
   }
   return { slides, shrunk, overflowing }
 }

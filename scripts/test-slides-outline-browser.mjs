@@ -359,6 +359,34 @@ try {
     const g8 = await visit(sP.id)
     ok(g8['ol-image']?.natural > 0, `R8 the picture renders again after redo (naturalWidth ${g8['ol-image']?.natural})`)
     await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(300)
+
+    // R9: a malformed embedded picture (a truncated copy of a Markdown file)
+    // must never reach doc.assets — the blob offload pass decodes EVERY asset
+    // after every edit and would throw from then on — and is said, not silent
+    const errs9 = errors.length
+    const assets9 = await p.evaluate(() => Object.keys(window.bento.doc.assets ?? {}).sort().join())
+    const ids9 = await ids()
+    await p.keyboard.press(`${MOD}+k`); await p.waitForSelector('.ed-cmdk')
+    await p.keyboard.type('Slides from outline'); await p.waitForTimeout(100); await p.keyboard.press('Enter')
+    await p.waitForSelector('.ed-outline-text')
+    await p.fill('.ed-outline-text', '## Bad picture\n![bad](data:image/png;base64,abcde)\n- still here')
+    await p.focus('.ed-outline-text')
+    await p.keyboard.press(`${MOD}+Enter`)
+    await p.waitForFunction(() => !document.querySelector('.bkd-card'), null, { timeout: 10000 })
+    await p.waitForTimeout(300)
+    const toast9 = await p.evaluate(() => [...document.querySelectorAll('.ed-toast')].map((x) => x.textContent).join(' | '))
+    const added9 = (await ids()).filter((id) => !ids9.includes(id))
+    const assetsAfter9 = await p.evaluate(() => Object.keys(window.bento.doc.assets ?? {}).sort().join())
+    ok(added9.length === 1 && assetsAfter9 === assets9, `R9 a malformed picture adds its slide but nothing to doc.assets (${added9.length} slide)`)
+    ok(/left out/i.test(toast9), `R9 the toast says a picture was left out ("${toast9}")`)
+    // edit the deck twice more (each commit runs the offload pass)
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.locator('.ed-stage-scale').click({ position: { x: 5, y: 5 } })
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(400)
+    await p.keyboard.press(`${MOD}+Shift+z`); await p.waitForTimeout(400)
+    await p.keyboard.press(`${MOD}+z`); await p.waitForTimeout(400)
+    ok(errors.length === errs9 && (await ids()).join() === ids9.join(),
+      `R9 no page errors from editing after a malformed picture was pasted${errors.length > errs9 ? ': ' + errors.slice(errs9).join(' | ') : ''}`)
   }
 
   console.log('\n8. a read-only deck\n')

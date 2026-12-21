@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "部分嵌入图片已省略：无法读取、过大，或单次粘贴超过 {n} 张",
   "Linked images are not downloaded: their links are in the speaker notes": "链接的图片不会被下载：其链接已放入演讲者备注",
   "Some text is still too long for its box": "部分文字仍然太长，超出了文本框",
   "Slides from outline…": "从大纲生成幻灯片…",

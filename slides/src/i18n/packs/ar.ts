@@ -29,6 +29,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'العربية'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "تم استبعاد بعض الصور المضمّنة: غير قابلة للقراءة أو كبيرة جدًا أو أكثر من {n} في عملية لصق واحدة",
   "Linked images are not downloaded: their links are in the speaker notes": "لا يتم تنزيل الصور المرتبطة: روابطها موجودة في ملاحظات المتحدث",
   "Some text is still too long for its box": "لا يزال بعض النص أطول من مربعه",
   "Slides from outline…": "شرائح من مخطط تفصيلي…",

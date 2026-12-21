@@ -13,6 +13,7 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "일부 포함된 이미지를 제외했습니다: 읽을 수 없거나, 너무 크거나, 한 번 붙여넣기에 {n}개를 넘었습니다",
   "Linked images are not downloaded: their links are in the speaker notes": "링크된 이미지는 다운로드되지 않습니다. 링크는 발표자 노트에 있습니다",
   "Some text is still too long for its box": "일부 텍스트가 아직 상자에 비해 너무 깁니다",
   "Slides from outline…": "개요에서 슬라이드 만들기…",

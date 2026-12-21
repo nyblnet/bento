@@ -26,6 +26,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Joitakin upotettuja kuvia jätettiin pois: lukukelvottomia, liian suuria tai yli {n} yhdessä liitossa",
   "Linked images are not downloaded: their links are in the speaker notes": "Linkitettyjä kuvia ei ladata: niiden linkit ovat puhujan muistiinpanoissa",
   "Some text is still too long for its box": "Osa tekstistä on yhä liian pitkä ruutuunsa",
   "Slides from outline…": "Diat jäsennyksestä…",

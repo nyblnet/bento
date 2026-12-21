@@ -32,8 +32,11 @@ pre-1.0.
   the colons say; and a picture embedded in the text becomes a picture, with
   its description kept for screen readers. A picture that is only a link is
   never downloaded: its link goes to the speaker notes, and Bento says so.
-  Each is laid out beside or below the slide's text and made smaller until
-  it fits; long code and long tables carry on to the next slide. All of it
+  An embedded picture that cannot be read (a cut-off copy), is too large or
+  is past 40 in one paste is left out, and Bento says that too.
+  Each is laid out beside or below the slide's text (always below on a
+  portrait deck) and made smaller until it fits; long code and long tables
+  carry on to the next slide, a table keeping one type size throughout. All of it
   can be edited like anything you insert yourself, and ⌘Z still takes the
   whole paste back in one step.
 

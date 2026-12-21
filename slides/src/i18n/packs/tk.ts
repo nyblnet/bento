@@ -45,6 +45,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Käbir goşulan suratlar goýberildi: okalmaýar, gaty uly ýa-da bir gezek goýmakda {n}-dan köp",
   "Linked images are not downloaded: their links are in the speaker notes": "Baglanyşykly suratlar ýüklenip alynmaýar: olaryň baglanyşyklary çykyş edijiniň belliklerinde",
   "Some text is still too long for its box": "Tekstiň bir bölegi henizem öz gutusy üçin gaty uzyn",
   "Slides from outline…": "Meýilnamadan slaýdlar…",

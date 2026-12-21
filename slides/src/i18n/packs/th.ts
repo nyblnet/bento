@@ -23,6 +23,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "ละเว้นรูปภาพที่ฝังไว้บางรูป: อ่านไม่ได้ ใหญ่เกินไป หรือเกิน {n} รูปในการวางครั้งเดียว",
   "Linked images are not downloaded: their links are in the speaker notes": "รูปภาพที่ลิงก์ไว้จะไม่ถูกดาวน์โหลด: ลิงก์อยู่ในบันทึกของผู้บรรยาย",
   "Some text is still too long for its box": "ข้อความบางส่วนยังยาวเกินกล่องของมัน",
   "Slides from outline…": "สไลด์จากเค้าร่าง…",

@@ -70,7 +70,7 @@ import { dryRun, applyCompress, type DryRun } from './compressdeck'
 import { createDialog } from '../../../kernel/src/ui/dialog.ts'
 import '../../../kernel/src/ui/dialog.css'
 import { PresenceToasts } from './presencetoasts'
-import { looksLikeOutline } from '../outline'
+import { looksLikeOutline, OUTLINE_LIMITS } from '../outline'
 import { addOutlineSlides, openOutlineDialog } from './outlinedialog'
 import { BOOL_OPS, boolBlocked, boolOperands, boolUi, combine, flatten, release } from './booleans'
 import { align, distribute, flip } from './inspector/arrange'
@@ -1555,10 +1555,12 @@ export class Editor {
     const pasted = made.n === 1 ? t('Pasted 1 slide') : t('Pasted {n} slides', { n: made.n })
     // text the fit could not place (one line too long for an empty slide, a
     // body past the continuation cap) still overflows: say so, never silently;
-    // and a linked picture was not downloaded: say where its link went
+    // and a linked picture was not downloaded: say where its link went; an
+    // embedded picture left out (unreadable, too large, past the limit) too
     const parts = [pasted]
     if (made.overflowing) parts.push(t('Some text is still too long for its box'))
     if (made.linked) parts.push(t('Linked images are not downloaded: their links are in the speaker notes'))
+    if (made.dropped) parts.push(t('Some embedded images were left out: unreadable, too large, or more than {n} in one paste', { n: OUTLINE_LIMITS.images }))
     this.toast(parts.join('. '))
     return true
   }

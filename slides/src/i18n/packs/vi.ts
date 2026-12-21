@@ -19,6 +19,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Một số hình ảnh nhúng đã bị bỏ qua: không đọc được, quá lớn hoặc nhiều hơn {n} trong một lần dán",
   "Linked images are not downloaded: their links are in the speaker notes": "Hình ảnh liên kết không được tải xuống: liên kết của chúng nằm trong ghi chú của người thuyết trình",
   "Some text is still too long for its box": "Một phần văn bản vẫn quá dài so với khung của nó",
   "Slides from outline…": "Trang chiếu từ dàn ý…",

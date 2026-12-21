@@ -22,6 +22,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Sesetengah imej terbenam ditinggalkan: tidak boleh dibaca, terlalu besar atau lebih daripada {n} dalam satu tampalan",
   "Linked images are not downloaded: their links are in the speaker notes": "Imej berpaut tidak dimuat turun: pautannya ada dalam nota penceramah",
   "Some text is still too long for its box": "Sebahagian teks masih terlalu panjang untuk kotaknya",
   "Slides from outline…": "Slaid daripada rangka…",

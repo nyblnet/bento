@@ -364,7 +364,9 @@ anim, charts, i18n, sync), shared by every app.
   blocks (fences, `$$` maths, pipe tables, data: pictures) are placed by
   outline.ts `placeBlock` with fixed `ol-*` ids, one per slide, fitted by
   `fitRich` (both axes; before fitSlides) and interned inside the one commit;
-  a linked picture is never fetched (its link goes to the notes). A paste makes slides only after a click in the
+  a linked picture is never fetched (its link goes to the notes); a data
+  picture must decode (`decodes`) before it is a block — one unreadable asset
+  makes kernel offloadPass throw on every edit. A paste makes slides only after a click in the
   slide list (`inSlideList`: the thumbnails are not focusable) and only when
   `looksLikeOutline` says so; on the canvas the same text is a text box.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —

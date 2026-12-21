@@ -21,6 +21,7 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Some embedded images were left out: unreadable, too large, or more than {n} in one paste": "Nogle indlejrede billeder blev udeladt: ulæselige, for store eller mere end {n} i én indsættelse",
   "Linked images are not downloaded: their links are in the speaker notes": "Linkede billeder hentes ikke: deres links står i talernoterne",
   "Some text is still too long for its box": "Noget af teksten er stadig for lang til sit felt",
   "Slides from outline…": "Dias fra disposition…",
