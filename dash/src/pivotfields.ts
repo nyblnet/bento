@@ -21,8 +21,15 @@
 //      itself. Moving a field between those three areas MOVES it.
 //   2. VALUES ARE NOT GROUPING. "Count of Region" beside Region in Rows is a
 //      legitimate question, and so is Sum and Average of Value side by side —
-//      so Values may repeat a column, but never the same column AND function
-//      twice (two identical columns of numbers read as a rendering bug).
+//      so Values may repeat a column, but never the same column, function AND
+//      Show Values As twice (two identical columns of numbers read as a
+//      rendering bug). "Sum of Revenue" beside "Sum of Revenue as % of grand
+//      total" is Excel's most common Show Values As layout, and is allowed.
+//   2b. A SORT OR TOP N NAMES ITS VALUE BY IDENTITY, and every edit that changes
+//      or removes that value carries the reference with it: changing Sum to Max
+//      re-points it, removing the value clears the sort and the Top N. A
+//      reference left naming nothing would leave the editor saying "Largest
+//      first" over a pivot in data order.
 //   3. THE FILTERS AREA STORES THE JSON SPELLING. A checklist is `values`, an
 //      array; filter.ts's `Set` serializes as `{}` and would reopen matching
 //      nothing (model.ts `StoredFilter`).
@@ -36,6 +43,7 @@ import {
   AGG_FNS, DATE_LEVELS, SHOW_AS, SHOW_AS_NEEDS_BASE, dateGroups, isPivotSheet, readPivotSpec,
   type AggFn, type DateLevel, type PivotFieldOpts, type PivotFilter, type PivotSheet, type PivotSpec,
   type PivotValue, type PivotValueRef, type ShowAs,
+  refersTo, resolveValueRef, showAsMode, showAsName, valueName, valueRef,
 } from './pivot.ts'
 import { distinctValues, matchKey, BLANK_KEY } from './filter.ts'
 import { readCell } from './store.ts'
@@ -94,6 +102,47 @@ function ungroup(s: PivotSpec, col: string): void {
   }
 }
 
+/** Rule 2's identity: column, function and Show Values As mode. */
+const sameValue = (a: PivotValue, b: PivotValue): boolean =>
+  a.col === b.col && a.fn === b.fn && showAsMode(a) === showAsMode(b)
+
+/**
+ * Rule 2b. Every sort / Top N whose reference names `from` now names `to`
+ * (`null`: the value is gone, and the option goes with it). A reference that is
+ * ABSENT means the first value, so it follows `values[0]` the same way. Mutates
+ * `s`, a clone; `before` is the values list the references were written against.
+ */
+function carryRefs(s: PivotSpec, before: readonly PivotValue[], from: PivotValue, to: PivotValue | null): void {
+  const all = s.fieldOpts
+  if (!all || typeof all !== 'object') return
+  for (const id of Object.keys(all)) {
+    const o = all[id]
+    if (!o || typeof o !== 'object') continue
+    let changed = false
+    const next: PivotFieldOpts = { ...o }
+    for (const key of ['sort', 'top'] as const) {
+      const opt = o[key]
+      if (!opt || typeof opt !== 'object') continue
+      const hit = opt.by === undefined ? before[0] === from : refersTo(opt.by, from)
+      if (!hit) continue
+      changed = true
+      if (to === null) delete next[key]
+      else if (opt.by !== undefined) next[key] = { ...opt, by: valueRef(to) } as never
+    }
+    if (!changed) continue
+    if (Object.keys(next).length) all[id] = next; else delete all[id]
+  }
+  if (!Object.keys(all).length) delete s.fieldOpts
+}
+
+/** Take values out of a clone, carrying every reference to them (rule 2b). */
+function dropValues(s: PivotSpec, keep: (v: PivotValue, i: number) => boolean): void {
+  const before = s.values
+  s.values = before.filter(keep)
+  if (s.values.length === before.length) return
+  for (const v of before) if (!s.values.includes(v)) carryRefs(s, before, v, null)
+}
+
 const clampAt = (at: number | undefined, len: number): number =>
   at === undefined || !Number.isFinite(at) ? len : Math.max(0, Math.min(len, Math.floor(at)))
 
@@ -114,7 +163,7 @@ export function addField(
   const s = clone(spec)
   if (area === 'values') {
     const fn = opts.fn ?? defaultAgg(opts.column)
-    if (s.values.some((v) => v.col === col && v.fn === fn)) return spec
+    if (s.values.some((v) => sameValue(v, { col, fn }))) return spec
     s.values.splice(clampAt(opts.at, s.values.length), 0, { col, fn })
     return s
   }
@@ -140,7 +189,7 @@ export function removeField(spec: PivotSpec, area: Area, index: number): PivotSp
   const s = clone(spec)
   if (area === 'values') {
     if (!s.values[index]) return spec
-    s.values.splice(index, 1)
+    dropValues(s, (_, i) => i !== index)
   } else if (area === 'filters') {
     if (!s.filters?.[index]) return spec
     s.filters.splice(index, 1)
@@ -204,9 +253,11 @@ function entryCol(spec: PivotSpec, area: Area, index: number): string | null {
 export function setAgg(spec: PivotSpec, index: number, fn: AggFn): PivotSpec {
   const v = spec.values[index]
   if (!v || v.fn === fn) return spec
-  if (spec.values.some((w, i) => i !== index && w.col === v.col && w.fn === fn)) return spec
+  const next: PivotValue = { ...v, fn }
+  if (spec.values.some((w, i) => i !== index && sameValue(w, next))) return spec
   const s = clone(spec)
   s.values[index] = { ...s.values[index], fn }
+  carryRefs(s, spec.values, v, s.values[index])
   return s
 }
 
@@ -232,8 +283,32 @@ export function setShowAs(
     }
   }
   if (JSON.stringify(next) === JSON.stringify(v)) return spec
+  if (spec.values.some((w, i) => i !== index && sameValue(w, next))) return spec
   s.values[index] = next
+  carryRefs(s, spec.values, v, next)
   return s
+}
+
+/**
+ * Show the `index`th value AGAIN, beside itself — Excel's "drag Revenue into
+ * Values a second time, then Show Values As % of Grand Total". The copy is the
+ * plain value when the original is shown as something, else the first Show
+ * Values As mode not already taken (rule 2: never an identical column).
+ * A display-name override stays with the original. No free mode → unchanged.
+ */
+export function duplicateValue(spec: PivotSpec, index: number): PivotSpec {
+  const v = spec.values[index]
+  if (!v) return spec
+  const { as: _as, showAs: _sa, ...bare } = v
+  const tries: Array<ShowAs | null> = showAsMode(v) ? [null, ...SHOW_AS] : [...SHOW_AS]
+  for (const m of tries) {
+    const copy: PivotValue = m ? { ...bare, showAs: { mode: m } } : { ...bare }
+    if (spec.values.some((w) => sameValue(w, copy))) continue
+    const s = clone(spec)
+    s.values.splice(index + 1, 0, copy)
+    return s
+  }
+  return spec
 }
 
 /** Write one field's options; an emptied entry (and an emptied map) is removed. */
@@ -262,7 +337,7 @@ export function setDateGroup(spec: PivotSpec, col: string, levels: readonly Date
 export function setFieldSort(
   spec: PivotSpec, col: string, sort: { dir: 'asc' | 'desc'; by?: PivotValueRef } | null,
 ): PivotSpec {
-  return setFieldOpt(spec, col, 'sort', sort ? { dir: sort.dir, ...(sort.by ? { by: { col: sort.by.col, fn: sort.by.fn } } : {}) } : null)
+  return setFieldOpt(spec, col, 'sort', sort ? { dir: sort.dir, ...(sort.by ? { by: refCopy(sort.by) } : {}) } : null)
 }
 
 /** Excel's Top 10 value filter on a row field; `null` (or n < 1) shows every item. */
@@ -273,8 +348,20 @@ export function setFieldTop(
   if (!top || !Number.isFinite(n) || n < 1) return setFieldOpt(spec, col, 'top', null)
   return setFieldOpt(spec, col, 'top', {
     n, ...(top.bottom ? { bottom: true } : {}),
-    ...(top.by ? { by: { col: top.by.col, fn: top.by.fn } } : {}),
+    ...(top.by ? { by: refCopy(top.by) } : {}),
   })
+}
+
+const refCopy = (r: PivotValueRef): PivotValueRef =>
+  ({ col: r.col, fn: r.fn, ...(r.showAs ? { showAs: r.showAs } : {}) })
+
+/** Point a row field's sort AND Top N at another value (rule 2b's identity). */
+export function setFieldBy(spec: PivotSpec, col: string, by: PivotValueRef): PivotSpec {
+  const fo = spec.fieldOpts?.[col]
+  let s = spec
+  if (fo?.sort && typeof fo.sort === 'object') s = setFieldOpt(s, col, 'sort', { ...fo.sort, by: refCopy(by) })
+  if (fo?.top && typeof fo.top === 'object') s = setFieldOpt(s, col, 'top', { ...fo.top, by: refCopy(by) })
+  return s
 }
 
 /**
@@ -303,7 +390,7 @@ export function toggleField(spec: PivotSpec, col: string, column?: Pick<Column, 
   if (fieldAreas(spec, col).length) {
     const s = clone(spec)
     ungroup(s, col)
-    s.values = s.values.filter((v) => v.col !== col)
+    dropValues(s, (v) => v.col !== col)
     return s
   }
   return addField(spec, col, isMeasure(column) ? 'values' : 'rows', { column })
@@ -322,17 +409,8 @@ const aggLabel = (fn: AggFn): string =>
             : fn === 'median' ? t('Median')
               : t('Distinct')
 
-/** "Show Values As" labels — literal t() calls, for the same reason. */
-const showAsLabel = (m: ShowAs | ''): string =>
-  m === '' ? t('No calculation')
-    : m === 'pctGrand' ? t('% of grand total')
-      : m === 'pctCol' ? t('% of column total')
-        : m === 'pctRow' ? t('% of row total')
-          : m === 'pctParentRow' ? t('% of parent row total')
-            : m === 'diffPrev' ? t('Difference from previous')
-              : m === 'pctDiffPrev' ? t('% difference from previous')
-                : m === 'runningTotal' ? t('Running total in')
-                  : t('Rank largest to smallest')
+/** "Show Values As" labels — pivot.ts owns them, so the header says the same. */
+const showAsLabel = showAsName
 
 const levelLabel = (lv: DateLevel): string =>
   lv === 'years' ? t('Years') : lv === 'quarters' ? t('Quarters') : lv === 'months' ? t('Months') : t('Days')
@@ -525,6 +603,16 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       })
       c.append(btn)
     }
+    if (!ro && area === 'values') {
+      // Excel's "drag it into Values again": the same value, beside itself,
+      // so one can be plain and the other a % of the total.
+      const d = el('button', 'dpf-dup', '⧉')
+      d.type = 'button'
+      d.title = t('Show {name} again, with another calculation', { name: nameOf(col) })
+      d.setAttribute('aria-label', d.title)
+      d.addEventListener('click', () => commit(duplicateValue(spec, index)))
+      c.append(d)
+    }
     if (!ro) {
       const x = el('button', 'dpf-x', '✕')
       x.type = 'button'
@@ -630,17 +718,25 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     // Sort and Top N are by a VALUE — they need one, and a date-grouped field
     // is in time order, which is the order a reader of dates expects.
     if (area === 'rows' && spec.values.length && !groups.length) {
-      const by: PivotValueRef = { col: spec.values[0].col, fn: spec.values[0].fn }
-      const dir = fo?.sort?.dir === 'asc' || fo?.sort?.dir === 'desc' ? fo.sort.dir : ''
+      // What the ENGINE applies, not merely what is stored: a reference naming
+      // a value that is not there (a peer's edit, a foreign file) is reported
+      // on the pivot and shown here as off, so re-picking it writes a fresh one.
+      const sortDir = fo?.sort?.dir === 'asc' || fo?.sort?.dir === 'desc' ? fo.sort.dir : ''
+      const sortVi = sortDir ? resolveValueRef(spec.values, fo?.sort?.by) : -1
+      const topN = Number(fo?.top?.n)
+      const topVi = fo?.top && Number.isFinite(topN) && topN >= 1 ? resolveValueRef(spec.values, fo.top.by) : -1
+      const cur = sortVi >= 0 ? sortVi : topVi >= 0 ? topVi : 0
+      const by: PivotValueRef = valueRef(spec.values[cur])
+      const dir = sortVi >= 0 ? sortDir : ''
       const sort = kit.select([
         ['', t('Data order')], ['desc', t('Largest first')], ['asc', t('Smallest first')],
-      ], dir, (d) => commit(setFieldSort(spec, col, d ? { dir: d as 'asc' | 'desc', by: fo?.sort?.by ?? by } : null)))
+      ], dir, (d) => commit(setFieldSort(spec, col, d ? { dir: d as 'asc' | 'desc', by } : null)))
       sort.className = 'dpf-sort'
       sort.disabled = ro
       sort.title = t('Sort {name} by value', { name: nameOf(col) })
       sort.setAttribute('aria-label', sort.title)
       box.append(sort)
-      const n = Number(fo?.top?.n)
+      const n = topVi >= 0 ? topN : NaN
       const top = document.createElement('input')
       top.type = 'number'
       top.min = '1'
@@ -653,9 +749,19 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       top.setAttribute('aria-label', top.title)
       top.addEventListener('change', () => {
         const k = Number(top.value)
-        commit(setFieldTop(spec, col, top.value.trim() && k >= 1 ? { n: k, by: fo?.top?.by ?? by } : null))
+        commit(setFieldTop(spec, col, top.value.trim() && k >= 1 ? { n: k, by } : null))
       })
       box.append(top)
+      // Which value they rank by, once there is more than one to choose from.
+      if ((sortVi >= 0 || topVi >= 0) && spec.values.length > 1) {
+        const bsel = kit.select(spec.values.map((v, i) => [String(i), valueName(v, nameOf)] as const), String(cur),
+          (i) => { const v = spec.values[Number(i)]; if (v) commit(setFieldBy(spec, col, valueRef(v))) })
+        bsel.className = 'dpf-by'
+        bsel.disabled = ro
+        bsel.title = t('Sort and Top N by')
+        bsel.setAttribute('aria-label', bsel.title)
+        box.append(bsel)
+      }
     }
     return box.childElementCount ? box : null
   }

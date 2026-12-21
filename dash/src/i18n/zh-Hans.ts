@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Show {name} again, with another calculation": "再次显示 {name}，使用另一种计算",
+  "Sort and Top N by": "排序和前 N 项依据",
   "Qtr{n}": "第{n}季度",
   "Years": "年",
   "Quarters": "季度",

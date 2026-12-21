@@ -92,6 +92,7 @@
 .dpf-add { width: 100%; }
 
 .dpf-x,
+.dpf-dup,
 .dpf-filter-btn {
   font: inherit;
   font-size: 11.5px;
@@ -105,6 +106,7 @@
 }
 .dpf-filter-btn { border-color: var(--line); color: var(--ink-2, var(--ink)); }
 .dpf-x:hover,
+.dpf-dup:hover,
 .dpf-filter-btn:hover { background: var(--panel); color: var(--ink); }
 
 .dpf-check {

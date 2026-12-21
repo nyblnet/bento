@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Show {name} again, with another calculation": "{name} を別の計算でもう一度表示",
+  "Sort and Top N by": "並べ替えとトップ N の基準",
   "Qtr{n}": "第{n}四半期",
   "Years": "年",
   "Quarters": "四半期",

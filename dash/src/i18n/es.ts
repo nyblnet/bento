@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Show {name} again, with another calculation": "Mostrar {name} de nuevo, con otro cálculo",
+  "Sort and Top N by": "Ordenar y Primeros N por",
   "Qtr{n}": "Trim.{n}",
   "Years": "Años",
   "Quarters": "Trimestres",
