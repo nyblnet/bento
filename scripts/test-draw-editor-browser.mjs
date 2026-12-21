@@ -75,7 +75,10 @@
 //      takes the pin off the canvas and out of Unresolved; Resolved lists it
 //      and Reopen brings it back. The tool puts a comment on a clicked point
 //      and selects nothing. A deleted shape's thread stays where the shape
-//      last was. Off-screen pins are not in the DOM, and a panel row brings
+//      last was. Shift+C while a label is being written is a capital C.
+//      Escape in the middle of a drag puts the pin back with the shape. A
+//      connector glued at both ends is commented at its label point, and its
+//      thread stays there once it is deleted (never thrown to 0,0). Off-screen pins are not in the DOM, and a panel row brings
 //      one into view. No comment is in the SVG export or anywhere in the saved
 //      file but its data, none shows in present mode, and saving and opening
 //      again keeps every thread. Hostile text and names from a file make no
@@ -141,7 +144,9 @@
 //  AG. in commentsui.ts: write a comment's words with innerHTML; drop
 //      PIN_GAP from the pin's place; let the comment tool's click through to
 //      the canvas (no stopImmediatePropagation); stop culling pins; close
-//      without giving focus back; show resolved pins under Unresolved. In
+//      without giving focus back; show resolved pins under Unresolved; drop
+//      the text-entry guard in onKey; stop repainting on pointerup/keyup;
+//      write a connector's draft at itemPoint (0,0 for glued ends). In
 //      store.ts: drop the settle in change(). Each turns AG red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -1965,6 +1970,72 @@ try {
     await frames(q.p)
     ok(await q.p.evaluate(() => JSON.stringify(window.bento.threads())) === want && await pins(q.p) === 2, `saved and opened again: every thread, reply and state, and both pins (${await pins(q.p)})`)
     await q.ctx.close()
+
+    // a label being written keeps its keys: Shift+C there is a capital C
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await p.evaluate(() => window.bento.select(['s2']))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Enter')
+    await frames(p)
+    await p.keyboard.press('Shift+C')
+    await p.keyboard.type('at')
+    const typed = await p.evaluate(() => [document.activeElement?.className, document.querySelectorAll('.d-cpop').length])
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(typed[0] === 'd-edit' && typed[1] === 0 && (await item(p, 's2'))?.text === 'Cat',
+      `Shift+C while a label is being written types a C and opens no comment (${JSON.stringify([typed, (await item(p, 's2'))?.text])})`)
+
+    // a comment on s2, then Escape in the middle of dragging s2: the pin goes back with it
+    await p.evaluate(() => window.bento.select(['s2']))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+C')
+    await frames(p)
+    await pop.locator('textarea').fill('On the other box')
+    await p.keyboard.press('Control+Enter')
+    await frames(p)
+    const s2t = (await threads()).find((x) => x.root.el === 's2')?.root.id
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const m2 = await midOf(p, 's2')
+    await p.mouse.move(m2.x, m2.y)
+    await p.mouse.down()
+    for (let i = 1; i <= 6; i++) await p.mouse.move(m2.x + 25 * i, m2.y + 15 * i)
+    await frames(p)
+    const dragged = await pinBox(p, s2t)
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    const s2now = await item(p, 's2')
+    ok(!!dragged && !near(dragged.left, (await toClient(p, { x: 760, y: 150 })).x + 4, 20) && s2now.x === 600 && s2now.y === 150,
+      `the pin rode with the drag (${JSON.stringify(dragged)})`)
+    atCorner(await pinBox(p, s2t), await toClient(p, { x: 760, y: 150 }), 'Escape put the drag back, and the pin with the shape')
+
+    // a connector glued at both ends stores no point: its thread, once the
+    // connector is deleted, stays where the connector was, never at 0,0
+    await p.evaluate(() => window.bento.store.change(() => {
+      window.bento.store.page.shapes.push({ id: 's3', kind: 'process', x: 600, y: 450, w: 160, h: 80 }, { id: 'g1', kind: 'edge', from: { el: 's2' }, to: { el: 's3' } })
+    }))
+    await p.evaluate(() => window.bento.select(['g1']))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+C')
+    await frames(p)
+    await pop.locator('textarea').fill('About the line')
+    await p.keyboard.press('Control+Enter')
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const gt = (await threads()).find((x) => x.root.el === 'g1')?.root
+    const label = await p.evaluate(() => window.bento.canvas.routeOf(window.bento.store.page.shapes.find((x) => x.id === 'g1')).label)
+    const onLine = await pinBox(p, gt?.id)
+    atCorner(onLine, await toClient(p, label), 'on a connector, at its label point')
+    ok(!!gt && near(gt.x, label.x, 1) && near(gt.y, label.y, 1), `the connector's thread is written at its label point, not 0,0 (${JSON.stringify(gt)})`)
+    await p.evaluate(() => { window.bento.select(['g1']); window.bento.canvas.deleteSelection() })
+    await frames(p)
+    const offLine = await pinBox(p, gt?.id)
+    ok(!!offLine && near(offLine.left, onLine.left, 2) && near(offLine.bottom, onLine.bottom, 2),
+      `deleting the connector leaves its thread where it was (${JSON.stringify([onLine, offLine])})`)
 
     // hostile: from a file, words are words
     const EVIL = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script> see https://example.com or javascript:alert(1)'

@@ -43,7 +43,7 @@
 // Field names follow the suite's comment model (slides' Comment, spaces'
 // CommentEntry): `author`, `at` (ISO time), `text`, `resolved`.
 
-import type { DrawDoc, Item, Page, Pt } from './model.ts'
+import type { DrawDoc, Edge, Item, Page, Pt } from './model.ts'
 import { LIMIT, isEdge, shapeBounds } from './model.ts'
 
 export interface DrawComment {
@@ -182,23 +182,43 @@ export function pageThreads(doc: Pick<DrawDoc, 'pages' | 'comments'>, pageId: st
 }
 
 /** Where a comment on `it` sits: a shape's top right corner (turned shapes
- *  included, by their bounds), a connector's middle by its stored ends. The
+ *  included, by their bounds), a connector's middle between its ends. The
  *  canvas puts a connector's pin on its label point instead; this is the
- *  point kept for when the connector is gone. */
-export function itemPoint(it: Item): Pt {
-  if (isEdge(it)) return { x: round(((it.from.x ?? 0) + (it.to.x ?? 0)) / 2), y: round(((it.from.y ?? 0) + (it.to.y ?? 0)) / 2) }
+ *  point kept for when the connector is gone.
+ *
+ *  A connector's end glued to a shape stores no point of its own (`{ el }`),
+ *  so `find` names the items around it: a glued end is the middle of its
+ *  shape. Null when neither end can be placed (then the stored point is the
+ *  best there is); without this a deleted connector threw its pin to 0,0. */
+export function itemPoint(it: Item, find?: (id: string) => Item | undefined): Pt | null {
+  if (isEdge(it)) {
+    const a = endPoint(it.from, find), b = endPoint(it.to, find)
+    if (!a && !b) return null
+    const p = a ?? b!, q = b ?? a!
+    return { x: round((p.x + q.x) / 2), y: round((p.y + q.y) / 2) }
+  }
   const b = shapeBounds(it)
   return { x: round(b.x + b.w), y: round(b.y) }
+}
+
+function endPoint(end: Edge['from'], find?: (id: string) => Item | undefined): Pt | null {
+  const on = end.el ? find?.(end.el) : undefined
+  if (on && !isEdge(on)) {
+    const b = shapeBounds(on)
+    return { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+  }
+  return num(end.x) && num(end.y) ? { x: end.x, y: end.y } : null
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100
 
 /** Where a thread's pin is on `page`: on its item while that exists, else at
  *  its own point. `pointOf` lets the canvas say where an item is drawn. */
-export function anchorOf(root: DrawComment, page: Page, pointOf: (it: Item) => Pt = itemPoint): Pt {
+export function anchorOf(root: DrawComment, page: Page, pointOf?: (it: Item) => Pt | null): Pt {
   if (root.el) {
     const it = page.shapes.find((s) => s.id === root.el)
-    if (it) return pointOf(it)
+    const p = it && (pointOf ? pointOf(it) : itemPoint(it, (id) => page.shapes.find((s) => s.id === id)))
+    if (p) return p
   }
   return { x: root.x ?? 0, y: root.y ?? 0 }
 }
@@ -268,15 +288,18 @@ export function removeReply(doc: DrawDoc, id: string): boolean {
  * `el` is left as it is, so an undo that brings the item back brings the pin
  * back onto it. Returns how many threads moved.
  */
-export function settleRemoved(doc: Pick<DrawDoc, 'comments'>, pageId: string, gone: ReadonlyMap<string, Item>): number {
+export function settleRemoved(doc: Pick<DrawDoc, 'comments'>, pageId: string, gone: ReadonlyMap<string, Item>, live?: Page): number {
   const map = doc.comments as CommentMap | undefined
   if (!map || !gone.size) return 0
+  // a removed connector's glued ends: the shapes as they were, gone or still here
+  const find = (id: string): Item | undefined => gone.get(id) ?? live?.shapes.find((s) => s.id === id)
   let n = 0
   for (const c of Object.values(map)) {
     if (c.parent !== undefined || c.page !== pageId || !c.el) continue
     const it = gone.get(c.el)
     if (!it) continue
-    const p = itemPoint(it)
+    const p = itemPoint(it, find)
+    if (!p) continue
     c.x = p.x
     c.y = p.y
     n++

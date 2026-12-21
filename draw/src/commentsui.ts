@@ -126,6 +126,9 @@ export class CommentsUI {
     // a drag moves shapes without telling the store until it ends: keep the
     // pins on what they are about while it runs
     canvas.root.addEventListener('pointermove', (e) => { if (e.buttons) this.queue() })
+    // …and when it ends or is put back (Escape mid-drag tells the store
+    // nothing), the pins return with what they are about
+    for (const ev of ['pointerup', 'pointercancel', 'keyup'] as const) canvas.root.addEventListener(ev, () => this.queue())
 
     // The comment tool's click. Taken before the canvas sees it, so placing a
     // comment never selects, drags or draws anything.
@@ -190,11 +193,15 @@ export class CommentsUI {
   }
 
   private draftOn(it: Item): { page: string; el: string; x: number; y: number } {
-    const p = itemPoint(it)
+    const p = this.pointOf(it)
     return { page: this.host.store.pageId, el: it.id, x: p.x, y: p.y }
   }
 
   private onKey(e: KeyboardEvent): void {
+    // a label being written inside the canvas: its keys are its own (Shift+C
+    // there is a capital C)
+    const at = e.target as HTMLElement | null
+    if (at && at !== this.host.canvas.root && (at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' || at.isContentEditable)) return
     const mod = e.metaKey || e.ctrlKey
     if (e.key === 'Escape' && this.placing) {
       this.setPlacing(false)
@@ -227,8 +234,14 @@ export class CommentsUI {
 
   /** Where a thread's pin points, in page coordinates, on the page shown. */
   private anchor(root: DrawComment, page: Page): Pt {
-    const { canvas } = this.host
-    return anchorOf(root, page, (it) => (isEdge(it) ? canvas.routeOf(it).label : itemPoint(it)))
+    return anchorOf(root, page, (it) => this.pointOf(it))
+  }
+
+  /** Where the canvas draws `it`'s comment point: a connector's label point
+   *  (its glued ends store none), a shape's top right corner. */
+  private pointOf(it: Item): Pt {
+    const { canvas, store } = this.host
+    return isEdge(it) ? canvas.routeOf(it).label : itemPoint(it, (id) => store.page.shapes.find((s) => s.id === id)) ?? { x: 0, y: 0 }
   }
 
   /** Draw the pins the camera can see. */
@@ -276,7 +289,7 @@ export class CommentsUI {
     // the comment being written has a pin of its own, where it will go
     if (this.popFor && 'draft' in this.popFor && this.popFor.draft.page === page.id) {
       const d = this.popFor.draft
-      const s = canvas.toScreen(d.el ? anchorOf({ ...d, id: '', author: '', at: '', text: '' }, page, (it) => (isEdge(it) ? canvas.routeOf(it).label : itemPoint(it))) : d)
+      const s = canvas.toScreen(d.el ? this.anchor({ ...d, id: '', author: '', at: '', text: '' }, page) : d)
       const g = el('span', 'd-pin new', '+')
       g.setAttribute('aria-hidden', 'true')
       g.style.left = `${s.x + PIN_GAP}px`

@@ -258,7 +258,7 @@ export class Store {
     if (!this.doc.comments) return
     const gone = new Map<string, Item>()
     for (const [id, json] of Object.entries(after)) if (json === null && before[id]) gone.set(id, JSON.parse(before[id]!) as Item)
-    settleRemoved(this.doc, pageId, gone)
+    settleRemoved(this.doc, pageId, gone, this.doc.pages.find((p) => p.id === pageId))
   }
 
   /**

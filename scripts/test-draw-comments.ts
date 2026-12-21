@@ -33,7 +33,8 @@
 //   2. sort threads by insertion order (drop roots.sort), or compare with
 //      localeCompare-free `<` on `at` only (drop the id tie-break) -> 2 goes red.
 //   3. remove `this.settle(...)` from Store.change or from Store.travel -> 3
-//      goes red; delete `el` in settleRemoved -> 3 goes red.
+//      goes red; delete `el` in settleRemoved -> 3 goes red; read a glued
+//      connector end's stored x, y (absent) instead of its shape -> 3 goes red.
 //   4. record the whole map in changeComments, or skip the readOnly check ->
 //      4 goes red.
 
@@ -201,6 +202,24 @@ H('3. a comment outlives its item')
   // a connector
   const e = s.page.shapes.find((x) => x.id === 'e')!
   ok(J(itemPoint(e)) === J({ x: 200, y: 30 }), 'a connector, once gone, keeps the middle of its stored ends')
+  // a connector glued at both ends stores no point (`{ el }` only, as the
+  // canvas makes them): removed, its thread keeps the middle between the
+  // shapes, never 0,0
+  {
+    const g = new Store(parse(mkDoc()).doc)
+    g.change(() => { g.page.shapes.push({ id: 'g', kind: 'edge', from: { el: 'c0' }, to: { el: 'c1' } } as Item, rect('c0', 1000, 1000), rect('c1', 1400, 1000)) })
+    g.changeComments(() => { addThread(g.doc, { id: 'cg', page: 'p-1', el: 'g', x: 1250, y: 1030, author: 'Ada', at: '2026-12-01T00:00:00Z', text: 'about g' }) })
+    const find = (id: string): Item | undefined => g.page.shapes.find((x) => x.id === id)
+    ok(J(itemPoint(find('g')!, find)) === J({ x: 1250, y: 1030 }), `a glued connector's point is the middle between its shapes (${J(itemPoint(find('g')!, find))})`)
+    g.change(() => { const c1 = find('c1') as Shape; c1.x = 1800 })
+    g.change(() => { g.page.shapes = g.page.shapes.filter((x) => x.id !== 'g') })
+    const cg = g.doc.comments!.cg
+    ok(J([cg.x, cg.y]) === J([1450, 1030]), `removed after a shape moved: the thread keeps where the glued connector last was, not 0,0 (${J([cg.x, cg.y])})`)
+    g.undo()
+    g.change(() => { g.page.shapes = g.page.shapes.filter((x) => !['g', 'c0', 'c1'].includes(x.id)) })
+    ok(J([g.doc.comments!.cg.x, g.doc.comments!.cg.y]) === J([1450, 1030]), 'removed with both its shapes in one step: still where it was')
+    ok(itemPoint({ id: 'z', kind: 'edge', from: { el: 'nope' }, to: { el: 'gone' } } as Item, find) === null, 'a connector with no end to place gives no point (the stored one stays)')
+  }
   // a thread on another page is not moved by a removal on this one
   s.changeComments(() => { addThread(s.doc, { id: 'cc', page: 'p-2', el: 'b', x: 7, y: 8, author: 'Ada', at: '2026-12-01T00:00:03Z', text: 'same id, other page' }) })
   s.change(() => { s.page.shapes = s.page.shapes.filter((x) => x.id !== 'b') })
