@@ -22,6 +22,10 @@ export interface Command {
   keys?: string[];
   /** the shortcut as shown, when it has a modifier (`⌘S`); otherwise `keys` */
   shown?: string;
+  /** a two-key sequence, typed one key after the other ('g', 'i'): see keyseq.ts */
+  seq?: string[];
+  /** the short name in the sequence hint ("Inbox"); absent: `label` */
+  short?: () => string;
   /** only in this view; absent: everywhere */
   view?: ViewName;
   /** false when it cannot run now (nothing selected, nothing to undo) */

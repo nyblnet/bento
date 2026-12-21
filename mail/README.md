@@ -71,6 +71,9 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/keyseq.ts`, `src/goto.ts`, `src/picker.ts`: two-key sequences (`g` then
+  `i`), the hint while one is half typed, mail's go-to commands, and the
+  type-to-filter label and folder pickers.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,

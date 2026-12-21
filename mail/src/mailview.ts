@@ -40,6 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { mailGoCommands } from './goto.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -953,6 +954,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+  // g then i, s, t, d, a, l, f; [ and ] (goto.ts)
+  ctx.commands.add(...mailGoCommands(ctx, {
+    folders: orderedFolders, labels: () => store.doc.labels, folderName,
+    folderIcon: (f) => (f.role ? ROLE_ICON[f.role] : 'folder'),
+    showFolder: (id) => { closeThread(); select({ kind: 'folder', id }); },
+    showLabel: (id) => { closeThread(); select({ kind: 'label', id }); },
+    showSearch: (text) => { closeThread(); search.value = text; runSearch(); },
+    step: (by) => { moveCursor(by); const th = cursorThread(); if (th) openThread(th); },
+  }));
 
   function exportMailbox() {
     const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);

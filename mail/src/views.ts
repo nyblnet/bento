@@ -13,6 +13,7 @@ import type { Chrome } from './chrome.ts';
 import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
 import { Commands, withKey } from './commands.ts';
+import { mountKeySeq } from './goto.ts';
 import { overlayOpen } from './mail-ui.ts';
 import { openFileMenu, openSaveMenu, openHelpMenu, openShortcuts, openPreferences, openAbout } from './appmenus.ts';
 
@@ -84,11 +85,11 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
 
   // The app's own commands. The views add theirs when they mount.
   commands.add(
-    { id: 'view.mail', group: 'go', label: () => t('Go to mail'), keys: ['1'], run: () => ctx.show('mail') },
-    { id: 'view.calendar', group: 'go', label: () => t('Go to the calendar'), keys: ['2'], run: () => ctx.show('calendar') },
+    { id: 'view.mail', group: 'go', label: () => t('Go to mail'), keys: ['1'], seq: ['g', 'm'], short: () => t('Mail'), run: () => ctx.show('mail') },
+    { id: 'view.calendar', group: 'go', label: () => t('Go to the calendar'), keys: ['2'], seq: ['g', 'c'], short: () => t('Calendar'), run: () => ctx.show('calendar') },
     { id: 'file.save', group: 'file', label: () => t('Save'), shown: '⌘S', run: () => void save() },
     { id: 'file.save-as', group: 'file', label: () => t('Save as…'), shown: '⇧⌘S', run: () => void save(true) },
-    { id: 'app.undo', group: 'app', label: () => t('Undo'), shown: '⌘Z', enabled: () => store.canUndo, run: () => { store.undo(); } },
+    { id: 'app.undo', group: 'app', label: () => t('Undo'), shown: '⌘Z', keys: ['z'], enabled: () => store.canUndo, run: () => { store.undo(); } },
     { id: 'app.redo', group: 'app', label: () => t('Redo'), shown: '⇧⌘Z', enabled: () => store.canRedo, run: () => { store.redo(); } },
     { id: 'app.shortcuts', group: 'app', label: () => t('Keyboard shortcuts'), keys: ['?'], run: () => openShortcuts(ctx) },
     { id: 'app.preferences', group: 'app', label: () => t('Preferences'), shown: '⌘,', run: () => openPreferences(ctx) },
@@ -101,6 +102,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   chrome.helpBtn.addEventListener('click', () => openHelpMenu(ctx, chrome.helpBtn));
   chrome.prefsBtn.addEventListener('click', () => commands.run('app.preferences'));
 
+  const seqKeys = mountKeySeq(commands);   // g then i, … (goto.ts)
   addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement | null;
     const typing = !!target && (target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -115,7 +117,9 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
       if (!overlayOpen() && !views[current].busy?.()) commands.run('app.preferences');
       return;
     }
-    if (typing || mod || e.altKey) return;
+    if (typing || mod || e.altKey) { seqKeys.cancel(); return; }
+    if (overlayOpen() || views[current].busy?.()) seqKeys.cancel();
+    else if (seqKeys.key(e, current)) { e.preventDefault(); return; }
     // The view's own hand-coded keys first: the arrows and Esc branch on what
     // is open, and an open dialog keeps every other key for itself.
     if (views[current].key?.(e)) { e.preventDefault(); return; }

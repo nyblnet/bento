@@ -18677,3 +18677,18 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: two-key sequences ("g then i") are commands, and a plain key always wins
+
+- **A sequence is declared on its Command** (`seq: ['g', 'i']`, additive on the Command type in
+  `mail/src/commands.ts`), so the `?` sheet lists it ("g then i") and nothing keyed is unlisted. The rules live
+  in `mail/src/keyseq.ts` (pure; `scripts/test-mail-keyseq.ts`); `mail/src/goto.ts` draws the hint and holds
+  mail's go-to commands; `views.ts`' keydown only calls it.
+- **A first key never shadows a plain key.** It waits only when no single-key command in the current view
+  uses it. Anyone binding a plain `g` (or any first key of a sequence) takes it from the sequences in that view;
+  do not add a plain `g`.
+- **The wait is 1.2 s.** Esc while waiting cancels and is used up (it does not also close the open
+  conversation). A second key that completes nothing ends the wait and runs NOTHING: `g e` must not archive.
+  Typing in a field, any modifier, or an open dialog cancels the wait.
+- **Keys taken:** `g` then `i s t d a l f c m`; `]` / `[` (open the next / previous conversation, mail view);
+  `z` (undo, beside ⌘Z, Superhuman's habit). "Starred" is the search `is:starred`, not a virtual folder.
