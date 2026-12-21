@@ -12,9 +12,14 @@
 //   3. A CELL CANNOT BECOME A FORMULA. A respondent's text opening with = + -
 //      or @ is defused, while real numeric columns stay numbers.
 //   4. A STORED ANSWER OF THE WRONG TYPE COUNTS AS NO ANSWER.
+//   5. THE FILTER (view state) narrows the summary and both exports the same
+//      way: by day on the respondent's clock, by one answer, and with test
+//      responses left out unless asked for. The numbers behind the charts:
+//      responses per day, histogram bins, and the NPS of a 0..10 scale.
 
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
-import { counted, summarize, toCSV } from '../form/src/results.ts'
+import { counted, filterResponses, histogram, localDay, nps, perDay, summarize, toCSV } from '../form/src/results.ts'
+import { toDashDoc } from '../form/src/dashdoc.ts'
 import { OTHER_ID } from '../form/src/model.ts'
 
 let checks = 0, failures = 0
@@ -287,6 +292,96 @@ H('CSV: the new types, exactly')
   ok(plain === 'response,submitted,revision,Name,Pet,Likes: Tea,Likes: Coffee,Likes: Water,Age,Rating,When,City,Why', 'a form without "Other" gains no column')
   const odd = toCSV(newForm([resp('a', 0, { rk: ['a', 'b'], g: { r1: 'zz' }, gm: { r1: ['zz'] }, ok: 'no', yn: 'maybe', c: 'gone', m: [] })])).split('\r\n')[1]
   ok(odd === 'a,2026-11-30T12:00:00Z,rev1,,,,,,,,,,,,,,,,,', 'answers of the wrong shape export as empty cells, never as FALSE or 0')
+}
+
+H('filter: what the owner narrows Results to')
+{
+  // local noon, so the day is the same in every time zone the rig runs in
+  const day = (d: number, h = 12) => new Date(2026, 11, d, h).getTime()
+  const items: Item[] = [
+    { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }] },
+    { id: 'likes', type: 'multi', label: 'Likes', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee' }] },
+    { id: 'yn', type: 'yesno', label: 'Coming' },
+    { id: 'name', type: 'text', label: 'Name' },
+  ]
+  const rs = [
+    { rid: 'a', at: day(1), rev: 'r', answers: { pet: 'c', likes: ['x'], yn: 'yes', name: 'Ada' } },
+    { rid: 'b', at: day(2, 0), rev: 'r', answers: { pet: 'd', likes: ['x', 'y'], yn: 'no', name: 'Bo' } },
+    { rid: 'c', at: day(2, 23), rev: 'r', answers: { pet: 'd', likes: ['y'], yn: 'yes', name: 'Cy' } },
+    { rid: 't', at: day(2), rev: 'r', answers: { pet: 'c', likes: ['x'], yn: 'yes', name: 'TESTER' }, test: true },
+    { rid: 'z', at: Number.NaN, rev: 'r', answers: { pet: 'c' } },
+    { rid: 'e', at: day(5), rev: 'r', answers: { pet: 'z', likes: 'x', yn: 'maybe' } },
+  ] as unknown as Response[]
+  const d = form(items, rs)
+  const ids = (f: Parameters<typeof filterResponses>[1]) => filterResponses(d, f).map((r) => r.rid).join(',')
+  ok(J(ids({}).split(',').sort()) === J(['a', 'b', 'c', 'e', 'z']), `no filter: every response but the test one (${ids({})})`)
+  ok(ids(undefined) === ids({}) && counted(d).length === 5, 'no filter and an empty one are the same, and counted() is it')
+  ok(ids({ tests: true }).includes('t') && filterResponses(d, { tests: true }).length === 6, 'tests: the test response comes back when asked for')
+  ok(ids({ from: '2026-12-02' }) === 'b,c,e', `from: the first day kept, inclusive, from midnight (${ids({ from: '2026-12-02' })})`)
+  ok(ids({ to: '2026-12-02' }) === 'a,b,c', `to: the last day kept, inclusive, to 23:00 (${ids({ to: '2026-12-02' })})`)
+  ok(ids({ from: '2026-12-02', to: '2026-12-02' }) === 'b,c' && ids({ from: '2026-12-02', to: '2026-12-02', tests: true }) === 'b,t,c',
+    'one day; with tests, the test response on it too')
+  ok(!ids({ from: '2026-01-01' }).includes('z'), 'a response with no readable time is left out once a day is set')
+  ok(ids({ from: 'yesterday' }) === ids({}) && ids({ to: '2026-12' }) === ids({}), 'a day that is not YYYY-MM-DD is ignored')
+  ok(ids({ q: 'pet', v: 'd' }) === 'b,c', 'choice: is that option')
+  ok(ids({ q: 'likes', v: 'x' }) === 'a,b' && ids({ q: 'likes', v: 'x', tests: true }) === 'a,b,t', 'multi: includes that option (an answer of the wrong shape never matches)')
+  ok(ids({ q: 'yn', v: 'no' }) === 'b' && ids({ q: 'yn', v: 'maybe' }) === '', 'yes / no: is yes or no; a value no answer can be matches none')
+  ok(ids({ q: 'name', v: 'Ada' }) === ids({}) && ids({ q: 'gone', v: 'c' }) === ids({}), 'a question a filter cannot name (text, or gone) is ignored')
+  ok(ids({ q: 'pet', v: 'd', to: '2026-12-02' }) === 'b,c' && ids({ q: 'pet', v: 'c', from: '2026-12-02', tests: true }) === 't',
+    'the conditions combine')
+  const sum = Object.fromEntries(summarize(d, { q: 'pet', v: 'd' }).map((x) => [x.item.id, x]))
+  ok(sum.pet.answered === 2 && ns(sum.pet) === '0,2' && ns(sum.yn) === '1,1', 'summarize counts only what the filter keeps')
+  const csv = toCSV(d, { from: '2026-12-02', tests: true }).split('\r\n').filter(Boolean)
+  ok(csv.length === 5 && csv[1].startsWith('b,') && csv[2].startsWith('t,') && csv[3].startsWith('c,') && csv[4].startsWith('e,') && csv[2].includes('TESTER'),
+    `the CSV with a filter: its rows only, oldest first, the test one because asked (${csv.map((l) => l.split(',')[0]).join(' ')})`)
+  ok(toCSV(d) === toCSV(d, {}) && !toCSV(d).includes('TESTER') && toCSV(d, { q: 'pet', v: 'c' }).split('\r\n')[0] === toCSV(d).split('\r\n')[0],
+    'the CSV without a filter is unchanged; a filter keeps the header')
+  const dash = toDashDoc(d, { q: 'likes', v: 'y' }) as { sheets: { rids: number[][]; data: Record<string, { v?: unknown[] }> }[] }
+  ok(J(dash.sheets[0].rids) === J([[1, 2]]) && J(dash.sheets[0].data.c1.v) === J(['b', 'c']), 'the bento/dash hand-off takes the same filter: the same rows as the CSV')
+  ok(J(d.responses!.t) === J(rs[3]) && !('filter' in d), 'filtering writes nothing into the document')
+}
+
+H('the numbers behind the charts')
+{
+  const at = (d: number, h = 12) => new Date(2026, 11, d, h).getTime()
+  const r = (rid: string, t: number) => ({ rid, at: t, rev: 'r', answers: {} }) as Response
+  ok(localDay(at(3, 0)) === '2026-12-03' && localDay(at(3, 23)) === '2026-12-03' && localDay(Number.NaN) === '', 'localDay: the viewer\'s calendar day of the respondent\'s clock')
+  const line = perDay([r('a', at(1)), r('b', at(4)), r('c', at(4, 22)), r('d', Number.NaN), r('e', at(1, 1))])
+  ok(line.unit === 'day' && J(line.bins) === J([{ key: '2026-12-01', n: 2 }, { key: '2026-12-02', n: 0 }, { key: '2026-12-03', n: 0 }, { key: '2026-12-04', n: 2 }]),
+    `responses per day: first to last day, empty days at zero, no time no day (${J(line.bins)})`)
+  const year = perDay([r('a', new Date(2026, 1, 10, 12).getTime()), r('b', new Date(2027, 2, 1, 12).getTime()), r('c', new Date(2027, 2, 9, 12).getTime())])
+  ok(year.unit === 'month' && year.bins.length === 14 && year.bins[0].key === '2026-02' && year.bins[13].key === '2027-03' && year.bins[13].n === 2 && year.bins[1].n === 0,
+    'over a year: by month, the same way')
+  ok(perDay([]).bins.length === 0 && perDay([r('x', Number.NaN)]).bins.length === 0, 'no readable time: no timeline')
+  const cross = perDay([r('a', new Date(2026, 11, 30, 12).getTime()), r('b', new Date(2027, 0, 2, 12).getTime())])
+  ok(J(cross.bins.map((b) => b.key)) === J(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']), 'days run across a new year')
+
+  ok(J(histogram([3, 1, 3, 5])) === J([{ lo: 1, hi: 1, n: 1 }, { lo: 2, hi: 2, n: 0 }, { lo: 3, hi: 3, n: 2 }, { lo: 4, hi: 4, n: 0 }, { lo: 5, hi: 5, n: 1 }]),
+    'histogram: a few whole numbers get a column each, gaps at zero')
+  ok(J(histogram([7, 7])) === J([{ lo: 7, hi: 7, n: 2 }]) && J(histogram([2.5, 2.5])) === J([{ lo: 2.5, hi: 2.5, n: 2 }]) && histogram([]).length === 0,
+    'one value is one column; nothing is none')
+  const ages = [18, 21, 22, 25, 29, 30, 34, 41, 47, 52, 60, 64]
+  const bins = histogram(ages)
+  const width = bins[0].hi - bins[0].lo
+  ok(bins.length >= 4 && bins.length <= 10 && bins.every((b) => Math.abs(b.hi - b.lo - width) < 1e-9) && [1, 2, 5, 10, 20, 50].includes(width)
+    && bins[0].lo <= 18 && bins[bins.length - 1].hi >= 64 && bins.reduce((a, b) => a + b.n, 0) === ages.length,
+  `histogram: 4..10 even bins of a round width covering every answer (${J(bins)})`)
+  const edge = histogram([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100])
+  ok(edge[edge.length - 1].hi === 100 && edge[edge.length - 1].n >= 1 && edge.reduce((a, b) => a + b.n, 0) === 11, 'the top answer lands in the last column, which is closed')
+  const dec = histogram([0.1, 0.2, 0.3, 0.7, 1.15])
+  ok(dec.every((b) => String(b.lo).length < 8 && String(b.hi).length < 8) && dec.reduce((a, b) => a + b.n, 0) === 5, `decimals: tidy edges (${J(dec)})`)
+  ok(histogram([1, Number.NaN, Infinity, 2]).reduce((a, b) => a + b.n, 0) === 2, 'what is not a finite number is not counted')
+
+  ok(J(nps([10, 9, 9, 8, 7, 6, 0, 3, 10, 5])) === J({ promoters: 4, passives: 2, detractors: 4, score: 0 }), 'NPS: 9-10 promote, 7-8 pass, 0-6 detract')
+  ok(nps([10, 9, 9, 9, 9, 8, 7, 6, 0, 1]).score === 20 && nps([9]).score === 100 && nps([6]).score === -100 && nps([7]).score === 0 && nps([]).score === 0,
+    'NPS = % promoters - % detractors, from -100 to 100')
+  const scaled = (min: number, max: number, nums: number[]) =>
+    summarize(form([{ id: 's', type: 'scale', label: 'S', min, max }], nums.map((n, i) => resp(`s${i}`, i, { s: n }))))[0]
+  ok(J(scaled(0, 10, [10, 9, 6, 7]).nps) === J({ promoters: 2, passives: 1, detractors: 1, score: 25 }), 'a 0..10 scale carries its NPS')
+  ok(scaled(1, 10, [10, 9]).nps === undefined && scaled(0, 5, [5]).nps === undefined && scaled(0, 10, []).nps === undefined,
+    'any other scale, or none answered, carries none')
+  const num = summarize(form([{ id: 'n', type: 'number', label: 'N' }], [3, 1, 3].map((n, i) => resp(`n${i}`, i, { n }))))[0]
+  ok(J(num.bins) === J([{ lo: 1, hi: 1, n: 1 }, { lo: 2, hi: 2, n: 0 }, { lo: 3, hi: 3, n: 2 }]), 'a number question carries its histogram')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

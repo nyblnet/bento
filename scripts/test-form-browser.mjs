@@ -46,6 +46,12 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. Results: a chart for every question type, measured by its rendered
+//      geometry; the filter (a question's answer, a day range, test responses)
+//      moving the count, the summary and the downloaded CSV together, and
+//      never the document; the Individual view paged by keyboard (mirrored
+//      right to left), searched, marked and deleted; print emulation showing
+//      the summary without the app's chrome, and one response alone.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1195,6 +1201,209 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. Results: charts, the filter, one response at a time, printing
+  {
+    const { seal, encodeCode } = await import('../form/src/seal.ts')
+    const res = await (await newContext()).newPage()
+    watch(res, 'results')
+    // a control that is not there fails its row in seconds, not the rig in minutes
+    res.setDefaultTimeout(5000)
+    try {
+    await res.goto(SHELL)
+    await res.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 })
+    const made = await res.evaluate(() => {
+      const d = structuredClone(window.bento.doc)
+      d.title = 'Offsite'
+      d.pages = [{ id: 'p1', items: [
+        { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }, { id: 'f', label: 'Fish' }] },
+        { id: 'likes', type: 'multi', label: 'Drinks', options: [{ id: 'x', label: 'Tea' }, { id: 'y', label: 'Coffee' }] },
+        { id: 'city', type: 'dropdown', label: 'City', options: [{ id: 'o', label: 'Oslo' }, { id: 'r', label: 'Rome' }] },
+        { id: 'yn', type: 'yesno', label: 'Coming' },
+        { id: 'nps', type: 'scale', label: 'Recommend', min: 0, max: 10 },
+        { id: 'st', type: 'rating', label: 'Stars', max: 5 },
+        { id: 'age', type: 'number', label: 'Age' },
+        { id: 'rk', type: 'ranking', label: 'Order', options: [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }] },
+        { id: 'g', type: 'matrix', label: 'Grid', rows: [{ id: 'r1', label: 'Food' }, { id: 'r2', label: 'Venue' }], options: [{ id: 'c1', label: 'Good' }, { id: 'c2', label: 'Bad' }] },
+        { id: 'why', type: 'paragraph', label: 'Why' },
+      ] }]
+      window.bento.loadDoc(d)
+      return { docId: d.docId, pub: d.collect.pub }
+    })
+    // 12 responses over four days of December, by the respondent's local clock; one more is marked a test below
+    const payloads = []
+    for (let i = 0; i < 13; i++) {
+      payloads.push({ rid: `res${String(i).padStart(2, '0')}`, at: new Date(2026, 11, 1 + (i % 4), 10 + (i % 6)).getTime(), rev: 'r', answers: {
+        pet: ['c', 'd', 'd', 'f'][i % 4], likes: i % 3 ? ['x', 'y'] : ['y'], city: i % 2 ? 'o' : 'r', yn: i % 3 ? 'yes' : 'no',
+        nps: [10, 9, 9, 8, 7, 6, 3, 10, 9, 0, 9, 10, 2][i], st: 1 + (i % 5), age: 18 + i * 3.5, rk: i % 2 ? ['a', 'b'] : ['b', 'a'],
+        g: { r1: i % 2 ? 'c1' : 'c2', r2: 'c1' }, why: i === 12 ? '<img src=x onerror="window.__pwned=1">' : `Because ${i}`,
+      } })
+    }
+    const codes = []
+    for (const p of payloads) codes.push(encodeCode(await seal(p, { docId: made.docId, pub: made.pub })))
+    const got = await res.evaluate((c) => window.bento.importResponses(c), codes)
+    ok(got.added === 13, `results: thirteen sealed responses imported (${JSON.stringify(got)})`)
+    await res.locator('[data-tab="results"]').click()
+    const R = res.locator('#fm-panel-results')
+    const tabIn = (name) => R.locator('.fm-res-tab', { hasText: name })
+
+    // mark one as a test through the table, as an owner would
+    await tabIn('Responses').click()
+    await R.locator('[data-k="test:res12"]').check()
+    await tabIn('Summary').click()
+    const showing = () => R.locator('.fm-res-showing').innerText()
+    ok(/Showing 12 of 13 responses/.test(await showing()), `the test response is left out by default: "${await showing()}"`)
+
+    // (a) every chart is drawn, measured by its rendered geometry
+    const geo = await res.evaluate(() => {
+      const sec = (label) => [...document.querySelectorAll('#fm-panel-results .fm-res-q')].find((s) => s.querySelector('.fm-res-q-h')?.textContent === label)
+      const box = (e) => { const r = e?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : { w: 0, h: 0 } }
+      const tall = (s, sel) => [...(s?.querySelectorAll(sel) ?? [])].filter((e) => { const b = box(e); return b.w > 0 && b.h > 0 }).length
+      const out = {}
+      for (const l of ['Pet', 'City', 'Coming']) {
+        const s = sec(l)
+        out[l] = { donut: box(s?.querySelector('.fm-ch-donut')), slices: tall(s, '.fm-ch-slice'), aria: s?.querySelector('.fm-ch-donut')?.getAttribute('aria-hidden') }
+      }
+      for (const l of ['Drinks', 'Stars', 'Age', 'Recommend']) out[l] = { bars: tall(sec(l), '.fm-ch-bar') }
+      const nps = sec('Recommend')?.querySelector('.fm-res-nps')
+      out.nps = { text: nps?.innerText ?? '', parts: tall(sec('Recommend'), '.fm-ch-part') }
+      out.rank = [...(sec('Order')?.querySelectorAll('.fm-res-rank-track .fm-res-fill') ?? [])].map((e) => box(e).w)
+      out.heat = [...(sec('Grid')?.querySelectorAll('.fm-ch-heat td') ?? [])].map((td) => ({ t: td.textContent, w: box(td).w }))
+      const time = document.querySelector('#fm-panel-results .fm-res-time')
+      out.time = { first: document.querySelector('#fm-panel-results .fm-res-panel > *') === time, bars: tall(time, '.fm-ch-bar'), text: time?.innerText ?? '', role: time?.querySelector('svg')?.getAttribute('role'), label: time?.querySelector('svg')?.getAttribute('aria-label') ?? '' }
+      out.age = sec('Age')?.querySelector('svg')?.getAttribute('aria-label') ?? ''
+      out.lists = ['Pet', 'Drinks', 'Coming', 'Stars'].every((l) => /\(\d+%\)/.test(sec(l)?.innerText ?? ''))
+      return out
+    })
+    ok(['Pet', 'City', 'Coming'].every((l) => geo[l].donut.w > 100 && geo[l].donut.h > 100 && geo[l].slices >= 2 && geo[l].aria === 'true'),
+      `choice, dropdown and yes / no draw a ring of measured slices, hidden from assistive tech (${JSON.stringify([geo.Pet, geo.City, geo.Coming])})`)
+    ok(geo.Drinks.bars === 2 && geo.Stars.bars === 5 && geo.Recommend.bars >= 7 && geo.Age.bars >= 4,
+      `multi, rating, the 0..10 scale and a number draw columns with height (${JSON.stringify([geo.Drinks, geo.Stars, geo.Recommend, geo.Age])})`)
+    // 12 counted: 10,9,9,8,7,6,3,10,9,0,9,10 -> promoters 7, passives 2, detractors 3 -> +33
+    ok(/\+33/.test(geo.nps.text) && /Promoters \(9–10\): 7 \(58%\)/.test(geo.nps.text) && /Detractors \(0–6\): 3 \(25%\)/.test(geo.nps.text) && geo.nps.parts === 3,
+      `the 0..10 scale shows its NPS as a number, a stacked bar and words (${JSON.stringify(geo.nps)})`)
+    ok(geo.rank.length === 2 && geo.rank.every((w) => w > 0), `ranking: a small bar per option (${geo.rank})`)
+    ok(geo.heat.length === 4 && geo.heat.every((c) => c.w > 0 && /^\d+$/.test(c.t)) && geo.heat.map((c) => c.t).join(',') === '6,6,12,0',
+      `matrix: a heatmap whose cells carry their counts as text (${JSON.stringify(geo.heat)})`)
+    ok(geo.time.first && geo.time.bars === 4 && /respondent's clock/.test(geo.time.text) && geo.time.role === 'img' && /12 responses/.test(geo.time.label),
+      `responses per day lead the summary, labelled as the respondent's clock, with a summary in words (${JSON.stringify(geo.time)})`)
+    ok(/: \d/.test(geo.age) && geo.lists, 'the histogram is an image with its bins in words; every bar list still carries its counts as text')
+
+    // (b) the filter: counts, the summary and the CSV move together
+    const csvRows = () => res.evaluate(() => window.bento.toCSV().split('\r\n').filter(Boolean).length - 1)
+    const downloadRows = async () => {
+      const [dl] = await Promise.all([res.waitForEvent('download'), R.locator('.fm-res-bar button', { hasText: 'Export CSV' }).click()])
+      const text = readFileSync(await dl.path(), 'utf8')
+      return { rows: text.split('\r\n').filter(Boolean).length - 1, dogs: text.split('\r\n').filter((l) => /,Dog,/.test(l)).length, test: text.includes('res12') }
+    }
+    const before = { rows: await csvRows(), dl: await downloadRows() }
+    const docBefore = await res.evaluate(() => JSON.stringify(window.bento.doc))
+    await R.locator('.fm-res-filter select').first().selectOption({ label: 'Pet' })
+    await R.locator('.fm-res-filter select').nth(1).selectOption({ label: 'Dog' })
+    const dog = { showing: await showing(), rows: await csvRows(), dl: await downloadRows(), answered: await R.locator('.fm-res-q', { hasText: 'Coming' }).locator('.fm-res-dim').first().innerText(), op: await R.locator('.fm-res-op').innerText() }
+    ok(before.rows === 12 && before.dl.rows === 12 && !before.dl.test && dog.showing.includes('Showing 6 of 13') && dog.rows === 6 && dog.dl.rows === 6 && dog.dl.dogs === 6 && /^6 answered/.test(dog.answered) && dog.op === 'is',
+      `"Pet is Dog": the count, the summary and the downloaded CSV all narrow to 6 (${JSON.stringify({ before, dog })})`)
+    await R.locator('.fm-res-filter select').first().selectOption({ label: 'Drinks' })
+    ok(await R.locator('.fm-res-op').innerText() === 'includes' && /Showing \d+ of 13/.test(await showing()), 'a multi question reads "includes"')
+    await R.locator('.fm-res-filter select').first().selectOption({ label: 'Any question' })
+    await R.locator('.fm-res-filter input[type="date"]').nth(1).fill('2026-12-02')
+    await R.locator('.fm-res-filter input[type="date"]').nth(1).dispatchEvent('change')
+    const fromDay = { showing: await showing(), rows: await csvRows(), bars: await R.locator('.fm-res-time .fm-ch-bar').count() }
+    ok(fromDay.showing.includes('Showing 6 of 13') && fromDay.rows === 6 && fromDay.bars === 2, `to Dec 2: 6 responses, two days on the timeline (${JSON.stringify(fromDay)})`)
+    await R.locator('.fm-res-check input').first().check()
+    const withTests = { showing: await showing(), dl: await downloadRows() }
+    ok(withTests.showing.includes('Showing 7 of 13') && withTests.dl.rows === 7 && withTests.dl.test, `"Include test responses" brings the test one back, in the export too (${JSON.stringify(withTests)})`)
+    const dash = await res.evaluate(() => window.bento.toDashDoc().sheets[0].rids)
+    ok(JSON.stringify(dash) === '[[1,7]]', `the bento/dash hand-off takes the same filter (${JSON.stringify(dash)})`)
+    ok(await res.evaluate(() => JSON.stringify(window.bento.doc)) === docBefore, 'the filter is view state: the document is byte for byte what it was')
+    await R.locator('.fm-res-filter button', { hasText: 'Clear filter' }).click()
+    ok((await showing()).includes('Showing 12 of 13') && await csvRows() === 12, 'Clear filter brings back the default')
+
+    // (c) Individual, by keyboard alone
+    await tabIn('Summary').focus()
+    await res.keyboard.press('ArrowRight')
+    await res.keyboard.press('ArrowRight')
+    const pos = () => R.locator('.fm-res-pos').innerText()
+    ok(await R.locator('.fm-res-tab[aria-selected="true"]').innerText() === 'Individual' && await pos() === 'Response 1 of 12',
+      `arrow keys reach the Individual tab: "${await pos()}"`)
+    await res.keyboard.press('Tab') // into the panel
+    await res.keyboard.press('ArrowRight')
+    await res.keyboard.press('ArrowRight')
+    const at3 = { pos: await pos(), head: await R.locator('.fm-res-one .fm-res-q-h').innerText() }
+    await res.keyboard.press('ArrowLeft')
+    ok(at3.pos === 'Response 3 of 12' && await pos() === 'Response 2 of 12', `Right goes on, Left goes back (${at3.pos}, then ${await pos()})`)
+    await res.evaluate(() => { document.documentElement.dir = 'rtl' })
+    await res.keyboard.press('ArrowLeft')
+    const rtl = await pos()
+    await res.evaluate(() => { document.documentElement.dir = 'ltr' })
+    ok(rtl === 'Response 3 of 12', `right to left, Left goes on (${rtl})`)
+    const answers = await R.locator('.fm-res-one').innerText()
+    // the third oldest is the fifth sealed (Dec 1, 14:00): Cat, 7, Coffee before Tea
+    ok(/Pet\s*\nCat/.test(answers) && /Recommend\s*\n7/.test(answers) && /Order\s*\n1\. Coffee\s*\n2\. Tea/.test(answers), 'each question is shown with its answer')
+    await R.locator('.fm-res-search').fill('because 7')
+    ok(await pos() === 'Response 1 of 1' && /Because 7/.test(await R.locator('.fm-res-one').innerText()), `the search narrows to responses containing the text: "${await pos()}"`)
+    await R.locator('.fm-res-search').fill('')
+    // the stranger's markup is text, here as everywhere
+    await R.locator('.fm-res-check input').first().check() // include tests: res12 is the 13th
+    await R.locator('.fm-res-search').fill('onerror')
+    const hostile = await res.evaluate(() => ({ imgs: document.querySelectorAll('#fm-panel-results img').length, pwned: window.__pwned ?? 0, text: document.querySelector('.fm-res-one')?.textContent ?? '' }))
+    ok(hostile.imgs === 0 && hostile.pwned === 0 && hostile.text.includes('<img src=x') && /Test/.test(hostile.text), 'a response carrying markup is shown as text, marked Test')
+    await R.locator('.fm-res-search').fill('')
+    await R.locator('.fm-res-check input').first().uncheck()
+
+    // the Test toggle and Delete commit like the table's
+    const was = { pos: await pos(), head: await R.locator('.fm-res-one .fm-res-q-h').innerText() }
+    const n = Number(/Response (\d+)/.exec(was.pos)?.[1])
+    await R.locator('[data-k="one-test"]').check()
+    const marked = await res.evaluate(() => Object.values(window.bento.doc.responses).filter((r) => r.test).length)
+    ok(marked === 2 && (await R.locator('.fm-res-one .fm-res-q-h').innerText()) === `${was.head} Test` && await pos() === was.pos,
+      `Test marks it and keeps it on screen (${marked} marked; ${await pos()})`)
+    res.once('dialog', (d) => d.accept())
+    await R.locator('[data-k="one-del"]').click()
+    const left = await res.evaluate(() => Object.keys(window.bento.doc.responses).length)
+    ok(left === 12 && await pos() === `Response ${Math.min(n, 11)} of 11` && await res.evaluate(() => document.activeElement?.dataset.k) === 'one-del',
+      `Delete asks, removes it, and focus stays on the next one's Delete (${left} left; ${await pos()})`)
+
+    // (d) print: a clean summary, and one response alone
+    await tabIn('Summary').click()
+    await res.emulateMedia({ media: 'print' })
+    const printed = await res.evaluate(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].some((e) => e.getClientRects().length > 0)
+      return { bar: shown('.fm-bar'), filter: shown('.fm-res-filter'), tabs: shown('.fm-res-tabs'), buttons: shown('.fm-res-bar button'),
+        charts: [...document.querySelectorAll('#fm-panel-results .fm-ch-bar')].filter((e) => e.getBoundingClientRect().height > 0).length,
+        text: shown('#fm-panel-results .fm-res-bars'), root: getComputedStyle(document.querySelector('.fm-root')).overflow,
+        avoid: getComputedStyle(document.querySelector('#fm-panel-results .fm-res-q')).breakInside }
+    })
+    ok(!printed.bar && !printed.filter && !printed.tabs && !printed.buttons && printed.charts > 10 && printed.text && printed.root === 'visible' && printed.avoid === 'avoid',
+      `printed, Results is the summary: no app chrome, charts and text kept, questions not split (${JSON.stringify(printed)})`)
+    await res.emulateMedia({ media: 'screen' })
+    await tabIn('Individual').click()
+    await res.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++ } })
+    await R.locator('[data-k="one-print"]').click()
+    await res.emulateMedia({ media: 'print' })
+    const one = await res.evaluate(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].some((e) => e.getClientRects().length > 0)
+      return { printed: window.__printed, card: shown('.fm-res-one'), count: shown('.fm-res-count'), bar: shown('.fm-res-one-bar'), acts: shown('.fm-res-acts'), app: shown('.fm-bar') }
+    })
+    await res.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    const after = await res.evaluate(() => document.documentElement.classList.contains('fm-print-one'))
+    await res.emulateMedia({ media: 'screen' })
+    ok(one.printed === 1 && one.card && !one.count && !one.bar && !one.acts && !one.app && !after,
+      `"Print this response" prints the one card and nothing else, and lets go after (${JSON.stringify({ ...one, after })})`)
+
+    // a phone: the filter and the pager fit, at touch size
+    await res.setViewportSize({ width: 390, height: 844 })
+    const phone = await res.evaluate(() => {
+      const over = [...document.querySelectorAll('.fm-res-filter, .fm-res-one-bar, .fm-res-one, .fm-res-time')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5).length
+      const small = [...document.querySelectorAll('.fm-res-one-bar button, .fm-res-one-bar input, .fm-res-filter input[type=date], .fm-res-filter select, .fm-res-filter button')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < 44).map((e) => e.className)
+      return { over, small, scroll: document.documentElement.scrollWidth <= window.innerWidth }
+    })
+    ok(phone.over === 0 && phone.small.length === 0 && phone.scroll, `at 390 px the filter and the pager fit, every control at least 44 px tall (${JSON.stringify(phone)})`)
+    } catch (e) {
+      ok(false, `results: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    await res.close()
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

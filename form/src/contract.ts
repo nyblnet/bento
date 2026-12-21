@@ -124,13 +124,50 @@ export const CODE_PREFIX = 'bento-form-response:1:'
 //                                   per row (labels joined by "; " when
 //                                   `multiple`). "Other": a `label: Other`
 //                                   column holding the typed text.
-//   counted(doc): Response[]        the responses a summary counts
+//   counted(doc, filter?): Response[]  the responses a summary counts
+//   filterResponses(doc, filter?): Response[]
+//                                   the responses a ResultsFilter keeps, oldest
+//                                   first. Test responses are left out unless
+//                                   `tests` is set. summarize, toCSV and
+//                                   toDashDoc take the same filter.
+//   perDay(responses): Timeline     responses per day by the respondent's
+//                                   clock (read in the viewer's time zone),
+//                                   gaps filled with zero; by month when the
+//                                   span is longer than a year
+//   histogram(nums): Bin[]          number answers in columns: one per value
+//                                   for a few whole numbers, else 4..10 even
+//                                   bins of a round width
 //
 // dashdoc.ts
 //
-//   toDashDoc(doc): object          the counted responses as a complete
+//   toDashDoc(doc, filter?): object the counted responses as a complete
 //                                   bento/dash document: one dataset, typed
 //                                   columns, the CSV's rows and headers
+
+/** What the owner chose to look at on Results. VIEW STATE: never saved into
+ *  the document, never sent anywhere. */
+export interface ResultsFilter {
+  /** the first and last day kept, YYYY-MM-DD, inclusive, by the respondent's
+   *  clock read in the viewer's time zone. A response with no readable time
+   *  is left out once either is set. */
+  from?: string
+  to?: string
+  /** keep the responses marked as a test (off by default) */
+  tests?: boolean
+  /** keep only the responses whose answer to question `q` is option `v`
+   *  (choice, dropdown, yes / no: 'yes' | 'no') or includes it (multi). A `q`
+   *  that names no such question is ignored. */
+  q?: string
+  v?: string
+}
+
+/** One column of a histogram: answers from `lo` up to `hi` (the last column
+ *  includes `hi`; a column of one value has lo === hi). */
+export interface Bin { lo: number; hi: number; n: number }
+/** Net Promoter Score of a 0..10 scale: promoters 9-10, passives 7-8,
+ *  detractors 0-6; score = % promoters - % detractors (-100..100). */
+export interface Nps { promoters: number; passives: number; detractors: number; score: number }
+export interface Timeline { unit: 'day' | 'month'; bins: { key: string; n: number }[] }
 
 export interface OptionCount { id: string; label: string; n: number }
 /** ranking: one option's average position (1 = first). */
@@ -152,6 +189,10 @@ export interface ItemSummary {
   median?: number
   min?: number
   max?: number
+  /** number: the answers in columns (histogram) */
+  bins?: Bin[]
+  /** scale running exactly 0..10 */
+  nps?: Nps
   /** text / paragraph / date / time / email / url / phone: the answers,
    *  newest first */
   texts?: string[]
@@ -246,7 +287,13 @@ export interface ResultsOpts {
   store: Store
   /** Open every envelope found in these texts and add what is readable. */
   importTexts(texts: string[]): Promise<ImportReport>
-  exportCSV(): void
+  /** Download the CSV of the responses this filter keeps. */
+  exportCSV(filter?: ResultsFilter): void
+  /** The filter the view now shows, each time it changes: the host's other
+   *  exports (bento/dash) apply it. View state only. */
+  onFilter?(filter: ResultsFilter): void
+  /** The filter to start with (the last one this window showed). */
+  filter?: ResultsFilter
   /** Grade one response, when the owner file has an answer key. */
   scoreOf(r: Response): { got: number; max: number } | null
 }
