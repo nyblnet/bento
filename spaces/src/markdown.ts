@@ -788,7 +788,14 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
         if (/^<summary(?:\s[^>]*)?>/i.test(lines[j]?.trim() ?? '')) { rest = lines[j].trim(); i = j }
       }
       const sum = /^<summary(?:\s[^>]*)?>(.*?)<\/summary>(.*)$/i.exec(rest)
-      const toggle = add(mk('toggle', { html: inlineHtml(sum ? sum[1].trim() : ''), open }), ownerFor(indent))
+      // A SUMMARY THAT IS A HEADING is a toggle heading (blocks.ts headingMd):
+      // the fold whose title is `<h2>…</h2>`, which is also how GitHub READMEs
+      // spell a collapsible section. h4–h6 land on h3, as `####` does. Only the
+      // level is read from the tag — never an attribute.
+      const head = /^<h([1-6])(?:\s[^>]*)?>(.*?)<\/h\1\s*>$/i.exec(sum ? sum[1].trim() : '')
+      const toggle = add(head
+        ? mk(`h${Math.min(Number(head[1]), 3)}`, { html: inlineHtml(head[2].trim()), toggle: true, open })
+        : mk('toggle', { html: inlineHtml(sum ? sum[1].trim() : ''), open }), ownerFor(indent))
       // anything after the summary on the same line is the fold's first line,
       // and a `</details>` there closes it at once
       let after = (sum ? sum[2] : rest).trim()

@@ -72,8 +72,23 @@ export interface Block {
   lang?: string
   /** toggle: fold state AS SAVED is authorial intent, so it is document data.
    *  Toggles always PRINT expanded — silently omitting content from a printed
-   *  handbook is a data-loss-shaped bug. */
+   *  handbook is a data-loss-shaped bug. A TOGGLE HEADING (below) uses the
+   *  same field for the same thing. */
   open?: boolean
+  /**
+   * h1/h2/h3: a TOGGLE HEADING — the heading owns the blocks whose `parent`
+   * is its id and folds them like a `toggle` does (`open` is its fold state).
+   *
+   * A FIELD ON THE HEADING, not a type of its own, because of what an older
+   * build does with it (DECISIONS 2026-12-21): the type is a heading every
+   * build since 0.1.0 draws as a real `<h2>`, the field is kept verbatim on
+   * re-save like any field it does not know, and a heading opens no container
+   * there, so the children render at the top level straight after it — a
+   * plain heading with its section under it, which is what the author wrote.
+   * A new type would have drawn as an unstyled line of text. Absent on every
+   * other type, and on a plain heading (the default is no bytes).
+   */
+  toggle?: boolean
   /** image, media: 'asset:<key>' | data: | https: */
   src?: string
   alt?: string

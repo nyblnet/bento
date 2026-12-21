@@ -11,6 +11,15 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Toggle heading 1": "Titolo richiudibile 1",
+  "Toggle heading 2": "Titolo richiudibile 2",
+  "Toggle heading 3": "Titolo richiudibile 3",
+  "Fold this section": "Richiudi questa sezione",
+  "Unfold this section": "Espandi questa sezione",
+  "{n} more in this section": "Altri {n} in questa sezione",
+  "Fold all sections": "Richiudi tutte le sezioni",
+  "Unfold all sections": "Espandi tutte le sezioni",
+  "Fold or unfold the heading or toggle at the caret": "Richiudi o espandi il titolo o il blocco richiudibile in cui si trova il cursore",
   "A card for an address you type": "Una scheda per un indirizzo che digiti",
   "A card that opens a page": "Una scheda che apre una pagina",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Anche una voce giornaliera può essere salvata come modello: la sua data non viene salvata con essa.",

@@ -96,6 +96,14 @@ export const ICONS = {
   number: svg('<line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1V3.5"/><path d="M3.5 12.5h2L3.5 15h2"/>'),
   todo: svg('<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>'),
   toggle: svg('<polyline points="9 6 15 12 9 18"/><line x1="19" y1="12" x2="21" y2="12"/>'),
+  // a TOGGLE HEADING: the heading's own glyph, narrowed, behind the toggle's
+  // twist — so the / menu reads "a heading that folds" at a glance
+  th1: svg('<polyline points="2 9 5 12 2 15"/><path d="M8 5v14M14 5v14M8 12h6"/><path d="M18 9l3-2v12"/>'),
+  th2: svg('<polyline points="2 9 5 12 2 15"/><path d="M8 5v14M14 5v14M8 12h6"/><path d="M17.5 8.5a2.2 2.2 0 1 1 3.6 1.8L17.5 15h4"/>'),
+  th3: svg('<polyline points="2 9 5 12 2 15"/><path d="M8 5v14M14 5v14M8 12h6"/><path d="M17.5 8a2 2 0 1 1 2.8 1.9 2 2 0 1 1-2.8 2.1"/>'),
+  // Fold all / Unfold all (lucide fold-vertical, unfold-vertical)
+  foldAll: svg('<path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3-3-3 3"/><path d="m15 5-3 3-3-3"/>'),
+  unfoldAll: svg('<path d="M12 22v-6"/><path d="M12 8V2"/><path d="M4 12H2"/><path d="M10 12H8"/><path d="M16 12h-2"/><path d="M22 12h-2"/><path d="m15 19-3 3-3-3"/><path d="m15 5-3-3-3 3"/>'),
   quote: svg('<path d="M6 17h3l2-4V7H5v6h3zM16 17h3l2-4V7h-6v6h3z"/>'),
   code: svg('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'),
   // The two controls that existed on no surface at all before the block

@@ -63,11 +63,30 @@ const view = ({ layout, label, hint }: { layout: string; label: string; hint: st
   when: () => (VIEW_LAYOUTS as readonly string[]).includes(layout),
 })
 
+/**
+ * A toggle heading of one level: the heading type with `toggle` set, born open
+ * like a toggle (an absent `open` reads as shut). As a Turn into row, setType
+ * then runs sections.ts applyToggleHeading, which takes a converted heading's
+ * section with it. Written `label:`/`hint:` for the catalog sweep, like `view`.
+ */
+const toggleHeading = ({ level, label, hint }: { level: 1 | 2 | 3; label: string; hint: string }): Entry => ({
+  type: `h${level}`, key: `h${level}:toggle`, label, hint, icon: `th${level}` as IconName,
+  init: (b) => { b.toggle = true; if (b.open === undefined) b.open = true },
+})
+
 const TABLE: Array<Omit<InsertFamily, 'items'> & { items: Entry[] }> = [
   {
     id: 'text', label: 'Text', icon: 'text',
     tip: 'Add text — a heading, a list, a quote, a callout or a divider',
-    items: ['p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle', 'bullet', 'number', 'todo', 'divider'],
+    items: ['p', 'h1', 'h2', 'h3', 'quote', 'callout', 'toggle',
+      // A TOGGLE HEADING is a heading with `toggle` (model.ts) — a variant of
+      // its type, like a clip's kind, so it is a row here and not a type in
+      // the registry. Beside the toggle, its nearest kind. The hint is the
+      // shortcut: `> ` then `# ` (sections.ts toggleHeadingTrigger).
+      toggleHeading({ level: 1, label: 'Toggle heading 1', hint: '> #' }),
+      toggleHeading({ level: 2, label: 'Toggle heading 2', hint: '> ##' }),
+      toggleHeading({ level: 3, label: 'Toggle heading 3', hint: '> ###' }),
+      'bullet', 'number', 'todo', 'divider'],
   },
   {
     id: 'image', label: 'Image', icon: 'image',

@@ -26,7 +26,9 @@ import { CODE_LANGS, langLabel, normLang } from './highlight'
 import { canonicalize, escText, sanitizeInline, textOf } from './sanitize'
 import { FormatBar } from './formatbar'
 import type { MarkTag } from './marks'
-import { MD_SPECS, SPEC, CALLOUT_TONES } from './blocks'
+import { MD_SPECS, SPEC, CALLOUT_TONES, containerOf, isToggleHeading, HEADING_TYPES } from './blocks'
+import { Folds } from './foldui.ts'
+import { splitPlacement, belowPlacement, toggleHeadingTrigger, applyToggleHeading } from './sections.ts'
 import { insertFamilies, insertSections, type InsertItem } from './inserts.ts'
 import {
   fieldByKey, fieldsOf, propHtml, propBlock, propBlockOf, isIssue, headerLength,
@@ -242,6 +244,8 @@ export class Editor {
   private newPageMenu: Menu | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** heading folds: the reader's section folds, ⌘⏎, Fold all (foldui.ts) */
+  private folds: Folds
   private format!: FormatBar
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -274,6 +278,7 @@ export class Editor {
   constructor(root: HTMLElement, store: Store) {
     this.root = root
     this.store = store
+    this.folds = new Folds({ store })
     // the reader's panel, restored — never the document's
     try {
       const w = Number(localStorage.getItem('bento-sp-pane'))
@@ -1425,6 +1430,7 @@ export class Editor {
     // renderer, which print and the reading view share, has never heard of
     // them at all.
     if (!this.reading) this.comments?.refresh()
+    this.folds.apply(view, page)
     this.painting = false
   }
 
@@ -1494,7 +1500,8 @@ export class Editor {
     // a block born inside a canvas is born somewhere ON it
     placeNewCard(page, fresh)
     s.commit(() => {
-      page.blocks.splice(page.blocks.findIndex((b) => b.id === blockId) + 1, 0, fresh)
+      // past what the block folds away (sections.ts belowPlacement)
+      page.blocks.splice(belowPlacement(page.blocks, page.blocks.findIndex((b) => b.id === blockId), this.folds.isFolded(page.id, blockId)), 0, fresh)
     })
     this.paintPage()
     this.focusBlock(fresh.id)
@@ -1640,6 +1647,7 @@ export class Editor {
       { icon: 'text', label: t('Turn into…'),
         run: () => this.openSlash(id) },
       { icon: 'plus', label: t('Add below'), kbd: '↵', run: () => this.insertAfter(id) },
+      ...this.folds.blockRows(id),
       { icon: 'up', label: t('Move up'), off: si <= 0,
         run: () => { if (si > 0) this.moveBefore(id, sibs[si - 1].id) } },
       { icon: 'down', label: t('Move down'), off: si < 0 || si >= sibs.length - 1,
@@ -3088,7 +3096,7 @@ export class Editor {
       // navigates to its page instead of doing nothing at all
       e.preventDefault()
       const id = this.resolveAnchor(href)
-      if (id) s.goToPage(id)
+      if (id) this.followAnchor(id, href)
     })
   }
 
@@ -3624,6 +3632,9 @@ export class Editor {
     // there; rewriting the author's text to make a pattern match would be a
     // cure worse than the disease.
     const text = (host.textContent ?? '').replace(/\u00a0/g, ' ')
+    // `> ` then `# ` — a toggle heading, before `# ` reads as a plain one
+    const th = toggleHeadingTrigger(this.store.block(id)?.type ?? '', text)
+    if (th) { this.setType(id, th, (x) => { x.html = ''; x.toggle = true }); return }
     for (const [re, type, extra] of AUTOFORMAT) {
       // the MATCH, not just a test: a trigger may name a value, as
       // `[!warning] ` names the tone the callout is about to have
@@ -3774,6 +3785,8 @@ export class Editor {
       if (markKey(e, mod)) { e.preventDefault(); return }
     }
 
+    // ⌘⏎ folds: a toggle or toggle heading for everyone, a section for you
+    if (mod && e.key === 'Enter' && !e.shiftKey && this.folds.modEnter(b)) { e.preventDefault(); return }
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault()
       this.splitBlock(cur.id, cur.host)
@@ -3837,9 +3850,12 @@ export class Editor {
     // A callout's second line belongs in the callout; making a second empty
     // callout instead is what everyone who has used one expects not to happen,
     // and it is also the only thing that makes nesting discoverable without
-    // knowing that Tab does it. Deliberately NOT extended to `toggle`: a fold
-    // can be shut, and putting the caret inside a shut fold loses the line.
-    const into = SPEC.get(b.type)?.container === 'always'
+    // knowing that Tab does it. NOT extended to a SHUT fold: putting the caret
+    // inside a shut fold loses the line. An OPEN fold — a toggle or a toggle
+    // heading — goes in too, and a shut one or a section this reader folded
+    // puts the line after what it hides (sections.ts splitPlacement says why).
+    const place = splitPlacement(s.page?.blocks ?? [], s.page?.blocks.indexOf(b) ?? -1, this.folds.isFolded(s.pageId, b.id))
+    const into = SPEC.get(b.type)?.container === 'always' || place.into
     const fresh = newBlock(heading || into ? 'p' : b.type, { html: after })
     SPEC.get(fresh.type)?.init?.(fresh)
     if (into) fresh.parent = b.id
@@ -3848,7 +3864,7 @@ export class Editor {
     s.commit(() => {
       b.html = before
       const page = s.page!
-      page.blocks.splice(page.blocks.indexOf(b) + 1, 0, fresh)
+      page.blocks.splice(place.at, 0, fresh)
     })
     this.paintPage()
     this.focusBlock(fresh.id, false)
@@ -3862,6 +3878,9 @@ export class Editor {
     if (i <= 0) return
     const prev = page.blocks[i - 1]
     const b = page.blocks[i]
+    // merging into a block this reader folded away would type into the
+    // invisible: its section opens first (view state, no commit)
+    this.folds.reveal(page.id, prev.id)
     if (prev.type === 'divider') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
     const at = (prev.html ?? '').length
     s.commit(() => {
@@ -4054,13 +4073,21 @@ export class Editor {
     this.store.commit(() => {
       const b = this.store.block(id)
       if (!b) return
+      const wasPlainHeading = HEADING_TYPES.has(b.type) && !isToggleHeading(b)
       b.type = type
+      // `toggle` belongs to the toggle-heading ROW, not to the type: Heading 2
+      // means a plain one (sections.ts applyToggleHeading)
+      delete b.toggle
       // the registry seeds the type's own fields (blocks.ts `init`), so a new
       // block type does not need a line here as well — this was the fifth place
       // a type had to be added, and the one that was easiest to forget
       SPEC.get(type)?.init?.(b)
       // …and the / row's variant (a view's layout, a clip's kind; inserts.ts)
       variant?.(b)
+      // a heading WITH WORDS is a section someone is making collapsible; an
+      // empty one is a fold being typed (`# ` then `> `, whose variant has
+      // just cleared the trigger) and takes nothing with it
+      if (this.store.page) applyToggleHeading(this.store.page.blocks, b, wasPlainHeading && !!textOf(b.html ?? '').trim())
     })
     this.paintPage()
     // a table's text is in its cells, so there is no block host to put the
@@ -4162,6 +4189,7 @@ export class Editor {
         [`Tab / ${M('shift')}Tab`, t('Indent, or move back out')],
         [M('mod', '/'), t('Block options — type, list, indent')],
         ['/', t('The block menu, on an empty line')],
+        [M('mod', '↵'), t('Fold or unfold the heading or toggle at the caret')],
         ['[[', t('Link to another page')],
         [`${M('mod', 'Z')} / ${M('shift', 'mod', 'Z')}`, t('Undo, redo')],
       ]],
@@ -5119,6 +5147,10 @@ export class Editor {
         hint: pref ? t('Only pages that ask for it') : t('On this screen only — it is not saved in the file'),
         run: () => applyAll(pref ? undefined : (current === 'full' ? 'full' : 'wide')),
       })
+
+      // FOLD ALL / UNFOLD ALL — this reader's view of the page, so beside the
+      // other "on this screen only" row
+      this.folds.pageRows(m, pageId)
 
       // THIS PAGE'S DESIGN — the author's choice, per page, beside the width
       // (the other thing about how a page is set). The hint says what the page
@@ -6157,9 +6189,11 @@ export class Editor {
       // merge commit claimed containers were registry data; this one survived,
       // latent only because toggle is the sole 'fold' today. A ⌘K or ⌘F hit
       // inside the second fold type would land on a block nobody could see.
-      if (SPEC.get(owner.type)?.container === 'fold' && !owner.open) { owner.open = true; changed = true }
+      if (containerOf(owner) === 'fold' && !owner.open) { owner.open = true; changed = true }
       cur = owner
     }
+    // …and a section THIS READER folded, which is view state to begin with
+    if (this.folds.reveal(pageId, blockId)) changed = true
     // a fold opened to show a search hit is a VIEW change, not an edit: it is
     // mutated directly rather than through commit(), so searching never lands
     // on the undo stack or marks the document modified
@@ -6525,7 +6559,23 @@ export class Editor {
 
   private fromHash(): void {
     const id = this.resolveAnchor(location.hash)
-    if (id) this.store.goToPage(id, { push: false })
+    if (id) this.followAnchor(id, location.hash, { push: false })
+  }
+
+  /**
+   * Go to an anchor's page, and when it names a BLOCK, open whatever folds hide
+   * it — a toggle, a toggle heading, a section this reader folded — and bring
+   * it into view. A link into a folded section that lands on a closed heading
+   * has not arrived.
+   */
+  private followAnchor(pageId: string, href: string, o: { push?: boolean } = {}): void {
+    const s = this.store
+    const blockId = href.startsWith(`#p/${pageId}/`) ? href.slice(pageId.length + 4) : ''
+    const at = blockId ? s.index.page.get(pageId)?.blocks.find((b) => b.id === blockId) : undefined
+    const opened = at ? this.revealBlock(pageId, at.id) : false
+    if (pageId !== s.pageId) s.goToPage(pageId, o)
+    else if (opened) this.paintPage()
+    if (at) afterPaint(() => this.main.querySelector(`[data-block-id="${CSS.escape(at.id)}"]`)?.scrollIntoView({ block: 'center' }))
   }
 
   repaint(): void { this.paintTree(); this.paintPage() }

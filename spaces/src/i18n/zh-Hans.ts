@@ -11,6 +11,15 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "Toggle heading 1": "折叠标题 1",
+  "Toggle heading 2": "折叠标题 2",
+  "Toggle heading 3": "折叠标题 3",
+  "Fold this section": "折叠此节",
+  "Unfold this section": "展开此节",
+  "{n} more in this section": "此节还有 {n} 项",
+  "Fold all sections": "折叠所有节",
+  "Unfold all sections": "展开所有节",
+  "Fold or unfold the heading or toggle at the caret": "折叠或展开光标所在的标题或折叠块",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",

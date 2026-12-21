@@ -11,6 +11,15 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Toggle heading 1": "Klapp-Überschrift 1",
+  "Toggle heading 2": "Klapp-Überschrift 2",
+  "Toggle heading 3": "Klapp-Überschrift 3",
+  "Fold this section": "Abschnitt einklappen",
+  "Unfold this section": "Abschnitt ausklappen",
+  "{n} more in this section": "{n} weitere in diesem Abschnitt",
+  "Fold all sections": "Alle Abschnitte einklappen",
+  "Unfold all sections": "Alle Abschnitte ausklappen",
+  "Fold or unfold the heading or toggle at the caret": "Überschrift oder Klappblock an der Einfügemarke ein- oder ausklappen",
   "A card for an address you type": "Eine Karte für eine Adresse, die du eingibst",
   "A card that opens a page": "Eine Karte, die eine Seite öffnet",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Auch ein Tageseintrag lässt sich als Vorlage sichern — sein Datum wird dabei nicht mitgespeichert.",

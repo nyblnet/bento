@@ -142,17 +142,17 @@ export const SPECS: BlockSpec[] = [
   {
     type: 'h1', label: 'Heading 1', hint: '#', icon: 'h1',
     tag: 'h1', text: true, md: [/^# $/],
-    toMd: (_b, text) => [`# ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '#'),
   },
   {
     type: 'h2', label: 'Heading 2', hint: '##', icon: 'h2',
     tag: 'h2', text: true, md: [/^## $/],
-    toMd: (_b, text) => [`## ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '##'),
   },
   {
     type: 'h3', label: 'Heading 3', hint: '###', icon: 'h3',
     tag: 'h3', text: true, md: [/^### $/],
-    toMd: (_b, text) => [`### ${text}`],
+    toMd: (b, text, indent) => headingMd(b, text, indent, '###'),
   },
   {
     type: 'bullet', label: 'Bulleted list', hint: '-', icon: 'bullet',
@@ -573,7 +573,8 @@ export const NO_MD_ID = new Set(['table', 'divider'])
 
 export function withBlockId(b: Block, lines: string[]): string[] {
   if (NO_MD_ID.has(b.type) || !BLOCK_ID.test(b.id) || b.id in Object.prototype) return lines
-  let k = ID_ON_FIRST.has(b.type) ? 0 : -1
+  // a toggle heading's first line is its `<details>` tag, as a toggle's is
+  let k = ID_ON_FIRST.has(b.type) || isToggleHeading(b) ? 0 : -1
   if (k < 0) for (let j = lines.length - 1; j >= 0; j--) if (lines[j].replace(/^[>\s]*/, '')) { k = j; break }
   if (k < 0) return lines
   const out = [...lines]
@@ -752,6 +753,55 @@ export const CALLOUT_TONES: ToneSpec[] = [
 
 export const TONE: ReadonlyMap<string, ToneSpec> = new Map(CALLOUT_TONES.map((t) => [t.tone, t]))
 
+/** The three heading types. A toggle heading is one of these with `toggle`. */
+export const HEADING_TYPES: ReadonlySet<string> = new Set(['h1', 'h2', 'h3'])
+
+/** A heading's level, 1–3, or 0 for anything that is not a heading. */
+export const headingLevel = (b: { type: string } | undefined): number =>
+  b && HEADING_TYPES.has(b.type) ? Number(b.type.slice(1)) : 0
+
+/**
+ * A TOGGLE HEADING: a heading that owns and folds its children (model.ts
+ * `Block.toggle`). Strictly `=== true`, the same reading the renderer gives
+ * `open`: a hand-written `"toggle": "no"` is not a fold.
+ */
+export const isToggleHeading = (b: Block | undefined): boolean =>
+  !!b && HEADING_TYPES.has(b.type) && b.toggle === true
+
+/**
+ * What a BLOCK owns, which is the registry's answer for its type — except for
+ * a heading, whose answer depends on the block: a toggle heading is a `'fold'`
+ * like the toggle it borrows its machinery from, and a plain heading owns
+ * nothing (its section is positional, sections.ts, and reader-local).
+ *
+ * Every question "is this block a container, and which kind" goes through
+ * here rather than `SPEC.get(type).container`, or a toggle heading is a fold
+ * in the renderer and a plain line to whichever consumer asked the type.
+ */
+export function containerOf(b: Block | undefined): 'always' | 'fold' | undefined {
+  if (!b) return undefined
+  return SPEC.get(b.type)?.container ?? (isToggleHeading(b) ? 'fold' : undefined)
+}
+
+/**
+ * A heading in Markdown. A plain one is `## text`, as it always was. A TOGGLE
+ * heading follows the toggle's precedent and is a `<details>` fold — GitHub and
+ * Obsidian draw it collapsible — whose summary IS the heading element, so the
+ * fold reads as a heading there and comes back as one here (markdown.ts). Its
+ * children sit between the summary and the `</details>` mdLayout() closes
+ * after the last of them, exactly like a toggle's.
+ *
+ * The summary is inline MARKDOWN, as a toggle's is: one converter for every
+ * line, at the price of GitHub showing `**` literally inside a summary. An
+ * older build's importer drops the `<hN>` it does not allow and keeps the
+ * fold: a toggle holding the same words and the same children.
+ */
+function headingMd(b: Block, text: string, indent: string, hashes: string): string[] {
+  if (!isToggleHeading(b)) return [`${hashes} ${text}`]
+  const tag = `h${hashes.length}`
+  return [`${indent}<details${b.open === true ? ' open' : ''}>`, `${indent}<summary><${tag}>${text}</${tag}></summary>`]
+}
+
 /** Lookup by type. An UNKNOWN type returns undefined and must still render — a
  *  file written by a newer build opens here, and it opens as text. */
 export const SPEC: ReadonlyMap<string, BlockSpec> = new Map(SPECS.map((s) => [s.type, s]))
@@ -824,7 +874,8 @@ export function mdLayout(blocks: Block[]): MdLine[] {
   const alert = (b: Block): string | undefined => owners(b).find(wraps)?.id
   const depth = (b: Block): number => owners(b).filter(wraps).length
 
-  const folds = (b: Block | undefined): boolean => !!b && SPEC.get(b.type)?.mdDetails === true
+  // a toggle heading is a `<details>` fold too (headingMd), per BLOCK not per type
+  const folds = (b: Block | undefined): boolean => !!b && (SPEC.get(b.type)?.mdDetails === true || isToggleHeading(b))
   const out: MdLine[] = []
   const at = new Map(blocks.map((b, i) => [b.id, i]))
   blocks.forEach((b, i) => {
@@ -835,7 +886,7 @@ export function mdLayout(blocks: Block[]): MdLine[] {
     // indent, for the same reason. (Effective parent for the fold case: the
     // fold's line is already laid out, because a parent is always earlier.)
     const effParent = eff.get(b.id)
-    const level = (x: Block | undefined): boolean => !!x && SPEC.get(x.type)?.mdLevelChildren === true
+    const level = (x: Block | undefined): boolean => !!x && (SPEC.get(x.type)?.mdLevelChildren === true || isToggleHeading(x))
     const fold = effParent !== undefined && level(byId.get(effParent)) ? at.get(effParent) : undefined
     const indent = fold !== undefined ? out[fold].indent : parent && !wraps(parent) ? '  ' : ''
     const next = blocks[i + 1]

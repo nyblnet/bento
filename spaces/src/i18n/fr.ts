@@ -11,6 +11,15 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Toggle heading 1": "Titre dépliant 1",
+  "Toggle heading 2": "Titre dépliant 2",
+  "Toggle heading 3": "Titre dépliant 3",
+  "Fold this section": "Replier cette section",
+  "Unfold this section": "Déplier cette section",
+  "{n} more in this section": "{n} de plus dans cette section",
+  "Fold all sections": "Replier toutes les sections",
+  "Unfold all sections": "Déplier toutes les sections",
+  "Fold or unfold the heading or toggle at the caret": "Replier ou déplier le titre ou le bloc dépliant sous le curseur",
   "A card for an address you type": "Une carte pour une adresse que vous saisissez",
   "A card that opens a page": "Une carte qui ouvre une page",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Une entrée quotidienne peut aussi être enregistrée comme modèle : sa date n’est pas enregistrée avec elle.",
