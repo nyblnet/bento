@@ -35,7 +35,7 @@
 import { performance } from 'node:perf_hooks'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { search as modelSearch } from '../talk/src/model.ts'
+import { reactionsOf, search as modelSearch } from '../talk/src/model.ts'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -46,6 +46,8 @@ const SHELL = process.env.TALK_SHELL
   : readFileSync(new URL('../talk/dist-single/Bento_Talk.bento.html', import.meta.url), 'utf8')
 const PROFILE = process.env.TALK_SCALE_PROFILE || ''
 const SIZES = (process.env.TALK_SCALE_SIZES || '10000,50000').split(',').map(Number).filter((n) => n > 0)
+// a TALK_SCALE_SIZES with no usable size would measure nothing and pass
+if (!SIZES.length) { console.log('  FAIL  TALK_SCALE_SIZES names no size to run'); process.exit(1) }
 
 // ms budgets per size. Each is about five times the slowest of several runs
 // on a laptop after the fixes in this rig's pull request (talk/README.md has
@@ -229,6 +231,15 @@ try {
     ok(errors.length === 0 && await a.evaluate((k) => window.bento.doc.channels.reduce((s, c) => s + c.messages.length, 0) === k, n),
       `${n}: the talk opens whole, with no page error (${JSON.stringify(errors)})`)
     ok(await a.evaluate(() => document.visibilityState) === 'visible', `${n}: the page is visible, so frames are not throttled`)
+
+    // the rows read their reactions from one index (model.ts reactionIndex):
+    // what is drawn must be what reactionsOf says, row by row, at this size
+    const drawn = await a.evaluate(() => [...document.querySelectorAll('#tkList .tk-msg')].map((r) =>
+      [r.dataset.id, [...r.querySelectorAll('.tk-reacts .tk-chip')].map((c) => c.textContent).join(' ')]))
+    const wrong = drawn.filter(([id, chips]) => chips !== reactionsOf(doc, id).map((x) => x.emoji + x.by.length).join(' '))
+    const reacted = drawn.filter(([, chips]) => chips).length
+    ok(drawn.length > 0 && reacted > 0 && wrong.length === 0,
+      `${n}: every drawn row shows the reactions the model gives it (${drawn.length} rows, ${reacted} with reactions, ${wrong.length} wrong)`)
 
     // channel switch: a real click on the sidebar
     const sw = []
