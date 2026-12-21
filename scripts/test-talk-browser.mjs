@@ -1713,9 +1713,12 @@ try {
     await A.hover('.tk-toast span')
     await A.waitForTimeout(9000)
     ok((await A.$$('.tk-toast')).length === 1, 'the toast does not run out while the pointer is on it')
+    // it then has what was left of its time (at least 3 s), not all of it again
+    const left = Date.now()
     await A.mouse.move(5, 5)
-    await A.waitForTimeout(3600)
-    ok((await A.$$('.tk-toast')).length === 0, 'and runs out once the pointer has left')
+    await A.waitForFunction(() => !document.querySelector('.tk-toast'), null, { timeout: 10000 }).catch(() => {})
+    const took = Date.now() - left
+    ok((await A.$$('.tk-toast')).length === 0 && took >= 2500 && took < 9500, `and runs out once the pointer has left, after what was left of its time (${took} ms)`)
     await A.evaluate(() => document.activeElement.blur())
     await A.keyboard.press('ControlOrMeta+z')
     await A.waitForTimeout(300)
