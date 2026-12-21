@@ -36,6 +36,15 @@ const SHELL = new URL('../type/dist-single/Bento_Type.bento.html', import.meta.u
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const SHORTCUT = `${MOD}+Alt+f`
 
+// A missing editor is a RED ROW, not a 30 s timeout: every later row depends on
+// it, so the run stops there and reports what it had.
+class Stop extends Error {}
+async function popOpens(p, what) {
+  const opened = await p.waitForSelector('.t-fn-pop', { timeout: 3000 }).then(() => true, () => false)
+  ok(opened, `${what} opens the note editor`)
+  if (!opened) throw new Stop()
+}
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 const errors = []
 async function open() {
@@ -79,7 +88,7 @@ try {
   await caretAt(p, TARGET, 9)                     // "Clause 34|. The" — mid-token
   const before = await state(p)
   await p.keyboard.press(SHORTCUT)
-  await p.waitForSelector('.t-fn-pop')
+  await popOpens(p, 'the shortcut')
   const geo = await p.evaluate(() => {
     const ta = document.querySelector('.t-fn-pop textarea')
     const box = document.querySelector('.t-fn-pop').getBoundingClientRect()
@@ -103,7 +112,7 @@ try {
   // ── insert, through an IME composition
   await caretAt(p, TARGET, 9)
   await p.keyboard.press(SHORTCUT)
-  await p.waitForSelector('.t-fn-pop')
+  await popOpens(p, 'the shortcut, again,')
   const cdp = await p.context().newCDPSession(p)
   await p.keyboard.type('See ')
   await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 })
@@ -158,7 +167,7 @@ try {
   // ── a second note EARLIER in the text takes number 1
   await caretAt(p, TARGET, 6)
   await p.keyboard.press(SHORTCUT)
-  await p.waitForSelector('.t-fn-pop')
+  await popOpens(p, 'the shortcut, at an earlier offset,')
   await p.keyboard.type('Earlier note.')
   await p.keyboard.press('Enter')
   await p.waitForTimeout(400)
@@ -179,7 +188,7 @@ try {
 
   // ── edit: click the marker, change, save — one step
   await p.click(`#paper sup.t-note[data-note="${n1.id}"]`)
-  await p.waitForSelector('.t-fn-pop')
+  await popOpens(p, 'clicking the marker')
   ok(await p.evaluate(() => document.querySelector('.t-fn-pop textarea').value === 'See 日本 Schedule B.'), 'clicking the marker opens its note with its text')
   await p.fill('.t-fn-pop textarea', 'Line one\nline two.')
   await p.keyboard.press('Enter')
@@ -193,7 +202,7 @@ try {
 
   // ── the margin note opens it too, and Delete removes anchor + body in one step
   await p.click(`.t-deco .sidenote[data-note="${n1.id}"]`)
-  await p.waitForSelector('.t-fn-pop')
+  await popOpens(p, 'clicking the margin note')
   await p.click('.t-fn-pop .t-fn-rm')
   await p.waitForTimeout(400)
   const s5 = await state(p)
@@ -214,8 +223,7 @@ try {
   const item = p.locator('.t-menu button', { hasText: /Footnote/ })
   ok(await item.count() === 1, 'Insert ▸ Footnote is in the Insert menu')
   await item.dispatchEvent('mousedown')
-  await p.waitForSelector('.t-fn-pop')
-  ok(true, 'and opens the note editor')
+  await popOpens(p, 'Insert ▸ Footnote')
   await p.keyboard.press('Escape')
 
   // ── a second note at the SAME offset is refused (render keys atoms by offset)
@@ -249,7 +257,7 @@ try {
   await q.waitForTimeout(400)
   await q.click('#navSeg button[data-view="figures"]')
   await q.click('#paper sup.t-note[data-note="n-evil"]')
-  await q.waitForSelector('.t-fn-pop')
+  await popOpens(q, 'clicking a hostile note marker')
   const evil = await q.evaluate(() => ({
     pwned: !!window.__pwned,
     imgs: document.querySelectorAll('.t-fn-pop img, .t-fn-item img, .t-deco img').length,
@@ -259,6 +267,8 @@ try {
   await q.close()
 
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+} catch (e) {
+  if (!(e instanceof Stop)) throw e
 } finally {
   await browser.close()
 }
