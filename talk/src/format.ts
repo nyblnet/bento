@@ -18,8 +18,8 @@
 export type FormatId = 'bold' | 'italic' | 'strike' | 'code' | 'codeblock' | 'quote' | 'list'
 
 /** One command: what it is, and the key that runs it with the platform's
- *  modifier (⌘ on a Mac, Ctrl elsewhere). `code` is KeyboardEvent.code, so
- *  the key is the same place on every layout and Shift does not change it. */
+ *  modifier (⌘ on a Mac, Ctrl elsewhere): `key` as the help card writes it,
+ *  `code` the KeyboardEvent.code of that key on a US layout (formatForKey). */
 export interface FormatCommand { id: FormatId; code: string; shift: boolean; key: string }
 
 /**
@@ -40,10 +40,14 @@ export const FORMATS: readonly FormatCommand[] = [
 ]
 
 /** The command a key press asks for, or undefined. `mod` is whether the
- *  platform's modifier is held; Alt never is (AltGr types letters). */
-export function formatForKey(e: { code: string; shiftKey: boolean; altKey: boolean }, mod: boolean): FormatId | undefined {
+ *  platform's modifier is held; Alt never is (AltGr types letters). A letter
+ *  is the letter the layout types (⌘B on Dvorak is the key marked B); where
+ *  the key types no Latin letter (Cyrillic, Greek…), and for the digits, whose
+ *  character Shift changes, it is the key's place. */
+export function formatForKey(e: { key: string; code: string; shiftKey: boolean; altKey: boolean }, mod: boolean): FormatId | undefined {
   if (!mod || e.altKey) return undefined
-  return FORMATS.find((f) => f.code === e.code && f.shift === e.shiftKey)?.id
+  const letter = /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : ''
+  return FORMATS.find((f) => f.shift === e.shiftKey && (letter && /^Key/.test(f.code) ? f.key === letter : f.code === e.code))?.id
 }
 
 /** Replace [from, to) with `text`, then select [selStart, selEnd). */

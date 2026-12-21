@@ -152,7 +152,7 @@ for (let n = 0; n < 2000 && !bad; n++) {
 ok(!bad, `2,000 seeded texts and selections: only marks come or go, and the selection stays in the text${bad ? ' — ' + bad : ''}`)
 
 // ---- the keys ------------------------------------------------------------------------
-const key = (code: string, shiftKey = false, altKey = false, mod = true) => formatForKey({ code, shiftKey, altKey }, mod)
+const key = (code: string, shiftKey = false, altKey = false, mod = true, k = code.replace(/^Key/, '').toLowerCase().replace(/^digit/, '')) => formatForKey({ key: k, code, shiftKey, altKey }, mod)
 ok(key('KeyB') === 'bold' && key('KeyI') === 'italic' && key('KeyX', true) === 'strike' && key('KeyE') === 'code'
   && key('KeyE', true) === 'codeblock' && key('Digit9', true) === 'quote' && key('Digit8', true) === 'list',
   '⌘B ⌘I ⌘⇧X ⌘E ⌘⇧E ⌘⇧9 ⌘⇧8 are the seven commands')
@@ -161,6 +161,15 @@ ok(key('KeyB', false, false, false) === undefined && key('KeyB', false, true) ==
 ok(key('KeyS') === undefined && key('KeyK') === undefined && key('KeyZ') === undefined && key('KeyC') === undefined && key('KeyV') === undefined,
   'save, search, undo, copy and paste stay theirs')
 ok(new Set(FORMATS.map((f) => f.code + f.shift)).size === FORMATS.length, 'no two commands share a key')
+// the letter the layout types decides, not where the key is: Dvorak's B is on
+// the US N key, and the key there types B; a Cyrillic layout types no Latin
+// letter, so there the key's place decides
+ok(formatForKey({ key: 'b', code: 'KeyN', shiftKey: false, altKey: false }, true) === 'bold'
+  && formatForKey({ key: 'x', code: 'KeyB', shiftKey: false, altKey: false }, true) === undefined,
+  'a letter is the letter the layout types (Dvorak ⌘B is bold, the US B key typing x is not)')
+ok(formatForKey({ key: 'и', code: 'KeyB', shiftKey: false, altKey: false }, true) === 'bold'
+  && formatForKey({ key: '(', code: 'Digit9', shiftKey: true, altKey: false }, true) === 'quote',
+  'a key with no Latin letter, and a digit under Shift, go by the key\'s place')
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)
