@@ -14,8 +14,15 @@ const SHELL = process.env.MAIL_SHELL || new URL('../mail/dist-single/Bento_Mail.
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const H = (s) => console.log(`\n=== ${s} ===`)
-/** run a block; a missing control fails its row instead of ending the rig */
-const step = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) } }
+/** run a block; a missing control fails its row instead of ending the rig.
+ *  A build without the feature at all (no `mail.person` command, no combobox
+ *  in the composer) fails every block at once rather than waiting out each
+ *  block's timeouts, so a run against an older build ends in seconds. */
+let absent = null
+const step = async (name, fn) => {
+  if (absent) { ok(false, `${name}: ${absent}`); return }
+  try { await fn() } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) }
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true })
 const requests = [], errors = []
@@ -45,6 +52,7 @@ const listState = (p) => p.evaluate(() => {
 try {
   H('autocomplete in To: typing "an" proposes Ana, Enter takes her')
   const p = await open()
+  if (!(await p.evaluate(() => window.bento.commands.all().some((c) => c.id === 'mail.person')))) absent = 'this build has no person pane (no mail.person command)'
   await step('compose', async () => {
     await p.keyboard.press('c')
     await p.locator('.mv-compose').waitFor()
