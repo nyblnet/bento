@@ -46,7 +46,10 @@ block like every Bento document.
 | `folders[].messages[]` | `{ id, raw, sum, flags, labels, added }`. `raw` is the message's RFC 5322 source, untouched, as a binary string (char codes 0 to 255). `sum` is the summary a list needs without parsing `raw` again (from, to, subject, date, snippet, Message-ID, references, attachment count, whether it carries a calendar part) |
 | `labels[]` | `{ id, name, color? }` |
 | `calendars[]` | `{ id, name, color, tz, events[] }`; an event is an object with a string `id` for now |
-| `rules[]`, `templates[]`, `signatures[]` | reserved lists |
+| `rules[]` | `{ id, match: { from?, query? }, action: { split?, label?, folder?, screen? } }`: how mail is sorted, kept in the file so it travels with it (`src/rules.ts`). A rule whose match has a condition this build does not know is kept and never applied |
+| `splits[]` | optional. The inbox splits the person made, `{ id, name }`; Imbox, Feed and Paper Trail are built in and not stored |
+| `screener` | optional. `{ on, since }`: the Screener is off unless this says on; mail that entered the file before `since` is from senders already let in |
+| `templates[]`, `signatures[]` | reserved lists |
 
 Three rules the format is built on:
 
@@ -66,6 +69,10 @@ Three rules the format is built on:
 ## The pieces
 
 - `src/model.ts`: the format, `emptyDoc()`, `parseDoc()`. Pure, no DOM.
+- `src/rules.ts`: the rules engine. Which split a message is in, whether the
+  Screener holds it, and what a rule files or labels on import. Pure, no DOM.
+- `src/screener.ts`: the split tabs over the inbox, the Screener's cards and
+  lists, and the dialogs that turn decisions into rules.
 - `src/store.ts`: `Store`, one undo step per `commit`, the unsaved flag. Undo
   snapshots share the message sources rather than copying them, and never move
   the file's identity.

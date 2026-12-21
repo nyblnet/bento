@@ -176,3 +176,33 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-screener:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rules, splits and the Screener, as the file holds them
+        # The format is additive (repair reported, unknown fields kept); a rule
+        # with a condition this build cannot read is never applied; address
+        # beats domain beats query; the built-in splits read the headers; the
+        # Screener holds only first-time senders; decisions undo as one step.
+        run: node scripts/test-mail-rules.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The Screener and the split inbox, by keyboard and by hand
+        # Tabs over the inbox and Tab/Shift+Tab only with focus on the list; a
+        # first-time sender waits, y lets them in (the rule is in the save),
+        # undo takes it back, n screens them out; Move sender to a split.
+        run: node scripts/test-mail-screener-browser.mjs
