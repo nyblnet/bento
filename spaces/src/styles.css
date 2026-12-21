@@ -1589,6 +1589,41 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 .sp-rowmore:hover { background: var(--chrome-2); color: var(--ink); }
 .sp-rowmore svg { width: 14px; height: 14px; }
 
+/* ————— the page tree as a tree (ctxmenu.ts) —————
+   One tab stop with a roving focus; the ring is slides' list ring — inset, so
+   the sidebar's scroller cannot clip it, in the field's accent ink. */
+.sp-treelink:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+/* THE TWISTY sits over the page icon: shown on hover and on keyboard focus of
+   a row that owns pages, and always on a folded one, so a folded branch never
+   passes for a leaf. Below 700px there is no hover, so the folded state is the
+   only one it shows there — still reachable from the context menu's sheet. */
+.sp-tree-ico { position: relative; }
+.sp-tree-tw {
+  position: absolute; inset: -2px; display: none; align-items: center; justify-content: center;
+  border-radius: 4px; color: var(--muted); cursor: pointer;
+}
+.sp-tree-tw svg { width: 13px; height: 13px; transition: transform .12s ease; transform: rotate(90deg); }
+.sp-treelink.sp-haskids:hover .sp-tree-tw,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-tw,
+.sp-treelink.sp-folded .sp-tree-tw { display: flex; }
+.sp-treelink.sp-folded .sp-tree-tw svg { transform: none; }
+.sp-tree-tw:hover { background: var(--chrome-2); color: var(--ink); }
+/* the icon steps aside while the twisty shows: an svg is hidden, an emoji
+   (a bare text node no selector reaches) is sized away */
+.sp-treelink.sp-haskids:hover .sp-tree-ico,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-ico,
+.sp-treelink.sp-folded .sp-tree-ico { font-size: 0; }
+.sp-treelink.sp-haskids:hover .sp-tree-ico > svg,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-ico > svg,
+.sp-treelink.sp-folded .sp-tree-ico > svg { visibility: hidden; }
+[dir='rtl'] .sp-treelink.sp-folded .sp-tree-tw svg { transform: scaleX(-1); }
+.sp-tree-rename { flex: 1 1 auto; min-width: 0; height: 22px; margin: -2px 0; padding: 0 6px; font: inherit; }
+/* the colour rows of the right-click menu: the format bar's swatch, row-sized */
+.bkm-ico .sp-ctx-sw {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; font-size: 11px; border-radius: 4px; cursor: inherit;
+}
+
 /* ————— archived ————— */
 .sp-archived { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
 .sp-archived summary {

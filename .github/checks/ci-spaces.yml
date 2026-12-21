@@ -70,6 +70,14 @@ jobs:
         # that refuses the recovery copy gets the notice once, held to read;
         # pt and de show slides' words. Planted in bento-spaces-autosave.
         run: node scripts/test-spaces-recovery-browser.mjs
+      - name: Spaces right-click menus in Chromium
+        # Trusted input on the built shell: a block's menu opens at the
+        # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,
+        # Shift+F10 / the ContextMenu key open it under the caret and Escape
+        # puts focus and caret back; selected text, Shift and reading view keep
+        # the browser's menu; tree rows, board cards, table rows and a canvas
+        # get theirs; a phone gets a sheet.
+        run: node scripts/test-spaces-ctxmenu-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

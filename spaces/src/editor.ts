@@ -90,6 +90,7 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { installContextMenus, type CtxApi, type CtxHost } from './ctxmenu.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -240,6 +241,8 @@ export class Editor {
   private inspOn: string | null = null
   /** the page list's ＋ ▾ menu, rebuilt with the list (destroy the last one) */
   private newPageMenu: Menu | null = null
+  /** right-click menus and the page tree's keyboard (ctxmenu.ts) */
+  private ctx: CtxApi | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
   private format!: FormatBar
@@ -286,6 +289,7 @@ export class Editor {
       // else.
       this.inspClosed = localStorage.getItem('bento-sp-insp-closed') !== '0'
     } catch { /* storage throws on a locked-down origin; the defaults are fine */ }
+    this.ctx = installContextMenus(this.ctxHost())
     this.build()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
@@ -1017,6 +1021,8 @@ export class Editor {
       a.href = `#p/${page.id}`
       const here = page.id === s.pageId
       a.className = 'sp-treelink' + (here ? ' sp-here' : '')
+      a.dataset.treePage = page.id
+      a.dataset.depth = String(depth)
       // WEIGHT IS NOT AN ANNOUNCEMENT. sp-here says "you are here" in 600
       // against 400, which a sighted reader gets for free and a screen reader
       // is told nothing about — the tree reads as a flat list of links with no
@@ -1066,6 +1072,7 @@ export class Editor {
     }
     if (!list.childElementCount) list.append(el('li', 'sp-side-empty', t('No pages yet')))
     this.sidebar.append(list)
+    this.ctx?.tree(list)
 
     // Archived pages are OUT OF THE WAY, never invisible: they are still
     // searchable and linkable, and someone about to share the file needs to be
@@ -2467,9 +2474,12 @@ export class Editor {
   }
 
   /** The block actions, as a menu. Anchored on a wide screen, a sheet on a phone. */
-  private openBlockMenu(id: string, anchor: HTMLElement): void {
-    if (this.store.readOnly || this.reading) return
-    this.menuAt(anchor, t('Block options'), (m) => {
+  private openBlockMenu(
+    id: string, anchor: HTMLElement | DOMRect,
+    o: { returnFocus?: HTMLElement | null; extra?: (m: Menu) => void } = {},
+  ): Menu | null {
+    if (this.store.readOnly || this.reading) return null
+    return this.menuAt(anchor, t('Block options'), (m) => {
       // FIRST, above the actions: the block's own format. blockbar.ts records
       // why these are here and not in the selection toolbar.
       const page = this.store.page
@@ -2492,9 +2502,11 @@ export class Editor {
         }))
       }
       for (const a of this.blockActions(id)) {
+        // the right-click menu's own rows (ctxmenu.ts) go in above Delete
+        if (a.icon === 'trash') o.extra?.(m)
         row(m, { icon: ICONS[a.icon], label: a.label, kbd: a.kbd, off: a.off, run: a.run })
       }
-    })
+    }, { returnFocus: o.returnFocus })
   }
 
   /** Move `id` to sit BEFORE `target` — the inverse of moveBlock's "after". */
@@ -4182,9 +4194,11 @@ export class Editor {
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
         [M('shift', 'mod', 'I'), t('New issue')],
+        [M('shift', 'F10'), t('The menu for what has focus, as a right-click')],
       ]],
       [t('The workspace'), [
         ['[', t('Show or hide the page list')],
+        ['↑ ↓ ← → F2', t('In the page list: move, fold, rename')],
         [']', t('Show or hide properties')],
         [M('mod', 'S'), t('Save')],
         [M('mod', 'P'), t('Export PDF (print)')],
@@ -4230,11 +4244,11 @@ export class Editor {
    */
   private menuAt(
     anchor: HTMLElement | DOMRect, label: string, fill: (m: Menu) => void,
-    o: { onClose?: () => void; role?: 'menu' | 'dialog' } = {},
+    o: { onClose?: () => void; role?: 'menu' | 'dialog'; returnFocus?: HTMLElement | null } = {},
   ): Menu {
     this.closeOverlay()
     const m: Menu = anchoredMenu(anchor, fill, {
-      label, sheet: this.isDrawer(), role: o.role,
+      label, sheet: this.isDrawer(), role: o.role, returnFocus: o.returnFocus,
       onClose: () => {
         if (this.overlay === m.root) { this.overlay = null; this.overlayOff = [] }
         o.onClose?.()
@@ -6529,6 +6543,29 @@ export class Editor {
   }
 
   repaint(): void { this.paintTree(); this.paintPage() }
+
+  /** What ctxmenu.ts may ask of the editor: the menus and verbs it reuses. */
+  private ctxHost(): CtxHost {
+    return {
+      store: this.store,
+      root: this.root,
+      main: () => this.main,
+      editable: () => !this.store.readOnly && !this.reading,
+      busy: () => !!this.overlay || !!document.querySelector('[aria-modal="true"]'),
+      menuAt: (anchor, label, fill, o) => this.menuAt(anchor, label, fill, o),
+      blockMenu: (id, anchor, o) => this.openBlockMenu(id, anchor, o),
+      pageMenu: (id, anchor) => this.openPageMenu(id, anchor),
+      newPage: (parent) => this.newPage(parent),
+      deletePage: (id) => this.deletePage(id),
+      reparentPage: (id, parent) => this.reparentPage(id, parent),
+      pickCell: (pageId, key, anchor) => this.openCellPicker(pageId, key, anchor),
+      pickPage: (then) => this.openPagePicker('', null, then),
+      repaint: () => this.repaint(),
+      notice: (msg) => this.notice(msg),
+      pageLabel: (p) => this.pageLabel(p),
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
 }
 
 /**
