@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hant: Catalog = {
+  "To put a block in a column, drag it there": "要把區塊放進欄中，請把它拖進去",
   "2 columns": "2 欄",
   "3 columns": "3 欄",
   "4 columns": "4 欄",

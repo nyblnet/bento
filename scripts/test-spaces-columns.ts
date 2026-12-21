@@ -104,7 +104,7 @@ console.log('\nthe registry: two container types, one of them never offered alon
 const {
   LAYOUT, COLUMN, MAX_COLUMNS, MIN_SHARE, shares, writeShares, widthPct, dragGap, insertLayout, columnsFromBlock,
   layoutSpot, sideAim, canSideDrop, sideDrop, moveNear, canMoveNear, dissolve, addColumn, fillColumn, evenOut,
-  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd, lineAfter,
+  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd, lineAfter, afterLayout,
 } = await import(pathToFileURL(join(root, 'spaces/src/columns.ts')).href) as typeof Columns
 
 // the instrument first: a checker that cannot fail proves nothing
@@ -279,6 +279,22 @@ console.log('\nkeys: Tab stays in a column, ⇧⇥ cannot leave it, ⌫ never me
   const dissolved = removeColumn(page, 'C2')
   ok(dissolved === 'L' && ids(page).join() === 'a,e' && page.every((x) => x.parent === undefined), 'and with one column left the layout dissolves')
 }
+try {
+  // THE LINE BELOW A LAYOUT: its previous sibling is the layout, and its
+  // previous block is the bottom of the last column
+  const page = [b(LAYOUT, { id: 'L' }), b(COLUMN, { id: 'C1', parent: 'L' }), p('a', { id: 'a', parent: 'C1' }),
+    b(COLUMN, { id: 'C2', parent: 'L' }), p('w', { id: 'w', parent: 'C2' }), p('z', { id: 'z' }), p('y', { id: 'y' })]
+  const tab = indentTarget(page, 'z')
+  ok(!tab.ok && tab.why === 'layout', 'Tab on the line below a layout is refused (it would sit in the layout, in no column)')
+  const tab2 = indentTarget(page, 'y')
+  ok(tab2.ok && tab2.parent === 'z', '…and the line below THAT nests under it as usual')
+  if (typeof afterLayout !== 'function') throw new Error('columns.ts has no afterLayout')
+  ok(afterLayout(page, 'z')?.prev === 'w', '⌫ at the start of the line below a layout: no merge, the caret steps to the last column\'s last line')
+  ok(afterLayout(page, 'y') === null && afterLayout(page, 'w') === null && afterLayout(page, 'a') === null, '…and nowhere else (the editor\'s own ⌫ applies)')
+  const empty = [b(LAYOUT, { id: 'L' }), b(COLUMN, { id: 'C1', parent: 'L' }), p('a', { id: 'a', parent: 'C1' }), b(COLUMN, { id: 'C2', parent: 'L' }), p('z', { id: 'z' })]
+  const aft = afterLayout(empty, 'z')
+  ok(!!aft && aft.prev === undefined, 'below an EMPTY last column the block before is the column: no merge, and no line to step to')
+} catch (e) { ok(false, 'the line below a layout: ⌫ never merges up into a column', String(e)) }
 
 // ---------------------------------------------------------------------------
 console.log('\nwidths: weights are relative, normalised, floored, and equal ones are not stored')
@@ -344,6 +360,14 @@ const docOf = (pages: Page[]): SpacesDoc =>
   ok(!lone.some((x) => x.type === COLUMN), 'a `::: column` outside a layout is not a column (it would have nowhere to be one)')
   const injected = read('::: {.column width="40%" onclick="x()"}\n')
   ok(!injected.some((x) => 'onclick' in x), 'nothing but the width is read from the attributes')
+  // an imported file is attacker-controlled: one long `:::` line must not cost
+  // seconds (the one-pattern reader backtracked quadratically: 1.7 s at 40k)
+  const t0 = performance.now()
+  const long = read(':::a' + ' '.repeat(60_000) + 'b\n')
+  const ms = performance.now() - t0
+  ok(ms < 500 && long.length === 1, 'a 60 000-character `:::` line is read in linear time', Math.round(ms))
+  const spaced = read(':::   columns   :::\n::: column :\nx\n:::\n:::\n')
+  ok(spaced.filter((x) => x.type === COLUMN).length === 1 && spaced.some((x) => x.type === LAYOUT), 'trailing colons and spaces around the class are still read')
   const quoted = mdLayout([b('callout', { id: 'K', html: 'k' }), b(LAYOUT, { id: 'Q', parent: 'K' }), b(COLUMN, { id: 'Q1', parent: 'Q' }), p('in', { parent: 'Q1' })])
   ok(quoted[3].close.map((c) => c.line).filter(Boolean).join() === ':::,:::' && quoted[3].close.every((c) => c.quote === '> '),
     'inside a callout, the closers carry the alert\'s `> ` too')

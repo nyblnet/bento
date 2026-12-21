@@ -57,7 +57,7 @@ export type IndentResult =
   /** Tab applies: `parent` is the block that becomes the owner. */
   | { ok: true; parent: string }
   /** Tab does not apply, and this is what to tell the reader. */
-  | { ok: false; why: 'first' | 'gone' }
+  | { ok: false; why: 'first' | 'gone' | 'layout' }
 
 /**
  * What Tab resolves to for `id` — the nearest PRECEDING block at the same
@@ -67,12 +67,18 @@ export type IndentResult =
  * so there is nothing to nest under. `why: 'gone'` means `id` is not in the
  * page at all, which is a caller bug rather than a refusal a reader should see.
  */
-export function indentTarget(blocks: readonly Nestable[], id: string): IndentResult {
+export function indentTarget(blocks: readonly (Nestable & { type?: string })[], id: string): IndentResult {
   const i = blocks.findIndex((b) => b.id === id)
   if (i < 0) return { ok: false, why: 'gone' }
   const me = blocks[i]
   for (let j = i - 1; j >= 0; j--) {
-    if (blocks[j].parent === me.parent) return { ok: true, parent: blocks[j].id }
+    if (blocks[j].parent !== me.parent) continue
+    // A LAYOUT IS NOT AN OWNER FOR A LINE (columns.ts): it holds columns and
+    // nothing else, so a block Tabbed under the layout above it would sit
+    // beside the columns as a column-shaped stray. `why: 'layout'` — getting a
+    // block into a column is a drag, and the editor says so.
+    if (blocks[j].type === 'columns') return { ok: false, why: 'layout' }
+    return { ok: true, parent: blocks[j].id }
   }
   return { ok: false, why: 'first' }
 }

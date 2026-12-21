@@ -795,6 +795,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Title line spacing": ["タイトルの行間","标题行距","標題行距","Interlineado del título","Interligne du titre","Zeilenabstand des Titels","Interlinea del titolo","Espaçamento entre linhas do título"],
   "Title size": ["タイトルのサイズ","标题大小","標題大小","Tamaño del título","Taille du titre","Titelgröße","Dimensione del titolo","Tamanho do título"],
   "Title weight": ["タイトルの太さ","标题字重","標題字重","Peso del título","Graisse du titre","Stärke des Titels","Peso del titolo","Peso do título"],
+  "To put a block in a column, drag it there": ["ブロックを列に入れるには、そこへドラッグしてください","要把块放进栏中，请把它拖进去","要把區塊放進欄中，請把它拖進去","Para poner un bloque en una columna, arrástralo hasta ella","Pour placer un bloc dans une colonne, faites-le glisser dedans","Um einen Block in eine Spalte zu setzen, zieh ihn hinein","Per mettere un blocco in una colonna, trascinalo lì","Para colocar um bloco em uma coluna, arraste-o até ela"],
   "To-do": ["チェックリスト","待办事项","待辦事項","Tarea","Tâche","Aufgabe","Attività","Tarefa"],
   "Today": ["今日","今天","今天","Hoy","Aujourd’hui","Heute","Oggi","Hoje"],
   "Today is outside this range": ["今日はこの範囲の外です","今天不在此范围内","今天不在此範圍內","Hoy queda fuera de este rango","Aujourd’hui est hors de cette plage","Heute liegt außerhalb dieses Zeitraums","Oggi è fuori da questo intervallo","Hoje está fora deste intervalo"],

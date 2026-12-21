@@ -779,9 +779,16 @@ export function parseNote(text: string, fileTitle: string): ParsedNote {
     // an admonition, a `:::hero` some other tool wrote — stays the text it
     // was, and so does a closer with nothing open. No attribute is copied; the
     // one value read is a width, as a number.
-    const div = /^:{3,}\s*(.*?)\s*:*$/.exec(body)
+    //
+    // The spec is cut out by hand, not by one pattern: `^:{3,}\s*(.*?)\s*:*$`
+    // backtracks quadratically on a long run of spaces inside an imported line
+    // (measured: 1.7 s for one 40 000-character line).
+    const div = /^:{3,}/.exec(body)
     if (div) {
-      const spec = div[1]
+      let spec = body.slice(div[0].length).trim()
+      let end = spec.length
+      while (end > 0 && spec[end - 1] === ':') end--
+      spec = spec.slice(0, end).trim()
       const cls = /^\{\s*\.(columns?)\b[^}]*\}$/.exec(spec)?.[1] ?? /^(columns?)$/.exec(spec)?.[1]
       const top = divs[divs.length - 1]
       if (cls === 'columns') {

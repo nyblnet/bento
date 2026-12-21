@@ -4022,6 +4022,9 @@ export class Editor {
         if (aim.why === 'first') {
           this.status(t('A block nests under the one above it — this one has nothing above it'))
           this.nudge(id)
+        } else if (aim.why === 'layout') {
+          this.status(t('To put a block in a column, drag it there'))
+          this.nudge(id)
         }
         return
       }

@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "To put a block in a column, drag it there": "ブロックを列に入れるには、そこへドラッグしてください",
   "2 columns": "2列",
   "3 columns": "3列",
   "4 columns": "4列",

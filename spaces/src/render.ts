@@ -226,13 +226,16 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       // div, it takes children directly, and the gutter/inline-host rules that
       // `container` implies are wrong for it.
       stack.push([b.id, node, b.type])
-    } else {
+    } else if (!(stack.length && stack[stack.length - 1][0] === b.parent && stack[stack.length - 1][2] === 'canvas')) {
       // ANY OTHER BLOCK still owns what names it as `parent` — Tab writes that
       // under a paragraph too (nesting.ts) — and has no body to put it in, so
       // its children are drawn BESIDE it, in the host it is in. They used to be
       // thrown out to the page's top level instead, which inside a container
       // (a callout, a column) dropped a Tab-indented line out of the box it was
       // typed in. At the top level nothing changes: that host is the page.
+      // NOT for a canvas's card: a canvas body places what is in it, and a
+      // card's child drawn there unplaced would land under the cards — it
+      // keeps the old way, after the canvas.
       stack.push([b.id, host, b.type])
     }
   })

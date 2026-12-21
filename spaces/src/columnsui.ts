@@ -33,7 +33,7 @@ import {
   isLayout, isColumn, columnsOf, shares, writeShares, dragGap, sideAim, canSideDrop, sideDrop,
   canMoveNear, moveNear, inColumns, columnHolding, dissolve, addColumn, evenOut, removeLayout,
   fillColumn, lineAfter, backspaceAt, removeColumn, childrenOf, columnsFromBlock, layoutSpot, insertLayout,
-  MAX_COLUMNS,
+  afterLayout, spanEnd, MAX_COLUMNS,
 } from './columns.ts'
 
 export interface ColumnsHost {
@@ -424,7 +424,7 @@ export function columnsKey(
   const page = host.page()
   if (!page) return false
   const col = columnHolding(page.blocks, id)
-  if (!col) return false
+  if (!col) return belowLayout(e, id, atStart, empty, host)
   if (e.key === 'Tab' && e.shiftKey) {
     e.preventDefault()
     host.status(t('A block in a column stays in it — drag it out to move it'))
@@ -469,6 +469,34 @@ export function columnsKey(
   host.repaint()
   const target = land[land.length - 1]?.id
   if (target) host.focus(target)
+  return true
+}
+
+/**
+ * ⌫ at the start of the first line below a layout (columns.ts afterLayout):
+ * never a merge up into the last column. An empty line goes; a line with words
+ * (or with lines nested under it) stays, and the caret steps up to the end of
+ * the layout's last line.
+ */
+function belowLayout(e: KeyboardEvent, id: string, atStart: boolean, empty: boolean, host: ColumnsHost): boolean {
+  if (e.key !== 'Backspace' || !atStart) return false
+  const page = host.page()
+  if (!page) return false
+  const after = afterLayout(page.blocks, id)
+  if (!after) return false
+  const i = page.blocks.findIndex((b) => b.id === id)
+  const b = page.blocks[i]
+  // an empty heading or list item turns into a plain line first, as anywhere
+  if (!b || (empty && b.type !== 'p')) return false
+  e.preventDefault()
+  if (empty && spanEnd(page.blocks, i) === i + 1) {
+    host.commit(() => {
+      const j = page.blocks.findIndex((x) => x.id === id)
+      if (j >= 0) page.blocks.splice(j, 1)
+    })
+    host.repaint()
+  }
+  if (after.prev) host.focus(after.prev, true)
   return true
 }
 

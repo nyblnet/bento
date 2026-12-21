@@ -146,12 +146,35 @@ await undo()
 ok(await model() === preResize, 'ONE ⌘Z undoes the whole drag (the live preview was never sixty commits)')
 const A2 = await rect(cols[0].id)
 ok(Math.abs(A2.w - A0.w) < 2, 'and the columns are even again on screen')
-// a click (no drag) is the layout's menu
+// a click (no drag) is the layout's menu — arriving from the LEFT column, the
+// way the handle is on top (from the right, the right column's gutter is)
+await page.mouse.move(A2.l + A2.w / 2, A2.t + 10)
+await page.mouse.move(gb.x + gb.width / 2, gb.y + 10, { steps: 4 })
+ok(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.sp-colgap'), { x: gb.x + gb.width / 2, y: gb.y + 10 }),
+  'from the left column, the pointer in the gap is on the resize handle')
 await gap.click()
 await page.waitForTimeout(60)
 const items = await page.getByRole('menuitem').allInnerTexts()
 ok(['Add a column', 'Add a block below', 'Unwrap the columns', 'Delete the columns'].every((x) => items.some((i) => i.includes(x))), 'a click on the handle opens the layout\'s options', items)
 await page.keyboard.press('Escape')
+await page.waitForTimeout(60)
+
+// THE GAP IS SHARED with the right column's gutter. Hovering a line in the
+// right column shows its + and grip in the gap, where the resize handle also
+// is: the + you can SEE must be the + you click (it opened the layout menu).
+{
+  const right = (await blocksNow()).find((b) => b.parent === cols[1].id).id
+  const R = await rect(right)
+  await page.mouse.move(R.l + 30, R.t + 8)
+  await page.mouse.move(R.l + 4, R.t + 8, { steps: 3 })
+  await page.waitForTimeout(150)
+  const hits = await page.evaluate((id) => [...document.querySelectorAll(`.sp-page [data-block-id="${CSS.escape(id)}"] > .sp-gutter .sp-ghost`)].map((g) => {
+    const r = g.getBoundingClientRect()
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return { cls: g.className, mine: !!at && g.contains(at), at: at?.className }
+  }), right)
+  ok(hits.length === 2 && hits.every((h) => h.mine), 'a hovered right-column line: its + and its grip, in the gap, are what a click there hits', hits)
+}
 
 // ---------------------------------------------------------------------------
 console.log('\n4. the last block dragged out of a column')
@@ -268,6 +291,49 @@ await page.waitForTimeout(60)
 const Y = await rect('y'), C1r = await rect('C1'), Zr = await rect('z')
 ok((await blocksNow()).find((b) => b.id === 'y').parent === 'x', 'Tab nests the line under the one above it')
 ok(Y && C1r && Y.l >= C1r.l - 1 && Y.r <= C1r.r + 1 && Y.b <= Zr.t, 'measured: the indented line is still drawn INSIDE its column, above what follows the layout', { Y, C1r })
+
+// THE LINE BELOW A LAYOUT. Tab would nest it under the layout — beside the
+// columns, in none of them — and ⌫ at its start would merge it up into the
+// bottom of the LAST column (or into an empty column's own text). Neither.
+const BELOW = [
+  { id: 'L', type: 'columns', html: '' },
+  { id: 'C1', type: 'column', parent: 'L', html: '' },
+  { id: 'x', type: 'p', parent: 'C1', html: 'Left.' },
+  { id: 'C2', type: 'column', parent: 'L', html: '' },
+  { id: 'w', type: 'p', parent: 'C2', html: 'Right.' },
+  { id: 'z', type: 'bullet', html: 'Below the layout.' },
+]
+await load(BELOW)
+const preBelow = await model()
+await page.locator('.sp-page [data-edit="z"]').click()
+await page.keyboard.press('Tab')
+await page.waitForTimeout(100)
+ok(await model() === preBelow, 'Tab on the line below a layout leaves it where it is (never a child of the layout)', await blocksNow())
+ok(/drag it there/.test(await page.locator('.sp-status').innerText().catch(() => '')), '…and says how a block gets into a column')
+const Zb = await rect('z'), Lb = await rect('L')
+ok(Zb.t >= Lb.b - 1 && Zb.w > Lb.w - 40, 'measured: it is still full width, below the columns', { Zb, Lb })
+await page.keyboard.press('Home')
+await page.keyboard.press('Backspace')
+await page.waitForTimeout(100)
+ok(await model() === preBelow, '⌫ at its start merges nothing into the last column')
+ok(await focusIs('w'), '…and the caret steps up to the end of the layout\'s last line')
+// an empty last column: the block before the line is the COLUMN itself, and
+// a merge wrote the line's words into the column's own text
+await load([...BELOW.slice(0, 4), { id: 'z', type: 'p', html: 'Below an empty column.' }, { id: 'zz', type: 'p', html: '' }])
+const preEmpty = await model()
+await page.locator('.sp-page [data-edit="z"]').click()
+await page.keyboard.press('Home')
+await page.keyboard.press('Backspace')
+await page.waitForTimeout(100)
+ok(await model() === preEmpty, '⌫ below an EMPTY last column leaves the words where they are (not in the column\'s own text)', await blocksNow())
+// an empty line there simply goes
+await page.locator('.sp-page [data-edit="zz"]').click()
+await page.keyboard.press('Backspace')
+await page.waitForTimeout(100)
+now = await blocksNow()
+ok(!now.some((b) => b.id === 'zz') && now.length === 5, 'an empty line below a layout is deleted like any empty line', now)
+await undo()
+ok(await model() === preEmpty, 'in one undo step')
 
 // ---------------------------------------------------------------------------
 console.log('\n7. what an OLDER build does with a file that has columns')

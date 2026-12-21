@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "To put a block in a column, drag it there": "Para poner un bloque en una columna, arrástralo hasta ella",
   "2 columns": "2 columnas",
   "3 columns": "3 columnas",
   "4 columns": "4 columnas",

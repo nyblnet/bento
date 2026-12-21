@@ -29,7 +29,11 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   Inside a column the keys stay put: ↑ ↓ ← → walk on into the next column,
   Tab nests a line under the one above it in the same column, ⇧⇥ never moves a
   line out (it says so), and ⌫ never merges a line into the column beside it —
-  on a column's only, empty line it removes that column. On a phone the columns
+  on a column's only, empty line it removes that column. Below a layout, Tab
+  does not slip a line in beside the columns (it says to drag it into one),
+  and ⌫ at the start of the next line never pulls it up into the last column.
+  Click the gap's options for *Add a block below* when a layout ends the page.
+  On a phone the columns
   stack, column one first; reading view, embeds and print keep them side by
   side where they fit. Markdown carries them as Pandoc fenced divs —
   `::: columns`, then `::: column` (or `::: {.column width="40%"}` when the

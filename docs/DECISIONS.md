@@ -18725,7 +18725,18 @@ dragged out of a column stops belonging to it (the editor's own move keeps the
 old `parent`, which is right for plain blocks and wrong here, so drops that
 touch a layout are handled in `columnsui.ts`, capture phase). ⇧⇥ does not
 apply to a block directly in a column (`nesting.ts canOutdent` takes the page's
-blocks for this) and ⌫ never merges a line into a column.
+blocks for this) and ⌫ never merges a line into a column. A layout is never a
+Tab target either (`indentTarget` answers `why: 'layout'`): a line Tabbed under
+the layout above it would sit in the layout's row in no column. ⌫ at the start
+of the line BELOW a layout does not merge it up into the last column (or into
+an empty column's own `html`): an empty line goes, a line with words stays.
+
+**What an older build's editor can make of a layout** (measured on the
+merge-base shell): ⏎ on the empty line it draws for a layout splits off a
+second, columnless `columns` block before the first column, and a newer build
+then draws that layout's columns one under the other, full width. Every word
+is still there and nothing is lost on save; it is untidy, not destructive, and
+no newer-build change can prevent what an older build's editor does.
 
 **One renderer fix the feature needed.** A block that owns children but has no
 body (a paragraph someone pressed Tab under) used to send them to the page's

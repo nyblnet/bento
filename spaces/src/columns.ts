@@ -596,6 +596,29 @@ export function backspaceAt(blocks: Blocks, id: string, empty: boolean): 'stay' 
   return kids.length > 1 ? 'drop' : 'column'
 }
 
+/**
+ * ⌫ at the START of the first line BELOW a layout. Before it, in the array, is
+ * the layout's last line — the bottom of its LAST column, which may be the
+ * top right of the page — or, when that column is empty, the column itself.
+ * The editor's merge would carry the line's words up into that column (or into
+ * a column's own `html`, where they read as a stray first line), so it does
+ * not apply: an empty line just goes, and a line with words stays where it is
+ * while the caret steps up. Null when `id` does not follow a layout it is
+ * outside of — then the editor's own ⌫ applies.
+ *
+ * `prev`: the line the caret steps to, when the previous block has one (a
+ * column or a layout does not).
+ */
+export function afterLayout(blocks: Blocks, id: string): { prev?: string } | null {
+  const i = indexOf(blocks, id)
+  if (i <= 0) return null
+  const prev = blocks[i - 1]
+  const mine = new Set(ancestors(blocks, id).map((b) => b.id))
+  const lay = [prev, ...ancestors(blocks, prev.id)].find((b) => isLayout(b) && !mine.has(b.id))
+  if (!lay) return null
+  return isLayout(prev) || isColumn(prev) ? {} : { prev: prev.id }
+}
+
 /** Remove a column (with its contents), dissolving the layout if one is left.
  *  Returns the layout's id if it dissolved. */
 export function removeColumn(blocks: Blocks, columnId: string): string | undefined {

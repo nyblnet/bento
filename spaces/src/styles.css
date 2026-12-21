@@ -2895,9 +2895,15 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
    blue the table's column grip and the drop line use. */
 .sp-colgap {
   position: absolute; top: 0; bottom: 0; width: 12px; z-index: 1;
-  margin-inline-start: -6px; padding: 0; border: 0; background: none;
+  padding: 0; border: 0; background: none;
   cursor: col-resize;
 }
+/* THE GAP IS SHARED with the gutter of the column to its right: that column's
+   grip and + sit in it. Whichever the pointer came from wins — a hovered
+   column (whose gutter is showing) rises over the handle, so the + you can
+   see is the + you click; arriving from the left, or between lines, the
+   handle is on top. */
+.sp-columns-body > .sp-b-column:hover { z-index: 2; }
 .sp-colgap::after {
   content: ''; position: absolute; top: 2px; bottom: 2px; left: 5px; width: 2px;
   border-radius: 2px; background: transparent; transition: background .12s;
