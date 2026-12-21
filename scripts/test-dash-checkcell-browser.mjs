@@ -24,6 +24,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 
+class Stop extends Error {}
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 
@@ -50,6 +51,10 @@ try {
   await cell('B20').click()
   await cell('B22').click({ modifiers: ['Shift'] })
   const btn = page.locator('[data-act="checkbox"]')
+  // A build without the action has nothing further to drive: say so as a row
+  // and stop, rather than timing out on a button that is not there.
+  ok(await btn.count() === 1, 'the toolbar has Insert ▸ Checkbox')
+  if (!await btn.count()) throw new Stop()
   ok(await btn.isEnabled(), 'Insert ▸ Checkbox is enabled on a spreadsheet')
   await btn.click()
   await page.waitForTimeout(150)
@@ -144,6 +149,8 @@ try {
   ok((await stored('E21')) === null, 'one Ctrl+Z takes the pick back')
 
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
+} catch (e) {
+  if (!(e instanceof Stop)) throw e
 } finally {
   await browser.close()
 }
