@@ -11,6 +11,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Message deleted": "Mensagem apagada",
+  "Undo": "Desfazer",
+  "Undo ({key})": "Desfazer ({key})",
+  "Message restored": "Mensagem restaurada",
+  "The message cannot come back: its channel was deleted.": "A mensagem não pode voltar: o canal dela foi apagado.",
+  "This copy cannot write any more, so the message stays deleted.": "Esta cópia não pode mais escrever, então a mensagem continua apagada.",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

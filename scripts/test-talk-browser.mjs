@@ -121,6 +121,19 @@
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
+//
+//  18. "Message deleted · Undo": deleting your own message deletes it at once
+//      (the other tab sees it go, and a save in the window holds none of it)
+//      and shows a toast; Undo, by its button, by Tab + Enter or by ⌘Z/Ctrl+Z
+//      outside a field, puts the SAME message back where it was, with its
+//      file's bytes, its pin, its reaction and its reply's link, in both tabs.
+//      ⌘Z in the composer is the composer's; the toast waits while hovered and
+//      runs out after; once it has, nothing brings the message back and the
+//      saved bytes hold none of it.
+// Mutation for 18, applied by hand and judged by exit code: in
+// talk/src/undotoast.ts undo(), skip the restore (return after close()) →
+// the five rows after the first Undo go red (2026-12-21), and the rig then
+// stops at the next delete, which has no message to delete.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1616,6 +1629,100 @@ try {
     const unlocked = { answers: await ask(id, key), asks: await asker.evaluate(() => window.heard.length) }
     ok(unlocked.answers && unlocked.asks > 0, `unlocked, the same tab does both, so the silence before was the gate's (${JSON.stringify(unlocked)})`)
     await c.close()
+  }
+
+  // ---- 18. undo of a deleted message ------------------------------------------------------------------
+  {
+    const uc = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await uc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await uc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const u0 = await openIn(uc, '/fresh.html')
+    const uerrors = []
+    await named(u0, 'Ana Undo')
+    await u0.setInputFiles('#tkFile', [{ name: 'notes.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('the bytes of the file') }])
+    await u0.waitForFunction(() => document.querySelectorAll('#tkPending .tk-pend').length === 1, null, { timeout: 8000 }).catch(() => {})
+    await send(u0, 'take me back')
+    await u0.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'take me back')
+    const uid = await u0.evaluate(() => window.bento.doc.channels[0].messages.at(-1).id)
+    const replyId = await u0.evaluate((id) => { window.bento.post('after it'); window.bento.react(id, '👍'); return window.bento.post('answering it', undefined, id) }, uid)
+    const urow = `#tkList .tk-msg[data-id="${uid}"]`
+    await u0.hover(urow)
+    await u0.click(`${urow} .tk-act-pin`)
+    await u0.waitForFunction((id) => !!window.bento.doc.pins?.[id], uid)
+    pages.set('/undo.html', await u0.evaluate(() => window.bento.serialize()))
+    await u0.close()
+
+    const A = await openIn(uc, '/undo.html')
+    A.on('pageerror', (e) => uerrors.push(e.message))
+    const B = await openIn(uc, '/undo.html')
+    const snap = (pg) => pg.evaluate((id) => {
+      const d = window.bento.doc, ms = d.channels[0].messages, i = ms.findIndex((m) => m.id === id), m = ms[i]
+      const key = m?.files?.[0]?.key
+      return { here: !!m, index: i, prev: ms[i - 1]?.id, text: m?.text, key, bytes: key ? (d.assets?.[key] ?? '').length : 0, pin: !!d.pins?.[id], reacts: Object.keys(d.reacts ?? {}).filter((k) => k.startsWith(id + ' ')).length }
+    }, uid)
+    const was = await snap(A)
+    ok(was.here && was.bytes > 0 && was.pin && was.reacts === 1, `the message to delete carries a file, a pin and a reaction (${JSON.stringify(was)})`)
+    const del = async () => {
+      await A.locator(urow).scrollIntoViewIfNeeded()
+      await A.hover(urow)
+      await A.click(`${urow} .tk-act[aria-label="Delete"]`)
+      await A.click('.bkd-card .tk-danger')
+      await A.waitForSelector('.tk-toast', { timeout: 3000 }).catch(() => {})
+    }
+    const restored = async (pg) => {
+      await pg.waitForFunction((id) => window.bento.doc.channels[0].messages.some((m) => m.id === id), uid, { timeout: 5000 }).catch(() => {})
+      return JSON.stringify(await snap(pg)) === JSON.stringify(was)
+    }
+    const gone = async (pg) => {
+      await pg.waitForFunction((id) => !window.bento.doc.channels[0].messages.some((m) => m.id === id), uid, { timeout: 5000 }).catch(() => {})
+      return !(await snap(pg)).here
+    }
+
+    await del()
+    const toast = await A.$eval('.tk-toast', (n) => ({ text: n.textContent, role: n.getAttribute('role'), act: n.querySelector('.tk-toast-act')?.tagName })).catch(() => null)
+    ok(toast?.role === 'status' && /Message deleted/.test(toast.text) && /Undo/.test(toast.text) && toast.act === 'BUTTON', `a delete shows "Message deleted · Undo", said as a status, its Undo a button (${JSON.stringify(toast)})`)
+    ok(await gone(A) && await gone(B), 'the message is deleted at once, here and in the other tab')
+    const inWindow = await A.evaluate(() => window.bento.serialize())
+    ok(!inWindow.includes('take me back') && !docOf(inWindow).assets?.[was.key] && !docOf(inWindow).pins?.[uid], 'a save while Undo is on offer holds none of it: no text, no file bytes, no pin')
+    await A.locator('.tk-toast-act').click()
+    ok(await restored(A), 'Undo puts the same message back where it was, with its file\'s bytes, its pin and its reaction')
+    ok(await restored(B), 'and the other tab sees it come back, the same in every respect')
+    ok(await A.$eval(urow, (n) => !!n.querySelector('.tk-pinned') && !!n.querySelector('.tk-file, .tk-thumb') && !!n.querySelector('.tk-chip')).catch(() => false), 'on screen too: marked pinned, its file and its reaction chip')
+    ok(await A.evaluate((r) => window.bento.doc.channels[0].messages.find((m) => m.id === r)?.re, replyId) === uid
+      && await A.$eval(`#tkList .tk-msg[data-id="${replyId}"] .tk-re`, (n) => n.textContent.includes('take me back')).catch(() => false), 'its reply quotes it again')
+    ok((await A.$$('.tk-toast')).length === 0 && /Message restored/.test(await A.$eval('#tkStatus', (n) => n.textContent)), 'the toast goes, and the status says it is back')
+
+    // the keyboard: ⌘Z / Ctrl+Z outside a field; in the composer it is the composer's
+    await del()
+    await A.focus('#tkInput')
+    await A.keyboard.type('draft')
+    await A.keyboard.press('ControlOrMeta+z')
+    ok(!(await snap(A)).here && (await A.$$('.tk-toast')).length === 1, 'Ctrl+Z in the composer is the composer\'s own undo: the message stays deleted, the toast stays')
+    await A.evaluate(() => document.activeElement.blur())
+    await A.keyboard.press('ControlOrMeta+z')
+    ok(await restored(A) && await restored(B), 'Ctrl+Z outside a field, while the toast is up, brings it back')
+    await A.fill('#tkInput', '')
+    await del()
+    await A.focus('.tk-toast-act')
+    await A.keyboard.press('Enter')
+    ok(await restored(A), 'the toast\'s Undo is reached and pressed from the keyboard')
+    ok(await A.evaluate(() => document.activeElement?.id) === 'tkInput', 'and the keyboard lands back in the composer, not nowhere')
+
+    // it waits while the pointer is on it, then runs out; after that, nothing brings it back
+    await del()
+    await A.hover('.tk-toast span')
+    await A.waitForTimeout(9000)
+    ok((await A.$$('.tk-toast')).length === 1, 'the toast does not run out while the pointer is on it')
+    await A.mouse.move(5, 5)
+    await A.waitForTimeout(3600)
+    ok((await A.$$('.tk-toast')).length === 0, 'and runs out once the pointer has left')
+    await A.evaluate(() => document.activeElement.blur())
+    await A.keyboard.press('ControlOrMeta+z')
+    await A.waitForTimeout(300)
+    const after = await A.evaluate(() => window.bento.serialize())
+    ok(await gone(A) && await gone(B) && !after.includes('take me back') && !docOf(after).assets?.[was.key], 'then Ctrl+Z does nothing, and the message, its file and its pin are in neither tab nor in the saved bytes')
+    ok(uerrors.length === 0, `and no page error on the way (${JSON.stringify(uerrors)})`)
+    await uc.close()
   }
 } finally {
   await browser.close()

@@ -427,3 +427,26 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-side { transition: none; }
   .tk-msg.flash { animation: none; }
 }
+
+/* ————— undo toast (undotoast.ts): slides' .ed-toast with its action ————— */
+.tk-toast {
+  position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 6px 8px 6px 16px; border-radius: 999px;
+  background: var(--ink); color: var(--surface); font-size: 13px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  animation: tk-toast-in 0.25s ease;
+}
+.tk-toast > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-toast-act {
+  font: inherit; font-weight: 600; color: inherit; background: none; cursor: pointer;
+  border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px;
+}
+.tk-toast-x {
+  font: inherit; font-size: 16px; line-height: 1; color: inherit; opacity: 0.7; cursor: pointer;
+  background: none; border: 0; border-radius: 999px; width: 24px; height: 24px; padding: 0;
+}
+.tk-toast-x:hover { opacity: 1; }
+.tk-toast-act:focus-visible, .tk-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes tk-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .tk-toast { animation: none; } }

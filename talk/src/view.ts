@@ -22,13 +22,14 @@ import '../../kernel/src/ui/dialog.css'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
-  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
+  REACTIONS, channelOf, post, editMessage, toggleReact, reactionsOf, addChannel,
   renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import type { Store } from './store.ts'
+import { MessageUndo } from './undotoast.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
@@ -292,6 +293,7 @@ export class View {
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
+    this.undoBar?.relabel()
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
@@ -1493,9 +1495,13 @@ export class View {
     ok.focus()
   }
 
+  /** "Message deleted · Undo" (undotoast.ts), made on the first delete */
+  private undoBar?: MessageUndo
+
   private confirmDelete(_ch: Channel, m: Message): void {
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
-      this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
+      this.undoBar ??= new MessageUndo(this.store, this.root.querySelector<HTMLElement>('.tk-chan')!, (s) => this.status(s))
+      this.undoBar.remove(m.id)
     })
   }
 

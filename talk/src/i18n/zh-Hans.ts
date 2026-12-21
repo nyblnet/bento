@@ -8,6 +8,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Message deleted": "消息已删除",
+  "Undo": "撤销",
+  "Undo ({key})": "撤销（{key}）",
+  "Message restored": "消息已恢复",
+  "The message cannot come back: its channel was deleted.": "无法恢复这条消息：它所在的频道已被删除。",
+  "This copy cannot write any more, so the message stays deleted.": "此副本已无法写入，因此消息仍处于删除状态。",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

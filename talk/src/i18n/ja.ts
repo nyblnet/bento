@@ -8,6 +8,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Message deleted": "メッセージを削除しました",
+  "Undo": "元に戻す",
+  "Undo ({key})": "元に戻す（{key}）",
+  "Message restored": "メッセージを元に戻しました",
+  "The message cannot come back: its channel was deleted.": "メッセージを戻せません。チャンネルが削除されました。",
+  "This copy cannot write any more, so the message stays deleted.": "このコピーはもう書き込めないため、メッセージは削除されたままです。",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",
