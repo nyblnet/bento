@@ -10,4 +10,9 @@
    went away there, and under forced colours nothing marked the field at all.
    :focus-within holds on every one of its stops. Such a field is only ever
    typed into, as a text field is, so it shows the ring on any focus. */
-.fm-input:is([type="date"], [type="time"]):focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-input:is([type="date"], [type="time"], [type="datetime-local"]):focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* A placeholder is a hint to read, not a decoration: the browser's own grey
+   fell under 4.5:1 on the dark field (the file question's accepted types and
+   size, #1210). The muted ink passes in both themes. */
+.fm-input::placeholder { color: var(--muted); opacity: 1; }

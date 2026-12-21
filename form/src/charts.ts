@@ -141,7 +141,8 @@ export function columns(cols: Column[], o: { height?: number; label?: string; ti
     const j = at(i)
     const edge = !all && k > 1 ? (j === 0 ? 'start' : j === k - 1 ? 'end' : 'middle') : 'middle'
     const x = edge === 'start' ? j * slot : edge === 'end' ? (j + 1) * slot : j * slot + slot / 2
-    const tx = el('text', { x: pct(x), y: H - 6, 'text-anchor': edge, class: 'fm-ch-tick' })
+    // an option's label is the author's words: its own direction (results.css)
+    const tx = el('text', { x: pct(x), y: H - 6, 'text-anchor': edge, class: 'fm-ch-tick', dir: 'auto' })
     tx.textContent = all ? shorten(cols[i].label, chars) : cols[i].label
     svg.append(tx)
   }

@@ -72,6 +72,10 @@ const SEED = {
       { id: 't-ur', type: 'url', label: 'Website' },
       { id: 't-ph', type: 'phone', label: 'Your phone' },
       { id: 't-ok', type: 'consent', label: 'I agree to the photo policy', required: true },
+      // the later types and recall (#1210, #1211): drawn, attached, filled in by the link, an answer recalled
+      { id: 't-sig', type: 'signature', label: 'Your signature' },
+      { id: 't-file', type: 'file', label: 'A photo of your badge', help: 'Thanks {{q-name}}, a small one will do.' },
+      { id: 't-src', type: 'hidden', label: '', param: 'source' },
     ] },
   ],
 }
@@ -203,8 +207,10 @@ async function tabWalk(page, { scope = 'body', limit = 400, rings = false } = {}
     if (rings && !at.body && !at.ring) noRing.push(at.tag)
     if (at.body) { left = true; break }
     const key = at.k ?? at.tag
-    // a date or time field takes a Tab per part (day, month, year) before it lets go
-    if (key === prev) { if (++stuck > 4) break } else stuck = 0
+    // a date or time field takes a Tab per part before it lets go: three for a
+    // date, up to six for the closing time's datetime-local (#1180: day,
+    // month, year, hour, minute, AM/PM)
+    if (key === prev) { if (++stuck > 7) break } else stuck = 0
     prev = key
     // back round to the first stop, with every control seen: it wrapped, so nothing held it
     if (at.k) { if (got.size === want.length && at.k === firstK && key !== order[order.length - 1]) { left = true; break } got.add(at.k) }
