@@ -189,6 +189,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-autosave.ts
 
+    - name: Type version-history rig
+      # One timeline from two sources that must never blur: revisions IN THE
+      # FILE (signed history, travel with every copy) and this browser's
+      # autosave versions. Word deltas count as a reader does (a tracked
+      # deletion is words lost, not gained), days group by local midnight,
+      # and a version name is one clean, capped line read back as untrusted.
+      shell: bento-step {0}
+      run: node scripts/test-type-versions.ts
+
     - name: Type preview rig
       # Thumbnailers run no JavaScript, so a saved file carries a still of
       # page one plus a parser-blocking remover. Pins the ordering (nothing

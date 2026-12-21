@@ -228,3 +228,28 @@ jobs:
         # The HOLDS fuzz must be clean. Each BROKEN class must still be caught:
         # the PR that fixes one moves it into HOLDS in the same change.
         run: node scripts/test-type-fuzz-browser.mjs
+
+  type-versions-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Version history lists both timelines, redlines a version, restores it as one undo step and names versions
+        # Real autosave timers (the clock fast-forwarded past the two-minute
+        # version throttle, never stubbed). Restore must keep identity and
+        # in-file revisions; a named version is a revision IN THE FILE, off the
+        # undo stack; a view-only copy is offered no Restore and no naming.
+        run: node scripts/test-type-versions-browser.mjs

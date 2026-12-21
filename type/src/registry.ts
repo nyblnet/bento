@@ -43,6 +43,7 @@ import './compare.ts';      // the same redline against another FILE — a view,
 // banner on boot when it disagrees with the loaded file, and version
 // history (About dialog). See autosave.ts's header for the full design.
 import './autosave.ts';
+import './history.ts';   // version history — both timelines, redline since a version, restore, name
 // the static first-page render written into every saved file, for readers
 // (thumbnailers) that run no script — see preview.ts's header.
 import './preview.ts';
