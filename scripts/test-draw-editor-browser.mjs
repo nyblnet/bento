@@ -1824,7 +1824,7 @@ try {
     const c1 = await card()
     ok(c1.shown && c1.text.includes('Diese Seite ist leer'), `a new, empty page offers the templates, in German (${JSON.stringify(c1.text)})`)
     const page = await p.evaluate(() => ({ id: window.bento.store.pageId, n: window.bento.doc.pages.length, depth: window.bento.store.undoDepth }))
-    await p.click('.d-start button')
+    await p.click('.d-start button', { timeout: 5000 })
     await frames(p)
     const focus = () => p.evaluate(() => {
       const a = document.activeElement
