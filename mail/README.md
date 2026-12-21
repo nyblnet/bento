@@ -31,6 +31,7 @@ Checks, from the repository root:
 node scripts/shell-gate.mjs mail/dist-single/Bento_Mail.bento.html   # the splice contract
 node scripts/test-mail-model.ts                                      # the load contract, repair, the store
 node scripts/check.mjs --affected                                    # what a change is checked with
+node mail/scripts/measure-size.ts                                    # sizes and times of large mailboxes; not a check (docs/mail-large-mailboxes.md)
 ```
 
 ## The model (`src/model.ts`)

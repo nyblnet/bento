@@ -18677,3 +18677,39 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
+
+Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
+`mail/scripts/measure-size.ts`. Nothing is built; the format is unchanged.
+
+- **Today's format stops near 6,600 messages** of ordinary mail (76 KB mean):
+  the save makes the document, then the file, one string, and V8 caps a string
+  at 2^29 - 24 characters. At 10,000 messages the save fails and writes nothing.
+- **Recommended: attachments and message skeletons leave `#bento-doc`** for
+  their own `application/bento+json` blocks (a type every host already
+  accepts): parts decoded to bytes, named by hash, stored once, base86;
+  skeletons deflated, 500 messages a block. `#bento-doc` keeps what the list
+  needs (0.46 MB per 1,000 messages). Measured: 54 / 499 / 2,478 MB for 1k /
+  10k / 50k messages. Compressing sources in place (30% smaller) and a sidecar
+  (not one file) are rejected.
+- **Format version 2, written only when something is shelved.** Taking `raw`
+  off a message makes a v1 `parseDoc` drop it (measured: 0 of 1,000 kept), so
+  a v1 build must refuse such a file, which its version check does, on screen,
+  with nothing changed. Small mailboxes stay version 1. A missing block never
+  drops a message (summary kept, loss reported). References are one syntax,
+  `blob:<id>`; garbage collection's roots are every live shelf's cuts and any
+  whole string `blob:<id>` in `#bento-doc` outside message-derived text, so it
+  cannot drop a blob a newer field names and a hostile subject cannot pin one.
+- **Blocks are written last, so a save waits for the parser**: the app mounts
+  before the parser reaches them, and a save, autosave or update serializes
+  only once `document.readyState !== 'loading'`. PLATFORM section 1's byte
+  order is amended by the kernel PR that does it.
+- **`outgoing()` runs before compression**: at ingest on the source and the
+  decoded parts (a token inside a base64 attachment becomes visible), and again
+  for messages checked before a token was added. Under a password every block
+  is sealed, ids are keyed (HMAC), compression is per message only.
+- **Needs kernel changes first** (save in parts, blocks managed by id prefix
+  and written after the payloads, a pristine shell without them, sealed
+  blocks, recovery for large documents, base86 in the kernel), each its own
+  kernel PR. Mail lands v2 before its first release.
