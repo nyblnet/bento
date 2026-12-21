@@ -282,7 +282,10 @@ function fromWebPage(text: string, resolve: (src: string) => Picture | null): Re
   const pictures: Picture[] = []
   const index = new Map<string, number>()
   for (const img of doc.body.querySelectorAll('img')) {
-    const src = (img.getAttribute('src') ?? '').trim()
+    let src = (img.getAttribute('src') ?? '').trim()
+    // `//host/pic.png` is a web address without its scheme: a web picture,
+    // which the walker makes a link to — never a file that went missing
+    if (src.startsWith('//')) { src = `https:${src}`; img.setAttribute('src', src) }
     if (!src || /^(data|https?):/i.test(src)) continue
     if (/^[a-z][a-z0-9+.-]*:/i.test(src)) { img.remove(); continue }
     let n = index.get(src)
@@ -294,7 +297,6 @@ function fromWebPage(text: string, resolve: (src: string) => Picture | null): Re
     }
     img.setAttribute('src', `${MEDIA}${n}`)
   }
-  for (const t of doc.body.querySelectorAll('table')) if (t.querySelector('td, th')) stats.tables++
   const pasted = fromBody(doc.body, { heldImage, maxBlocks: MAX_BLOCKS })
   if (Object.keys(footnotes).length) pasted.footnotes = footnotes
   stats.remoteImages += pasted.remoteImages ?? 0
@@ -427,7 +429,8 @@ export async function importDocuments(host: DocImportHost, picked: PickedDoc[], 
       b.type = 'p'
       delete b.src
       delete b.alt
-      b.html = `<em>${escText(t('Image not imported'))}: </em><code>${escText(name.replace(/^.*\//, ''))}</code>`
+      b.html = `<em>${escText(t('Image not imported'))}: </em><code>${escText(name.replace(/^.*\//, ''))}</code>${typeof b.caption === 'string' && b.caption ? ` ${b.caption}` : ''}`
+      delete b.caption
     }
   }
 
@@ -435,6 +438,9 @@ export async function importDocuments(host: DocImportHost, picked: PickedDoc[], 
   const parent = under && s.index.page.has(under) ? under : undefined
   const pages: Page[] = []
   let blocks = 0
+  // counted from what was MADE: a one-cell layout table a page uses for
+  // spacing is read as its text, and is not a table the report should claim
+  let tables = 0
   let truncated = false
   for (const one of read) {
     const bl = one.pasted.blocks as Block[]
@@ -459,6 +465,10 @@ export async function importDocuments(host: DocImportHost, picked: PickedDoc[], 
     for (const [label, html] of Object.entries(one.pasted.footnotes ?? {})) one.pasted.footnotes![label] = sanitizeInline(html)
     if (one.pasted.truncated) truncated = true
     blocks += bl.length
+    tables += bl.filter((b) => b.type === 'table').length
+    // an empty document is still a page you can write on (as the Markdown
+    // import leaves an empty note)
+    if (!bl.length) bl.push({ id: uid('b'), type: 'p', html: '' })
     pages.push({ id: uid('p'), title: title.slice(0, 300), ...(parent ? { parent } : {}), blocks: bl })
   }
 
@@ -479,7 +489,6 @@ export async function importDocuments(host: DocImportHost, picked: PickedDoc[], 
     const lines: string[] = []
     if (pages.length) {
       lines.push(t('{pages} page(s) and {blocks} block(s) added from {files} file(s).', { pages: pages.length, blocks, files: new Set(read.map((r) => r.file)).size }))
-      const tables = sum('tables')
       if (tables) lines.push(t('{n} table(s) came across as tables.', { n: tables }))
       if (embedded) lines.push(t('{n} image(s) embedded ({size}).', { n: embedded, size: humanBytes(embeddedBytes) }))
       if (missing) lines.push(t('{n} image(s) could not be opened, so their paths are kept as text. Import again with the image files included.', { n: missing }))

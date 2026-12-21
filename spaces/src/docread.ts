@@ -37,7 +37,7 @@ export interface H { tag: string; attrs?: Record<string, string>; kids: Array<H 
 export const TAGS = new Set([
   'body', 'div', 'p', 'h1', 'h2', 'h3', 'blockquote', 'pre', 'hr', 'ul', 'ol', 'li',
   'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img', 'a', 'br',
-  'strong', 'em', 'u', 's', 'sup', 'sub', 'mark', 'code',
+  'strong', 'em', 'u', 's', 'sup', 'sub', 'mark', 'code', 'figure', 'figcaption',
 ])
 /** …and every attribute. */
 export const ATTRS = new Set(['href', 'src', 'alt', 'colspan'])
@@ -174,6 +174,27 @@ class Flow {
     top.li = li
   }
 
+  /**
+   * A caption paragraph. Right after a paragraph that holds only a picture it
+   * is that picture's caption (a figure, which the walker makes one captioned
+   * image block); anywhere else it is a paragraph.
+   */
+  caption(inline: Array<H | string>): void {
+    const last = this.out[this.out.length - 1]
+    if (typeof last !== 'string' && last?.tag === 'p' && said(inline)) {
+      const solid = last.kids.filter((k) => typeof k !== 'string' || k.trim())
+      const img = solid.length === 1 && typeof solid[0] !== 'string' && solid[0].tag === 'img' ? solid[0] : null
+      if (img) {
+        this.closeLists()
+        this.closePre()
+        last.tag = 'figure'
+        last.kids = [img, h('figcaption', inline)]
+        return
+      }
+    }
+    this.para('p', inline)
+  }
+
   /** A further paragraph of the open list item. */
   itemPara(inline: Array<H | string>): boolean {
     const top = this.lists[this.lists.length - 1]
@@ -208,6 +229,8 @@ function styleKind(name: string): string | undefined {
   if (head) return `h${Math.min(3, Number(head[1]))}`
   if (n === 'title') return 'title'
   if (n === 'subtitle') return 'subtitle'
+  // Word's own Caption, pandoc's Image Caption
+  if (/^(?:image |figure |table )?caption$/.test(n)) return 'caption'
   if (/\bquote\b|^block text$|\bquotations?$/.test(n)) return 'quote'
   if (/\bcode\b|^source|preformatted|^plain text$|^macro text$|verbatim|^console\b/.test(n)) return 'code'
   return undefined
@@ -444,25 +467,14 @@ class DocxReader {
   /** One segment of a paragraph (a page break splits one) into the flow. */
   private place(inline: Array<H | string>, what: ReturnType<DocxReader['paraKind']>, flow: Flow): void {
     const kind = what.kind
-    if (kind === 'code' || (!what.list && !kind && this.allMono(inline, what.styleMono))) {
+    if (kind === 'code' || (!what.list && !kind && allMono(inline, what.styleMono))) {
       flow.code(plain(stripCode(inline)))
       return
     }
     if (what.list) { flow.item(what.list.level, what.list.ordered, inline); return }
+    if (kind === 'caption') { flow.caption(inline); return }
     const tag = kind === 'title' ? 'h1' : kind === 'subtitle' ? 'h2' : kind === 'quote' ? 'blockquote' : kind && /^h[1-3]$/.test(kind) ? kind : 'p'
     flow.para(tag, inline)
-  }
-
-  /** Every word of the paragraph is set in a monospace face: it is code. */
-  private allMono(inline: Array<H | string>, styleMono: boolean): boolean {
-    if (!plain(inline).trim()) return false
-    if (styleMono) return true
-    const walk = (nodes: Array<H | string>, code: boolean): boolean => nodes.every((n) => {
-      if (typeof n === 'string') return code || !n.trim()
-      if (n.tag === 'img' || n.tag === 'a') return false
-      return walk(n.kids, code || n.tag === 'code')
-    })
-    return walk(inline, false)
   }
 
   /** A paragraph's inline content, cut at page breaks. */
@@ -713,6 +725,18 @@ class DocxReader {
   }
 }
 
+/** Every word of the paragraph is set in a monospace face: it is code. */
+function allMono(inline: Array<H | string>, styleMono: boolean): boolean {
+  if (!plain(inline).trim()) return false
+  if (styleMono) return true
+  const walk = (nodes: Array<H | string>, code: boolean): boolean => nodes.every((n) => {
+    if (typeof n === 'string') return code || !n.trim()
+    if (n.tag === 'img' || n.tag === 'a') return false
+    return walk(n.kids, code || n.tag === 'code')
+  })
+  return walk(inline, false)
+}
+
 /** Pictures out of an inline run (into `into`), the rest kept. */
 function liftImages(nodes: Array<H | string>, into: H[]): Array<H | string> {
   const out: Array<H | string> = []
@@ -756,6 +780,8 @@ function oKind(st: OStyle): string | undefined {
   if (head) return `h${Math.min(3, Number(head[1]))}`
   if (n === 'title') return 'title'
   if (n === 'subtitle') return 'subtitle'
+  // the caption styles: LibreOffice's Caption and Figure, pandoc's FigureCaption
+  if (/^(?:image|figure|table|illustration)?\s*caption$|^(?:figure|illustration|drawing)$/.test(n)) return 'caption'
   if (/^quotations?$|\bquote\b/.test(n)) return 'quote'
   if (/preformatted|^source text$|\bcode\b/.test(n)) return 'code'
   return undefined
@@ -927,7 +953,9 @@ class OdtReader {
       kind = `h${Math.min(3, Math.max(1, lvl))}`
     }
     const inline = this.inline(p)
-    if (kind === 'code') flow.code(plain(stripCode(inline)))
+    // a paragraph set entirely in a monospace face is code, as in a .docx
+    if (kind === 'code' || (!kind && allMono(inline, false))) flow.code(plain(stripCode(inline)))
+    else if (kind === 'caption') flow.caption(inline)
     else {
       const tag = kind === 'title' ? 'h1' : kind === 'subtitle' ? 'h2' : kind === 'quote' ? 'blockquote' : kind && /^h[1-3]$/.test(kind) ? kind : 'p'
       flow.para(tag, inline)

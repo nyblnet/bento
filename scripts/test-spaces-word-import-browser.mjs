@@ -377,6 +377,46 @@ try {
     await closeReport()
   })
 
+  await section('edges: a caption, an empty document, a layout table, a scheme-less picture', async () => {
+    // a small .docx: a picture and its Caption paragraph, then nothing else
+    const mini = (body, styles = '', rels = '', media = []) => zip([
+      { name: '[Content_Types].xml', data: '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>' },
+      { name: '_rels/.rels', data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>` },
+      { name: 'word/document.xml', data: `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>` },
+      { name: 'word/_rels/document.xml.rels', data: `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rS" Type="${REL}/styles" Target="styles.xml"/>${rels}</Relationships>` },
+      { name: 'word/styles.xml', data: `<w:styles ${W}>${styles}</w:styles>` },
+      ...media,
+    ])
+    const pic = `<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="Picture 1" descr="Sales"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+    const captioned = mini(`${para('Figures', 'Heading1')}${pic}<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>${run('Figure 1: ')}${run('sales by region', '<w:i/>')}</w:p>`,
+      '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/></w:style>',
+      `<Relationship Id="rImg" Type="${REL}/image" Target="media/image1.png"/>`, [{ name: 'word/media/image1.png', data: png(40, 30, [20, 160, 60]) }])
+    await drop([{ name: 'Figures.docx', data: captioned }])
+    await report().waitFor()
+    const fig = await pageNamed('Figures')
+    const img = fig?.blocks.find((b) => b.type === 'image')
+    ok(img && /^asset:/.test(img.src) && img.caption === 'Figure 1: <em>sales by region</em>' && img.alt === 'Sales' && fig.blocks.length === 1,
+      `Word's Caption under a picture is that image block's caption, its marks kept, not a paragraph after it (${JSON.stringify(fig?.blocks.map((b) => [b.type, b.caption ?? b.html]))})`)
+    await closeReport()
+
+    await drop([{ name: 'Blank.docx', data: mini('<w:p/><w:sectPr/>') }])
+    await report().waitFor()
+    const blank = await pageNamed('Blank')
+    eq(blank?.blocks.map((b) => [b.type, b.html]), [['p', '']], 'an empty document is a page with one empty line to write on, not a page with nothing in it')
+    const line = await page.evaluate(() => [...document.querySelectorAll('[data-block-id]')].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.isContentEditable || !!e.querySelector('[contenteditable="true"]')))
+    eq(line, [true], 'and that one line is on screen, with a real box, editable')
+    await closeReport()
+
+    await drop([{ name: 'layout.html', type: 'text/html', data: te.encode('<html><head><title>Layout page</title></head><body><table><tr><td><p>Only text in a one-cell table</p></td></tr></table><p><img src="//cdn.example/pic.png" alt="CDN picture"></p></body></html>') }])
+    await report().waitFor()
+    const lay = await pageNamed('Layout page')
+    const text = await report().innerText()
+    ok(lay && !lay.blocks.some((b) => b.type === 'table') && !/table\(s\)/.test(text), `a one-cell layout table read as its text is not claimed as a table in the report\n        ${text.replace(/\n+/g, ' | ')}`)
+    ok(lay?.blocks.some((b) => /^<a href="https:\/\/cdn\.example\/pic\.png"[^>]*>CDN picture<\/a>$/.test(b.html ?? '')) && !/could not be opened/.test(text) && /Pictures from the web were kept as links/.test(text),
+      `a scheme-less //host picture is a web picture: a link, not a missing file (${JSON.stringify(lay?.blocks.map((b) => b.html))})`)
+    await closeReport()
+  })
+
   await section('a bomb and a traversal package are refused, and add nothing', async () => {
     const before = await snapshot()
     const bomb = zip([{ name: '[Content_Types].xml', data: '<x/>' }, { name: 'word/document.xml', data: new Uint8Array(24 * 1024 * 1024), deflate: true }])
