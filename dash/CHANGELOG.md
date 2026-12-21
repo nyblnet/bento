@@ -12,6 +12,25 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Protect sheets and ranges against accidental edits.** In the properties
+  panel's new Protection section: untick **Locked** on the cells people should
+  still fill in (every cell starts locked, as in Excel), then set **Protect
+  sheet** to *Block edits* (Excel's Protect Sheet: typing, paste, fill,
+  Delete, cut, sort, insert and formatting on a locked cell are refused with
+  Excel's message) or *Show a warning* (Google Sheets' warning mode: "You are
+  trying to edit a protected cell", with **Edit anyway**). **Protect range…**
+  fences an A1 range or a defined name with a description, in either mode,
+  on an unprotected sheet. A protected sheet wears a lock on its tab, and
+  **Show protected ranges** hatches every fenced cell. It is a guard against
+  mistakes and says so: there is no password (Excel's is not security
+  either), anyone who can edit the workbook can turn it off, builds before
+  this one ignore it (and edit freely), and a collaborator's edit is never
+  blocked on arrival. Format: `protect` and `protectedRanges` on the sheet,
+  `unlocked: true` on a cell — all optional, all round-tripped by older
+  builds.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
