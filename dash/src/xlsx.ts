@@ -71,6 +71,7 @@ import {
   nameText, translateCellFormula, validateDefinedName, type NameProblem,
 } from './cellformula.ts'
 import { FUNCTIONS } from './formula.ts'
+import { boundNames, fromXlsxFormula, toXlsxFormula } from './xlfn.ts'
 import { t } from './i18n.ts'
 import { TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
@@ -652,7 +653,8 @@ function readSheetCells(xml: string, shared: string[]): {
       if (fEl) {
         const kind = attr(fEl.a, 't') ?? ''
         const si = attr(fEl.a, 'si')
-        const body = unescapeXml(fEl.body)
+        // `_xlfn.XLOOKUP` → `XLOOKUP`, `_xlpm.x` → `x` (xlfn.ts)
+        const body = fromXlsxFormula(unescapeXml(fEl.body), FN_SET)
         if (kind === 'shared' && si !== undefined) {
           if (body) {
             masters.set(si, { f: body, row: rowIdx, col })
@@ -1331,18 +1333,22 @@ export function liveFormula(
     return { ok: false, why: 'it points at another sheet' }
   }
   if (/\[/.test(bare)) return { ok: false, why: 'it uses an external or table reference' }
+  // `x` in `LET(x, 2, x*3)` is the formula's own name, not the workbook's —
+  // and `f(4)` in `LET(f, LAMBDA(…), f(4))` calls it rather than a function.
+  const bound = /\b(?:LET|LAMBDA)\s*\(/i.test(bare) ? boundNames(src) : undefined
   CALL_RE.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = CALL_RE.exec(bare))) {
     const fn = m[1].toUpperCase()
-    if (!FN_SET.has(fn)) return { ok: false, why: `dash has no ${fn}() yet`, fn }
+    if (!FN_SET.has(fn) && !bound?.has(fn.toLowerCase())) return { ok: false, why: `dash has no ${fn}() yet`, fn }
   }
   // The fourth check. `mapNames` offers exactly the words that are neither a
   // reference, a call, nor part of somebody else's syntax; the walk is only
   // reading, so every word goes back unchanged.
   let unknown: string | undefined
   mapNames(src, (w) => {
-    if (unknown === undefined && !LITERAL_WORDS.has(w.toUpperCase()) && !known.has(w.toLowerCase())) {
+    if (unknown === undefined && !LITERAL_WORDS.has(w.toUpperCase()) && !known.has(w.toLowerCase()) &&
+      !bound?.has(w.toLowerCase())) {
       unknown = w
     }
     return w
@@ -2502,7 +2508,7 @@ function writeSheet(
         const cached = over && 'v' in over ? over.v : readCell(sheet.data[col.id], r)
         const cachedXml = cached === null || cached === undefined || cached === ''
           ? '' : cachedValue(cached, col.type)
-        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(body)}</f>${cachedXml}</c>`)
+        cells.push(`<c r="${ref}" s="${style}"><f>${escapeXml(toXlsxFormula(body))}</f>${cachedXml}</c>`)
         continue
       }
 
@@ -2541,7 +2547,7 @@ function writeSheet(
       const ref = `${colToLetters(i)}${rows + 2}`
       const range = `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`
       if (typeof spec === 'object' && typeof spec.f === 'string') {
-        cells.push(`<c r="${ref}" s="${colStyle[i]}"><f>${escapeXml(spec.f.replace(/^=/, ''))}</f></c>`)
+        cells.push(`<c r="${ref}" s="${colStyle[i]}"><f>${escapeXml(toXlsxFormula(spec.f.replace(/^=/, '')))}</f></c>`)
         return
       }
       const fn = AGG_FN[spec as string]
