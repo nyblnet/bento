@@ -74,6 +74,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-print.ts
 
+    - name: Type print-geometry rig
+      # Print shows windows onto the flow the editor measured, so the flow must
+      # have the same geometry on paper. type/src/mathcss.ts copies styles.css's
+      # formula rules into print; this holds the copy equal to its source, and
+      # pins that a display equation prints typeset rather than as TeX.
+      shell: bento-step {0}
+      run: node scripts/test-type-print-geometry.ts
+
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
       # roles, the document surface is never themed, and no chrome rule

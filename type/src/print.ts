@@ -32,6 +32,8 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { displayMathHtml } from './math.ts';
+import { printMathCss } from './mathcss.ts';
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -113,6 +115,19 @@ strong { font-weight: 600; }
 code { font: .88em/1 ui-monospace, SFMono-Regular, Menlo, monospace;
        background: #f1f0ec; padding: 1px 4px; border-radius: 3px; }
 a { color: #2d4a7a; text-decoration: none; }
+${printMathCss()}
+/* captions and references — styles.css "captions, numbering and
+   cross-references"; the caption's size and line-height are geometry, and
+   without them every line after a caption printed lower than it was paginated */
+figcaption { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; color: #3a3d44;
+             text-align: start; text-indent: 0; hyphens: none; break-before: avoid; }
+.t-cap-num { font-weight: 600; color: #1a1a1a; margin-inline-end: .35em; }
+.t-xref { white-space: nowrap; }
+/* the contents block — toc.ts emits its columns inline; these are the row box
+   and alignment styles.css gives it ("section numbers and the table of contents") */
+.t-toc { text-align: start; }
+.t-toc-e { color: #1a1a1a; padding: 1px 3px; margin-inline-end: -3px; }
+.t-toc-n, .t-toc-p, .t-secnum { color: #3a3d44; }
 sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a5200;
              vertical-align: super; padding: 0 1px; }
 .t-run { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
@@ -176,6 +191,14 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
       out.push(`<figure class="t-figure" data-id="${esc(b.id)}"${al}>` +
                (im ? `<img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}>` : '') +
                `</figure>`);
+    }
+    // A display formula prints TYPESET, exactly as render.ts renderBlock draws
+    // it — through the generic path below it printed its TeX source, at a
+    // height the editor never measured.
+    else if (tok.block.kind === 'math') {
+      const b = tok.block;
+      out.push(`<div class="t-mathblock" data-id="${esc(b.id)}" data-kind="math">` +
+               `${displayMathHtml(b.text)}</div>`);
     }
     else {
       const b = tok.block;
