@@ -61,6 +61,16 @@ jobs:
         # the shared field look and amber focus ring in light, dark and
         # OS-dark, never the UA's dress. "Also known as" shipped in it.
         run: node scripts/test-spaces-fields-browser.mjs
+      - name: Checkbox, url, email and phone fields in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a box ticked in a
+        # table cell, on a card (which moves column on a board grouped by
+        # it) and in the header strip — value and html in one commit, and
+        # ONE undo restores the pages' JSON exactly. A javascript: url typed
+        # into the picker is refused in place; a bare host is stored as
+        # https and opens with rel=noopener. No anchor anywhere leaves the
+        # http/https/mailto/tel allowlist, the reading view links the value
+        # and disables the box, and "New property" offers all ten types.
+        run: node scripts/test-spaces-field-types-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
