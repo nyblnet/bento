@@ -28,10 +28,11 @@ import {
   ITEM_TYPES, MAX_TEXT_ANSWER, OTHER_ID, otherKey, readAnswer,
   type Answer, type Answers, type Ending, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
-import { cleanAnswers, endingFor, fillVars, hasOther, ratingMax, scaleRange, validate, varsList, varsOf, visibleIds } from './logic.ts'
+import { cleanAnswers, endingFor, fillVars, hasOther, ratingMax, scaleRange, score, validate, varsList, varsOf, visibleIds } from './logic.ts'
 import { dateRange, isClosed } from './rules.ts'
 import { hasRecall, positions, resolveRecall, type RecallWords } from './recall.ts'
-import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { reviewList } from './quizreport.ts'
+import type { FillOpts, ItemScore, Problem, Submitted, Unmount } from './contract.ts'
 import { trustLine } from './trust.ts'
 import { printSheet, receiptSheet } from './print.ts'
 import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fillrules.ts'
@@ -1150,6 +1151,15 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     return [p]
   }
 
+  /** A practice quiz, question by question (quizreport.ts): the score's
+   *  detail, after the score line. Nothing when this copy grades nothing. */
+  function quizReview(review: { answers: Answers; per: Record<string, ItemScore> } | undefined): HTMLElement[] {
+    if (!review || !Object.keys(review.per).length) return []
+    const list = reviewList(doc, review.answers, review.per)
+    list.dataset.quizReview = ''
+    return [h('h2', 'fm-quiz-h', t('Question by question')), list]
+  }
+
   function showPreviewDone(end: Ending | undefined, vals: Record<string, number> | undefined, given: Answers): void {
     const box = h('div', 'fm-fill-done')
     const head = h('h1', 'fm-fill-title', doneTitle(end, vals, given))
@@ -1158,7 +1168,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const again = h('button', 'fm-btn', t('Start over'))
     again.type = 'button'
     again.addEventListener('click', startOver)
-    box.append(head, ...endingText(end, vals, given), h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    box.append(head, ...endingText(end, vals, given), h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')))
+    // the preview holds what a respondent would: a key only when it travels
+    const s = score(doc, given)
+    if (s) {
+      box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.got, max: s.max })),
+        ...quizReview({ answers: given, per: s.per }))
+    }
+    box.append(again)
     host.replaceChildren(box)
     head.focus()
   }
@@ -1249,6 +1266,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     receipt.append(t('Receipt:'), ' ', h('code', undefined, s.rid))
     box.append(receipt)
     if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
+    const review = quizReview(s.review)
 
     // This version has no server: the sealed response travels back by hand.
     box.append(h('h2', 'fm-fill-page', t('One more step')))
@@ -1301,7 +1319,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       more.append(print)
     }
     more.append(again)
-    box.append(acts, status, details, more)
+    box.append(acts, status, details, ...review, more)
     host.replaceChildren(box)
     head.focus()
   }

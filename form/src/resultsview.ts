@@ -22,7 +22,7 @@
 //      and it is never written into the document.
 
 import { t, locale } from './i18n.ts'
-import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
+import { OTHER_ID, formRev, questions, responseList, type Item, type Response } from './model.ts'
 import { FILTER_TYPES, counted, filterResponses, hasLanguageColumn, languageOf, perDay, summarize, summarizeVars, varHead, varMemo } from './results.ts'
 import type { VarSummary } from './results.ts'
 import { columns, donut, heatmap, slotClass, stacked } from './charts.ts'
@@ -31,10 +31,12 @@ import { headingOf } from './heading.ts'
 import { languageName } from './lang.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { openPresent } from './present.ts'
-import { cleanAnswer, hasOther, otherText } from './logic.ts'
-import { attachNode, attachSummary, attachText } from './resultsattach.ts'
+import { hasOther } from './logic.ts'
+import { attachNode, attachSummary } from './resultsattach.ts'
 import { ownerKeyLine } from './trust.ts'
-import type { ImportReport, ItemSummary, OptionCount, ResultsFilter, ResultsOpts, Unmount } from './contract.ts'
+import { answerText as answerWords } from './quizreport.ts'
+import { mostMissed, openScoreReport, rightRates, rightRateLine, type RightRate } from './quizresults.ts'
+import type { ImportReport, ItemScore, ItemSummary, OptionCount, ResultsFilter, ResultsOpts, Unmount } from './contract.ts'
 import { afterClosing } from './rules.ts'
 
 const TEXTS_SHOWN = 50
@@ -56,36 +58,9 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 
 const fmt = (n: number): string => n.toLocaleString(undefined, { maximumFractionDigits: 2 })
 
-export function answerText(item: Item, r: Response): string {
-  const all: unknown = r.answers
-  if (!all || typeof all !== 'object' || !Object.hasOwn(all, item.id)) return ''
-  const a: unknown = (all as Record<string, unknown>)[item.id]
-  const one = (v: unknown): string => {
-    if (OPTION_TYPES.includes(item.type) && v === OTHER_ID) {
-      const text = otherText(item, all)
-      return text === undefined ? t('Other') : t('Other: {text}', { text })
-    }
-    return OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
-  }
-  if (item.type === 'signature' || item.type === 'file') return attachText(item, r)
-  if (item.type === 'yesno' || item.type === 'consent') return a === 'yes' ? t('Yes') : a === 'no' ? t('No') : ''
-  if (item.type === 'ranking') {
-    // an order that is not a full one is not an answer (logic.ts), so it is not shown as one
-    const order = cleanAnswer(item, a)
-    return Array.isArray(order) ? order.map((id, i) => `${i + 1}. ${optionLabel(item, id)}`).join('\n') : ''
-  }
-  if (item.type === 'matrix') {
-    const grid = cleanAnswer(item, a)
-    if (!grid || typeof grid !== 'object' || Array.isArray(grid)) return ''
-    return (item.rows ?? []).filter((row) => Object.hasOwn(grid, row.id)).map((row) => {
-      const x = grid[row.id]
-      return `${row.label}: ${(Array.isArray(x) ? x : [x]).map((id) => optionLabel(item, id)).join(', ')}`
-    }).join('\n')
-  }
-  if (Array.isArray(a)) return a.map(one).join(', ')
-  if (typeof a === 'string' || typeof a === 'number') return one(a)
-  return ''
-}
+/** A response's answer as words (quizreport.ts answerText: one builder for
+ *  Results, the receipt and the score report). */
+export const answerText = (item: Item, r: Response): string => answerWords(item, r.answers)
 
 export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
   const store = o.store
@@ -530,11 +505,13 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     return sec
   }
 
-  function summarySection(s: ItemSummary): HTMLElement {
+  function summarySection(s: ItemSummary, rates?: Map<string, RightRate>): HTMLElement {
     const sec = h('section', 'fm-res-q')
     const head = h('h3', 'fm-res-q-h', headingOf(store.doc, s.item, t('Untitled question')))
     head.dir = 'auto'
     sec.append(head, h('p', 'fm-res-dim', t('{n} answered', { n: s.answered })))
+    const rate = rates?.get(s.item.id)
+    if (rate) sec.append(rightRateLine(rate))
     if (!s.answered) return sec
     if (s.item.type === 'signature' || s.item.type === 'file') sec.append(...attachSummary(s.item, counted(store.doc, filter), SHOWN_ATTACH))
 
@@ -670,7 +647,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     return sec
   }
 
-  const scoreOf = (r: Response): { got: number; max: number } | null => {
+  const scoreOf = (r: Response): { got: number; max: number; per?: Record<string, ItemScore> } | null => {
     try { return o.scoreOf(r) } catch { return null }
   }
 
@@ -686,8 +663,10 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     }
     const time = timelineSection(rs)
     if (time) out.push(time)
+    // each response graded once, for the average and the right rates alike
+    const graded = doc.quiz?.on ? rs.map(scoreOf) : []
     if (doc.quiz?.on) {
-      const scores = rs.map(scoreOf).filter((x): x is { got: number; max: number } => !!x)
+      const scores = graded.filter((x): x is { got: number; max: number } => !!x)
       if (scores.length) {
         const got = scores.reduce((a, x) => a + x.got, 0) / scores.length
         const max = scores.reduce((a, x) => Math.max(a, x.max), 0)
@@ -702,7 +681,10 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       const parts = [...by].sort((a, b) => b[1] - a[1]).map(([l, n]) => `${l ? languageName(l, locale()) : t('Not recorded')}: ${n}`)
       out.push(h('p', 'fm-res-dim fm-res-langs', t('Answered in: {list}', { list: parts.join(' · ') })))
     }
-    for (const s of summarize(doc, filter)) out.push(summarySection(s))
+    const rates = doc.quiz?.on ? rightRates(graded) : undefined
+    const missed = rates ? mostMissed(doc, rates) : null
+    if (missed) out.push(missed)
+    for (const s of summarize(doc, filter)) out.push(summarySection(s, rates))
     const vars = summarizeVars(doc, filter)
     if (vars.length) {
       out.push(h('h2', 'fm-res-q-h fm-res-calc-h', t('Calculations')))
@@ -768,7 +750,20 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       }
       if (scores.size) {
         const s = scores.get(r.rid)
-        tr.append(h('td', undefined, s ? t('{got} of {max}', { got: fmt(s.got), max: fmt(s.max) }) : ''))
+        const cell = h('td', 'fm-res-cell-score', s ? t('{got} of {max}', { got: fmt(s.got), max: fmt(s.max) }) : '')
+        if (s) {
+          const rep = h('button', 'fm-btn fm-res-report', t('Score report…'))
+          rep.type = 'button'
+          rep.dataset.k = `report:${r.rid}`
+          rep.setAttribute('aria-label', t('Score report for the response submitted {when}', { when }))
+          rep.addEventListener('click', () => {
+            const live = store.doc.responses?.[r.rid]
+            const now = live && scoreOf(live)
+            if (live && now) openScoreReport(store.doc, live, now, o.saveScoreReport ? () => o.saveScoreReport?.(live) : undefined)
+          })
+          cell.append(rep)
+        }
+        tr.append(cell)
       }
 
       const test = h('input')

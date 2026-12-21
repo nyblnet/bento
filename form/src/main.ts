@@ -25,6 +25,7 @@ import './calc.css'
 import './a11y.css'
 import './attach.css'
 import './recall.css'
+import './quiz.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import './history.css'
@@ -65,6 +66,7 @@ import { mountFill } from './fill.ts'
 import { prefillAnswers, readFragment } from './recall.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
+import { scoreReportHtml } from './quizreport.ts'
 import { passwordGate, passwordFeature } from './password.ts'
 import { buildFormPreview } from './preview.ts'
 import { blankSheet, printSheet } from './print.ts'
@@ -256,7 +258,9 @@ function fillOpts(doc: FormDoc, preview: boolean, content?: ContentPicker | null
       const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
       const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
-      return { envelope, code: encodeCode(envelope), rid, at: payload.at, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
+      // the question by question review never stays on a collector: the next person would see it
+      const review = s && doc.copy !== 'collector' ? { review: { answers, per: s.per } } : {}
+      return { envelope, code: encodeCode(envelope), rid, at: payload.at, ...(s ? { score: { got: s.got, max: s.max }, ...review } : {}) }
     },
     saveResponseFile: (s: Submitted): void => {
       downloadFile(encodeFile(s.envelope), `${fileBase(doc.title)} response${RESPONSE_FILE_EXT}`)
@@ -947,9 +951,13 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     },
     get filter(): ResultsFilter { return resultsFilter },
     onFilter: (f: ResultsFilter): void => { resultsFilter = f },
-    scoreOf: (r: Response): { got: number; max: number } | null => {
+    scoreOf: (r: Response) => scoreAnswers(store.doc, r.answers),
+    saveScoreReport: (r: Response): void => {
       const s = scoreAnswers(store.doc, r.answers)
-      return s ? { got: s.got, max: s.max } : null
+      if (!s) return
+      const at = Number.isFinite(r.at) ? new Date(r.at) : null
+      const stamp = at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}${String(at.getSeconds()).padStart(2, '0')}` : r.rid.slice(-6)
+      downloadFile(scoreReportHtml(store.doc, r, s), `${fileBase(store.doc.title)} score report ${stamp}.html`)
     },
   }
 

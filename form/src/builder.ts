@@ -20,7 +20,7 @@ import { t } from './i18n.ts'
 import { MAX_FILE_BYTES, acceptList, parseAccept } from './attach.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, PATTERN_MAX,
-  MAX_ENDINGS, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, isSafeId, newItem, uid,
+  KEY_FIELDS, MAX_ENDINGS, MAX_FEEDBACK, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, isSafeId, newItem, uid,
   ADD_ANSWER_TYPES, ADD_KEYS, MAX_ADD, MAX_VARS, varOfRef, varRef,
   type Adds, type Cond, type CondOp, type Ending, type Item, type ItemType, type Option, type Page, type ShowIf, type Var,
 } from './model.ts'
@@ -103,7 +103,7 @@ function retype(item: Item, type: ItemType): void {
   dropRules(item)
   if (type !== 'file') { delete item.accept; delete item.maxSize }
   if (type === 'note') delete item.required
-  if (!GRADED.includes(type)) { delete item.points; delete item.correct }
+  if (!GRADED.includes(type)) for (const k of KEY_FIELDS) delete item[k]
   // what an answer adds belongs to the kind of answer
   if (type !== 'yesno') { delete item.addYes; delete item.addNo }
   if (!ADD_ANSWER_TYPES.includes(type)) delete item.addAnswer
@@ -1264,6 +1264,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       }))
       box.append(field(t('Accepted answers (comma separated)'), accepted))
     }
+    box.append(...feedbackFields(item))
     return box
   }
 
@@ -1476,6 +1477,19 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     const wrap = h('div')
     wrap.append(box, h('p', 'fm-build-hint', t('Files travel inside the sealed response, so keep them small: a signed page, a photo, a short PDF.')))
     return wrap
+  }
+
+  /** What the person answering is told, right or wrong. It travels with the
+   *  key: on the done page of a practice quiz, in a graded quiz's score report. */
+  function feedbackFields(item: Item): HTMLElement[] {
+    return (['feedbackRight', 'feedbackWrong'] as const).map((k) => {
+      const ta = textArea(`${item.id}|${k}`, item[k] ?? '', (v) => edit(() => {
+        if (v.trim()) item[k] = v
+        else delete item[k]
+      }))
+      ta.maxLength = MAX_FEEDBACK
+      return field(k === 'feedbackRight' ? t('Feedback when right') : t('Feedback when wrong'), ta, 'fm-build-feedback')
+    })
   }
 
   function card(page: Page, idx: number, order: Item[], upTo: number, lastOfAll: boolean, firstOfAll: boolean, full: boolean): HTMLElement {

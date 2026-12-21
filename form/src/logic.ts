@@ -600,6 +600,12 @@ function isRight(item: Item, key: string[], a: Answer | undefined): boolean {
   return key.some((c) => norm(c) === norm(a))
 }
 
+/** What the author wrote for this outcome, when they wrote anything. */
+function feedbackOf(item: Item, right: boolean): string | undefined {
+  const v: unknown = right ? item.feedbackRight : item.feedbackWrong
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined
+}
+
 /** Grade the answers against the key in the document. null when the quiz is
  *  off or this copy carries no key (a form copy without instant feedback). */
 export function score(doc: FormDoc, answers: Answers): Score | null {
@@ -617,6 +623,8 @@ export function score(doc: FormDoc, answers: Answers): Score | null {
       const points = typeof item.points === 'number' && Number.isFinite(item.points) && item.points >= 0 ? item.points : 1
       const right = isRight(item, key, known.get(item.id)?.value)
       per[item.id] = { got: right ? points : 0, max: points, right }
+      const said = feedbackOf(item, right)
+      if (said) per[item.id].feedback = said
       got += right ? points : 0
       max += points
     }

@@ -26,7 +26,7 @@
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
-  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
+  KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
@@ -202,6 +202,37 @@ H('respondentCopy: the one place a form copy is made')
   ok(!J(fb).includes(PRIV) && !J(fb).includes('SECRET-ANSWER'), 'and the private key and responses still do not')
   const off = respondentCopy(owner({ quiz: { on: false, feedback: true } }))!
   ok(!J(off).includes('"correct"'), 'feedback without the quiz on does not carry the key')
+}
+
+H('quiz feedback travels exactly as the answer key does')
+{
+  const withFb = (quiz: Record<string, unknown>): FormDoc => {
+    const d = owner({ quiz })
+    Object.assign(d.pages[0].items[1], { feedbackRight: 'FB-RIGHT-blue', feedbackWrong: 'FB-WRONG-<b>red</b>' })
+    return d
+  }
+  const graded = J(respondentCopy(withFb({ on: true }))!)
+  ok(!graded.includes('FB-RIGHT') && !graded.includes('FB-WRONG') && !graded.includes('"feedbackRight"') && !graded.includes('"feedbackWrong"'),
+    'a graded quiz: neither feedback text appears anywhere in the form copy')
+  const practice = respondentCopy(withFb({ on: true, feedback: true }))!
+  ok(practice.pages[0].items[1].feedbackRight === 'FB-RIGHT-blue' && practice.pages[0].items[1].feedbackWrong === 'FB-WRONG-<b>red</b>',
+    'a practice quiz: the feedback travels with the key, unchanged')
+  ok(!J(respondentCopy(withFb({ on: false, feedback: true }))!).includes('FB-RIGHT'), 'quiz off: the feedback stays home too')
+  const plain = owner()
+  ok(await formRev(withFb({ on: true })) === await formRev(plain), 'feedback is not part of the revision: adding it orphans no response')
+  ok(await formRev(respondentCopy(withFb({ on: true }))!) === await formRev(withFb({ on: true })), 'graded owner file and its form copy still agree on the revision')
+  ok(KEY_FIELDS.includes('feedbackRight') && KEY_FIELDS.includes('feedbackWrong'), 'KEY_FIELDS names both feedback fields')
+
+  // the load repairs: a non-string goes, an over-long text is cut, both reported
+  const d = owner()
+  Object.assign(d.pages[0].items[1], { feedbackRight: 42, feedbackWrong: 'x'.repeat(MAX_FEEDBACK + 10) })
+  const r = parseDoc(J(d))
+  ok(r.ok && !Object.hasOwn(r.doc.pages[0].items[1], 'feedbackRight') && r.repaired.includes('page 1 item 2: feedbackRight'), 'a non-string feedback is dropped and reported')
+  ok(r.ok && r.doc.pages[0].items[1].feedbackWrong?.length === MAX_FEEDBACK && r.repaired.includes('page 1 item 2: feedbackWrong'), 'an over-long feedback is cut to MAX_FEEDBACK and reported')
+  const fine = owner()
+  Object.assign(fine.pages[0].items[1], { feedbackRight: 'Yes!' })
+  const rf = parseDoc(J(fine))
+  ok(rf.ok && rf.doc.pages[0].items[1].feedbackRight === 'Yes!' && !rf.repaired.some((x) => x.includes('feedback')), 'a well-formed feedback loads untouched')
 }
 
 H('respondentCopy when the owner-only fields are ABSENT')

@@ -18934,3 +18934,19 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
 - **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
   (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
   response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
+## 2026-12-21 — bento/form: quiz feedback travels exactly as the answer key does
+
+- **Owner: bento/form.** Additive format fields on a quiz item: `feedbackRight?: string` and `feedbackWrong?:
+  string` (plain author text, at most `MAX_FEEDBACK` = 2000 characters; a non-string is dropped and an
+  over-long one cut on load, both reported as repairs). No new top-level field; no `quiz.release` (practice =
+  `quiz.feedback: true` already means "the key travels and the respondent sees the result at once").
+- **One list, `KEY_FIELDS`** (`correct`, `points`, `feedbackRight`, `feedbackWrong`) in form/src/model.ts.
+  `respondentCopy()` strips all of it when the key does not travel (still the one place, rule 2), and
+  `revisionText()` leaves all of it out, so adding or editing feedback never orphans a collected response.
+- **Older builds.** An older build keeps the fields as unknown data (rule 5) but does not know they are
+  owner-only: a graded form copy saved FROM an older build carries the feedback text (never the key), and its
+  revision includes it. Save graded form copies from this build or later.
+- **Releasing scores offline.** A graded quiz's results stay in the owner file. "Score report…" per response
+  saves a static HTML page for that one response: built with DOM calls and serialized (all text escaped), no
+  script, no handler, CSP `default-src 'none'; style-src 'unsafe-inline'`. It is not a bento document and
+  carries no docId; it is a printout the owner hands to one person.

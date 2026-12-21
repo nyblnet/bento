@@ -222,6 +222,17 @@ bento/form has not been released yet.
   form copy now shows the same key fingerprint at its foot, so the people
   answering can check the form is the owner's. No format change.
 
+- **Quiz feedback and score reports.** A quiz question gains "Feedback when
+  right" and "Feedback when wrong" (new item fields `feedbackRight` /
+  `feedbackWrong`, which travel exactly as the answer key does). A practice
+  quiz's done page now goes over the answers question by question after the
+  score: right or wrong (a mark and a word), the answer given, the right
+  answer when it was wrong, the points and the feedback. For a graded quiz the
+  owner's Responses table gains "Score report…" per response: a printable
+  sheet that "Save score report" writes as a small static HTML file with no
+  script, holding that one response, to hand back to the person who answered.
+  The Summary names the most missed questions and says under each graded one
+  how often it was answered right.
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

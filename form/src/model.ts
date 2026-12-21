@@ -30,8 +30,9 @@
 //   3. LOGIC IS DATA. Conditions are plain objects (logic.ts evaluates them);
 //      nothing in a document is ever code.
 //   4. THE REVISION (`formRev`) names the question set a response answered.
-//      It is computed over what EVERY copy holds (no answer key, no keys, no
-//      responses, no sealed envelopes), so all three agree on it.
+//      It is computed over what EVERY copy holds (no answer key or feedback,
+//      KEY_FIELDS; no keys, no responses, no sealed envelopes), so all three
+//      agree on it.
 //   5. Unknown fields are preserved: a newer build's document survives a
 //      round trip through this one.
 //   6. `sealed` IS CIPHERTEXT, ON A COLLECTOR ONLY. Exact-shape envelopes for
@@ -193,6 +194,10 @@ export interface Item {
   addAnswer?: Adds
   /** Rule 8: this item's words in other content languages. */
   tr?: Record<string, ItemTr>
+  /** Quiz, travels exactly as `correct` does: what the person answering is
+   *  told when this item is right / wrong. Plain text, at most MAX_FEEDBACK. */
+  feedbackRight?: string
+  feedbackWrong?: string
   [extra: string]: unknown
 }
 
@@ -416,6 +421,8 @@ export const MAX_ENDINGS = 20
  *  option or factor adds (either way). */
 export const MAX_VARS = 20
 export const MAX_ADD = 1e9
+/** A quiz item's feedback text (feedbackRight / feedbackWrong). */
+export const MAX_FEEDBACK = 2000
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
@@ -624,6 +631,12 @@ export function parseDoc(text: string): ParseResult {
         if (typeof item.type !== 'string') { item.type = 'note'; repaired.push(`${where}: type`) }
       }
       if (typeof item.label !== 'string') { item.label = ''; repaired.push(`${where}: label`) }
+      for (const k of ['feedbackRight', 'feedbackWrong'] as const) {
+        const v: unknown = item[k]
+        if (v === undefined) continue
+        if (typeof v !== 'string') { delete item[k]; repaired.push(`${where}: ${k}`) }
+        else if (v.length > MAX_FEEDBACK) { item[k] = v.slice(0, MAX_FEEDBACK); repaired.push(`${where}: ${k}`) }
+      }
       // the lists a type cannot work without: unique safe ids, text labels
       const list = (key: 'options' | 'rows', word: string, stem: string): void => {
         if (!Array.isArray(item[key])) { item[key] = []; repaired.push(`${where}: ${key}`) }
@@ -830,6 +843,11 @@ function repairLanguages(doc: FormDoc, repaired: string[]): void {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
+/** The answer key: the item fields a graded quiz keeps in the owner file, and
+ *  a practice quiz (keyTravels) lets travel. respondentCopy removes them and
+ *  revisionText leaves them out, both from this one list. */
+export const KEY_FIELDS = ['correct', 'points', 'feedbackRight', 'feedbackWrong'] as const
+
 /** Whether the answer key may travel in the form copy. */
 export const keyTravels = (doc: FormDoc): boolean => !!doc.quiz?.on && !!doc.quiz.feedback
 
@@ -849,7 +867,7 @@ export function respondentCopy(doc: FormDoc): FormDoc | null {
   copy.collect = { v: 1, pub: doc.collect.pub }
   copy.copy = 'form'
   if (!keyTravels(doc)) {
-    for (const page of copy.pages) for (const item of page.items) { delete item.correct; delete item.points }
+    for (const page of copy.pages) for (const item of page.items) for (const k of KEY_FIELDS) delete item[k]
   }
   delete copy.readonly
   delete copy.template
@@ -916,7 +934,9 @@ export function revisionText(doc: FormDoc): string {
     return {
       ...page,
       items: p.items.map((i) => {
-        const { correct: _c, points: _p, addYes: _y, addNo: _n, addAnswer: _a, tr: _tr, ...rest } = i
+        const { addYes: _y, addNo: _n, addAnswer: _a, tr: _tr, ...rest } = i
+        const kept: Record<string, unknown> = rest
+        for (const k of KEY_FIELDS) delete kept[k]
         if (Array.isArray(rest.options)) rest.options = rest.options.map((o) => { if (!isObj(o)) return o; const { add: _d, ...r } = o; return r as Option })
         return rest
       }),

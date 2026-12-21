@@ -52,6 +52,7 @@ import type { Store } from './store.ts'
 //   score(doc, answers): Score | null
 //       null when the quiz is off or the document carries no answer key.
 //       A ranking and a matrix are never right: they have no key to match.
+//       Each graded item's entry carries the feedback text for its outcome.
 //   lint(doc): Lint[]
 //       what the builder warns about: a question with no label, a choice,
 //       ranking or matrix with fewer than two options, a matrix with no rows,
@@ -95,7 +96,14 @@ export type ProblemCode =
   | 'badFile' | 'fileType' | 'fileTooLarge' | 'filesTooLarge'
 export interface Problem { item: string; code: ProblemCode }
 
-export interface ItemScore { got: number; max: number; right: boolean }
+export interface ItemScore {
+  got: number
+  max: number
+  right: boolean
+  /** the author's feedbackRight / feedbackWrong for this outcome, trimmed;
+   *  absent when they wrote none (or this copy does not carry it) */
+  feedback?: string
+}
 export interface Score { got: number; max: number; per: Record<string, ItemScore> }
 
 /** badPattern: a text question's `pattern` does not compile, or has a shape
@@ -288,6 +296,9 @@ export interface Submitted {
   /** every calculated variable's value for these answers (varsOf); set by
    *  fill mode itself, for the `{{var:…}}` tokens of the screen after Submit */
   vars?: Record<string, number>
+  /** set with `score`, never from a collector: what the done page goes over
+   *  question by question. Memory only, like the rest of this object. */
+  review?: { answers: Answers; per: Record<string, ItemScore> }
 }
 
 export interface FillOpts {
@@ -371,8 +382,11 @@ export interface ResultsOpts {
   onFilter?(filter: ResultsFilter): void
   /** The filter to start with (the last one this window showed). */
   filter?: ResultsFilter
-  /** Grade one response, when the owner file has an answer key. */
-  scoreOf(r: Response): { got: number; max: number } | null
+  /** Grade one response, when the owner file has an answer key. `per` is
+   *  the item by item detail (logic.ts score). */
+  scoreOf(r: Response): { got: number; max: number; per?: Record<string, ItemScore> } | null
+  /** Download one response's score report: a static HTML file (quizreport.ts). */
+  saveScoreReport?(r: Response): void
 }
 
 /** Every view is mounted into an element and torn down by the function it
