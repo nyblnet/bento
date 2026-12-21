@@ -184,10 +184,16 @@ const show = (b: CellBox): string => `${addr(b.top, b.left)}:${addr(b.bottom, b.
 
 // ---- 2. the work is linear
 {
-  const counted = (cells: Record<string, CanvasCell>): { v: CanvasView; reads: () => number } => {
+  // A read budget, past which the proxy throws: a quadratic scan fails here
+  // in a moment instead of running for minutes.
+  const OVER = new Error('read budget exceeded')
+  const counted = (cells: Record<string, CanvasCell>, budget = Infinity): { v: CanvasView; reads: () => number } => {
     let n = 0
     const proxy = new Proxy(cells, {
-      get(t, k, rcv) { if (typeof k === 'string') n++; return Reflect.get(t, k, rcv) },
+      get(t, k, rcv) {
+        if (typeof k === 'string' && ++n > budget) throw OVER
+        return Reflect.get(t, k, rcv)
+      },
     })
     return { v: { cells: proxy, computed: new Map() }, reads: () => n }
   }
@@ -208,20 +214,23 @@ const show = (b: CellBox): string => `${addr(b.top, b.left)}:${addr(b.bottom, b.
   say(oldReads > 1_000_000, `the old scan was quadratic there (${oldReads} reads for 4000 cells)`)
 
   // the reviewer's sheet itself
-  const big = counted(beside(20_000))
+  const region = (v: CanvasView): CellBox | null => {
+    try { return currentRegion(v, { row: 0, col: 0 }) } catch (e) { if (e === OVER) return null; throw e }
+  }
+  const big = counted(beside(20_000), 8 * 40_000)
   const t0 = performance.now()
-  const box = currentRegion(big.v, { row: 0, col: 0 })
+  const box = region(big.v)
   const ms = performance.now() - t0
-  say(show(box) === 'A1:A20000', `20k rows beside a formatted blank column: the region is ${show(box)}`)
+  say(!!box && show(box) === 'A1:A20000', `20k rows beside a formatted blank column: the region is ${box ? show(box) : 'not found within 8 reads per cell'}`)
   say(big.reads() <= 8 * 40_000, `…in ${big.reads()} reads of a 40k-cell map (at most 8 per cell; ${ms.toFixed(0)} ms)`)
 
   // a full 50k x 10 block with a blank column before a far cell: every ring is read about once
   const grid: Record<string, CanvasCell> = {}
   for (let r = 1; r <= 50_000; r++) for (const c of 'ABCDEFGHIJ') grid[c + r] = { v: r }
   grid.L1 = { v: 1 }
-  const g = counted(grid)
-  const gb = currentRegion(g.v, { row: 0, col: 0 })
-  say(show(gb) === 'A1:J50000', `a 50k x 10 block beside a blank K: the region is ${show(gb)}`)
+  const g = counted(grid, 8 * 500_001)
+  const gb = region(g.v)
+  say(!!gb && show(gb) === 'A1:J50000', `a 50k x 10 block beside a blank K: the region is ${gb ? show(gb) : 'not found within 8 reads per cell'}`)
   say(g.reads() <= 8 * 500_001, `…in ${g.reads()} reads of a 500k-cell map (at most 8 per cell)`)
 }
 
