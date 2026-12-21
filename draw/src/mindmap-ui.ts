@@ -25,7 +25,7 @@ import './mindmap.css'
 import { t } from './i18n.ts'
 import type { Store } from './store.ts'
 import type { Canvas } from './canvas.ts'
-import { isEdge, itemOf, uid, type Item } from './model.ts'
+import { isEdge, itemOf, shapeBounds, uid, type Item } from './model.ts'
 import { addChild, addSibling, fitTopic, isTopic, mapOf, newRoot, parentOf, type Added } from './mindmap.ts'
 
 export interface MindUi {
@@ -115,8 +115,9 @@ export function wireMindMap(o: { store: Store; canvas: Canvas; toast: (msg: stri
     const it = one()
     const show = !!it && isTopic(it) && it.locked !== true && !store.readOnly && canvas.tool.t === 'select' && !editor()
     if (!show) { btn.hidden = true; return }
-    const s = it
-    const dir = mapOf(store.page, s.id)?.dir ?? 'LR'
+    // the box it is drawn in, so a turned topic's button stays outside it
+    const s = shapeBounds(it)
+    const dir = mapOf(store.page, it.id)?.dir ?? 'LR'
     const out = 38
     const c = canvas.toScreen({ x: s.x + s.w / 2, y: s.y + s.h / 2 })
     const z = canvas.cam.z

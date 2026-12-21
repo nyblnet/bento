@@ -23,17 +23,23 @@
 //      another order lays out the same; a map that is not a tree, or has a
 //      locked topic, moves nothing but the new topic; a frame cannot take a
 //      child; colours: one per main branch, inherited below; a long label
-//      widens its topic and the map makes room.
+//      widens its topic and the map makes room; a turned topic is laid out
+//      by the box it is drawn in; a child never inherits free text (which the
+//      canvas deletes while empty) or a kind this build does not know; a
+//      label that keeps its topic's size moves no topic the user placed.
 //
 // Mutations, each run: take the children in input order (no sort) -> 2, 3
 // and 5 go red; lay out a map with a locked topic -> 5 goes red; skip the
-// contour separation -> 1, 2, 3 and 5 go red.
+// contour separation -> 1, 2, 3 and 5 go red; lay out by the upright w and h
+// -> 5 goes red (the turned topic); inherit the parent's kind as it is -> 5
+// goes red; lay out after every fit, whether or not the size changed -> 5
+// goes red.
 //
 // Node 22+; no DOM.
 
 import { tree, type Dir, type LEdge, type TNode } from '../draw/src/layout.ts'
 import { addChild, addSibling, fitTopic, isTopic, layoutMap, mapOf, newRoot, parentOf } from '../draw/src/mindmap.ts'
-import { isEdge, isShape, type Edge, type Page, type Shape } from '../draw/src/model.ts'
+import { isEdge, isShape, shapeBounds, type Edge, type Page, type Shape } from '../draw/src/model.ts'
 import { estimate } from '../draw/src/svg.ts'
 
 let checks = 0, failures = 0
@@ -230,6 +236,16 @@ H('5. mind map edits')
   ok(by('t4').w === 320 && by('t4').h > 40, `past the widest, it wraps and grows taller (${by('t4').w}×${by('t4').h})`)
   eq(overlaps(page.shapes.filter(isShape).map((s) => [s.id, { x: s.x, y: s.y, w: s.w, h: s.h }] as [string, Box])), [], 'after the label grew, still no overlaps')
   ok(!fitTopic(page, 't4', estimate), 'fitting again changes nothing')
+  // a map arranged by hand is not put back by a label that keeps its topic's size
+  by('t1').text = 'Trip'
+  fitTopic(page, 't1', estimate)
+  const t6 = by('t6'), was6 = { x: t6.x, y: t6.y }
+  t6.x += 200; t6.y += 300
+  by('t1').text = 'Tour'
+  const handMade = JSON.stringify(page.shapes)
+  ok(!fitTopic(page, 't1', estimate) && by('t6').x === was6.x + 200 && by('t6').y === was6.y + 300, 'retyping a label that keeps its size moves no topic the user placed')
+  ok(JSON.stringify(page.shapes) === handMade, '...and changes nothing at all')
+  layoutMap(page, 't1')
 
   // not a tree: a second branch into t3. Only the new topic is placed.
   page.shapes.push({ id: 'x1', kind: 'edge', from: { el: 't6', x: 0, y: 0 }, to: { el: 't3', x: 0, y: 0 } } as Edge)
@@ -287,6 +303,32 @@ H('5. mind map edits')
   const R5 = p5.shapes.find((s) => s.id === 'R') as Shape
   ok(m5.dir === 'RL' && p5.shapes.filter(isShape).every((s) => s.id === 'R' || s.x + s.w < R5.x)
     && p5.shapes.filter(isEdge).every((x) => x.from.side === 'left' && x.to.side === 'right'), 'children dragged to the left: the map grows left, glued left to right')
+
+  // a turned topic is laid out by the box it is drawn in (shapeBounds), so a
+  // tall, turned topic does not reach into its neighbours
+  const p6: Page = { id: 'u', name: 'U', shapes: [] }
+  p6.shapes.push(newRoot(p6, 'R', 0, 0))
+  addChild(p6, 'R', { topic: 'y1', edge: 'q1' })
+  addChild(p6, 'R', { topic: 'y2', edge: 'q2' })
+  const y1 = p6.shapes.find((s) => s.id === 'y1') as Shape
+  y1.w = 200; y1.rot = 90
+  addChild(p6, 'R', { topic: 'y3', edge: 'q3' })
+  const drawn = p6.shapes.filter(isShape).map((s) => [s.id, shapeBounds(s)] as [string, Box])
+  eq(overlaps(drawn), [], 'a topic turned on its side takes the room it is drawn in: nothing overlaps on the page')
+  ok(p6.shapes.filter(isShape).every((s) => Number.isInteger(s.x) && Number.isInteger(s.y)), '...and every corner is a whole pixel')
+  eq(layoutMap(p6, 'R'), 0, '...and a second layout moves nothing')
+
+  // a child never takes a kind it could vanish as, or one this build does not draw
+  const p7: Page = { id: 'v', name: 'V', shapes: [] }
+  p7.shapes.push(newRoot(p7, 'R', 0, 0))
+  addChild(p7, 'R', { topic: 'n1', edge: 'o1' })
+  addChild(p7, 'R', { topic: 'n2', edge: 'o2' })
+  addChild(p7, 'R', { topic: 'n3', edge: 'o3' })
+  ;(p7.shapes.find((s) => s.id === 'n1') as Shape).kind = 'text'
+  ;(p7.shapes.find((s) => s.id === 'n2') as Shape).kind = 'hologram'
+  ;(p7.shapes.find((s) => s.id === 'n3') as Shape).kind = 'diamond'
+  const kinds = ['n1', 'n2', 'n3'].map((id) => { const got = addChild(p7, id, { topic: `${id}c`, edge: `${id}e` })!.id; return (p7.shapes.find((s) => s.id === got) as Shape).kind })
+  eq(kinds, ['round', 'round', 'diamond'], 'under free text, or a kind from a newer build, a child is a rounded rectangle; any other kind is inherited')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

@@ -27,7 +27,7 @@
 import { isEdge, isShape, shapeBounds, type Edge, type Page, type Shape, type Side } from './model.ts'
 import { tree, type Dir, type LEdge, type TNode } from './layout.ts'
 import { freeSpot } from './tidy.ts'
-import { lookOf, textBoxOf } from './kinds.ts'
+import { KINDS, lookOf, textBoxOf } from './kinds.ts'
 import { LINE_HEIGHT, wrapLines, type Measure } from './svg.ts'
 
 /** The key that makes a shape a topic. */
@@ -138,15 +138,19 @@ export function layoutMap(page: Page, id: string): number {
   const m = mapOf(page, id)
   if (!m || !m.isTree || !m.free) return -1
   const by = new Map(m.topics.map((s) => [s.id, s]))
-  const root = by.get(m.root)!
-  const nodes: TNode[] = m.topics.map((s) => ({ id: s.id, w: Math.ceil(s.w), h: Math.ceil(s.h), at: across(s, m.dir) }))
+  // laid out by the box each topic covers on the page: a turned topic takes
+  // the room it is drawn in, not the room it would take upright
+  const box = new Map(m.topics.map((s) => [s.id, shapeBounds(s)]))
+  const nodes: TNode[] = m.topics.map((s) => ({ id: s.id, w: Math.ceil(box.get(s.id)!.w), h: Math.ceil(box.get(s.id)!.h), at: across(s, m.dir) }))
   const links: LEdge[] = m.edges.map((e) => ({ from: e.from.el!, to: e.to.el! }))
   const lay = tree(m.root, nodes, links, { dir: m.dir, gap: GAP, rankGap: RANK_GAP })
   let moved = 0
-  const x0 = Math.round(root.x), y0 = Math.round(root.y)
+  const rb = box.get(m.root)!
+  const x0 = Math.round(rb.x), y0 = Math.round(rb.y)
   for (const [k, p] of lay.pos) {
-    const s = by.get(k)!
-    const x = x0 + p.x, y = y0 + p.y
+    const s = by.get(k)!, b = box.get(k)!
+    // the box goes to (x0 + p.x, y0 + p.y); the shape keeps its place in it
+    const x = Math.round(x0 + p.x + s.x - b.x), y = Math.round(y0 + p.y + s.y - b.y)
     if (s.x !== x || s.y !== y) { s.x = x; s.y = y; moved++ }
   }
   for (const e of m.edges) {
@@ -224,12 +228,18 @@ export function addSibling(page: Page, refId: string, ids: { topic: string; edge
   return add(page, p, m, across(r, m.dir) + 0.25, ids)
 }
 
+/** Whether a new topic may take its parent's kind: one this build draws,
+ *  and not free text, which the canvas removes when its label is left empty
+ *  (a new topic's is), leaving its branch hanging. A kind from a newer build
+ *  may need keys a new topic would not have, so it is not copied either. */
+const inherits = (kind: string): boolean => kind !== 'text' && kind !== 'frame' && Object.hasOwn(KINDS, kind)
+
 function add(page: Page, p: Shape, m: MindMap, at: number, ids: { topic: string; edge: string }): Added {
   const isRoot = !m.parent.has(p.id)
   const siblings = m.edges.filter((e) => e.from.el === p.id).length
   const s: Shape = isRoot
     ? { id: ids.topic, kind: 'round', x: 0, y: 0, w: TOPIC_SIZE.w, h: TOPIC_SIZE.h, fill: BRANCH_FILLS[siblings % BRANCH_FILLS.length], [MIND]: true }
-    : { id: ids.topic, kind: p.kind, x: 0, y: 0, w: TOPIC_SIZE.w, h: TOPIC_SIZE.h, [MIND]: true }
+    : { id: ids.topic, kind: inherits(p.kind) ? p.kind : 'round', x: 0, y: 0, w: TOPIC_SIZE.w, h: TOPIC_SIZE.h, [MIND]: true }
   if (!isRoot) for (const k of ['fill', 'stroke', 'sw', 'dash', 'color'] as const) if (p[k] !== undefined) (s as Record<string, unknown>)[k] = p[k]
   // first where it will roughly go: past its parent, at `at` across the flow
   const horiz = m.dir === 'LR' || m.dir === 'RL'
@@ -264,8 +274,10 @@ export function parentOf(page: Page, id: string): string | undefined {
 /**
  * Size a topic to its label: as wide as its longest line (up to MAX_W, then
  * wrapped), as tall as its lines, never smaller than a new topic of its rank;
- * then lay its map out again. What the label editor calls when a label is
- * committed, inside the same change. Returns whether anything changed; a
+ * then, if its size changed, lay its map out again. What the label editor
+ * calls when a label is committed, inside the same change. A label that
+ * keeps the topic's size moves nothing: a map the user arranged by hand is
+ * not put back by retyping a word. Returns whether anything changed; a
  * shape that is not a topic, or a locked one, is left alone.
  */
 export function fitTopic(page: Page, id: string, measure: Measure): boolean {
@@ -295,5 +307,6 @@ export function fitTopic(page: Page, id: string, measure: Measure): boolean {
     s.h = h
     changed = true
   }
-  return layoutMap(page, id) > 0 || changed
+  if (changed) layoutMap(page, id)
+  return changed
 }

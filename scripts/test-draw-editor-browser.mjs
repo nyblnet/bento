@@ -96,7 +96,8 @@
 //      child; Shift+Tab goes up; Tab on a topic chosen that way adds a child;
 //      Delete takes only the topic. On ordinary shapes Tab still walks and
 //      Enter still edits, and a Tab walk through a map visits every topic and
-//      adds none.
+//      adds none. A topic turned on its side keeps its "+" just outside what is
+//      drawn, and a sibling added beside it overlaps nothing on screen.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -172,7 +173,10 @@
 //      order wrong on screen), or skip it there and lay out in a second
 //      store.change from grow() (fourteen steps, not twelve); in canvas.ts:
 //      drop the onLabel call (the long label does not widen); in main.ts: fit
-//      the label in a change of its own (seventeen steps) -> AF goes red.
+//      the label in a change of its own (seventeen steps) -> AF goes red. In
+//      mindmap.ts layoutMap or mindmap-ui.ts sync, use the upright w and h
+//      in place of shapeBounds (the turned topic overlaps its sibling, or
+//      its "+" sits on it) -> AF goes red.
 //      (Tree geometry, determinism and the non-tree and locked cases are held
 //      by test-draw-mindmap.ts.)
 import { execFileSync } from 'node:child_process'
@@ -2293,6 +2297,31 @@ try {
     for (let i = 0; i < shapes; i++) { await p.keyboard.press('Tab'); seen.add((await sel())[0]) }
     const count2 = (await snap()).length
     ok(seen.size === shapes && count2 === count, `a Tab walk visits all ${shapes} shapes, topics included, and makes none (${seen.size} visited; ${count} → ${count2} items)`)
+    // a topic turned on its side: its "+" stands outside what is drawn, and
+    // a new sibling is laid out clear of it, on screen
+    const sock = byText.Socks.id
+    await p.evaluate((id) => {
+      const b = window.bento
+      b.store.change(() => { const s = b.store.page.shapes.find((x) => x.id === id); s.w = 200; s.rot = 90 })
+      b.select([id]); b.canvas.reveal(id); b.canvas.root.focus()
+    }, sock)
+    await frames(p)
+    const turned = await rectOf(p, sock)
+    const plus2 = await p.evaluate(() => { const b = document.querySelector('.d-mm-add'); const r = b.getBoundingClientRect(); return b.hidden ? null : { x: r.x, y: r.y, w: r.width, h: r.height } })
+    ok(!!plus2 && plus2.x > turned.x + turned.w && plus2.x < turned.x + turned.w + 40 && near(plus2.y + plus2.h / 2, turned.y + turned.h / 2, 2),
+      `a turned topic's "+" stands just past what is drawn, not past where it would be upright (${JSON.stringify(plus2)} vs ${JSON.stringify(turned)})`)
+    await p.keyboard.press('Enter')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    const fam = (await snap()).filter((x) => x.kind === 'edge' && x.from.el === byText.Clothes.id).map((x) => x.to.el)
+    const famRects = []
+    for (const id of fam) famRects.push(await rectOf(p, id))
+    const clash = []
+    for (let i = 0; i < famRects.length; i++) for (let j = i + 1; j < famRects.length; j++) {
+      const a = famRects[i], b = famRects[j]
+      if (a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) clash.push(`${i}/${j}`)
+    }
+    ok(fam.length === 4 && famRects.every(Boolean) && clash.length === 0, `a sibling added beside it: no two of the ${fam.length} siblings overlap on screen (${clash.join(', ') || 'none'})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

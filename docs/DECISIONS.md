@@ -18852,3 +18852,24 @@ Stacked on the Mermaid/Auto-layout entries above (it reuses `draw/src/layout.ts`
 
 Guarded by `scripts/test-draw-mindmap.ts` and section AF of
 `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: mind maps, three rules settled by the adversarial review
+
+Settles three properties the entry above left open:
+
+- **A label that keeps its topic's size moves nothing.** The map is laid out
+  again after a label is committed only when fitting the topic to its words
+  changed its width or height. Retyping a word does not put back a map the
+  user arranged by hand. Adding a topic still lays the map out (above).
+- **A turned topic is laid out by the box it is drawn in** (`shapeBounds`),
+  and the "+" stands just past that box, so a topic rotated on its side does
+  not reach into its siblings. Branch ends are still pinned to the facing
+  sides of the shape's own frame.
+- **A new topic inherits only a kind this build draws, and never free
+  text.** The canvas removes an empty free-text shape when its label closes,
+  and a new topic's label is empty, so a `text` child would vanish and leave
+  its branch hanging. A kind from a newer build may need keys a new topic
+  does not have. In both cases the child is a rounded rectangle.
+
+Guarded by `scripts/test-draw-mindmap.ts` section 5 and section AF of
+`scripts/test-draw-editor-browser.mjs`.
