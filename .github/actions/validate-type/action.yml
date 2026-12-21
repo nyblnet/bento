@@ -138,6 +138,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-find.ts
 
+    - name: Type writing-mode rig
+      # Focus mode's sentence ranges tile a block exactly (a gap would be text
+      # neither lit nor dimmed), a caret on a boundary belongs to the next
+      # sentence, and the word chip counts by model.wordCount's own rule.
+      shell: bento-step {0}
+      run: node scripts/test-type-writing.ts
+
     - name: Type toc rig
       # Section numbering is DERIVED, never stored, so inserting a heading
       # renumbers everything and nothing drifts.
