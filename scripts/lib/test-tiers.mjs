@@ -64,6 +64,8 @@ export const ENTRIES = [
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
+  { rig: 'test-spaces-import-browser.mjs', tier: 'fast', why: 'the only end-to-end check of the Notion and Obsidian import: a zip dropped on the built shell, light and dark (about 3 s here)' },
+  { rig: 'test-spaces-import-notion.ts', tier: 'fast', why: 'the import plan and the zip reader\'s bounds in node, no browser (under 1 s)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
