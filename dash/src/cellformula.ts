@@ -748,7 +748,7 @@ export function evalCellArray(
   }
 
   const spark: { root?: unknown; spec?: SparkSpec } = {}
-  const out = evaluate(expr, { cols, n: 1, now: opts.now, spark })
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, spark, grid: true })
   if (spark.spec && out.length === 1 && out[0] === null) return { ...one(null), spark: spark.spec }
   if (out.length <= 1) return one(out[0] ?? null)
   const shape = vecShape(out)

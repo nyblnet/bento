@@ -238,7 +238,8 @@ function parse(src: string): Node {
       if (nx.t === 'punc' && nx.v === ';') { eat(); rows.push([]); continue }
       rows[rows.length - 1].push(element())
     }
-    const cols = Math.max(1, ...rows.map((r) => r.length))
+    let cols = 1
+    for (const r of rows) if (r.length > cols) cols = r.length
     const v: Cell[] = []
     for (const r of rows) for (let c = 0; c < cols; c++) v.push(c < r.length ? r[c] : ERR.na())
     return { k: 'arr', v, cols }
@@ -1065,16 +1066,21 @@ export interface EvalCtx {
    * is the side channel the picture travels on.
    */
   spark?: { root?: unknown; spec?: SparkSpec }
+  /**
+   * OPTIONAL. True for a CELL formula (cellformula.ts), where a value can be a
+   * RECTANGLE: an array constant of more than one value is one, and two
+   * rectangles of different shapes pair by Excel's broadcasting. Absent in a
+   * COLUMN expression, where a vector is one value per row — there, a
+   * multi-value constant is #VALUE! rather than a row-by-row zip that Excel
+   * would never produce. See ARRAY_CONST_NOTE.
+   */
+  grid?: boolean
 }
 
 function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
   switch (node.k) {
     case 'lit': return node.v
-    case 'arr': {
-      const out = node.v.slice()
-      if (node.cols > 1) (out as Vec & Shaped).__cols = node.cols
-      return out
-    }
+    case 'arr': return arrayValue(node, ctx)
     case 'ref': {
       const v = ctx.cols.get(node.name) ?? ctx.cols.get(node.name.toLowerCase())
       return v ?? ERR.name(node.name)
@@ -1083,12 +1089,65 @@ function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
       const e = evalNode(node.e, ctx)
       return map1(e, (x) => { const n = num(x); return isErr(n) ? n : -n })
     }
-    case 'bin': return binop(node.op, evalNode(node.l, ctx), evalNode(node.r, ctx))
+    case 'bin': {
+      const l = evalNode(node.l, ctx), r = evalNode(node.r, ctx)
+      return ctx.grid ? binopGrid(node.op, l, r) : binop(node.op, l, r)
+    }
     case 'call': return callFn(node, ctx)
   }
 }
 
 const isVec = (v: Cell | Vec): v is Vec => Array.isArray(v)
+
+/**
+ * ARRAY_CONST_NOTE. What `{…}` evaluates to.
+ *
+ * `{2}` is the SCALAR 2. Excel pairs a 1×1 array with anything as a scalar
+ * (`=A1:A3*{2}` is {2;4;6}), and before array constants were parsed the braces
+ * were skipped, so a stored `x*{2}` has always meant `x*2` — it must not
+ * change value.
+ *
+ * More than one value is a rectangle, which only a CELL formula has room for
+ * (`ctx.grid`). In a column expression each row is one value, and Excel's
+ * answer to `[@x]+{10,20}` in a table is a spill per row, which a column
+ * cannot hold — so it is #VALUE! with a reason, never a zip that pads with 0.
+ */
+function arrayValue(node: Node & { k: 'arr' }, ctx: EvalCtx): Cell | Vec {
+  if (node.v.length === 1) return node.v[0]
+  if (!ctx.grid) {
+    return ERR.value('an array constant with more than one value works only in a cell formula; a column holds one value per row')
+  }
+  const out = node.v.slice()
+  if (node.cols > 1) (out as Vec & Shaped).__cols = node.cols
+  return out
+}
+
+/**
+ * An operator between two RECTANGLES, in a cell formula — Excel's broadcasting.
+ *
+ * Same shape: element by element (identical to `binop`). Different shapes: the
+ * result is max(rows) × max(cols); a side that is one row (or one column) wide
+ * repeats along that axis, and a position past the end of a side that is
+ * neither is #N/A. So `={1,2}+{1;2}` is {2,3;3,4} and `=A1:A3+{10,20}` is 3×2
+ * — Excel's answers. A scalar on either side goes straight to `binop`.
+ */
+function binopGrid(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
+  if (!isVec(l) || !isVec(r)) return binop(op, l, r)
+  const a = shapeOf(l), b = shapeOf(r)
+  if (a.rows === b.rows && a.cols === b.cols) return binop(op, l, r)
+  const rows = Math.max(a.rows, b.rows), cols = Math.max(a.cols, b.cols)
+  const pick = (v: Vec, s: { rows: number; cols: number }, i: number, j: number): Cell => {
+    const ri = s.rows === 1 ? 0 : i, cj = s.cols === 1 ? 0 : j
+    if (ri >= s.rows || cj >= s.cols) return ERR.na()
+    return v[ri * s.cols + cj] ?? null
+  }
+  const out: Vec = []
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) out.push(binop(op, pick(l, a, i, j), pick(r, b, i, j)) as Cell)
+  }
+  if (cols > 1) (out as Vec & Shaped).__cols = cols
+  return out
+}
 const at = (v: Cell | Vec, i: number): Cell => (isVec(v) ? v[i] ?? null : v)
 
 /**
@@ -1625,7 +1684,9 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   // A chart in a cell. Its VALUE is blank; what to draw goes out through
   // `ctx.spark`, and only for the outermost call (sparkline.ts says why).
   if (name === 'SPARKLINE') {
-    const r = sparkSpec(node.args.map((x) => evalNode(x, ctx)))
+    // its options constant `{"charttype","column"}` is read as written, even in
+    // a column expression (ARRAY_CONST_NOTE refuses a rectangle only there)
+    const r = sparkSpec(node.args.map((x) => evalNode(x, x.k === 'arr' ? { ...ctx, grid: true } : ctx)))
     if ('error' in r) return ERR.value(r.error)
     if ('propagate' in r) return r.propagate as FormulaError
     if (ctx.spark && ctx.spark.root === node) ctx.spark.spec = r
