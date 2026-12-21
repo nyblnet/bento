@@ -26,6 +26,7 @@ import { buildTagIndex, tagList } from './tags.ts'
 import { namesOf } from './mentions.ts'
 import { ICONS } from './icons'
 import { t } from './i18n'
+import { typesOf } from './collections.ts'
 
 /** How many chips a value draws before "+N more". A hub page linked from 400
  *  tasks must not become a header strip 400 chips tall. */
@@ -312,6 +313,14 @@ export function fieldExtras(doc: SpacesDoc, name: () => string): {
   const rel = mk('div', 'sp-newprop-rel')
   const scope = mk('select', 'sp-input')
   opt(scope, '', t('Any page'))
+  // a TYPE first: "a Project" is what a relation usually means (collections.ts)
+  const types = typesOf(doc)
+  if (types.length) {
+    const g = document.createElement('optgroup')
+    g.label = t('Pages of type')
+    for (const ty of types) opt(g, `type:${ty.id}`, ty.name)
+    scope.append(g)
+  }
   const parents = doc.pages.filter((p) => !p.archived && doc.pages.some((c) => c.parent === p.id))
   if (parents.length) {
     const g = document.createElement('optgroup')
@@ -374,7 +383,7 @@ export function fieldExtras(doc: SpacesDoc, name: () => string): {
       if (vt === 'relation') {
         const out: Partial<FieldSpec> = {}
         const [kind, id] = [scope.value.slice(0, scope.value.indexOf(':')), scope.value.slice(scope.value.indexOf(':') + 1)]
-        if (scope.value && (kind === 'under' || kind === 'tag')) out.to = { [kind]: id }
+        if (scope.value && (kind === 'under' || kind === 'tag' || kind === 'type')) out.to = { [kind]: id }
         if (back.value.trim()) out.back = back.value.trim()
         return out
       }

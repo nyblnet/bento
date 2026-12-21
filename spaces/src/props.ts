@@ -56,6 +56,8 @@ export interface PropsHost {
   openIconPicker(pageId: string, anchor: HTMLElement): void
   /** the editor owns popovers; the panel only says which page wants one */
   openAddProperty(pageId: string, anchor: HTMLElement): void
+  /** the page's TYPE, as a button that opens the Type menu (collectionsui.ts) */
+  typeButton(pageId: string, locked: boolean): HTMLElement
   /** this page's design choices — the same menu the page ⋯ menu opens */
   openPageDesign(pageId: string, anchor: HTMLElement): void
   /** the editor owns the icon set and the emoji fallback */
@@ -418,6 +420,10 @@ export class PropsPanel {
     // the page's header strip, where they are read and edited; this is the way
     // to give the page one it does not have yet — the only route before was
     // "Make this page an issue", which is four fields or nothing.
+    // WHAT KIND OF PAGE THIS IS — a Task, a Book (collections.ts). Above the
+    // properties, because the type decides which of them the page shows.
+    this.row(t('Page type'), this.app.typeButton(page.id, this.app.locked()))
+
     if (!this.app.locked()) {
       const addProp = mk('button', 'sp-btn', t('Add property…'))
       addProp.type = 'button'

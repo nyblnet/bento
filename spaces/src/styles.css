@@ -3338,3 +3338,70 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-dsg-cols input[type='color'] { width: 44px; }
 @media (max-width: 720px) { .sp-dsg-panel { top: auto; height: 62vh; inset-inline: 8px; width: auto; } }
 @media print { .sp-dsg-panel { display: none !important; } }
+
+/* ————— page types (collections.ts) —————
+   A type's colour is a TINT on its own mark and chip, never a fill behind
+   prose: `--sp-ty` is set only from a checked #rrggbb (collections.ts
+   typeColor), and everything else here is the shared tokens, so dark mode
+   needs nothing of its own. */
+.sp-ty-mark { display: inline-flex; align-items: center; justify-content: center; color: var(--sp-ty, var(--muted)); line-height: 1; }
+.sp-ty-mark svg { width: 14px; height: 14px; display: block; }
+.sp-type-chip {
+  display: inline-flex; align-items: center; gap: 6px; align-self: center;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink);
+  padding: 3px 9px 3px 7px; border-radius: 7px;
+  background: color-mix(in srgb, var(--sp-ty, var(--muted)) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-ty, var(--muted)) 32%, transparent);
+}
+button.sp-type-chip { cursor: pointer; }
+button.sp-type-chip:hover { background: color-mix(in srgb, var(--sp-ty, var(--muted)) 20%, transparent); }
+button.sp-type-chip:focus-visible, .sp-props-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a field the type lists and the page has no value for yet: a dashed slot */
+.sp-prop-ghost .sp-prop-val { color: var(--ph); background: transparent; border-style: dashed; }
+.sp-prop-ghost .sp-prop-val:hover { color: var(--ink); }
+.sp-props-more {
+  font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
+  background: transparent; border: 1px dashed var(--line); border-radius: 7px; padding: 3px 9px;
+}
+.sp-props-more:hover { color: var(--ink); border-color: var(--edge); }
+.sp-prop-more[hidden] { display: none; }
+@media print { .sp-props-more { display: none; } .sp-type-chip { border-color: var(--line); background: none; } }
+
+/* the Types manager */
+.sp-types { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sp-types-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; }
+.sp-types-row + .sp-types-row { border-top: 1px solid var(--line); }
+.sp-types-name { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; font-size: 14px; }
+.sp-types-name .sp-ty-mark svg { width: 16px; height: 16px; }
+.sp-types-meta { flex-basis: 100%; padding-inline-start: 24px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-types-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; }
+.sp-types-acts .sp-btn { font-size: 12.5px; padding: 4px 9px; }
+.sp-types-foot { justify-content: flex-end; padding-top: 8px; }
+.sp-ty-looks { display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; align-items: start; }
+.sp-ty-icons { display: grid; grid-template-columns: repeat(8, 34px); gap: 2px; }
+.sp-ty-iconopt { width: 34px; height: 32px; }
+.sp-ty-iconopt svg { width: 16px; height: 16px; }
+.sp-ty-iconopt.sp-on { color: var(--sp-ty, var(--ink)); background: var(--chrome-2); box-shadow: inset 0 0 0 1px var(--edge); }
+.sp-ty-swatches { display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 4px 2px; }
+.sp-ty-swatch { width: 22px; height: 22px; border-radius: 50%; padding: 0; border: 0; cursor: pointer; background: var(--sp-ty); }
+.sp-ty-swatch.sp-on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sp-ty-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-ty-fields { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; max-height: 248px; overflow: auto; }
+.sp-ty-field { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13.5px; }
+.sp-ty-field + .sp-ty-field { border-top: 1px solid var(--line); }
+.sp-ty-field.sp-dragging { opacity: .45; }
+.sp-ty-field.sp-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.sp-ty-field.sp-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.sp-ty-grip { display: flex; color: var(--ghost); cursor: grab; }
+.sp-ty-grip svg { width: 14px; height: 14px; }
+.sp-ty-field:not(.sp-on) .sp-ty-grip { visibility: hidden; }
+.sp-ty-fieldlbl { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; cursor: pointer; padding: 3px 0; }
+.sp-ty-vt { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
+.sp-ty-arrows { display: inline-flex; gap: 2px; min-width: 52px; justify-content: flex-end; }
+.sp-ty-move { width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 1; }
+.sp-insp-type { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) {
+  .sp-ty-looks { grid-template-columns: 1fr; }
+  .sp-ty-icons { grid-template-columns: repeat(auto-fill, 34px); }
+  .sp-types-row { flex-wrap: wrap; }
+}
