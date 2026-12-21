@@ -24,8 +24,11 @@ status is the authority. The first published version will say so here.
   entry rules (the same reading of `£1,200` and `15%`, the same refusal from a
   reject rule) and each one is one undo. The record's comments are listed with
   a box to add one. ↑/↓ or J/K step to the previous or next record in the
-  current sort and filter, and Escape closes the card and puts you back on the
-  row.
+  current sort and filter, and Escape closes the card, discarding an unsaved
+  draft as the grid's Escape does, and puts you back on the row. A date field
+  saves when you leave it or press Enter, so typing a year is one edit and one
+  undo, not one per digit. A cell with its own formula shows its source in the
+  field and the grid's result beside it.
 
 ## [0.3.0] — unreleased
 
