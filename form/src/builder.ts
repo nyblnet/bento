@@ -23,6 +23,7 @@ import {
   KEY_FIELDS, MAX_ENDINGS, MAX_FEEDBACK, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, isSafeId, newItem, uid,
   ADD_ANSWER_TYPES, ADD_KEYS, MAX_ADD, MAX_VARS, varOfRef, varRef,
   type Adds, type Cond, type CondOp, type Ending, type Item, type ItemType, type Option, type Page, type ShowIf, type Var,
+  KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX, KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX, kioskValue,
 } from './model.ts'
 import { addsTo, hasOther, lint, ratingMax, varsList } from './logic.ts'
 import { PATTERN_PRESETS, compilePattern, dropRules, isClosed, presetOf, type PatternPreset } from './rules.ts'
@@ -1660,6 +1661,32 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return el
   }
 
+  /** The collector's kiosk timings (settings.kioskIdle / kioskReturn). Empty
+   *  means the default; a number is kept whole and within bounds. */
+  function kioskFields(): HTMLElement {
+    const box = h('div', 'fm-build-row')
+    const one = (key: 'kioskIdle' | 'kioskReturn', label: string, max: number): HTMLLabelElement => {
+      const cur = store.doc.settings?.[key]
+      const i = numInput(`form|${key}`, typeof cur === 'number' ? cur : undefined, (n) => edit(() => {
+        const s = (store.doc.settings ??= {})
+        const v = n === undefined ? null : kioskValue(key, n)
+        if (v === null) delete s[key]
+        else s[key] = v
+      }))
+      i.min = '0'
+      i.max = String(max)
+      i.step = '1'
+      i.inputMode = 'numeric'
+      i.placeholder = String(key === 'kioskIdle' ? KIOSK_IDLE_DEFAULT : KIOSK_RETURN_DEFAULT)
+      return field(label, i, 'fm-build-narrow')
+    }
+    box.append(
+      one('kioskIdle', t('Collector: clear an unfinished form after this many idle minutes (0 = never)'), KIOSK_IDLE_MAX),
+      one('kioskReturn', t('Collector: back to the start this many seconds after a response is kept (0 = never)'), KIOSK_RETURN_MAX),
+    )
+    return box
+  }
+
   // ───────────────────────────────────────────────────────────── the column
 
   function build(): HTMLElement {
@@ -1733,6 +1760,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         else s.progress = false
       })),
       closingEditor(),
+      kioskFields(),
     )
     settings.append(calcEditor(), endingsEditor(allItems(doc).filter(isQuestion)))
     settings.append(button('form|prefill', t('Prefilled link…'), () => openPrefillDialog(store.doc, (i) => recallReadable(nameOf(i), tokenName)), undefined, 'fm-quiet fm-recall-btn'))

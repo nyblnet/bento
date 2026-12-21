@@ -39,6 +39,7 @@ import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fill
 import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
 import { fileMax } from './attach.ts'
 import { returnMailAction, returnMailDemo } from './returnmailview.ts'
+import { autoReturn } from './kiosk.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -1239,6 +1240,10 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     box.append(head, ...endingText(end, s.vars, {}))
     if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
     box.append(says, checked, acts)
+    // Kiosk: once the response is KEPT, and only while it stays kept, the
+    // screen goes back to the start by itself. Not saved yet holds it here.
+    const back = autoReturn(c.returnAfter, c.toStart)
+    if (back) box.append(back.el)
 
     const update = (): void => {
       const st = c.state()
@@ -1257,9 +1262,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       checked.hidden = !unsaved || !st.exported
       // a later response is not in a file somebody checked before it
       if (!st.exported) tick.checked = false
+      back?.run(st.phase === 'kept')
     }
     unwatch?.()
-    unwatch = c.watch(update)
+    const stopWatch = c.watch(update)
+    unwatch = () => { stopWatch(); back?.run(false) }
     update()
     host.replaceChildren(box)
     head.focus()

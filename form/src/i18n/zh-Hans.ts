@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Your answers are sealed in this browser. Only the form's owner can open them.": "您的答案会在此浏览器中密封。只有表单的所有者才能打开。",
+  "Start now": "立即开始",
+  "Start": "开始",
+  "The last response is not saved yet. The next person can start once it is.": "最后一份回复尚未保存。保存后下一位才能开始。",
+  "Responses collected on this device: {n}": "本设备已收集的回复：{n}",
+  "Are you still there?": "您还在吗？",
+  "I'm still here": "我还在",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "为保护这些回答的隐私，此表单将在 {n} 秒后清空。",
+  "Back to the start screen in {n} seconds.": "{n} 秒后返回开始界面。",
+  "Full screen": "全屏",
+  "Exit full screen": "退出全屏",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "收集用副本：闲置这么多分钟后清空未完成的表单（0 = 从不）",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "收集用副本：回复保存后这么多秒返回开始界面（0 = 从不）",
   "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "在这台电脑上，邮件链接无法携带回复。会先下载回复文件：发送前请将其附加到邮件中。",
   "Email my response to {address}": "通过邮件将我的回复发送到 {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "您的邮件应用会打开，密封代码已在邮件中。请原样发送；邮件只包含密封文本。",

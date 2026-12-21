@@ -27,6 +27,7 @@ import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
   KEY_FIELDS, MAX_FEEDBACK, parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS, MAX_VARS, MAX_ADD,
+  kioskIdle, kioskReturn, KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX, KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
@@ -1041,6 +1042,50 @@ H('Draft with AI: the prompt, and a pasted reply that can never take the file ov
   const m2 = withSettings.ok ? mergeDraft(owned as typeof cur, withSettings.doc) : null
   ok(!!m2 && m2.settings?.confirm === 'Merci' && !('quiz' in m2) && m2.description === undefined,
     'and the draft\'s own settings, quiz and description win')
+}
+
+// ---- the collector's kiosk timings (settings.kioskIdle / kioskReturn)
+{
+  const withSettings = (settings: unknown) => {
+    const d = starterDoc()
+    return parseDoc(JSON.stringify({ ...d, settings }))
+  }
+  const none = withSettings({ confirm: 'Thanks' })
+  ok(none.ok && !none.repaired.length && kioskIdle(none.doc) === KIOSK_IDLE_DEFAULT && kioskReturn(none.doc) === KIOSK_RETURN_DEFAULT
+    && KIOSK_IDLE_DEFAULT === 3 && KIOSK_RETURN_DEFAULT === 10,
+  'absent, the kiosk timings are the defaults (3 minutes, 10 seconds) and nothing is repaired')
+  const zero = withSettings({ kioskIdle: 0, kioskReturn: 0 })
+  ok(zero.ok && !zero.repaired.length && kioskIdle(zero.doc) === 0 && kioskReturn(zero.doc) === 0, '0 is "never", kept as written')
+  const cases: [unknown, unknown, number | undefined, number | undefined][] = [
+    [-5, -1, 0, 0],
+    [1e9, 1e9, KIOSK_IDLE_MAX, KIOSK_RETURN_MAX],
+    [2.6, 4.4, 3, 4],
+    ['5', true, undefined, undefined],
+    [null, {}, undefined, undefined],
+    [Number.NaN, [], undefined, undefined],
+  ]
+  for (const [idle, back, wantIdle, wantBack] of cases) {
+    const r = withSettings({ kioskIdle: idle, kioskReturn: back, extra: 'kept' })
+    if (!r.ok) { ok(false, `kiosk ${JSON.stringify([idle, back])}: opens`); continue }
+    const s = r.doc.settings!
+    ok(s.kioskIdle === wantIdle && s.kioskReturn === wantBack && s.extra === 'kept'
+      && r.repaired.includes('settings.kioskIdle') && r.repaired.includes('settings.kioskReturn')
+      && kioskIdle(r.doc) === (wantIdle ?? KIOSK_IDLE_DEFAULT) && kioskReturn(r.doc) === (wantBack ?? KIOSK_RETURN_DEFAULT),
+    `kiosk timings ${JSON.stringify([idle, back])} are repaired to ${JSON.stringify([wantIdle, wantBack])}, reported, the rest of settings kept`)
+  }
+  const again = withSettings({ kioskIdle: 2.6 })
+  const twice = again.ok ? parseDoc(JSON.stringify(again.doc)) : null
+  ok(!!twice?.ok && !twice.repaired.length && twice.doc.settings?.kioskIdle === 3, 'a repaired timing reads back unchanged (deterministic, once)')
+  const odd = withSettings('not an object')
+  ok(odd.ok && kioskIdle(odd.doc) === KIOSK_IDLE_DEFAULT && odd.doc.settings === 'not an object', 'settings that are not an object are left alone, and the defaults apply')
+  // they travel: the people at the device are the ones they are for
+  const owner = withSettings({ kioskIdle: 7, kioskReturn: 25 })
+  if (owner.ok) {
+    owner.doc.collect = { v: 1, pub: 'pub', priv: 'priv' }
+    const col = collectorCopy(owner.doc)
+    ok(col?.settings?.kioskIdle === 7 && col.settings.kioskReturn === 25 && respondentCopy(owner.doc)?.settings?.kioskIdle === 7,
+      'the timings travel in the form copy and the collector')
+  }
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

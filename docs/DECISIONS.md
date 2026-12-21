@@ -18984,3 +18984,17 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
 - **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
   (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
   code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.
+## 2026-12-21 — bento/form: a collector's kiosk timings (owner: bento/form)
+
+- **Format, additive.** `settings.kioskIdle` (whole minutes, 0..120, 0 = never, absent = 3) and
+  `settings.kioskReturn` (whole seconds, 0..600, 0 = never, absent = 10). They are not owner-only: they travel in
+  the form copy and the collector, where they are used. Not in `formRev` (settings never were). An older build
+  ignores them and keeps them (unknown fields are preserved).
+- **Repair.** In `parseDoc`, when `settings` is an object: a value that is not a finite number is removed (the
+  default applies); a number is rounded and clamped into bounds. Each repair is reported as `settings.<key>`, and
+  a repaired document reads back with no further repair. Settings that are not an object are left alone.
+- **Behaviour (form/src/kiosk.ts).** The idle limit applies only to an unfinished form on a collector, never
+  while a response is being sealed; expiry drops the answers unsealed and resets the language to the one the
+  collector opened in. The return countdown runs only while the response's phase is `kept`, so "Not saved yet"
+  and a save under way hold the confirmation, and the start screen's Start honours the same `next` rule as
+  "Next person". Nothing in kiosk mode changes how a collector saves or locks.

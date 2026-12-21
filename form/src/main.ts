@@ -27,6 +27,7 @@ import './attach.css'
 import './recall.css'
 import './quiz.css'
 import './devicepreview.css'
+import './kiosk.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
 import './history.css'
@@ -47,7 +48,7 @@ import { createMenu } from '../../kernel/src/ui/menu.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices, applyDirection, i18nApi } from './i18n.ts'
 import {
-  FORMAT, parseDoc, isOwnerFile, sealingId, respondentCopy, collectorCopy, appendSealed, absorbSealed, holdsSealed, readSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
+  FORMAT, parseDoc, isOwnerFile, sealingId, kioskIdle, kioskReturn, respondentCopy, collectorCopy, appendSealed, absorbSealed, holdsSealed, readSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
   readResponse, acceptResponse, responseList,
   type Answers, type FormDoc, type Response,
 } from './model.ts'
@@ -66,6 +67,8 @@ import { toDashDoc } from './dashdoc.ts'
 import { mountFill } from './fill.ts'
 import { prefillAnswers, readFragment } from './recall.ts'
 import { mountDevicePreview } from './devicepreview.ts'
+import { isClosed } from './rules.ts'
+import { mountStart, watchIdle, canFullscreen, isFullscreen, toggleFullscreen } from './kiosk.ts'
 import { mountBuilder } from './builder.ts'
 import { mountResults } from './resultsview.ts'
 import { scoreReportHtml } from './quizreport.ts'
@@ -154,6 +157,7 @@ const ICON = {
   send: (): SVGElement => icon(['M3 10l14-6-5 13-3-5z', 'M9 12l8-8']),
   more: (): SVGElement => icon([], [4, 10, 16]),
   print: (): SVGElement => icon(['M6 7V3h8v4', 'M6 14H4V8h12v6h-2', 'M6 11h8v6H6z']),
+  full: (): SVGElement => icon(['M3 8V3h5', 'M12 3h5v5', 'M17 12v5h-5', 'M8 17H3v-5']),
 }
 
 /** The suite's mark and this app's wordmark. */
@@ -418,8 +422,11 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   handBtn.dataset.handover = ''
   const saveBtn = barButton('', ICON.save(), '', 'fm-primary')
   const lang = h('select', 'fm-lang')
+  const fullBtn = barButton('', ICON.full())
+  fullBtn.dataset.fullscreen = ''
+  fullBtn.hidden = !canFullscreen()
   const right = h('div', 'fm-right')
-  right.append(lang, handBtn, saveBtn)
+  right.append(lang, fullBtn, handBtn, saveBtn)
   head.append(brand(), tally, statusLine, right)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
@@ -542,7 +549,8 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   const absorb = (list: unknown): boolean => {
     const had = doc.sealed?.length ?? 0
     const all = absorbSealed(doc, list)
-    if ((doc.sealed?.length ?? 0) !== had) { revision++; dirty = true; downloaded = false }
+    // the count on the bar (and the start screen) says it at once
+    if ((doc.sealed?.length ?? 0) !== had) { revision++; dirty = true; downloaded = false; paint() }
     return all
   }
 
@@ -739,6 +747,30 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   /** the response on the screen after Submit, until the next person starts: a
    *  redraw comes back to it, never to an empty form */
   let current: Submitted | null = null
+  // KIOSK (kiosk.ts). Between people the collector rests on a start screen.
+  // An unfinished form left alone asks "Are you still there?" and then is
+  // dropped unsealed; a kept response goes back to the start by itself. Both
+  // leave the device as the start screen found it, in the language it opened
+  // in: nothing of one person reaches the next.
+  let starting = true
+  let sealing = false
+  const bootLocale = locale()
+  const toStart = (): void => {
+    current = null
+    held = null
+    starting = true
+    status('')
+    // the answers are not handed over (no redraw is under way): they are dropped
+    unmount?.()
+    unmount = null
+    // the language the collector opened in, the form's and the chrome's
+    if (content?.reset()) document.title = content.view().title || document.title
+    if (locale() !== bootLocale) { setLocale(bootLocale); applyDirection() }
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    window.scrollTo(0, 0)
+    draw()
+    main.querySelector<HTMLElement>('[data-kiosk-go]')?.focus()
+  }
   const opts: FillOpts = {
     ...base,
     loadDraft: () => { const a = held; held = null; return a },
@@ -749,7 +781,8 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
         say(() => t('This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.'))
         throw new Error('This collector is full.')
       }
-      const s = await base.submit(answers)
+      sealing = true
+      const s = await base.submit(answers).finally(() => { sealing = false })
       if (appendSealed(doc, [s.envelope]) !== 1) throw new Error('The response could not be kept.')
       revision++
       dirty = true
@@ -763,7 +796,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     collector: {
       onNext: () => {
         current = null
+        starting = false
         status('')
+        idle.reset()
         // the next person starts in the language the collector opened in, not
         // the one the last person picked (fill.ts rule 6)
         if (content?.reset()) {
@@ -772,6 +807,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
           main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
         }
       },
+      ...(kioskReturn(doc) > 0 ? { returnAfter: kioskReturn(doc), toStart } : {}),
       state: collectState,
       watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
       retry: () => { void store() },
@@ -795,10 +831,32 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     paint()
     redrawing = true
     try { unmount?.() } finally { redrawing = false }
-    const shown = content ? { ...opts, doc: content.view() } : opts
-    unmount = mountFill(main, current ? { ...shown, resume: current } : shown)
+    const shown = (): FillOpts => content ? { ...opts, doc: content.view() } : opts
+    // a closed form has no one to start: its closed screen is the whole page
+    unmount = starting && !current && !isClosed(doc, Date.now()) ? mountStart(main, {
+      doc: content ? content.view() : doc,
+      count: () => doc.sealed?.length ?? 0,
+      canStart: () => collectState().next,
+      watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
+      start: () => {
+        starting = false
+        unmount?.()
+        unmount = mountFill(main, shown())
+        idle.reset()
+        main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
+      },
+    }) : mountFill(main, current ? { ...shown(), resume: current } : shown())
     held = null
+    relabel(fullBtn, isFullscreen() ? t('Exit full screen') : t('Full screen'))
   }
+  const idle = watchIdle({
+    minutes: kioskIdle(doc),
+    page,
+    active: () => !starting && !current && !sealing && !isClosed(doc, Date.now()),
+    expire: toStart,
+  })
+  fullBtn.onclick = () => { void toggleFullscreen() }
+  document.addEventListener('fullscreenchange', () => relabel(fullBtn, isFullscreen() ? t('Exit full screen') : t('Full screen')))
   lang.onchange = () => {
     if (!pickLanguage(lang, content)) return
     if (content) document.title = content.view().title || document.title
@@ -837,6 +895,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   if (frozen) said.push(NEWER)
   if (repaired.length) said.push(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
   draw()
+  main.querySelector<HTMLElement>('[data-kiosk-go]')?.focus()
   // what the browser kept comes back BEFORE old snapshots are pruned
   void keep().finally(() => { void pruneOld() })
   publish({

@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Your answers are sealed in this browser. Only the form's owner can open them.": "Vos réponses sont scellées dans ce navigateur. Seul le propriétaire du formulaire peut les ouvrir.",
+  "Start now": "Commencer maintenant",
+  "Start": "Commencer",
+  "The last response is not saved yet. The next person can start once it is.": "La dernière réponse n'est pas encore enregistrée. La personne suivante pourra commencer dès qu'elle le sera.",
+  "Responses collected on this device: {n}": "Réponses recueillies sur cet appareil : {n}",
+  "Are you still there?": "Êtes-vous toujours là ?",
+  "I'm still here": "Je suis toujours là",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "Pour que ces réponses restent privées, ce formulaire sera effacé dans {n} secondes.",
+  "Back to the start screen in {n} seconds.": "Retour à l'écran d'accueil dans {n} secondes.",
+  "Full screen": "Plein écran",
+  "Exit full screen": "Quitter le plein écran",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "Copie de collecte : effacer un formulaire inachevé après ce nombre de minutes d'inactivité (0 = jamais)",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "Copie de collecte : revenir à l'accueil ce nombre de secondes après l'enregistrement d'une réponse (0 = jamais)",
   "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "Sur cet ordinateur, un lien e-mail ne peut pas transporter la réponse. Le fichier de réponse est d’abord téléchargé : joignez-le à l’e-mail avant de l’envoyer.",
   "Email my response to {address}": "Envoyer ma réponse par e-mail à {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Votre messagerie s’ouvre avec le code scellé déjà dans le message. Envoyez-le tel quel ; l’e-mail ne contient que du texte scellé.",

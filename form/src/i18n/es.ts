@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Your answers are sealed in this browser. Only the form's owner can open them.": "Sus respuestas se sellan en este navegador. Solo el propietario del formulario puede abrirlas.",
+  "Start now": "Empezar ahora",
+  "Start": "Empezar",
+  "The last response is not saved yet. The next person can start once it is.": "La última respuesta aún no está guardada. La siguiente persona podrá empezar en cuanto lo esté.",
+  "Responses collected on this device: {n}": "Respuestas recogidas en este dispositivo: {n}",
+  "Are you still there?": "¿Sigue ahí?",
+  "I'm still here": "Sigo aquí",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "Para que estas respuestas sigan siendo privadas, este formulario se borrará en {n} segundos.",
+  "Back to the start screen in {n} seconds.": "Volviendo a la pantalla de inicio en {n} segundos.",
+  "Full screen": "Pantalla completa",
+  "Exit full screen": "Salir de pantalla completa",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "Copia de recogida: borrar un formulario sin terminar tras estos minutos de inactividad (0 = nunca)",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "Copia de recogida: volver al inicio estos segundos después de guardar una respuesta (0 = nunca)",
   "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "En este ordenador, un enlace de correo no puede llevar la respuesta. Primero se descarga el archivo de respuesta: adjúntelo al correo antes de enviarlo.",
   "Email my response to {address}": "Enviar mi respuesta por correo a {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "Su aplicación de correo se abre con el código sellado ya en el mensaje. Envíelo tal cual; el correo solo lleva texto sellado.",

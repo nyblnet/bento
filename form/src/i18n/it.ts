@@ -11,6 +11,19 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Your answers are sealed in this browser. Only the form's owner can open them.": "Le risposte vengono sigillate in questo browser. Solo il proprietario del modulo può aprirle.",
+  "Start now": "Inizia ora",
+  "Start": "Inizia",
+  "The last response is not saved yet. The next person can start once it is.": "L'ultima risposta non è ancora salvata. La persona successiva potrà iniziare non appena lo sarà.",
+  "Responses collected on this device: {n}": "Risposte raccolte su questo dispositivo: {n}",
+  "Are you still there?": "Ci sei ancora?",
+  "I'm still here": "Sono ancora qui",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "Per mantenere private queste risposte, questo modulo verrà svuotato tra {n} secondi.",
+  "Back to the start screen in {n} seconds.": "Ritorno alla schermata iniziale tra {n} secondi.",
+  "Full screen": "Schermo intero",
+  "Exit full screen": "Esci da schermo intero",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "Copia di raccolta: svuota un modulo non finito dopo questi minuti di inattività (0 = mai)",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "Copia di raccolta: torna all'inizio questi secondi dopo che una risposta è salvata (0 = mai)",
   "On this computer an email link cannot carry the response. The response file downloads first: attach it to the email before sending.": "Su questo computer un link email non può contenere la risposta. Prima viene scaricato il file della risposta: allegalo all’email prima di inviarla.",
   "Email my response to {address}": "Invia la mia risposta via email a {address}",
   "Your email app opens with the sealed code already in the message. Send it as it is; the email carries only sealed text.": "L’app di posta si apre con il codice sigillato già nel messaggio. Inviarlo così com’è; l’email contiene solo testo sigillato.",
