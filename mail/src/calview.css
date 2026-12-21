@@ -338,3 +338,18 @@ textarea.cal-memo { resize: vertical; min-height: 64px; margin: 0; max-height: 4
 .cal-narrow .cal-loadmore { margin-inline-start: 0; }
 .cal-narrow .cal-check { margin-inline-start: 0; }
 .cal-narrow .cal-field { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+
+/* quick add (cal-quickadd.ts): one line of words and what they make */
+.cal-pop.cal-quickadd { width: min(460px, calc(100vw - 16px)); max-width: min(460px, calc(100vw - 16px)); gap: 10px; padding: 12px; }
+.cal-qa-input {
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--field);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box;
+}
+.cal-qa-input:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; border-color: transparent; }
+.cal-qa-preview { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: var(--chrome-2); border-inline-start: 3px solid var(--blue); }
+.cal-qa-preview[hidden], .cal-qa-more[hidden] { display: none; }
+.cal-qa-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.cal-qa-when { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cal-qa-more { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cal-qa-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cal-qa-hint { color: var(--muted); font-size: 12px; }

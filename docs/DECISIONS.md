@@ -18677,3 +18677,22 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: quick add owns `n` in the calendar; what "busy" means for shared availability (provisional; unreleased)
+
+- **Keys.** In the calendar view `n` opens quick add (one line of words, a live preview, Enter adds it as one
+  undo step named "Quick add event", Shift+Enter opens the full editor on the same draft). The full New event
+  dialog moved to `N` (Shift+N) and stays on the toolbar button. Both are Command entries (`cal.quick`,
+  `cal.new`). A palette or another feature should not rebind `n` in the calendar view.
+- **Reading words (`mail/src/quickadd.ts`, pure).** Output is exactly a stored event: wall time plus an IANA
+  zone ('' when all day), an ISO duration, a simple RRULE. Defaults a person can predict: 1 to 7 without am/pm
+  is the afternoon, a leading zero is a 24-hour clock, a bare number is a time only after "at"/"@"; a weekday
+  is the next one (today only while its time is ahead; "next" never today); a date without a year is the next
+  such date; no date means today while the time is ahead, else tomorrow; a date without a time is all day; the
+  zone is the viewer's unless an IANA name, "<city> time" or an abbreviation after a time says otherwise.
+  English words only for now; a translated catalogue will need its own word lists, not translated regexes.
+- **Busy (`mail/src/availability.ts`, pure).** Busy is every timed occurrence except TRANSP:TRANSPARENT,
+  cancelled, and ones the viewer (the composer's From address) declined. All-day entries are free unless
+  marked TRANSP:OPAQUE. Working hours 09:00 to 17:00, Monday to Friday, as wall times in the viewer's zone;
+  today counts only while some of it is ahead; slots under 30 minutes are not offered. The result is plain
+  text inserted into the message body; nothing about the calendar is attached or sent elsewhere.

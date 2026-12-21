@@ -26,7 +26,7 @@ import type { Command } from './commands.ts';
 import type { Calendar, MailDoc } from './model.ts';
 import { DEFAULT_CALENDAR_COLOR, uid } from './model.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
-import { expand, instantToWall, parseIcs, serializeIcs, type CalEvent, type Occurrence } from './ical.ts';
+import { expand, instantToWall, parseIcs, serializeIcs, zonedToInstant, type CalEvent, type Occurrence } from './ical.ts';
 import {
   DAY_MS, HOUR_MS, addMonths, axisIndex, civilFromDay, dayFromCivil, dayOfInstant, dayOfWall, daySlots, dayStart,
   instantOfRow, layoutColumns, monthGrid, placeWeekRow, rowOfInstant, wallMinutes, weekAxis, weekStartOf, ymd,
@@ -38,6 +38,7 @@ import {
   popover, select, validZone, whenTimes, zoneCity, zoneList,
 } from './cal-ui.ts';
 import { commitTimeChange, draftEvent, openEditor, type EditorDeps } from './cal-editor.ts';
+import { openQuickAdd } from './cal-quickadd.ts';
 
 type Mode = 'month' | 'week' | 'agenda';
 
@@ -303,6 +304,21 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
       start = `${ymd(day)}T${String(hour).padStart(2, '0')}:00`;
     }
     openEditor(deps, { calId: homeCalendar(), ev: draftEvent(start, dur || (allDay ? 'P1D' : 'PT1H'), allDay, vtz), occ: null, isNew: true });
+  }
+
+  /** Quick add (cal-quickadd.ts): one line of words; the grid then jumps to the event and focuses it. */
+  function quickAdd() {
+    openQuickAdd({
+      host: root, anchor: newBtn, ctx, calendarId: homeCalendar,
+      details: (ev, calId) => openEditor(deps, { calId, ev, occ: null, isNew: true }),
+      created: (ev) => {
+        const day = ev.allDay ? dayOfWall(ev.start) : dayOfInstant(zonedToInstant(ev.start, ev.tz, tz()), tz());
+        if (mode === 'agenda') go(day); else { anchor = day; miniMonth = day; render(); }
+        const node = stage.querySelector(`[data-ev="${CSS.escape(ev.id)}"]`) as HTMLElement | null;
+        node?.focus();
+        ctx.toast(t('Event added'));
+      },
+    });
   }
 
   /** A button showing one event. */
@@ -1109,7 +1125,8 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
     cal('cal.month', () => t('Month'), ['m'], () => setMode('month')),
     cal('cal.week', () => t('Week'), ['w'], () => setMode('week')),
     cal('cal.agenda', () => t('Agenda'), ['a'], () => setMode('agenda')),
-    cal('cal.new', () => t('New event'), ['n'], () => newEvent()),
+    cal('cal.quick', () => t('Quick add event'), ['n'], () => quickAdd()),
+    cal('cal.new', () => t('New event'), ['N'], () => newEvent()),
     { id: 'cal.prev', group: 'calendar', label: () => t('Previous period'), shown: '←', view: 'calendar', run: () => step(-1) },
     { id: 'cal.next', group: 'calendar', label: () => t('Next period'), shown: '→', view: 'calendar', run: () => step(1) },
     { id: 'file.import-ics', group: 'file', label: () => t('Import calendar'), run: () => { ctx.show('calendar'); fileIn.click(); } },
