@@ -37,7 +37,7 @@ talking.
 ## What is here
 
 Channels (create, rename, topic, delete), messages with a little markdown,
-replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search with filters
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -99,6 +99,21 @@ a password (below), light and dark themes, a phone layout, translations
   that opens the list, newest pin first. Pins are part of the talk, so everyone
   sees them. A channel holds 50 (checked by the copy that pins). Deleting a
   message removes its pin, and a fresh talk starts with none.
+- **Search.** The box in the channel header searches every channel of the
+  open talk, in memory and offline, so the whole archive answers with no
+  server. Words must all match (case and accents ignored); "a phrase" matches
+  as written. Filters narrow it, as in Slack: `from:ana` / `from:"Ana Lopez"`
+  / `from:me`, `in:#design`, `has:file`, `has:link`, `has:pin`,
+  `has:reaction`, `is:thread`, `mentions:me` (or `@me`), and `before:`,
+  `after:`, `on:` a `YYYY-MM-DD` (or `YYYY-MM`, `YYYY`) counted in the
+  reader's own day. Repeating `from:` or `in:` means either; different filters
+  all apply. A filter it cannot read (`before:soon`) is named, not silently
+  applied. Results are grouped by channel and day, matches are highlighted,
+  and each hit shows the message before and after it and the names of its
+  files; `from:me` is only the reader, never a name that starts "me". Enter (or a click)
+  opens the hit in its channel. The parser is `src/query.ts`, the search
+  `searchTalk()` in `src/model.ts`, the results `src/searchview.ts`. Nothing
+  about search is written into the file.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.

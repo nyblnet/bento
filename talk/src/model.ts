@@ -34,6 +34,8 @@
 
 import type { CollabCreds, BlobRef } from '../../kernel/src/sync/crdt.ts'
 import { DOC_MAPS } from './docclass.ts'
+import { parse as parseMd, type Inline } from './md.ts'
+import { parseQuery, isEmpty, fold, dayOf, dayPasses, nameMatches, matchRanges, type Query } from './query.ts'
 
 export const FORMAT = 'bento/talk'
 export const VERSION = 1
@@ -874,24 +876,138 @@ export function newestFirst(a: unknown, b: unknown): number {
   return y - x
 }
 
-export interface SearchHit { channel: Channel; message: Message }
+export interface SearchHit {
+  channel: Channel
+  message: Message
+  /** where the query's words are in `message.text`: [start, end) ranges of
+   *  the original string, sorted and merged (empty when only the name, a
+   *  file name or a filter matched) */
+  ranges: Array<[number, number]>
+  /** the message just before and just after it in its channel, for context */
+  prev?: Message
+  next?: Message
+}
 
-/** Every message whose text or author contains every word of `query`. Runs
- *  over the open talk in memory: search is local by construction, because the
- *  relay holds only ciphertext. */
-export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return []
-  const out: SearchHit[] = []
-  for (const channel of doc.channels) {
-    for (const message of channel.messages) {
-      const hay = [message.text, message.name, ...filesOf(message).map((f) => f.name)].join('\n').toLowerCase()
-      if (words.every((w) => hay.includes(w))) out.push({ channel, message })
+export interface SearchOptions {
+  /** the reader's author id, for from:me, mentions:me and @me */
+  me?: string
+  /** minutes EAST of UTC the reader's days are counted in (before:/after:/on:);
+   *  omitted, the runtime's own zone. For tests. */
+  tz?: number
+}
+
+export interface SearchResult {
+  query: Query
+  hits: SearchHit[]
+  /** how many messages matched, before `limit` */
+  total: number
+}
+
+/** Messages whose folded text, name and file names hold every word, cached by
+ *  message object and checked against what they were made from (an edit
+ *  changes the text in place). */
+const hayCache = new WeakMap<Message, { src: string; hay: string }>()
+function hayOf(m: Message): string {
+  const src = [String(m.text ?? ''), String(m.name ?? ''), ...filesOf(m).map((f) => String(f.name ?? ''))].join('\n')
+  const hit = hayCache.get(m)
+  if (hit && hit.src === src) return hit.hay
+  const hay = fold(src)
+  hayCache.set(m, { src, hay })
+  return hay
+}
+
+/** Whether a message's text holds a link, cached as hayOf is: parsing the
+ *  markdown of every message on every keystroke of `has:link` is ~200 ms over
+ *  50 000 messages, the cached answer a map lookup. */
+const linkCache = new WeakMap<Message, { src: string; has: boolean }>()
+const hasLink = (m: Message): boolean => {
+  const src = String(m.text ?? '')
+  const hit = linkCache.get(m)
+  if (hit && hit.src === src) return hit.has
+  const walk = (ns: Inline[]): boolean => ns.some((n) => n.t === 'link' || ('c' in n && walk(n.c)))
+  const has = parseMd(src).some((b) => b.t !== 'pre' && walk(b.c))
+  linkCache.set(m, { src, has })
+  return has
+}
+
+/** The talk searched for `query` (query.ts: words, "phrases", from: in: has:
+ *  is:thread mentions: before: after: on:). Runs over the open talk in memory:
+ *  search is local by construction, because the relay holds only ciphertext.
+ *  Hits are newest first. */
+export function searchTalk(doc: TalkDoc, query: string, limit = 200, opts: SearchOptions = {}): SearchResult {
+  const q = parseQuery(query)
+  const result: SearchResult = { query: q, hits: [], total: 0 }
+  if (isEmpty(q)) return result
+  const me = opts.me ?? ''
+
+  // in: — a channel named exactly that, else every channel whose name starts so
+  let channels = doc.channels
+  if (q.in.length) {
+    const names = doc.channels.map((c) => fold(String(c.name ?? '')))
+    channels = doc.channels.filter((_, i) => q.in.some((w) => names[i] === w || (!names.includes(w) && names[i].startsWith(w))))
+  }
+  // mentions:<name> — the author ids that have written under such a name
+  let mentionIdsWanted: Set<string> | null = null
+  if (q.mentions.length) {
+    mentionIdsWanted = new Set()
+    if (me && q.mentions.includes('me')) mentionIdsWanted.add(me)
+    for (const [by, names] of people(doc)) {
+      if (q.mentions.some((w) => w !== 'me' && names.some((n) => nameMatches(fold(n), w)))) mentionIdsWanted.add(by)
     }
   }
-  // an unknown time sorts as the oldest
-  out.sort((a, b) => newestFirst(a.message.at, b.message.at))
-  return out.slice(0, limit)
+  const reacted = new Set<string>()
+  if (q.has.includes('reaction') && doc.reacts && isObj(doc.reacts)) {
+    for (const k of Object.keys(doc.reacts)) { const sp = k.indexOf(' '); if (sp > 0) reacted.add(k.slice(0, sp)) }
+  }
+
+  const all: Array<{ channel: Channel; i: number }> = []
+  for (const channel of channels) {
+    let roots: Map<string, string> | null = null
+    let size: Map<string, number> | null = null
+    if (q.thread) {
+      roots = threadRoots(channel)
+      size = new Map()
+      for (const r of roots.values()) size.set(r, (size.get(r) ?? 0) + 1)
+    }
+    channel.messages.forEach((message, i) => {
+      if (q.from.length) {
+        const n = fold(String(message.name ?? ''))
+        // `me` is the reader, never a name: from:me must not find "Melissa"
+        if (!q.from.some((w) => (w === 'me' ? !!me && message.by === me : nameMatches(n, w)))) return
+      }
+      if (mentionIdsWanted && !mentionsOf(message).some((id) => mentionIdsWanted!.has(id))) return
+      if (!dayPasses(q, dayOf(message.at, opts.tz))) return
+      for (const h of q.has) {
+        if (h === 'file' && !filesOf(message).length) return
+        if (h === 'pin' && !isPinned(doc, message.id)) return
+        if (h === 'reaction' && !reacted.has(message.id)) return
+      }
+      if (roots && size && (size.get(roots.get(message.id) ?? message.id) ?? 0) < 2) return
+      if (q.terms.length) {
+        const hay = hayOf(message)
+        if (!q.terms.every((w) => hay.includes(w))) return
+      }
+      // the dearest test last, on what every cheaper one let through
+      if (q.has.includes('link') && !hasLink(message)) return
+      all.push({ channel, i })
+    })
+  }
+  // an unknown time (timeOf) sorts as the oldest
+  all.sort((a, b) => newestFirst(a.channel.messages[a.i].at, b.channel.messages[b.i].at))
+  result.total = all.length
+  result.hits = all.slice(0, Math.max(0, limit)).map(({ channel, i }) => ({
+    channel,
+    message: channel.messages[i],
+    ranges: matchRanges(String(channel.messages[i].text ?? ''), q.terms),
+    prev: channel.messages[i - 1],
+    next: channel.messages[i + 1],
+  }))
+  return result
+}
+
+/** Every message matching `query` (see searchTalk), newest first. */
+export function search(doc: TalkDoc, query: string, limit = 200, opts: SearchOptions = {}): SearchHit[] {
+  return searchTalk(doc, query, limit, opts).hits
 }
 
 export const messageCount = (doc: TalkDoc): number =>
