@@ -39,8 +39,9 @@ import { designProblems, designAssetKeys, BUILT_IN_NAMES } from './designs.ts'
 import { isPageRef, anchorOf, sectionOf, embedReaches } from './embed.ts'
 import { danglingRefs, orphanNotes, LABEL_OK } from './footnotes.ts'
 import {
-  type FieldSpec, ISSUE_FIELDS, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
+  type FieldSpec, ISSUE_FIELDS, FIELD_TYPES, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
 } from './fields.ts'
+import { coerceValue, hrefOf, isLinkType, isChecked, initialValue } from './fieldkinds.ts'
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -51,6 +52,16 @@ import {
 // precisely what the registry exists to prevent, and validate() reporting a
 // real type as unknown would have an agent 'fix' working documents.
 const KNOWN_BLOCK_TYPES = SPECS.map((s) => s.type)
+/** What each shaped type accepts, in the agent surface's own words — English,
+ *  like every other message here, never the reader's locale. */
+const SHAPE_RULE: Record<string, string> = {
+  checkbox: 'A checkbox takes true or false.',
+  url: 'A url must be an http:, https: or mailto: address (a bare host like example.com gets https://).',
+  email: 'An email field takes an address like name@example.com.',
+  phone: 'A phone field takes digits, spaces, + ( ) - . / and an extension.',
+}
+/** The field types this build edits — fields.ts FIELD_TYPES, as strings. */
+const KNOWN_FIELD_TYPES: string[] = [...FIELD_TYPES]
 const KNOWN = new Set<string>(KNOWN_BLOCK_TYPES)
 
 /** A media block whose kind is audio — anything else is drawn as video, which
@@ -311,7 +322,17 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
     if (f && typeof f.key === 'string' && f.key && typeof f.label === 'string') { fieldOf.set(f.key, f); continue }
     add({ code: 'bad-field-schema', severity: 'error', path: 'fields',
       message: `A field in doc.fields has no string key and label (${JSON.stringify(f ?? null).slice(0, 60)}). Writing a value for it THROWS while building its readable form, so the editor's field picker fails on click and the page does not repaint.`,
-      fix: 'Give every entry a string `key`, a string `label`, and a `vt` of select | person | number | date | text | labels.' })
+      fix: `Give every entry a string \`key\`, a string \`label\`, and a \`vt\` of ${KNOWN_FIELD_TYPES.join(' | ')}.` })
+  }
+  // A TYPE THIS BUILD DOES NOT KNOW is how a newer build's field arrives, so
+  // it is INFO, never a warning: the field keeps working here as text — its
+  // values show as written and round-trip untouched — it just gets no editor
+  // of its own. Worth saying, because the other way to get here is a typo.
+  for (const f of fieldOf.values()) {
+    if (f.vt === undefined || KNOWN_FIELD_TYPES.includes(String(f.vt))) continue
+    add({ code: 'unknown-field-type', severity: 'info', path: 'fields',
+      message: `Field "${f.key}" has vt "${String(f.vt).slice(0, 24)}", which this build does not know, so its values are shown and edited as text.`,
+      fix: `If you meant a type this build has, use one of: ${KNOWN_FIELD_TYPES.join(', ')}. A newer build's type is kept as it is.` })
   }
 
   // ---- pages and blocks ---------------------------------------------------
@@ -528,6 +549,25 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'prop-html-stale', severity: 'warning', path: 'html',
             message: `This value's readable form disagrees with its value: html is ${JSON.stringify(b.html ?? '')} where the value reads "${propHtml(f, value)}". An older build, a thumbnailer, a grep and the markdown export show the html — so they all show the wrong value.`,
             fix: 'Write both together: bento.setField(page, key, value) does, and so does the editor. Never assign `value` on its own.' })
+        }
+        // THE FOUR TYPES WHOSE VALUE HAS A SHAPE (fieldkinds.ts). Separate from
+        // the chain above on purpose: a value can be the wrong shape AND carry
+        // stale html, and both are worth knowing.
+        if (f && !unset && (f.vt === 'checkbox' || isLinkType(f.vt))) {
+          if (f.vt === 'checkbox' && typeof value !== 'boolean') {
+            // INFO for text: an older build edits a box it does not know
+            // through a text box, and "true"/"false" is what that leaves
+            // behind — it still reads as the box it spells. Anything else
+            // (a number, a list) is a writer's mistake: a warning.
+            const text = typeof value === 'string'
+            add({ ...at, code: 'checkbox-not-boolean', severity: text ? 'info' : 'warning', path: 'value',
+              message: `"${key}" is a checkbox holding ${text ? 'the TEXT ' : ''}${JSON.stringify(value).slice(0, 40)}, which reads as ${isChecked(value) ? 'checked' : 'unchecked'}; the format's value is a JSON boolean.`,
+              fix: `Write true or false: bento.setField(page, '${key}', true) writes the readable html with it.` })
+          } else if (f.vt !== 'checkbox' && !hrefOf(f, value)) {
+            add({ ...at, code: 'field-not-a-link', severity: 'warning', path: 'value',
+              message: `"${key}" is a ${String(f.vt)} field holding ${JSON.stringify(String(value)).slice(0, 60)}, which is not ${f.vt === 'url' ? 'a web address this app will open (http:, https: or mailto: only)' : f.vt === 'email' ? 'an email address' : 'a phone number'}, so it shows as plain text and opens nothing.`,
+              fix: `${SHAPE_RULE[String(f.vt)]} bento.setField refuses anything else.` })
+          }
         }
         if (key) {
           if (propKeys.has(key)) {
@@ -1338,6 +1378,16 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
   if (value !== null && value !== undefined && !jsonSafe(value)) {
     return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry (a function, a DOM node, a Date, a cycle). It would vanish or throw at save time.`)
   }
+  // A VALUE WITH A SHAPE is checked before it is written: a box takes a
+  // boolean, an address must be one this app will open. A REFUSAL, unlike an
+  // unknown select option, because nothing a newer build wrote is at stake —
+  // this is an argument, and `javascript:` in a url field is a mistake or an
+  // attack, never data to keep.
+  if (value !== null && value !== undefined) {
+    const c = coerceValue(f, value)
+    if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(value).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
+    value = c.value
+  }
 
   // Normally exactly one. A page carrying TWO prop blocks for one key is a
   // defect validate() reports as `duplicate-prop` — and while it exists a
@@ -1456,7 +1506,10 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
 
     let keep = true
     for (const [k, w] of Object.entries(query.where ?? {})) {
-      if (!matches(values.get(k), w)) { keep = false; break }
+      // a box is true or false even when absent, so `{ done: false }` finds
+      // the unticked ones — the same reading the board and the filters give
+      const box = fieldByKey(doc, k)?.vt === 'checkbox' && typeof w === 'boolean'
+      if (box ? isChecked(values.get(k)) !== w : !matches(values.get(k), w)) { keep = false; break }
     }
     if (!keep) continue
 
@@ -1505,7 +1558,13 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
     const f = schema.find((x) => x.key === k)
     if (!f) return noSuchField(k, schema)
     if (v !== null && v !== undefined && !jsonSafe(v)) return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry`)
-    values[k] = v ?? ''
+    let val: unknown = v ?? ''
+    if (v !== null && v !== undefined) {
+      const c = coerceValue(f, v)
+      if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(v).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
+      val = c.value
+    }
+    values[k] = val
     const w = optionWarning(f, values[k])
     if (w) warnings.push(w)
   }
@@ -1529,7 +1588,7 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   }
 
   const props = seed
-    .map((f) => propBlock(f, f.key in values ? values[f.key] : (f.def ?? ''), uid('b')))
+    .map((f) => propBlock(f, f.key in values ? values[f.key] : initialValue(f), uid('b')))
   page.blocks = [...props, newBlock('p')]
 
   return {

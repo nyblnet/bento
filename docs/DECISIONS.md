@@ -18677,3 +18677,35 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: four more field types (checkbox, url, email, phone), additive
+
+- **Decision.** `doc.fields[].vt` gains four words: `checkbox`, `url`, `email`, `phone`. They are format and
+  permanent. Their values in a `prop` block are: `checkbox` a JSON **boolean**, with an ABSENT block meaning
+  unchecked (not unset: it sorts, filters and groups as `false`); `url` a string, an `http:`, `https:` or `mailto:`
+  address (a bare host is stored with `https://`); `email` the bare address, no `mailto:`; `phone` the number as
+  typed. The readable `html` is `<Label>: true|false` for a box (frontmatter's words, never a dash) and the value
+  as text for the other three. No other key is added, to the schema or to a value.
+- **Why these shapes.** Each is the shape an older build already handles losslessly. A build that predates them
+  treats an unknown `vt` as text everywhere: it shows `String(value)`, edits through a text box, filters with the
+  text operators, sorts as strings, and its `propHtml` writes `<Label>: <String(value)>`, which is exactly what
+  this build writes, so its `validate()` reports no stale html. Parse and save keep the schema entry and every
+  value byte for byte, and editing other fields there touches nothing. The one thing it can do to a box is write
+  the STRING `"true"`/`"false"` through its text picker. This build reads those strings as the booleans they
+  spell, and `validate()` reports them as info (`checkbox-not-boolean`). A board grouped by a box draws its pages
+  in one "Other" column there. All of this was measured on a build of 2fffc69 in Chromium, and is held in
+  `scripts/test-spaces-field-types.ts` by frozen copies of that build's functions.
+- **"Is checked" is `eq 'true'`, not a new operator.** An older build evaluates `{op:'eq', v:'true'}` against a
+  stored `true` as an exact match and gives the same rows, where a new operator would be skipped as unknown and the
+  view would show everything. `ne 'true'` is "is not checked", and includes pages with no box.
+- **A box's board columns are derived, never stored.** They are `true` / `false` (labels Checked / Unchecked), the
+  words the value already spells, so `filter.is` and a dropped card speak the format's own language. Writing them
+  into `doc.fields` as options would be a second copy of what `true` means.
+- **Links are an allowlist rebuilt at render.** A url opens only if it passes `externalHref` (http, https, mailto)
+  and parses as a URL. An email becomes `mailto:` only after validation, and a phone becomes `tel:` plus its digits
+  only. A stored value is never trusted as an href: `javascript:` in any spelling is drawn as text. Entry (the
+  picker, `setField`, `newIssue`) refuses a value of the wrong shape. Unlike an unknown select option, nothing a
+  newer build wrote is at stake in an argument.
+- **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
+  c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
+  the export writes the readable form, and import reads it as prose, as it does for every field today.

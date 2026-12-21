@@ -431,12 +431,28 @@ document-level** — `doc.fields`, absent means the built-in seven.
 }
 ```
 
+**Field types (`vt`)**: `text`, `select`, `number`, `date`, `person`, `labels`,
+`checkbox`, `url`, `email` and `phone`. The last four have a value SHAPE:
+
+| `vt` | `value` | `html` |
+|---|---|---|
+| `checkbox` | `true` or `false`. No block means **unchecked**, not unset | `Done: true` / `Done: false` |
+| `url` | an `https:`, `http:` or `mailto:` address | `Website: https://example.com` |
+| `email` | the bare address, no `mailto:` | `Email: ana@example.com` |
+| `phone` | the number as written (`+49 30 1234 567`) | `Phone: +49 30 1234 567` |
+
+A url, email or phone is a LINK only if it is one: the href is rebuilt from the
+value at every render (`mailto:` for an email, `tel:` plus the digits for a
+phone), and anything else, `javascript:` included, shows as plain text. A build
+older than these types shows them as text and saves them back untouched.
+
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**
 `html` is what an older build, a file-manager thumbnail, a `grep` and the
 markdown export see, and it is *all* they see — a value written without it is
 invisible to every one of them. The form is exactly `<Label>: <shown>`, where
 `shown` is the option's **label** for a select, the values joined by `, ` for
-`labels`, the value as text otherwise, and `—` when it is unset. Use
+`labels`, `true`/`false` for a checkbox, the value as text otherwise, and `—`
+when it is unset. Use
 `bento.setField()` and this is not something you can get wrong; hand-editing the
 file, it is the thing to get right. `bento.validate()` reports a mismatch as
 `prop-html-stale`.
@@ -722,8 +738,12 @@ no `[^label]` can ever match).
 
 On the tracker it adds: `prop-html-stale` (a value whose readable `html` says
 something else — the check worth running after any hand edit),
-`unknown-field-value` and `unknown-field-key` (**info**, because that is how a
-newer build's data arrives — the value is kept), `duplicate-prop` (two values
+`unknown-field-value`, `unknown-field-key` and `unknown-field-type` (**info**,
+because that is how a newer build's data arrives — the value is kept),
+`checkbox-not-boolean` (**info** for the text `"true"`/`"false"`, which an older
+build's text box can leave behind, a **warning** for anything else),
+`field-not-a-link` (**warning**: a `url`, `email` or `phone` value that is not
+one, so it shows as text and opens nothing), `duplicate-prop` (two values
 for one field on one page; a reader takes the last), `prop-no-key`, and
 `bad-field-schema` for a `doc.fields` entry with no string `key` and `label`,
 which is an **error**: writing a value for that field throws.
@@ -889,8 +909,14 @@ value for a field the page does not carry yet is created in the header strip
 (`created: true`). `null` **clears** the field, block and all — clear the status
 and the page is an ordinary document again, body intact.
 
-It refuses `no-such-page`, `no-such-field` (the key is in no schema) and
-`not-serializable`, and returns `err: 'readonly'` on a locked file. A value that
+It refuses `no-such-page`, `no-such-field` (the key is in no schema),
+`not-serializable` and `bad-value` (a value of the wrong shape for a `checkbox`,
+`url`, `email` or `phone`; the detail says what the field takes), and returns
+`err: 'readonly'` on a locked file. A value it accepts may be stored
+normalised: the text `"false"` as `false`, `example.com` as
+`https://example.com`, `mailto:ana@example.com` as `ana@example.com`. The
+result's `value` is what was stored. `newIssue` checks its field values the same
+way. A value that
 is not one of a select's options is **written, not refused** — the format is
 permanent and additive, so a status a newer build declared has to survive this
 one — but it comes back with `warning: {code:'unknown-option', options:[…]}`.
@@ -902,7 +928,9 @@ bento.issues({ where, group, archived })
 // [{ id, title, url:'#p/<id>', archived?, group, fields:{status, priority, …} }]
 ```
 `where` is field equality: a value, an array for any-of, or `null` for **not
-set** (which covers both an absent field and an empty one). `group` is the
+set** (which covers both an absent field and an empty one). For a checkbox,
+`true` or `false` asks about the box, and `false` includes pages that carry no
+box at all. `group` is the
 status **phase** — `unstarted` `started` `done` `cancelled`, plus `unknown` for a
 status no option declares, and **`open`, which means "not finished"** and is the
 one you want. Archived issues are excluded unless you ask for them.

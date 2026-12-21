@@ -71,6 +71,7 @@ import { cardPos } from './canvas.ts'
 import {
   viewRows, sortRows, passesFilter, fieldsOf, fieldByKey, optionOf,
 } from './fields.ts'
+import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
 import { esc } from './sanitize.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
@@ -886,21 +887,20 @@ function viewSlides(
     viewRows(doc, (b as { source?: unknown }).source)
       .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter)),
     (b as { sort?: unknown }).sort)
-  const order = new Map((field?.options ?? []).map((o, i) => [o.id, i]))
+  const cols = columnsOf(field) ?? []
+  const order = new Map(cols.map((o, i) => [o.id, i]))
   const seat = (r: (typeof rows)[number]): number =>
-    order.get(String(r.values.get(groupKey) ?? '')) ?? Number.MAX_SAFE_INTEGER
+    order.get(columnIdOf(field, r.values.get(groupKey))) ?? Number.MAX_SAFE_INTEGER
   const ordered = grouped
     ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
     : rows
   const others = fieldsOf(doc).filter((f) => f.key !== groupKey)
   const lines = ordered.map((r) => ({
     title: r.page.title,
-    group: grouped ? (optionOf(field, r.values.get(groupKey))?.label ?? '—') : '',
-    fields: others.map((f) => {
-      const v = r.values.get(f.key)
-      if (v === undefined || v === null || v === '') return ''
-      return optionOf(f, v)?.label ?? (Array.isArray(v) ? v.join(', ') : String(v))
-    }).filter(Boolean).join(' · '),
+    group: grouped ? (cols.find((o) => o.id === columnIdOf(field, r.values.get(groupKey)))?.label ?? '—') : '',
+    // a ticked box reads as its name, an unticked one as nothing (fieldkinds.ts)
+    fields: others.map((f) => chipText(f, r.values.get(f.key), optionOf(f, r.values.get(f.key))?.label))
+      .filter(Boolean).join(' · '),
   }))
   const heading = title || inlineForDeck(b.html).text.trim()
   const columns = grouped ? [{ w: 1.5 }, { w: 1 }, { w: 1.6 }] : [{ w: 1.7 }, { w: 2 }]

@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Checkbox": "チェックボックス",
+  "URL": "URL",
+  "Email": "メール",
+  "Phone": "電話",
+  "Checked": "チェック済み",
+  "Unchecked": "未チェック",
+  "Enter a web address that starts with https://, http:// or mailto:": "https://、http://、mailto: のいずれかで始まるウェブアドレスを入力してください",
+  "Enter an email address, like name@example.com": "name@example.com のようなメールアドレスを入力してください",
+  "Enter a phone number, using digits": "電話番号を数字で入力してください",
+  "Choose true or false": "true か false を選んでください",
+  "Uncheck {field}": "{field}のチェックを外す",
+  "Check {field}": "{field}をチェック",
+  "Send an email": "メールを送る",
+  "Call this number": "この番号に電話する",
+  "Open link": "リンクを開く",
+  "is checked": "チェック済み",
+  "is not checked": "未チェック",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",

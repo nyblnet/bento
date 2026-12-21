@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hant: Catalog = {
+  "Checkbox": "核取方塊",
+  "URL": "網址",
+  "Email": "電子郵件",
+  "Phone": "電話",
+  "Checked": "已勾選",
+  "Unchecked": "未勾選",
+  "Enter a web address that starts with https://, http:// or mailto:": "請輸入以 https://、http:// 或 mailto: 開頭的網址",
+  "Enter an email address, like name@example.com": "請輸入電子郵件地址，例如 name@example.com",
+  "Enter a phone number, using digits": "請用數字輸入電話號碼",
+  "Choose true or false": "請選擇 true 或 false",
+  "Uncheck {field}": "取消勾選{field}",
+  "Check {field}": "勾選{field}",
+  "Send an email": "傳送電子郵件",
+  "Call this number": "撥打此號碼",
+  "Open link": "開啟連結",
+  "is checked": "已勾選",
+  "is not checked": "未勾選",
   "A card for an address you type": "為你輸入的網址產生的卡片",
   "A card that opens a page": "開啟某個頁面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日條目也可以儲存為範本——它的日期不會一起儲存。",

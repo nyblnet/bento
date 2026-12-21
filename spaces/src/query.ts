@@ -60,6 +60,7 @@ import type { SpacesDoc, Page } from './model.ts'
 import { fieldByKey, optionOf, type FieldSpec } from './fields.ts'
 import { todayISO, stepDay } from './journal.ts'
 import { t } from './i18n.ts'
+import { isChecked } from './fieldkinds.ts'
 
 /**
  * The operators. PERMANENT — every one of these ships into files on other
@@ -177,6 +178,26 @@ export function numberOpLabel(op: string): string {
   }
 }
 
+/**
+ * An operator's words FOR A FIELD TYPE — the one call the filter form makes.
+ *
+ * A checkbox asks one question and it is not "is true": `eq`/`ne` against
+ * `'true'` read as "is checked" / "is not checked". NO NEW OPERATOR for it, and
+ * that is the additivity argument: a build that predates the checkbox type
+ * evaluates `{ op:'eq', v:'true' }` against a stored `true` as an exact match
+ * on 'true' — the same answer this build gives — so a filtered view means the
+ * same thing in both, instead of an unknown operator falling back to "show
+ * everything" there.
+ */
+export function fieldOpLabel(vt: string | undefined, op: string): string {
+  if (vt === 'number') return numberOpLabel(op)
+  if (vt === 'checkbox') {
+    if (op === 'eq') return t('is checked')
+    if (op === 'ne') return t('is not checked')
+  }
+  return opLabel(op)
+}
+
 /** What a window is called. Literal t() at the call site, same rule. */
 export function windowLabel(w: string): string {
   switch (w) {
@@ -204,6 +225,12 @@ export function opsFor(vt: string | undefined): QueryOp[] {
     case 'date': return ['in', 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'empty', 'notEmpty']
     case 'select': return ['eq', 'ne', 'contains', 'empty', 'notEmpty']
     case 'labels': return ['eq', 'ne', 'contains', 'notContains', 'empty', 'notEmpty']
+    // the operand is implied ('true') and the form shows none — fieldOpLabel
+    case 'checkbox': return ['eq', 'ne']
+    // an address is searched, not compared: "links to github", "has a phone"
+    case 'url':
+    case 'email':
+    case 'phone': return ['contains', 'notContains', 'empty', 'notEmpty']
     default: return ['contains', 'notContains', 'eq', 'ne', 'empty', 'notEmpty']
   }
 }
@@ -412,6 +439,15 @@ export function clausePasses(
     ? (c.key === ':title' ? (page?.title ?? '') : undefined)
     : values.get(c.key)
 
+  // A BOX IS NEVER EMPTY and is compared as the boolean it means, so the
+  // strings an older build's text picker can leave behind ("false", "yes")
+  // answer like the booleans they spell. `eq 'true'` is "is checked".
+  if (field?.vt === 'checkbox' && (c.op === 'eq' || c.op === 'ne' || c.op === 'empty' || c.op === 'notEmpty')) {
+    if (c.op === 'empty' || c.op === 'notEmpty') return c.op === 'notEmpty'
+    if (c.v === undefined || c.v === '') return undefined
+    const same = isChecked(value) === isChecked(c.v)
+    return c.op === 'eq' ? same : !same
+  }
   if (c.op === 'empty') return isEmptyValue(value)
   if (c.op === 'notEmpty') return !isEmptyValue(value)
   // A half-built condition is already filtered out of the list by `usable`, so
@@ -478,7 +514,12 @@ export function passesClauses(
 export function clauseSummary(doc: SpacesDoc, c: Clause): string {
   const f = PAGE_KEYS.has(c.key) ? undefined : fieldByKey(doc, c.key)
   const field = f ? f.label : PAGE_KEYS.has(c.key) ? pageKeyLabel(c.key) : c.key
-  const op = f?.vt === 'number' ? numberOpLabel(c.op) : opLabel(c.op)
+  // "Done is checked", with no value after it: the operand is implied
+  if (f?.vt === 'checkbox' && (c.op === 'eq' || c.op === 'ne')) {
+    const on = isChecked(c.v) === (c.op === 'eq')
+    return t('{field} {op}', { field, op: on ? t('is checked') : t('is not checked') })
+  }
+  const op = fieldOpLabel(f?.vt, c.op)
   if (NULLARY.has(c.op)) return t('{field} {op}', { field, op })
   const value = c.op === 'in' ? windowLabel(String(c.v))
     : f?.options?.length ? (optionOf(f, c.v)?.label ?? String(c.v ?? ''))

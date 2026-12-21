@@ -2164,6 +2164,15 @@ body.sp-col-resizing { cursor: col-resize; user-select: none; }
   border-bottom: 1px solid var(--line);
 }
 .sp-props .sp-b { margin: 0; }
+/* THE STRIP'S GUTTERS DO NOT CATCH CLICKS UNTIL THEIR OWN FIELD IS HOVERED.
+   Each field is a block with the usual gutter 52px before its start, and in a
+   ROW that is on top of the END of the field before it — invisibly (opacity
+   0), but it still took the click. Measured: a checkbox at the end of one field
+   was entirely under the next field's "Add a block below" button, so ticking
+   it inserted a paragraph instead. Revealed by hover, the gutter works as
+   everywhere else. */
+.sp-props > .sp-b > .sp-gutter { pointer-events: none; }
+.sp-props > .sp-b:hover > .sp-gutter, .sp-props > .sp-b > .sp-gutter:focus-within { pointer-events: auto; }
 .sp-prop { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
 .sp-prop-key { color: var(--muted); }
 .sp-prop-val {
@@ -2314,6 +2323,66 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 }
 /* a select's value, the same chip the header strip and the board cards use */
 .sp-prop-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* ————— a box, and an address that opens (fieldui.ts) —————
+   The box is the platform's own checkbox in the ink the to-do block uses, so
+   a ticked field and a ticked to-do read as one thing. An address is a link in
+   the page's link style; where there is an editor the value stays the button
+   that edits it and a small mark beside it opens the address. */
+.sp-fcheck {
+  width: 15px; height: 15px; margin: 0; flex: 0 0 auto;
+  accent-color: var(--ink); cursor: pointer;
+}
+.sp-fcheck:disabled { cursor: default; opacity: 1; }
+.sp-fcheck:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the header strip's box sits where the value chip would, on its midline */
+.sp-prop-check { margin-inline: 2px; }
+/* a table's box, centred on the row's text like the em dash it replaces */
+.sp-view-check { vertical-align: -2px; }
+/* a card's box lifts above the stretched title link, like the status button */
+.sp-issue-check { position: relative; z-index: 1; gap: 6px; padding: 2px 7px 2px 5px; }
+.sp-issue-check.sp-live { cursor: pointer; }
+.sp-issue-check.sp-live:hover { background: var(--chrome-2); color: var(--ink); }
+.sp-issue-check .sp-fcheck { width: 13px; height: 13px; }
+.sp-page a.sp-prop-link, .sp-prop-link { cursor: pointer; overflow-wrap: anywhere; }
+.sp-page a.sp-view-link { overflow-wrap: anywhere; }
+.sp-fopen {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 6px; flex: 0 0 auto;
+  color: var(--muted); vertical-align: middle;
+}
+.sp-page a.sp-fopen { color: var(--muted); text-decoration: none; }
+.sp-page a.sp-fopen:hover, .sp-fopen:hover { color: var(--ink); background: var(--chrome-2); }
+.sp-fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-fopen svg { width: 13px; height: 13px; }
+/* an address and its way out, on one line in a cell */
+.sp-view-addr { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; vertical-align: baseline; }
+.sp-view-addr .sp-view-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0; }
+/* what an address field would accept, under the box that refused it */
+.sp-fnote { font-size: 12px; line-height: 1.4; color: var(--c-red); padding: 6px 2px 0; max-width: 260px; }
+.sp-find[aria-invalid='true'] { border-color: var(--c-red); }
+
+/* the type picker in "New property": every type as its mark and its name */
+.sp-ftypes {
+  flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px; margin: 2px 0;
+  /* two columns of names need room: the menu grows to hold them rather than
+     letting "Checkbox" run into "URL" */
+  min-width: 252px;
+}
+.sp-ftype > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-ftype {
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  font: inherit; font-size: 13px; color: var(--ink); text-align: start;
+  background: none; border: 1px solid transparent; border-radius: 6px;
+  padding: 3px 8px; cursor: pointer;
+}
+.sp-ftype:hover { background: var(--chrome); }
+.sp-ftype.sp-on { background: var(--chrome-2); border-color: var(--edge); }
+.sp-ftype:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sp-ftype-ico { display: inline-flex; color: var(--muted); }
+.sp-ftype.sp-on .sp-ftype-ico { color: var(--ink); }
+.sp-ftype-ico svg { width: 15px; height: 15px; }
 
 .sp-view-list { list-style: none; margin: 0; padding: 0; }
 .sp-view-list li { margin: 0 0 6px; }

@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Checkbox": "Casilla",
+  "URL": "URL",
+  "Email": "Correo electrónico",
+  "Phone": "Teléfono",
+  "Checked": "Marcado",
+  "Unchecked": "Sin marcar",
+  "Enter a web address that starts with https://, http:// or mailto:": "Escribe una dirección web que empiece por https://, http:// o mailto:",
+  "Enter an email address, like name@example.com": "Escribe una dirección de correo, como nombre@ejemplo.com",
+  "Enter a phone number, using digits": "Escribe un número de teléfono, con dígitos",
+  "Choose true or false": "Elige true o false",
+  "Uncheck {field}": "Desmarcar {field}",
+  "Check {field}": "Marcar {field}",
+  "Send an email": "Enviar un correo",
+  "Call this number": "Llamar a este número",
+  "Open link": "Abrir enlace",
+  "is checked": "está marcado",
+  "is not checked": "no está marcado",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",
