@@ -28,6 +28,8 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { createPoll, parsePollCommand, vote, type Poll } from './model.ts'
+import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -363,6 +365,7 @@ export class View {
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    this.$('tkClip').after(pollButton(() => askPoll((poll) => this.sendPoll(poll))))
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -719,6 +722,7 @@ export class View {
   paint(mine: boolean): void {
     sweepFiles(this.store.doc)
     this.paintChrome()
+    labelPollButtons(this.root)
     this.paintList(mine)
     this.paintThread(mine)
     this.paintChannels()
@@ -784,7 +788,7 @@ export class View {
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
         // a row being edited keeps its node, or the caret would be thrown away
@@ -933,7 +937,7 @@ export class View {
     }
 
     if (editing) body.appendChild(this.editBox(m))
-    else {
+    else if (!textIsQuestion(m)) {
       const text = el('div', 'tk-text')
       renderBlocks(text, parse(m.text), opts.names)
       if (m.edited) text.appendChild(el('span', 'tk-edited', ' ' + t('(edited)')))
@@ -941,6 +945,11 @@ export class View {
     }
     const files = filesOf(m)
     if (files.length) body.appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
+    const poll = pollCard(this.store.doc, m, {
+      self, readOnly: this.store.readOnly, vote: (i) => this.store.commit(() => { vote(this.store.doc, m.id, i, self) }),
+      nameOf: (by) => (by === self ? authorName() || t('You') : this.known().get(by)?.at(-1)) || t('Someone'),
+    })
+    if (poll) body.appendChild(poll)
 
     if (reacts.length) {
       const bar = el('div', 'tk-reacts')
@@ -1090,6 +1099,8 @@ export class View {
     if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly) return
     if (!authorName()) { this.askName(() => this.send()); return }
     const re = this.replyTo ?? undefined
+    const cmd = parsePollCommand(text)
+    if (cmd) { this.sendPoll(cmd, re, input); return }
     const mentions = this.takeMentions(input, text)
     const files = this.takeFiles(input)
     this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re, undefined, mentions, files) })
@@ -1103,6 +1114,23 @@ export class View {
     this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
     this.paintList(true)
     this.paintChannels()
+  }
+
+  /** Post a poll from the composer's command or its dialog. A command that
+   *  is not a poll is said so and kept in the composer, never sent as text. */
+  private sendPoll(poll: Poll | 'bad', re?: string, input?: HTMLTextAreaElement): void {
+    if (this.store.readOnly) return
+    if (poll === 'bad') { this.status(t('A poll needs a question and at least 2 different options: /poll Question? | Option A | Option B')); return }
+    if (!authorName()) { this.askName(() => this.sendPoll(poll, re, input)); return }
+    this.store.commit(() => { createPoll(this.store.doc, this.store.channelId, me(), poll.q, poll.options, !!poll.multi, re) })
+    if (input) {
+      input.value = ''
+      this.grow(input)
+      if (input.id === 'tkInput') { setDraft(this.store.doc.docId, this.store.channelId, ''); this.setReply(null, false) }
+      this.noteTyping(false)
+    }
+    markRead(this.store.doc, this.store.channelId)
+    this.paintList(true)
   }
 
   // ───────────────────────────────────────────────────────────── threads
@@ -1228,7 +1256,7 @@ export class View {
       const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
@@ -1255,6 +1283,8 @@ export class View {
     const root = this.threadId
     if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || !root) return
     if (!authorName()) { this.askName(() => this.sendThread()); return }
+    const cmd = parsePollCommand(text)
+    if (cmd) { this.sendPoll(cmd, root, input); return }
     const mentions = this.takeMentions(input, text)
     const files = this.takeFiles(input)
     this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions, files) })

@@ -19,3 +19,8 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Polls: `/poll Question? | A | B` (or `/poll+` for several choices) and a
+  Create poll button in the composer post a poll card with live counts; two
+  people voting at the same moment both count. Format: an optional `poll`
+  field on a message and a doc-level `votes` map (additive).

@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { createPoll, vote } from './model.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -731,6 +732,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     edit: (id: string, text: string) => !!act(() => editMessage(store.doc, id, text)),
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
+    /** post a poll (model.ts createPoll); its id, or null when it is not one */
+    poll: (q: string, options: string[], multi = false, channelId = store.channelId) => act(() => createPoll(store.doc, channelId, me(), q, options, multi))?.id ?? null,
+    /** vote for option `option` of poll `id`, or take that vote back */
+    vote: (id: string, option: number) => !!act(() => vote(store.doc, id, option, me().by)),
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),

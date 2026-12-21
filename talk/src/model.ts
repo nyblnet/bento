@@ -29,6 +29,11 @@
 //    theirs. A pin is the talk's (everyone sees it). What a reader MUTED is
 //    rule 2's: theirs, and never here.
 //
+// 5. Votes follow rule 3 as well. A poll is a typed field of its message
+//    (`poll`, fixed once posted); the votes are a doc-level MAP, one key per
+//    (message, option, person), so two people voting at the same moment both
+//    keep theirs. A vote is a claim, exactly as a reaction is.
+//
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
 
@@ -58,6 +63,22 @@ export interface Message {
   /** The files this message carries. A file is a NAME and a pointer: its bytes
    *  are in the document's asset pool under `key`, never in the message. */
   files?: FileRef[]
+  /** A poll this message asks. Its `text` carries the question too, as plain
+   *  text, so a build that does not know polls still shows something. Fixed
+   *  once posted: an edit changes `text` only. See rule 5. */
+  poll?: Poll
+  [extra: string]: unknown
+}
+
+/** A poll as a message carries it. Every field is what the sending copy
+ *  wrote: read it through pollOf(), never directly. */
+export interface Poll {
+  q: string
+  /** 2 to MAX_POLL_OPTIONS, each at most MAX_POLL_OPTION characters. A vote
+   *  names an option by its INDEX here, which is why the list never changes. */
+  options: string[]
+  /** more than one option per person */
+  multi?: boolean
   [extra: string]: unknown
 }
 
@@ -97,6 +118,8 @@ export interface TalkDoc {
   reacts?: Record<string, number>
   /** message id → its pin. See rule 4. */
   pins?: Record<string, Pin>
+  /** `"<messageId> <optionIndex> <by>"` → when (voter's clock). See rule 5. */
+  votes?: Record<string, number>
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds
@@ -215,6 +238,7 @@ export function parseDoc(text: string): ParseResult {
   doc.channels = kept
   if (doc.reacts !== undefined && !isObj(doc.reacts)) { delete doc.reacts; repaired.push('reactions') }
   if (doc.pins !== undefined && !isObj(doc.pins)) { delete doc.pins; repaired.push('pins') }
+  if (doc.votes !== undefined && !isObj(doc.votes)) { delete doc.votes; repaired.push('votes') }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting.
   if (doc.version > VERSION) return { ok: true, doc, repaired, frozen: 'version' }
@@ -321,6 +345,7 @@ export function deleteMessage(doc: TalkDoc, id: string): boolean {
   // its reactions go with it, or the map only ever grows
   if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(id + ' ')) delete doc.reacts[k]
   if (doc.pins && Object.hasOwn(doc.pins, id)) delete doc.pins[id]
+  dropVotes(doc, id)
   // and so do its files' bytes, unless another message carries the same ones
   dropUnusedAssets(doc, filesOf(hit.message).map((f) => f.key))
   return true
@@ -395,6 +420,7 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   }
   doc.channels = doc.channels.filter((c) => c.id !== id)
   if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
+  for (const m of ch.messages) dropVotes(doc, m.id)
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
   return true
 }
@@ -469,6 +495,170 @@ export function togglePin(doc: TalkDoc, messageId: string, by: string, now = Dat
   if (pinsOf(doc, hit.channel.id).length >= MAX_PINS) return 'full'
   map[messageId] = { by, at: now }
   return 'pinned'
+}
+
+// ───────────────────────────────────────────────────────────────── polls
+//
+// A poll is a message with a `poll` field: the question and its options,
+// fixed once posted. The votes are the doc-level `votes` map (rule 5), one key
+// per (message, option index, voter), so concurrent votes merge as reactions
+// do. Everything here is a peer's: `poll` may be malformed and `votes` may
+// hold anything, so both are read through the functions below.
+
+/** Most options one poll offers. */
+export const MAX_POLL_OPTIONS = 10
+/** Longest option text, and longest question, in characters. */
+export const MAX_POLL_OPTION = 200
+export const MAX_POLL_QUESTION = 300
+
+const oneLine = (s: string, max: number): string =>
+  [...s.replace(/[\r\n\t]+/g, ' ').replace(UNSEEN, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('')
+
+export const voteKey = (messageId: string, option: number, by: string): string => `${messageId} ${option} ${by}`
+
+/** A message's poll, or undefined when it has none or what it has is not one
+ *  this build can show without guessing: a question, and 2 to
+ *  MAX_POLL_OPTIONS options that are all text. Options are cut to
+ *  MAX_POLL_OPTION characters and never dropped, because a vote names an
+ *  option by its index. */
+export function pollOf(m: Message): Poll | undefined {
+  const p = m.poll
+  if (!isObj(p) || typeof p.q !== 'string' || !Array.isArray(p.options)) return undefined
+  const opts = p.options as unknown[]
+  if (opts.length < 2 || opts.length > MAX_POLL_OPTIONS || !opts.every((o) => typeof o === 'string')) return undefined
+  const out: Poll = { q: oneLine(p.q, MAX_POLL_QUESTION), options: (opts as string[]).map((o) => oneLine(o, MAX_POLL_OPTION)) }
+  if (p.multi === true) out.multi = true
+  return out
+}
+
+/** What a person asks for: the question and the options, cleaned. null when
+ *  it is not a poll: no question, or fewer than 2 distinct options. Options
+ *  past MAX_POLL_OPTIONS are left out. */
+export function cleanPoll(q: string, options: string[], multi = false): Poll | null {
+  const question = oneLine(q, MAX_POLL_QUESTION)
+  const seen = new Set<string>()
+  const opts: string[] = []
+  for (const o of options) {
+    const v = oneLine(o, MAX_POLL_OPTION)
+    if (!v || seen.has(v)) continue
+    seen.add(v)
+    opts.push(v)
+  }
+  if (!question || opts.length < 2) return null
+  const out: Poll = { q: question, options: opts.slice(0, MAX_POLL_OPTIONS) }
+  if (multi) out.multi = true
+  return out
+}
+
+/**
+ * The composer's command: `/poll Question? | Option A | Option B`, and
+ * `/poll+ …` for a poll where everyone may pick several. Returns null when the
+ * text is not the command at all (it is then an ordinary message), 'bad' when
+ * it is the command without a question and two options.
+ */
+export function parsePollCommand(text: string): Poll | 'bad' | null {
+  const m = /^\/poll(\+?)(?:\s+|$)([\s\S]*)$/.exec(text.trim())
+  if (!m) return null
+  const [q, ...options] = m[2].split('|')
+  return cleanPoll(q ?? '', options, m[1] === '+') ?? 'bad'
+}
+
+/** Post a poll. The message's text is the question, so a build that does not
+ *  know polls shows it. */
+export function createPoll(doc: TalkDoc, channelId: string, who: Author, q: string, options: string[], multi = false, re?: string, now = Date.now()): Message | null {
+  const poll = cleanPoll(q, options, multi)
+  if (!poll) return null
+  const m = post(doc, channelId, who, poll.q, re, now)
+  if (m) m.poll = poll
+  return m
+}
+
+/** A message's votes from the map, whatever it holds: option index → voter
+ *  → when. Indices outside the poll and empty voters are not votes. */
+function votesOf(doc: TalkDoc, messageId: string, n: number): Array<Map<string, number>> {
+  const out = Array.from({ length: n }, () => new Map<string, number>())
+  const map = doc.votes
+  if (!isObj(map)) return out
+  const pre = messageId + ' '
+  for (const k of Object.keys(map)) {
+    if (!k.startsWith(pre)) continue
+    const rest = k.slice(pre.length)
+    const at = rest.indexOf(' ')
+    if (at <= 0) continue
+    const idx = rest.slice(0, at)
+    const by = rest.slice(at + 1)
+    if (!/^(?:0|[1-9]\d?)$/.test(idx) || Number(idx) >= n || !by) continue
+    const when = map[k]
+    out[Number(idx)].set(by, typeof when === 'number' && Number.isFinite(when) ? when : 0)
+  }
+  return out
+}
+
+/**
+ * Cast a vote, or take it back when it is already cast.
+ *
+ * In a single-choice poll a vote also removes this person's vote for every
+ * other option of it. Two copies of ONE person voting differently at the same
+ * moment can still leave two keys; tally() counts only one of them.
+ * False when there is no such poll or option.
+ */
+export function vote(doc: TalkDoc, messageId: string, option: number, by: string, now = Date.now()): boolean {
+  const hit = findMessage(doc, messageId)
+  const poll = hit && pollOf(hit.message)
+  if (!poll || !by || !Number.isInteger(option) || option < 0 || option >= poll.options.length) return false
+  if (doc.votes !== undefined && !isObj(doc.votes)) delete doc.votes
+  const map = (doc.votes ??= {})
+  const k = voteKey(messageId, option, by)
+  if (Object.hasOwn(map, k)) { delete map[k]; return true }
+  if (!poll.multi) for (let i = 0; i < poll.options.length; i++) delete map[voteKey(messageId, i, by)]
+  map[k] = now
+  return true
+}
+
+export interface Tally {
+  poll: Poll
+  /** per option, in the poll's order: who chose it */
+  options: Array<{ text: string; by: string[] }>
+  /** how many people voted at all */
+  voters: number
+}
+
+/**
+ * The results of a message's poll, or undefined when it has none.
+ *
+ * In a single-choice poll each person counts once: for their LATEST vote,
+ * and on equal times for the first option, so every copy counts the same.
+ */
+export function tally(doc: TalkDoc, messageId: string): Tally | undefined {
+  const hit = findMessage(doc, messageId)
+  const poll = hit && pollOf(hit.message)
+  if (!poll) return undefined
+  const per = votesOf(doc, messageId, poll.options.length)
+  if (!poll.multi) {
+    const best = new Map<string, number>()
+    per.forEach((m, i) => {
+      for (const [by, at] of m) {
+        const j = best.get(by)
+        if (j === undefined || at > per[j].get(by)!) best.set(by, i)
+      }
+    })
+    per.forEach((m, i) => { for (const by of [...m.keys()]) if (best.get(by) !== i) m.delete(by) })
+  }
+  const all = new Set<string>()
+  const options = poll.options.map((text, i) => {
+    const by = [...per[i].keys()].sort()
+    for (const b of by) all.add(b)
+    return { text, by }
+  })
+  return { poll, options, voters: all.size }
+}
+
+/** Remove every vote on a message: its delete takes them, or the map only
+ *  ever grows. */
+export function dropVotes(doc: TalkDoc, messageId: string): void {
+  if (!isObj(doc.votes)) return
+  const pre = messageId + ' '
+  for (const k of Object.keys(doc.votes)) if (k.startsWith(pre)) delete doc.votes[k]
 }
 
 // ───────────────────────────────────────────────────────────────── files
@@ -805,7 +995,7 @@ export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
   const out: SearchHit[] = []
   for (const channel of doc.channels) {
     for (const message of channel.messages) {
-      const hay = [message.text, message.name, ...filesOf(message).map((f) => f.name)].join('\n').toLowerCase()
+      const hay = [message.text, message.name, ...filesOf(message).map((f) => f.name), ...(pollOf(message)?.options ?? [])].join('\n').toLowerCase()
       if (words.every((w) => hay.includes(w))) out.push({ channel, message })
     }
   }

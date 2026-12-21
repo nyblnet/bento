@@ -18677,3 +18677,39 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: polls, and votes as a map (provisional, recommended; unreleased)
+
+- **A poll is a typed field of its message**: `poll: { q, options, multi? }`,
+  2 to 10 options of at most 200 characters (rule 1 of `talk/src/model.ts`: a
+  richer message adds a field, never markup). The message's `text` is the
+  question as plain text, so a build without polls shows it.
+- **The options are fixed once posted.** A vote names an option by its INDEX,
+  so an option that changed or moved would move votes with it. An edit changes
+  `text` only; a poll whose question was edited shows the new text above the
+  card, and the export writes both.
+- **Votes are a doc-level map, `votes`**, one key per
+  `"<messageId> <optionIndex> <voterId>"` → when, exactly as `reacts` (rule 5).
+  As a field of the message (or one value) two people voting at the same
+  moment would lose one vote; as keys both survive. It is in `DOC_MAPS` and
+  `TALK_FIELDS`, so an older build writes a literal `votes.<key>` that
+  `foldDottedMapKeys` puts back (the pins precedent).
+- **A vote is a claim**, like a reaction: the voter id is whatever the copy
+  says, and anyone who can write the document can write any key. A poll is a
+  show of hands, never a ballot.
+- **Single choice is enforced by the voting copy**: a vote removes that
+  person's other keys for the poll. Two of one person's copies voting at once
+  can still leave two keys; the tally counts one, their latest (on equal
+  times, the lower option), so every copy counts the same.
+- **Deleting the message drops its votes**, and so does deleting its channel;
+  a fresh talk carries none. A vote that races its poll's delete leaves a key
+  nothing counts, as a reaction does (not tidied, unlike a pin).
+- **What a peer wrote is read, never trusted**: a `poll` this build cannot read
+  whole (one option, a non-text one, more than 10) is not a poll and the
+  message shows its text; a vote key naming no option counts for nothing and
+  is kept. View-only and reading copies show results and cannot vote.
+
+Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
+the poll rows of `scripts/test-talk-export.ts`, and section 18 of
+`scripts/test-talk-browser.mjs`.
