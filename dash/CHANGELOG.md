@@ -29,9 +29,21 @@ status is the authority. The first published version will say so here.
   `<conditionalFormatting>` with its `<dxfs>` (cell value, text contains/begins/
   ends, blanks, top/bottom N and N%, above/below average, duplicate/unique,
   dates occurring, icon sets, colour scales, data bars), with Excel's priority
-  order and Stop If True; import reads the same back onto columns. What cannot
-  be carried — formula rules, a ranking rule over several columns, a std-dev
-  band, theme colours — is named in the import or export notice, never guessed.
+  order and Stop If True; import reads the same back onto columns, including
+  Excel's whole-column ranges (`A:A`, `$B:$B`, `1:1048576`). **Formula rules
+  cross too**: Excel's `=$B2>100`, written for the range's top-left cell, comes
+  in as `[Amount] > 100` (same-row references by column name, relative columns
+  shifted per column, a fixed whole-data range as the column inside SUM/AVERAGE/
+  MIN/MAX/COUNT/MEDIAN, `^` grouped as Excel groups it), and goes back out the
+  same way. On a **date column** a comparison with a date crosses as Excel's
+  serial and comes home as the date. What cannot be carried — formulas outside
+  that subset, a ranking or text rule on dates (Excel ranks the serials; dash
+  ranks numbers), a ranking rule over several columns, a std-dev band, theme
+  colours, a range no reader can place — is counted and named in the import or
+  export notice, never guessed and never dropped in silence.
+- **A formula rule can read the sheet's other columns in the grid and in
+  print.** `value > [Target]` was documented in the rule panel but the grid
+  never bound `[Target]`, so the rule matched nothing.
 
 ## [0.3.0] — unreleased
 

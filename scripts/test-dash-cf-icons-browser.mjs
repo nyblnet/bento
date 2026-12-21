@@ -17,7 +17,10 @@
 //   • top 10% fills exactly INT(n × 10%) cells (at least one) — the largest —
 //     and no other cell in the column;
 //   • a set name that is not one of ours (document data) draws no svg, adds no
-//     handler, runs nothing and fetches nothing.
+//     handler, runs nothing and fetches nothing;
+//   • a FORMULA rule that names ANOTHER column (`[Other] = x`, what an Excel
+//     `=$B2="x"` imports as) paints exactly the rows where that column holds
+//     x — the grid binds the sheet's columns by name, row by row.
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -146,6 +149,27 @@ try {
   ok(did.length >= 1 && did.length === shouldHit.length && did.every((c) => shouldHit.some((h) => h.row === c.row)),
     `top 10% of ${tn.length} values fills the ${shouldHit.length} cell(s) at or above ${cut} (INT(${tn.length}×10%) = ${k}) and no other (${did.map((c) => t.values[c.row]).join(', ')})`)
   ok(t.cells.length - did.length > 0, 'and leaves the rest of the column unfilled')
+
+  // --- a formula rule that reads another column -------------------------------
+  const other = sheet.columns.find((c) => c.id !== col.id && !c.formula && !c.hidden && c.type !== 'date' &&
+    !c.name.includes(']') && c.name.toLowerCase() !== 'value' &&
+    sheet.columns.filter((x) => x.name.toLowerCase() === c.name.toLowerCase()).length === 1 &&
+    sheet.data[c.id]?.enc === 'raw' && sheet.data[c.id].v.some((v) => v !== null && v !== ''))
+  ok(!!other, `the sheet has a second stored column to compare with (${other?.name})`)
+  if (other) {
+    const ov = sheet.data[other.id].v
+    const x = ov.find((v) => v !== null && v !== '')
+    const lit = typeof x === 'number' ? String(x) : `"${String(x).replace(/"/g, '""')}"`
+    const f = await open('formula', [{ kind: 'formula', expr: `[${other.name}] = ${lit}`, style: { bg: '#00ff00' } }])
+    const eq = (v) => (typeof x === 'number' ? v === x : typeof v === 'string' && v.trim().toLowerCase() === String(x).trim().toLowerCase())
+    const want = f.cells.filter((c) => eq(ov[c.row])).map((c) => c.row)
+    const got = f.cells.filter((c) => c.bg === 'rgb(0, 255, 0)').map((c) => c.row)
+    ok(want.length >= 1 && want.length < f.cells.length,
+      `some rows on screen hold ${lit} in ${other.name}, and some do not (${want.length} of ${f.cells.length})`)
+    ok(got.length === want.length && got.every((r, i) => r === want[i]),
+      `the rule fills exactly the rows where ${other.name} = ${lit}: [${got.join(',')}] vs [${want.join(',')}]`)
+    ok(f.errors.length === 0, `no page errors (${f.errors.join('; ')})`)
+  }
 
   // --- a set name that is not ours --------------------------------------------
   const MARK = 'window.__zqRan=(window.__zqRan||0)+1'

@@ -24,12 +24,21 @@
 //   5. THE XLSX ORDER FLIPS: Excel's priority 1 is dash's LAST rule.
 //   6. A RANKING RULE OVER TWO COLUMNS ranks them together, so it is not
 //      split into two rules that would rank each alone — it is reported.
+//   7. A WHOLE-COLUMN RANGE (A:A, 1:1048576) is what Excel writes for a
+//      format on a whole column; it is read, and what cannot be is COUNTED.
+//   8. DATES ARE SERIALS IN EXCEL: a comparison with a date crosses as a
+//      serial and back, and a rule that would read dates differently on the
+//      other side (ranking, text tests) is refused with a finding.
+//   9. FORMULA RULES keep Excel's semantics: `$B2` is the same row, relative
+//      columns shift per column, a whole-data range is the whole column inside
+//      an aggregate, `^` groups left — and anything else is not translated.
 
 import {
-  dateOccurs, evaluateRules, iconIndexes, type IconSetRule, type Rule,
+  cfNamedCols, dateOccurs, evaluateRules, iconIndexes, type IconSetRule, type Rule,
 } from '../dash/src/condfmt.ts'
-import { readCondFmt, readDxfs } from '../dash/src/condfmtxlsx.ts'
-import { exportXlsx, importXlsx } from '../dash/src/xlsx.ts'
+import { readCondFmt, readDxfs, sqrefBox } from '../dash/src/condfmtxlsx.ts'
+import { dashToExcel, excelToDash } from '../dash/src/cfexpr.ts'
+import { exportXlsx, importXlsx, serialToIso } from '../dash/src/xlsx.ts'
 import { readZip, writeZip } from '../dash/src/zip.ts'
 import { validateDoc } from '../dash/src/validate.ts'
 import type { DashDoc, TableSheet } from '../dash/src/model.ts'
@@ -243,12 +252,14 @@ console.log('\n7 · xlsx: the rules go out and come home')
     'a contains-text operand is quoted the Excel way ("" for ") and XML-escaped')
   // priorities: last dash rule = priority 1. Column order is name, score, when.
   const pri = [...ws.matchAll(/<cfRule type="(\w+)"[^>]*?priority="(\d+)"/g)].map((m) => `${m[1]}:${m[2]}`)
-  ok(pri.slice(0, 6).join(' ') === 'containsBlanks:1 endsWith:2 beginsWith:3 containsText:4 uniqueValues:5 duplicateValues:6',
-    `Excel's priority 1 is dash's LAST rule (${pri.slice(0, 6).join(' ')})`)
+  ok(pri.slice(0, 7).join(' ') === 'expression:1 containsBlanks:2 endsWith:3 beginsWith:4 containsText:5 uniqueValues:6 duplicateValues:7',
+    `Excel's priority 1 is dash's LAST rule (${pri.slice(0, 7).join(' ')})`)
+  ok(ws.includes('<cfRule type="expression" dxfId="') && ws.includes('<formula>($A2&lt;&gt;&quot;&quot;)</formula>'),
+    'the formula rule goes out as an expression for the top-left cell, $A2')
   ok(/operator="between"[^>]*>|stopIfTrue="1" operator="between"/.test(ws) && /priority="\d+" stopIfTrue="1" operator="between"/.test(ws),
     'Stop If True goes out as stopIfTrue="1"')
-  ok(out.findings.some((f) => f.code === 'conditional-format' && /: 1\./.test(f.message)),
-    'the formula rule has no Excel spelling here and the export SAYS so')
+  ok(out.findings.some((f) => f.code === 'conditional-format' && /rules on dates/.test(f.message) && /: 2\./.test(f.message)),
+    `top-N and data bars on the DATE column (which dash does not rank; Excel would rank the serials) stay out, and the export SAYS so (${out.findings.map((f) => f.message).join(' | ')})`)
   const dxfCount = Number(/<dxfs count="(\d+)">/.exec(styles)?.[1] ?? -1)
   ok(dxfCount >= 6 && /<dxf><font><b\/><\/font><fill><patternFill patternType="solid"><bgColor rgb="FFFEE2E2"\/>/.test(styles),
     `the styles go in <dxfs> (${dxfCount}), bold and fill as Excel spells a dxf`)
@@ -257,9 +268,9 @@ console.log('\n7 · xlsx: the rules go out and come home')
   const s = back.sheets[0] as TableSheet & { condfmt?: Record<string, Rule[]> }
   const byName = (n: string): Rule[] => s.condfmt?.[s.columns.find((c) => c.name === n)?.id ?? ''] ?? []
   ok(same(byName('Score'), rules.score), 'Score\'s six rules come home identical, in order, flags and thresholds included')
-  ok(same(byName('Name'), rules.name.filter((r) => r.kind !== 'formula')),
-    'Name\'s come home in order, the formula rule the only one missing')
-  ok(same(byName('When'), rules.when), 'When\'s date, top-N and data-bar rules come home')
+  ok(same(byName('Name'), [...rules.name.slice(0, -1), { kind: 'formula', expr: '(value<>"")', style: { bold: true } }]),
+    `Name's come home in order, the formula rule included (${JSON.stringify(byName('Name').at(-1))})`)
+  ok(same(byName('When'), rules.when.slice(0, 1)), 'When\'s date rule comes home; the two it could not carry do not')
 }
 
 console.log('\n8 · xlsx: an Excel workbook\'s rules, as Excel writes them')
@@ -284,15 +295,17 @@ console.log('\n8 · xlsx: an Excel workbook\'s rules, as Excel writes them')
     '<conditionalFormatting sqref="C2:C5"><cfRule type="duplicateValues" dxfId="0" priority="5"/></conditionalFormatting>' +
     // a per-cell rule over part of a column: widened
     '<conditionalFormatting sqref="C4:C5"><cfRule type="timePeriod" dxfId="0" priority="6" timePeriod="last7Days"><formula>x</formula></cfRule></conditionalFormatting>' +
-    // formula rules and a stdDev band: refused
+    // a formula rule for the top-left cell: translated; a fixed-cell operand
+    // and a stdDev band: refused
     '<conditionalFormatting sqref="B2:B11"><cfRule type="expression" dxfId="0" priority="7"><formula>$B2&gt;100</formula></cfRule>' +
     '<cfRule type="aboveAverage" dxfId="0" priority="8" stdDev="1"/>' +
     '<cfRule type="cellIs" dxfId="0" priority="9" operator="lessThan"><formula>$D$1</formula></cfRule></conditionalFormatting>' +
     '<extLst><ext><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="{1}"/><xm:sqref>B2:B11</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>' +
     '</worksheet>'
-  const ids = ['a', 'b', 'c']
-  const r = readCondFmt(xml, dxfs, (ci) => ids[ci], 1, 10)
+  const cols = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]
+  const r = readCondFmt(xml, dxfs, cols, 1, 10)
   ok(same(r.condfmt.b, [
+    { kind: 'formula', expr: '(value>100)', style: { color: '#9c0006', bg: '#ffc7ce' } },
     { kind: 'cellValue', op: 'contains', value: 'x', style: { italic: true } },
     { kind: 'cellValue', op: '>', value: 100, style: { color: '#9c0006', bg: '#ffc7ce' } },
     { kind: 'iconSet', set: '3TrafficLights1', stopIfTrue: true },
@@ -301,8 +314,8 @@ console.log('\n8 · xlsx: an Excel workbook\'s rules, as Excel writes them')
     { kind: 'dateOccurring', period: 'last7Days', style: { color: '#9c0006', bg: '#ffc7ce' } },
     { kind: 'cellValue', op: 'contains', value: 'x', style: { italic: true } },
   ]), 'C: the text rule split onto it, and the date rule widened onto it')
-  ok(r.skipped === 5 && r.widened === 1,
-    `five refused (two ranking, two formula, one stdDev), one widened (${r.skipped}, ${r.widened})`)
+  ok(r.skipped === 4 && r.widened === 1,
+    `four refused (two ranking, one fixed-cell formula, one stdDev), one widened (${r.skipped}, ${r.widened})`)
   ok(r.reasons.length === 4, `each refusal has its reason: ${r.reasons.join(' / ')}`)
   ok(!JSON.stringify(r.condfmt).includes('dataBar'), 'an x14 extension rule is not mistaken for a plain one')
 
@@ -328,6 +341,195 @@ console.log('\n8 · xlsx: an Excel workbook\'s rules, as Excel writes them')
     'importXlsx puts the rule on the column, styled from styles.xml\'s dxf')
   ok(got.findings.some((f) => f.code === 'conditional-format' && /: 1 \(/.test(f.message)),
     'and the import SAYS what it left behind')
+}
+
+console.log('\n9 · xlsx: whole-column and whole-row ranges are read, and nothing is dropped unsaid')
+{
+  const cols = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]
+  ok(same(sqrefBox('A:A'), { top: 0, bottom: 1048575, left: 0, right: 0 }) &&
+    same(sqrefBox('$B:$D'), { top: 0, bottom: 1048575, left: 1, right: 3 }) &&
+    same(sqrefBox('1:1048576'), { top: 0, bottom: 1048575, left: 0, right: 16383 }) &&
+    same(sqrefBox('$C$2:$C$9'), { top: 1, bottom: 8, left: 2, right: 2 }) && sqrefBox('Foo') === null,
+    'sqref parts: whole columns, whole rows, $-anchored cells; a name is not a range')
+  const xml = '<worksheet><sheetData/>' +
+    '<conditionalFormatting sqref="A:A"><cfRule type="top10" dxfId="0" priority="1" rank="1"/></conditionalFormatting>' +
+    '<conditionalFormatting sqref="$B:$B"><cfRule type="iconSet" priority="2"><iconSet iconSet="3Arrows"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule></conditionalFormatting>' +
+    '<conditionalFormatting sqref="1:1048576"><cfRule type="cellIs" dxfId="0" priority="3" operator="lessThan"><formula>0</formula></cfRule>' +
+    '<cfRule type="top10" dxfId="0" priority="4" rank="2"/></conditionalFormatting>' +
+    '<conditionalFormatting sqref="A1:A3 Nope"><cfRule type="duplicateValues" dxfId="0" priority="5"/><cfRule type="uniqueValues" dxfId="0" priority="6"/></conditionalFormatting>' +
+    '</worksheet>'
+  const r = readCondFmt(xml, [{ bold: true }], cols, 1, 10)
+  ok(same(r.condfmt.a, [{ kind: 'cellValue', op: '<', value: 0, style: { bold: true } }, { kind: 'topN', n: 1, style: { bold: true } }]),
+    `A:A's top-1 imported, and the whole-row rule reaches A (${JSON.stringify(r.condfmt.a)})`)
+  ok(same(r.condfmt.b, [{ kind: 'cellValue', op: '<', value: 0, style: { bold: true } }, { kind: 'iconSet', set: '3Arrows' }]),
+    '$B:$B\'s icon set imported')
+  ok(same(r.condfmt.c, [{ kind: 'cellValue', op: '<', value: 0, style: { bold: true } }]), 'the whole-row per-cell rule on every column there is')
+  ok(r.skipped === 3 && r.widened === 0,
+    `three counted: the whole-row top-2 (it ranks every column together) and both rules on a range with a part no reader can place (${r.skipped})`)
+  ok(r.reasons.length === 2, `with their reasons: ${r.reasons.join(' / ')}`)
+
+  // end to end: Excel's whole-column spelling through importXlsx
+  const enc = new TextEncoder()
+  const M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const zip = await writeZip([
+    { name: '[Content_Types].xml', data: enc.encode('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>') },
+    { name: '_rels/.rels', data: enc.encode(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`) },
+    { name: 'xl/workbook.xml', data: enc.encode(`<?xml version="1.0"?><workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`) },
+    { name: 'xl/_rels/workbook.xml.rels', data: enc.encode(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`) },
+    { name: 'xl/styles.xml', data: enc.encode(`<?xml version="1.0"?><styleSheet xmlns="${M}"><dxfs count="1"><dxf><font><b/></font></dxf></dxfs></styleSheet>`) },
+    { name: 'xl/worksheets/sheet1.xml', data: enc.encode(`<?xml version="1.0"?><worksheet xmlns="${M}"><sheetData>` +
+      '<row r="1"><c r="A1" t="inlineStr"><is><t>N</t></is></c></row>' +
+      [2, 3, 4].map((r) => `<row r="${r}"><c r="A${r}"><v>${r * 10}</v></c></row>`).join('') +
+      '</sheetData><conditionalFormatting sqref="A:A"><cfRule type="top10" dxfId="0" priority="1" rank="1"/></conditionalFormatting>' +
+      '<conditionalFormatting sqref="XFE1"><cfRule type="top10" dxfId="0" priority="2" rank="1"/></conditionalFormatting></worksheet>') },
+  ], { store: true } as never)
+  const got = await importXlsx(zip, { idPrefix: 'w' })
+  const sh = got.sheets[0] as TableSheet & { condfmt?: Record<string, Rule[]> }
+  ok(same(sh.condfmt?.[sh.columns[0].id], [{ kind: 'topN', n: 1, style: { bold: true } }]),
+    'importXlsx: a top-1 on A:A lands on the column')
+  ok(got.findings.some((f) => f.code === 'conditional-format' && /: 1 \(/.test(f.message)),
+    `and the rule on a range past the last column Excel has is reported, not lost (${got.findings.map((f) => f.message).join(' | ')})`)
+}
+
+console.log('\n10 · xlsx: rules on DATE columns mean the same against serials')
+{
+  const sheet = {
+    id: 'd', name: 'Dates', kind: 'table', rids: [[1, 3]], steps: [],
+    columns: [
+      { id: 'when', name: 'When', type: 'date' },
+      { id: 'n', name: 'N', type: 'number' },
+      { id: 'code', name: 'Code', type: 'text' },
+    ],
+    data: {
+      when: { enc: 'raw', v: ['2023-06-01', '2024-06-01', '2025-06-01'] },
+      n: { enc: 'raw', v: [50, 150, 250] },
+      code: { enc: 'raw', v: ['007', '7', 'x'] },
+    },
+    condfmt: {
+      when: [
+        { kind: 'cellValue', op: '>', value: '2024-01-01', style: { bold: true } },
+        { kind: 'topN', n: 1, style: { bg: '#fee2e2' } },
+        { kind: 'cellValue', op: 'contains', value: '2024', style: { italic: true } },
+        { kind: 'cellValue', op: '>', value: 'soon', style: { italic: true } },
+      ],
+      n: [{ kind: 'cellValue', op: '>', value: '100', style: { bold: true } }],
+      code: [{ kind: 'cellValue', op: '=', value: '007', style: { bold: true } }],
+    },
+  }
+  const before = evaluateRules(sheet.condfmt.when as Rule[], sheet.data.when.v)
+  ok(same(before.map((x) => x?.bold === true), [false, true, true]) && before.every((x) => !x?.bg),
+    'in dash: the date comparison bolds 2024 and 2025, and top-1 paints nothing (dash ranks numbers only)')
+  const out = await exportXlsx({ format: 'bento/dash', version: 1, docId: 'x', title: 'T', sheets: [sheet] } as unknown as DashDoc, { store: true })
+  const ws = new TextDecoder().decode((await readZip(out.bytes)).get('xl/worksheets/sheet1.xml'))
+  const cfA = /<conditionalFormatting sqref="A2:A4">.*?<\/conditionalFormatting>/.exec(ws)?.[0] ?? ''
+  ok(/<c r="A2"[^>]*><v>45078<\/v>/.test(ws) && cfA.includes('operator="greaterThan"><formula>45292</formula>'),
+    `the date operand goes out as the serial (45292 = 2024-01-01) the cells are written as, never as "2024-01-01" text (${cfA})`)
+  ok(!cfA.includes('top10') && !cfA.includes('containsText') && !cfA.includes('soon'),
+    'top-1 (Excel would rank the serials), a text test and a comparison with text stay out')
+  ok(out.findings.some((f) => f.code === 'conditional-format' && /rules on dates/.test(f.message) && /: 3\./.test(f.message)),
+    `and the export says so (${out.findings.map((f) => f.message).join(' | ')})`)
+  ok(ws.includes('<conditionalFormatting sqref="B2:B4"><cfRule type="cellIs" dxfId="0" priority="5" operator="greaterThan"><formula>100</formula>') ||
+    /sqref="B2:B4"><cfRule type="cellIs"[^>]*operator="greaterThan"><formula>100<\/formula>/.test(ws),
+    'on a NUMBER column the operand "100" goes out as 100 — dash compares it as one, and Excel would not compare a number with text')
+  ok(/sqref="C2:C4"><cfRule type="cellIs"[^>]*operator="equal"><formula>&quot;007&quot;<\/formula>/.test(ws),
+    'on a TEXT column "007" stays text')
+  const back = await importXlsx(out.bytes, { idPrefix: 'd' })
+  const s = back.sheets[0] as TableSheet & { condfmt?: Record<string, Rule[]> }
+  const when = s.condfmt?.[s.columns[0].id] ?? []
+  ok(s.columns[0].type === 'date' && same(when, [{ kind: 'cellValue', op: '>', value: '2024-01-01', style: { bold: true } }]),
+    `the serial comes home as the ISO date dash compares (${JSON.stringify(when)})`)
+  ok(same(evaluateRules(when, sheet.data.when.v).map((x) => x?.bold === true), [false, true, true]), 'and paints what it painted before')
+
+  // as Excel writes them, onto a date column
+  const xml = '<worksheet><sheetData/><conditionalFormatting sqref="A2:A4">' +
+    '<cfRule type="cellIs" dxfId="0" priority="1" operator="equal"><formula>45444</formula></cfRule>' +
+    '<cfRule type="cellIs" dxfId="0" priority="2" operator="greaterThan"><formula>45444.5</formula></cfRule>' +
+    '<cfRule type="top10" dxfId="0" priority="3" rank="1"/>' +
+    '<cfRule type="aboveAverage" dxfId="0" priority="4"/>' +
+    '<cfRule type="cellIs" dxfId="0" priority="5" operator="between"><formula>45000</formula><formula>46000</formula></cfRule>' +
+    '<cfRule type="containsText" dxfId="0" priority="6" operator="containsText" text="45"><formula>x</formula></cfRule>' +
+    '<cfRule type="cellIs" dxfId="0" priority="7" operator="equal"><formula>"x"</formula></cfRule>' +
+    '<cfRule type="duplicateValues" dxfId="0" priority="8"/>' +
+    '<cfRule type="timePeriod" dxfId="0" priority="9" timePeriod="today"><formula>x</formula></cfRule>' +
+    '</conditionalFormatting></worksheet>'
+  const r = readCondFmt(xml, [{ bold: true }], [{ id: 'w', name: 'W', type: 'date' }], 1, 3,
+    (n) => serialToIso(n, false, n % 1 !== 0))
+  ok(same(r.condfmt.w, [
+    { kind: 'dateOccurring', period: 'today', style: { bold: true } },
+    { kind: 'duplicates', style: { bold: true } },
+    { kind: 'cellValue', op: '>', value: '2024-06-01T12:00:00', style: { bold: true } },
+    { kind: 'cellValue', op: '=', value: '2024-06-01', style: { bold: true } },
+  ]), `an Excel serial operand becomes a date (and a fractional one a date-time) (${JSON.stringify(r.condfmt.w)})`)
+  ok(r.skipped === 5 && r.reasons.length === 1 && /dates/.test(r.reasons[0]),
+    `top-10, above-average, between, a text test and a text operand on dates are counted, not carried (${r.skipped}: ${r.reasons.join(' / ')})`)
+}
+
+console.log('\n11 · formula rules: Excel\'s A1 semantics, both ways')
+{
+  const cols = [{ name: 'Amount', type: 'number' }, { name: 'Target', type: 'number' }, { name: 'When', type: 'date' }]
+  const A = { row: 1, col: 0 }
+  const x2d = (f: string, ci: number, anchor = A): string | null => excelToDash(f, ci, anchor, cols, 1, 3)
+  ok(x2d('$A2>$B2', 0) === '(value>[Target])', 'the same-row reference to another column binds it by name; the formatted one is `value`')
+  ok(x2d('A2>$B2', 1, A) === '(value>value)' && x2d('A2>$B2', 0) === '(value>[Target])',
+    'a RELATIVE column shifts with the column the rule lands on (A2 on column B is B2); $B stays B')
+  ok(x2d('B2>100', 2, A) === null, '…and onto a date column, or past the last column, it is not translated')
+  ok(x2d('=$A2>AVERAGE($A$2:$A$4)', 0) === '(value>AVERAGE(value))' &&
+    x2d('$A2>AVERAGE($A$1:$A$4)', 0) === '(value>AVERAGE(value))',
+    'a fixed range over exactly the data (header included or not) is the whole column inside an aggregate')
+  ok(x2d('2^3^2=64', 0) === '(((2^3)^2)=64)', 'Excel\'s ^ groups LEFT, and the output is parenthesised so dash cannot regroup it')
+  ok(x2d('-2^2=4', 0) === '(((-2)^2)=4)' && x2d('$A2>10%', 0) === '(value>(10/100))', 'unary minus binds tighter than ^; % is /100')
+  ok(x2d('AND($A2>0,LEN("a""b")=3)', 0) === 'AND((value>0),(LEN("a""b")=3))', 'whitelisted functions and quoted text cross intact')
+  for (const [f, why] of [
+    ['$A1>0', 'the row above'], ['$A$2>0', 'a fixed cell'], ['SUM($A2)>0', 'a cell inside an aggregate'],
+    ['$A2:$A4>0', 'a range outside an aggregate'], ['AVERAGE($A$2:$A$3)>0', 'a range over part of the data'],
+    ['AVERAGE($A2:$A4)>0', 'a range with relative rows'], ['Sheet2!A2>0', 'another sheet'],
+    ['MOD($A2,2)=1', 'MOD (dash\'s sign differs)'], ['$C2>0', 'a date column'], ['Limit>0', 'a defined name'],
+    ['$A2>{1,2}', 'an array'], ['$A2>', 'a broken formula'], ['YEAR($A2)>2020', 'a date function'],
+  ] as const) ok(x2d(f, 0) === null, `refused: ${why} (${f})`)
+
+  // the translation EVALUATES as Excel would, per row
+  const vals = { Amount: [50, 150, 120], Target: [100, 100, 200] }
+  const sheet = { columns: [{ id: 'a', name: 'Amount' }, { id: 't', name: 'Target' }] }
+  const rule = (expr: string): Rule[] => [{ kind: 'formula', expr, style: { bold: true } }]
+  const named = cfNamedCols(sheet, { a: rule('x') }, (c) => vals[c.name as 'Amount' | 'Target'])
+  const paint = (f: string): boolean[] => evaluateRules(rule(x2d(f, 0) ?? 'FALSE'), vals.Amount, named).map((x) => x?.bold === true)
+  ok(same(paint('$A2>$B2'), [false, true, false]), 'Amount > Target, row by row: only 150 > 100')
+  ok(same(paint('$A2>AVERAGE($A$2:$A$4)'), [false, true, true]), 'above the column\'s average (106.7): 150 and 120')
+  ok(same(paint('2^3^2=64'), [true, true, true]), '(2^3)^2 = 64 on every row, as in Excel (dash alone would read 2^9)')
+  ok(cfNamedCols(sheet, { a: [{ kind: 'cellValue', op: '>', value: 1, style: {} }] }, () => []) === undefined,
+    'no formula rule, no column copies')
+
+  // dash → Excel
+  const ex = [{ name: 'Amount', type: 'number' }, { name: 'Target', type: 'number' }, { name: 'When', type: 'date' }]
+  ok(dashToExcel('value > [Target] * 1.1', 0, ex, 3) === '($A2>($B2*1.1))', 'a column becomes its same-row cell, for the top-left row 2')
+  ok(dashToExcel('value > AVERAGE(value)', 1, ex, 3) === '($B2>AVERAGE($B$2:$B$4))', 'inside an aggregate, the whole data range')
+  ok(dashToExcel('2 ^ 3 ^ 2 > 100', 0, ex, 3) === '((2^(3^2))>100)', 'dash\'s ^ groups RIGHT, and that grouping is written out')
+  for (const [e, why] of [
+    ['value > [Nope]', 'an unknown (or hidden, so unexported) column'], ['[When] > 0', 'a date column'],
+    ['MOD(value, 2) = 1', 'MOD'], ['SUM(value + 1) > 0', 'an expression inside an aggregate'], ['value >', 'a broken expression'],
+  ] as const) ok(dashToExcel(e, 0, ex, 3) === null, `not exported: ${why} (${e})`)
+
+  // the round trip, through both files
+  const doc = {
+    format: 'bento/dash', version: 1, docId: 'x', title: 'T', sheets: [{
+      id: 'f', name: 'F', kind: 'table', rids: [[1, 3]], steps: [],
+      columns: [{ id: 'a', name: 'Amount', type: 'number' }, { id: 't', name: 'Target', type: 'number' }],
+      data: { a: { enc: 'raw', v: vals.Amount }, t: { enc: 'raw', v: vals.Target } },
+      condfmt: { a: rule('value > [Target] * 1.1') },
+    }],
+  }
+  const out = await exportXlsx(doc as unknown as DashDoc, { store: true })
+  const ws = new TextDecoder().decode((await readZip(out.bytes)).get('xl/worksheets/sheet1.xml'))
+  ok(ws.includes('<cfRule type="expression" dxfId="0" priority="1"><formula>($A2&gt;($B2*1.1))</formula></cfRule>') &&
+    !out.findings.some((f) => f.code === 'conditional-format'),
+    'exported as an Excel expression, with no finding')
+  const back = await importXlsx(out.bytes, { idPrefix: 'f' })
+  const s = back.sheets[0] as TableSheet & { condfmt?: Record<string, Rule[]> }
+  const home = s.condfmt?.[s.columns[0].id] ?? []
+  ok(same(home, rule('(value>([Target]*1.1))')), `and home again (${JSON.stringify(home)})`)
+  ok(same(evaluateRules(home, vals.Amount, named).map((x) => x?.bold === true), [false, true, false]),
+    'painting what it painted before: 150 > 110 only')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
