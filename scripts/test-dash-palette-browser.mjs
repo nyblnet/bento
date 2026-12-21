@@ -23,6 +23,15 @@
 //   7. In Japanese the rows are Japanese, and both 固定 and the English "freeze"
 //      find Freeze.
 //   8. Dark mode: the box follows the theme tokens.
+//   9. ⌘K over a cell BEING EDITED (type-to-edit or F2) commits the edit, as
+//      leaving the cell any other way does, and the field — not the cell —
+//      has focus; Escape still closes it. An edit the cell REFUSES keeps its
+//      editor and the palette stays shut, rather than a modal stuck open over
+//      a cell that is still taking the keys.
+//  10. Go live is gated as the Share menu gates it: with offline mode on the
+//      menu has no Go live row, and the palette greys it with the menu's
+//      reason; Enter on it neither arms the live session nor changes the
+//      workbook.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -37,9 +46,10 @@ const SHELL = process.env.DASH_SHELL
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 
-async function fresh({ lang } = {}) {
+async function fresh({ lang, offline } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   if (lang) await ctx.addInitScript((l) => { try { localStorage.setItem('bento-lang', l) } catch {} }, lang)
+  if (offline) await ctx.addInitScript(() => { try { localStorage.setItem('bento-offline', 'on') } catch {} })
   const p = await ctx.newPage()
   p.on('dialog', (d) => d.dismiss().catch(() => {}))
   const errors = []
@@ -286,6 +296,98 @@ console.log('Japanese')
   const s2 = await state(p)
   ok(s2.first === 'freeze' && s2.rows[0]?.name === 'この列までを固定', 'the English word finds the same row')
   ok(await p.evaluate(() => document.querySelector('.dx-cmdk-input')?.placeholder === 'コマンドを入力…'), 'the field’s prompt is Japanese')
+  await p.keyboard.press('Escape')
+  ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
+  await ctx.close()
+}
+
+// ============================================================ 9 · over a cell being edited
+console.log('Ctrl+K over a cell being edited')
+{
+  const { p, ctx, errors } = await fresh()
+  const editing = () => p.evaluate(() => !!document.querySelector('.dg-scroll .dg-editing'))
+  const overlays = () => p.evaluate(() => document.querySelectorAll('.dx-cmdk-overlay').length)
+  const typed = (needle) => p.evaluate((n) => JSON.stringify(window.bento.doc).includes(n), needle)
+  // A box that no key can close (the bug these rows guard) is a FAILED ROW,
+  // then cleared by its backdrop so the rows after it still run.
+  const unstick = async () => { if (await overlays()) { await p.mouse.click(4, 4); await p.waitForTimeout(80) } }
+
+  // type-to-edit, then the chord
+  await focusCell(p, 2)
+  await p.keyboard.type('Qzq')
+  ok(await editing(), 'typing opened the cell editor')
+  const s1 = await palette(p, '')
+  ok(s1.open && s1.focused, `Ctrl+K mid-edit opens the palette WITH FOCUS IN ITS FIELD (open ${s1.open}, focused ${s1.focused})`)
+  ok(!(await editing()), 'the cell is no longer being edited')
+  ok(await typed('Qzq'), 'what was typed was committed, as leaving the cell commits it')
+  await p.keyboard.type('xyz')
+  ok(!(await typed('Qzqxyz')) && !(await typed('xyz')), 'keys typed now go to the field, not the cell behind the box')
+  await p.keyboard.press('Escape')
+  ok((await overlays()) === 0, 'Escape closes it')
+  await unstick()
+  ok((await where(p)) !== null, `focus is back on the grid (${await where(p)})`)
+
+  // F2, then the chord
+  await focusCell(p, 3)
+  await p.keyboard.press('F2')
+  ok(await editing(), 'F2 opened the cell editor')
+  const s2 = await palette(p, '')
+  ok(s2.open && s2.focused, 'Ctrl+K after F2 opens with focus in the field')
+  await p.keyboard.press('Escape')
+  ok((await overlays()) === 0 && (await where(p)) !== null, 'Escape closes it and the grid has focus')
+  await unstick()
+
+  // a commit the cell refuses: the editor stays, the palette does not open.
+  // A spreadsheet refuses a formula that does not parse (grid.ts editCanvas).
+  await focusCell(p, 2)
+  await palette(p, 'new spreadsheet')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(200)
+  ok(await p.evaluate(() => { const d = window.bento.doc; return d.sheets[d.sheets.length - 1].kind === 'canvas' }), 'a spreadsheet is on screen')
+  await focusCell(p, 2)
+  await p.keyboard.type('=1+')
+  await p.keyboard.press('Control+k')
+  await p.waitForTimeout(150)
+  ok((await overlays()) === 0, 'over a refused edit (=1+) the palette stays shut')
+  await unstick()
+  ok(await editing(), 'and the cell is still being edited, its text kept')
+  await p.keyboard.press('Escape')
+  ok(!(await editing()), 'Escape abandons that edit as usual')
+  // after all that, the palette still works and nothing is stuck
+  const s3 = await palette(p, '')
+  ok(s3.open && s3.focused, 'the palette opens normally afterwards')
+  await p.keyboard.press('Escape')
+  ok((await overlays()) === 0, 'and closes')
+  ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
+  await ctx.close()
+}
+
+// ============================================================ 10 · Go live, gated as the menu is
+console.log('Go live, gated as the Share menu is')
+{
+  const { p, ctx, errors } = await fresh({ offline: true })
+  await focusCell(p, 2)
+  // the menu first: offline, it has no Go live row
+  await p.locator('.dx-btn.dx-share').first().click().catch(() => {})
+  await p.waitForTimeout(150)
+  const menuRow = await p.evaluate(() => !!document.querySelector('[data-share="golive"]'))
+  const menuOpen = await p.evaluate(() => !!document.querySelector('[data-share="reading"]'))
+  ok(menuOpen && !menuRow, `offline, the Share menu opens without a Go live row (menu ${menuOpen}, row ${menuRow})`)
+  await p.keyboard.press('Escape')
+  await p.mouse.click(5, 790).catch(() => {})
+  await focusCell(p, 2)
+  const before = await p.evaluate(() => JSON.stringify(window.bento.doc))
+  const s = await palette(p, 'go live')
+  const row = s.rows.find((r) => r.id === 'go-live')
+  ok(row && row.disabled, `the palette greys Go live (${row ? (row.disabled ? 'greyed' : 'LIVE') : 'missing'})`)
+  ok(row && /Offline mode is on/.test(row.why), `with the menu's reason (${row?.why})`)
+  const idx = s.rows.findIndex((r) => r.id === 'go-live')
+  for (let i = 0; i < idx; i++) await p.keyboard.press('ArrowDown')
+  await p.keyboard.press('Enter')
+  await p.waitForTimeout(200)
+  const after = await p.evaluate(() => JSON.stringify(window.bento.doc))
+  ok(after === before, 'Enter on it changes nothing in the workbook (its collab keys included)')
+  ok(await p.evaluate(() => !!document.querySelector('.dx-cmdk')), 'and the box stays open on the greyed row, as on any greyed row')
   await p.keyboard.press('Escape')
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
   await ctx.close()

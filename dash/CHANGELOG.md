@@ -26,7 +26,9 @@ status is the authority. The first published version will say so here.
   (Chart on a spreadsheet says why). It finds a command by its name in your
   language and by its English name and the words Excel and Sheets use; the
   ones you used last come first. Escape closes it and puts you back in the
-  grid. The shortcut card lists it.
+  grid. The shortcut card lists it. Pressed while a cell is being edited, it
+  commits the cell first (an entry the cell refuses keeps its editor, and the
+  palette stays shut); Go live is offered only when the Share menu offers it.
 
 ## [0.3.0] — unreleased
 
