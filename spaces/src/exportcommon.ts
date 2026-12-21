@@ -400,9 +400,16 @@ export const imageExportable = (b: Block): boolean =>
 
 // ---- file names ------------------------------------------------------------------
 
-/** The file-name stem for a title — the rule the markdown export already uses. */
-export const fileStem = (title: string, fallback: string): string =>
-  ((title || fallback).replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || fallback).slice(0, 80)
+/**
+ * The file-name stem for a title: letters and digits of ANY script kept, every
+ * run of anything else one hyphen. (`\w` is ASCII-only, so a page called
+ * 議事録 or Протокол was downloaded as "page.html".) Cut at 80 characters, not
+ * 80 UTF-16 units, so a cut never halves an emoji or a CJK extension character.
+ */
+export const fileStem = (title: string, fallback: string): string => {
+  const clean = (s: string) => (s || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '')
+  return Array.from(clean(title) || clean(fallback) || 'page').slice(0, 80).join('')
+}
 
 // ---- a view as rows ----------------------------------------------------------------
 

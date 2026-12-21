@@ -110,7 +110,10 @@ async function figuresFor(doc: SpacesDoc, pageIds: string[], format: PageFormat)
     if (!ids.length) continue
     // a VECTOR where the block is one and the target can show it (HTML); a
     // PNG for everything Word gets and for every HTML-made drawing
-    const drawn: Map<string, Drawing> = await drawBlocks(doc, pid, ids, { vector: format === 'html', light: true })
+    // a drawing that fails leaves its block to the table of words the writers
+    // fall back to; it never costs the reader the whole export
+    let drawn: Map<string, Drawing>
+    try { drawn = await drawBlocks(doc, pid, ids, { vector: format === 'html', light: true }) } catch { continue }
     for (const [id, d] of drawn) {
       if (format === 'html' && d.vector) out.set(id, { mime: 'image/svg+xml', bytes: enc.encode(d.svg), w: d.w, h: d.h })
       else {
@@ -163,7 +166,7 @@ export async function exportPage(h: ExportHost, format: PageFormat, pageId: stri
   const pages = exportPages(doc, pageId, subtree)
   if (!pages.length) return false
   const ids = pages.map((e) => e.page.id)
-  const name = fileStem(pages[0].page.title, 'page')
+  const name = fileStem(pages[0].page.title, t('Untitled'))
   const figures = await figuresFor(doc, ids, format)
   if (format === 'html') {
     const out = pageToHtml(doc, pageId, { subtree, figures })

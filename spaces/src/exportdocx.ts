@@ -145,6 +145,26 @@ interface Ctx {
   chain: string[]
 }
 
+/**
+ * An outward address as a relationship target Word will open, or ''.
+ *
+ * The href already passed the allowlist (https/http/mailto); this is about the
+ * PACKAGE. An external target is parsed as a URI when the file opens, and one
+ * that is not a URI — a space in the host, a stray bracket — is reported as a
+ * malformed hyperlink and the document as unreadable. The WHATWG parser
+ * percent-encodes what it can; what it cannot parse keeps its words and loses
+ * the link, the same rule as a `javascript:` one.
+ */
+export function wordTarget(href: string): string {
+  try {
+    const u = new URL(href)
+    if (u.protocol !== 'https:' && u.protocol !== 'http:' && u.protocol !== 'mailto:') return ''
+    // an opaque path (mailto:) is left as written by the parser: whatever
+    // RFC 3986 does not allow is percent-encoded here
+    return u.href.replace(/[^A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/gu, (ch) => encodeURIComponent(ch))
+  } catch { return '' }
+}
+
 const rel = (c: Ctx, type: string, target: string, external = false): string => {
   const id = `rId${c.rels.length + 1}`
   c.rels.push({ id, type, target, external })
@@ -265,8 +285,9 @@ function runs(html: unknown, c: Ctx, base: RunStyle = {}): string {
     if (s.note !== undefined) { out += footnoteRef(byNum.get(s.note) ?? '', c); continue }
     if (s.br) { out += '<w:r><w:br/></w:r>'; continue }
     const st = { ...base, ...segStyle(s, c) }
-    if (s.href) {
-      const id = rel(c, `${REL}/hyperlink`, s.href, true)
+    const to = s.href ? wordTarget(s.href) : ''
+    if (to) {
+      const id = rel(c, `${REL}/hyperlink`, to, true)
       out += `<w:hyperlink r:id="${id}">${textRuns(s.text, { ...st, style: st.style ?? 'Hyperlink' })}</w:hyperlink>`
     } else if (s.page) {
       const mark = (s.block && c.blockMark.get(s.block)) || c.pageMark.get(s.page)
@@ -456,8 +477,9 @@ function block(n: BlockNode, c: Ctx): string {
     case 'link': {
       const card = linkCard(b)
       const title = card.title || t('A link with nothing in it yet')
-      let s = card.url
-        ? para({}, mark + `<w:hyperlink r:id="${rel(c, `${REL}/hyperlink`, card.url, true)}">${textRuns(title, { style: 'Hyperlink', bold: true })}</w:hyperlink>`, c)
+      const to = card.url ? wordTarget(card.url) : ''
+      let s = to
+        ? para({}, mark + `<w:hyperlink r:id="${rel(c, `${REL}/hyperlink`, to, true)}">${textRuns(title, { style: 'Hyperlink', bold: true })}</w:hyperlink>`, c)
         : para({}, mark + textRuns(title, { bold: true }), c)
       if (card.desc) s += para({}, textRuns(card.desc, {}), c)
       if (card.site || card.url) s += para({ style: 'Caption' }, textRuns(card.site || card.url, {}), c)

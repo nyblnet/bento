@@ -32,8 +32,12 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   as SVG**. The picture holds the WHOLE board, every lane, including the ones
   you would have to scroll to on screen, at twice the size for a sharp print. A
   timeline or a chart comes out as real vectors a design tool can edit; a board
-  comes out as the board. Boards, charts and canvases also come across as
-  pictures in the two page exports.
+  comes out as the board, without the month arrows or buttons that would do
+  nothing on paper. Boards, charts and canvases also come across as pictures
+  in the two page exports; in the web page a board wider than the page keeps
+  its own size and scrolls sideways, as it does here, and is fitted to the
+  paper when printed. Every exported file is named after its page, in the
+  page's own script.
 
   What the exports will not do, on purpose. The web page carries **no script at
   all** and a policy that forbids one, every word in it is escaped text, and a

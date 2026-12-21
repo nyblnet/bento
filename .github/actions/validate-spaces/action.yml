@@ -105,7 +105,9 @@ runs:
       # string present as escaped text, and a remote picture named rather than
       # fetched. The .docx: [Content_Types].xml first, every XML part parsed by
       # python3's own parser, every r:id and numbering reference resolving,
-      # Heading 1-3, footnotes, a repeating table header, and the ZIP read back
+      # Heading 1-3, footnotes, a repeating table header, every external link
+      # target a URI in normal form (Word rejects the file over one that is
+      # not), file names in the page's own script, and the ZIP read back
       # by the kernel's CRC-checking reader and against zlib's CRC-32. Where
       # python-docx or LibreOffice is installed they open the file too; the
       # runner has neither and the rig says so (ci-skips.mjs allows exactly

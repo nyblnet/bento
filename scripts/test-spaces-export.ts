@@ -48,8 +48,8 @@ import type { SpacesDoc, Block } from '../spaces/src/model.ts'
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { pageToHtml, escText, escAttr } = await import('../spaces/src/exporthtml.ts')
-const { docxParts, pageToDocx, x: xmlEsc } = await import('../spaces/src/exportdocx.ts')
-const { exportPages, inlineSegs, imageSize, parseDataUri, pictureOf, linkTarget, drawnInExports, toBase64 } = await import('../spaces/src/exportcommon.ts')
+const { docxParts, pageToDocx, x: xmlEsc, wordTarget } = await import('../spaces/src/exportdocx.ts')
+const { exportPages, inlineSegs, imageSize, parseDataUri, pictureOf, linkTarget, drawnInExports, toBase64, fileStem } = await import('../spaces/src/exportcommon.ts')
 const { readZip, crc32, writeZip } = await import('../kernel/src/convert/zip.ts')
 const { starterDoc } = await import('../spaces/src/starter.ts')
 
@@ -114,6 +114,7 @@ function hostileDoc(): SpacesDoc {
         b('b1', 'p', { html: `Plain &lt;script&gt; text, <b>bold</b>, <i>it</i>, <u>u</u>, <s>s</s>, <code>c&lt;/code&gt;</code> and a note[^n1].` }),
         b('b2', 'p', { html: '<a href="javascript:alert(6)">js</a> <a href=" javascript:alert(7)">sp</a> <a href="data:text/html,x">data</a> <a href="vbscript:x">vb</a> <a href="https://ok.example/?a=1&amp;b=&quot;2&quot;">ok</a> <a href="mailto:me@example.com">mail</a>' }),
         b('b3', 'p', { html: '<a href="https://x.example/&quot; onmouseover=&quot;alert(8)">breakout</a>' }),
+        b('b3b', 'p', { html: '<a href="https://exa mple.example/">spaced host</a> and <a href="https://x.example/a b">spaced path</a>' }),
         b('b4', 'p', { html: '<a href="#p/pk">kept page</a>, <a href="#p/gone">gone page</a>, <a href="#p/pk/k2">a block</a>' }),
         b('b5', 'h1', { html: `Heading ${TYPED}` }),
         b('b5b', 'p', { html: `raw tags ${SCRIPT} are markup, and are dropped` }),
@@ -219,6 +220,15 @@ console.log('\nthe pieces\n')
     && drawnInExports({ id: 'c', type: 'chart' } as Block) && !drawnInExports({ id: 'p', type: 'p' } as Block),
   'a board, a chart and a canvas are drawn; a list view goes as a table, a paragraph as text')
   ok(escText('<&>"') === '&lt;&amp;&gt;"' && escAttr('<&>"') === '&lt;&amp;&gt;&quot;', 'text and attribute escaping')
+  // a file is named for its page in the page's own script — 議事録.docx, not
+  // page.docx — and nothing a file system refuses survives
+  const stems: Array<[string, string]> = [
+    [fileStem('議事録 2026', 'x'), '議事録-2026'], [fileStem('Протокол встречи', 'x'), 'Протокол-встречи'],
+    [fileStem('Café: Q3/Q4 "plan"?', 'x'), 'Café-Q3-Q4-plan'], [fileStem('../../etc', 'x'), 'etc'],
+    [fileStem('', 'Sans titre'), 'Sans-titre'], [fileStem('😀'.repeat(90), 'x'), 'x'],
+    [fileStem('é'.repeat(100), 'x'), 'é'.repeat(80)],
+  ]
+  ok(stems.every(([got, want]) => got === want), `file names keep every script's letters (${stems.map(([g]) => g.slice(0, 12)).join(' · ')})`)
 }
 
 // ---- 2. HTML ---------------------------------------------------------------------------------
@@ -270,7 +280,8 @@ console.log('\nHTML\n')
   ok(/<ul class="todo"><li class="done"><span class="box" aria-hidden="true">☑<\/span>/.test(html) && html.includes('☐'), 'to-dos as ☑ and ☐')
   ok(/<details open><summary>fold<\/summary><div class="body"><p>inside the fold<\/p>/.test(html), 'a toggle is open, its child inside it')
   ok(/<table><thead><tr><th>H1<\/th><th>H2 &lt;script&gt;/.test(html), 'a table with its header row')
-  ok(/<div class="fig"><img class="drawn" src="data:image\/svg\+xml;base64,/.test(html), 'a handed-in drawing is used for its block')
+  // a native SVG drawing is the plot alone, so the block's name is written above it
+  ok(/<div class="fig"><p class="figtitle">Board<\/p><img class="drawn" src="data:image\/svg\+xml;base64,/.test(html), 'a handed-in drawing is used for its block, under the block\'s name')
   ok(/<a href="#p2">kept page<\/a>/.test(html), 'a link to an exported page is an anchor to it')
   ok(/gone page/.test(html) && !/#p\/gone/.test(html), 'a link to a page left behind is words')
   ok(/<a href="#b1">a block<\/a>/.test(html) && /<p id="b1">target block<\/p>/.test(html), 'a link to a block lands on that block')
@@ -330,8 +341,18 @@ print('\\n'.join(bad) if bad else 'ALL-WELL-FORMED')
   const targets = [...rels.matchAll(/Target="(media\/[^"]+)"/g)].map((m) => `word/${m[1]}`)
   ok(targets.length === stats.pictures && targets.every((t) => byName.has(t) || parts.some((p) => p.name === t)), `every picture relationship has its part (${targets.length})`)
   ok(/Extension="png" ContentType="image\/png"/.test(types) && /Extension="jpeg"/.test(types), 'pictures have content types')
-  ok(!/javascript|vbscript|data:text/i.test(rels) && /Target="https:\/\/ok\.example\/\?a=1&amp;b=&quot;2&quot;" TargetMode="External"/.test(rels),
-    'external links are relationships, https/mailto only, their targets XML-escaped')
+  ok(!/javascript|vbscript|data:text/i.test(rels) && /Target="https:\/\/ok\.example\/\?a=1&amp;b=%222%22" TargetMode="External"/.test(rels),
+    'external links are relationships, https/mailto only, their targets XML-escaped and percent-encoded')
+  // Word parses every external target as a URI on open and calls the whole
+  // document unreadable over one that is not: each must parse AND already be
+  // in its normal form, and one that cannot be made a URI keeps only its words
+  const ext = [...rels.matchAll(/Target="([^"]*)" TargetMode="External"/g)].map((m) => m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"'))
+  const valid = ext.filter((u) => { try { return new URL(u).href === u && !/\s/.test(u) } catch { return false } })
+  ok(ext.length >= 3 && valid.length === ext.length, `every external target is a URI in normal form (${valid.length}/${ext.length})`)
+  ok(ext.includes('https://x.example/a%20b') && !ext.some((u) => /exa(\s|%20)+mple/.test(u)) && docXml.includes('spaced host'),
+    'a space in a path is percent-encoded; a space in a host is no link at all, its words kept')
+  ok(wordTarget('https://exa mple.example/') === '' && wordTarget('javascript:alert(1)') === '' && wordTarget('mailto:a b@c.d') === 'mailto:a%20b@c.d',
+    'wordTarget: no URI, no target; a mailto is encoded too')
   ok(/<w:pStyle w:val="Heading1"\/>/.test(docXml) && /<w:pStyle w:val="Heading2"\/>/.test(docXml) && /<w:pStyle w:val="Heading3"\/>/.test(docXml) && /<w:pStyle w:val="Title"\/>/.test(docXml),
     'Title and Heading 1–3 are Word\'s own styles')
   const numIds = [...docXml.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => +m[1])
