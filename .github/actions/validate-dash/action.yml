@@ -381,6 +381,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-comments.ts
 
+    - name: dash comment threads rig
+      # What a thread DOES: reply, edit (stamped), delete a reply, resolve by
+      # whom and reopen byte-identically, each one a single-thread setComment
+      # that carries unknown fields through; @mention parsing over hostile
+      # names returns plain segments only; and the races — reply ∥ resolve,
+      # reply ∥ reply, edit ∥ resolve, delete ∥ reply then undo, a part that
+      # beats its thread, snapshot forks, 120 random 3-replica histories —
+      # converge with nothing lost. A negative control runs the old
+      # whole-array register and proves the race check catches it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-threads.ts
+
     - name: dash recovery rig
       # Every branch of the offer/no-offer decision, with no DOM and no
       # IndexedDB in it. A snapshot that cannot be parsed is not offered — a

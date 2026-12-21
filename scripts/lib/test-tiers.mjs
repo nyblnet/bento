@@ -134,6 +134,9 @@ export const ENTRIES = [
   // check (hidden mount 0.8 to 1.2 s against 0.4 s), whether run last and alone, first and
   // alone, or after a Chrome warm-up. Cause not found. The splice gate (pinned) still checks
   // every built shell per change; this rig runs in the sweep a release requires.
+  // dash comment threads (2026-12-21)
+  { rig: 'test-dash-comment-threads.ts', tier: 'fast', why: 'thread ops, hostile @mention names and the comment CRDT races in node, no browser (under 1 s; SEEDS deepens it in the sweep)', sweepEnv: { SEEDS: '1500' } },
+  { rig: 'test-dash-comment-threads-browser.mjs', tier: 'full', why: 'drives a browser (7 s here): comment, Shift+F2, the @ picker, edit, resolve and the Comments panel filters in the built shell. The rules are in test-dash-comment-threads.ts (fast)' },
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
 ]
 

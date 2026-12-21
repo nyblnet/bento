@@ -7,6 +7,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "(edited)": "（編集済み）",
+  "1 reply": "返信 1 件",
+  "{n} replies": "返信 {n} 件",
+  "Comments": "コメント",
+  "Mentions me": "自分へのメンション",
+  "No comments match.": "一致するコメントはありません。",
+  "No open comments.": "未解決のコメントはありません。",
+  "Resolved by {name}": "{name} が解決済みにしました",
+  "Show": "表示",
+  "Threads that @mention {name}": "{name} を @メンションしているスレッド",
+  "Set your name in a comment first": "先にコメントで名前を設定してください",
+  "whole sheet": "シート全体",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

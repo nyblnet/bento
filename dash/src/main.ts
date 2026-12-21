@@ -1671,6 +1671,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
   ;(window as unknown as Record<string, unknown>).__sync = sync
+  // the @mention picker offers live collaborators' names alongside authors
+  comments.peerNames = () => sync.peers().map((p) => p.name)
 
   store.on('doc', markDirty)
   // sharing switched on/off or keys rotated: no data edit, but the file is behind
@@ -2537,6 +2539,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
     addComment: () => comments.commentOnSelection(),
+    /** the Comments panel: every thread in the workbook, filterable */
+    commentsPanel: () => comments.togglePanel(),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

@@ -85,6 +85,12 @@ jobs:
         # positive control, light and dark; bare checkboxes; a formula over
         # Money is Money and one column never mixes grouping.
         run: node scripts/test-dash-panel-context-browser.mjs
+      - name: Threaded comments, driven like a person
+        # Ctrl+Alt+M comments on a cell; Shift+F2 opens that thread; "@Bo"
+        # offers a known author and a hostile name only as text; edit your
+        # own comment; resolve, and the Comments panel's Open filter hides it
+        # while All and Resolved show it; reopen; Escape closes each layer.
+        run: node scripts/test-dash-comment-threads-browser.mjs
       - name: The grid's core gestures, with a real mouse and keyboard
         # A header click selects the column and never sorts (sort lives in ▾,
         # and the selection follows its row); double-click renames in place;

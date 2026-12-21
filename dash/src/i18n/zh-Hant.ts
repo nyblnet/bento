@@ -7,6 +7,18 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "(edited)": "（已編輯）",
+  "1 reply": "1 則回覆",
+  "{n} replies": "{n} 則回覆",
+  "Comments": "註解",
+  "Mentions me": "提及我",
+  "No comments match.": "沒有相符的註解。",
+  "No open comments.": "沒有未解決的註解。",
+  "Resolved by {name}": "已由 {name} 解決",
+  "Show": "顯示",
+  "Threads that @mention {name}": "@提及 {name} 的討論串",
+  "Set your name in a comment first": "請先在註解中設定你的名字",
+  "whole sheet": "整個工作表",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

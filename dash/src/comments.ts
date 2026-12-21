@@ -713,6 +713,10 @@ export interface CommentsHost {
   grid: Grid
   /** the grid's host element — main.ts's `.dx-grid`. Markers and the pill live in it. */
   el: HTMLElement
+  /** live collaborators' presence names — offered by the @mention picker */
+  peerNames?: () => string[]
+  /** switch the grid to a sheet (the panel's jump crosses sheets); defaults to grid.setSheet */
+  showSheet?: (id: string) => void
 }
 
 /** Grid geometry this module has to agree with, read from the grid rather than
@@ -732,18 +736,28 @@ export class CommentsUI {
   private offs: Array<() => void> = []
   /** the thread just created, so its marker can announce itself once */
   private fresh: string | null = null
+  /** presence names for the picker; settable after mount (the session is built later) */
+  peerNames: () => string[] = () => []
+  private showSheet: (id: string) => void
+  /** the Comments panel, while it is open */
+  private panel: HTMLElement | null = null
+  private filter: ThreadFilter = { status: 'open', sheet: '', mentioning: '' }
 
   constructor(host: CommentsHost) {
     this.store = host.store
     this.grid = host.grid
     this.el = host.el
+    if (host.peerNames) this.peerNames = host.peerNames
+    this.showSheet = host.showSheet ?? ((id) => this.grid.setSheet(id))
 
     this.pill = document.createElement('button')
     this.pill.className = 'dxc-pill'
+    // THE PILL OPENS THE PANEL — every thread in the workbook, filterable, the
+    // way Excel's Comments pane and Sheets' comment history list them. The
+    // per-cell popover list is what a marker with several threads opens.
     this.pill.addEventListener('click', (e) => {
       e.stopPropagation()
-      const r = this.pill.getBoundingClientRect()
-      this.openList(r.left, r.top)
+      this.togglePanel()
     })
     this.el.appendChild(this.pill)
 
@@ -782,15 +796,27 @@ export class CommentsUI {
       this.refresh()
     }
 
-    // ⌘⌥M / Ctrl+Alt+M — Sheets' shortcut for the same act. It cannot collide
-    // with the grid's typing path, which main.ts gates on no modifier at all.
+    // ⌘⌥M / Ctrl+Alt+M — Sheets' shortcut — and Shift+F2, Excel's. It cannot
+    // collide with the grid's typing path, which main.ts gates on no modifier
+    // at all. `code`, not only `key`: ⌥M on a Mac types "µ".
+    //
+    // CAPTURE phase, because select.ts maps F2 to "edit the cell" whatever the
+    // Shift key says — Shift+F2 must be ours before the grid sees it. Neither
+    // fires from inside a field: Shift+F2 in the formula bar is not a request
+    // to comment.
     this.onKey = (e: KeyboardEvent): void => {
-      if (!(e.metaKey || e.ctrlKey) || !e.altKey) return
-      if (e.key.toLowerCase() !== 'm') return
+      const tgt = e.target as HTMLElement | null
+      const inField = !!tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))
+      const sheetsKey = (e.metaKey || e.ctrlKey) && e.altKey && (e.code === 'KeyM' || e.key.toLowerCase() === 'm')
+      const excelKey = e.key === 'F2' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey
+      if (!sheetsKey && !excelKey) return
+      if (inField && !sheetsKey) return
+      if (inField && tgt?.closest('.dxc-pop, .dxc-panel')) return
       e.preventDefault()
+      e.stopPropagation()
       this.commentOnSelection()
     }
-    document.addEventListener('keydown', this.onKey)
+    document.addEventListener('keydown', this.onKey, true)
 
     this.refresh()
   }
@@ -809,11 +835,13 @@ export class CommentsUI {
   refresh(): void {
     this.paintMarkers()
     this.updatePill()
+    if (this.panel) this.renderPanel()
   }
 
   destroy(): void {
     this.obs?.disconnect()
-    document.removeEventListener('keydown', this.onKey)
+    document.removeEventListener('keydown', this.onKey, true)
+    this.closePanel()
     for (const off of this.offs) off()
     this.pill.remove()
     for (const el of this.el.querySelectorAll('.dxc-mark, .dxc-hmark')) el.remove()
@@ -825,8 +853,9 @@ export class CommentsUI {
     const all = sheetComments(sheet).length
     // THE PILL IS A LIST NOW, not the way in: adding a comment is the toolbar's
     // Comment tool (⌘⌥M), as in slides and spaces. With nothing to list it
-    // stands down instead of floating over the grid as a second entry point.
-    this.pill.hidden = all === 0
+    // stands down instead of floating over the grid as a second entry point —
+    // nothing in the WORKBOOK, since the panel it opens lists every sheet.
+    this.pill.hidden = !this.store.doc.sheets.some((s) => sheetComments(s).length > 0)
     this.pill.classList.toggle('dxc-pill-on', open > 0)
     this.pill.textContent = open ? `💬 ${open}` : '💬'
     this.pill.title = all
@@ -947,7 +976,18 @@ export class CommentsUI {
     const cell = this.el.querySelector<HTMLElement>('.dg-cell.dg-cursor')
     const r = cell?.getBoundingClientRect()
     const p = this.pill.getBoundingClientRect()
-    this.openCompose(anchor, r ? r.right : p.left, r ? r.bottom : p.top)
+    const x = r ? r.right : p.left
+    const y = r ? r.bottom : p.top
+    // A cell that already carries an open thread OPENS it, with the reply box
+    // focused — Sheets' ⌘⌥M and Excel's Shift+F2 both do this rather than
+    // starting a second thread on the same cell.
+    if (anchor.kind === 'cell') {
+      const a = anchor as { col: string; rid: number }
+      const here = sheetComments(sheet).find((c) => !c.resolved && c.anchor.kind === 'cell'
+        && (c.anchor as { col?: unknown }).col === a.col && (c.anchor as { rid?: unknown }).rid === a.rid)
+      if (here) { this.openThread(here.id, x, y); return }
+    }
+    this.openCompose(anchor, x, y)
   }
 
   /** Cell under the cursor → a cell anchor; nothing addressable → the sheet. */
@@ -981,6 +1021,7 @@ export class CommentsUI {
     ta.rows = 3
     ta.placeholder = t('What is wrong with this number?')
     pop.appendChild(ta)
+    this.mentionPicker(pop, ta)
 
     const foot = document.createElement('div')
     foot.className = 'dxc-foot'
@@ -990,7 +1031,7 @@ export class CommentsUI {
       if (!text) { ta.focus(); return }
       const live = this.sheet()
       if (!live) return
-      const c = newComment(live, anchor, author, text, this.computed())
+      const c = newComment(live, anchor, author, text, this.computed(), this.names())
       this.fresh = c.id
       this.store.commit(addCommentPatch(live, c))
       pop.remove()
@@ -1016,6 +1057,7 @@ export class CommentsUI {
     if (!c) return
     const r = resolveAnchor(sheet, c.anchor)
     const pop = this.pop(x, y)
+    pop.dataset.thread = id
 
     this.head(pop, anchorLabel(sheet, r, c.was), r.state !== 'live'
       ? r.state === 'orphan' ? t('orphaned') : t('unknown anchor') : undefined)
@@ -1039,26 +1081,60 @@ export class CommentsUI {
         : t('reads {value}').replace('{value}', now || '—'))
     }
 
+    if (c.resolved) {
+      this.note(pop, (c.resolvedBy
+        ? t('Resolved by {name}').replace('{name}', c.resolvedBy)
+        : t('Resolved')) + (c.resolvedAt ? ` · ${relTime(c.resolvedAt)}` : ''))
+    }
+
+    const names = this.names()
+    const me = commentAuthor().toLowerCase()
     const entries = document.createElement('div')
     entries.className = 'dxc-entries'
-    const entry = (author: string, at: string, text: string): void => {
+    const entry = (author: string, at: string, text: string, edited: unknown, replyId?: string): void => {
       const e = document.createElement('div')
       e.className = 'dxc-entry'
+      if (replyId) e.dataset.reply = replyId
       const b = document.createElement('b')
       b.textContent = author
       const when = document.createElement('span')
       when.className = 'dxc-when'
       when.textContent = relTime(at)
       when.title = at
+      e.append(b, when)
+      if (typeof edited === 'string') {
+        const ed = document.createElement('span')
+        ed.className = 'dxc-when dxc-edited'
+        ed.textContent = t('(edited)')
+        ed.title = edited
+        e.appendChild(ed)
+      }
       const p = document.createElement('p')
-      // textContent, never innerHTML: a comment is user text and the popover is
-      // in the editor's own document.
-      p.textContent = text
-      e.append(b, when, p)
+      // SEGMENTS, never innerHTML: a comment is user text, a name is user text,
+      // and the popover is in the editor's own document.
+      this.renderText(p, text, names)
+      e.appendChild(p)
+      // YOUR OWN entries can be edited and deleted, as in Sheets and Excel.
+      // "Own" is the name this browser comments as — dash has no accounts, so
+      // this is a courtesy against slips, not a permission.
+      if (!this.store.readOnly && me && cleanName(author).toLowerCase() === me) {
+        const tools = document.createElement('span')
+        tools.className = 'dxc-tools'
+        const edit = this.btn(t('Edit'), () => this.editEntry(pop, e, p, id, text, replyId), 'dxc-link')
+        tools.appendChild(edit)
+        if (replyId) {
+          tools.appendChild(this.btn(t('Delete'), () => {
+            const live = this.sheet()
+            if (live) { const pt = deleteReplyPatch(live, id, replyId); if (pt) this.store.commit(pt) }
+            this.openThread(id, x, y)
+          }, 'dxc-link dxc-danger'))
+        }
+        e.appendChild(tools)
+      }
       entries.appendChild(e)
     }
-    entry(c.author, c.at, c.text)
-    for (const rep of c.replies ?? []) entry(rep.author, rep.at, rep.text)
+    entry(c.author, c.at, c.text, c.edited)
+    for (const rep of c.replies ?? []) entry(rep.author, rep.at, rep.text, rep.edited, typeof rep.id === 'string' ? rep.id : undefined)
     pop.appendChild(entries)
 
     const who = this.authorRow(pop)
@@ -1067,30 +1143,34 @@ export class CommentsUI {
     ta.rows = 2
     ta.placeholder = t('Reply…')
     pop.appendChild(ta)
+    this.mentionPicker(pop, ta)
 
     const foot = document.createElement('div')
     foot.className = 'dxc-foot'
-    const commit = (p: Patch | null): void => {
+    // A reply or a resolve keeps the thread OPEN, re-drawn, as Sheets does:
+    // you see your answer land. Only a delete closes it.
+    const commit = (p: Patch | null, close = false): void => {
       if (p) this.store.commit(p)
       pop.remove()
       this.refresh()
+      if (!close && p) this.openThread(id, x, y)
     }
     const reply = this.btn(t('Reply'), () => {
       const text = ta.value.trim()
       const author = setCommentAuthor(who.value) || t('Anonymous')
       const live = this.sheet()
       if (!text || !live) { ta.focus(); return }
-      commit(replyPatch(live, id, author, text))
+      commit(replyPatch(live, id, author, text, this.names()))
     }, 'dxc-primary')
     foot.append(
       reply,
       this.btn(c.resolved ? t('Reopen') : t('Resolve'), () => {
         const live = this.sheet()
-        if (live) commit(setResolvedPatch(live, id, !c.resolved))
+        if (live) commit(setResolvedPatch(live, id, !c.resolved, commentAuthor()))
       }),
       this.btn(t('Delete'), () => {
         const live = this.sheet()
-        if (live) commit(deleteCommentPatch(live, id))
+        if (live) commit(deleteCommentPatch(live, id), true)
       }, 'dxc-danger'),
     )
     if (r.state === 'live' && r.kind !== 'sheet') {
@@ -1200,6 +1280,296 @@ export class CommentsUI {
     }
     this.grid.sel.moveTo(vrow, vcol)
     this.grid.paint()
+  }
+
+
+  // --- @mentions, editing ------------------------------------------------------
+
+  /** Names the picker offers: this workbook's authors, live presence, and you. */
+  private names(): string[] {
+    let peers: string[] = []
+    try { peers = this.peerNames() } catch { peers = [] }
+    return knownNames(this.store.doc, [...peers, commentAuthor()])
+  }
+
+  /** Comment text into `el`, @mentions as chips. Text nodes and textContent
+   *  only — a name or a comment can contain anything and must stay text. */
+  private renderText(el: HTMLElement, text: string, names: readonly string[]): void {
+    el.textContent = ''
+    for (const seg of parseMentions(text, names)) {
+      if (seg.mention) {
+        const chip = document.createElement('span')
+        chip.className = 'dxc-chip'
+        chip.textContent = seg.text
+        el.appendChild(chip)
+      } else el.appendChild(document.createTextNode(seg.text))
+    }
+  }
+
+  /**
+   * The @ picker under a textarea: type "@" and the names this workbook knows
+   * appear, filtered as you type. ↑/↓ choose, Enter or Tab inserts, Escape
+   * closes the PICKER only (the popover stays). Clicking a name inserts it.
+   */
+  private mentionPicker(pop: HTMLElement, ta: HTMLTextAreaElement): void {
+    const box = document.createElement('div')
+    box.className = 'dxc-mention'
+    box.setAttribute('role', 'listbox')
+    box.hidden = true
+    ta.insertAdjacentElement('afterend', box)
+    let items: string[] = []
+    let active = 0
+    let q: { start: number; query: string } | null = null
+    const close = (): void => { box.hidden = true; items = []; q = null }
+    const insert = (name: string): void => {
+      if (!q) return
+      const caret = ta.selectionStart ?? ta.value.length
+      const before = ta.value.slice(0, q.start)
+      const after = ta.value.slice(caret)
+      const ins = `@${name} `
+      ta.value = before + ins + after
+      const at = before.length + ins.length
+      ta.setSelectionRange(at, at)
+      close()
+      ta.focus()
+    }
+    const draw = (): void => {
+      box.textContent = ''
+      items.forEach((n, i) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = `dxc-mopt${i === active ? ' dxc-mopt-on' : ''}`
+        b.setAttribute('role', 'option')
+        b.textContent = n
+        b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
+        b.addEventListener('click', (e) => { e.stopPropagation(); insert(n) })
+        box.appendChild(b)
+      })
+      box.hidden = items.length === 0
+    }
+    const update = (): void => {
+      q = mentionQuery(ta.value, ta.selectionStart ?? ta.value.length)
+      items = q ? mentionMatches(this.names(), q.query) : []
+      active = 0
+      draw()
+    }
+    ta.addEventListener('input', update)
+    ta.addEventListener('click', update)
+    ta.addEventListener('blur', () => setTimeout(close, 150))
+    ta.addEventListener('keydown', (e) => {
+      if (box.hidden || !items.length) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        active = (active + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
+        draw()
+      } else if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') {
+        e.preventDefault()
+        e.stopPropagation()
+        insert(items[active])
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+      }
+    })
+    void pop
+  }
+
+  /** Swap one entry's text for an editor, in place. */
+  private editEntry(pop: HTMLElement, entry: HTMLElement, p: HTMLElement, id: string, text: string, replyId?: string): void {
+    if (entry.querySelector('.dxc-edit')) return
+    const ta = document.createElement('textarea')
+    ta.className = 'dxc-text dxc-edit'
+    ta.rows = 2
+    ta.value = text
+    p.replaceWith(ta)
+    this.mentionPicker(pop, ta)
+    const foot = document.createElement('div')
+    foot.className = 'dxc-foot'
+    const reopen = (): void => {
+      const r = pop.getBoundingClientRect()
+      this.openThread(id, r.left, r.top)
+    }
+    const save = this.btn(t('Save'), () => {
+      const live = this.sheet()
+      const pt = live ? editCommentPatch(live, id, ta.value, replyId, this.names()) : null
+      if (pt) this.store.commit(pt)
+      reopen()
+    }, 'dxc-primary')
+    foot.append(save, this.btn(t('Cancel'), reopen))
+    entry.querySelector('.dxc-tools')?.remove()
+    entry.appendChild(foot)
+    ta.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save.click() }
+    })
+    ta.focus()
+    ta.setSelectionRange(ta.value.length, ta.value.length)
+  }
+
+  // --- the panel ---------------------------------------------------------------
+  //
+  // Every thread in the WORKBOOK — Excel's Comments pane, Sheets' comment
+  // history — filterable by status (open / resolved / all), by sheet, and to
+  // the threads that @mention the name you comment as. A row jumps to its cell
+  // (switching sheet if it has to) and opens the thread there.
+
+  togglePanel(): void {
+    if (this.panel) this.closePanel()
+    else this.openPanel()
+  }
+
+  openPanel(): void {
+    if (this.panel) { this.renderPanel(); return }
+    const el = document.createElement('aside')
+    el.className = 'dxc-panel'
+    el.setAttribute('role', 'complementary')
+    el.setAttribute('aria-label', t('Comments'))
+    el.tabIndex = -1
+    el.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.key === 'Escape') { e.preventDefault(); this.closePanel() }
+    })
+    document.body.appendChild(el)
+    this.panel = el
+    this.renderPanel()
+    el.focus()
+  }
+
+  closePanel(): void {
+    this.panel?.remove()
+    this.panel = null
+  }
+
+  private renderPanel(): void {
+    const el = this.panel
+    if (!el) return
+    const doc = this.store.doc
+    // keep focus on the control being used across a re-render
+    const focused = (document.activeElement as HTMLElement | null)?.dataset?.ctl
+    el.textContent = ''
+
+    const head = document.createElement('div')
+    head.className = 'dxc-phead'
+    const title = document.createElement('span')
+    title.textContent = t('Comments')
+    const shut = document.createElement('button')
+    shut.className = 'dxc-pclose'
+    shut.textContent = '✕'
+    shut.title = t('Close (Esc)')
+    shut.setAttribute('aria-label', t('Close (Esc)'))
+    shut.addEventListener('click', () => this.closePanel())
+    head.append(title, shut)
+    el.appendChild(head)
+
+    const bar = document.createElement('div')
+    bar.className = 'dxc-pfilters'
+    const status = document.createElement('select')
+    status.className = 'dxc-pstatus'
+    status.dataset.ctl = 'status'
+    status.setAttribute('aria-label', t('Show'))
+    for (const [v, label] of [['open', t('Open')], ['resolved', t('Resolved')], ['all', t('All')]] as const) {
+      const o = document.createElement('option')
+      o.value = v
+      o.textContent = label
+      status.appendChild(o)
+    }
+    status.value = this.filter.status
+    status.addEventListener('change', () => { this.filter.status = status.value as ThreadStatus; this.renderPanel() })
+    const sheetSel = document.createElement('select')
+    sheetSel.className = 'dxc-psheet'
+    sheetSel.dataset.ctl = 'sheet'
+    sheetSel.setAttribute('aria-label', t('Sheet'))
+    const all = document.createElement('option')
+    all.value = ''
+    all.textContent = t('All sheets')
+    sheetSel.appendChild(all)
+    for (const s of doc.sheets) {
+      const o = document.createElement('option')
+      o.value = s.id
+      o.textContent = s.name || t('(untitled sheet)')
+      sheetSel.appendChild(o)
+    }
+    if (this.filter.sheet && !doc.sheets.some((s) => s.id === this.filter.sheet)) this.filter.sheet = ''
+    sheetSel.value = this.filter.sheet
+    sheetSel.addEventListener('change', () => { this.filter.sheet = sheetSel.value; this.renderPanel() })
+    const me = commentAuthor()
+    const mine = document.createElement('label')
+    mine.className = 'dxc-pmine'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.dataset.ctl = 'mine'
+    box.checked = !!this.filter.mentioning
+    box.disabled = !me
+    box.addEventListener('change', () => { this.filter.mentioning = box.checked ? commentAuthor() : ''; this.renderPanel() })
+    const lbl = document.createElement('span')
+    lbl.textContent = t('Mentions me')
+    mine.title = me ? t('Threads that @mention {name}').replace('{name}', me) : t('Set your name in a comment first')
+    mine.append(box, lbl)
+    bar.append(status, sheetSel, mine)
+    el.appendChild(bar)
+
+    const list = document.createElement('div')
+    list.className = 'dxc-plist'
+    const names = this.names()
+    const shown = filterThreads(flatComments(doc), this.filter, doc)
+    if (!shown.length) {
+      const empty = document.createElement('p')
+      empty.className = 'dxc-note dxc-pempty'
+      empty.textContent = this.filter.status === 'open' ? t('No open comments.') : t('No comments match.')
+      list.appendChild(empty)
+    }
+    for (const f of shown) {
+      const item = document.createElement('button')
+      item.className = `dxc-pitem${f.resolved ? ' dxc-done' : ''}`
+      item.dataset.thread = f.id
+      const where = document.createElement('span')
+      where.className = 'dxc-where'
+      where.textContent = [f.sheetName, f.ref || (f.kind === 'sheet' ? t('whole sheet') : '')].filter(Boolean).join(' · ')
+        + (f.live ? '' : ` · ${t('orphaned')}`)
+      const who = document.createElement('span')
+      who.className = 'dxc-pwho'
+      const b = document.createElement('b')
+      b.textContent = f.author
+      const when = document.createElement('span')
+      when.className = 'dxc-when'
+      when.textContent = relTime(f.at)
+      when.title = f.at
+      who.append(b, when)
+      const line = document.createElement('span')
+      line.className = 'dxc-line'
+      this.renderText(line, f.text, names)
+      item.append(where, who, line)
+      const meta: string[] = []
+      if (f.replies.length) meta.push((f.replies.length === 1 ? t('1 reply') : t('{n} replies')).replace('{n}', String(f.replies.length)))
+      if (f.resolved) meta.push(f.resolvedBy ? t('Resolved by {name}').replace('{name}', f.resolvedBy) : t('Resolved'))
+      if (meta.length) {
+        const m = document.createElement('span')
+        m.className = 'dxc-pmeta'
+        m.textContent = meta.join(' · ')
+        item.appendChild(m)
+      }
+      item.addEventListener('click', (e) => { e.stopPropagation(); this.jump(f.sheet, f.id) })
+      list.appendChild(item)
+    }
+    el.appendChild(list)
+    if (focused) el.querySelector<HTMLElement>(`[data-ctl="${focused === 'mine' ? 'mine' : focused === 'sheet' ? 'sheet' : 'status'}"]`)?.focus()
+  }
+
+  /** From the panel: show the thread's sheet, put the cursor on its cell, open it. */
+  private jump(sheetId: string, id: string): void {
+    const cur = this.sheet()
+    if (!cur || cur.id !== sheetId) this.showSheet(sheetId)
+    const sheet = this.sheet()
+    if (!sheet || sheet.id !== sheetId) return
+    const c = sheetComments(sheet).find((x) => x.id === id)
+    if (!c) return
+    const r = resolveAnchor(sheet, c.anchor)
+    if (r.state === 'live' && r.kind !== 'sheet') this.goTo(r)
+    const pr = this.panel?.getBoundingClientRect()
+    const cell = this.el.querySelector<HTMLElement>('.dg-cell.dg-cursor')?.getBoundingClientRect()
+    const x = pr ? pr.left - 312 : (cell ? cell.right : 80)
+    const y = cell && r.kind === 'cell' ? cell.top : (pr ? pr.top + 40 : 80)
+    this.openThread(id, x, y)
   }
 
   // --- popover furniture -------------------------------------------------------
