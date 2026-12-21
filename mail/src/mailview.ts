@@ -601,6 +601,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // ───────────────────────────────────────────────────────────── reader
   const openedThread = (): Thread | null => (openMsg ? index.of.get(openMsg) ?? null : null);
   const cursorThread = (): Thread | null => (cursorMsg ? index.of.get(cursorMsg) ?? null : null);
+  /** The conversation whose row has keyboard focus, if one has. */
+  const focusedRowThread = (): Thread | null => {
+    const a = document.activeElement as HTMLElement | null;
+    const key = a && rowsBox.contains(a) ? a.closest<HTMLElement>('.mv-row')?.dataset.key : undefined;
+    return key ? index.of.get(key) ?? null : null;
+  };
   /** what a key or a toolbar button acts on */
   const target = (): Thread | null => openedThread() ?? cursorThread();
 
@@ -1018,7 +1024,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   ctx.commands.add(
     mail('mail.next', 'go', () => t('Next conversation'), ['j'], () => moveCursor(1)),
     mail('mail.prev', 'go', () => t('Previous conversation'), ['k'], () => moveCursor(-1)),
-    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = cursorThread(); if (th) openThread(th); }),
+    // the focused row first: focus put on the list with nothing selected sits
+    // on row 1 unselected, and Enter there selects and opens that row
+    mail('mail.open', 'go', () => t('Open conversation'), ['Enter', 'o'], () => { const th = focusedRowThread() ?? cursorThread(); if (th) openThread(th); }),
     mail('mail.search', 'go', () => t('Search'), ['/'], () => { search.focus(); search.select(); setPane('list'); }),
     mail('mail.archive', 'triage', () => t('Archive'), ['e'], () => archive()),
     mail('mail.delete', 'triage', () => t('Delete'), ['#'], () => remove()),

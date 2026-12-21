@@ -229,6 +229,20 @@ try {
     const r2 = await row(fl)
     ok(r2?.pos === 1 && r2.selected === 'true' && await fl.evaluate(() => document.activeElement?.dataset.key) === firstKey,
       `search, Enter, then j: the first result is selected (${JSON.stringify(r2)})`)
+    // Enter (and o) on the focused, unselected first row selects and opens it
+    for (const key of ['Enter', 'o']) {
+      await fl.click('.mv-side-item[data-role="inbox"]')
+      await fl.keyboard.press('/')
+      await fl.keyboard.type('week')
+      await fl.keyboard.press('Enter')
+      const subj = await fl.locator('.mv-row').first().locator('.mv-row-subject').innerText()
+      const unselected = await fl.locator('.mv-row[aria-selected="true"]').count() === 0
+      await fl.keyboard.press(key)
+      ok(unselected && await fl.locator('.mv-row').first().getAttribute('aria-current') === 'true'
+        && await fl.locator('.mv-row').first().getAttribute('aria-selected') === 'true' && await fl.getByRole('region', { name: subj }).count() === 1,
+        `search, Enter, then ${key}: the first result is selected and opens (${JSON.stringify(subj)})`)
+      await fl.keyboard.press('Escape')
+    }
     await fl.keyboard.press('j')
     // with a cursor, focus moving into the list stays on it
     await fl.keyboard.press('/')
