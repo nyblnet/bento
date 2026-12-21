@@ -20,10 +20,10 @@ import { createHash } from 'node:crypto';
 import { buildPrintDocument } from '../type/src/print.ts';
 import { emptyDoc, parseDoc, type TypeDoc } from '../type/src/model.ts';
 import type { Metrics } from '../type/src/paginate.ts';
-import { readRunning, resolveSlot, cleanSlot, SLOT_MAX, DEFAULT_RUNNING } from '../type/src/runhead.ts';
+import { readRunning, resolveSlot, cleanSlot, liveRunning, mergeIntoRaw, runningOf, SLOT_MAX, DEFAULT_RUNNING } from '../type/src/runhead.ts';
 import { fieldContext } from '../type/src/fields.ts';
 import { TYPE_FIELDS } from '../type/src/docclass.ts';
-import { VOLATILE } from '../type/src/canon.ts';
+import { VOLATILE, newKey, newHistorySalt, sign, verify } from '../type/src/canon.ts';
 import { SyncState } from '../type/src/sync/crdt.ts';
 
 let checks = 0, failures = 0;
@@ -110,8 +110,9 @@ H('hostile slot text is escaped, one line, capped');
   ok(pr.ok, 'parseDoc accepts a document with hostile slots');
   if (pr.ok) {
     const d = pr.doc;
-    ok(d.running?.foot?.l === 'a b c d', `line breaks become spaces (${JSON.stringify(d.running?.foot?.l)})`);
-    ok((d.running?.foot?.r ?? '').length === SLOT_MAX, `a 10k slot is capped at ${SLOT_MAX}`);
+    const live = liveRunning(d);
+    ok(live?.foot?.l === 'a b c d', `read for rendering, line breaks become spaces (${JSON.stringify(live?.foot?.l)})`);
+    ok((live?.foot?.r ?? '').length === SLOT_MAX, `read for rendering, a 10k slot is capped at ${SLOT_MAX}`);
     const html = buildPrintDocument(d, metrics);
     ok(!html.includes('<script>alert') && !html.includes('<img src=x'), 'markup in a slot never becomes markup');
     ok(html.includes('&lt;/div&gt;&lt;script&gt;'), 'it is shown as the text it is');
@@ -148,32 +149,75 @@ H('a peer\'s junk `running` (never through parseDoc) cannot break print');
   }
 }
 
-H('the format: additive, validated, preserved');
+H('the format: additive and STORED VERBATIM; cleaned only where it is read');
 {
   const { doc } = fixture();
   const withRun = { ...doc, running: { head: { l: 'A', c: 'B', zz: 7 }, foot: { c: '{{page}}' }, first: 'bare', future: { even: true } } };
   const pr = parseDoc(JSON.stringify(withRun));
-  ok(pr.ok && pr.repaired.length === 0, `a well-formed running field parses with no repairs (${pr.ok ? pr.repaired.join('; ') : ''})`);
+  ok(pr.ok && pr.repaired.length === 0, `a running field parses with no repairs (${pr.ok ? pr.repaired.join('; ') : ''})`);
   if (pr.ok) {
-    ok(JSON.stringify(pr.doc.running) === JSON.stringify(withRun.running) ||
-       (pr.doc.running?.head?.l === 'A' && pr.doc.running?.first === 'bare'), 'known keys survive');
-    ok((pr.doc.running as Record<string, unknown>).future !== undefined && (pr.doc.running?.head as Record<string, unknown>).zz === 7,
-       'UNKNOWN keys inside it survive (a newer build may add some)');
+    ok(JSON.stringify(pr.doc.running) === JSON.stringify(withRun.running), 'it is kept exactly as written, unknown keys and all');
     const again = parseDoc(JSON.stringify(pr.doc));
     ok(again.ok && JSON.stringify(again.doc.running) === JSON.stringify(pr.doc.running), 'parse → serialize → parse is a fixed point');
   }
+  // A NEWER build's value: a slot longer than this build's cap, a `first` it has
+  // no word for, a slot key it does not know. Opening and saving must not
+  // rewrite it — it is signed, and the newer build needs it back.
+  const forward = { head: { l: 'L'.repeat(250), m: 'middle-left', c: 'Line one\nline two' }, foot: { c: '{{page}}' }, first: 'odd', gutter: 3 };
+  const src = JSON.stringify({ ...doc, running: forward });
+  const fp = parseDoc(src);
+  ok(fp.ok && JSON.stringify(fp.doc.running) === JSON.stringify(forward),
+     'a newer build\'s value (250-char slot, first:"odd", slot "m", a newline) survives parse → serialize byte for byte');
+  if (fp.ok) {
+    const live = liveRunning(fp.doc);
+    ok(live?.head?.l?.length === SLOT_MAX && live?.first === undefined && live?.head?.c === 'Line one line two',
+       'while what this build RENDERS is the cleaned reading of it');
+  }
   const bad = parseDoc(JSON.stringify({ ...doc, running: 'junk' }));
-  ok(bad.ok && bad.doc.running === undefined && bad.repaired.some(r => r.includes('running')), 'a junk value is dropped and reported, not trusted');
+  ok(bad.ok && bad.doc.running === 'junk' && liveRunning(bad.doc) === undefined && runningOf(bad.doc) === DEFAULT_RUNNING,
+     'a junk value is kept as written and READ as the default, never trusted');
   const badFirst = readRunning({ first: 'sometimes', foot: { c: 1 } });
-  ok(badFirst.repaired && badFirst.running?.first === undefined, 'an unknown `first` is dropped');
+  ok(badFirst.repaired && badFirst.running?.first === undefined, 'reading: an unknown `first` means "same"');
   const none = parseDoc(JSON.stringify(doc));
   ok(none.ok && !('running' in none.doc), 'a document that never set it does not grow one');
-  // An OLDER build — one that predates this field — keeps it, because parseDoc
-  // spreads unknown doc-level fields (PLATFORM §3). Pinned here by proving the
-  // spread is still how parseDoc builds a document: an unknown sibling survives.
   const unk = parseDoc(JSON.stringify({ ...doc, someFutureField: { x: 1 } }));
   ok(unk.ok && (unk.doc as Record<string, unknown>).someFutureField !== undefined,
      'unknown doc-level fields ride through parseDoc, which is how an older build keeps `running`');
+}
+
+H('a signature over a newer build\'s value still verifies after open and save');
+{
+  const { doc } = fixture();
+  // signed BY THE NEWER BUILD, over its own value — before this build ever parses it
+  const p0 = parseDoc(JSON.stringify(doc));
+  if (!p0.ok) throw new Error('fixture did not parse');
+  const signed = p0.doc;
+  (signed as Record<string, unknown>).running = { head: { l: 'L'.repeat(250), m: 'x' }, first: 'odd' };
+  signed.historySalt = newHistorySalt();
+  const s = await sign(signed, await newKey(), { name: 'Alice' });
+  // open and save: parse the saved JSON, serialize it again, parse again
+  const opened = parseDoc(JSON.stringify(signed));
+  const reopened = opened.ok ? parseDoc(JSON.stringify(opened.doc)) : opened;
+  const v = reopened.ok ? await verify(reopened.doc, s) : { ok: false, why: 'parse' };
+  ok(v.ok, `the signature verifies on the reopened copy (${v.why ?? 'ok'})`);
+}
+
+H('Apply writes back only what the person changed');
+{
+  const raw = { head: { l: 'L'.repeat(250), m: 'keep-me' }, foot: { c: 'Page {{page}}' }, first: 'odd', gutter: 3 };
+  const doc0 = { ...fixture().doc, running: raw } as TypeDoc;
+  const shown = runningOf(doc0);
+  // the dialog's draft starts from what it shows; the person edits only the foot
+  const draft = { head: { ...(shown.head ?? {}) }, foot: { c: 'Page {{page}} of {{pages}}' }, bare: shown.first === 'bare' };
+  const out = mergeIntoRaw(doc0.running, shown, draft) as Record<string, any>;
+  ok(out.head.l === raw.head.l && out.head.m === 'keep-me', 'an untouched over-long slot and an unknown slot are written back verbatim');
+  ok(out.first === 'odd' && out.gutter === 3, 'an unknown `first` and unknown keys are written back verbatim');
+  ok(out.foot.c === 'Page {{page}} of {{pages}}', 'the edited slot is written');
+  const toggled = mergeIntoRaw(doc0.running, shown, { ...draft, bare: true }) as Record<string, any>;
+  ok(toggled.first === 'bare', 'ticking "different first page" does write `first`');
+  const fresh = mergeIntoRaw(undefined, DEFAULT_RUNNING, { head: { l: '{{title}}' }, foot: { c: '{{page}}', r: 'DRAFT' }, bare: false }) as Record<string, any>;
+  ok(fresh.head.l === '{{title}}' && fresh.foot.c === '{{page}}' && fresh.foot.r === 'DRAFT',
+     'on a document with no heads, the untouched default slots are written, not lost');
 }
 
 H('it is content: signed, synced, kept by a view-only copy');

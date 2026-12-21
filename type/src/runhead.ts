@@ -159,3 +159,39 @@ export function bandText(slots: Slots | undefined, ctx: FieldContext, page: numb
   };
   return { l: one('l'), c: one('c'), r: one('r') };
 }
+
+/**
+ * What Apply writes: the STORED value with only what the person changed
+ * replaced. The stored value may be a newer build's (a slot longer than this
+ * build shows, a `first` it has no word for, keys it does not know) and it is
+ * signed — so whatever the dialog did not change is written back exactly as it
+ * was, never as this build's cleaned reading of it.
+ */
+export function mergeIntoRaw(raw: unknown, shown: Running, draft: { head: Slots; foot: Slots; bare: boolean }): Running {
+  // No usable stored value: the dialog showed the DEFAULT, so start from it —
+  // otherwise an untouched default slot would be written back as nothing.
+  const usable = raw && typeof raw === 'object' && !Array.isArray(raw);
+  const base: Record<string, unknown> = usable ? { ...(raw as object) }
+    : { head: { ...(shown.head ?? {}) }, foot: { ...(shown.foot ?? {}) } };
+  for (const band of ['head', 'foot'] as const) {
+    const rawBand = base[band] && typeof base[band] === 'object' && !Array.isArray(base[band])
+      ? { ...(base[band] as Record<string, unknown>) } : {};
+    const was = clean(shown[band] ?? {}), now = clean(draft[band]);
+    for (const k of SLOTS) {
+      if (now[k] === was[k]) continue;            // untouched: keep the stored value verbatim
+      if (now[k] === undefined) delete rawBand[k]; else rawBand[k] = now[k];
+    }
+    base[band] = rawBand;
+  }
+  const wasBare = shown.first === 'bare';
+  if (draft.bare !== wasBare) { if (draft.bare) base.first = 'bare'; else delete base.first; }
+  return base as Running;
+}
+
+/** The draft's slots, cleaned exactly as liveRunning cleans them. */
+export function clean(s: Slots): Slots {
+  const out: Slots = {};
+  for (const k of SLOTS) { const v = cleanSlot(s[k]); if (v !== undefined) out[k] = v; }
+  return out;
+}
+

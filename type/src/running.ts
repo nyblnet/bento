@@ -21,7 +21,7 @@ import { t } from './i18n.ts';
 import { fieldContext } from './fields.ts';
 import type { Metrics } from './paginate.ts';
 import {
-  SLOTS, SLOT_MAX, bandText, cleanSlot, liveRunning, runningOf, runsOn,
+  SLOTS, SLOT_MAX, bandText, clean, mergeIntoRaw, runningOf, runsOn,
   type Running, type Slot, type Slots,
 } from './runhead.ts';
 import './running.css';
@@ -228,13 +228,7 @@ export function openRunning(ctx: FeatureContext): void {
     ctx.refresh();
   };
   apply.addEventListener('click', () => {
-    const prior = liveRunning(ctx.store.doc);
-    const next: Running = { ...(prior ?? {}) };
-    next.head = { ...(prior?.head ?? {}), ...clean(draft.head) };
-    next.foot = { ...(prior?.foot ?? {}), ...clean(draft.foot) };
-    for (const k of SLOTS) { if (!clean(draft.head)[k]) delete next.head[k]; if (!clean(draft.foot)[k]) delete next.foot[k]; }
-    if (draft.bare) next.first = 'bare'; else delete next.first;
-    commit(next);
+    commit(mergeIntoRaw(ctx.store.doc.running, cur, draft));
     close();
   });
   reset.addEventListener('click', () => {
@@ -265,13 +259,6 @@ export function openRunning(ctx: FeatureContext): void {
   open = back;
   paintPreview();
   inputs[0].focus();
-}
-
-/** The draft's slots, cleaned exactly as parseDoc would clean them. */
-function clean(s: Slots): Slots {
-  const out: Slots = {};
-  for (const k of SLOTS) { const v = cleanSlot(s[k]); if (v !== undefined) out[k] = v; }
-  return out;
 }
 
 // ───────────────────────────────────────────────────────────── wiring
