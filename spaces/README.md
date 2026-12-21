@@ -89,6 +89,8 @@ load contract and format additivity.
 | `src/assets.ts` | content-addressed images and the downscale |
 | `src/portable.ts` | the two exits: a page out as its own space, another space in under a page |
 | `src/todeck.ts` | a page out as a **`bento/slides` document** — the mapping, and what it says it dropped. Pure and DOM-free |
+| `src/presentplan.ts` | present a page: which blocks go on which slide — todeck.ts's sectioning rule, called, not copied. Pure and DOM-free |
+| `src/present.ts` | the show: the 16:9 stage, the fit, the keys, the laser, and follow-me (the token in `src/presentmark.ts`) |
 | `src/about.ts` | updates, language, password, exports |
 | `src/i18n/` | per-locale catalogs; `packed.ts` is generated and is what ships |
 

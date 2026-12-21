@@ -18677,3 +18677,33 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces presents a page; follow-me rides on presence `sel`, and nothing enters the format
+
+- **Present is a VIEW.** ⌥⌘P / F5 / the Present pill / the page ⋯ menu open a fullscreen show of the page in
+  view (`spaces/src/present.ts`). No document field, block type or setting is written, so there is no
+  additivity question: a presented file is byte for byte the file it was, and every older build opens it
+  unchanged. `scripts/test-spaces-present-browser.mjs` asserts the document JSON identical and the file not
+  dirty after a show.
+- **One sectioning rule, two readers.** The split is the deck export's: `deckTopBlocks` and `deckBreak` are
+  exported from `spaces/src/todeck.ts` and `presentplan.ts` CALLS them (h1/h2 open a slide, a divider opens an
+  untitled one, nothing owned by a container breaks). `scripts/test-spaces-present.ts` holds the two to the
+  same breaks on every starter page. Present differs only where it draws real blocks rather than text boxes:
+  the heading is on its slide, a divider is not drawn, a heading with nothing under it is a section-header
+  slide (the export has nothing to pack and skips it), and a slide of only empty lines is dropped. Anyone
+  changing the rule changes it in todeck.ts, for both.
+- **Follow-me without a kernel change: a token in presence `sel`.** The kernel's presence frame carries what
+  `SyncHost.presence()` returns, `at` and `sel`, and nothing an app can add. Spaces' peers never read another
+  peer's `sel`, so a presenter appends one string to it: `"\u0001present:<index>/<total>"`
+  (`spaces/src/presentmark.ts`, no imports, because the node sync rigs load the session). A follower reads it
+  with `readPresentMark`, which refuses every other shape; the page is the frame's own `slide` (= `at`), and a
+  token naming a page this copy lacks is ignored. The beat goes out on the store's `selection` event, which is
+  already a `presenceEvents` entry. An older build carries the token in a peer record and never looks at it.
+  Not sent: the laser (presence is a beat, not a stream). **Kernel need, if follow-me grows** (remote laser,
+  a presenter-only lock like slides' broadcast rooms): an app-extensible presence field
+  (`SyncHost.presence()` returning an opaque, size-capped `x` object that `touchPeer` keeps), so an app stops
+  borrowing `sel`. Owner: spaces.
+- **The stage is the editor's type, scaled.** Slides draw at the app's 16px body in an 864×486 stage scaled to
+  the window, so every block keeps its proportions; a long section shrinks (laid out wider as it shrinks) to a
+  0.6 floor and then scrolls inside the slide. The overlay is pinned `direction: ltr` (PLATFORM §8: placed by
+  coordinates); the page inside keeps its own `theme.dir` and `dir=auto`; the controls follow the viewer.

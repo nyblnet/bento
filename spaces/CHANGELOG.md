@@ -14,6 +14,33 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Present a page.** ⌥⌘P (or F5, or the Present pill beside Reading view, or
+  Present in a page's ⋯ menu) turns the page into a fullscreen talk, from the
+  same file, offline. The page splits where "Export page as slides…" splits it
+  — every `h1` and `h2` opens a slide, a divider opens one with no title — and
+  each slide is the page's REAL blocks in the page's own design, scaled to a
+  16:9 stage: a board is a board, a toggle a toggle, a table a table. A section
+  too long for one slide is shrunk to fit, and past a floor it scrolls rather
+  than cutting anything off. Toggles start folded and → opens them in place
+  before moving on.
+
+  → , Space, a click or a swipe go forward; ← back; Home and End; type a number
+  and ↵ to jump. **L** is a laser pointer, **T** a running clock (click it to
+  reset), **B** and **W** a black or white room. The counter and progress bar
+  leave when the pointer is still. Esc ends the show at the same place in the
+  page. A sealed reading copy presents too, and reduced motion turns the slide
+  fade off.
+
+  **Follow the presenter.** In a live session, everyone else sees "Ana is
+  presenting" with a Follow button, and their show then moves when the
+  presenter's does — on their own copy of the page, so nothing streams but a
+  slide number. A key of their own lets them look around; one click follows
+  again.
+
+  Presenting writes nothing: no field, no block type, no setting. A file that
+  has been presented is byte for byte the file it was, so every older build
+  opens it unchanged.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`
