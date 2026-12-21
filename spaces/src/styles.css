@@ -3299,7 +3299,7 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
   color: inherit; text-decoration: none; opacity: .78;
 }
 .sp-page .sp-tocb-list a:hover { opacity: 1; background: var(--chrome-2); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); }
-.sp-tocb-l1 > a { font-weight: 600; }
+.sp-tocb-l1 > a { font-weight: 500; }
 .sp-page .sp-tocb-l2 > a { padding-inline-start: 26px; }
 .sp-page .sp-tocb-l3 > a { padding-inline-start: 44px; }
 .sp-tocb-empty { margin: 0; padding: 6px 8px; color: var(--muted); font-size: .88em; border: 1px dashed var(--line); border-radius: 8px; }

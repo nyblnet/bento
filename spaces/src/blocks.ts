@@ -579,8 +579,10 @@ export function sizeAttrs(b: Block, extra: string[] = []): string {
  */
 export const BLOCK_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 /** The id goes on the FIRST line of these (a fence's info line, the
- *  `<details>` tag), the LAST non-empty line of anything else. */
-const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas'])
+ *  `<details>` tag, a toc's marker — its last line is a derived link the
+ *  importer reads past, and an id there came back as a stray bullet holding
+ *  the toc's id), the LAST non-empty line of anything else. */
+const ID_ON_FIRST = new Set(['code', 'toggle', 'view', 'canvas', 'toc'])
 /** A trailing `{#id}` would break these: a table row becomes a ragged row,
  *  a `---` stops being a rule. Their ids are not written (a known loss). */
 export const NO_MD_ID = new Set(['table', 'divider'])

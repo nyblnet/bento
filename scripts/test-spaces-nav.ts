@@ -33,7 +33,7 @@ import {
   parseNav, pushRecent, toggleFav, moveFav, livePages, isFav, outlineOf, activeHeading,
   plainOf, slugger, tocToMd, TOC_MARK, TOC_FALLBACK, RECENT_CAP, FAV_CAP,
 } from '../spaces/src/nav.ts'
-import { SPEC } from '../spaces/src/blocks.ts'
+import { SPEC, withBlockId } from '../spaces/src/blocks.ts'
 import { parseNote } from '../spaces/src/markdown.ts'
 import { parseDoc, type Block, type Page } from '../spaces/src/model.ts'
 import { insertItems } from '../spaces/src/inserts.ts'
@@ -187,6 +187,16 @@ console.log('\nthe toc block back in from Markdown')
   eq(stray.map((b) => b.type), ['bullet', 'bullet'], 'a list of anchor links WITHOUT the marker is an ordinary list')
   const after = parseNote([TOC_MARK, '- [A](#a)', '- [Elsewhere](https://x.example)'].join('\n'), 'N').blocks
   eq(after.map((b) => b.type), ['toc', 'bullet'], 'only anchor links are read past: the next real list item is kept')
+  // A TOC SOMETHING POINTS AT (a comment thread, a block link) carries its id
+  // out as `{#id}`. On the last line — a derived link the importer reads past —
+  // it came back as a stray bullet that took the toc's id; on the marker it
+  // is the toc's.
+  const anchoredToc = blk('tocA', 'toc', 'Table of contents')
+  const out = withBlockId(anchoredToc, tocToMd([{ level: 1, text: 'A', slug: 'a' }, { level: 2, text: 'B', slug: 'b' }]))
+  eq(out[0], `${TOC_MARK} {#tocA}`, 'an anchored toc writes its id on the marker line')
+  const backA = parseNote([...out, '', '# A', '', '## B'].join('\n'), 'N').blocks
+  eq(backA.map((b) => [b.type, b.type === 'toc' ? b.id : '']), [['toc', 'tocA'], ['h1', ''], ['h2', '']],
+    'and comes back ONE toc holding that id, with no stray bullet')
 }
 
 console.log('\nadditivity')
@@ -210,6 +220,10 @@ console.log('\nadditivity')
   const made = blk('n', 'toc', '')
   item?.init?.(made)
   eq(made.html, TOC_FALLBACK, 'inserting one writes the fallback line (in the author\'s language; English here)')
+  // "Turn into" runs the same init on a block that already has words
+  const turned = blk('w', 'toc', 'Keep <b>these</b> words')
+  item?.init?.(turned)
+  eq(turned.html, 'Keep <b>these</b> words', 'turning a line with words into a toc keeps them (they become its fallback), never overwrites them')
 }
 
 console.log('\na page out as a deck')

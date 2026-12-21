@@ -31,7 +31,7 @@ import {
   type NavState, type Heading, parseNav, emptyNav, pushRecent, toggleFav, moveFav,
   isFav, livePages, outlineOf, activeHeading,
 } from './nav.ts'
-import { scrollToHeading } from './toc.ts'
+import { scrollToHeading, refreshTocs } from './toc.ts'
 import { lsGet, lsSet, lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 
@@ -418,6 +418,10 @@ export class NavUi {
     const heads = this.headings()
     const sig = heads.map((h) => `${h.id}\u001F${h.level}\u001F${h.text}`).join('\u001E')
     if (force || sig !== this.sig) {
+      // the page's `toc` blocks are the same list: a heading typed in place
+      // changes it without a repaint, so they are redrawn here too (a forced
+      // refresh follows a repaint, which drew them fresh already)
+      if (!force && this.watching) refreshTocs(this.watching, this.host.store.doc)
       this.sig = sig
       this.heads = heads
       this.active = -1

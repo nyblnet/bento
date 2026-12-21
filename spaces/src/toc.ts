@@ -44,22 +44,49 @@ export function scrollToHeading(root: ParentNode, id: string): boolean {
 
 /** Draw a `toc` block into `el` (render.ts's case for the type). */
 export function renderToc(el: HTMLElement, b: Block, doc: SpacesDoc, opts: { editable?: boolean }): void {
+  el.append(tocNav(el, b, doc, !!opts.editable))
+}
+
+/**
+ * Redraw every `toc` block under `root` from the document as it is NOW.
+ *
+ * Typing in a heading commits without repainting the page (the caret lives in
+ * that DOM), so a list drawn only at paint went stale until the next repaint:
+ * measured, a heading renamed in place left the block showing its old words
+ * while the margin outline already had the new ones. navui.ts calls this
+ * whenever the page's outline changes. Each list is swapped in place, so the
+ * block's gutter and everything else the editor hung on it stay put.
+ */
+export function refreshTocs(root: ParentNode, doc: SpacesDoc): void {
+  for (const nav of root.querySelectorAll<HTMLElement>('nav.sp-tocb-nav[data-toc-of]')) {
+    const id = nav.dataset.tocOf!
+    const el = nav.parentElement
+    const b = doc.pages.flatMap((p) => p.blocks).find((x) => x.id === id)
+    if (!el || !b || b.type !== 'toc') continue
+    nav.replaceWith(tocNav(el, b, doc, nav.dataset.editable === '1'))
+  }
+}
+
+function tocNav(el: HTMLElement, b: Block, doc: SpacesDoc, editable: boolean): HTMLElement {
   const page = pageOf(doc, b.id)
   const heads = outlineOf(page)
   const nav = document.createElement('nav')
   nav.className = 'sp-tocb-nav'
   nav.setAttribute('aria-label', t('Table of contents'))
+  // what refreshTocs needs to redraw it: an embed strips `data-block-id` from
+  // the blocks it shows (render.ts), so the id rides on the list itself
+  nav.dataset.tocOf = b.id
+  if (editable) nav.dataset.editable = '1'
   if (!heads.length || !page) {
     // An editor needs to know the block is there and why it is blank; a reader
     // does not need an instruction they cannot act on.
-    if (opts.editable) {
+    if (editable) {
       const empty = document.createElement('p')
       empty.className = 'sp-tocb-empty'
       empty.textContent = t('Add headings to this page and they will be listed here')
       nav.append(empty)
     }
-    el.append(nav)
-    return
+    return nav
   }
   const top = Math.min(...heads.map((h) => h.level))
   const list = document.createElement('ul')
@@ -89,5 +116,5 @@ export function renderToc(el: HTMLElement, b: Block, doc: SpacesDoc, opts: { edi
     const scope = el.closest('.sp-main') ?? el.ownerDocument
     if (scrollToHeading(scope, a.dataset.toc!)) { e.preventDefault(); e.stopPropagation() }
   })
-  el.append(nav)
+  return nav
 }

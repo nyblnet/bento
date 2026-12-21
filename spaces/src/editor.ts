@@ -3884,7 +3884,9 @@ export class Editor {
     if (i <= 0) return
     const prev = page.blocks[i - 1]
     const b = page.blocks[i]
-    if (prev.type === 'divider') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
+    // a `toc` is not text either: merged into, the line vanished into its
+    // hidden fallback (toc.ts) — so, like a divider, the key removes it
+    if (prev.type === 'divider' || prev.type === 'toc') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
     const at = (prev.html ?? '').length
     s.commit(() => {
       prev.html = (prev.html ?? '') + (b.html ?? '')

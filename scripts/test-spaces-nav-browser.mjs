@@ -347,6 +347,48 @@ try {
   ok(inserted.length === 2 && inserted[1].html === 'Table of contents', 'the / menu inserts a real toc block with its fallback line', inserted)
   const second = await page.$$eval('.sp-b-toc', (t) => t[1]?.querySelectorAll('a').length ?? 0)
   ok(second === 10, 'and it draws the page\'s headings straight away', second)
+
+  // A HEADING RENAMED IN PLACE: typing commits without a repaint, so a list
+  // drawn only at paint kept the old words until something else repainted
+  await page.locator('[data-edit="h-1"]').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' notes')
+  // a typing run closes after 600ms idle (store.ts RUN_IDLE_MS); that is the
+  // moment the outline, and so the block, learn the new words
+  await page.waitForTimeout(900)
+  const live = await page.$eval('.sp-b-toc a[data-toc="h-1"]', (a) => a.textContent).catch(() => null)
+  ok(live === 'Design notes', 'a heading typed in place is renamed in the toc block when the typing run closes, not at the next repaint', live)
+
+  // BACKSPACE AT THE START OF THE LINE BELOW A TOC: the toc is not text, so
+  // the line must not be merged into its hidden fallback (where it vanished)
+  await page.evaluate(() => document.querySelector('.sp-main').scrollTo(0, 0))
+  await page.locator('[data-edit="h-0"]').click()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Backspace')
+  await page.waitForTimeout(150)
+  const bs = await page.evaluate(() => {
+    const bl = window.bento.doc.pages[0].blocks
+    return { toc: bl.find((b) => b.id === 'toc1') ?? null, line: bl.find((b) => b.id === 'h-0')?.html ?? null }
+  })
+  ok(bs.line === 'Goals' && !(bs.toc && /Goals/.test(bs.toc.html)),
+    'backspace at the start of the line below a toc keeps the line\'s words where they can be seen', bs)
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(150)
+  ok(await page.evaluate(() => window.bento.doc.pages[0].blocks.some((b) => b.id === 'toc1' && b.type === 'toc')), '…and ⌘Z brings the toc back')
+
+  // TURN INTO on a line with words: they are kept (as the readable fallback),
+  // not overwritten, and turning it back gives them back
+  await page.locator('[data-edit="b2"]').click()
+  await page.keyboard.press('Control+/')
+  await page.getByText('Turn into…').click()
+  await page.waitForSelector('.sp-pop .sp-find')
+  await page.keyboard.type('contents')
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(200)
+  const turned = await page.evaluate(() => window.bento.doc.pages[0].blocks.find((b) => b.id === 'b2'))
+  ok(turned?.type === 'toc' && /^Bento keeps/.test(turned.html), 'Turn into → Table of contents keeps the line\'s words as its fallback', turned && { type: turned.type, html: turned.html.slice(0, 20) })
+  await page.keyboard.press('Control+z')
+  await page.waitForTimeout(150)
   ok(errors.length === 0, 'no page errors', errors)
   })
   await ctxA.close()
