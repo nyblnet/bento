@@ -1041,8 +1041,7 @@ export interface CommentRequest { block: string; from: number; to: number; quote
  *
  * A SETTER rather than an import: this module is imported by model.ts and so
  * by every node rig, and the composer pulls in CSS, which plain Node cannot
- * load (see the comments.css note above). With no composer registered — a
- * rig, or a build without it — the old prompt() path below still works.
+ * load (see the comments.css note above).
  */
 let composer: ((ctx: FeatureContext, req: CommentRequest) => void) | null = null;
 export function setComposer(fn: typeof composer): void { composer = fn; }
@@ -1088,13 +1087,10 @@ export function startComment(ctx: FeatureContext): void {
   const blk = ctx.store.block(c.id);
   if (!blk) return;
   const req: CommentRequest = { block: blk.id, from, to, quote: blk.text.slice(from, to) };
-  if (composer) { composer(ctx, req); return; }
-  // Fallback only: no composer registered (a build without composer.ts).
-  const who = authorName();
-  const text = typeof prompt === 'function'
-    ? (prompt(t('Comment on “{quote}”', { quote: req.quote.slice(0, 60) })) ?? '').trim()
-    : '';
-  if (text) postComment(ctx, req, who, text);
+  // composer.ts is always registered in the app (registry.ts). Without it —
+  // only in a node rig, which never calls this — there is nothing to open:
+  // the old window.prompt() path is gone on purpose (no comment path prompts).
+  composer?.(ctx, req);
 }
 const addComment = startComment;
 

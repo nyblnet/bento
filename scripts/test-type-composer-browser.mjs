@@ -159,6 +159,48 @@ try {
   const ser = await p.evaluate(() => window.bento.serialize() + window.bento.printHtml())
   ok(!/t-cmt-composer|t-cmt-compose-host|t-cmt-pending/.test(ser), 'nothing of the composer reaches serialize() or printHtml()')
 
+  // the anchor follows edits made while the card is open (a peer's or the author's)
+  await select(p, 'b1', 22, 29)
+  await p.keyboard.press(`${MOD}+Shift+KeyM`)
+  await p.waitForSelector('.t-cmt-composer textarea:focus')
+  await p.keyboard.type('Moved note')
+  // the way a remote edit arrives: the store changes, then the editor re-renders
+  await p.evaluate(() => { window.bento.store.commit((d) => { const b = d.body.find((x) => x.id === 'b1'); b.text = 'NEW ' + b.text }); window.bento.editor.render() })
+  await p.waitForTimeout(120)
+  const hlFollows = await p.evaluate(() => {
+    const hl = document.querySelector('.t-cmt-pending')?.getBoundingClientRect()
+    const ed = window.bento.editor
+    const blk = document.querySelector('#paper [data-id="b1"]')
+    // where "30 days" is now drawn
+    const w = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT); let n, r = null
+    while ((n = w.nextNode())) { const i = n.data.indexOf('30 days'); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 7); r = rg.getBoundingClientRect(); break } }
+    void ed
+    return hl && r ? Math.abs(hl.left - r.left) < 2 && Math.abs(hl.top - r.top) < 3 : false
+  })
+  ok(hlFollows, 'an insertion earlier in the paragraph moves the pending highlight with the words')
+  await p.keyboard.press(`${MOD}+Enter`)
+  s = await state(p)
+  const moved = s.threads.find((x) => x.messages[0].text === 'Moved note')
+  ok(!!moved && moved.quote === '30 days' && moved.from === 26 && moved.to === 33, 'posting after it lands on the same words, shifted (26–33)')
+  const focus = await p.evaluate(() => ({ inPaper: document.activeElement === window.bento.editor.host, caret: window.bento.editor.caret() }))
+  ok(focus.inPaper && focus.caret?.id === 'b1' && focus.caret.at === 33, 'after posting, focus and the caret are back in the text, after the commented words')
+  await p.evaluate(() => { window.bento.store.undo(); window.bento.store.undo(); window.bento.editor.render() })
+  // the anchored words themselves change: refused, words kept
+  await select(p, 'b2', 41, 47)
+  await p.keyboard.press(`${MOD}+Shift+KeyM`)
+  await p.waitForSelector('.t-cmt-composer textarea:focus')
+  await p.keyboard.type('About Sweden')
+  await p.evaluate(() => { window.bento.store.commit((d) => { const b = d.body.find((x) => x.id === 'b2'); b.text = b.text.replace('Sweden', 'Norway') }); window.bento.editor.render() })
+  await p.waitForTimeout(120)
+  await p.click('.t-cmt-composer button.primary')
+  s = await state(p)
+  ok(s.threads.length === 0 && s.open, 'editing the commented words while the card is open refuses the post')
+  ok(/About Sweden/.test(await p.evaluate(() => document.querySelector('.t-cmt-composer textarea')?.value ?? '')), 'and keeps what was typed')
+  await p.click('.t-cmt-composer .btns button:not(.primary)')
+  await p.evaluate(() => { window.bento.store.undo(); window.bento.editor.render() })
+  ok(await p.evaluate(() => window.bento.doc.body.find((x) => x.id === 'b2').text.endsWith('Sweden.') && window.bento.doc.body.find((x) => x.id === 'b1').text.startsWith('Payment')),
+    '(the rig\'s edits are undone)')
+
   // a click elsewhere: closes an empty card, keeps one with words in it
   await select(p, 'b2', 41, 47)
   await p.keyboard.press(`${MOD}+Shift+KeyM`)

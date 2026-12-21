@@ -43,6 +43,11 @@ interface Open {
   name: HTMLInputElement | null;
   post: HTMLButtonElement;
   obs: MutationObserver;
+  /** the block's text as the anchor last knew it — to map edits through */
+  seen: string;
+  /** the anchored words were edited or deleted: posting now refuses */
+  gone: boolean;
+  off: () => void;
 }
 let open: Open | null = null;
 let raf = 0;
@@ -55,6 +60,7 @@ function close(restore: boolean): void {
   if (!o) return;
   open = null;
   o.obs.disconnect();
+  o.off();
   o.host.remove();
   removeEventListener('resize', schedule);
   if (restore) {
@@ -63,6 +69,45 @@ function close(restore: boolean): void {
       o.ctx.editor.setCaret({ id: o.req.block, at: o.req.from, to: o.req.to });
     } catch { /* the block is gone; leave focus where it is */ }
   }
+}
+
+/**
+ * Carry the pending anchor through an edit to its block — by the author, or
+ * by a peer, while the card is open.
+ *
+ * The change is reduced to ONE region by the common prefix and suffix of the
+ * old and new text: an edit wholly before the anchor shifts it, one wholly
+ * after leaves it, and one that touches the anchored words themselves marks
+ * it gone (Comment then refuses, keeping what was typed). That is the rule
+ * marks follow (inline.ts shift), applied to a range the document does not
+ * hold — the anchor is view state until it is posted. Several edits folded
+ * into one notification can only widen the region, so the mapping errs
+ * toward refusing, never toward commenting on different words.
+ */
+export function mapAnchor(oldText: string, newText: string, from: number, to: number):
+    { from: number; to: number } | null {
+  if (oldText === newText) return { from, to };
+  let pre = 0;
+  const max = Math.min(oldText.length, newText.length);
+  while (pre < max && oldText.charCodeAt(pre) === newText.charCodeAt(pre)) pre++;
+  let suf = 0;
+  while (suf < max - pre && oldText.charCodeAt(oldText.length - 1 - suf) === newText.charCodeAt(newText.length - 1 - suf)) suf++;
+  const oldEnd = oldText.length - suf, delta = newText.length - oldText.length;
+  if (oldEnd <= from) return { from: from + delta, to: to + delta };   // wholly before
+  if (pre >= to) return { from, to };                                  // wholly after
+  return null;                                                         // touches the words
+}
+
+function follow(): void {
+  const o = open;
+  if (!o || o.gone) return;
+  const blk = o.ctx.store.doc.body.find(b => b.id === o.req.block);
+  if (!blk) { o.gone = true; return; }
+  if (blk.text === o.seen) return;
+  const m = mapAnchor(o.seen, blk.text, o.req.from, o.req.to);
+  o.seen = blk.text;
+  if (!m || blk.text.slice(m.from, m.to) !== o.req.quote) { o.gone = true; return; }
+  o.req = { ...o.req, from: m.from, to: m.to };
 }
 
 function schedule(): void {
@@ -128,8 +173,17 @@ function submit(): void {
     const typed = o.name.value.trim();
     if (typed) { setAuthorName(typed); who = typed; }
   }
-  const res = postComment(o.ctx, o.req, who, text);
-  if (res === 'ok') { close(false); return; }
+  follow();
+  const res = o.gone ? 'moved' : postComment(o.ctx, o.req, who, text);
+  if (res === 'ok') {
+    // put the author back in the text, just after the words they commented on
+    close(false);
+    try {
+      o.ctx.editor.host.focus({ preventScroll: true });
+      o.ctx.editor.setCaret({ id: o.req.block, at: o.req.to });
+    } catch { /* block gone — leave focus */ }
+    return;
+  }
   if (res === 'locked') {
     close(true);
     o.ctx.toast(t('This is a view-only copy — it follows the live session but can’t change the document.'));
@@ -222,7 +276,10 @@ function openComposer(ctx: FeatureContext, req: CommentRequest): void {
 
   const obs = new MutationObserver(schedule);
   obs.observe(ctx.editor.host, { childList: true, subtree: true, characterData: true });
-  open = { ctx, req, host, card, input, name, post, obs };
+  const seen = ctx.store.doc.body.find(b => b.id === req.block)?.text ?? '';
+  open = { ctx, req, host, card, input, name, post, obs, seen, gone: false, off: () => {} };
+  // follow edits to the block while the card is open (a peer's, or the author's)
+  open.off = ctx.store.on(() => { follow(); schedule(); });
   addEventListener('resize', schedule);
   sync();
   place();
