@@ -328,6 +328,19 @@ console.log('\n— review: a spreadsheet\'s reference into a dataset clears the 
   ok(ws.includes('<f>SUM(Data!B2:B4)</f>'), 'and SUM(Data!B2:B4), not the header plus two values')
   ok(ws.includes("<f>SUM('Data'!$B$2:B$4)</f>"), '$ and quoting kept, the row still moved')
   ok(ws.includes('<f>B9+1</f>'), 'a reference on the spreadsheet itself does not move')
+
+  // A dataset's own formula reaching ANOTHER dataset was written a row short
+  // too, and a sheet renamed for Excel kept its old name in every qualifier.
+  const d0 = dataSheet as unknown as { columns: Array<{ id: string }>; rids: Array<[number, number]> }
+  const key = `${d0.columns[1].id}:${d0.rids[0][0]}`
+  const other = { ...dataSheet, id: 'oth', name: 'Other', cells: { [key]: { f: "='Data*'!B1+Data2!B2" } } } as unknown as Sheet
+  const renamed = { ...dataSheet, id: 'd2', name: 'Data*' } as unknown as Sheet
+  const d2 = { ...dataSheet, id: 'd3', name: 'Data2' } as unknown as Sheet
+  const o2 = await exportXlsx({ title: 'y', sheets: [renamed, d2, other] } as unknown as DashDoc, { at: new Date(0) })
+  const w3 = new TextDecoder().decode((await readZip(o2.bytes)).get('xl/worksheets/sheet3.xml'))
+  const nm = o2.findings.find((f) => f.code === 'renamed-sheet')
+  ok(!!nm && /<f>'Data-'!B2\+Data2!B3<\/f>/.test(w3),
+    `a dataset formula into other datasets moves down a row, and the renamed sheet is respelled (${/<f>[^<]*<\/f>/.exec(w3)?.[0]})`)
 }
 
 console.log('\n— review: an edited or cleared not-live cell does not get its old formula back')
