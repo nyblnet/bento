@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Gallery and form boards (viewcards.ts). Tokens only, so light and dark
+   follow the app's own palette. */
+
+/* ————— gallery ————— */
+.dxv-gwrap { display: flex; gap: 12px; align-items: flex-start; }
+.dxv-gallery {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--dxv-card-w, 240px), 100%), 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.dxv-gcard {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: var(--fs-ui);
+  min-width: 0;
+}
+.dxv-gcard:hover { border-color: var(--line-strong); }
+.dxv-gcard:focus-visible, .dxv-gcard.dxv-open { outline: 2px solid var(--sel-ring); outline-offset: 1px; }
+.dxv-cover { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--wash); }
+.dxv-gallery[data-size="small"] .dxv-cover { aspect-ratio: 4 / 3; }
+.dxv-nocover { background: var(--hover); }
+.dxv-gbody { padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dxv-gfield { display: flex; flex-direction: column; font-size: var(--fs-micro); min-width: 0; }
+.dxv-gfield .dxv-card-v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dxv-detail {
+  position: sticky;
+  top: 0;
+  flex: 0 0 300px;
+  max-height: calc(100vh - 160px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  padding: 12px 14px;
+  font-size: var(--fs-ui);
+  color: var(--ink);
+}
+.dxv-detail-head { display: flex; align-items: flex-start; gap: 8px; }
+.dxv-detail-title { flex: 1 1 auto; margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+.dxv-detail-x { font: inherit; border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: var(--radius); }
+.dxv-detail-x:hover { background: var(--hover); color: var(--ink); }
+.dxv-detail-fields { margin: 0 0 12px; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 6px 10px; }
+.dxv-detail-fields dt { color: var(--muted); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.dxv-detail-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ————— buttons on a board ————— */
+.dxv-btn {
+  font: inherit;
+  font-size: var(--fs-ui);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.dxv-btn:hover { background: var(--hover); }
+.dxv-btn:disabled { opacity: 0.5; cursor: default; }
+.dxv-primary { background: var(--accent); border-color: var(--accent); color: var(--ink-on-fill); font-weight: 600; }
+.dxv-primary:hover { background: var(--accent); filter: brightness(1.08); }
+
+/* ————— form ————— */
+.dxv-form {
+  max-width: 640px;
+  margin: 8px auto 32px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--ink);
+}
+.dxv-form-title { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+.dxv-form-note { margin: -8px 0 0; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dxv-ff { display: flex; flex-direction: column; gap: 4px; }
+.dxv-ff-label { font-weight: 600; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.dxv-req { color: var(--err-ink); }
+.dxv-ff-help { margin: 0; color: var(--muted); font-size: var(--fs-micro); overflow-wrap: anywhere; }
+.dxv-ff-in, .dxv-design-title, .dxv-design-note, .dxv-dhelp, .dxv-dadd {
+  font: inherit;
+  font-size: var(--fs-ui);
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+  padding: 4px 8px;
+  max-width: 100%;
+}
+.dxv-ff-in[type="checkbox"] { min-height: 0; width: 18px; height: 18px; align-self: flex-start; }
+.dxv-ff-in:focus-visible, .dxv-design-title:focus-visible, .dxv-design-note:focus-visible, .dxv-dhelp:focus-visible {
+  outline: 2px solid var(--sel-ring); outline-offset: 0;
+}
+.dxv-ff-bad .dxv-ff-in { border-color: var(--err-ink); }
+.dxv-ff-err { margin: 0; color: var(--err-ink); font-size: var(--fs-micro); }
+.dxv-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dxv-form-done { margin: 0; color: var(--ink-2); font-size: var(--fs-ui); }
+.dxv-design-title { font-size: 20px; font-weight: 600; }
+.dxv-design-note { min-height: 56px; resize: vertical; }
+.dxv-dfield { border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 8px 10px; }
+.dxv-dfield-top { display: flex; align-items: center; gap: 6px; }
+.dxv-dfield-top .dxv-ff-label { flex: 1 1 auto; }
+.dxv-dreq { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-micro); color: var(--ink-2); }
+.dxv-dbtn { font: inherit; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.dxv-dbtn:disabled { opacity: 0.4; cursor: default; }
+.dxv-dbtn:hover:not(:disabled) { background: var(--hover); }
+.dxv-dhide:hover:not(:disabled) { color: var(--err-ink); }
+
+@media (max-width: 640px) {
+  .dxv-gwrap { flex-direction: column-reverse; }
+  .dxv-detail { position: static; flex-basis: auto; width: 100%; max-height: none; }
+  .dxv-form { padding: 16px; }
+}

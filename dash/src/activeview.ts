@@ -58,7 +58,7 @@ export function seedActiveViews(sheets: readonly { id: string; kind: string }[])
 }
 
 /** Kinds this build draws. Anything else is kept in the file and shown as a grid. */
-export const DRAWN_KINDS = new Set(['grid', 'kanban', 'calendar'])
+export const DRAWN_KINDS = new Set(['grid', 'kanban', 'calendar', 'gallery', 'form'])
 
 /** Columns the active GRID view hides (a board draws its own fields). */
 export function viewHidden(sheet: TableSheet): readonly string[] {

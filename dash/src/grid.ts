@@ -1692,7 +1692,9 @@ export class Grid {
   /** Does the keyboard currently live inside this grid? */
   private hasFocus(): boolean {
     const a = typeof document === 'undefined' ? null : document.activeElement
-    return !!a && a !== document.body && this.host.contains(a)
+    // a view board (viewbar.ts) is drawn inside the host, OVER the grid: a
+    // form field focused there is not the grid's, and a repaint must not take it
+    return !!a && a !== document.body && this.host.contains(a) && !a.closest('.dxv-board')
   }
 
   /**
