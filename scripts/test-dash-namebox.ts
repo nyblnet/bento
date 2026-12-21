@@ -104,6 +104,25 @@ console.log('\nExcel\'s naming rules')
     'Excel-valid spellings the formula scanner cannot read are refused with that reason, not saved unread')
   ok(N.checkName('constructor', have) === 'reserved' && N.checkName('Prototype', have) === 'reserved' &&
     N.checkName('__proto__', have) === 'reserved', 'words the sync layer refuses as keys are refused as names')
+  // The CRDT refuses a reserved word as ANY segment of a key (isUnsafeKey), so
+  // `Rate.constructor` would never reach a peer and would make every snapshot
+  // of this replica refused, cells and all.
+  for (const n of ['Rate.constructor', 'x.prototype', 'a.__proto__.b', 'constructor.x']) {
+    ok(N.checkName(n, have) === 'reserved', `"${n}" holds a word the sync layer refuses, so it is refused`)
+  }
+  // Excel refuses TRUE and FALSE: the engine looks names up before booleans,
+  // so one would silently change every =TRUE in the workbook.
+  for (const n of ['TRUE', 'false', 'True']) ok(N.checkName(n, have) === 'reserved', `"${n}" is refused, as in Excel`)
+  ok(N.checkName('TRUEx', have) === null && N.checkName('Falsey', have) === null, '…but a longer word starting with one is fine')
+  {
+    // a file (or a pre-fold peer) carrying two case-variants: either entry can
+    // still be saved under its own spelling, e.g. to change only its comment
+    const dup = { sales: { v: 1 }, SALES: { v: 2 } }
+    ok(N.checkName('sales', dup, 'sales') === null && N.checkName('SALES', dup, 'SALES') === null,
+      'an entry with a case-twin can still be saved under its own spelling')
+    ok(N.findName(dup, 'SALES') === 'SALES' && N.findName(dup, 'Sales') === 'sales',
+      'lookup prefers the exact spelling, then any case')
+  }
   for (const n of ['_x', 'Sales.Q1', 'TaxRate', 'RCX', 'Rate2026x', 'Q1_']) {
     ok(N.checkName(n, have) === null, `"${n}" is a valid name`)
   }
@@ -160,6 +179,23 @@ console.log('\ndefine → =SUM(Sales) → rename → delete')
   ok(d.names!.Twice.ref === 'SUM(Revenue)*2', 'a name defined in terms of it follows')
   ok((d.sheets[2] as any).columns[1].formula === 'Sales*2', 'a dataset column called Sales is that sheet\'s own word and stays')
   ok(valueOf(d, 's1', 'F1') === 100, 'and the result is unchanged')
+  {
+    // RENAME NEVER CHANGES A RESULT: a dataset formula `Rate*Amount` renamed to
+    // the spelling of one of that dataset's columns would read the column
+    // (columns shadow names). Excel's rename keeps every answer, so refuse it.
+    const doc2 = book()
+    const t = doc2.sheets[2] as any
+    t.columns.push({ id: 'rev', name: 'Revenue', type: 'number' }, { id: 'g', name: 'G', type: 'number', formula: 'Rate*Sales' })
+    t.data.rev = { enc: 'raw', v: [1000, 2000] }; t.data.g = { enc: 'raw', v: [null, null] }
+    doc2.names = { Rate: { v: 0.5 } }
+    ok(N.renameClash(doc2, 'Rate', 'Revenue') === 'Data' && N.renameClash(doc2, 'Rate', 'revenue') === 'Data',
+      'renaming to a column of a dataset that uses the name is a clash (any case)')
+    ok(eq(N.renameNamePatches(doc2, 'Rate', 'Revenue'), []), '…and produces no patches, so the formula keeps reading 0.5')
+    ok(N.renameClash(doc2, 'Rate', 'Pct') === undefined && N.renameNamePatches(doc2, 'Rate', 'Pct').length === 2,
+      'a rename to a free spelling still rewrites the dataset formula')
+    t.columns.pop()
+    ok(N.renameClash(doc2, 'Rate', 'Revenue') === undefined, 'a dataset that never uses the name does not block the rename')
+  }
   const order = Object.keys(d.names!)
   ok(order[0] === 'Revenue', 'the renamed entry keeps its place in the table')
 
@@ -223,6 +259,13 @@ console.log('\nCreate from selection')
     'the created names work in formulas (=SUM(Net_sales) 60, =SUM(North) 31)')
   ok(N.labelToName('R2C3') === 'R2C3_' && N.labelToName('constructor') === 'constructor_',
     'an R1C1-shaped or reserved label is made safe')
+  ok(N.labelToName('x.constructor') === 'x.constructor_' && N.labelToName('constructor.x') === 'constructor_.x',
+    'a reserved word inside a dotted label is made safe too')
+  ok(N.labelToName('TRUE') === 'TRUE_' && N.labelToName('false') === 'false_', 'a TRUE/FALSE header becomes TRUE_/false_, as in Excel')
+  for (const l of ['x.constructor', 'a.prototype.b', 'TRUE', 'R1C1', 'Net sales', '__proto__']) {
+    const n = N.labelToName(l)
+    ok(n !== null && N.checkName(n) === null, `label "${l}" → "${n}" passes the naming rules`)
+  }
 }
 
 // --- 5. sync: names travel per entry ---------------------------------------------
@@ -263,6 +306,40 @@ console.log('\nsync: concurrent name edits converge')
     'two names patches in one commit diff against each other, not twice against the document')
   B.s.apply(B.doc, ops)
   ok(same(A.doc.names, B.doc.names), '…and the peer lands on the same table')
+}
+{
+  // CASE-TWINS: names are case-insensitive but registers are per spelling. Two
+  // people defining `sales` and `SALES` at once must end with ONE name, the
+  // same one on both replicas — otherwise `=sales*1` differs between them.
+  const mk = (actor: string) => { const doc = book(); const s = new DashSync(actor); s.adopt(doc); return { doc, s } }
+  const commit = (r: { doc: DashDoc; s: InstanceType<typeof DashSync> }, p: Patch) => {
+    const ops = r.s.local(r.doc, [p]); applyPatch(r.doc, p); r.s.settle(r.doc); return ops
+  }
+  const A = mk('A'), B = mk('B')
+  const oa = commit(A, N.defineNamePatch(A.doc, 'sales', { v: 1 }))
+  const ob = commit(B, N.defineNamePatch(B.doc, 'SALES', { v: 2 }))
+  A.s.apply(A.doc, ob); B.s.apply(B.doc, oa)
+  ok(Object.keys(A.doc.names!).length === 1 && same(A.doc.names, B.doc.names),
+    `concurrent case-twins fold to ONE name on both replicas (A ${JSON.stringify(A.doc.names)}, B ${JSON.stringify(B.doc.names)})`)
+  const put = (r: { doc: DashDoc }) => { applyPatch(r.doc, { op: 'setCanvasCells', sheet: 's1', cells: { [K('J1')]: { f: '=sales*1' } } }); return valueOf(r.doc, 's1', 'J1') }
+  ok(put(A) === put(B), 'and a formula using it computes the same value on both')
+  // a late joiner merging each side's snapshot lands on the same table
+  const C = mk('C'), D = mk('D')
+  C.s.mergeSnapshot(C.doc, A.doc, A.s.toJSON()); D.s.mergeSnapshot(D.doc, B.doc, B.s.toJSON())
+  ok(same(C.doc.names, A.doc.names) && same(D.doc.names, A.doc.names), 'snapshot merges fold the same way')
+  // the winning spelling deleted later: the loser does not come back
+  const E = mk('E'), F = mk('F')
+  const oe = commit(E, N.defineNamePatch(E.doc, 'rate', { v: 1 }))
+  const of = commit(F, N.defineNamePatch(F.doc, 'RATE', { v: 2 }))
+  E.s.apply(E.doc, of); F.s.apply(F.doc, oe)
+  const winner = Object.keys(E.doc.names!)[0]
+  const od = commit(E, N.deleteNamePatch(E.doc, winner)!)
+  F.s.apply(F.doc, od)
+  const G = mk('G')
+  G.s.apply(G.doc, [...oe, ...od])
+  G.s.apply(G.doc, of)
+  ok(eq(E.doc.names, {}) && eq(F.doc.names, {}) && eq(G.doc.names ?? {}, {}),
+    'deleting the winning spelling deletes the name everywhere, in any delivery order')
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)

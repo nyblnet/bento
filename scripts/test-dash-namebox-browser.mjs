@@ -117,6 +117,20 @@ try {
     ok(!(await page.evaluate(() => 'R1C1' in (window.bento.doc.names ?? {}))), 'and nothing was defined')
     await page.keyboard.press('Escape')
     ok(await page.locator('.dx-nb-tip').count() === 0, 'Escape clears it')
+    // a word the sync layer refuses as any part of a key, and Excel's TRUE/FALSE
+    for (const word of ['a.constructor', 'TRUE']) {
+      await nameBox('J2:K4')
+      await box.click()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.type(word)
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(100)
+      const why = await page.locator('.dx-nb-tip').textContent().catch(() => '')
+      ok(/reserved/i.test(why), `${word} is refused with the reason ("${why}")`)
+      ok(!(await page.evaluate((w) => Object.keys(window.bento.doc.names ?? {}).some((k) => k.toLowerCase() === w.toLowerCase()), word)),
+        `and ${word} was not defined`)
+      await page.keyboard.press('Escape')
+    }
 
     // ---- the Name Manager: rename, then delete
     await page.evaluate(() => {

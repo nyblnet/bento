@@ -27,7 +27,12 @@ status is the authority. The first published version will say so here.
   does. Names follow Excel's rules — no `A1`- or `R1C1`-shaped names, 255
   characters, case-insensitive uniqueness — and say why when refused. Defined
   names now sync per name between collaborators, so two people naming two
-  ranges at once both keep theirs.
+  ranges at once both keep theirs; two people typing the same name in
+  different case end up with one name, the same on every copy. `TRUE`,
+  `FALSE` and names containing a word the sync layer cannot carry
+  (`x.constructor`) are refused, and a rename that would make a dataset's
+  formula read one of its columns instead of the name is refused rather than
+  changing the answer.
 
 ## [0.3.0] — unreleased
 
