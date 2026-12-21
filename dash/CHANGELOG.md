@@ -12,6 +12,21 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Checkboxes and dropdown chips in cells.** Insert ▸ Checkbox (toolbar, or
+  the Checkbox switch in the panel's Validation section) turns the selected
+  spreadsheet cells into checkboxes; pressed again it turns them back. The
+  value is the boolean — blanks become FALSE, existing values are kept — so
+  `=COUNTIF(B2:B20,TRUE)` counts the ticks. Click a box or press Space to
+  toggle (a mixed selection ticks all; all ticked unticks all), one undo step
+  each; a formula's box is read-only. A dataset's Yes/No column draws the
+  same checkbox and toggles the same way. A list-validated value now draws as
+  a coloured chip (a fixed palette by option position), and the ▾ picker has
+  a search field: Alt+↓ opens it, typing filters, ↑/↓ and Enter pick, Escape
+  cancels. Stored as an optional `check: true` on the cell — older builds
+  show the boolean and keep the field.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
