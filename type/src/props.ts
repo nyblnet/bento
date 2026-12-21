@@ -29,6 +29,7 @@ import { PAPER, openPageSetup, withSize, withOrientation, type SizeId } from './
 import { isHeading, EXCLUDE_ROLE, sectionSettings, setNumbered, toggleExclude } from './toc.ts';
 import { ensureAuthor } from './comments.ts';
 import { stylesSection } from './docstyles.ts';
+import { runTableOp } from './ctxmenu.ts';
 // docstyles.ts's own panel styling — imported here rather than there so the
 // node test rigs, which load model.ts → comments.ts → render.ts → docstyles.ts
 // with no bundler in front of them, never meet a bare `.css` import. props.ts
@@ -287,66 +288,34 @@ function tableSection(host: HTMLElement, ctx: FeatureContext, b: Block): void {
   info.textContent = t('{rows} rows × {cols} columns', { rows, cols });
   body.appendChild(info);
 
-  const headOn = !!cells[0]?.cell?.head;
+  // Every structural change goes through tableops.ts (via ctxmenu.ts's
+  // runTableOp), the same path as the right-click menu: one undo step, ids of
+  // untouched cells kept, `cols` re-stamped on every cell, and deletions
+  // refused while changes are tracked.
+  const lastCell = cells[cells.length - 1] ?? b;
   const head = el('input');
   head.type = 'checkbox';
-  head.checked = headOn;
-  head.addEventListener('change', () => {
-    ctx.store.commit(d => {
-      const all = d.body.filter(x => x.kind === 'cell' && x.cell?.table === b.cell!.table);
-      all.slice(0, cols).forEach(c => {
-        if (!c.cell) return;
-        if (head.checked) c.cell.head = true; else delete c.cell.head;
-      });
-    });
-    ctx.refresh();
-  });
+  head.checked = !!cells[0]?.cell?.head;
+  head.addEventListener('change', () => { runTableOp(ctx, b.id, 'toggleHead'); });
   row(body, t('Header row'), head);
 
   const addRow = el('button', 't-btn');
   addRow.type = 'button';
   addRow.textContent = t('Add row');
-  addRow.addEventListener('click', () => {
-    ctx.store.commit(d => {
-      const all = d.body.filter(x => x.kind === 'cell' && x.cell?.table === b.cell!.table);
-      const last = d.body.indexOf(all[all.length - 1]);
-      const fresh: Block[] = Array.from({ length: cols }, (_, i) => ({
-        id: `${b.cell!.table}-r${Date.now().toString(36)}-${i}`,
-        kind: 'cell' as const, text: '', cell: { table: b.cell!.table, cols },
-      }));
-      d.body.splice(last + 1, 0, ...fresh);
-    });
-    ctx.refresh();
-  });
+  addRow.addEventListener('click', () => { runTableOp(ctx, lastCell.id, 'rowBelow'); });
 
   const addCol = el('button', 't-btn');
   addCol.type = 'button';
   addCol.textContent = t('Add column');
   addCol.disabled = cols >= MAX_TABLE_COLS;
-  addCol.addEventListener('click', () => {
-    // Adding a column means inserting one cell per ROW and re-stamping `cols`
-    // on every cell — the count is repeated on each one deliberately, so a run
-    // of cells can always rebuild its own grid.
-    ctx.store.commit(d => {
-      const all = d.body.filter(x => x.kind === 'cell' && x.cell?.table === b.cell!.table);
-      const next = cols + 1;
-      for (let r = rows - 1; r >= 0; r--) {
-        const lastOfRow = all[r * cols + cols - 1];
-        const at = d.body.indexOf(lastOfRow);
-        d.body.splice(at + 1, 0, {
-          id: `${b.cell!.table}-c${Date.now().toString(36)}-${r}`,
-          kind: 'cell', text: '',
-          cell: { table: b.cell!.table, cols: next, ...(r === 0 && all[0]?.cell?.head ? { head: true } : {}) },
-        });
-      }
-      for (const c of d.body) if (c.kind === 'cell' && c.cell?.table === b.cell!.table) c.cell.cols = next;
-    });
-    ctx.refresh();
-  });
+  addCol.addEventListener('click', () => { runTableOp(ctx, lastCell.id, 'colRight'); });
 
   const btns = el('div', 't-toggles');
   btns.append(addRow, addCol);
   body.appendChild(btns);
+  const more = el('p', 't-note');
+  more.textContent = t('Right-click a cell to insert or delete rows and columns.');
+  body.appendChild(more);
 }
 
 function captionSection(host: HTMLElement, ctx: FeatureContext, b: Block): void {

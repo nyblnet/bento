@@ -14,6 +14,7 @@
 // relying on this list.
 
 import './props.ts';   // the properties panel — Text, Picture, Table, Caption
+import './ctxmenu.ts';  // right-click on a table cell or picture, Shift+F10 anywhere; table rows and columns
 import './image.ts';   // pictures — insert, embed, atomic pagination
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
