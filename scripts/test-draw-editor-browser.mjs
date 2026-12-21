@@ -67,7 +67,7 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
-//   W. MERMAID AND TIDY UP. A pasted Mermaid flowchart becomes shapes, a frame
+//   W. MERMAID AND AUTO-LAYOUT. A pasted Mermaid flowchart becomes shapes, a frame
 //      and glued connectors in sight, on empty paper, as one undo step; its
 //      labels are text (markup stays characters and runs nothing); what it
 //      could not carry is listed; text that only starts like Mermaid is still
