@@ -368,6 +368,17 @@ The first slice: one person, one file, diagrams and a whiteboard.
   sticky notes and templates, connectors that follow, saving into the file
   and its password, and getting around the paper and its pages. It is in your
   language.
+- **A shape library.** Keep any selection as a reusable item (More › Add the
+  selection to the library…, or Alt+Shift+L), with a name, and drop it into
+  any drawing: click an item to put it on a free spot in view, or drag it
+  onto the canvas. The copies come in selected, with their connectors still
+  joined, as one undo step. Two shelves, one action apart: "This drawing"
+  is saved in the file, so whoever has the file has its items; "My library"
+  stays in this browser for every drawing you open here and is never written
+  into a file. The panel (the Library button, More › Library, or Alt+L) has
+  live thumbnails, a search, names you can edit, and a deleted item can be
+  taken back. On a phone it is a sheet from the bottom. Items in a file are
+  read with the same care as the drawing itself.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.
 - **Not in this version.** No importer but draw.io's.

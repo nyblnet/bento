@@ -96,6 +96,10 @@ follows. In short:
   keyed by id (`src/comments.ts`). A thread has a page, a point and,
   optionally, the item it is about; a reply names its thread in `parent`.
   Comments are never drawn into the drawing, an export or the still.
+- A drawing may keep a shape library (`library`: id → name, items, created),
+  its items stored as page items starting at (0, 0) and cleaned on load as a
+  page's are (`src/libformat.ts`). The reader's own library stays in the
+  browser and never enters the file.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An

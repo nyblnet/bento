@@ -46,6 +46,8 @@ export const DRAW_FIELDS = {
   blobs: 'content',
   // review comments (comments.ts): content, merged per comment id (DOC_MAPS)
   comments: 'content',
+  // the shape library kept in the drawing (libformat.ts): content, one value
+  library: 'content',
 } satisfies Record<DeclaredKeys<DrawDoc>, FieldClass>
 
 /** tsc fails here if the fields classed 'mode' stop being exactly the kernel's

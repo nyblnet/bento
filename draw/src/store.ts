@@ -368,6 +368,20 @@ export class Store {
     return true
   }
 
+  /**
+   * Change what the drawing keeps beside its pages that undo does not walk:
+   * the shape library (libformat.ts). It is an edit, so it is refused on a
+   * locked copy, marks the drawing unsaved and is announced as 'doc' (the
+   * autosave hears it), with nothing for the canvas to repaint. Its own panel
+   * offers the way back (a deleted entry's Undo), as Excalidraw's does.
+   */
+  changeMeta(fn: () => void): boolean {
+    if (this.readOnly) return false
+    fn()
+    this.announce({ pageId: this.page.id, ids: new Set(), order: false, full: false })
+    return true
+  }
+
   private push(step: Step): void {
     const last = this.undoStack[this.undoStack.length - 1]
     if (step.t === 'items' && step.key && last?.t === 'items' && last.key === step.key

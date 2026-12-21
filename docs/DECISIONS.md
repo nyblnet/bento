@@ -19577,3 +19577,45 @@ importer) and section AH of `scripts/test-draw-editor-browser.mjs`.
 
 Guarded by `scripts/test-draw-vsdx.ts` (fixtures built by
 `scripts/lib/draw-vsdx-fixture.mjs`) and section AI of
+## 2026-12-21 — bento/draw: the shape library
+
+
+- **A doc-level key, additive.** `library: { <id>: { name, items, created? } }`
+  (`draw/src/libformat.ts`). An older build keeps it as an unknown key and
+  never shows it. It is content, like the pages: saved with the file, replaced
+  by Replace from JSON, never part of the file's identity (`keepIdentity` does
+  not touch it). An emptied library removes the key.
+- **Items are page items**, normalised so the top left of what they draw is
+  (0, 0), connectors glued only among themselves (an end glued outside the
+  entry is a free point). Inserting is model.ts `duplicateItems` from a scratch
+  page: fresh ids, glue kept among the copies, one `store.change`, so one undo
+  step; frames go in behind everything that is not a frame.
+- **Cleaned by THE page loop.** parseDoc hands an entry's items to
+  `cleanItemList`, which runs parseDoc itself on a one-page drawing, so every
+  rule a page item obeys (today's, and any later hook added to that loop, such
+  as images' or ink's) holds for library items with no second copy to keep in
+  step. On top: at most 500 entries, 2,000 items an entry, 20,000 in all (an
+  entry past a limit is dropped whole), a one-line plain-text name of at most
+  120 characters, and a key matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`
+  (anything else, `__proto__` included, is re-keyed `lib-r<i>`).
+- **A library edit is not an undo step.** `Store.changeMeta` marks the drawing
+  unsaved and announces 'doc' (autosave hears it) with nothing to repaint;
+  undo never moves the library. The panel offers its own Undo for a delete.
+- **"My library" is the reader's**, in localStorage (`bento-draw-library`,
+  `{ v: 1, entries }` of the same shape), read through the same cleaning: on
+  file:// every local file shares that origin. It never enters a file unless
+  the reader moves an item to the drawing's shelf.
+- **Keys: Alt+L opens and closes the panel, Alt+Shift+L adds the selection**,
+  matched by `KeyboardEvent.code` so a Mac's Option layer (which types ¬)
+  still works. Free on claude/draw-commands (Mod+Shift+L is lock) and on the
+  open draw branches (Shift+L is Tidy up and checks Alt). When the command
+  registry lands, both move into it as they are.
+- **Thumbnails are svg.ts markup in an `<img>`** (a `data:` URL), never put
+  into the DOM as markup; names are set with textContent only.
+- **Not yet decided: live collaboration.** Under the sync engine the library
+  would be one register per entry (a map, which this shape already is); a
+  whole-key register would lose concurrent adds. To settle when draw-sync
+  lands. Pictures (draw-images) inside library items would need their assets
+  kept while a library item refers to them.
+
+Guarded by `scripts/test-draw-library.ts` and section AJ of

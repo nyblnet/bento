@@ -343,6 +343,21 @@
 //      on the canvas again. A damaged file and an old binary .vsd are
 //      refused in words and change nothing. Nothing is asked of the network.
 // those sections, by hand (two-letter sections after a comma: DRAW_SECTIONS=,AD). Both say what they did not run.
+//   AJ. SHAPE LIBRARY. Alt+Shift+L keeps the selection (with the connector
+//      between its shapes) under a typed name in this drawing's library; it
+//      appears in the panel with a drawn thumbnail, and a name made of markup
+//      is shown as its characters. A click inserts copies with fresh ids and
+//      their connector glued to them, selected, on a free spot in view clear
+//      of the panel, as one undo step; a drag onto the canvas inserts them
+//      centred where they are dropped (both measured on screen). The drawing's
+//      library is in the saved file and comes back with it; one action moves
+//      an item to My library, which survives a reload and is never in a file.
+//      Alt+L opens it on its search, Escape gives the canvas back, a deleted
+//      item can be taken back, and a rename (by Tab or Enter) keeps the
+//      keyboard in the tile. A hostile library in a file is cleaned, drawn
+//      as text and asks for nothing. At 390 px it is a sheet with 44 px
+//      targets, and a tap inserts and gets out of the way.
+// those sections, by hand (a list with a comma picks by whole name: DRAW_SECTIONS=AJ,). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -529,6 +544,12 @@
 //  AI. leave "Import from Visio…" out of main.ts's More menu; push the pages
 //      without store.changeDoc; write a lost line with innerHTML; drop the
 //      Connects pass in io/vsdx.ts; drop lostDialog's onClose -> AI goes red.
+//   AJ. in libpanel.ts: insert without store.change (push and announce) ->
+//      AJ goes red (no undo step); drop the preventDefault from the canvas's
+//      dragover -> AJ goes red (nothing is dropped); repaint the grid on a
+//      rename, or blur the name on Enter -> AJ goes red (the keyboard is
+//      dropped). On origin/main (no
+//      library) its first row is red and the rest is not run.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -6673,6 +6694,247 @@ try {
     }
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────── AJ. the shape library
+  if (section('AJ. shape library')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const HOSTILE = '<img src=x onerror="window.__pwned=1">Approve & pay'
+    const lib = (scope) => p.evaluate((s) => window.bento.library.entries(s), scope)
+    const state = () => p.evaluate(() => ({
+      items: window.bento.store.page.shapes.length, depth: window.bento.store.undoDepth,
+      sel: [...window.bento.store.selection], focus: document.activeElement === window.bento.canvas.root,
+      open: window.bento.library.isOpen,
+    }))
+    /** The inserted items' union on screen, measured from their rendered nodes. */
+    const screenBox = (ids) => p.evaluate((ids) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const n of document.querySelectorAll('.d-world .d-item')) {
+        if (!ids.includes(n.dataset.id)) continue
+        const it = window.bento.store.page.shapes.find((s) => s.id === n.dataset.id)
+        if (it.kind === 'edge') continue
+        const r = n.getBoundingClientRect()
+        x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom)
+      }
+      return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }
+    }, ids)
+
+    // save a selection: the keyboard opens the dialog, the name is typed, the shelf chosen
+    await p.evaluate(() => { window.bento.canvas.root.focus(); window.bento.select(['stock', 'pay']) })
+    await frames(p)
+    await p.keyboard.press('Alt+Shift+L')
+    const asked = await p.waitForSelector('.bkd-card', { timeout: 3000 }).then(() => true, () => false)
+    const offered = asked && await p.evaluate(() => document.querySelector('.bkd-card input[type="text"]')?.value)
+    ok(asked && offered === 'In stock?', `Alt+Shift+L asks for a name, offering the first words on it (${JSON.stringify(offered)})`)
+    // without a library there is nothing more to drive: the row above is red, and the rest is not run
+    if (asked) try {
+    await p.fill('.bkd-card input[type="text"]', HOSTILE)
+    await p.check('.bkd-card input[value="doc"]')
+    await p.click('.bkd-card .d-primary')
+    await frames(p)
+    const s0 = await state()
+    const docLib = await lib('doc')
+    const kept = docLib[0]?.[1]
+    ok(docLib.length === 1 && kept.name === HOSTILE && kept.items.length === 3, `it is in this drawing's library, with the connector between them (${JSON.stringify(kept?.items.map((i) => i.kind))})`)
+    const e3 = kept?.items.find((i) => i.kind === 'edge')
+    ok(e3?.from.el === 'stock' && e3?.to.el === 'pay', 'the connector in it is glued to the two shapes in it')
+    ok(s0.open && s0.focus && !(await p.$('.bkd-card')), 'the dialog closed, the panel shows the shelf and the keyboard is back on the canvas')
+    const tile = await p.evaluate(() => {
+      const t = document.querySelector('.d-lib-tile')
+      const img = t?.querySelector('img')
+      return t && {
+        n: document.querySelectorAll('.d-lib-tile').length, imgs: document.querySelectorAll('.d-lib img').length,
+        src: img.src.slice(0, 30), w: img.naturalWidth, rendered: img.getBoundingClientRect().width,
+        name: t.querySelector('.d-lib-name').value, label: t.querySelector('.d-lib-pic').getAttribute('aria-label'),
+        tab: document.querySelector('.d-lib-tab.on')?.textContent,
+      }
+    })
+    ok(tile?.n === 1 && tile.src.startsWith('data:image/svg+xml') && tile.w > 0 && tile.rendered > 40, `it appears with a drawn thumbnail (${JSON.stringify(tile)})`)
+    ok(tile?.name === HOSTILE && tile.label.includes(HOSTILE) && tile.imgs === 1 && await p.evaluate(() => window.__pwned === undefined),
+      'a name made of markup is shown as its characters: no element is made of it and nothing runs')
+
+    // insert by click: in a free spot in view, clear of the panel, one undo step, selected
+    const before = await state()
+    await p.click('.d-lib-pic')
+    await frames(p)
+    const after = await state()
+    const made = after.sel
+    const page = await items(p)
+    const fresh3 = page.filter((s) => made.includes(s.id))
+    const ne = fresh3.find((s) => s.kind === 'edge')
+    ok(after.items === before.items + 3 && made.length === 3 && !made.some((id) => ['stock', 'pay', 'e3'].includes(id)), `a click inserts copies with fresh ids, selected (${JSON.stringify(made)})`)
+    ok(ne && made.includes(ne.from.el) && made.includes(ne.to.el), `their connector is glued to the copies (${JSON.stringify([ne?.from.el, ne?.to.el])})`)
+    ok(after.depth === before.depth + 1, `one undo step (${before.depth} → ${after.depth})`)
+    const sb = await screenBox(made)
+    const geo = await p.evaluate(() => ({ c: window.bento.canvas.root.getBoundingClientRect().toJSON(), lib: document.querySelector('.d-lib').getBoundingClientRect().toJSON() }))
+    ok(sb.x >= geo.c.left && sb.y >= geo.c.top && sb.x + sb.w <= geo.lib.left && sb.y + sb.h <= geo.c.bottom, `in view and clear of the panel (${JSON.stringify(sb)})`)
+    const others = page.filter((s) => s.kind !== 'edge' && s.kind !== 'frame' && !made.includes(s.id))
+    const overlaps = others.filter((o) => fresh3.some((n) => n.kind !== 'edge' && n.x < o.x + o.w && o.x < n.x + n.w && n.y < o.y + o.h && o.y < n.y + n.h)).map((o) => o.id)
+    ok(overlaps.length === 0, `on a free spot: it covers no shape (${JSON.stringify(overlaps)})`)
+    ok(after.focus, 'the keyboard is on the canvas, so the arrows move what came in')
+    await p.keyboard.press('Control+z')
+    await frames(p)
+    const undone = await state()
+    ok(undone.items === before.items && !(await items(p)).some((s) => made.includes(s.id)), 'one Undo takes all of it away')
+
+    // insert by dragging the tile onto the canvas: centred where it is dropped
+    const target = { x: 260, y: 140 }
+    const c = await p.evaluate(() => window.bento.canvas.root.getBoundingClientRect().toJSON())
+    const d0 = await state()
+    await p.dragAndDrop('.d-lib-pic', '.d-canvas', { targetPosition: target })
+    await frames(p)
+    const d1 = await state()
+    const dropped = await screenBox(d1.sel)
+    const z = await p.evaluate(() => window.bento.canvas.cam.z)
+    ok(d1.items === d0.items + 3 && d1.depth === d0.depth + 1, `a drag onto the canvas inserts it, one undo step (${d0.items} → ${d1.items})`)
+    ok(near(dropped.cx, c.left + target.x, 8 * z + 2) && near(dropped.cy, c.top + target.y, 8 * z + 2),
+      `centred where it was dropped, to the grid (${dropped.cx.toFixed(1)},${dropped.cy.toFixed(1)} vs ${c.left + target.x},${c.top + target.y})`)
+
+    // the drawing's library is in the file, and comes back with it
+    const file = join(dir, 'library.bento.html')
+    const html = await p.evaluate(() => window.bento.file())
+    writeFileSync(file, html)
+    ok(gate(file).code === 0, 'the saved file passes the splice gate')
+    const block = JSON.parse(blockOf(html).replace(/\\u003c/g, '<'))
+    ok(Object.values(block.library ?? {}).some((e) => e.name === HOSTILE), 'the saved file holds the drawing\'s library')
+    const r = await fresh(pathToFileURL(file).href)
+    const reopened = await r.p.evaluate(() => window.bento.library.entries('doc'))
+    await r.p.keyboard.press('Alt+l')
+    await frames(r.p)
+    const shown = await r.p.evaluate(() => [window.bento.library.isOpen, document.querySelectorAll('.d-lib-tile').length, document.querySelector('.d-lib-name')?.value])
+    ok(reopened.length === 1 && reopened[0][1].name === HOSTILE && shown[0] && shown[2] === HOSTILE,
+      `reopened, the drawing's library is there and Alt+L shows it (${JSON.stringify(shown)})`)
+    await r.ctx.close()
+
+    // My library: one action moves it out of the file; a reload keeps it; the file does not have it
+    await p.evaluate(() => { document.querySelector('.d-lib-tab:not(.on)') && null })
+    await p.click('.d-lib-tile .d-lib-acts .d-btn')
+    await frames(p)
+    const mine0 = await lib('mine')
+    ok((await lib('doc')).length === 0 && mine0.length === 1 && mine0[0][1].name === HOSTILE, 'one action moves it to My library')
+    const html2 = await p.evaluate(() => window.bento.file())
+    const block2 = JSON.parse(blockOf(html2).replace(/\\u003c/g, '<'))
+    ok(!('library' in block2) && !html2.includes('Approve &') && !html2.includes('Approve \\u0026'), 'a file saved now has no library: My library is never written into it')
+    await p.evaluate(() => window.bento.store.setDirty(false))
+    await p.reload()
+    await p.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    await frames(p)
+    const mine1 = await lib('mine')
+    ok(mine1.length === 1 && mine1[0][1].name === HOSTILE && JSON.stringify(mine1[0][1].items) === JSON.stringify(mine0[0][1].items), 'My library survives a reload')
+    ok(!('library' in await p.evaluate(() => window.bento.doc)), 'and the drawing has no library of its own')
+
+    // it opens on the keyboard, finds by name, and Escape gives the canvas back
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('Alt+l')
+    await frames(p)
+    const opened = await p.evaluate(() => [window.bento.library.isOpen, document.activeElement?.classList.contains('d-lib-find')])
+    await p.keyboard.type('zzz')
+    await frames(p)
+    const none = await p.evaluate(() => [document.querySelectorAll('.d-lib-tile').length, document.querySelector('.d-lib-empty').textContent])
+    await p.fill('.d-lib-find', 'approve')
+    await frames(p)
+    const found = await p.evaluate(() => document.querySelectorAll('.d-lib-tile').length)
+    await p.keyboard.press('Escape') // clears the search
+    await p.keyboard.press('Escape') // closes
+    await frames(p)
+    const closed = await state()
+    ok(opened[0] && opened[1] && none[0] === 0 && /Nothing matches/.test(none[1]) && found === 1, `Alt+L opens it on the search, which finds by name (${JSON.stringify([opened, none, found])})`)
+    ok(!closed.open && closed.focus, 'Escape closes it and the keyboard is back on the canvas')
+
+    // delete, and take it back
+    await p.keyboard.press('Alt+l')
+    await frames(p)
+    await p.click('.d-lib-tile .d-lib-acts .d-btn:last-child')
+    await frames(p)
+    const gone = await lib('mine')
+    await p.click('.d-lib-undo .d-btn')
+    await frames(p)
+    ok(gone.length === 0 && (await lib('mine')).length === 1, 'a deleted item can be taken back from the panel')
+
+    // a rename keeps the keyboard: Tab goes on to the tile's next control and
+    // Enter to its picture, never to nowhere (a repaint took the field away)
+    await p.click('.d-lib-tile .d-lib-name')
+    await p.keyboard.press('End')
+    await p.keyboard.type(' 2')
+    await p.keyboard.press('Tab')
+    await frames(p)
+    const tabbed = await p.evaluate(() => { const a = document.activeElement; return { inTile: !!a?.closest('.d-lib-tile'), name: a?.classList.contains('d-lib-name'), kept: window.bento.library.entries('mine')[0][1].name } })
+    await p.click('.d-lib-tile .d-lib-name')
+    await p.keyboard.press('End')
+    await p.keyboard.type('3')
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const entered = await p.evaluate(() => ({ pic: document.activeElement?.classList.contains('d-lib-pic'), kept: window.bento.library.entries('mine')[0][1].name }))
+    ok(tabbed.inTile && !tabbed.name && tabbed.kept === `${HOSTILE} 2`, `a rename is kept and Tab goes on to the tile's next control (${JSON.stringify(tabbed)})`)
+    ok(entered.pic && entered.kept === `${HOSTILE} 23`, `Enter keeps a rename and leaves the keyboard on the tile's picture (${JSON.stringify(entered)})`)
+
+    // a hostile library in a file: cleaned, drawn as text, no element, no request
+    const evil = JSON.parse(await p.evaluate(() => window.bento.serialize()))
+    evil.library = {
+      __proto__x: 1,
+      e1: { name: '<svg onload="window.__pwned=2">', items: [
+        { id: 'a', kind: 'rect', x: 'NaN', y: 0, w: -1, h: 50, text: '<script>window.__pwned=3</script>', fill: 'url(https://evil.example/f.png)', stroke: '"/><image href="https://evil.example/i.png"/>' },
+        { id: 'e', kind: 'edge', from: { el: 'a' }, to: { el: 'nowhere', x: 9, y: 9 } },
+      ] },
+      'bad key!': 'not an entry',
+    }
+    const efile = join(dir, 'evil-library.bento.html')
+    writeFileSync(efile, html2.replace(blockOf(html2), () => `\n${JSON.stringify(evil).replace(/</g, '\\u003c')}\n`))
+    const h = await fresh(pathToFileURL(efile).href)
+    await h.p.keyboard.press('Alt+l')
+    await frames(h.p)
+    await h.p.evaluate(() => { const t = [...document.querySelectorAll('.d-lib-tab')][0]; t.click() })
+    await frames(h.p)
+    const ev = await h.p.evaluate(() => ({
+      entries: window.bento.library.entries('doc'), tiles: document.querySelectorAll('.d-lib-tile').length,
+      odd: document.querySelectorAll('.d-lib script, .d-lib svg[onload], .d-lib image').length, pwned: window.__pwned,
+      loaded: [...document.querySelectorAll('.d-lib-tile img')].every((i) => i.complete && i.naturalWidth > 0),
+    }))
+    await h.p.click('.d-lib-pic')
+    await frames(h.p)
+    const ins = await h.p.evaluate(() => window.bento.store.page.shapes.filter((s) => window.bento.store.selection.has(s.id)))
+    ok(ev.entries.length === 1 && ev.tiles === 1 && ev.odd === 0 && ev.pwned === undefined && ev.loaded,
+      `a hostile library in a file is cleaned and drawn as text: no element, nothing runs (${JSON.stringify({ ...ev, entries: ev.entries.length })})`)
+    const ir = ins.find((s) => s.kind === 'rect'), iedge = ins.find((s) => s.kind === 'edge')
+    ok(ir && ir.x !== 'NaN' && ir.w > 0 && iedge && iedge.from.el === ir.id && iedge.to.el === undefined, `what it inserts is clean, its connector glued only inside it (${JSON.stringify(iedge)})`)
+    ok(h.requests.length === 0 && h.errors.length === 0, `and the hostile file asks the network for nothing (${JSON.stringify(h.requests)})`)
+    await h.ctx.close()
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+
+    // a phone: the panel is a sheet, reached from More, and a tap inserts and gets out of the way
+    {
+      const pc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+      await pc.route(/^https?:/, (r) => r.abort())
+      const q = await pc.newPage()
+      const perr = []
+      q.on('pageerror', (e) => perr.push(e.message))
+      await q.goto(SHELL_URL)
+      await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(q)
+      await q.evaluate(() => { window.bento.select(['pay']); window.bento.library.add('mine', 'Card step') })
+      await q.tap('.d-bar .bkm:last-child .bkm-trigger')
+      await frames(q)
+      await q.locator('.bkm-item', { hasText: /^Library/ }).tap()
+      await frames(q)
+      const sheet = await q.evaluate(() => {
+        const r = document.querySelector('.d-lib').getBoundingClientRect()
+        const small = [...document.querySelectorAll('.d-lib button, .d-lib input')].filter((n) => n.offsetParent && (n.getBoundingClientRect().height < 44)).map((n) => n.className)
+        return { l: r.left, r: r.right, b: r.bottom, t: r.top, vw: innerWidth, vh: innerHeight, scroll: document.documentElement.scrollWidth, small, tiles: document.querySelectorAll('.d-lib-tile').length }
+      })
+      ok(sheet.l === 0 && sheet.r === sheet.vw && Math.abs(sheet.b - sheet.vh) < 1 && sheet.t > sheet.vh * 0.25 && sheet.scroll <= sheet.vw && sheet.tiles === 1,
+        `at 390 px it is a sheet from the bottom, nothing scrolls sideways (${JSON.stringify(sheet)})`)
+      ok(sheet.small.length === 0, `what can be pressed in it is 44 px (${JSON.stringify(sheet.small)})`)
+      const n0 = await q.evaluate(() => window.bento.store.page.shapes.length)
+      await q.tap('.d-lib-pic')
+      await frames(q)
+      const tapped = await q.evaluate(() => [window.bento.store.page.shapes.length, window.bento.library.isOpen, document.activeElement === window.bento.canvas.root])
+      ok(tapped[0] === n0 + 1 && !tapped[1] && tapped[2], `a tap inserts it and the sheet gets out of the way (${JSON.stringify(tapped)})`)
+      ok(perr.length === 0, `no page error at 390 px (${JSON.stringify(perr)})`)
+      await pc.close()
+    }
+    } catch (e) { ok(false, `section AJ stopped: ${e.message.split('\n')[0]}`) }
+    if (!asked) await ctx.close()
   }
 } finally {
   await browser.close()

@@ -44,6 +44,7 @@ import { cleanInk } from './ink.ts'
 import { cleanAssets, cleanImageItem } from './images.ts'
 import type { BlobRef, CollabCreds } from '../../kernel/src/sync/crdt.ts'
 import { cleanComments, type CommentMap } from './comments.ts'
+import { cleanLibrary, type Library } from './libformat.ts'
 
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
@@ -177,6 +178,9 @@ export interface DrawDoc {
   /** Review comments, keyed by id (comments.ts). Not part of the drawing:
    *  never drawn, exported or in the still. */
   comments?: CommentMap
+  /** The shape library kept in this drawing (libformat.ts). Added after the
+   *  first slice: an older build keeps it and ignores it. */
+  library?: Library
   [extra: string]: unknown
 }
 
@@ -348,6 +352,11 @@ export function parseDoc(text: string): ParseResult {
   })
   doc.pages = pages
   cleanAssets(doc, repaired)
+  if (doc.library !== undefined) {
+    const lib = cleanLibrary(doc.library, repaired, cleanItemList)
+    if (lib) doc.library = lib
+    else delete doc.library
+  }
   if (!doc.pages.length) {
     doc.pages.push({ id: FIRST_PAGE, name: 'Page 1', shapes: [] })
     repaired.push('the drawing had no page; an empty one was added')
@@ -361,6 +370,19 @@ export function parseDoc(text: string): ParseResult {
   // would be rewriting, or cannot draw its connectors the way it was drawn.
   const frozen = frozenBy(doc)
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
+}
+
+/**
+ * Items that are not on a page (the shape library's) cleaned by THE loop a
+ * page's items are, so they obey every rule a page item does, including any a
+ * later build adds there. Deterministic, like every repair.
+ */
+export function cleanItemList(items: unknown[]): { items: Item[]; repaired: string[] } {
+  const got = parseDoc(JSON.stringify({
+    format: FORMAT, version: VERSION, router: ROUTER, title: '', docId: 'items',
+    pages: [{ id: FIRST_PAGE, name: 'Items', shapes: items }],
+  }))
+  return got.ok ? { items: got.doc.pages[0].shapes, repaired: got.repaired } : { items: [], repaired: ['the items could not be read'] }
 }
 
 // ───────────────────────────────────────────────────────────────── reading

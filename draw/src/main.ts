@@ -64,6 +64,7 @@ import { CommentsUI } from './commentsui.ts'
 import { threadsOf } from './comments.ts'
 import { writeDrawio } from './io/drawio-out.ts'
 import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
+import { ADD_KEY, LIB_KEY, mountLibrary } from './libpanel.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -512,6 +513,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
     { section: 'insert', label: () => t('Templates…'), run: () => templates.open(), off: ro },
     { section: 'insert', label: () => t('Image…'), run: () => pickImages(), off: ro, hint: () => t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') },
+    { section: 'insert', label: () => t('Library'), key: 'Alt+L', run: () => library.toggle() },
+    { section: 'insert', label: () => t('Add the selection to the library…'), key: 'Alt+Shift+L', run: () => library.addSelection(), off: () => !store.selection.size },
     { section: 'insert', label: () => t('New mind map'), run: () => mind?.newMap(), off: ro, hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Add a child topic'), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, off: () => !mind?.canAddChild(), hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Import Mermaid…'), run: () => layout.mermaidDialog(), off: ro, hint: () => t('Adds a flowchart to this page') },
@@ -547,14 +550,17 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   more.trigger.innerHTML = ICON.more
   say(() => menuTip(more.trigger, t('More')))
 
+  // the shape library: a shelf in the file and one in this browser (libpanel.ts)
+  const library = mountLibrary({ store, canvas, stage, toast, phone, say })
+
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bComments, el('span', 'd-grow'), status, bPresent, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bComments, library.button, el('span', 'd-grow'), status, bPresent, more.root)
     bComments.classList.add('d-wide')
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
       bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, bComment, toolsMenu.root, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline, bComments,
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, bComments, library.button,
       el('span', 'd-grow'), status, bPresent, bSave, more.root,
     )
     for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bComment, bRedo, bOutline, bComments]) b.classList.add('d-wide')
@@ -1316,6 +1322,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       { id: 'import-mermaid', group: 'file', en: msg('Import Mermaid…'), title: () => t('Import Mermaid…'), when: () => !store.readOnly, run: () => layout.mermaidDialog() },
       { id: 'import-excalidraw', group: 'file', en: msg('Import from Excalidraw…'), title: () => t('Import from Excalidraw…'), when: () => !store.readOnly, run: () => excalidraw.pick() },
       { id: 'import-vsdx', group: 'file', en: msg('Import from Visio…'), title: () => t('Import from Visio…'), when: () => !store.readOnly, run: () => pickVsdx() },
+      // the shape library (libpanel.ts): Alt+L, and Alt+Shift+L to add the selection
+      { id: 'library', group: 'view', en: msg('Library'), title: () => t('Library'), keys: ['Alt+L'], scope: 'app', run: () => library.toggle() },
+      { id: 'library-add', group: 'edit', en: msg('Add the selection to the library…'), title: () => t('Add the selection to the library…'), keys: ['Alt+Shift+L'], scope: 'app', when: () => store.selection.size > 0, run: () => library.addSelection() },
       // Share (collab.ts): the dialog, from the palette as from the bar
       { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
       { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
@@ -1542,6 +1551,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     /** review comments: the threads in their one order, and the UI (pins, popover, panel) */
     threads: () => threadsOf(store.doc),
     comments,
+    /** the shape library: add the selection, list, insert, move, rename, remove */
+    library,
     fit: () => canvas.fit(),
     /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
     present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),
