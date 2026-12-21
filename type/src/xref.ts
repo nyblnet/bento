@@ -475,11 +475,15 @@ export function setRefPages(at: Map<string, number> = new Map()): void { REF_PAG
  * After a pagination pass: which page every caption sits on, then re-fill the
  * references in place (text only, never structure — the caret cannot move).
  * `top0` is the SAME origin paginate.ts and fields.ts measure from.
+ *
+ * Returns whether any reference's TEXT changed. A changed text ("Table 1" →
+ * "Table 1 (page 5)") reflows its paragraph AFTER the pass measured it, so the
+ * caller must paginate again until this returns false — see fieldwire.ts.
  */
 export function measureRefPages(
   paper: HTMLElement, doc: TypeDoc, pages: readonly unknown[],
   pageOfY: (pages: never, y: number) => number | undefined,
-): void {
+): boolean {
   const top0 = paper.getBoundingClientRect().top + (doc.page?.marginTop ?? 0);
   const at = new Map<string, number>();
   for (const e of captionIndex(doc.body, docLang(doc)).values()) {
@@ -489,7 +493,10 @@ export function measureRefPages(
     if (n !== undefined) at.set(e.id, n);
   }
   setRefPages(at);
+  const before = [...paper.querySelectorAll<HTMLElement>('span.t-xref')].map(el => el.textContent);
   numberXrefs(paper, doc);
+  const after = [...paper.querySelectorAll<HTMLElement>('span.t-xref')].map(el => el.textContent);
+  return after.some((x, i) => x !== before[i]);
 }
 
 /** Fill both atom kinds in a STRING of block HTML — the print path. Pure, so
