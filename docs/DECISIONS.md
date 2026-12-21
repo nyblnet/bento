@@ -18730,3 +18730,17 @@ every saved sync state is minted under these names; changing one forks a drawing
 - **Sharing is files**, as spaces and talk: Share arms the drawing (`collab.on`) and connects; an
   invite copy (`projectForCopy(…, 'invite')`) and a view-only copy (`'reader'`) are what bring people
   in. A drawing never shared is written disarmed (2026-12-21, above).
+
+## 2026-12-21 — bento/draw: your own other tab is known from local storage, never from presence
+
+- **The rule.** A peer is "You (another tab)" when its actor id is in this browser's
+  `localStorage['bento-draw-tabs']` (`draw/src/tabs.ts`: `{ actorId: lastSeenMs }`, entries older than
+  an hour dropped, at most 64 kept; each open tab writes and refreshes its own entry). Such a peer is
+  not counted on Share, has no face, and draws no ring or pointer; it is listed, neutral, in the
+  dialog. Nothing is added to presence: a marker on the wire could be copied by anybody in the room to
+  pass as "you", and a peer elsewhere cannot write this browser's storage. Without storage nothing is
+  recognised and every tab stays a person (the earlier behaviour). Not in any file.
+- **The name** is still the kernel's `bento-author` (one per browser profile, so your tabs share it).
+- **Two tabs of a never-shared drawing keep in step over BroadcastChannel.** Intended (2026-12-21,
+  live.ts "dormant by default"): it never leaves the browser and dials no relay, which editor-rig
+  sections X and Xc assert by counting requests.

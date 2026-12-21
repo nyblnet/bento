@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "You (another tab)": "あなた（別のタブ）",
   "Following {name}": "{name} さんをフォロー中",
   "Stop": "停止",
   "Offline mode is on in this browser. Nothing leaves this computer.": "このブラウザーではオフラインモードがオンです。このコンピューターから何も送信されません。",

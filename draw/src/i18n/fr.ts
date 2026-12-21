@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "You (another tab)": "Vous (autre onglet)",
   "Following {name}": "Vous suivez {name}",
   "Stop": "Arrêter",
   "Offline mode is on in this browser. Nothing leaves this computer.": "Le mode hors ligne est activé dans ce navigateur. Rien ne quitte cet ordinateur.",

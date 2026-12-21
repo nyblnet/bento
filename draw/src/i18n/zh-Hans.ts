@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "You (another tab)": "你（另一个标签页）",
   "Following {name}": "正在跟随 {name}",
   "Stop": "停止",
   "Offline mode is on in this browser. Nothing leaves this computer.": "此浏览器已开启离线模式。任何内容都不会离开这台电脑。",

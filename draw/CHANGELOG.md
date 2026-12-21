@@ -60,6 +60,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   selected are drawn on the canvas for whoever is on the same page; click
   somebody's face to follow their view. The button shows whether the
   drawing is live, connecting or offline, and how many people are here.
+  Your own other tab is you: open your saved copy beside the original and
+  it is listed as "You (another tab)", not counted on Share as somebody
+  else, and draws no selection ring or pointer.
 - **Large drawings stay light.** Only what is on screen is in the page, and
   hit testing, the marquee and snapping read the model through a spatial
   index, so a drawing of thousands of shapes costs what the visible part

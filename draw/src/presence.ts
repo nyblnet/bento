@@ -78,19 +78,21 @@ export function peerColor(actor: string): string {
   return `hsl(${hue} 70% 42%)`
 }
 
-/** One person as the drawing needs them. */
-export interface Person { actor: string; name: string; page: string; away: boolean; where: Where }
+/** One person as the drawing needs them. `self` is this same browser, in
+ *  another tab (tabs.ts): you, not a colleague. */
+export interface Person { actor: string; name: string; page: string; away: boolean; where: Where; self: boolean }
 
 /** What the kernel's peer list looks like here (structurally). */
 export interface PeerLike { actor: string; name?: unknown; slide?: unknown; sel?: unknown; away?: unknown }
 
-export function people(peers: readonly PeerLike[]): Person[] {
+export function people(peers: readonly PeerLike[], mine: (actor: string) => boolean = () => false): Person[] {
   return peers.map((p) => ({
     actor: String(p.actor),
     name: typeof p.name === 'string' ? p.name.slice(0, 60) : '',
     page: typeof p.slide === 'string' ? p.slide : '',
     away: p.away === true,
     where: decodeWhere(p.sel),
+    self: mine(String(p.actor)),
   }))
 }
 
@@ -110,6 +112,8 @@ export interface PresenceHost {
   canvas: Canvas
   /** everybody else, now */
   peers(): readonly PeerLike[]
+  /** is this actor one of this browser's own other tabs (tabs.ts)? */
+  mine?(actor: string): boolean
   /** ask the session to send this tab's presence (throttled here) */
   push(): void
   /** a name for "you" when following stops, and the following pill's words */
@@ -241,7 +245,8 @@ export class Presence {
     const pad = 40 / z
     const seen = { x: view.x - pad, y: view.y - pad, w: view.w + pad * 2, h: view.h + pad * 2 }
     const inView = (b: Box): boolean => b.x <= seen.x + seen.w && seen.x <= b.x + b.w && b.y <= seen.y + seen.h && seen.y <= b.y + b.h
-    const here = people(this.host.peers()).filter((p) => p.page === store.pageId)
+    // your own other tab is not somebody else: no ring, no pointer
+    const here = people(this.host.peers(), this.host.mine).filter((p) => p.page === store.pageId && !p.self)
     const rings = document.createDocumentFragment()
     for (const p of here) {
       const color = peerColor(p.actor)

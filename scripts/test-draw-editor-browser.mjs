@@ -91,6 +91,12 @@
 //      face follows them to their page and view, and taking the camera back
 //      stops it. A view-only copy opens locked and receives. The relay carries
 //      no label, page or name in the clear. Stop sharing is written disarmed.
+//      Two browsers count each other as one other person.
+//   Xc. YOUR OWN OTHER TAB. A drawing's saved copy opened beside it in the same
+//      browser keeps in step with it over BroadcastChannel, never the network,
+//      and is you: Share counts no other person and shows no face, its
+//      selection and pointer (which do arrive) draw no ring and no cursor, and
+//      the people list says "You (another tab)" with nobody to follow.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -154,6 +160,9 @@
 //      main.ts Copy document JSON -> X goes red.
 //   Xb. in presence.ts, take `p.color` from the frame, write a name with
 //      innerHTML, or draw people on every page -> Xb goes red.
+//   Xc. in collab.ts, do not pass `mine` to people(), or count `all` in the
+//      badge; in presence.ts, keep `p.self` in `here` -> Xc goes red. Make
+//      tabs.ts OwnTabs.has() answer true for everybody -> Xb goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2000,6 +2009,50 @@ try {
     await r.ctx.close()
     await ctx.close()
   }
+  // ─────────── Xc. your own other tab is you, not a stranger
+  if (section('Xc. your own other tab')) {
+    // the original tab open, its saved copy opened beside it in the SAME
+    // browser: they keep in step (BroadcastChannel, never the network), and
+    // the other tab is "You (another tab)", not a person
+    const { ctx, p, requests, errors } = await fresh()
+    const saved = await p.evaluate(() => window.bento.file())
+    const file = join(dir, 'own-tab.bento.html')
+    writeFileSync(file, saved)
+    const q = await ctx.newPage()
+    q.on('pageerror', (e) => errors.push(e.message))
+    await q.goto(pathToFileURL(file).href)
+    await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout: ms }).then(() => true, () => false)
+    const met = await until(p, () => window.bento.sync.peers().length === 1) && await until(q, () => window.bento.sync.peers().length === 1)
+    ok(met, 'the two tabs see each other (BroadcastChannel)')
+    // a selection and a pointer in the second tab reach the first
+    await q.evaluate(() => window.bento.store.select(['orders']))
+    const o = await midOf(q, 'orders')
+    await q.mouse.move(o.x - 30, o.y - 30); await q.mouse.move(o.x, o.y)
+    const arrived = await until(p, () => { const s = window.bento.sync.peers()[0]?.sel ?? []; return s.includes('orders') && s.some((x) => x.startsWith('\u0000c:')) })
+    await frames(p)
+    const bar = await p.evaluate(() => ({
+      n: document.querySelector('.d-share-n')?.textContent ?? null,
+      faces: document.querySelectorAll('.d-faces .d-face').length,
+      rings: document.querySelectorAll('.d-peer-ring').length,
+      cursors: document.querySelectorAll('.d-peer').length,
+      tip: document.querySelector('.d-share-btn')?.title,
+    }))
+    ok(arrived, 'the other tab\'s selection and pointer did arrive')
+    ok(bar.n === '' && bar.faces === 0, `Share counts 0 other people and shows no face for your own tab (badge "${bar.n}", ${bar.faces} faces)`)
+    ok(bar.rings === 0 && bar.cursors === 0, `your own tab draws no selection ring and no pointer (${bar.rings} rings, ${bar.cursors} pointers)`)
+    ok(/another tab/.test(bar.tip ?? ''), `the button says the drawing is also open in another tab (${bar.tip})`)
+    await p.click('.d-share-btn')
+    const dlg = await p.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]')
+      return { names: [...(d?.querySelectorAll('.d-person-name') ?? [])].map((n) => n.textContent), follow: d?.querySelectorAll('button.d-person').length ?? -1 }
+    })
+    ok(dlg.names.includes('You (another tab)') && dlg.follow === 0, `the people list says "You (another tab)", with nobody to follow (${JSON.stringify(dlg)})`)
+    await p.keyboard.press('Escape')
+    ok(requests.length === 0, `two tabs of a never-shared drawing keep in step without the network (${JSON.stringify(requests)})`)
+    ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
+    await ctx.close()
+  }
   // ─────────── Xb. live through the real relay: sharing, presence, following
   if (section('Xb. sharing and presence through the relay')) {
     // server/sync-worker's Room served to browser contexts over routeWebSocket
@@ -2065,6 +2118,9 @@ try {
       ok(await until(ben, () => window.bento.live() === 'live'), 'opening the invite copy joins the drawing')
       const met = await until(ana, () => document.querySelectorAll('.d-faces .d-face').length === 1) && await until(ben, () => document.querySelectorAll('.d-faces .d-face').length === 1)
       ok(met, 'each sees the other\'s face in the bar')
+      // two browsers are two people, never "your other tab" (section Xc)
+      const badges = await Promise.all([ana, ben].map((q) => q.evaluate(() => document.querySelector('.d-share-n')?.textContent)))
+      ok(badges[0] === '1' && badges[1] === '1', `two browsers count each other as one other person (${JSON.stringify(badges)})`)
 
       // an edit crosses the relay, and is drawn
       const r0 = await rectOf(ben, 'pay')

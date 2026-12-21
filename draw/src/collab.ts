@@ -21,6 +21,7 @@ import { t } from './i18n.ts'
 import type { Live, LiveState } from './live.ts'
 import { Presence, initial, peerColor, people, type Person } from './presence.ts'
 import { copyCanWrite, inviteCopy, isOwner, readerCopy } from './share.ts'
+import { OwnTabs } from './tabs.ts'
 import type { Canvas } from './canvas.ts'
 import type { Store } from './store.ts'
 import type { DrawDoc } from './model.ts'
@@ -58,10 +59,13 @@ const myName = (): string => { try { return lsGet('bento-author') || '' } catch 
 export function createCollab(host: CollabHost): Collab {
   const { store, canvas, live } = host
   const session = live.session
-  const peersNow = (): Person[] => people(session?.peers() ?? [])
+  // this browser's own other tabs are you, not somebody else (tabs.ts)
+  const tabs = session ? new OwnTabs(session.actor) : null
+  const mine = (actor: string): boolean => !!tabs?.has(actor)
+  const peersNow = (): Person[] => people(session?.peers() ?? [], mine)
 
   const presence = session ? new Presence({
-    store, canvas,
+    store, canvas, mine,
     peers: () => session.peers(),
     push: () => store.emit('presence'),
     say: { following: (name) => t('Following {name}', { name }), stop: t('Stop') },
@@ -93,11 +97,13 @@ export function createCollab(host: CollabHost): Collab {
   let known = new Map<string, string>()
   function paintBar(): void {
     const st = live.state()
-    const ps = peersNow()
+    const all = peersNow()
+    // the head count, the faces and the arrivals are OTHER PEOPLE
+    const ps = all.filter((p) => !p.self)
     word.textContent = t('Share')
     count.textContent = ps.length ? String(ps.length) : ''
     root.dataset.state = st
-    const tip = title(st, ps.length)
+    const tip = title(st, st === 'off' ? all.length : ps.length)
     // the name is the word; the state is its description (the tooltip)
     button.title = tip
     button.setAttribute('aria-label', t('Share'))
@@ -126,7 +132,9 @@ export function createCollab(host: CollabHost): Collab {
   }
   if (presence) presence.onFollow = () => paintBar()
 
-  live.onChange(() => { paintBar(); presence?.peersChanged(); if (dlg?.isOpen) fill() })
+  const repaintPeople = (): void => { paintBar(); presence?.peersChanged(); if (dlg?.isOpen) fill() }
+  live.onChange(() => { tabs?.refresh(); repaintPeople() })
+  if (tabs) tabs.onChange = repaintPeople
   paintBar()
 
   // ── the dialog
@@ -188,6 +196,13 @@ export function createCollab(host: CollabHost): Collab {
       me.append(el('span', 'd-face', initial(myName() || t('Guest'))), el('span', 'd-person-name', t('{name} (you)', { name: myName() || t('Guest') })))
       list.append(me)
       for (const p of ps) {
+        if (p.self) {
+          // you, in another tab of this browser: neutral, and nobody to follow
+          const row = el('div', 'd-person me self')
+          row.append(el('span', 'd-face', initial(myName() || t('Guest'))), el('span', 'd-person-name', t('You (another tab)')))
+          list.append(row)
+          continue
+        }
         const row = el('button', 'd-person')
         row.type = 'button'
         const f = el('span', 'd-face', initial(p.name))

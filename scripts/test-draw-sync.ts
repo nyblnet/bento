@@ -38,6 +38,9 @@
 //      it sends merges with theirs through the engine. Also in 4: a remote
 //      change to an item ends the joining of nudges on it, so undo never takes
 //      a colleague's change back with them.
+//   8. YOUR OWN OTHER TAB (draw/src/tabs.ts). A peer is this same browser when
+//      its actor id is in this browser's own list (localStorage), which a peer
+//      elsewhere cannot write; the list is read strictly and kept bounded.
 
 const listeners: Record<string, Array<() => void>> = {}
 ;(globalThis as unknown as { window: unknown }).window = {
@@ -650,6 +653,32 @@ H('7. a label typed into while somebody else types into it (textmerge.ts)')
   receive(rs[1], mineOps)
   const t0 = (rs[0].doc.pages[0].shapes[0] as Shape).text, t1 = (rs[1].doc.pages[0].shapes[0] as Shape).text
   ok(t0 === 'their label mine' && t0 === t1, `through the engine both replicas hold both ("${t0}", "${t1}")`)
+}
+
+H('8. your own other tab (tabs.ts): known from this browser\'s storage, never from the wire')
+{
+  const T = await import('../draw/src/tabs.ts')
+  const P = await import('../draw/src/presence.ts')
+  const mem = new Map<string, string>()
+  const st = { get: (k: string) => mem.get(k) ?? null, set: (k: string, v: string) => { mem.set(k, v) } }
+  const now = 1_000_000_000
+  T.noteTab('tabA', st, now)
+  T.noteTab('tabB', st, now + 5)
+  ok(J([...T.readTabs(st, now + 10).keys()].sort()) === J(['tabA', 'tabB']), 'each tab writes its actor id into the shared list')
+  ok(!T.readTabs(st, now + T.STALE_MS + 6).size, 'an entry nobody refreshes goes stale')
+  mem.set(T.TABS_KEY, J({ tabA: now, '<img>': now, tabC: 'yesterday', tabD: Infinity, tabE: null }))
+  ok(J([...T.readTabs(st, now).keys()]) === J(['tabA']), 'the list is read strictly: odd ids and non-numbers are no entry')
+  mem.set(T.TABS_KEY, '{not json')
+  ok(T.readTabs(st, now).size === 0 && T.noteTab('tabA', st, now).size === 1, 'an unreadable list is empty, and the next note rewrites it')
+  mem.delete(T.TABS_KEY)
+  for (let i = 0; i < T.MAX_TABS + 20; i++) T.noteTab(`t${i}`, st, now + i)
+  const kept = T.readTabs(st, now + 200)
+  ok(kept.size === T.MAX_TABS && kept.has(`t${T.MAX_TABS + 19}`) && !kept.has('t0'), `the list is bounded, newest kept (${kept.size})`)
+  const none = { get: () => { throw new Error('no storage') }, set: () => { throw new Error('no storage') } }
+  ok(T.readTabs(none).size === 0 && T.noteTab('tabA', none).size === 1, 'without storage nothing throws and no other tab is recognised')
+  const ps = P.people([{ actor: 'tabB', name: 'Guest' }, { actor: 'other', name: 'Ana' }], (a) => a === 'tabB')
+  ok(ps[0].self === true && ps[1].self === false, 'people() marks this browser\'s own tab as self, and nobody else')
+  ok(P.people([{ actor: 'tabB' }]).every((p) => !p.self), 'with nothing known, everybody is a person')
 }
 
 console.log(`\ntest-draw-sync: ${checks - failures}/${checks} checks passed`)

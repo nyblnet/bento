@@ -138,6 +138,7 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/share.ts` | The copies sharing hands to other people (invite, view-only), projected through the kernel's field table. |
 | `src/collab.ts` | The Share button, the faces of who is here, and the Share dialog. |
 | `src/presence.ts` | Other people's pointers and selections on the canvas, and following one of them. |
+| `src/tabs.ts` | Which "people" are this same browser in another tab: their actor ids, kept in this browser's own storage. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
