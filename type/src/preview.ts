@@ -52,7 +52,7 @@ import { groupBlocks, blockHtml, renderBody, TAG } from './render.ts';
 import { paginate } from './paginate.ts';
 import { margins, blockStyle } from './layout.ts';
 import { docStyleCss } from './docstyles.ts';
-import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
+import { fillXrefsHtml, refIndex } from './xref.ts';
 import { embedHtml } from './embed.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
 import { displayMathHtml } from './math.ts';
@@ -174,7 +174,7 @@ function flowHtml(body: Block[], doc: TypeDoc): string {
   // Same two-pass fill as print.ts, and for the same reason: a thumbnail is
   // read by someone who cannot run the app, so it must show values rather than
   // `{{tokens}}` — and nothing at all for a field with no value.
-  return fillFieldsHtml(fillXrefsHtml(out.join(''), captionIndex(doc.body, docLang(doc))),
+  return fillFieldsHtml(fillXrefsHtml(out.join(''), refIndex(doc)),
                         fieldContext(doc, pagination()));
 }
 

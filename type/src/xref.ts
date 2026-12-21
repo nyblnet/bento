@@ -161,6 +161,12 @@ import { blockHtml, TAG } from './render.ts';
 import { registerKey, registerPanel, registerTool,
          type FeatureContext } from './features.ts';
 import { t } from './i18n.ts';
+// Section numbers come from `headings()` — the SAME function toc.ts uses to
+// print the number beside the heading and in the contents, so "see Section
+// 4.2" can never disagree with the "4.2" on the heading it points at. It lives
+// in sections.ts, which has no value imports: importing toc.ts here would
+// close model → xref → toc → render, and toc touches render at evaluation time.
+import { headings } from './sections.ts';
 
 // ───────────────────────────────────────────────────────────────────── model
 
@@ -198,15 +204,22 @@ const mint = (p = 'b'): string => {
  * and not a limit — an unknown language falls back to English rather than to
  * nothing, because "Table 2" is wrong in Finnish but readable, and "" is not.
  */
-export const CAPTION_WORDS: Record<string, { table: string; figure: string; page: string }> = {
-  en: { table: 'Table',    figure: 'Figure',     page: 'page' },
-  fr: { table: 'Tableau',  figure: 'Figure',     page: 'page' },
-  de: { table: 'Tabelle',  figure: 'Abbildung',  page: 'Seite' },
-  es: { table: 'Tabla',    figure: 'Figura',     page: 'página' },
-  it: { table: 'Tabella',  figure: 'Figura',     page: 'pagina' },
-  ja: { table: '表',       figure: '図',          page: 'ページ' },
-  'zh-hans': { table: '表', figure: '图',         page: '页' },
-  'zh-hant': { table: '表', figure: '圖',         page: '頁' },
+export interface DocWords {
+  table: string; figure: string; page: string;
+  /** the word before a section number — "Section 4.2" */
+  section: string;
+  /** the quotes around an UNNUMBERED heading's title — “Termination” */
+  open: string; close: string;
+}
+export const CAPTION_WORDS: Record<string, DocWords> = {
+  en: { table: 'Table',    figure: 'Figure',     page: 'page',   section: 'Section',   open: '“', close: '”' },
+  fr: { table: 'Tableau',  figure: 'Figure',     page: 'page',   section: 'Section',   open: '« ', close: ' »' },
+  de: { table: 'Tabelle',  figure: 'Abbildung',  page: 'Seite',  section: 'Abschnitt', open: '„', close: '“' },
+  es: { table: 'Tabla',    figure: 'Figura',     page: 'página', section: 'Sección',   open: '«', close: '»' },
+  it: { table: 'Tabella',  figure: 'Figura',     page: 'pagina', section: 'Sezione',   open: '«', close: '»' },
+  ja: { table: '表',       figure: '図',          page: 'ページ', section: '節',        open: '「', close: '」' },
+  'zh-hans': { table: '表', figure: '图',         page: '页',     section: '节',        open: '“', close: '”' },
+  'zh-hant': { table: '表', figure: '圖',         page: '頁',     section: '節',        open: '「', close: '」' },
 };
 
 /** The document's language tag, normalised. `lang` is format-additive. */
@@ -216,7 +229,7 @@ export function docLang(doc: Partial<TypeDoc> | Record<string, unknown>): string
 }
 
 /** Resolve a BCP 47 tag onto the word table: exact, then script, then base. */
-function words(lang: string): { table: string; figure: string; page: string } {
+function words(lang: string): DocWords {
   const l = lang.toLowerCase();
   if (CAPTION_WORDS[l]) return CAPTION_WORDS[l];
   // zh-CN / zh-TW / zh-Hant-HK → the two written forms
@@ -230,6 +243,12 @@ function words(lang: string): { table: string; figure: string; page: string } {
 
 export const captionWord = (kind: CaptionKind, lang = 'en'): string => words(lang)[kind];
 export const pageWord = (lang = 'en'): string => words(lang).page;
+export const sectionWord = (lang = 'en'): string => words(lang).section;
+/** “Termination”, in the document language's quotes. */
+export const quoteTitle = (title: string, lang = 'en'): string => {
+  const w = words(lang);
+  return `${w.open}${title}${w.close}`;
+};
 
 /** "Table 2" — the label, in the document's language. A space separates it in
  *  Latin scripts; CJK sets the number tight against the word, as those
@@ -240,10 +259,14 @@ export function joinLabel(word: string, n: number, lang = 'en'): string {
 
 // ───────────────────────────────────────────────────────────────── numbering
 
+/** What a reference can point at: a caption, or (since headings became
+ *  targets) a section heading. */
+export type TargetKind = CaptionKind | 'section';
+
 export interface CaptionEntry {
   /** the caption BLOCK's id — this is what a reference points at */
   id: string;
-  kind: CaptionKind;
+  kind: TargetKind;
   /** DERIVED, never stored */
   n: number;
   /** "Table" in the document's language */
@@ -287,6 +310,52 @@ export function captionEntries(body: readonly Block[], lang = 'en'): CaptionEntr
 /** The same, keyed by caption id — what reference resolution looks things up in. */
 export function captionIndex(body: readonly Block[], lang = 'en'): Map<string, CaptionEntry> {
   return new Map(captionEntries(body, lang).map(e => [e.id, e]));
+}
+
+/**
+ * Every HEADING as a reference target, numbered by toc.ts.
+ *
+ * The label is "Section 4.2" in the document's language when the heading has a
+ * number, and the heading's own title in quotes — “Termination” — when it does
+ * not (numbering off, or a heading that opts out). A heading's NUMBER is never
+ * stored, so inserting a clause before it renumbers every "see Section 4.2"
+ * after it, exactly as a caption does; a reference stores only the heading's
+ * id. The title is the heading's text at the moment of reading, so retitling a
+ * clause retitles every reference to it.
+ *
+ * No new style and no new field: a heading reference is an ordinary XrefRef
+ * whose `to` names a heading block, so every build that understands references
+ * keeps it verbatim. A build without this code renders it as `??` (it finds no
+ * caption) — loud, never wrong, and healed the moment it is opened here.
+ */
+export function sectionEntries(doc: TypeDoc, lang = docLang(doc)): CaptionEntry[] {
+  const index = new Map(doc.body.map((b, i) => [b.id, i]));
+  const out: CaptionEntry[] = [];
+  for (const h of headings(doc)) {
+    const title = h.text.trim();
+    const label = h.number
+      ? joinSection(sectionWord(lang), h.number, lang)
+      : quoteTitle(title || '…', lang);
+    out.push({ id: h.id, kind: 'section', n: 0, word: sectionWord(lang), label,
+               text: h.text, index: index.get(h.id) ?? -1 });
+  }
+  return out;
+}
+
+/** "Section 4.2" — or 節4.2 in CJK, which sets the number tight. */
+function joinSection(word: string, number: string, lang: string): string {
+  return /^(ja|zh|ko)/.test(lang.toLowerCase()) ? `${word}${number}` : `${word} ${number}`;
+}
+
+/**
+ * Every reference TARGET in the document — captions and headings — keyed by
+ * block id. This is what the screen pass, the print pass and the preview
+ * resolve against; `captionIndex` stays for callers that want captions only.
+ */
+export function refIndex(doc: TypeDoc, lang = docLang(doc)): Map<string, CaptionEntry> {
+  const m = captionIndex(doc.body, lang);
+  for (const e of sectionEntries(doc, lang)) m.set(e.id, e);
+  return m;
 }
 
 // ─────────────────────────────────────────────────────────────── resolution
@@ -333,7 +402,10 @@ export function refsIn(body: readonly Block[]): Array<{ block: Block; ref: XrefR
  *  check should refuse to ignore. */
 export function brokenRefs(body: readonly Block[]): Array<{ block: Block; ref: XrefRef }> {
   const index = captionIndex(body);
-  return refsIn(body).filter(({ ref }) => !index.has(ref.to));
+  // a heading is a target whatever its numbering, so existence is all that
+  // matters here — the kind, not the number
+  const heads = new Set(body.filter(b => b.kind === 'h1' || b.kind === 'h2' || b.kind === 'h3').map(b => b.id));
+  return refsIn(body).filter(({ ref }) => !index.has(ref.to) && !heads.has(ref.to));
 }
 
 // ────────────────────────────────────────────────────────── offset arithmetic
@@ -486,7 +558,7 @@ export function measureRefPages(
 ): boolean {
   const top0 = paper.getBoundingClientRect().top + (doc.page?.marginTop ?? 0);
   const at = new Map<string, number>();
-  for (const e of captionIndex(doc.body, docLang(doc)).values()) {
+  for (const e of refIndex(doc).values()) {
     const el = paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(e.id)}"]`);
     if (!el) continue;
     const n = pageOfY(pages as never, el.getBoundingClientRect().top - top0);
@@ -527,7 +599,7 @@ export function fillXrefsHtml(html: string, index: Map<string, CaptionEntry>,
 export function numberXrefs(host: HTMLElement, doc: TypeDoc,
                             pageOf: (id: string) => number | undefined = refPageOf): void {
   const lang = docLang(doc);
-  const index = captionIndex(doc.body, lang);
+  const index = refIndex(doc);
   for (const el of host.querySelectorAll<HTMLElement>('span.t-cap-num')) {
     const e = index.get(el.dataset.cap ?? '');
     el.textContent = e ? `${e.label}.` : '';
@@ -546,7 +618,7 @@ export function numberXrefs(host: HTMLElement, doc: TypeDoc,
  *  export, and anything that must read what the reader reads. */
 export function resolvedText(doc: TypeDoc): string {
   const lang = docLang(doc);
-  const index = captionIndex(doc.body, lang);
+  const index = refIndex(doc);
   return doc.body.map(b => {
     const cap = captionOf(b);
     const head = cap ? `${index.get(b.id)?.label ?? ''}. ` : '';
@@ -651,18 +723,32 @@ export function openPicker(ctx: FeatureContext): void {
   if (refuse(ctx)) return;
   const c = ctx.editor.caret();
   if (!c) { ctx.toast(t('Put the caret where the reference goes')); return; }
-  const entries = captionEntries(ctx.store.doc.body, docLang(ctx.store.doc));
-  if (!entries.length) { ctx.toast(t('Nothing to refer to yet — caption a table first')); return; }
+  const doc = ctx.store.doc;
+  const entries = captionEntries(doc.body, docLang(doc));
+  // a heading cannot usefully refer to itself — "see Section 4" inside the
+  // heading of Section 4 — so the caret's own heading is left out
+  const sections = sectionEntries(doc).filter(e => e.id !== c.id);
+  if (!entries.length && !sections.length) {
+    ctx.toast(t('Nothing to refer to yet — add a heading or caption a table first'));
+    return;
+  }
 
   const back = document.createElement('div');
   back.className = 't-overlay';
   const box = document.createElement('div');
   box.className = 't-dlg t-xref-pick';
-  box.innerHTML = `<h3>${t('Insert a cross-reference')}</h3>`;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  const h3 = document.createElement('h3');
+  h3.id = 't-xref-pick-h';
+  h3.textContent = t('Insert a cross-reference');
+  box.setAttribute('aria-labelledby', h3.id);
+  box.appendChild(h3);
 
   const styleRow = document.createElement('div');
   styleRow.className = 't-xref-style';
   const sel = document.createElement('select');
+  sel.setAttribute('aria-label', t('Reference style'));
   for (const [value, label] of [['label', t('Label — “Table 2”')],
                                 ['page', t('Page — “page 7”')],
                                 ['both', t('Both — “Table 2 (page 7)”')]] as const) {
@@ -673,19 +759,65 @@ export function openPicker(ctx: FeatureContext): void {
   styleRow.append(sel);
   box.appendChild(styleRow);
 
+  const filter = document.createElement('input');
+  filter.type = 'search';
+  filter.className = 't-xref-filter';
+  filter.placeholder = t('Filter headings and captions');
+  filter.setAttribute('aria-label', t('Filter headings and captions'));
+  box.appendChild(filter);
+
   const list = document.createElement('div');
   list.className = 't-xref-list';
-  for (const e of entries) {
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', t('Insert a cross-reference'));
+  const rows: Array<{ el: HTMLButtonElement; hay: string; group: HTMLElement }> = [];
+  const group = (title: string): HTMLElement => {
+    const g = document.createElement('div');
+    g.className = 't-xref-group';
+    g.setAttribute('role', 'presentation');
+    g.textContent = title;
+    list.appendChild(g);
+    return g;
+  };
+  const row = (e: CaptionEntry, g: HTMLElement, depth = 0) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.innerHTML = `<b>${esc(e.label)}</b><span>${esc(e.text || t('(untitled)'))}</span>`;
+    b.setAttribute('role', 'option');
+    b.dataset.target = e.id;
+    if (depth) b.style.paddingInlineStart = `${0.75 + depth * 0.9}em`;
+    const bold = document.createElement('b');
+    const span = document.createElement('span');
+    // a numbered heading shows "Section 4.2" then its title; an unnumbered one
+    // shows its title once (its label IS the quoted title)
+    const numbered = e.kind !== 'section' || !/^[“«„「]/.test(e.label);
+    span.textContent = e.text || t('(untitled)');
+    if (numbered) { bold.textContent = e.label; b.append(bold); }
+    b.append(span);
     b.addEventListener('click', () => {
       close();
       insertRef(ctx, e.id, sel.value as RefStyle);
     });
     list.appendChild(b);
+    rows.push({ el: b, hay: `${e.label} ${e.text}`.toLowerCase(), group: g });
+  };
+  if (sections.length) {
+    const g = group(t('Headings'));
+    const levels = new Map(doc.body.map(b => [b.id, b.kind === 'h3' ? 2 : b.kind === 'h2' ? 1 : 0]));
+    for (const e of sections) row(e, g, levels.get(e.id) ?? 0);
+  }
+  if (entries.length) {
+    const g = group(t('Tables and figures'));
+    for (const e of entries) row(e, g);
   }
   box.appendChild(list);
+
+  const visible = () => rows.filter(r => !r.el.hidden).map(r => r.el);
+  filter.addEventListener('input', () => {
+    const q = filter.value.trim().toLowerCase();
+    for (const r of rows) r.el.hidden = !!q && !r.hay.includes(q);
+    for (const g of list.querySelectorAll<HTMLElement>('.t-xref-group'))
+      g.hidden = !rows.some(r => r.group === g && !r.el.hidden);
+  });
 
   const foot = document.createElement('div');
   foot.className = 't-xref-foot';
@@ -697,7 +829,22 @@ export function openPicker(ctx: FeatureContext): void {
   foot.appendChild(cancel);
   box.appendChild(foot);
 
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    const vis = visible();
+    if (!vis.length) return;
+    const i = vis.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === 'ArrowDown') next = i < 0 ? 0 : Math.min(vis.length - 1, i + 1);
+    else if (e.key === 'ArrowUp') next = i <= 0 ? (i < 0 ? vis.length - 1 : -2) : i - 1;
+    else if (e.key === 'Home' && i >= 0) next = 0;
+    else if (e.key === 'End' && i >= 0) next = vis.length - 1;
+    else if (e.key === 'Enter' && document.activeElement === filter) { e.preventDefault(); vis[0].click(); return; }
+    else return;
+    e.preventDefault();
+    if (next === -2) filter.focus(); else vis[next].focus();
+  };
   function close() {
     window.removeEventListener('keydown', onKey, true);
     back.remove();
@@ -709,7 +856,7 @@ export function openPicker(ctx: FeatureContext): void {
   window.addEventListener('keydown', onKey, true);
   back.appendChild(box);
   document.body.appendChild(back);
-  (list.querySelector('button') as HTMLElement | null)?.focus();
+  filter.focus();
 }
 
 // ──────────────────────────────────────────────────────────────── the panel
@@ -768,7 +915,7 @@ registerTool({
 
 registerTool({
   id: 'xref', icon: ICON_XREF, group: 'insert', order: 31, label: () => t('Cross-reference'),
-  get title() { return t('Insert a cross-reference to a caption'); },
+  get title() { return t('Insert a cross-reference to a heading or caption'); },
   run: openPicker,
 });
 

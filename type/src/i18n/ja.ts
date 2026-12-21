@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "参照できるものがまだありません — 見出しを追加するか、表にキャプションを付けてください",
+  "Insert a cross-reference to a heading or caption": "見出しやキャプションへの相互参照を挿入",
+  "Reference style": "参照の形式",
+  "Filter headings and captions": "見出しとキャプションを絞り込む",
+  "Tables and figures": "表と図",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",
@@ -125,7 +130,6 @@ export const ja: Catalog = {
   "Insert": "挿入",
   "Insert a block below this one": "この下にブロックを挿入",
   "Insert a cross-reference": "相互参照を挿入",
-  "Insert a cross-reference to a caption": "キャプションへの相互参照を挿入",
   "Insert a display equation on its own line": "独立した行に数式を挿入",
   "Insert a field": "フィールドを挿入",
   "Insert a field that the document fills in": "文書が自動で埋めるフィールドを挿入",
@@ -180,7 +184,6 @@ export const ja: Catalog = {
   "Nothing matches.": "一致するものがありません。",
   "Nothing supplies “{name}” — it prints as nothing": "「{name}」に値を与えるものがありません — 印刷時は空になります",
   "Nothing that looks like a BibTeX entry.": "BibTeX のエントリらしきものが見つかりません。",
-  "Nothing to refer to yet — caption a table first": "まだ参照できるものがありません — まず表にキャプションを付けてください",
   "Nothing was imported.": "何もインポートされませんでした。",
   "Number sections": "セクションに番号を付ける",
   "Number this heading": "この見出しに番号を付ける",

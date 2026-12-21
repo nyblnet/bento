@@ -262,5 +262,81 @@ H('a page reference prints the page its caption was measured on');
   }
 }
 
+H('a reference may point at a HEADING — "see Section 4.2"');
+{
+  // Looked up through the namespace, so a build without heading targets
+  // reports failing rows here instead of refusing to load the rig.
+  const refIndex = (xrefMod as Record<string, unknown>).refIndex as
+    ((d: TypeDoc, lang?: string) => Map<string, { label: string; kind: string }>) | undefined;
+  ok(typeof refIndex === 'function', 'xref.ts exposes refIndex (captions AND headings)');
+  if (typeof refIndex === 'function') {
+    const toc = await import('../type/src/toc.ts');
+    const h = (id: string, kind: 'h1' | 'h2' | 'h3', text: string, role?: string): Block =>
+      ({ id, kind, text, ...(role ? { role } : {}) });
+    const mk = (body: Block[], numbered = true, lang?: string): TypeDoc => {
+      const d = emptyDoc();
+      d.body = body;
+      (d as unknown as { sections: unknown }).sections = { numbered };
+      if (lang) (d as unknown as { lang: string }).lang = lang;
+      return d;
+    };
+    const ref = { to: 's2', at: 4 };
+    const body = [
+      h('t', 'h1', 'Master Services Agreement', 'title'),
+      h('s1', 'h2', 'Scope'),
+      h('s2', 'h2', 'Payment'),
+      h('s21', 'h3', 'Invoices'),
+      { ...para('p', 'see  for the schedule.'), refs: [ref, { to: 's21', at: 4, style: 'both' as const }] },
+    ];
+    const doc = mk(body);
+    const idx = refIndex(doc);
+    const nums = toc.sectionNumbers(doc);
+    ok(refText(idx as never, ref).text === `Section ${nums.get('s2')}` && nums.get('s2') === '2',
+       `a heading reference reads the heading's own number — "${refText(idx as never, ref).text}"`);
+    ok(refText(idx as never, { to: 's21', at: 0 }).text === 'Section 2.1', 'a sub-heading reads "Section 2.1"');
+    ok(brokenRefs(body).length === 0, 'a reference to a heading is not reported as broken');
+
+    // insert a clause before it → the reference renumbers, the model does not change
+    const inserted = mk([body[0], h('new', 'h2', 'Definitions'), ...body.slice(1)]);
+    ok(refText(refIndex(inserted) as never, ref).text === 'Section 3', 'inserting a clause before it makes it "Section 3"');
+    ok(JSON.stringify(inserted.body.find(b => b.id === 'p')!.refs) === JSON.stringify(body[4].refs),
+       'and the reference itself stored nothing that changed');
+
+    // move the section (block move) → it follows
+    const moved = mk([body[0], body[2], body[3], body[1], body[4]]);
+    ok(refText(refIndex(moved) as never, ref).text === 'Section 1', 'moving the section up makes it "Section 1"');
+
+    // delete the heading → broken, loudly, and healed by restoring it
+    const gone = body.filter(b => b.id !== 's2');
+    ok(refText(refIndex(mk(gone)) as never, ref).text === BROKEN_TEXT, 'deleting the heading renders ??');
+    ok(brokenRefs(gone).length === 1, 'and the panel can list it');
+    // a heading turned into a paragraph is no longer a target either
+    const demoted = body.map(b => (b.id === 's2' ? { ...b, kind: 'para' as const } : b));
+    ok(brokenRefs(demoted).length === 1, 'a heading turned into body text is no longer a target');
+
+    // numbering off, or a heading that opts out → the title, in quotes
+    ok(refText(refIndex(mk(body, false)) as never, ref).text === '“Payment”',
+       'with numbering off it reads the title in quotes — “Payment”');
+    const optOut = body.map(b => (b.id === 's2' ? { ...b, role: 'unnumbered' } : b));
+    ok(refText(refIndex(mk(optOut)) as never, ref).text === '“Payment”', 'an unnumbered heading reads its title too');
+    ok(refText(refIndex(mk(body)) as never, { to: 't', at: 0 }).text === '“Master Services Agreement”',
+       'a title heading (never numbered) reads its title');
+
+    // the document's language, not the reader's
+    ok(refText(refIndex(mk(body, true, 'de')) as never, ref, { lang: 'de' }).text === 'Abschnitt 2', 'German: "Abschnitt 2"');
+    ok(refText(refIndex(mk(body, true, 'ja')) as never, ref, { lang: 'ja' }).text === '節2', 'Japanese sets it tight: 節2');
+    ok(refText(refIndex(mk(body, false, 'fr')) as never, ref, { lang: 'fr' }).text === '« Payment »', 'French quotes: « Payment »');
+
+    // pages: the same measured map captions use
+    const set = (xrefMod as Record<string, unknown>).setRefPages as (m?: Map<string, number>) => void;
+    set(new Map([['s21', 4]]));
+    const html = fillXrefsHtml(refAtoms(body[4]).get(4)!, idx as never);
+    ok(html.includes('>Section 2<') && html.includes('>Section 2.1 (page 4)<'),
+       `print fills heading references, with pages (${html})`);
+    set(new Map());
+    ok(resolvedText(doc).includes('see Section 2Section 2.1 for'), 'resolved prose reads the heading numbers');
+  }
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

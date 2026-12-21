@@ -4,6 +4,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "还没有可引用的内容 — 请先添加标题或为表格添加题注",
+  "Insert a cross-reference to a heading or caption": "插入对标题或题注的交叉引用",
+  "Reference style": "引用样式",
+  "Filter headings and captions": "筛选标题和题注",
+  "Tables and figures": "表格和图片",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",
@@ -125,7 +130,6 @@ export const zhHans: Catalog = {
   "Insert": "插入",
   "Insert a block below this one": "在此下方插入一个块",
   "Insert a cross-reference": "插入交叉引用",
-  "Insert a cross-reference to a caption": "插入指向题注的交叉引用",
   "Insert a display equation on its own line": "插入独占一行的公式",
   "Insert a field": "插入字段",
   "Insert a field that the document fills in": "插入由文档自动填写的字段",
@@ -180,7 +184,6 @@ export const zhHans: Catalog = {
   "Nothing matches.": "没有匹配项。",
   "Nothing supplies “{name}” — it prints as nothing": "没有任何来源提供“{name}”——打印时为空",
   "Nothing that looks like a BibTeX entry.": "没有看起来像 BibTeX 条目的内容。",
-  "Nothing to refer to yet — caption a table first": "尚无可引用的内容 — 请先为表格添加题注",
   "Nothing was imported.": "未导入任何内容。",
   "Number sections": "为章节编号",
   "Number this heading": "为此标题编号",

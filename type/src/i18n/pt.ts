@@ -15,6 +15,11 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Nothing to refer to yet — add a heading or caption a table first": "Ainda não há nada para referenciar — adicione um título ou uma legenda a uma tabela",
+  "Insert a cross-reference to a heading or caption": "Inserir uma referência cruzada a um título ou legenda",
+  "Reference style": "Estilo da referência",
+  "Filter headings and captions": "Filtrar títulos e legendas",
+  "Tables and figures": "Tabelas e figuras",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",
@@ -146,7 +151,6 @@ export const pt: Catalog = {
   "Insert": "Inserir",
   "Insert a block below this one": "Inserir um bloco abaixo deste",
   "Insert a cross-reference": "Inserir uma referência cruzada",
-  "Insert a cross-reference to a caption": "Inserir uma referência cruzada a uma legenda",
   "Insert a display equation on its own line": "Inserir uma equação em destaque, em linha própria",
   "Insert a field": "Inserir um campo",
   "Insert a field that the document fills in": "Inserir um campo que o documento preenche",
@@ -206,7 +210,6 @@ export const pt: Catalog = {
   "Nothing matches.": "Nada corresponde.",
   "Nothing supplies “{name}” — it prints as nothing": "Nada fornece “{name}” — será impresso em branco",
   "Nothing that looks like a BibTeX entry.": "Nada que se pareça com uma entrada BibTeX.",
-  "Nothing to refer to yet — caption a table first": "Ainda não há nada a referenciar — legende uma tabela primeiro",
   "Nothing was imported.": "Nada foi importado.",
   "Number sections": "Numerar seções",
   "Number this heading": "Numerar este título",

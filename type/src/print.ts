@@ -26,7 +26,7 @@ import type { Block, TypeDoc } from './model.ts';
 import { safeFontFamily, readPage } from './model.ts';
 import { blockHtml, groupBlocks, TAG } from './render.ts';
 import type { Metrics } from './paginate.ts';
-import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
+import { docLang, fillXrefsHtml, refIndex } from './xref.ts';
 import { blockStyle } from './layout.ts';
 import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
@@ -197,7 +197,7 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
   // field is actually on and cannot disagree with the screen. An UNBOUND field
   // resolves to nothing here, span and all: paper must never show the
   // machinery. See fields.ts's header.
-  return fillFieldsHtml(fillXrefsHtml(out.join('\n'), captionIndex(body, lang)),
+  return fillFieldsHtml(fillXrefsHtml(out.join('\n'), refIndex(doc, lang)),
                         fieldContext(doc, pagination()));
 }
 

@@ -23,6 +23,10 @@
 // again by itself), printHtml straight after is laid out from a settled pass,
 // and a newly loaded document never shows the previous document's pages.
 //
+// Headings are targets too: picked by keyboard from the picker's Headings
+// group, "Section 2 (page N)" on screen and on paper, renumbered when a clause
+// is inserted before it, and undone by ⌘Z.
+//
 // Mutation (run, judged by exit code): drop the measureRefPages call from
 // fieldwire.ts → every page row goes red ("Table 1"); drop the 't-relayout'
 // request → the settle row goes red; drop the store listener → the borrowed
@@ -139,6 +143,86 @@ try {
   ok(near.screen[0] === 'page 1' && near.screen[1] === 'Table 1 (page 1)',
      `the references follow it there (${JSON.stringify(near.screen)})`)
   ok(near.print.includes('page 1'), 'and so does the print')
+
+  // ---- HEADINGS as targets: "see Section 2", picked from the picker by
+  // keyboard, renumbering when a clause is inserted before it, with its page.
+  await p.evaluate(() => {
+    const d = JSON.parse(window.bento.serialize())
+    const long = 'Filler paragraph with enough words to take up a line or two of the page so that the heading lands later. '
+    const body = [
+      { id: 'title', kind: 'h1', text: 'Master Services Agreement', role: 'title' },
+      { id: 'hs1', kind: 'h2', text: 'Scope' },
+      { id: 'rp', kind: 'para', text: 'The fees are set out in  of this agreement.' },
+    ]
+    for (let i = 0; i < 45; i++) body.push({ id: 'f' + i, kind: 'para', text: long + i })
+    body.push({ id: 'hs2', kind: 'h2', text: 'Payment' })
+    body.push({ id: 'pp', kind: 'para', text: 'Invoices are due in thirty days.' })
+    d.body = body; d.footnotes = {}; d.sections = { numbered: true }
+    window.bento.loadDoc(JSON.stringify(d))
+  })
+  await p.waitForTimeout(600)
+  // caret after "set out in " — a model position, set through the editor
+  await p.evaluate(() => {
+    const t = 'The fees are set out in '
+    document.getElementById('paper').focus()
+    window.bento.editor.setCaret({ id: 'rp', at: t.length })
+  })
+  await p.keyboard.press('Control+Alt+r')
+  const pick = await p.waitForSelector('.t-xref-pick', { timeout: 3000 }).then(() => true, () => false)
+  ok(pick, 'Insert ▸ Cross-reference opens the picker (⌥⌘R)')
+  if (pick) {
+    const groups = await p.$$eval('.t-xref-group', els => els.map(e => e.textContent))
+    ok(groups[0] === 'Headings', `the picker lists Headings first (${JSON.stringify(groups)})`)
+    ok(await p.evaluate(() => document.activeElement?.classList.contains('t-xref-filter')), 'focus starts in the filter')
+    await p.keyboard.type('pay')
+    const shown = await p.$$eval('.t-xref-list button', els => els.filter(e => !e.hidden).map(e => e.textContent))
+    ok(shown.length === 1 && shown[0].includes('Payment'), `typing filters to the heading (${JSON.stringify(shown)})`)
+    await p.selectOption('.t-xref-style select', 'both')
+    await p.focus('.t-xref-filter')
+    await p.keyboard.press('ArrowDown')
+    ok(await p.evaluate(() => document.activeElement?.dataset?.target === 'hs2'), 'ArrowDown moves onto the heading row')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(1200)
+  }
+  const head = await p.evaluate(() => {
+    const blk = window.bento.doc.body.find(b => b.id === 'rp')
+    const paper = document.getElementById('paper')
+    const top0 = paper.getBoundingClientRect().top + (window.bento.doc.page?.marginTop ?? 0)
+    const y = paper.querySelector('[data-id="hs2"]').getBoundingClientRect().top - top0
+    const page = window.bento.pages.find(pg => y >= pg.start - 0.5 && (!isFinite(pg.end) || y < pg.end - 0.5))?.n
+    const screen = paper.querySelector('[data-id="rp"] span.t-xref')?.textContent
+    const num = paper.querySelector('[data-id="hs2"]')?.textContent
+    const html = window.bento.printHtml()
+    const print = [...html.matchAll(/<span class="t-xref[^"]*"[^>]*>([^<]*)<\/span>/g)].map(x => x[1])
+    return { refs: blk.refs, page, screen, num, print }
+  })
+  ok(head.refs?.length === 1 && head.refs[0].to === 'hs2' && head.refs[0].style === 'both' && head.refs[0].at === 'The fees are set out in '.length,
+     `the reference is stored as an id at the caret, nothing else (${JSON.stringify(head.refs)})`)
+  ok(head.page > 1 && head.screen === `Section 2 (page ${head.page})`,
+     `on screen it reads "Section 2 (page ${head.page})" (got "${head.screen}")`)
+  ok(/^2(?![\d.])/.test(head.num ?? ''), `and agrees with the number printed on the heading itself ("${head.num?.slice(0, 12)}")`)
+  ok(head.print.includes(head.screen), `the print says the same (${JSON.stringify(head.print)})`)
+
+  // insert a clause BEFORE it → "Section 3", with no edit to the reference
+  const renum = await p.evaluate(async () => {
+    window.bento.store.commit(d => {
+      const i = d.body.findIndex(b => b.id === 'hs1')
+      d.body.splice(i, 0, { id: 'hs0', kind: 'h2', text: 'Definitions' })
+    })
+    window.bento.editor.render()
+    await new Promise(r => setTimeout(r, 1200))
+    return document.querySelector('#paper [data-id="rp"] span.t-xref')?.textContent
+  })
+  ok(/^Section 3 \(page \d+\)$/.test(renum ?? ''), `inserting a clause before it renumbers the reference (${renum})`)
+
+  // ⌘Z twice: first the inserted clause, then the reference itself
+  await p.evaluate(() => document.getElementById('paper').focus())
+  await p.keyboard.press('Control+z')
+  await p.waitForTimeout(400)
+  await p.keyboard.press('Control+z')
+  await p.waitForTimeout(400)
+  const undone = await p.evaluate(() => window.bento.doc.body.find(b => b.id === 'rp')?.refs ?? [])
+  ok(undone.length === 0, `undo takes the reference back out (${JSON.stringify(undone)})`)
 } finally {
   await browser.close()
 }
