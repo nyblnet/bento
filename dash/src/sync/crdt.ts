@@ -1146,6 +1146,45 @@ export class DashSync {
         this.setReg(DOC_NODE, 'title', [o.l, o.a])
         break
       }
+      // SHEET STRUCTURE. Adding, removing and moving a tab used to fall to the
+      // default arm, and a snapshot cannot carry what these need: a new sheet
+      // arrived with no order key (so it sorted FIRST on every peer), a removed
+      // one left no tombstone (so the peer kept it and handed it back on the
+      // next exchange), and a reorder moved no `pos` register (so the author's
+      // own tabs snapped back at the next structural apply). The ops below are
+      // the `ins`/`del`/`ord` on `s␟<id>` that every SYNC_V 2 peer already
+      // applies — no new wire shape, no version bump. scripts/test-dash-sheetsync.ts.
+      case 'setSheet': {
+        const at = doc.sheets.findIndex((s) => s.id === p.id)
+        if (p.sheet === undefined) {
+          if (at < 0) break // removing what is not there: applyPatch is a no-op too
+          // Delete wins (docs/dash-collab.md §6.3). Park the sheet's registered
+          // properties first, as removeColumn does, so an undo that re-inserts
+          // it replays a concurrent rename that out-stamps the re-insert.
+          this.stashNode(doc.sheets[at] as unknown as Record<string, unknown>, shNode(p.id))
+          this.stashSheetCells(doc.sheets[at])
+          push(this.sheetDel(p.id))
+          break
+        }
+        if (at >= 0 || p.sheet.id !== p.id) {
+          // REPLACING a sheet in place (a pivot spec, a whole-sheet rewrite)
+          // stays on the snapshot fallback: an `ins` re-birth assigns every
+          // property EXCEPT the structural ones (SHEET_STRUCTURAL — columns,
+          // data, rids, cells), so it would ship the name and drop the content.
+          this.unsynced = true
+          break
+        }
+        // the store splices at `at` when it is in range, else appends — mint
+        // the key between the neighbours the sheet will actually land between
+        const n = doc.sheets.length
+        const pos = typeof p.at === 'number' && p.at >= 0 && p.at <= n ? p.at : n
+        push(this.sheetIns(doc, p.sheet, pos))
+        break
+      }
+      case 'reorderSheets': {
+        this.diffOrder(p.order.map((id) => shNode(id)), DOC_NODE, push)
+        break
+      }
       default:
         // applySteps / refreshBinding (the store refuses both today), or a
         // patch op a future build minted. Never silently dropped: the session
@@ -1155,11 +1194,17 @@ export class DashSync {
     }
   }
 
-  /** Sheets are added by `replaceDoc` today (there is no addSheet patch), so
-   *  their ops are minted explicitly by the session's structural reconciler. */
-  sheetIns(doc: DashDoc, sheet: Sheet): InsOp {
+  /** A sheet insert. Minted by localOne's `setSheet` arm (with `insertAt`,
+   *  pre-apply) and called directly by the convergence rigs (post-apply). */
+  sheetIns(doc: DashDoc, sheet: Sheet, insertAt?: number): InsOp {
     const ids = doc.sheets.map((s) => shNode(s.id))
-    const at = doc.sheets.findIndex((s) => s.id === sheet.id)
+    let at = doc.sheets.findIndex((s) => s.id === sheet.id)
+    if (at < 0 && insertAt !== undefined) {
+      // PRE-apply (localOne): the sheet is not in the list yet, so make room
+      // for it where the store is about to splice it
+      at = Math.max(0, Math.min(insertAt, ids.length))
+      ids.splice(at, 0, shNode(sheet.id))
+    }
     const ord = this.keyAround(DOC_NODE, ids, at < 0 ? ids.length : at)
     const n = shNode(sheet.id)
     const o: InsOp = { ...this.stamp(), op: 'ins', n, ord, node: clone(sheet) }
@@ -1444,6 +1489,15 @@ export class DashSync {
     // superseded, exactly as a row insert supersedes writes to the row.
     const superseded = colBirth !== undefined && !newer(op.l, op.a, colBirth)
     const hasData = !!sheet?.data[op.col]
+    // The SHEET's (re)birth is a whole-node assignment too — an undone sheet
+    // delete re-inserts the sheet as its deleter saw it (docs/dash-collab.md
+    // §6.3) — so a write minted before it is superseded however late it
+    // arrives, and one minted after it that lands while the sheet is still
+    // dead HERE parks on the row and replays when the re-insert arrives
+    // (reconcileParked). Without either half, the cell's value depended on
+    // whether the write arrived before or after the undo.
+    const sheetBirth = this.births[shNode(op.sh)]
+    const sheetDead = !sheet && this.dead(shNode(op.sh))
     const live: number[] = []
     const liveV: unknown[] = []
     for (let i = 0; i < op.rids.length; i++) {
@@ -1451,6 +1505,12 @@ export class DashSync {
       const node = rowNode(op.sh, rid)
       const key = vKey(op.col)
       if (older(op.l, op.a, this.reg(node, key))) continue
+      if (sheetBirth && !newer(op.l, op.a, sheetBirth)) { this.setReg(node, key, [op.l, op.a]); continue }
+      if (sheetDead) {
+        this.setReg(node, key, [op.l, op.a])
+        ;(this.stash[node] ??= {})[key] = { v: clone(op.v[i]), r: [op.l, op.a] }
+        continue
+      }
       // The row's insert supersedes older writes ONLY into the columns it
       // carried; a write into any other column is untouched by it.
       const birth = this.births[node]
@@ -1590,7 +1650,12 @@ export class DashSync {
         this.setReg(n, key, [op.l, op.a])
         // a sheet insert is a whole-node assignment, `cells` included
         if (birth && !newer(op.l, op.a, birth)) continue
-        if (!sheet || this.dead(n)) continue
+        if (!sheet || this.dead(n)) {
+          // newer than every birth seen here, so a re-insert still in flight
+          // may not supersede it: park it for replayCvStash
+          if (this.dead(n)) (this.stash[n] ??= {})[key] = { v: clone(op.v[i]), r: [op.l, op.a] }
+          continue
+        }
         mask |= half
       }
       if (!mask) continue
@@ -1616,7 +1681,10 @@ export class DashSync {
       if (older(op.l, op.a, this.reg(n, cvZKey(axis, k)))) continue
       this.setReg(n, cvZKey(axis, k), [op.l, op.a])
       if (birth && !newer(op.l, op.a, birth)) continue
-      if (!sheet || this.dead(n)) continue
+      if (!sheet || this.dead(n)) {
+        if (this.dead(n)) (this.stash[n] ??= {})[cvZKey(axis, k)] = { v: op.v[i], r: [op.l, op.a] }
+        continue
+      }
       ;(axis === 'w' ? cols : rows)[k] = op.v[i]
       any = true
     }
@@ -2162,13 +2230,23 @@ export class DashSync {
     if (this.dead(node) || sheetGone) { this.drainPending(doc, node); return }
     if (isSheet) {
       const src = op.node as Sheet
-      const existing = doc.sheets.find((s) => s.id === src.id)
-      if (existing) {
-        this.assignNode(existing as unknown as Record<string, unknown>, src as unknown as Record<string, unknown>, node, stamp, SHEET_STRUCTURAL)
-      } else {
-        doc.sheets.push(clone(src))
-        this.replayStash(doc.sheets[doc.sheets.length - 1] as unknown as Record<string, unknown>, node, stamp)
+      // A newer insert over a LIVE copy is a delete-then-insert. Two people
+      // undoing their own concurrent deletes of one sheet each hold their own
+      // re-insert, and the winner's payload must replace the loser's CONTENT,
+      // not only its properties — assignNode skips the structural fields
+      // (SHEET_STRUCTURAL), so the loser kept its own cells. Parking first
+      // keeps every write newer than the winning re-insert (stashSheetCells,
+      // stashNode), and the replays below put exactly those back.
+      const at = doc.sheets.findIndex((s) => s.id === src.id)
+      if (at >= 0) {
+        this.stashNode(doc.sheets[at] as unknown as Record<string, unknown>, node)
+        this.stashSheetCells(doc.sheets[at])
+        doc.sheets.splice(at, 1)
+        delete this.rids[src.id]
       }
+      doc.sheets.push(clone(src))
+      this.replayCvStash(doc, src.id, stamp)
+      this.replayStash(doc.sheets[doc.sheets.length - 1] as unknown as Record<string, unknown>, node, stamp)
       const landed = doc.sheets.find((s) => s.id === src.id)
       if (landed && landed.kind === 'table') {
         // A payload can carry columns and rows that somebody else has already
@@ -2220,6 +2298,7 @@ export class DashSync {
         const i = doc.sheets.findIndex((s) => s.id === nodeSheet(node))
         if (i >= 0) {
           this.stashNode(doc.sheets[i] as unknown as Record<string, unknown>, node)
+          this.stashSheetCells(doc.sheets[i])
           doc.sheets.splice(i, 1)
           delete this.rids[nodeSheet(node)]
         }
@@ -2283,6 +2362,75 @@ export class DashSync {
         st[k] = node[k] === undefined ? { r: clone(r) } : { v: clone(node[k]), r: clone(r) }
       }
     }
+  }
+
+  /**
+   * Park the cell writes a dying sheet holds that a later re-insert might not
+   * supersede — those NEWER than the sheet's current birth (every future
+   * re-insert is newer still, so nothing older can ever come back).
+   *
+   * Why it is needed: an edit minted concurrently with a delete AND its undo
+   * can out-stamp the undo's re-insert. A replica that received the edit
+   * after the re-insert applied it to the restored sheet; one that held it
+   * when the delete arrived (its author, at least) lost it with the sheet.
+   * Parked here, it replays on the re-insert through the same gates
+   * (replayCvStash for a spreadsheet, reconcileParked for a dataset).
+   * O(registers in the sheet), and only on a sheet delete.
+   */
+  private stashSheetCells(sheet: Sheet): void {
+    const n = shNode(sheet.id)
+    const sb = this.births[n]
+    const fresh = (r: Reg | undefined): r is Reg => !!r && (!sb || regNewer(r, sb))
+    if (sheet.kind === 'canvas') {
+      for (const [k, r] of Object.entries(this.regs[n] ?? {})) {
+        if (!isCvKey(k) || !fresh(r)) continue
+        const addr = cvAddr(k)
+        const v = k[0] === 'w' ? sheet.cols?.[addr] ?? null
+          : k[0] === 'h' ? sheet.rows?.[addr] ?? null
+            : sheet.cells?.[addr] ?? null
+        ;(this.stash[n] ??= {})[k] = { v: clone(v), r: clone(r) }
+      }
+      return
+    }
+    if (sheet.kind !== 'table') return
+    const prefix = rowNode(sheet.id, 0).slice(0, -1)
+    for (const node of Object.keys(this.regs)) {
+      if (!node.startsWith(prefix)) continue
+      if (!Object.values(this.regs[node]).some((r) => fresh(r))) continue
+      this.stashRow(sheet, sheet.id, Number(nodeTail(node)))
+      const st = this.stash[node]
+      if (!st) continue
+      for (const k of Object.keys(st)) if (!fresh(st[k].r)) delete st[k]
+      if (!Object.keys(st).length) delete this.stash[node]
+    }
+  }
+
+  /**
+   * Replay spreadsheet writes parked while the sheet was dead here
+   * (applyCvCell / applyCvSize) that out-rank the re-insert now landing — the
+   * replicas that received them after the re-insert applied them directly.
+   * Entries that lost to the re-insert, or to a newer write, are dropped.
+   */
+  private replayCvStash(doc: DashDoc, sheetId: string, birth: Reg): void {
+    const n = shNode(sheetId)
+    const st = this.stash[n]
+    const sheet = canvasOf(doc, sheetId)
+    if (!st) return
+    for (const [k, ent] of Object.entries(st)) {
+      if (!isCvKey(k)) continue
+      delete st[k]
+      const r = this.reg(n, k)
+      if (!sheet || !r || !regNewer(r, birth) || cmpReg(ent.r, r) !== 0) continue
+      const addr = cvAddr(k)
+      if (k[0] === 'w' || k[0] === 'h') {
+        const v = (ent.v ?? null) as number | null
+        applyPatch(doc, { op: 'setCanvasSizes', sheet: sheetId, ...(k[0] === 'w' ? { cols: { [addr]: v } } : { rows: { [addr]: v } }) })
+      } else {
+        const merged = cvMerge(sheet.cells?.[addr], (ent.v ?? null) as CanvasCell | null, k[0] === 'g' ? 1 : 2)
+        applyPatch(doc, { op: 'setCanvasCells', sheet: sheetId, cells: { [addr]: clone(merged) } })
+      }
+    }
+    if (!Object.keys(st).length) delete this.stash[n]
   }
 
   /** replay dead-window property values that out-rank a resurrecting insert */
@@ -2373,6 +2521,10 @@ export class DashSync {
         // row was holding for a column that has since been (re)created belongs
         // to the creation, not to the row.
         const cb = this.births[colNode(sh, col)]
+        // ...and so does the SHEET's: a value parked before an undone sheet
+        // delete re-inserted the sheet belongs to the sheet as it was deleted.
+        const sb = this.births[shNode(sh)]
+        if (sb && !regNewer(st[k].r, sb)) { delete st[k]; continue }
         if (auth && cmpReg(st[k].r, auth) === 0 && !(cb && !regNewer(st[k].r, cb))) {
           dbg(node, `settle parked ${k} := ${JSON.stringify(st[k].v)}`)
           if (isVKey(k)) applyPatch(doc, { op: 'setCells', sheet: sh, col, rids: [rid], v: [clone(st[k].v ?? null)] })
@@ -2468,6 +2620,7 @@ export class DashSync {
       const s = doc.sheets[i]
       if (this.dead(shNode(s.id))) {
         this.stashNode(s as unknown as Record<string, unknown>, shNode(s.id))
+        this.stashSheetCells(s)
         doc.sheets.splice(i, 1)
         delete this.rids[s.id]
         res.changed = res.structure = true

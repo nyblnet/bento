@@ -574,8 +574,11 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   // and narrowing it must never remove it.
   console.log('an unmapped patch still raises the snapshot flag…')
   const A = new Replica('A')
-  const ops = A.state.local(A.doc, [{ op: 'setSheet', id: 'c9', sheet: { id: 'c9', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
-  ok(ops.length === 0 && A.state.unsynced, 'setSheet — which no arm handles — flags a whole-state snapshot')
+  // Adding, removing and moving a sheet are mapped now (ins/del/ord —
+  // scripts/test-dash-sheetsync.ts); REPLACING one in place is not, because an
+  // `ins` re-birth skips the sheet's structural fields.
+  const ops = A.state.local(A.doc, [{ op: 'setSheet', id: 'c2', sheet: { id: 'c2', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
+  ok(ops.length === 0 && A.state.unsynced, 'setSheet replacing a sheet — which no arm handles — flags a whole-state snapshot')
   A.state.unsynced = false
   A.state.local(A.doc, [{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { v: 'x' } } }])
   ok(!A.state.unsynced, 'and a handled spreadsheet patch does not')
