@@ -201,6 +201,137 @@ try {
   ok(await page.evaluate(() => { const d = window.bento.placeTable({ at: 'A13' }); return d.ok === false && d.problem === 'overlap' }),
     'a placement that would overlap a table is refused')
 
+  // ---- review findings: every OTHER way into a placed table's cells.
+  // Paste Special, the clip a copy takes, Text to Columns and ⌘B are built
+  // outside the grid; each once wrote (or read) the grid cell HIDDEN under the
+  // table, so the table never changed and content nobody saw rode out.
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const grid2 = {
+    id: 'grid', name: 'Grid', kind: 'canvas',
+    cells: {
+      C4: { f: '=1+1' }, C5: { v: 'SECRET' }, E6: { v: 'a,b' },
+      J11: { v: 20 }, H1: { f: '=SUM(Sales[Amount])' }, H2: { f: '=C6' },
+    },
+  }
+  const sales2 = {
+    id: 'sales', name: 'Sales', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [],
+    columns: [
+      { id: 'amount', name: 'Amount', type: 'number', w: 100 },
+      { id: 'qty', name: 'Qty', type: 'number', w: 100 },
+      { id: 'note', name: 'Note', type: 'text', w: 100 },
+    ],
+    data: { amount: { enc: 'raw', v: [10, 20, 30] }, qty: { enc: 'raw', v: [1, 2, 3] }, note: { enc: 'raw', v: ['p', 'q', 'x,y'] } },
+    placed: { on: 'grid', r: 2, c: 2 },
+  }
+  const sheet2 = { id: 'other', name: 'Sheet2', kind: 'canvas', cells: {} }
+  ok(await load([grid2, sales2, sheet2]), 'the second fixture loads (Grid, Sales placed on it, Sheet2)')
+  await page.locator('.dx-tab', { hasText: 'Grid' }).first().click()
+  await page.waitForTimeout(150)
+  const gcells = () => page.evaluate(() => window.bento.doc.sheets.find((s) => s.id === window.__gridId).cells)
+  const tdata = () => page.evaluate(() => {
+    const t = window.bento.doc.sheets.find((s) => s.id === 'sales')
+    return Object.fromEntries(Object.entries(t.data).map(([k, c]) => [k, c.v]))
+  })
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  const pick = async (a, b) => {
+    await page.locator(`.dg-cell[data-key="${a}"]`).click()
+    if (b) await page.locator(`.dg-cell[data-key="${b}"]`).click({ modifiers: ['Shift'] })
+    await page.waitForTimeout(60)
+  }
+  const pasteSpecial = async (id) => {
+    await page.keyboard.press(`${mod}+Shift+V`)
+    await page.waitForTimeout(100)
+    await page.locator(`.dx-pop button[data-a="${id}"]`).click()
+    await page.waitForTimeout(120)
+  }
+
+  // Paste Special ▸ Values INTO a placed cell writes the TABLE
+  await pick('J11')
+  await page.keyboard.press(`${mod}+C`)
+  await pick('C6')
+  await pasteSpecial('values')
+  ok((await tdata()).amount[2] === 20, `Paste Special ▸ Values at C6 wrote the table's Amount row 3 (${JSON.stringify((await tdata()).amount)})`)
+  ok(!('C6' in await gcells()), '…and wrote no hidden grid cell at C6')
+  ok(await text('C6') === '20' && await text('H1') === '50' && await text('H2') === '20',
+    `C6 shows 20; =SUM(Sales[Amount]) 50 and =C6 20 recompute (${await text('C6')}, ${await text('H1')}, ${await text('H2')})`)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(100)
+  ok((await tdata()).amount[2] === 30, 'one undo puts the table\'s 30 back')
+
+  // Copying INSIDE the table takes what the table SHOWS, not the hidden cells
+  await pick('C4', 'C5')
+  await page.keyboard.press(`${mod}+C`)
+  await pick('J20')
+  const tsv = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
+  ok(/^10\r?\n20/.test(tsv), `the system clipboard holds the table's 10 and 20 (${JSON.stringify(tsv)})`)
+  await page.evaluate((txt) => {
+    const dt = new DataTransfer()
+    dt.setData('text/plain', txt)
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true }))
+  }, tsv)
+  await page.waitForTimeout(120)
+  const g1 = await gcells()
+  ok(g1.J20?.v === 10 && g1.J20?.f === undefined && g1.J21?.v === 20,
+    `⌘V of that copy at J20 brings back 10 and 20 — not the hidden =1+1 (${JSON.stringify([g1.J20, g1.J21])})`)
+  await pick('L20')
+  await pasteSpecial('values')
+  const g2 = await gcells()
+  ok(g2.L20?.v === 10 && g2.L21?.v === 20, `Paste Special ▸ Values at L20 brings 10 and 20, not "SECRET" (${JSON.stringify([g2.L20, g2.L21])})`)
+  await pick('J24')
+  await pasteSpecial('formulas')
+  const g3 = await gcells()
+  ok(g3.J24?.f === undefined && g3.J24?.v === 10, `Paste Special ▸ Formulas carries no hidden formula out (${JSON.stringify(g3.J24)})`)
+
+  // ⌘B inside the table leaves the hidden cells alone; outside it still bolds
+  await pick('C4', 'D5')
+  await page.keyboard.press(`${mod}+B`)
+  await page.waitForTimeout(100)
+  const g4 = await gcells()
+  ok(!g4.C4?.bold && !('D4' in g4) && !g4.C5?.bold, `⌘B on C4:D5 writes no look onto the hidden grid cells (${JSON.stringify([g4.C4, g4.C5, g4.D4])})`)
+  await pick('A1')
+  await page.keyboard.press(`${mod}+B`)
+  await page.waitForTimeout(100)
+  ok((await gcells()).A1?.bold === true, 'CONTROL: ⌘B on A1, outside the table, bolds it')
+
+  // Text to Columns splits what the table SHOWS and writes the table
+  await pick('E6')
+  await page.keyboard.press(`${mod}+Shift+D`)
+  await page.waitForTimeout(150)
+  await page.locator('.dx-ask .dx-ask-in').first().press('Enter')
+  await page.waitForTimeout(150)
+  const g5 = await gcells()
+  const t5 = await tdata()
+  ok(t5.note[2] === 'x' && g5.F6?.v === 'y', `splitting E6 ("x,y") writes "x" to the table's Note and "y" to F6 (${JSON.stringify(t5.note)}, ${JSON.stringify(g5.F6)})`)
+  ok(g5.E6?.v === 'a,b', `…and the hidden grid cell E6 is untouched (${JSON.stringify(g5.E6)})`)
+
+  // Tabs: dragging past a placed table's (absent) tab moves what is on screen
+  const strip = () => page.$$eval('.dx-tab', (els) => els.map((e) => e.textContent.trim()))
+  const s0 = await strip()
+  ok(s0.length === 2 && /Grid/.test(s0[0]) && /Sheet2/.test(s0[1]), `the strip shows Grid and Sheet2 only (${JSON.stringify(s0)})`)
+  const tabBoxes = await page.$$eval('.dx-tab', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }))
+  const [b0, b1] = tabBoxes
+  await page.mouse.move(b0.x + 10, b0.y + b0.h / 2)
+  await page.mouse.down()
+  for (let x = b0.x + 10; x <= b1.x + b1.w - 2; x += 12) await page.mouse.move(x, b0.y + b0.h / 2)
+  await page.mouse.move(b1.x + b1.w - 2, b0.y + b0.h / 2)
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  const s1 = await strip()
+  ok(s1.length === 2 && /Sheet2/.test(s1[0]) && /Grid/.test(s1[1]), `dragging Grid past Sheet2 reorders the strip to Sheet2, Grid (${JSON.stringify(s1)})`)
+  const order = await page.evaluate(() => window.bento.doc.sheets.map((s) => s.name))
+  ok(order.indexOf('Sheet2') < order.indexOf('Grid'), `…and the document's order agrees (${JSON.stringify(order)})`)
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(150)
+  const s2 = await strip()
+  ok(/Grid/.test(s2[0]) && /Sheet2/.test(s2[1]), `one undo puts the strip back to Grid, Sheet2 (${JSON.stringify(s2)})`)
+  // a drag released off the pressed tab gets no click; the next real click must not be eaten
+  await page.locator('.dx-tab', { hasText: 'Sheet2' }).click()
+  await page.waitForTimeout(120)
+  const act = await page.evaluate(() => document.querySelector('.dx-tab-active, .dx-tab[aria-selected=true]')?.textContent ?? '')
+  ok(/Sheet2/.test(act), `the first click after a drag opens the tab it lands on (${act})`)
+  await page.locator('.dx-tab', { hasText: 'Grid' }).click()
+  await page.waitForTimeout(120)
+
   // ---- an old-format file: no `placed`, every table its own tab, unchanged
   const plainTable = { ...sales, id: 'plain', name: 'Plain' }
   delete plainTable.placed

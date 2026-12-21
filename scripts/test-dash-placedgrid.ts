@@ -38,14 +38,14 @@ registerHooks({
 
 const {
   placedHit, banded, ridOf, placedTextPatch, routeCanvasWrite, placedReader, placedExtent,
-  newPlacedTable, newTableName, tableNameProblem, coveredCells, placedList,
+  newPlacedTable, newTableName, tableNameProblem, coveredCells, placedList, routeCanvasPatches,
 } = await import('../dash/src/placedgrid.ts')
 const { coerceForColumn } = await import('../dash/src/grid.ts')
 const { applyPatch } = await import('../dash/src/store.ts')
 const { parseDoc } = await import('../dash/src/model.ts')
 const { recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts')
 const { parseRef } = await import('../dash/src/a1.ts')
-const { ACTIONS, actionApplies } = await import('../dash/src/tabs.ts')
+const { ACTIONS, actionApplies, stripIds, stripMovePatches } = await import('../dash/src/tabs.ts')
 const { isTab } = await import('../dash/src/placement.ts')
 const { DashSync, committable } = await import('../dash/src/sync/crdt.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
@@ -247,6 +247,56 @@ console.log('\ncollab: `placed` is one last-writer-wins register')
 function placedTextPatchOr(doc: DashDoc, a1: string, text: string): Patch[] {
   const r = placedTextPatch(hitAt(doc, a1)!, text, coerceForColumn)
   return 'patches' in r ? r.patches : []
+}
+
+console.log('\nwrites built outside the grid (Paste Special, Text to Columns, the Cell panel) are routed too')
+{
+  const doc = fixture()
+  const list = placedList(doc, 'g')
+  const other: Patch = { op: 'setSheet', sheet: 'x', props: { name: 'X' } } as never
+  // Paste Special ▸ Values at C5 and A1, as canvasPastePatches builds it (the
+  // hidden cell's look rides along — the value is what is routed)
+  const paste: Patch = { op: 'setCanvasCells', sheet: 'g', cells: { C5: { v: 99, bold: true } as never, A1: { v: 'pasted' } } }
+  const r = routeCanvasPatches(list, 'g', [paste, other], 'content', coerceForColumn)
+  ok(JSON.stringify(r.patches) === JSON.stringify([
+    { op: 'setCanvasCells', sheet: 'g', cells: { A1: { v: 'pasted' } } },
+    { op: 'setCells', sheet: 'sales', col: 'amount', rids: [2], v: [99] },
+    other,
+  ]), `a paste at C5 goes to the TABLE, A1 stays on the grid, others pass through (${JSON.stringify(r.patches)})`)
+  const d = clone(doc)
+  for (const p of r.patches.slice(0, 2)) applyPatch(d, p)
+  ok((table(d).data.amount as { v: unknown[] }).v[1] === 99 && !('C5' in grid(d).cells), 'applied: the table holds 99, no hidden grid cell C5 was written')
+  ok(computed(d, 'H1') === 139 && computed(d, 'H2') === 99, `…and =SUM(Sales[Amount]) and =C5 recompute (${computed(d, 'H1')}, ${computed(d, 'H2')})`)
+  // a formula pasted into the table is not taken (placedTextPatch's rule)
+  const f = routeCanvasPatches(list, 'g', [{ op: 'setCanvasCells', sheet: 'g', cells: { C4: { f: '=1+1' } } }], 'content', coerceForColumn)
+  ok(f.patches.length === 0 && f.dropped === 1, 'a formula pasted into a placed cell is dropped, not written under the table')
+  // a look (⌘B, a number format) is the table's own: dropped inside, kept outside
+  const look = routeCanvasPatches(list, 'g', [{ op: 'setCanvasCells', sheet: 'g', cells: { C3: { v: 'HIDDEN', bold: true } as never, D5: { v: 'ALSO HIDDEN', format: '0.00' } as never, A1: { v: 'outside', bold: true } as never } }], 'look', coerceForColumn)
+  ok(JSON.stringify(look.patches) === JSON.stringify([{ op: 'setCanvasCells', sheet: 'g', cells: { A1: { v: 'outside', bold: true } } }]) && look.dropped === 2,
+    `a look inside a table is dropped — the hidden cell's value is never re-written into the table (${JSON.stringify(look.patches)})`)
+  // another grid's cells are not this grid's tables'
+  const elsewhere: Patch = { op: 'setCanvasCells', sheet: 'other', cells: { C5: { v: 1 } } }
+  ok(JSON.stringify(routeCanvasPatches(list, 'g', [elsewhere], 'content', coerceForColumn).patches) === JSON.stringify([elsewhere]), 'CONTROL: a write to another grid is untouched')
+}
+
+console.log('\nthe tab strip: a move counted in tabs on screen, not in doc.sheets')
+{
+  const doc = fixture()
+  doc.sheets.push({ id: 's2', name: 'Sheet2', kind: 'canvas', cells: {} } as never)
+  // doc [Grid, Sales (placed on Grid), Sheet2]; the strip shows [Grid, Sheet2]
+  ok(JSON.stringify(stripIds(doc, 'g')) === '["g","s2"]', 'the strip leaves the placed table out')
+  ok(JSON.stringify(stripIds(doc, 'sales')) === '["g","sales","s2"]', '…except while it is the sheet on screen')
+  const after = (ps: Patch[]) => { const d = clone(doc); for (const p of ps) applyPatch(d, p); return d }
+  const drag = stripMovePatches(doc, 'g', stripIds(doc, 'g'), 2)
+  const d1 = after(drag)
+  ok(JSON.stringify(stripIds(d1, 'g')) === '["s2","g"]', `dragging Grid past Sheet2 shows Sheet2, Grid (${JSON.stringify(d1.sheets.map((s) => s.id))})`)
+  ok(stripMovePatches(doc, 'g', stripIds(doc, 'g'), 1).length === 0 && stripMovePatches(doc, 'g', stripIds(doc, 'g'), 0).length === 0,
+    'a drop back in its own gap writes nothing (no invisible swap with the placed table)')
+  const back = after(stripMovePatches(doc, 's2', stripIds(doc, 'g'), 0))
+  ok(JSON.stringify(stripIds(back, 'g')) === '["s2","g"]', 'dragging Sheet2 to the front shows Sheet2, Grid')
+  // Move right (the menu) is a drop two gaps on: never a swap with the hidden table
+  const nudge = after(stripMovePatches(doc, 'g', stripIds(doc, 'g'), 0 + 2))
+  ok(JSON.stringify(stripIds(nudge, 'g')) === '["s2","g"]', 'Move right on Grid moves it past Sheet2, the next tab on screen')
 }
 
 console.log('\n100k rows: a painted window stays cheap')
