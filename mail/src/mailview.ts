@@ -40,6 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { mountLayout, rowHeight } from './layout.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -419,6 +420,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         const chip = el('span', 'mv-chip', l.name);
         chip.style.setProperty('--c', hex(l.color) || 'var(--muted)');
         snip.append(chip);
+        snip.classList.add('mv-row-snip-labels');
       }
     }
     snip.append(el('span', 'mv-row-sniptext', last.sum.snippet));
@@ -503,9 +505,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (target.closest('.mv-star')) { toggleStar(th); return; }
     openThread(th);
   });
-  rowsBox.addEventListener('scroll', () => {
-    if (limit < rows.length && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - 600) grow();
-  }, { passive: true });
+  // Grow the window while fewer than AHEAD rows are left below the fold. Rows
+  // are as tall as the viewer's density and preview lines make them: measured.
+  const AHEAD = 10;
+  function fill() {
+    let n = 0;
+    while (limit < rows.length && n++ < 50 && rowsBox.scrollTop + rowsBox.clientHeight > rowsBox.scrollHeight - rowHeight(rowsBox) * AHEAD) grow();
+  }
+  rowsBox.addEventListener('scroll', fill, { passive: true });
 
   let searchTimer = 0;
   function runSearch() {
@@ -620,6 +627,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       return;
     }
     cursorMsg = openMsg = last.id;
+    listTop = rowsBox.scrollTop;
     setPane('reader');
     renderReader();
     paintMarks();
@@ -629,11 +637,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (unread.length) setFlags(unread, { seen: true }, t('Mark read'));
   }
 
+  // Where the list was when a conversation took its place (reading pane off,
+  // or a phone): a hidden list forgets its scroll position.
+  let listTop = 0;
   function closeThread() {
     openMsg = '';
     setPane('list');
     renderReader();
     paintMarks();
+    if (!rowsBox.scrollTop && listTop) rowsBox.scrollTop = listTop;
+    revealCursor();
   }
 
   // ───────────────────────────────────────────────────────────── actions
@@ -904,6 +917,12 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const th = rows[i];
     cursorMsg = th.items[th.items.length - 1].msg.id;
     paintMarks();
+    revealCursor();
+  }
+
+  function revealCursor() {
+    const th = cursorThread();
+    if (!th) return;
     const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(th.id) : th.id.replace(/["\\]/g, '\\$&');
     rowsBox.querySelector(`.mv-row[data-key="${esc}"]`)?.scrollIntoView({ block: 'nearest' });
   }
@@ -932,6 +951,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   buildToolbar();
   refresh();
+  // the viewer's layout: rows change height with it, so refill and keep the cursor in view
+  mountLayout(view, listPane, { changed: () => { fill(); revealCursor(); } });
 
   // Keys are commands (commands.ts): the keyboard, the shortcut sheet and the
   // tooltips all read this list.

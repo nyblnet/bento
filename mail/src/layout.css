@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the viewer's layout (layout.ts): reading pane right, bottom or
+   off; comfortable or compact rows; none, one or two preview lines.
+
+   Density and preview lines hold everywhere. The reading-pane choice and the
+   splitter hold only in a window wide enough for two panes: a narrow window
+   keeps mailview.css's one pane at a time. */
+
+/* ── density and preview lines: the row's spacing as custom properties ── */
+.mv { --mv-row-pad: 9px; --mv-row-gap: 2px; --mv-star-top: 16px; }
+.mv[data-density="compact"] { --mv-row-pad: 4px; --mv-row-gap: 0px; --mv-star-top: 4px; }
+.mv[data-density="compact"][data-preview="2"] { --mv-star-top: 10px; }
+.mv[data-preview="0"] { --mv-star-top: 6px; }
+.mv[data-preview="0"][data-density="compact"] { --mv-star-top: 1px; }
+.mv .mv-row { padding-block: var(--mv-row-pad); }
+.mv .mv-row-main { gap: var(--mv-row-gap); }
+.mv .mv-star { margin-top: var(--mv-star-top); }
+.mv[data-density="compact"] .mv-row-subject { font-size: 13px; }
+
+/* no preview: the snippet goes; label chips stay, on their own line */
+.mv[data-preview="0"] .mv-row-sniptext { display: none; }
+.mv[data-preview="0"] .mv-row-snip:not(.mv-row-snip-labels) { display: none; }
+/* two lines: every row keeps room for both, so rows stay one height */
+.mv[data-preview="2"] .mv-row-snip { align-items: flex-start; }
+.mv[data-preview="2"] .mv-row-sniptext {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4; height: 2.8em;
+}
+
+/* ── the splitter: drawn as a line on hover and focus ──────────────────── */
+.mv-split { display: none; }
+
+@media (min-width: 800px) {
+  .mv { --mv-side-w: 212px; --mv-list-def: minmax(300px, 384px); }
+  .mv > .mv-list { position: relative; }
+
+  /* right: the list beside the reader, its width remembered once dragged */
+  .mv {
+    grid-template-columns: var(--mv-side-w)
+      var(--mv-list-w, var(--mv-list-def)) minmax(0, 1fr);
+  }
+
+  .mv-split {
+    display: block; position: absolute; z-index: 6; touch-action: none;
+    inset-block: 0; inset-inline-end: -4px; width: 8px; cursor: col-resize; outline: 0;
+  }
+  .mv-split[hidden] { display: none; }
+  .mv-split::after {
+    content: ''; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px;
+    background: var(--blue); opacity: 0; transition: opacity .12s;
+  }
+  .mv-split:hover::after, .mv-split:focus-visible::after, .mv-split.mv-split-drag::after { opacity: 1; }
+
+  /* bottom: the list above, the reader under it */
+  .mv[data-reading="bottom"] {
+    grid-template-columns: var(--mv-side-w) minmax(0, 1fr);
+    grid-template-rows: clamp(120px, var(--mv-list-h, 42%), calc(100% - 160px)) minmax(0, 1fr);
+  }
+  .mv[data-reading="bottom"] > .mv-side { grid-column: 1; grid-row: 1 / span 2; }
+  .mv[data-reading="bottom"] > .mv-list { grid-column: 2; grid-row: 1; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .mv[data-reading="bottom"] > .mv-read { grid-column: 2; grid-row: 2; }
+  .mv[data-reading="bottom"] .mv-split {
+    inset-block: auto -4px; inset-inline: 0; width: auto; height: 8px; cursor: row-resize;
+  }
+  .mv[data-reading="bottom"] .mv-split::after { inset-block: 3px auto; inset-inline: 0; width: auto; height: 2px; }
+
+  /* off: the list takes the width; an open conversation takes its place */
+  .mv[data-reading="off"] { grid-template-columns: var(--mv-side-w) minmax(0, 1fr); }
+  .mv[data-reading="off"] > .mv-list { border-inline-end: 0; }
+  .mv[data-reading="off"]:not([data-pane="reader"]) > .mv-read { display: none; }
+  .mv[data-reading="off"][data-pane="reader"] > .mv-list { display: none; }
+  .mv[data-reading="off"] .mv-toolbar > .mv-narrow-only { display: inline-flex; }
+}
+
+@media (min-width: 800px) and (max-width: 1100px) {
+  .mv { --mv-side-w: 180px; --mv-list-def: minmax(260px, 320px); }
+}

@@ -18677,3 +18677,16 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: the layout is viewer state, global, and the list measures its rows
+
+- **Where it lives.** The reading pane (right, bottom, off), density (comfortable, compact), preview lines (0, 1,
+  2) and the splitter's size are viewer preferences in localStorage under global keys (`bento-mail-reading-pane`,
+  `bento-mail-density`, `bento-mail-preview-lines`, `bento-mail-list-width`, `bento-mail-list-height`), never in
+  the document and never an undo step. Global, not per docId: a layout is how a person reads mail. `mail/src/layout.ts`
+  owns them; Preferences shows them live.
+- **The list assumes no row height.** Rows change height with density and preview lines, so anything that
+  needs one (the list's window growth today; a future virtual list) measures a drawn row (`rowHeight()`), never a
+  constant. Rows within one setting are one height (two preview lines reserve both lines).
+- **A phone-width window (< 800px) ignores the reading-pane choice**: one pane at a time, as before. Off reuses
+  the same `data-pane` list/reader switch at any width.
