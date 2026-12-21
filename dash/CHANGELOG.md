@@ -16,6 +16,24 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A new workbook shows you the product, in your language.** An empty file
+  now opens a small sales pipeline that uses everything dash does: a
+  **Pipeline** dataset of 24 deals (a column formula, a totals row that
+  follows the filter, a Stage validation list, a highlight and a data bar,
+  and a comment thread on the biggest deal); a **Welcome** spreadsheet that
+  sums across into it and lists ten things to try, each one a click on this
+  workbook; a **By region** pivot whose grand total is the dataset's; a
+  stored **dashboard** of KPIs, a bar, a pie and a table that filter each
+  other; and a four-step **story**. Sheet names, columns, stages, the tour
+  and the story's captions are written in the reader's language when the
+  file is created, and the formulas that name a translated sheet still add
+  up. It boots as fast as a one-cell workbook.
+- **Clicking a dashboard bar filters.** Clicking ON a bar did nothing — the
+  bar sat over its click target — and only the empty space above it worked.
+- **A comment marker is no longer a Tab stop.** Tab at a dataset's last
+  column landed on a comment marker rows away instead of leaving the grid;
+  the comments pill still lists every thread for the keyboard.
+
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
