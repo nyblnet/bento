@@ -487,6 +487,22 @@ function scanDoc(
       if (typeof b.type === 'string' && CODE_TYPES.has(b.type)) continue
       const html = typeof b.html === 'string' ? b.html : ''
       if (!html) continue
+      // THE SAME "DEFINITELY NOT HERE", ASKED BEFORE THE DECODE when nothing
+      // needs decoding. Without an `&` there is no entity, so every run of the
+      // decoded text below is a verbatim slice of this html and the runs are
+      // joined only by U+0000, which no name contains: a name in the text is
+      // a name in the html. (The case fold agrees too — the only
+      // context-sensitive one, final sigma, sees a non-letter after a run in
+      // both: the `<` here, U+0000 or the end there.) With an `&` it falls
+      // through to the decoded probe below, which is the reason that probe
+      // exists. On a 5,000-page space this skipped the decode for nearly
+      // every block, and the decode was most of opening a page.
+      if (probe && !html.includes('&')) {
+        const lc = html.toLowerCase()
+        let maybe = false
+        for (const q of probe) if (lc.includes(q)) { maybe = true; break }
+        if (!maybe) continue
+      }
       const { text, runs } = scanRuns(html)
       if (!text) continue
       // The pre-filter may only ever say "definitely not here", so it runs on

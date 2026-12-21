@@ -72,6 +72,8 @@ import { readerNav, readingCopy } from './reading.ts'
 import { ICONS, type IconName } from './icons'
 import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './menus.ts'
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
+import { modalOpen } from './modal.ts'
+import { windowRows, VIRTUAL_MIN, type TreeWindow } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
 import { createPanel, type Panel } from '../../kernel/src/ui/panel.ts'
@@ -1009,62 +1011,16 @@ export class Editor {
     this.sidebar.append(head)
 
     const list = el('ul', 'sp-tree')
-    for (const { page, depth } of s.tree()) {
-      if (page.archived) continue
-      const li = document.createElement('li')
-      li.style.paddingInlineStart = `${depth * 14}px`
-      const a = document.createElement('a')
-      a.href = `#p/${page.id}`
-      const here = page.id === s.pageId
-      a.className = 'sp-treelink' + (here ? ' sp-here' : '')
-      // WEIGHT IS NOT AN ANNOUNCEMENT. sp-here says "you are here" in 600
-      // against 400, which a sighted reader gets for free and a screen reader
-      // is told nothing about — the tree reads as a flat list of links with no
-      // indication of which one you are on. aria-current is the one attribute
-      // that carries it.
-      if (here) a.setAttribute('aria-current', 'page')
-      const ico = el('span', 'sp-tree-ico')
-      ico.innerHTML = pageIcon(page.icon)
-      const label = document.createElement('span')
-      label.textContent = this.pageLabel(page)
-      a.append(ico, label)
-      // who else is reading this page. A space is a TREE, so "where is
-      // everyone" is a question about pages, not about carets — this is the
-      // spaces answer to the cursors slides paints on its canvas.
-      const dots = this.collab?.dotsFor(page.id)
-      if (dots) a.append(dots)
-      // Unresolved threads badge the page they are on: the tree is the only
-      // place you can see that another page is waiting on you.
-      const badge = commentBadge(unresolvedOn(page))
-      if (badge) a.append(badge)
-      a.draggable = true
-      a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(page.id); this.closeDrawer() })
-      a.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/bento-page', page.id))
-      a.addEventListener('dragover', (e) => {
-        // a sidebar row accepts PAGES; a card dragged over it lit up and
-        // promised a nesting it would never perform
-        if (!e.dataTransfer?.types.includes('text/bento-page')) return
-        e.preventDefault(); a.classList.add('sp-drop')
-      })
-      a.addEventListener('dragleave', () => a.classList.remove('sp-drop'))
-      a.addEventListener('drop', (e) => {
-        e.preventDefault(); a.classList.remove('sp-drop')
-        const moved = e.dataTransfer?.getData('text/bento-page')
-        if (moved && moved !== page.id) this.reparentPage(moved, page.id)
-      })
-      const more = document.createElement('button')
-      more.className = 'sp-rowmore'
-      more.type = 'button'
-      more.innerHTML = ICONS.more
-      more.title = t('Page options')
-      more.setAttribute('aria-label', t('Page options'))
-      more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.openPageMenu(page.id, more) })
-      a.append(more)
-
-      li.append(a)
-      list.append(li)
+    // Archived pages are drawn below, in their own section.
+    const rows = s.tree().filter((r) => !r.page.archived)
+    // A big space draws only the rows in view (treeview.ts); a small one draws
+    // every row, exactly as before.
+    this.treeWin?.destroy()
+    this.treeWin = null
+    if (rows.length < VIRTUAL_MIN) {
+      for (const { page, depth } of rows) list.append(this.treeRow(page, depth))
+      if (!list.childElementCount) list.append(el('li', 'sp-side-empty', t('No pages yet')))
     }
-    if (!list.childElementCount) list.append(el('li', 'sp-side-empty', t('No pages yet')))
     this.sidebar.append(list)
 
     // Archived pages are OUT OF THE WAY, never invisible: they are still
@@ -1111,12 +1067,84 @@ export class Editor {
 
     // dropping on the empty area below the tree makes a page top-level again
     list.addEventListener('dragover', (e) => e.preventDefault())
-    this.sidebar.addEventListener('drop', (e) => {
-      if ((e.target as HTMLElement).closest('.sp-treelink')) return
-      e.preventDefault()
-      const moved = e.dataTransfer?.getData('text/bento-page')
-      if (moved) this.reparentPage(moved, '')
+    // ONCE per sidebar element. This was added on every paint, and the sidebar
+    // outlives its paints — so after a dozen page switches one drop re-parented
+    // the page a dozen times: a dozen commits, a dozen undo steps.
+    if (this.sideDropOn !== this.sidebar) {
+      this.sideDropOn = this.sidebar
+      this.sidebar.addEventListener('drop', (e) => {
+        if ((e.target as HTMLElement).closest('.sp-treelink')) return
+        e.preventDefault()
+        const moved = e.dataTransfer?.getData('text/bento-page')
+        if (moved) this.reparentPage(moved, '')
+      })
+    }
+
+    // The window goes on last, once everything below the list is in place, so
+    // the first measurement sees the sidebar as it will stay.
+    if (rows.length >= VIRTUAL_MIN) {
+      this.treeWin = windowRows(list, this.sidebar, rows.length, (i) => this.treeRow(rows[i].page, rows[i].depth))
+    }
+  }
+  private sideDropOn: HTMLElement | null = null
+  /** the page list's window, when it is drawn windowed (treeview.ts) */
+  private treeWin: TreeWindow | null = null
+
+  /** One row of the page list: the link, its icon, presence, badge and ⋯. */
+  private treeRow(page: Page, depth: number): HTMLLIElement {
+    const s = this.store
+    const li = document.createElement('li')
+    li.style.paddingInlineStart = `${depth * 14}px`
+    const a = document.createElement('a')
+    a.href = `#p/${page.id}`
+    const here = page.id === s.pageId
+    a.className = 'sp-treelink' + (here ? ' sp-here' : '')
+    // WEIGHT IS NOT AN ANNOUNCEMENT. sp-here says "you are here" in 600
+    // against 400, which a sighted reader gets for free and a screen reader
+    // is told nothing about — the tree reads as a flat list of links with no
+    // indication of which one you are on. aria-current is the one attribute
+    // that carries it.
+    if (here) a.setAttribute('aria-current', 'page')
+    const ico = el('span', 'sp-tree-ico')
+    ico.innerHTML = pageIcon(page.icon)
+    const label = document.createElement('span')
+    label.textContent = this.pageLabel(page)
+    a.append(ico, label)
+    // who else is reading this page. A space is a TREE, so "where is
+    // everyone" is a question about pages, not about carets — this is the
+    // spaces answer to the cursors slides paints on its canvas.
+    const dots = this.collab?.dotsFor(page.id)
+    if (dots) a.append(dots)
+    // Unresolved threads badge the page they are on: the tree is the only
+    // place you can see that another page is waiting on you.
+    const badge = commentBadge(unresolvedOn(page))
+    if (badge) a.append(badge)
+    a.draggable = true
+    a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(page.id); this.closeDrawer() })
+    a.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/bento-page', page.id))
+    a.addEventListener('dragover', (e) => {
+      // a sidebar row accepts PAGES; a card dragged over it lit up and
+      // promised a nesting it would never perform
+      if (!e.dataTransfer?.types.includes('text/bento-page')) return
+      e.preventDefault(); a.classList.add('sp-drop')
     })
+    a.addEventListener('dragleave', () => a.classList.remove('sp-drop'))
+    a.addEventListener('drop', (e) => {
+      e.preventDefault(); a.classList.remove('sp-drop')
+      const moved = e.dataTransfer?.getData('text/bento-page')
+      if (moved && moved !== page.id) this.reparentPage(moved, page.id)
+    })
+    const more = document.createElement('button')
+    more.className = 'sp-rowmore'
+    more.type = 'button'
+    more.innerHTML = ICONS.more
+    more.title = t('Page options')
+    more.setAttribute('aria-label', t('Page options'))
+    more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.openPageMenu(page.id, more) })
+    a.append(more)
+
+    li.append(a)
+    return li
   }
 
   /** Re-parent a page, refusing a move that would make it its own ancestor. */
@@ -1436,25 +1464,11 @@ export class Editor {
    * OUTSIDE the text column so they never reflow the prose, and only appear on
    * hover so a page at rest is just the writing.
    */
-  private addGutter(node: HTMLElement, blockId: string): void {
-    const g = el('div', 'sp-gutter')
-    const add = document.createElement('button')
-    // Named, because a phone drops it: there is only room for ONE control in a
-    // 44px margin, and "Add below" is the second item of the grip's own menu.
-    add.className = 'sp-ghost sp-ghost-add'
-    add.type = 'button'
-    add.innerHTML = ICONS.plus
-    add.title = t('Add a block below')
-    add.setAttribute('aria-label', t('Add a block below'))
+  private addGutter(node: HTMLElement, blockId: string, mold: HTMLElement): void {
+    const g = mold.cloneNode(true) as HTMLElement
+    const add = g.firstElementChild as HTMLButtonElement
+    const grip = g.lastElementChild as HTMLButtonElement
     add.addEventListener('click', () => this.insertAfter(blockId))
-
-    const grip = document.createElement('button')
-    grip.className = 'sp-ghost'
-    grip.type = 'button'
-    grip.draggable = true
-    grip.innerHTML = ICONS.grip
-    grip.title = t('Drag to move, click for block options')
-    grip.setAttribute('aria-label', t('Block options'))
     grip.addEventListener('click', () => this.openBlockMenu(blockId, grip))
     grip.addEventListener('dragstart', (e) => {
       e.dataTransfer?.setData('text/bento-block', blockId)
@@ -1480,8 +1494,34 @@ export class Editor {
       if (moved && moved !== blockId) this.moveBlock(moved, blockId)
     })
 
-    g.append(add, grip)
     node.prepend(g)
+  }
+
+  /**
+   * The gutter's markup, built once per paint and cloned per block. Building
+   * it per block parsed two SVG icons per block — 4,000 parses to draw a
+   * 2,000-block page — for markup that is the same every time.
+   */
+  private gutterMold(): HTMLElement {
+    const g = el('div', 'sp-gutter')
+    const add = document.createElement('button')
+    // Named, because a phone drops it: there is only room for ONE control in a
+    // 44px margin, and "Add below" is the second item of the grip's own menu.
+    add.className = 'sp-ghost sp-ghost-add'
+    add.type = 'button'
+    add.innerHTML = ICONS.plus
+    add.title = t('Add a block below')
+    add.setAttribute('aria-label', t('Add a block below'))
+
+    const grip = document.createElement('button')
+    grip.className = 'sp-ghost'
+    grip.type = 'button'
+    grip.draggable = true
+    grip.innerHTML = ICONS.grip
+    grip.title = t('Drag to move, click for block options')
+    grip.setAttribute('aria-label', t('Block options'))
+    g.append(add, grip)
+    return g
   }
 
   private insertAfter(blockId: string): void {
@@ -2747,8 +2787,11 @@ export class Editor {
       this.paintTreeSoon()
     })
 
-    for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
-      if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
+    if (!s.readOnly && !this.reading) {
+      const mold = this.gutterMold()
+      for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
+        this.addGutter(node, node.dataset.blockId!, mold)
+      }
     }
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
@@ -3662,7 +3705,7 @@ export class Editor {
     // scrim (and saved that to the reader's preferences), `?` stacked the
     // shortcut sheet on top of About, and ⌘Z would have undone the page
     // underneath. The dialog's own handler still runs; this one stands down.
-    if (document.querySelector('[aria-modal="true"]')) return
+    if (modalOpen(this.root)) return
 
     // ⌘K IS TWO COMMANDS, decided by whether anything is selected — the same
     // split Notion and Confluence make, and the reason it is not a second
@@ -4135,6 +4178,7 @@ export class Editor {
     const view = openGraphView({
       doc: this.store.doc,
       index: this.store.index,
+      tags: this.store.tags,
       currentId: this.store.pageId,
       open: (id) => { close(); this.store.goToPage(id); this.repaint() },
       close,
