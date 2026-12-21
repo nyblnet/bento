@@ -26,12 +26,15 @@ What this slice does not have yet, stated plainly:
 - **No live collaboration.** The model is shaped for the shared sync engine
   (flat properties, one item array per page), but no session is wired up. A
   drawing is edited by one person at a time.
-- **One importer, draw.io's, and no exporter to it.** Labels become plain
-  text; pictures, links, data fields, gradients and hidden layers are left
-  out; a shape this app does not have becomes a rectangle. The app lists all
-  of it after an import. Nothing else is imported: "Replace from JSON" takes
-  a `bento/draw` document. The reader has only been tried on files written by
-  hand in draw.io's format, never yet on one saved by draw.io itself.
+- **Two importers, draw.io's and Excalidraw's, and no exporter to either.**
+  Labels become plain text; pictures, links, data fields, gradients and
+  hidden layers are left out; a shape this app does not have becomes a
+  rectangle. From Excalidraw, freehand lines, embedded pages and groups are
+  left out too, and its hand-drawn look is drawn clean. The app lists all of
+  it after an import. Nothing else is imported: "Replace from JSON" takes a
+  `bento/draw` document. Both readers have only been tried on files written
+  by hand in their formats, never yet on one saved by draw.io or Excalidraw
+  themselves.
 - **Older drawings keep their older lines.** Under rule set 1, connectors run
   through shapes and meet a turned shape at its upright outline. "Re-route
   the connectors" moves a drawing to rule set 2. Frames cannot be turned.

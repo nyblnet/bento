@@ -67,6 +67,15 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//  AB. EXCALIDRAW. A .excalidraw file chosen from the menu adds a page in one
+//      undo step and leaves the open page alone; bound text is its box's
+//      label, as text; the arrow is glued at both ends and, measured on
+//      screen, runs between the shapes it joins; what was lost is listed as
+//      text, and closing the list gives the keyboard back to the canvas. A
+//      library lands on the open page, side by side and selected. Excalidraw's
+//      clipboard JSON pasted here is shapes in the middle of the view, glued,
+//      one undo; a paste that lost only its look says so in a word. Damaged
+//      input changes nothing. No address in any of it is asked for.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -123,6 +132,10 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//   AB. in excalidraw-ui.ts: push the page or the items without the store's
+//      change -> AB goes red (one undo does not take it back); drop the
+//      canvas.root.focus() before the list opens -> AB goes red; in main.ts,
+//      skip excalidraw.paste -> AB goes red (sticky notes, not shapes).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -202,7 +215,9 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // a section's letters are what comes before its first dot: 'AB. …' is AB
+  const id = name.slice(0, name.indexOf('.'))
+  const runs = (ONLY ? ONLY.includes(id) : true) && (!WEBKIT || 'JNOP'.includes(id))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1789,6 +1804,149 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+  // ──────────────────────────────────────────────── AB. Excalidraw import
+  if (section('AB. Excalidraw import')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const doc = () => p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; return d })
+    const choose = async (name, text) => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.bkm-item', { hasText: 'Import from Excalidraw…' }).click()])
+      await chooser.setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) })
+    }
+    const X = (type, id, over = {}) => ({
+      id, type, x: 0, y: 0, width: 160, height: 80, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid',
+      strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, isDeleted: false,
+      boundElements: null, link: null, locked: false, ...over,
+    })
+    const HOSTILE = '<img src=https://example.test/t.png onerror=window.__pwned=1>'
+    const A = 'https://example.test/'
+    const scene = (dx = 0) => [
+      X('rectangle', 'r', { x: dx, y: 0, backgroundColor: `url(${A}bg)`, strokeColor: `url(${A}s)`, link: `javascript:window.__pwned=2`, boundElements: [{ id: 'rt', type: 'text' }, { id: 'a', type: 'arrow' }] }),
+      X('text', 'rt', { x: dx + 20, y: 25, width: 120, height: 25, text: `Start${HOSTILE}`, originalText: `Start${HOSTILE}`, fontSize: 20, fontFamily: 5, textAlign: 'center', verticalAlign: 'middle', containerId: 'r' }),
+      X('ellipse', 'o', { x: dx + 400, y: 0, width: 140, height: 80, backgroundColor: '#ffc9c9', boundElements: [{ id: 'a', type: 'arrow' }] }),
+      X('arrow', 'a', { x: dx + 162, y: 40, width: 236, height: 0, points: [[0, 0], [236, 0]], startBinding: { elementId: 'r', focus: 0, gap: 2 }, endBinding: { elementId: 'o', focus: 0, gap: 2 }, startArrowhead: null, endArrowhead: 'arrow', elbowed: false }),
+    ]
+    const FILE = JSON.stringify({
+      type: 'excalidraw', version: 2, source: 'https://excalidraw.com',
+      elements: [...scene(), X('image', 'i', { x: 700, fileId: 'f', status: 'saved' })],
+      appState: { viewBackgroundColor: '#ffffff' }, files: { f: { mimeType: 'image/png', id: 'f', dataURL: `data:image/png;base64,AAAA` } },
+    })
+    const before = await doc()
+    const imgs0 = await p.evaluate(() => document.querySelectorAll('img').length)
+    await choose('Flow.excalidraw', FILE)
+    await p.waitForSelector('.bkd-card .d-lost')
+    await frames(p)
+    const after = await doc()
+    const got = await p.evaluate(() => {
+      const page = window.bento.store.page
+      return {
+        name: page.name, shapes: page.shapes, mounted: document.querySelectorAll('.d-world .d-item').length,
+        imgs: document.querySelectorAll('img').length, pwned: window.__pwned ?? null,
+        lost: [...document.querySelectorAll('.d-lost li')].map((n) => n.textContent),
+        // every attribute on the canvas but a name read aloud, which is the
+        // label's own words, as text
+        attrs: [...document.querySelectorAll('.d-world *')].flatMap((n) => [...n.attributes].filter((a) => a.name !== 'aria-label').map((a) => `${a.name}=${a.value}`)).join(' '),
+      }
+    })
+    const rect = got.shapes.find((s) => s.kind === 'rect'), oval = got.shapes.find((s) => s.kind === 'ellipse'), edge = got.shapes.find((s) => s.kind === 'edge')
+    ok(after.pages.length === before.pages.length + 1 && isDeepStrictEqual(after.pages[0], before.pages[0]) && after.docId === before.docId,
+      `the file adds a page and leaves the open page and the docId alone (${after.pages.length} pages)`)
+    ok(got.name === 'Flow' && got.mounted === 3 && rect?.text === `Start${HOSTILE}` && edge?.from.el === rect.id && edge?.to.el === oval?.id,
+      `the new page is open with its three items drawn, the bound text is the box's label (as text), and the arrow is glued at both ends (${got.mounted} nodes)`)
+    ok(got.imgs === imgs0 && got.pwned === null && !/example\.test|javascript:/.test(got.attrs + JSON.stringify(got.shapes.map((s) => ({ ...s, text: '' })))) && requests.length === 0,
+      `nothing in it became an element, ran, or was asked for (img ${imgs0} → ${got.imgs}, requests ${JSON.stringify(requests)}; ${(got.attrs.match(/.{0,60}(?:example\.test|javascript:).{0,20}/g) ?? []).join(' | ')})`)
+    ok(got.lost.some((x) => /picture/.test(x)) && got.lost.some((x) => /link/.test(x)) && got.lost.some((x) => /colour/.test(x)) && got.lost.some((x) => /Excalifont/.test(x)),
+      `what was lost is listed as text (${JSON.stringify(got.lost)})`)
+    // geometry, measured: the shapes are where the model says, and the drawn
+    // line runs between them
+    const geo = await p.evaluate(([r, o, e]) => {
+      const c = window.bento.canvas
+      // the line's own path: its node also holds the tip and the room around it
+      const box = (id, path) => { let n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id); if (path) n = n?.querySelector('path'); const b = n?.getBoundingClientRect(); return b && { x: b.x, y: b.y, w: b.width, h: b.height } }
+      const root = c.root.getBoundingClientRect()
+      const at = (pt) => { const s = c.toScreen(pt); return { x: root.left + s.x, y: root.top + s.y } }
+      return { r: box(r.id), o: box(o.id), e: box(e.id, true), rTL: at({ x: r.x, y: r.y }), rBR: at({ x: r.x + r.w, y: r.y + r.h }), oTL: at({ x: o.x, y: o.y }) }
+    }, [rect, oval, edge])
+    ok(near(geo.r.x, geo.rTL.x, 3) && near(geo.r.y, geo.rTL.y, 3) && near(geo.r.x + geo.r.w, geo.rBR.x, 3) && near(geo.o.x, geo.oTL.x, 3)
+      && geo.e.x >= geo.r.x + geo.r.w - 4 && geo.e.x + geo.e.w <= geo.o.x + 4 && geo.e.w > (geo.o.x - (geo.r.x + geo.r.w)) * 0.8,
+      `measured on screen, the box and the ellipse are where the model puts them, and the line spans the gap between them (${JSON.stringify(geo)})`)
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await frames(p)
+    ok(await p.evaluate(() => document.activeElement === window.bento.canvas.root), 'closing the list gives the keyboard back to the canvas')
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok(isDeepStrictEqual((await doc()).pages, before.pages), 'one undo takes the whole import back')
+
+    // a library: its items on the open page, side by side, selected; one undo
+    const LIB = JSON.stringify({ type: 'excalidrawlib', version: 2, source: 'https://excalidraw.com', libraryItems: [
+      { id: 'l1', status: 'published', created: 1, elements: [X('diamond', 'd', { x: 5000, y: 5000, roughness: 0, fontFamily: 2 })] },
+      { id: 'l2', status: 'published', created: 1, elements: scene(-3000).map((e) => ({ ...e, roughness: 0, link: null, strokeColor: '#1e1e1e', backgroundColor: 'transparent' })).map((e) => e.type === 'text' ? { ...e, fontFamily: 2 } : e) },
+    ] })
+    const pageId = await p.evaluate(() => window.bento.store.pageId)
+    const n0 = (await items(p)).length
+    await choose('shapes.excalidrawlib', LIB)
+    const toasted = await p.waitForFunction(() => /library item/.test(document.querySelector('.d-toast')?.textContent ?? ''), null, { timeout: 5000 }).then(() => true, () => false)
+    await frames(p)
+    const lib = await p.evaluate(() => ({ page: window.bento.store.pageId, pages: window.bento.doc.pages.length, sel: [...window.bento.store.selection], shapes: window.bento.store.page.shapes, dialog: !!document.querySelector('.bkd-card') }))
+    const added = lib.shapes.slice(n0)
+    const dia = added.find((s) => s.kind === 'diamond'), r2 = added.find((s) => s.kind === 'rect')
+    ok(toasted && !lib.dialog && lib.page === pageId && lib.pages === before.pages.length && added.length === 4 && lib.sel.length === 4 && added.every((s) => lib.sel.includes(s.id)),
+      `a library goes on the open page, selected, with a word and no dialog when nothing was lost (${added.length} added, ${lib.sel.length} selected)`)
+    ok(dia && r2 && dia.x + dia.w <= r2.x && Math.abs(dia.y + dia.h / 2 - (r2.y + 40)) < 30, `its items sit side by side in a row (${JSON.stringify([dia?.x, dia?.w, r2?.x])})`)
+    await p.evaluate(() => window.bento.canvas.root.focus())
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await items(p)).length === n0, 'one undo takes the library back')
+
+    // copy in excalidraw.com, paste here: Excalidraw's clipboard JSON
+    const CLIP = JSON.stringify({ type: 'excalidraw/clipboard', elements: scene(), files: {} })
+    const pasteText = (text) => p.evaluate((text) => {
+      window.bento.canvas.root.focus()
+      const dt = new DataTransfer()
+      dt.setData('text/plain', text)
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, text)
+    await p.evaluate(() => window.bento.store.select([]))
+    await frames(p)
+    const notes0 = await p.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'sticky').length)
+    await pasteText(CLIP)
+    await frames(p)
+    const pasted = await p.evaluate(() => {
+      const c = window.bento.canvas
+      const sel = [...window.bento.store.selection]
+      const shapes = window.bento.store.page.shapes.filter((s) => sel.includes(s.id))
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const n of document.querySelectorAll('.d-world .d-item')) {
+        if (!sel.includes(n.dataset.id)) continue
+        const b = n.getBoundingClientRect()
+        x0 = Math.min(x0, b.left); y0 = Math.min(y0, b.top); x1 = Math.max(x1, b.right); y1 = Math.max(y1, b.bottom)
+      }
+      const r = c.root.getBoundingClientRect()
+      return { shapes, notes: window.bento.store.page.shapes.filter((s) => s.kind === 'sticky').length, mid: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, view: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, dialog: !!document.querySelector('.bkd-card')}
+    })
+    const pr = pasted.shapes.find((s) => s.kind === 'rect'), po = pasted.shapes.find((s) => s.kind === 'ellipse'), pe = pasted.shapes.find((s) => s.kind === 'edge')
+    ok(pasted.shapes.length === 3 && pe?.from.el === pr?.id && pe?.to.el === po?.id && pr?.text === `Start${HOSTILE}` && pasted.notes === notes0,
+      `pasted Excalidraw shapes are shapes (not sticky notes), selected, with the arrow glued to both (${JSON.stringify(pasted.shapes.map((s) => s.kind))})`)
+    ok(near(pasted.mid.x, pasted.view.x, 30) && near(pasted.mid.y, pasted.view.y, 30), `measured on screen, they land in the middle of the view (${JSON.stringify([pasted.mid, pasted.view])})`)
+    ok(pasted.dialog && /Pasted 3 items/.test(await p.locator('.bkd-card').innerText()), 'a paste that lost a link and a colour says so, in a list')
+    await p.locator('.bkd-card button', { hasText: 'Done' }).click()
+    await frames(p)
+    await p.keyboard.press('ControlOrMeta+z')
+    await frames(p)
+    ok((await items(p)).length === n0, 'one undo takes the paste back')
+    // only the look lost: a word, no dialog
+    await pasteText(JSON.stringify({ type: 'excalidraw/clipboard', elements: [X('ellipse', 'e1', { roughness: 2 })] }))
+    const quiet = await p.waitForFunction(() => /Pasted 1 items from Excalidraw\. Drawn in this app’s own font, with clean lines/.test(document.querySelector('.d-toast')?.textContent ?? ''), null, { timeout: 5000 }).then(() => true, () => false)
+    ok(quiet && !(await p.evaluate(() => !!document.querySelector('.bkd-card'))), `a paste that lost only its hand-drawn look is told in a word, without a dialog (${await p.evaluate(() => document.querySelector('.d-toast')?.textContent)})`)
+    // refusals change nothing
+    const now = await doc()
+    await choose('broken.excalidraw', FILE.slice(0, 200))
+    const damaged = await p.waitForFunction(() => /damaged/.test(document.querySelector('.d-toast')?.textContent ?? ''), null, { timeout: 5000 }).then(() => true, () => false)
+    await pasteText('{"type":"excalidraw/clipboard","elements":[')
+    ok(damaged && isDeepStrictEqual(await doc(), now), 'a damaged file and a damaged paste are refused, in words, and change nothing')
+    ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }
 } finally {

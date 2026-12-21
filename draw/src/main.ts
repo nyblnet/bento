@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { wireExcalidraw } from './excalidraw-ui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -384,6 +385,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
+      more.item(t('Import from Excalidraw…'), () => excalidraw.pick(), { off: store.readOnly, hint: t('A drawing adds a page; a library goes on this page') })
       more.separator()
       // only for a drawing that still has older rules: it keeps them until asked
       if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
@@ -830,6 +832,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   // ── import
+  const excalidraw = wireExcalidraw(store, canvas, toast, openingView)
   function pickDrawio(): void {
     const input = el('input')
     input.type = 'file'
@@ -1040,7 +1043,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const text = e.clipboardData?.getData('text/plain') ?? ''
     if (!text) return
     e.preventDefault()
-    canvas.pasteText(text)
+    // shapes copied in Excalidraw arrive as its clipboard JSON
+    if (!excalidraw.paste(text)) canvas.pasteText(text)
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
@@ -1066,6 +1070,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
+    /** add a .excalidraw file's page, or a library's items on this page: a Blob in, what came and what was lost out (null if refused) */
+    importExcalidraw: (file: Blob, name?: string) => excalidraw.importFile(file, name),
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
