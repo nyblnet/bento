@@ -1673,9 +1673,17 @@ try {
     const errs18 = []
     x.on('pageerror', (e) => errs18.push(e.message))
     const own = await x.evaluate(() => JSON.stringify(window.bento.doc.channels))
+    // every wait here is bounded and caught, so a build without the feature
+    // shows red rows rather than a timeout
     const pick = async (name, buffer) => {
-      const [fc] = await Promise.all([x.waitForEvent('filechooser'), menuItem(x, 'Import history…')])
-      await fc.setFiles({ name, mimeType: 'application/zip', buffer })
+      try {
+        const [fc] = await Promise.all([x.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
+          await x.click('#tkRight .bkm-trigger')
+          await x.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+        })()])
+        await fc.setFiles({ name, mimeType: 'application/zip', buffer })
+        return true
+      } catch { await x.keyboard.press('Escape'); return false }
     }
 
     await pick('slack-export.zip', slack)
@@ -1684,12 +1692,12 @@ try {
     const names18 = await x.$eval('.tk-import-names', (n) => n.textContent).catch(() => '')
     ok(sum === '2 channels, 4 messages from Slack' && names18 === 'general, random',
       `picking a Slack export asks first, with what it holds (${JSON.stringify(sum)}, ${JSON.stringify(names18)})`)
-    await x.locator('.bkd-actions button', { hasText: 'Cancel' }).click()
-    ok(await x.evaluate(() => JSON.stringify(window.bento.doc.channels)) === own, 'Cancel adds nothing')
+    await x.locator('.bkd-actions button', { hasText: 'Cancel' }).click({ timeout: 5000 }).catch(() => {})
+    ok(!!sum && await x.evaluate(() => JSON.stringify(window.bento.doc.channels)) === own, 'Cancel adds nothing')
 
     await pick('slack-export.zip', slack)
     await x.waitForSelector('.tk-import-sum', { timeout: 5000 }).catch(() => {})
-    await x.getByRole('button', { name: 'Import', exact: true }).click()
+    await x.getByRole('button', { name: 'Import', exact: true }).click({ timeout: 5000 }).catch(() => {})
     await x.waitForFunction(() => window.bento.doc.channels.length === 3, null, { timeout: 5000 }).catch(() => {})
     const after = await x.evaluate(() => ({
       names: window.bento.doc.channels.map((c) => c.name),
@@ -1708,13 +1716,13 @@ try {
     const rows = await x.$$eval('#tkList .tk-msg', (ns) => ns.map((n) => ({ name: n.querySelector('.tk-name')?.textContent ?? null, badge: n.querySelector('.tk-imported')?.textContent ?? null, tip: n.querySelector('.tk-imported')?.title ?? '', text: n.querySelector('.tk-text')?.textContent ?? '', re: n.querySelector('.tk-re')?.textContent ?? '', cont: n.classList.contains('cont') })))
     ok(rows.length === 3 && rows.filter((r) => !r.cont).every((r) => r.badge === 'imported' && r.tip === 'Imported from Slack. The name and the time are what the export says.'),
       `every imported message wears the badge on its name line (${JSON.stringify(rows.map((r) => [r.name, r.badge]))})`)
-    ok(rows[0].text === 'kickoff <img src=x onerror="window.__pwned18=1"> the plan (https://example.com)'
+    ok(rows[0]?.text === 'kickoff <img src=x onerror="window.__pwned18=1"> the plan (https://example.com)'
       && await x.evaluate(() => document.querySelectorAll('#tkList img').length === 0 && window.__pwned18 === undefined),
-    `markup in an export is text and runs nothing (${JSON.stringify(rows[0].text)})`)
-    ok(rows[1].re.startsWith('Ana Slack') && rows[1].name === 'Ben Slack' && rows[2].text.startsWith('with a file') && rows[2].text.endsWith('📎 deck.pdf'),
+    `markup in an export is text and runs nothing (${JSON.stringify(rows[0]?.text)})`)
+    ok(!!rows[1]?.re.startsWith('Ana Slack') && rows[1]?.name === 'Ben Slack' && !!rows[2]?.text.startsWith('with a file') && !!rows[2]?.text.endsWith('📎 deck.pdf'),
       `a thread reply quotes its parent, and a file is its name (${JSON.stringify(rows.slice(1).map((r) => [r.re, r.text]))})`)
-    const by = await x.evaluate(() => window.bento.doc.channels[1].messages.map((m) => m.by))
-    ok(by.every((b) => /^imp-/.test(b)) && (await x.$$('#tkList .tk-msg.own')).length === 0,
+    const by = await x.evaluate(() => window.bento.doc.channels[1]?.messages.map((m) => m.by) ?? [])
+    ok(by.length > 0 && by.every((b) => /^imp-/.test(b)) && (await x.$$('#tkList .tk-msg.own')).length === 0,
       'imported authors are synthetic ids, so none of it is mine to edit')
     ok(outside.length === before18 && errs18.length === 0, `nothing an export names is fetched, and no page error (${JSON.stringify(outside.slice(before18))}; ${JSON.stringify(errs18)})`)
 
@@ -1723,11 +1731,12 @@ try {
     const y = await openIn(ic, '/imported18.html')
     const back = await y.evaluate(() => {
       const c = window.bento.doc.channels
+      if (c.length < 3) return { names: c.map((x) => x.name), n: 0, marks: [], topic: '' }
       window.bento.open(c[1].id)
       return { names: c.map((x) => x.name), n: c[1].messages.length + c[2].messages.length, marks: c[1].messages.map((m) => m.imported?.from), topic: c[1].topic }
     })
     await y.waitForSelector('#tkList .tk-msg .tk-imported', { timeout: 5000 }).catch(() => {})
-    ok(back.names.join() === 'general,general-2,random' && back.n === 4 && back.marks.every((f) => f === 'slack') && back.topic === 'from Slack'
+    ok(back.names.join() === 'general,general-2,random' && back.n === 4 && back.marks.length === 3 && back.marks.every((f) => f === 'slack') && back.topic === 'from Slack'
       && (await y.$$('#tkList .tk-imported')).length >= 1,
     `the saved copy reopens with the imported channels, their topics and their marks (${JSON.stringify(back)})`)
     await y.close()
@@ -1735,25 +1744,29 @@ try {
     // the API, and what cannot import
     const dry = await x.evaluate(async (b64) => {
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      if (typeof window.bento.importHistory !== 'function') return { ok: false, code: 'no importHistory' }
       return window.bento.importHistory(bytes, 'slack-export.zip', { dryRun: true })
     }, slack.toString('base64'))
     ok(dry.ok && dry.summary === '2 channels, 4 messages from Slack' && dry.messages === 4 && await x.evaluate(() => window.bento.doc.channels.length) === 3,
       `window.bento.importHistory(bytes, name, { dryRun }) reads and adds nothing (${JSON.stringify(dry.summary)})`)
+    const n0 = await x.evaluate(() => window.bento.doc.channels.length)
     await pick('notes.txt', Buffer.from('just some notes\nnothing more'))
     await x.waitForSelector('.bkd-card', { timeout: 5000 }).catch(() => {})
     const refusedText = await x.$eval('.bkd-card', (n) => n.textContent).catch(() => '')
-    ok(refusedText.includes('That file is not an export bento/talk can read') && await x.evaluate(() => window.bento.doc.channels.length) === 3,
+    ok(refusedText.includes('That file is not an export bento/talk can read') && await x.evaluate(() => window.bento.doc.channels.length) === n0,
       'a file that is no export is refused in words, and adds nothing')
-    await x.locator('.bkd-actions button', { hasText: 'Done' }).click()
+    await x.locator('.bkd-actions button', { hasText: 'Done' }).click({ timeout: 5000 }).catch(() => {})
 
     const reading = { ...(await x.evaluate(() => window.bento.read())), readonly: true }
     pages.set('/reading18.html', withDoc(shell, reading))
     const r = await openIn(ic, '/reading18.html')
     await r.click('#tkRight .bkm-trigger')
-    const off = await r.locator('.bkm-item', { hasText: 'Import history…' }).getAttribute('aria-disabled')
+    const off = await r.locator('.bkm-item', { hasText: 'Import history…' }).getAttribute('aria-disabled', { timeout: 5000 }).catch(() => null)
     await r.keyboard.press('Escape')
-    const api = await r.evaluate(async (b64) => window.bento.importHistory(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), 'slack-export.zip'), slack.toString('base64'))
-    ok(off === 'true' && !api.ok && api.code === 'readonly' && await r.evaluate(() => window.bento.doc.channels.length) === 3,
+    const api = await r.evaluate(async (b64) => typeof window.bento.importHistory === 'function'
+      ? window.bento.importHistory(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), 'slack-export.zip')
+      : { ok: false, code: 'no importHistory' }, slack.toString('base64'))
+    ok(off === 'true' && !api.ok && api.code === 'readonly' && await r.evaluate(() => window.bento.doc.channels.length) === n0,
       `a reading copy cannot import: the row is off, and the API says why (${JSON.stringify(api)})`)
     await ic.close()
   }
