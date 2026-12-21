@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/type: a page watermark is one optional, signed document field
+
+**Decision.** `doc.watermark?: { text: string; angle?: 'diagonal' | 'horizontal' }`
+(type/src/wmark.ts). Absent means no watermark, so every existing file prints
+byte-for-byte as before (sha-256 pinned in `scripts/test-type-watermark.ts`).
+`text` is one line of at most 60 characters; `angle` absent means diagonal (along
+the page's own diagonal). Unknown keys inside the field are preserved.
+
+**Why these choices.**
+- *Content, not a view setting* (`docclass.ts`: `content`, like `page`): "DRAFT"
+  across a contract is part of what the parties see, so it is signed, synced
+  and kept in view-only copies. A reader cannot turn it off.
+- *Cleaned at every read* (`liveWatermark`), not only in parseDoc: a peer's
+  value arrives over sync and never passes parseDoc, and print.ts builds its
+  page as a string. The mark is escaped there and drawn with textContent on
+  screen; a junk shape reads as "no watermark", never throws in a paginate hook.
+- *Presets are written in the author's UI language at the moment they are
+  chosen* (t('DRAFT') → "ENTWURF" for a German author), then never translated
+  again: once chosen it is document text, and a reader sees what was signed.
+- *Not in the no-JS preview* (preview.ts): the thumbnail shows page one's text;
+  adding the mark there is a later, separate choice.
+
+**Owner.** type lane.

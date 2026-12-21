@@ -74,6 +74,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-print.ts
 
+    - name: Type watermark rig
+      # A page watermark ("DRAFT") is one optional document field. A file
+      # without it must print byte-for-byte as before (sha-256 pinned against
+      # the base commit); the mark is document text, possibly a peer's, so it
+      # is escaped into the printed page and cleaned at every read, never
+      # trusted to be a string.
+      shell: bento-step {0}
+      run: node scripts/test-type-watermark.ts
+
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
       # roles, the document surface is never themed, and no chrome rule

@@ -32,6 +32,7 @@ import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { liveWatermark, wmFontSize, wmRotate } from './wmark.ts';
 
 export interface PrintOptions {
   /** running head text; omitted = the document title */
@@ -56,6 +57,24 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c =>
  * and the footnote area have to live inside the margin and `@page` margins are
  * unreachable from content.
  */
+/**
+ * The watermark's rules — present ONLY when the document has one, so a file
+ * without it prints byte-for-byte as before. Painted first in the page and
+ * under the flow, light enough that the text over it reads as printed on top.
+ */
+function wmCss(doc: TypeDoc, w: number, h: number): string {
+  const wm = liveWatermark(doc);
+  if (!wm) return '';
+  return `/* page watermark (wmark.ts) — under the text, on every page */
+.t-wm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        pointer-events: none; overflow: hidden; z-index: 0; }
+.t-wm > span { transform: ${wmRotate(wm.angle, w, h)}; white-space: nowrap;
+        font: 700 ${wmFontSize(wm.text, wm.angle, w, h)}px/1 -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
+        letter-spacing: .06em; color: rgb(0 0 0 / .085); }
+.t-page > .t-flow, .t-page > .t-fn, .t-page > .t-run { z-index: 1; }
+`;
+}
+
 function printCss(doc: TypeDoc): string {
   // the document's typeface, so paper matches screen — same fallback as
   // styles.css, so a file that says nothing prints exactly as it always did
@@ -120,7 +139,7 @@ sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a520
          letter-spacing: .06em; }
 .t-run.head { top: ${Math.max(28, p.marginTop - 46)}px; }
 .t-run.foot { bottom: ${Math.max(28, p.marginBottom - 46)}px; text-align: center; }
-/* footnotes sit at the FOOT of the page, in the space pagination reserved */
+${wmCss(doc, p.width, p.height)}/* footnotes sit at the FOOT of the page, in the space pagination reserved */
 .t-fn { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
         border-top: 1px solid #b9bdc5; padding-top: 5px;
         font: 12px/1.4 "Iowan Old Style",Palatino,Georgia,serif; color: #333; }
@@ -237,6 +256,11 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
   let n = 0;
   for (const b of doc.body) for (const ref of b.notes ?? []) noteNumber.set(ref.id, ++n);
 
+  // The watermark, cleaned on read (a synced value never passed parseDoc), and
+  // ESCAPED: this page is built as a string. Empty for a document without one,
+  // so its output is byte-for-byte what it always was.
+  const wm = liveWatermark(doc);
+  const wmHtml = wm ? `<div class="t-wm" aria-hidden="true"><span>${esc(wm.text)}</span></div>` : '';
   const pages = metrics.pages.map((pg, i) => {
     const bare = opts.bareFirstPage && i === 0;
     const notes = pg.notes.filter(id => doc.footnotes[id] !== undefined);
@@ -253,7 +277,7 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
     const windowH = isFinite(pg.end) ? pg.end - pg.start : contentH - pg.reserved;
     const window = `<div class="t-flow" style="height:${windowH}px;overflow:hidden">` +
       `<div class="t-body" style="margin-top:${-pg.start}px">${flow}</div></div>`;
-    return `<section class="t-page">` +
+    return `<section class="t-page">` + wmHtml +
       (bare ? '' : `<div class="t-run head">${esc(head)}</div>`) +
       window + fnHtml +
       (bare || opts.pageNumbers === false ? '' : `<div class="t-run foot">${pg.n}</div>`) +

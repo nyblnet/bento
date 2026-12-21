@@ -16,6 +16,7 @@
 import './props.ts';   // the properties panel — Text, Picture, Table, Caption
 import './image.ts';   // pictures — insert, embed, atomic pagination
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
+import './watermark.ts';  // page watermarks — DRAFT, CONFIDENTIAL — on screen and in print
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './seltoolbar.ts';  // the formatting bar that appears over a selection
 import './find.ts';    // find and replace — panel, ⌘F, replace all
