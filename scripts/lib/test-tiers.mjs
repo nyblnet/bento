@@ -136,7 +136,7 @@ export const ENTRIES = [
   // every built shell per change; this rig runs in the sweep a release requires.
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
   { rig: 'test-dash-sparkline.ts', tier: 'fast', why: 'SPARKLINE option parsing, scaling maths, colour allowlist and xlsx export in node, no browser (0.6 s here)' },
-  { rig: 'test-dash-sparkline-browser.mjs', tier: 'full', alone: true, why: 'drives a browser (about 10 s here: four page loads, one a 1000-sparkline sheet) and times scroll repaints against a baseline, which a busy machine skews: alone in the release check. The maths and the colour rules are fast rows in test-dash-sparkline.ts' },
+  { rig: 'test-dash-sparkline-browser.mjs', tier: 'full', alone: true, why: 'drives a browser (about 12 s here: five page loads, one a 1000-sparkline sheet and one a 200,000-value series) and times scroll repaints against a baseline, which a busy machine skews: alone in the release check. The maths and the colour rules are fast rows in test-dash-sparkline.ts' },
 ]
 
 /**
