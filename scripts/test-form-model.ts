@@ -526,6 +526,13 @@ H('a collector file handed back is read as text')
   'the text read is capped by lines and by length: what is past the cap is not read')
   ok(parseOutline('<img src=x onerror=alert(1)>\n- <b>x</b>').questions[0].label === '<img src=x onerror=alert(1)>',
     'markup is kept as the plain text it is (the builder sets it with value and textContent)')
+  ok(JSON.stringify(parseList('J. K. Rowling\nA. Lincoln\nI. Newton')) === '["J. K. Rowling","A. Lincoln","I. Newton"]'
+    && JSON.stringify(parseList('A. Apple\nB. Banana\nC. Cherry')) === '["Apple","Banana","Cherry"]'
+    && JSON.stringify(parseList('Ann\nb) Bob')) === '["Ann","b) Bob"]'
+    && JSON.stringify(parseOutline('Author?\n- Tolkien\n- J. K. Rowling').questions[0].options) === '["Tolkien","J. K. Rowling"]',
+  'a letter is a marker only in its place in a run from "a" after a marked line: an initial ("J. K. Rowling", "A. Lincoln") is kept')
+  ok(parseList('\u200b\n\u200b\u200b\nx').join() === 'x' && parseOutline('\u200b\n\u2060').questions.length === 0,
+    'a line of invisible format characters only (zero-width space, word joiner) is junk, not an empty option or question')
   ok(!isOutline(parseOutline('Just one line')) && isOutline(parseOutline('One\nTwo')) && isOutline(parseOutline('One?\n- a')),
     'isOutline: one plain line is words for a label; two questions, or options, are an outline')
 
@@ -555,6 +562,11 @@ H('a collector file handed back is read as text')
   ok(setRequired(d2, ['a', 'b', 'c'], true) === 1 && d2.pages[0].items[0].required === true && !('required' in d2.pages[0].items[1])
     && setRequired(d2, ['a', 'c'], false) === 2 && !('required' in d2.pages[0].items[2]),
   'setRequired skips a text block and counts only what changed')
+  const d2b = mk()
+  d2b.pages[0].items.push({ id: 'u', type: 'later-type' as never, label: 'U', required: true })
+  ok(setRequired(d2b, ['u', 'a'], false) === 0 && d2b.pages[0].items[3].required === true
+    && setRequired(d2b, ['u'], true) === 0 && setRequired(d2b, ['a', 'u'], true) === 1,
+  'setRequired leaves an item of a type this version does not know as it is, on or off')
   const d3 = mk()
   ok(moveToPage(d3, ['c', 'a'], 'p2') === 2 && d3.pages[0].items.map((i) => i.id).join() === 'b' && d3.pages[1].items.map((i) => i.id).join() === 'd,e,a,c',
     'moveToPage moves in form order, to the end of the page')

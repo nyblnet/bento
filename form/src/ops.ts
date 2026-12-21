@@ -13,7 +13,7 @@
 // original's.
 
 import {
-  MAX_ITEMS, MAX_OPTIONS, MAX_PAGES, OPTION_TYPES, allItems, newItem, uid,
+  ITEM_TYPES, MAX_ITEMS, MAX_OPTIONS, MAX_PAGES, OPTION_TYPES, allItems, newItem, uid,
   type Cond, type FormDoc, type Item, type Option, type Page, type ShowIf,
 } from './model.ts'
 import type { Outline } from './outline.ts'
@@ -94,12 +94,13 @@ export function duplicatePage(doc: FormDoc, pageId: string): Page | null {
 }
 
 /** Required on or off for every question among `ids` (a text block takes no
- *  answer, so it is left alone). Returns how many changed. */
+ *  answer, and an item of a type this version does not know is kept as it
+ *  is, so both are left alone). Returns how many changed. */
 export function setRequired(doc: FormDoc, ids: Iterable<string>, on: boolean): number {
   const want = new Set(ids)
   let n = 0
   for (const i of allItems(doc)) {
-    if (!want.has(i.id) || i.type === 'note') continue
+    if (!want.has(i.id) || i.type === 'note' || !(ITEM_TYPES as readonly string[]).includes(i.type)) continue
     if (on && i.required !== true) { i.required = true; n++ } else if (!on && i.required) { delete i.required; n++ }
   }
   return n

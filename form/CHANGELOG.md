@@ -21,7 +21,10 @@ bento/form has not been released yet.
   several lines into an option and each becomes an option, list markers
   stripped. Paste an outline ("1. Question?", "- option", "[ ]" for
   checkboxes, a trailing "*" for required) onto the form or into an empty
-  question and it becomes questions, with a note of how many. Pages can be
+  question and it becomes questions, with a note of how many; plain lines
+  pasted into an empty question keep the type already chosen for it, and a
+  letter is read as a list marker only in a run from "a", so "J. K. Rowling"
+  keeps its initial. Pages can be
   duplicated, their inner conditions following the copies. In the outline,
   Ctrl/Cmd-click, Shift-click and Shift+Arrow pick several items for Make
   required / optional, Move to page…, Duplicate and Delete (which asks with the

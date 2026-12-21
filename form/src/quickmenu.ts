@@ -33,7 +33,7 @@ let seq = 0
 /**
  * Open the type menu under `anchor`, inside `host`. `onClose` runs once, and
  * says how it closed: after `onPick` when a type was chosen, on Esc, or away
- * (a press outside, Tab, focus gone elsewhere). Returns a function that closes
+ * (a press outside, focus gone elsewhere); Tab closes it as Esc does. Returns a function that closes
  * it without choosing.
  */
 export function openTypeMenu(host: HTMLElement, anchor: HTMLElement, choices: TypeChoice[],
@@ -156,7 +156,10 @@ export function openTypeMenu(host: HTMLElement, anchor: HTMLElement, choices: Ty
       e.stopPropagation()
       close('escape')
     } else if (e.key === 'Tab') {
-      close('away')
+      // the menu is gone once Tab lands, so it would land on nothing: back
+      // where "/" was typed, as Esc does
+      e.preventDefault()
+      close('escape')
     }
   })
   box.addEventListener('focusout', (e) => {

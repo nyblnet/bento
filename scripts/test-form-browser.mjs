@@ -1165,8 +1165,11 @@ try {
   //      document, each one undo step. Every gesture is time-limited, so on a
   //      build without them each row fails and none hangs.
   {
-    const tap = (loc) => loc.click({ timeout: 3000 }).catch(() => {})
-    const focus = (sel) => owner.locator(sel).first().focus({ timeout: 3000 }).catch(() => {})
+    // on a build with no builder outline (main before #1141) every gesture
+    // misses: wait a moment, not three seconds, so the rows fail fast
+    const T = await owner.locator('[data-row]').count().catch(() => 0) ? 3000 : 300
+    const tap = (loc) => loc.click({ timeout: T }).catch(() => {})
+    const focus = (sel) => owner.locator(sel).first().focus({ timeout: T }).catch(() => {})
     const doc = () => owner.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.pages)))
     const flat = (pages) => pages.flatMap((p) => p.items)
     /** ⌘Z/Ctrl+Z with focus off any text field (inside one it is the field's own undo) */
@@ -1293,6 +1296,22 @@ try {
       `an outline pasted into an empty label turns that question into the first of them, keeping its id, and undo brings the empty one back (${JSON.stringify({ at, first: labelled[at], next: labelled[at + 1]?.label })})`)
     await tap(owner.locator(`[data-item="${empty}"] [data-k="${empty}|del"]`))
 
+    // (3) into the empty label of a question whose type was already chosen: plain lines keep that type, and Tab out of "/" keeps focus
+    await tap(owner.locator('.fm-tool[data-add="rating"]'))
+    const rated = await owner.evaluate(() => document.activeElement?.dataset?.k?.split('|')[0] ?? '')
+    await owner.keyboard.type('/')
+    const tabOpen = (await quick()).open
+    await owner.keyboard.press('Tab')
+    const tabbed = await quick()
+    const intoRating = await paste(`[data-k="${rated}|label"]`, 'How was the venue?\nHow was the food? *')
+    const ratedNow = flat(await doc())
+    const ri = ratedNow.findIndex((i) => i.id === rated)
+    await undo()
+    ok(tabOpen && !tabbed.open && tabbed.focus === `${rated}|label` && intoRating && ratedNow[ri]?.type === 'rating' && ratedNow[ri]?.label === 'How was the venue?'
+      && ratedNow[ri + 1]?.label === 'How was the food?' && ratedNow[ri + 1]?.required === true && flat(await doc()).find((i) => i.id === rated)?.label === '',
+    `Tab closes the "/" menu back into the label it came from, and plain lines pasted into an empty Rating keep it a Rating, the next lines after it (${JSON.stringify({ tabbed, first: ratedNow[ri] && [ratedNow[ri].type, ratedNow[ri].label], next: ratedNow[ri + 1] && [ratedNow[ri + 1].type, ratedNow[ri + 1].label] })})`)
+    await tap(owner.locator(`[data-item="${rated}"] [data-k="${rated}|del"]`))
+
     // (4) a page duplicated from its band: the copy's items get new ids, and a condition between them follows the copy
     await focus('[data-k="fp2|dup"]')
     await owner.keyboard.press('Enter')
@@ -1317,7 +1336,7 @@ try {
 
     // (5) several picked in the outline: Ctrl-click, then Shift+Arrow from the keyboard
     await tap(owner.locator('[data-row="f-a"]'))
-    await owner.locator('[data-row="f-c"]').click({ modifiers: ['ControlOrMeta'], timeout: 3000 }).catch(() => {})
+    await owner.locator('[data-row="f-c"]').click({ modifiers: ['ControlOrMeta'], timeout: T }).catch(() => {})
     const picked2 = await owner.evaluate(() => ({
       rows: [...document.querySelectorAll('.fmb-row-multi')].map((r) => r.dataset.row).join(','),
       bar: document.querySelector('.fmb-bulk-count')?.textContent ?? '',
@@ -1360,13 +1379,13 @@ try {
 
     // (5) Duplicate, then Delete (which asks, with the count), then undo
     await tap(owner.locator('[data-row="f-a"]'))
-    await owner.locator('[data-row="f-b"]').click({ modifiers: ['Shift'], timeout: 3000 }).catch(() => {})
+    await owner.locator('[data-row="f-b"]').click({ modifiers: ['Shift'], timeout: T }).catch(() => {})
     await focus('[data-k="bulk|dup"]')
     await owner.keyboard.press('Enter')
     const duped = (await doc())[0].items
     await undo()
     await tap(owner.locator('[data-row="f-a"]'))
-    await owner.locator('[data-row="f-c"]').click({ modifiers: ['Shift'], timeout: 3000 }).catch(() => {})
+    await owner.locator('[data-row="f-c"]').click({ modifiers: ['Shift'], timeout: T }).catch(() => {})
     let asked = ''
     owner.once('dialog', (d) => { asked = d.message(); void d.accept() })
     await focus('[data-row="f-c"]')
@@ -1389,7 +1408,7 @@ try {
     await owner.keyboard.press('Enter')
     const cReq = flat(await doc()).find((i) => i.id === 'f-c')?.required
     await undo()
-    await owner.locator('[data-row="f-b"]').click({ button: 'right', timeout: 3000 }).catch(() => {})
+    await owner.locator('[data-row="f-b"]').click({ button: 'right', timeout: T }).catch(() => {})
     const ctxRow = await owner.evaluate(() => [...document.querySelectorAll('[data-ctx] .bkm-item')].map((b) => b.textContent))
     await owner.keyboard.press('Escape')
     const ctxGone = await owner.evaluate(() => ({ open: document.querySelectorAll('[data-ctx]').length, focus: document.activeElement?.dataset?.row ?? '' }))
@@ -1405,7 +1424,7 @@ try {
     await phone.waitForFunction(() => window.bento?.doc)
     const before = await phone.evaluate(() => window.bento.doc.pages.flatMap((p) => p.items).length)
     const pid = await phone.evaluate(() => window.bento.doc.pages[0].id)
-    await phone.locator(`[data-k="${pid}|addq"]`).focus({ timeout: 3000 }).catch(() => {})
+    await phone.locator(`[data-k="${pid}|addq"]`).focus({ timeout: T }).catch(() => {})
     await phone.keyboard.press('/')
     const fit = await phone.evaluate(() => {
       const r = document.querySelector('[data-quick]')?.getBoundingClientRect()

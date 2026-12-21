@@ -1863,9 +1863,21 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     }
     const items = itemsFromOutline(o)
     if (replace) {
-      items[0].id = replace.id
-      if (replace.help) items[0].help = replace.help
-      if (replace.showIf) items[0].showIf = replace.showIf
+      // the type the person already chose stays, unless the outline says
+      // otherwise: a plain line keeps a rating a rating (its range too), and
+      // a list of options keeps a dropdown or ranking what it is
+      const q0 = o.questions[0]
+      if (q0.type === 'text' && !q0.options) {
+        const keep = JSON.parse(JSON.stringify(replace)) as Item
+        keep.label = q0.label
+        if (q0.required) keep.required = true
+        items[0] = keep
+      } else {
+        if (q0.type === 'choice' && ['dropdown', 'ranking', 'multi'].includes(replace.type)) items[0].type = replace.type
+        items[0].id = replace.id
+        if (replace.help) items[0].help = replace.help
+        if (replace.showIf) items[0].showIf = replace.showIf
+      }
     }
     change(() => {
       const { page } = where

@@ -48,6 +48,10 @@ interface Line {
   indent: number
   mark: Mark
   text: string
+  /** a letter marker's letter, lower case, 0 for "a" */
+  letter?: number
+  /** the trimmed line, marker and all */
+  raw: string
 }
 
 // The markers, each anchored at the line's start and needing a space after
@@ -61,7 +65,7 @@ const HEADING = /^#{1,6}(?:\s+|$)/
 
 /** Text that is nothing but punctuation, symbols of rule-drawing and space:
  *  "---", "***", "===", "• •". An emoji is kept: it is something. */
-const JUNK = /^[\p{P}\p{Z}\p{Sm}\s]*$/u
+const JUNK = /^[\p{P}\p{Z}\p{Sm}\p{Cf}\s]*$/u
 
 function lines(text: string): string[] {
   return String(text ?? '').slice(0, MAX_PASTE).replace(/\r\n?/g, '\n').split('\n').slice(0, MAX_LINES)
@@ -84,9 +88,20 @@ function classify(raw: string): Line | null {
   const tries: Array<[Mark, RegExp]> = [['heading', HEADING], ['box', BOX], ['dot', DOT], ['num', NUM], ['bullet', BULLET], ['letter', LETTER]]
   for (const [mark, re] of tries) {
     const m = re.exec(s)
-    if (m) return { indent, mark, text: s.slice(m[0].length).trim() }
+    if (m) {
+      const l: Line = { indent, mark, text: s.slice(m[0].length).trim(), raw: s }
+      if (mark === 'letter') l.letter = s.replace(/^\(/, '').toLowerCase().charCodeAt(0) - 97
+      return l
+    }
   }
-  return { indent, mark: 'plain', text: s }
+  return { indent, mark: 'plain', text: s, raw: s }
+}
+
+/** A letter marker counts only in its place in a run "a, b, c…" (from "a"),
+ *  so "J. K. Rowling" or "A. Lincoln" alone keep their initial. `next` is the
+ *  letter the run expects; a line out of place is plain text, kept whole. */
+function lettered(l: Line, next: number): Line {
+  return l.mark === 'letter' && l.letter !== next ? { indent: l.indent, mark: 'plain', text: l.raw, raw: l.raw } : l
 }
 
 const clip = (s: string): string => s.slice(0, MAX_LABEL)
@@ -110,9 +125,17 @@ function questionText(raw: string): { label: string; required: boolean } {
 /** One option per non-empty line, each line's list marker stripped. */
 export function parseList(text: string, max = MAX_OPTIONS): string[] {
   const out: string[] = []
+  // a letter run starts on the first line or after a marked one, never after
+  // a line of plain text: "J. K. Rowling" then "A. Lincoln" are two names
+  let next = 0
+  let marked = true
   for (const raw of lines(text)) {
-    const l = classify(raw)
-    if (!l || l.mark === 'heading' && !l.text) continue
+    const c = classify(raw)
+    if (!c) continue
+    const l: Line = lettered(c, marked ? next : -1)
+    if (l.mark === 'letter') next++
+    marked = l.mark !== 'plain'
+    if (l.mark === 'heading' && !l.text) continue
     const label = clip(l.text)
     if (!label || JUNK.test(label)) continue
     if (out.length >= max) break
@@ -129,15 +152,17 @@ export function parseOutline(text: string, max = MAX_ITEMS): Outline {
   const qs: Array<OutlineQuestion & { indent: number; bulleted: boolean; boxes: number }> = []
   let droppedOptions = 0
   let cur: (typeof qs)[number] | null = null
+  let next = 0
   for (const raw of lines(text)) {
-    const l = classify(raw)
+    const c = classify(raw)
+    const l: Line | null = c && lettered(c, cur ? next : -1)
     if (!l || !l.text || JUNK.test(l.text)) continue
     if (l.mark === 'heading') {
       qs.push({ type: 'note', label: clip(unbold(l.text)), indent: l.indent, bulleted: false, boxes: 0 })
       cur = null
       continue
     }
-    const optionLike = l.mark === 'bullet' || l.mark === 'letter' || l.mark === 'box' || l.mark === 'dot'
+    const optionLike: boolean = l.mark === 'bullet' || l.mark === 'letter' || l.mark === 'box' || l.mark === 'dot'
     // an option belongs to the question above it: under a numbered or plain
     // question any marked line does; under a bulleted one, only a deeper one
     const attaches = !!cur && (
@@ -148,12 +173,14 @@ export function parseOutline(text: string, max = MAX_ITEMS): Outline {
       const opts = (cur.options ??= [])
       if (opts.length >= MAX_OPTIONS) { droppedOptions++; continue }
       opts.push(clip(l.text))
+      if (l.mark === 'letter') next++
       if (l.mark === 'box') cur.boxes++
       continue
     }
     const { label, required } = questionText(l.text)
     if (!label) continue
     cur = { type: 'text', label, indent: l.indent, bulleted: optionLike, boxes: 0 }
+    next = 0
     if (required) cur.required = true
     qs.push(cur)
   }
