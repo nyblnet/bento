@@ -282,6 +282,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-caret.ts
 
+    - name: spaces block selection arithmetic
+      # What a block selection is (a range over the blocks you can see) and
+      # what each group operation does to the page's pre-order block array:
+      # delete, duplicate, move, indent, outdent — at two levels at once, at
+      # the edge of a parent, over a merged document's forward "parent", and a
+      # seeded fuzz holding every result to the pre-order invariant the
+      # renderer draws by (spaces/src/blockops.ts).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-blockops.ts
+
     - name: Spaces chrome rig
       # Every spaces menu is the kernel's createMenu (through
       # spaces/src/menus.ts). This drives the BUILT shell with trusted CDP

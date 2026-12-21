@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "1 block selected": "已选择 1 个块",
+  "{n} blocks selected": "已选择 {n} 个块",
+  "Only blocks at the same level move together": "只有同一层级的块才能一起移动",
+  "Nothing above to move past": "上方没有可以越过的块",
+  "Nothing below to move past": "下方没有可以越过的块",
+  "None of these blocks is nested": "这些块都没有嵌套",
+  "Only text blocks can be turned into another type": "只有文本块可以转换为其他类型",
+  "Select the block — Esc again lets go": "选择这个块 — 再按 Esc 取消",
+  "Select more blocks, up or down": "向上或向下选择更多块",
+  "Shift-click": "Shift + 点击",
+  "Select every block up to this one": "选择到这个块为止的所有块",
+  "Drag in the margin": "在页边拖动",
+  "Select the blocks the box touches": "选择方框碰到的块",
+  "Select every block on the page": "选择页面上的所有块",
+  "Move up or down": "上移或下移",
+  "Turn into text, heading 1–3, to-do, bullet, number, toggle, code": "转换为文本、标题 1–3、待办、项目符号、编号、折叠、代码",
+  "Delete, copy or cut the selection — copied as Markdown": "删除、复制或剪切所选内容 — 以 Markdown 复制",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",

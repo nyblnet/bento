@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "1 block selected": "1 bloque seleccionado",
+  "{n} blocks selected": "{n} bloques seleccionados",
+  "Only blocks at the same level move together": "Solo los bloques del mismo nivel se mueven juntos",
+  "Nothing above to move past": "No hay nada encima que sobrepasar",
+  "Nothing below to move past": "No hay nada debajo que sobrepasar",
+  "None of these blocks is nested": "Ninguno de estos bloques está anidado",
+  "Only text blocks can be turned into another type": "Solo los bloques de texto pueden convertirse en otro tipo",
+  "Select the block — Esc again lets go": "Selecciona el bloque — Esc de nuevo lo suelta",
+  "Select more blocks, up or down": "Selecciona más bloques, hacia arriba o hacia abajo",
+  "Shift-click": "Mayús-clic",
+  "Select every block up to this one": "Selecciona todos los bloques hasta este",
+  "Drag in the margin": "Arrastra en el margen",
+  "Select the blocks the box touches": "Selecciona los bloques que toca el recuadro",
+  "Select every block on the page": "Selecciona todos los bloques de la página",
+  "Move up or down": "Subir o bajar",
+  "Turn into text, heading 1–3, to-do, bullet, number, toggle, code": "Convertir en texto, encabezado 1–3, tarea, viñeta, número, desplegable, código",
+  "Delete, copy or cut the selection — copied as Markdown": "Elimina, copia o corta la selección — se copia como Markdown",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

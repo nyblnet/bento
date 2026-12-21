@@ -67,6 +67,8 @@ const RIGS = [
   // exactly what a one-timezone run cannot see.
   { name: 'gantt',   file: 'scripts/test-spaces-gantt.ts', tzs: TZS_JOURNAL },
   { name: 'caret',   file: 'scripts/test-spaces-caret.ts' },
+  // block selection's arithmetic: ranges, roots, the group operations
+  { name: 'blockops', file: 'scripts/test-spaces-blockops.ts' },
   { name: 'trail',   file: 'scripts/test-spaces-trail.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'undo',    file: 'scripts/test-spaces-undo.ts', bundle: true },
   { name: 'invite',  file: 'scripts/test-spaces-invite.ts', bundle: true },
@@ -85,6 +87,8 @@ const RIGS = [
   { name: 'save-browser', file: 'scripts/test-spaces-save-browser.mjs' },
   // every chrome field styled, light and dark — the built shell in Chromium
   { name: 'fields-browser', file: 'scripts/test-spaces-fields-browser.mjs' },
+  // block selection and the keyboard block operations, trusted input
+  { name: 'blocksel-browser', file: 'scripts/test-spaces-blocksel-browser.mjs' },
   { name: 'encrypted-browser', file: 'scripts/test-spaces-encrypted-browser.mjs' },
   // the older-copy warning and the recovery-off notice, in the built shell
   { name: 'recovery-browser', file: 'scripts/test-spaces-recovery-browser.mjs' },

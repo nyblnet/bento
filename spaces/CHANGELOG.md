@@ -14,6 +14,36 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Select blocks, then act on all of them at once.** Press Esc in a block to
+  select it, and Esc again to let go. ↑ and ↓ move the selection, Shift+↑/↓ or
+  a shift-click select a run of blocks, a drag that starts in the page margin
+  draws a box that selects every block it touches, and ⌘A pressed twice in a
+  block selects the whole page. A selection is drawn the way slides draws one —
+  a blue tint and outline, never confused with highlighted text — and a screen
+  reader hears "3 blocks selected". Enter puts the caret back in the first
+  block; a click into text ends the selection.
+
+  Then: ⌫ deletes the blocks, ⌘D duplicates them, ⌘⇧↑/↓ moves them past their
+  neighbour, Tab and Shift+Tab nest and un-nest them, and ⌘C or ⌘X copies them
+  as Markdown (with plain formatted text for apps that take it). The grip menu
+  of a selected block acts on the whole selection, including its row of block
+  types. A block carries what is nested inside it everywhere it goes, and
+  every one of these is a single ⌘Z.
+
+- **Keyboard moves for the block you are typing in.** ⌘⇧↑/↓ moves it (the
+  caret stays where it was), ⌘D duplicates it, and ⌘⌥0–8 turns it — or a
+  selection — into text, heading 1–3, to-do, bullet, numbered, toggle or code:
+  Notion's keys, so hands that know them need nothing new (Ctrl+Alt on Windows
+  and Linux, where a chord that types a character, such as AltGr+7 for `{`, is
+  left alone). The shortcut sheet (?) lists them all, and the block menu shows
+  them beside Move up, Move down and Duplicate.
+
+  Shift+Tab on a selection that sits in the middle of a list moves it out to
+  just after its old parent's items rather than adopting the items below it,
+  so no block you did not select changes its nesting. Nothing here is a format
+  change: a selection is never saved, and every operation writes the same
+  fields an older build already reads.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

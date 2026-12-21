@@ -83,6 +83,7 @@ import {
 } from './caret'
 import { indentTarget, canOutdent } from './nesting'
 import { blockFormatRow } from './blockbar'
+import { BlockSel } from './blocksel.ts'
 import {
   nameIndex, namesOf, mentionsOf, linkMention, type Mention,
 } from './mentions.ts'
@@ -243,6 +244,8 @@ export class Editor {
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
   private format!: FormatBar
+  /** Esc / Shift+↑↓ / marquee block selection and its group operations (blocksel.ts) */
+  private bsel: BlockSel | null = null
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**
@@ -651,6 +654,22 @@ export class Editor {
     // listen for. One call, delegated at the root, so anything draggable this
     // editor grows later is covered without a second edit. See touch.ts.
     enableTouchDrag(this.root)
+
+    const s0 = this.store
+    this.bsel = new BlockSel({
+      store: s0, main: this.main, root: this.root,
+      editable: () => !s0.readOnly && !this.reading,
+      overlayOpen: () => !!this.overlay || !!document.querySelector('[aria-modal="true"], .bkm-open'),
+      repaint: () => this.paintPage(),
+      focusBlock: (id, atEnd) => this.focusBlock(id, atEnd),
+      caretBlock: () => {
+        const cell = this.cellAt(document.activeElement)
+        return this.focused() ?? (cell ? { id: cell.id, host: cell.td } : null)
+      },
+      status: (msg) => this.status(msg),
+      nudge: (id) => this.nudge(id),
+      menuAt: (anchor, label, fill) => this.menuAt(anchor, label, fill),
+    })
 
     this.paintTree()
     this.paintPage()
@@ -1425,6 +1444,7 @@ export class Editor {
     // renderer, which print and the reading view share, has never heard of
     // them at all.
     if (!this.reading) this.comments?.refresh()
+    this.bsel?.paint()
     this.painting = false
   }
 
@@ -1640,11 +1660,11 @@ export class Editor {
       { icon: 'text', label: t('Turn into…'),
         run: () => this.openSlash(id) },
       { icon: 'plus', label: t('Add below'), kbd: '↵', run: () => this.insertAfter(id) },
-      { icon: 'up', label: t('Move up'), off: si <= 0,
+      { icon: 'up', label: t('Move up'), kbd: keys('shift', 'mod', '↑'), off: si <= 0,
         run: () => { if (si > 0) this.moveBefore(id, sibs[si - 1].id) } },
-      { icon: 'down', label: t('Move down'), off: si < 0 || si >= sibs.length - 1,
+      { icon: 'down', label: t('Move down'), kbd: keys('shift', 'mod', '↓'), off: si < 0 || si >= sibs.length - 1,
         run: () => { if (si >= 0 && si < sibs.length - 1) this.moveBlock(id, sibs[si + 1].id) } },
-      { icon: 'copy', label: t('Duplicate'), run: () => this.duplicateBlock(id) },
+      { icon: 'copy', label: t('Duplicate'), kbd: keys('mod', 'D'), run: () => this.duplicateBlock(id) },
       // The gutter holds two controls and a phone fits one, so commenting
       // lives in the menu BOTH of them open — which is also the touch sheet.
       { icon: 'comment', label: t('Comment'), run: () => this.comments.openNew(id) },
@@ -2469,6 +2489,8 @@ export class Editor {
   /** The block actions, as a menu. Anchored on a wide screen, a sheet on a phone. */
   private openBlockMenu(id: string, anchor: HTMLElement): void {
     if (this.store.readOnly || this.reading) return
+    // a grip of a block in a selection of several: the menu acts on all of them
+    if (this.bsel?.menu(id, anchor)) return
     this.menuAt(anchor, t('Block options'), (m) => {
       // FIRST, above the actions: the block's own format. blockbar.ts records
       // why these are here and not in the selection toolbar.
@@ -3679,6 +3701,10 @@ export class Editor {
     // so without it the save dialog opened every time someone struck text out.
     if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) { e.preventDefault(); this.onSave?.(); return }
     if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPrint(); return }
+    // BLOCK SELECTION and the block moves (blocksel.ts) — after the app-wide
+    // commands above, before ⌘/ (which opens a selection's own menu) and the
+    // text keymap below. It stands down while an overlay has the keyboard.
+    if (this.bsel?.key(e)) return
     // ⌘/ — the block menu, and THE ONLY KEYBOARD ROUTE TO IT. The menu hangs
     // off the gutter grip, the gutter is hover-revealed, and Tab inside a
     // block is indent — so without this key the block format row, and with it
@@ -4164,6 +4190,19 @@ export class Editor {
         ['/', t('The block menu, on an empty line')],
         ['[[', t('Link to another page')],
         [`${M('mod', 'Z')} / ${M('shift', 'mod', 'Z')}`, t('Undo, redo')],
+      ]],
+      // blocksel.ts: selecting blocks, and what a selection (or the block the
+      // caret is in) can have done to it
+      [t('Blocks'), [
+        ['Esc', t('Select the block — Esc again lets go')],
+        [`${M('shift')}↑ ${M('shift')}↓`, t('Select more blocks, up or down')],
+        [t('Shift-click'), t('Select every block up to this one')],
+        [t('Drag in the margin'), t('Select the blocks the box touches')],
+        [`${M('mod', 'A')} ${M('mod', 'A')}`, t('Select every block on the page')],
+        [`${M('shift', 'mod', '↑')} ${M('shift', 'mod', '↓')}`, t('Move up or down')],
+        [M('mod', 'D'), t('Duplicate')],
+        [`${M('alt', 'mod', '0')}–${M('alt', 'mod', '8')}`, t('Turn into text, heading 1–3, to-do, bullet, number, toggle, code')],
+        [`⌫ / ${M('mod', 'C')} / ${M('mod', 'X')}`, t('Delete, copy or cut the selection — copied as Markdown')],
       ]],
       [t('Formatting'), [
         [M('mod', 'B'), t('Bold')],
