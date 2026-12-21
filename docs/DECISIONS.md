@@ -18698,8 +18698,11 @@ and its mutant rig.
 - **Copy out writes three flavours** from the exporters the app already has: text/plain is the page exporter's
   Markdown (about.ts `markdownContext` is shared, so a copied block and a downloaded page say the same thing),
   text/html is built with the DOM in an inert document, and the bento flavour above.
-- **Which blocks a copy takes.** Every block is its own contenteditable host, so a mouse cannot drag a native
-  selection across blocks (measured: Chrome clamps it to one host). Copy and cut therefore take, in order: the
-  block menu's *Copy*, a selection that does cross blocks (programmatic today), then `store.selection`. Block
+- **Which blocks a copy takes.** Every block is its own contenteditable host, so while EDITING a mouse cannot
+  drag a native selection across blocks (measured: Chrome clamps it to one host); in reading view and a locked
+  space nothing is editable and a drag does cross them. Copy and cut therefore take, in order: the block menu's
+  *Copy*, a selection that does cross blocks (a reading-view drag; one that only touches the edge of a line —
+  a triple-click ends at offset 0 of the next — does not take that line, and what is left of one line is the
+  browser's own copy), then `store.selection`. Block
   selection (Esc, Shift+arrows, marquee) is separate work; once it sets `store.selection`, ⌘C and ⌘X carry blocks
   with no change here. A selection inside one block's text is left to the browser.

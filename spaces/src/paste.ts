@@ -789,7 +789,15 @@ function marksOf(el: HTMLElement, outer: Marks, inLink: boolean): Marks {
   const st = el.style
   const weight = (st?.fontWeight ?? '').trim().toLowerCase()
   const light = weight === 'normal' || weight === 'lighter' || (/^\d+$/.test(weight) && Number(weight) <= 500)
-  const heavy = weight === 'bold' || weight === 'bolder' || (/^\d+$/.test(weight) && Number(weight) >= 600)
+  // A BROWSER'S OWN SNAPSHOT of what it copied — Chrome and Safari write the
+  // COMPUTED style of every run (orphans, widows, -webkit-text-stroke-width
+  // and the rest) — says font-weight 700 for a word copied out of a HEADING.
+  // That is the heading's look, not a bold the writer chose: a word copied
+  // from a title into a sentence must not arrive bold. A bold the writer did
+  // choose is still a <b>/<strong> in that snapshot, and Docs' and Word's
+  // weight spans carry no such properties, so both still read as bold.
+  const snapshot = /(?:^|;)\s*(?:orphans|widows|-webkit-text-stroke-width)\s*:/i.test(el.getAttribute('style') ?? '')
+  const heavy = !snapshot && (weight === 'bold' || weight === 'bolder' || (/^\d+$/.test(weight) && Number(weight) >= 600))
   const italic = (st?.fontStyle ?? '').toLowerCase()
   const deco = `${st?.textDecoration ?? ''} ${st?.textDecorationLine ?? ''}`.toLowerCase()
   const va = (st?.verticalAlign ?? '').toLowerCase()

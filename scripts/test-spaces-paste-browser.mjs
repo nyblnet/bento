@@ -163,6 +163,24 @@ try {
     eq(await rawBlocks(page), before, 'one ⌘Z again')
 
   })
+  await section('shell: a line a collaborator changed while a pasted picture was stored', async () => {
+    await fresh()
+    await caretAt(page, 'b1', 5)
+    const res = await page.evaluate(() => {
+      const dt = new DataTransfer()
+      dt.setData('text/html', '<p>pic</p><p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="dot"></p>')
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      // the picture is hashing (async); a peer's edit lands in that gap
+      return window.bento.updateBlock('b1', { html: 'Rewritten by a peer' })
+    })
+    ok(res && res.ok !== false, `the peer's edit applied (${JSON.stringify(res)})`)
+    await settle(page)
+    const got = await blocksOf(page)
+    eq(got.map((b) => [b.type, b.html]).slice(0, 2), [['p', 'Rewritten by a peerpic'], ['image', '']], 'the paste goes after the peer\'s text, never writes the old text back over it')
+    await page.keyboard.press('Control+z')
+    await settle(page)
+
+  })
   await section('shell: hostile html', async () => {
     await fresh()
     await page.evaluate(() => { window.__pwned = 0 })
@@ -431,6 +449,15 @@ try {
       eq(gdocs.blocks[3].parent, 2, 'Docs: a sibling sub-list belongs to the item before it')
       eq([gdocs.blocks[5].done, gdocs.blocks[5].html, gdocs.blocks[6].done], [true, 'Done item', false], 'Docs: an ARIA checklist is to-dos, its box image dropped')
       eq(gdocs.remoteImages, 0, 'Docs: a checkbox image is not a picture')
+
+      // what Chrome itself puts on the clipboard for a word copied out of a
+      // heading: the computed style, weight 700 included — the heading's
+      // look, not a bold anyone chose
+      const snap = 'color: rgb(30, 42, 58); font-size: 20px; font-style: normal; font-weight: 700; orphans: 2; text-indent: 0px; widows: 2; -webkit-text-stroke-width: 0px; display: inline !important;'
+      const fromHeading = await run(`<span style="${snap}">Heading</span>`)
+      eq(fromHeading.blocks.map((b) => b.html), ['Heading'], 'a browser\'s computed-style snapshot of a heading word is not bold')
+      const snapStrong = await run(`<span style="${snap.replace('700', '400')}">plain </span><strong style="${snap}">chosen</strong>`)
+      eq(snapStrong.blocks.map((b) => b.html), ['plain <strong>chosen</strong>'], '…while a <strong> in the same snapshot still is')
 
       console.log('Word')
       const word = await run(`<html xmlns:o="urn:schemas-microsoft-com:office:office"><body><div class=WordSection1><p class=MsoTitle>Report</p><p class=MsoNormal><b><span lang=EN-US>Strong</span></b><span> text<o:p></o:p></span></p><p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span><![endif]><span>Bullet one<o:p></o:p></span></p><p class=MsoListParagraphCxSpMiddle style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>o<span>&nbsp;</span></span><![endif]>Sub bullet</p><p class=MsoListParagraphCxSpLast style='mso-list:l1 level1 lfo2'><![if !supportLists]><span style='mso-list:Ignore'>1.<span>&nbsp;</span></span><![endif]>Numbered</p><p class=MsoNormal><o:p>&nbsp;</o:p></p><table class=MsoTableGrid border=1><tr><td><p class=MsoNormal>A</p></td><td><p class=MsoNormal>B</p></td></tr><tr><td><p>1</p></td><td><p>2</p></td></tr></table></div></body></html>`)

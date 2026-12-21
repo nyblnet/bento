@@ -181,11 +181,11 @@ export function handlePaste(e: ClipboardEvent, host: ClipHost): boolean {
   e.preventDefault()
   // The caret, taken NOW: the commit below may wait for pictures to hash.
   const [before, after] = aroundRange(el, range)
-  void commitPaste(host, id, before, after, pasted)
+  void commitPaste(host, id, before, after, pasted, b.html ?? '')
   return true
 }
 
-async function commitPaste(host: ClipHost, id: string, before: string, after: string, pasted: Pasted): Promise<void> {
+async function commitPaste(host: ClipHost, id: string, before: string, after: string, pasted: Pasted, was: string): Promise<void> {
   const s = host.store
   // Embedded pictures go into the asset pool first (content-addressed, so a
   // picture pasted twice is stored once), as every inserted image does.
@@ -207,6 +207,11 @@ async function commitPaste(host: ClipHost, id: string, before: string, after: st
   const b = s.block(id)
   const page = s.page
   if (!b || !page || !page.blocks.includes(b)) return
+  // A LINE THAT CHANGED WHILE THE PICTURES HASHED — a collaborator's edit
+  // landed in the meantime — is not split at a caret measured in its old
+  // text, which would write that old text back over theirs: the paste goes
+  // in after the line as it now is.
+  if ((b.html ?? '') !== was) { before = b.html ?? ''; after = '' }
   let at: Landing = { id, offset: 0 }
   s.commit(() => {
     mergeFootnotes(s.doc, pasted)

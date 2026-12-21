@@ -26,9 +26,11 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   at the caret, as it always did.
 
   The paste splits the line at the caret and puts the blocks in between, and
-  the whole paste is **one ⌘Z**. Pasting a web address over selected words
-  turns them into a link. A pasted `[[Page]]` links to that page when this
-  space has it.
+  the whole paste is **one ⌘Z**. Lines pasted into a list item become items of
+  that list, and a canvas card you paste into keeps its place on the canvas
+  while the rest of the paste lands as new cards beside it. Pasting a web
+  address over selected words turns them into a link. A pasted `[[Page]]`
+  links to that page when this space has it.
 
   **Nothing is fetched.** A picture that lives on the web arrives as a link to
   it, never as an image the file would load when someone opens it; a picture
@@ -38,12 +40,15 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   and says so.
 
   **Copy out.** *Copy* in a block's menu puts the block and everything nested
-  in it on the clipboard three ways (⌘C and ⌘X do the same for a selection
-  that spans blocks, and cut it as one ⌘Z): as Markdown for plain-text apps, as clean html for word
-  processors and mail, and as blocks another space pastes back exactly —
+  in it on the clipboard three ways: as Markdown for plain-text apps, as clean
+  html for word processors and mail, and as blocks another space pastes back
+  exactly —
   a callout's icon and a toggle's open state included, which Markdown cannot
-  carry. Review comments never leave with them. Pasted blocks always get new
-  ids, and every field is checked on the way in, as a file's are.
+  carry. In reading view, dragging across several lines and pressing ⌘C
+  copies them the same three ways; a selection inside one line is copied as
+  the browser always copied it. Review comments never leave with them. Pasted
+  blocks always get new ids, and every field is checked on the way in, as a
+  file's are.
 
   No new block type and no new field: everything a paste makes, an older
   build already reads.
