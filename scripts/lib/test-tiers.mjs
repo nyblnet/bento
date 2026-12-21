@@ -64,6 +64,8 @@ export const ENTRIES = [
   // ---- the headless loads: one browser boot per app, when its shell is built
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
+  { rig: 'test-spaces-export-browser.mjs', tier: 'fast', why: 'spaces\' exports driven from the built shell\'s menus, light and dark, each download opened (4 s here): the only proof the PNG holds the whole board and the HTML opens without script or request' },
+  { rig: 'test-spaces-export.ts', tier: 'fast', why: 'the HTML and .docx writers against a hostile document, and the package read back (1 s; the interop half skips on CI)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },

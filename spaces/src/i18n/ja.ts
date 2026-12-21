@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Export page as HTML…": "ページを HTML で書き出す…",
+  "A standalone web page — no scripts, pictures inside, prints well": "単体で開けるウェブページ — スクリプトなし、画像入り、印刷もきれい",
+  "Export page as Word (.docx)…": "ページを Word で書き出す (.docx)…",
+  "Headings, lists, tables, footnotes and pictures, as a Word document": "見出し・リスト・表・脚注・画像を Word 文書として",
+  "Export as PNG": "PNG で書き出す",
+  "Export as SVG": "SVG で書き出す",
+  "Export a page as HTML": "ページを HTML で書き出す",
+  "Export a page as Word": "ページを Word で書き出す",
+  "One web page that opens anywhere: the page’s design, its pictures inside the file, links between the exported pages kept — and no scripts.": "どこでも開けるウェブページ 1 枚：ページのデザイン、ファイル内の画像、書き出したページ同士のリンクをそのまま — スクリプトは一切なし。",
+  "A Word document with real headings, lists, tables and footnotes. Boards, charts and canvases come across as pictures.": "本物の見出し・リスト・表・脚注を備えた Word 文書。ボード、グラフ、キャンバスは画像として入ります。",
+  "{n} picture(s) on the web stay behind — the file makes no requests.": "ウェブ上の画像 {n} 枚は含まれません — このファイルは通信を一切しません。",
+  "Preparing…": "準備しています…",
+  "Exported {name}": "{name} を書き出しました",
+  "Exported {n} page(s) as HTML": "{n} ページを HTML で書き出しました",
+  "Exported {n} page(s) as a Word document": "{n} ページを Word 文書として書き出しました",
+  "That could not be drawn": "描画できませんでした",
+  "That could not be exported": "書き出せませんでした",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",

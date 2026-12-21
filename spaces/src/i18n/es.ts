@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Export page as HTML…": "Exportar página como HTML…",
+  "A standalone web page — no scripts, pictures inside, prints well": "Una página web independiente — sin scripts, con las imágenes dentro, se imprime bien",
+  "Export page as Word (.docx)…": "Exportar página como Word (.docx)…",
+  "Headings, lists, tables, footnotes and pictures, as a Word document": "Títulos, listas, tablas, notas al pie e imágenes, como documento de Word",
+  "Export as PNG": "Exportar como PNG",
+  "Export as SVG": "Exportar como SVG",
+  "Export a page as HTML": "Exportar una página como HTML",
+  "Export a page as Word": "Exportar una página como Word",
+  "One web page that opens anywhere: the page’s design, its pictures inside the file, links between the exported pages kept — and no scripts.": "Una página web que se abre en cualquier parte: el diseño de la página, sus imágenes dentro del archivo y los enlaces entre las páginas exportadas — y sin scripts.",
+  "A Word document with real headings, lists, tables and footnotes. Boards, charts and canvases come across as pictures.": "Un documento de Word con títulos, listas, tablas y notas al pie de verdad. Los tableros, gráficos y lienzos llegan como imágenes.",
+  "{n} picture(s) on the web stay behind — the file makes no requests.": "{n} imagen(es) de la web se quedan fuera — el archivo no hace ninguna petición.",
+  "Preparing…": "Preparando…",
+  "Exported {name}": "Se exportó {name}",
+  "Exported {n} page(s) as HTML": "Se exportaron {n} página(s) como HTML",
+  "Exported {n} page(s) as a Word document": "Se exportaron {n} página(s) como documento de Word",
+  "That could not be drawn": "No se pudo dibujar",
+  "That could not be exported": "No se pudo exportar",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

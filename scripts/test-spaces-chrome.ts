@@ -1109,6 +1109,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       // per-page designs: the page's Design row, and its note under Save ▾
       if (!('Design' in now)) lost.push('Design (new member unreachable)')
       if (!('Export page as Markdown…' in now)) lost.push('Export page as Markdown… (new member unreachable)')
+      // the page as a web page and as a Word document, in the export slot
+      // (the walk keeps a name up to its first " (", so the Word row is found
+      // as "Export page as Word"; SAVE_ORDER above holds its full label)
+      for (const c of ['Export page as HTML…', 'Export page as Word']) if (!(c in now)) lost.push(`${c} (new member unreachable)`)
       // the sealed reading copy, from the Share popover
       if (now['Save a reading copy…'] !== 'share') lost.push(`Save a reading copy… (not in Share: ${now['Save a reading copy…']})`)
       ok(lost.length === 0, `at ${w}px every command reachable before is reachable now (${BEFORE[w].length} checked${lost.length ? '; LOST: ' + lost.join(', ') : ''})`)

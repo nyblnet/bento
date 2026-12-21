@@ -63,6 +63,17 @@ jobs:
         run: node scripts/test-spaces-fields-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
+      - name: Page and block exports in Chromium (spaces)
+        # Triggered from the built shell's own menus with trusted input, the
+        # downloads opened and measured: a board's PNG is twice its FULL width
+        # (lanes scrolled out of view included) and not blank; a timeline's
+        # SVG is native vectors with its titles as text and nothing on the
+        # network; the page's HTML, opened in its own tab, runs no script,
+        # makes no request, has the right headings, decodes every picture and
+        # resolves every internal link; the .docx tests clean in python's
+        # zipfile with every XML part parsing. Light and dark: a block picture
+        # keeps the reader's theme, a page export's drawing is light.
+        run: node scripts/test-spaces-export-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the
         # focused default (keeping deletes nothing; "Restore anyway" restores);

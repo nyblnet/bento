@@ -91,6 +91,12 @@ const RIGS = [
   // a sealed space (identity seal or password) on the build:sealtest shell:
   // nothing readable in IndexedDB, no preview, neutral tab title, no notice
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
+  // a page as HTML and as .docx: hostile content escaped, the package's
+  // structure, its ZIP read back two ways (bundled: fields.ts imports './model')
+  { name: 'export', file: 'scripts/test-spaces-export.ts', bundle: true },
+  // the same exports, and PNG/SVG of a board, triggered from the built shell's
+  // own menus in Chromium, the downloads opened and measured
+  { name: 'export-browser', file: 'scripts/test-spaces-export-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]

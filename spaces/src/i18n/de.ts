@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Export page as HTML…": "Seite als HTML exportieren…",
+  "A standalone web page — no scripts, pictures inside, prints well": "Eine eigenständige Webseite — ohne Skripte, Bilder inklusive, gut druckbar",
+  "Export page as Word (.docx)…": "Seite als Word exportieren (.docx)…",
+  "Headings, lists, tables, footnotes and pictures, as a Word document": "Überschriften, Listen, Tabellen, Fußnoten und Bilder als Word-Dokument",
+  "Export as PNG": "Als PNG exportieren",
+  "Export as SVG": "Als SVG exportieren",
+  "Export a page as HTML": "Eine Seite als HTML exportieren",
+  "Export a page as Word": "Eine Seite als Word exportieren",
+  "One web page that opens anywhere: the page’s design, its pictures inside the file, links between the exported pages kept — and no scripts.": "Eine Webseite, die sich überall öffnen lässt: mit dem Design der Seite, ihren Bildern in der Datei und den Links zwischen den exportierten Seiten — und ohne Skripte.",
+  "A Word document with real headings, lists, tables and footnotes. Boards, charts and canvases come across as pictures.": "Ein Word-Dokument mit echten Überschriften, Listen, Tabellen und Fußnoten. Boards, Diagramme und Canvas kommen als Bilder mit.",
+  "{n} picture(s) on the web stay behind — the file makes no requests.": "{n} Bild(er) aus dem Web bleiben zurück — die Datei stellt keine Anfragen.",
+  "Preparing…": "Wird vorbereitet…",
+  "Exported {name}": "{name} exportiert",
+  "Exported {n} page(s) as HTML": "{n} Seite(n) als HTML exportiert",
+  "Exported {n} page(s) as a Word document": "{n} Seite(n) als Word-Dokument exportiert",
+  "That could not be drawn": "Das ließ sich nicht zeichnen",
+  "That could not be exported": "Das ließ sich nicht exportieren",
   "A card for an address you type": "Eine Karte für eine Adresse, die du eingibst",
   "A card that opens a page": "Eine Karte, die eine Seite öffnet",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Auch ein Tageseintrag lässt sich als Vorlage sichern — sein Datum wird dabei nicht mitgespeichert.",

@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Export page as HTML…": "Esporta la pagina come HTML…",
+  "A standalone web page — no scripts, pictures inside, prints well": "Una pagina web autonoma — senza script, immagini incluse, si stampa bene",
+  "Export page as Word (.docx)…": "Esporta la pagina come Word (.docx)…",
+  "Headings, lists, tables, footnotes and pictures, as a Word document": "Titoli, elenchi, tabelle, note a piè di pagina e immagini, come documento Word",
+  "Export as PNG": "Esporta come PNG",
+  "Export as SVG": "Esporta come SVG",
+  "Export a page as HTML": "Esporta una pagina come HTML",
+  "Export a page as Word": "Esporta una pagina come Word",
+  "One web page that opens anywhere: the page’s design, its pictures inside the file, links between the exported pages kept — and no scripts.": "Una pagina web che si apre ovunque: il design della pagina, le sue immagini dentro il file, i link tra le pagine esportate — e nessuno script.",
+  "A Word document with real headings, lists, tables and footnotes. Boards, charts and canvases come across as pictures.": "Un documento Word con veri titoli, elenchi, tabelle e note a piè di pagina. Bacheche, grafici e canvas arrivano come immagini.",
+  "{n} picture(s) on the web stay behind — the file makes no requests.": "{n} immagine/i dal web restano fuori — il file non fa richieste.",
+  "Preparing…": "Preparazione…",
+  "Exported {name}": "{name} esportato",
+  "Exported {n} page(s) as HTML": "{n} pagina/e esportata/e come HTML",
+  "Exported {n} page(s) as a Word document": "{n} pagina/e esportata/e come documento Word",
+  "That could not be drawn": "Impossibile disegnarlo",
+  "That could not be exported": "Impossibile esportarlo",
   "A card for an address you type": "Una scheda per un indirizzo che digiti",
   "A card that opens a page": "Una scheda che apre una pagina",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Anche una voce giornaliera può essere salvata come modello: la sua data non viene salvata con essa.",

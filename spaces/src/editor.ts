@@ -50,6 +50,7 @@ import { openAbout, downloadMarkdown } from './about'
 import { applyDesign, adoptDesign, resolveDesign, resolvePageDesign, type Resolved, type DesignPreview } from './designs.ts'
 import { openDesignPanel, fillPageDesignMenu, designLabel } from './designpanel'
 import { saveRows, type DocHost } from './doccmds.ts'
+import { exportPageRows, blockImageRows, type ExportHost } from './exportui.ts'
 import { openGraphView } from './graph.ts'
 import { pageToDeck, type DeckNote, type DeckNoteCode } from './todeck.ts'
 import {
@@ -2494,7 +2495,14 @@ export class Editor {
       for (const a of this.blockActions(id)) {
         row(m, { icon: ICONS[a.icon], label: a.label, kbd: a.kbd, off: a.off, run: a.run })
       }
+      // a board, chart, canvas or table as a picture (exportui.ts)
+      blockImageRows(m, this.exportHost(), id)
     })
+  }
+
+  /** What the page and picture exports reach (exportui.ts). */
+  private exportHost(): ExportHost {
+    return { store: this.store, openOverlay: (title, build, o) => this.openOverlay(title, build, o), notice: (msg) => this.notice(msg) }
   }
 
   /** Move `id` to sit BEFORE `target` — the inverse of moveBlock's "after". */
@@ -6460,6 +6468,8 @@ export class Editor {
         const pageId = this.store.page?.id
         row(m, { icon: ICONS.markdown, label: t('Export page as Markdown…'), desc: t('This page as one .md note'),
           off: !pageId, run: () => { if (pageId) downloadMarkdown(this.store, pageId) } })
+        // the page as a web page and as a Word document (exportui.ts)
+        exportPageRows(m, this.exportHost())
         row(m, { icon: ICONS.canvas, label: t('Export page as slides…'),
           desc: t('The page as a bento/slides deck, ready to paste into Bento Slides'), run: () => this.openExportDeck() })
       },

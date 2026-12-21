@@ -96,6 +96,26 @@ runs:
           --outfile="$RUNNER_TEMP/test-spaces-reading.mjs"
         node "$RUNNER_TEMP/test-spaces-reading.mjs"
 
+    - name: Spaces page export (HTML and Word) rig
+      # Save ▾ → "Export page as HTML…" and "Export page as Word (.docx)…".
+      # Over the BYTES the two writers return, for a document built to attack
+      # its own export: no <script> and no on* attribute anywhere in the HTML,
+      # every tag and attribute from a closed list, every href https/mailto or
+      # an anchor the file minted, every src a data: picture, every hostile
+      # string present as escaped text, and a remote picture named rather than
+      # fetched. The .docx: [Content_Types].xml first, every XML part parsed by
+      # python3's own parser, every r:id and numbering reference resolving,
+      # Heading 1-3, footnotes, a repeating table header, and the ZIP read back
+      # by the kernel's CRC-checking reader and against zlib's CRC-32. Where
+      # python-docx or LibreOffice is installed they open the file too; the
+      # runner has neither and the rig says so (ci-skips.mjs allows exactly
+      # those two lines). (Bundled: fields.ts imports './model'.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-export.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-export.mjs"
+        node "$RUNNER_TEMP/test-spaces-export.mjs"
+
     - name: Spaces undo rig
       # Every checkpoint used to stringify the WHOLE document: measured on a
       # 200-page, 2.5 MB handbook, fifty edits left an undo depth of NINE,

@@ -11,6 +11,23 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "Export page as HTML…": "将页面导出为 HTML…",
+  "A standalone web page — no scripts, pictures inside, prints well": "独立的网页 — 不含脚本，图片在内，打印效果好",
+  "Export page as Word (.docx)…": "将页面导出为 Word (.docx)…",
+  "Headings, lists, tables, footnotes and pictures, as a Word document": "标题、列表、表格、脚注和图片，导出为 Word 文档",
+  "Export as PNG": "导出为 PNG",
+  "Export as SVG": "导出为 SVG",
+  "Export a page as HTML": "将页面导出为 HTML",
+  "Export a page as Word": "将页面导出为 Word",
+  "One web page that opens anywhere: the page’s design, its pictures inside the file, links between the exported pages kept — and no scripts.": "一个随处可打开的网页：保留页面的设计、文件内的图片以及导出页面之间的链接 — 且不含任何脚本。",
+  "A Word document with real headings, lists, tables and footnotes. Boards, charts and canvases come across as pictures.": "一份带有真正标题、列表、表格和脚注的 Word 文档。看板、图表和画布以图片形式呈现。",
+  "{n} picture(s) on the web stay behind — the file makes no requests.": "{n} 张网络图片不会带上 — 该文件不会发出任何请求。",
+  "Preparing…": "正在准备…",
+  "Exported {name}": "已导出 {name}",
+  "Exported {n} page(s) as HTML": "已将 {n} 个页面导出为 HTML",
+  "Exported {n} page(s) as a Word document": "已将 {n} 个页面导出为 Word 文档",
+  "That could not be drawn": "无法绘制",
+  "That could not be exported": "无法导出",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",
