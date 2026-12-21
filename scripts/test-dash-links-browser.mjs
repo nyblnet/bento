@@ -94,124 +94,131 @@ try {
   }
 
   // ------------------------------------------------------------ make a link
-  console.log('\na link column, made from the header type chip')
-  await tab('Orders')
-  await chooseKind('client', 'link')
-  await page.locator('.dk-float button[data-to="clients"]').click()
-  await page.waitForTimeout(150)
-  const link = await column('orders', 'client')
-  ok(link?.kind === 'link' && link?.to === 'clients' && link?.type === 'text', `Orders.Client is a link to Clients, base type text (${JSON.stringify(link)})`)
-  const mirror = await page.evaluate(() => JSON.parse(JSON.stringify(
-    window.bento.doc.sheets.find((x) => x.id === 'clients').columns.find((c) => c.inverseOf) ?? null)))
-  ok(mirror?.kind === 'link' && mirror?.inverseOf?.table === 'orders' && mirror?.inverseOf?.col === 'client',
-    `Clients got the derived mirror column (${JSON.stringify(mirror)})`)
-  ok(await page.locator('.dg-h [data-retype="client"]').evaluate((e) => e.textContent) === 'Link to another record', 'the header chip names the kind')
+  // One walk-through: each step needs the one before, so a missing control
+  // (on a build without field kinds) ends it as a FAILED ROW, not a crash.
+  try {
+    console.log('\na link column, made from the header type chip')
+    await tab('Orders')
+    await chooseKind('client', 'link')
+    await page.locator('.dk-float button[data-to="clients"]').click()
+    await page.waitForTimeout(150)
+    const link = await column('orders', 'client')
+    ok(link?.kind === 'link' && link?.to === 'clients' && link?.type === 'text', `Orders.Client is a link to Clients, base type text (${JSON.stringify(link)})`)
+    const mirror = await page.evaluate(() => JSON.parse(JSON.stringify(
+      window.bento.doc.sheets.find((x) => x.id === 'clients').columns.find((c) => c.inverseOf) ?? null)))
+    ok(mirror?.kind === 'link' && mirror?.inverseOf?.table === 'orders' && mirror?.inverseOf?.col === 'client',
+      `Clients got the derived mirror column (${JSON.stringify(mirror)})`)
+    ok(await page.locator('.dg-h [data-retype="client"]').evaluate((e) => e.textContent) === 'Link to another record', 'the header chip names the kind')
 
-  // ------------------------------------------------------------ pick two records
-  console.log('\nthe picker: open the cell, toggle two records')
-  await openCell(0, 'client')
-  await page.locator('.dk-pick').waitFor()
-  await page.locator('.dk-pick .dk-item', { hasText: 'Ada' }).click()
-  await page.locator('.dk-pick .dk-item', { hasText: 'Bo' }).click()
-  ok(JSON.stringify((await stored('orders', 'client'))[0]) === JSON.stringify([1, 2]) ||
-    (await stored('orders', 'client'))[0] === '1,2', `Tea now links Ada and Bo, as rids (${JSON.stringify(await stored('orders', 'client'))})`)
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(100)
-  ok(await page.locator('.dk-pick').count() === 0, 'Escape closes the picker')
-  const chips = await cell(0, 'client').locator('.dk-chip').allTextContents()
-  ok(JSON.stringify(chips) === '["Ada","Bo"]', `the cell shows the records as chips (${JSON.stringify(chips)})`)
-  const chipBox = await cell(0, 'client').locator('.dk-chip').first().boundingBox()
-  ok(chipBox && chipBox.width > 10 && chipBox.height > 10, `a chip has a real painted box (${JSON.stringify(chipBox)})`)
+    // ------------------------------------------------------------ pick two records
+    console.log('\nthe picker: open the cell, toggle two records')
+    await openCell(0, 'client')
+    await page.locator('.dk-pick').waitFor()
+    await page.locator('.dk-pick .dk-item', { hasText: 'Ada' }).click()
+    await page.locator('.dk-pick .dk-item', { hasText: 'Bo' }).click()
+    ok(JSON.stringify((await stored('orders', 'client'))[0]) === JSON.stringify([1, 2]) ||
+      (await stored('orders', 'client'))[0] === '1,2', `Tea now links Ada and Bo, as rids (${JSON.stringify(await stored('orders', 'client'))})`)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    ok(await page.locator('.dk-pick').count() === 0, 'Escape closes the picker')
+    const chips = await cell(0, 'client').locator('.dk-chip').allTextContents()
+    ok(JSON.stringify(chips) === '["Ada","Bo"]', `the cell shows the records as chips (${JSON.stringify(chips)})`)
+    const chipBox = await cell(0, 'client').locator('.dk-chip').first().boundingBox()
+    ok(chipBox && chipBox.width > 10 && chipBox.height > 10, `a chip has a real painted box (${JSON.stringify(chipBox)})`)
 
-  // a third record via the search box + Enter, then undo it
-  await openCell(1, 'client')
-  await page.locator('.dk-pick .dk-q').fill('img')
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(100)
-  const hostileChip = await cell(1, 'client').locator('.dk-chip').allTextContents()
-  ok(JSON.stringify(hostileChip) === JSON.stringify([HOSTILE]), `search + Enter links the matching record; its markup name is TEXT (${JSON.stringify(hostileChip)})`)
-  ok(await cell(1, 'client').locator('img').count() === 0, 'and no element was made from it')
-  await page.evaluate(() => window.bento.undo())
-  await page.waitForTimeout(100)
-  ok(await cell(1, 'client').locator('.dk-chip').count() === 0, 'undo takes the link back off')
-  await page.evaluate(() => window.bento.redo())
-  await page.waitForTimeout(100)
-  ok(await cell(1, 'client').locator('.dk-chip').count() === 1, 'and redo puts it back')
+    // a third record via the search box + Enter, then undo it
+    await openCell(1, 'client')
+    await page.locator('.dk-pick .dk-q').fill('img')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    const hostileChip = await cell(1, 'client').locator('.dk-chip').allTextContents()
+    ok(JSON.stringify(hostileChip) === JSON.stringify([HOSTILE]), `search + Enter links the matching record; its markup name is TEXT (${JSON.stringify(hostileChip)})`)
+    ok(await cell(1, 'client').locator('img').count() === 0, 'and no element was made from it')
+    await page.evaluate(() => window.bento.undo())
+    await page.waitForTimeout(100)
+    ok(await cell(1, 'client').locator('.dk-chip').count() === 0, 'undo takes the link back off')
+    await page.evaluate(() => window.bento.redo())
+    await page.waitForTimeout(100)
+    ok(await cell(1, 'client').locator('.dk-chip').count() === 1, 'and redo puts it back')
 
-  // ------------------------------------------------------------ the mirror and a rollup
-  console.log('\nthe mirror on Clients, and a rollup that sums through it')
-  await tab('Clients')
-  const back = await cell(0, mirror.id).locator('.dk-chip').allTextContents()
-  ok(JSON.stringify(back) === '["Tea"]', `Ada's backlinks: Tea (${JSON.stringify(back)})`)
-  await chooseKind('spent', 'rollup')
-  await page.locator('.dk-float select.dk-via').selectOption(mirror.id)
-  await page.locator('.dk-float select.dk-field').selectOption('amount')
-  await page.locator('.dk-float select.dk-agg').selectOption('sum')
-  await page.locator('.dk-float .dk-apply').click()
-  await page.waitForTimeout(150)
-  const spent = await column('clients', 'spent')
-  ok(spent?.kind === 'rollup' && spent.via === mirror.id && spent.field === 'amount' && spent.agg === 'sum',
-    `Clients.Spent is a rollup (${JSON.stringify(spent)})`)
-  ok(await text(0, 'spent') === '3' && await text(1, 'spent') === '3' && await text(2, 'spent') === '5',
-    `the sums: Ada 3, Bo 3, the third 5 (${await text(0, 'spent')}, ${await text(1, 'spent')}, ${await text(2, 'spent')})`)
+    // ------------------------------------------------------------ the mirror and a rollup
+    console.log('\nthe mirror on Clients, and a rollup that sums through it')
+    await tab('Clients')
+    const back = await cell(0, mirror.id).locator('.dk-chip').allTextContents()
+    ok(JSON.stringify(back) === '["Tea"]', `Ada's backlinks: Tea (${JSON.stringify(back)})`)
+    await chooseKind('spent', 'rollup')
+    await page.locator('.dk-float select.dk-via').selectOption(mirror.id)
+    await page.locator('.dk-float select.dk-field').selectOption('amount')
+    await page.locator('.dk-float select.dk-agg').selectOption('sum')
+    await page.locator('.dk-float .dk-apply').click()
+    await page.waitForTimeout(150)
+    const spent = await column('clients', 'spent')
+    ok(spent?.kind === 'rollup' && spent.via === mirror.id && spent.field === 'amount' && spent.agg === 'sum',
+      `Clients.Spent is a rollup (${JSON.stringify(spent)})`)
+    ok(await text(0, 'spent') === '3' && await text(1, 'spent') === '3' && await text(2, 'spent') === '5',
+      `the sums: Ada 3, Bo 3, the third 5 (${await text(0, 'spent')}, ${await text(1, 'spent')}, ${await text(2, 'spent')})`)
 
-  // editing the mirror writes the owner
-  await openCell(1, mirror.id)
-  await page.locator('.dk-pick .dk-item', { hasText: 'Jam' }).click()
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(100)
-  ok(JSON.stringify((await stored('orders', 'client'))[2]) === '[2]' || (await stored('orders', 'client'))[2] === '2',
-    `ticking Jam on Bo's backlinks wrote Orders.Client for Jam (${JSON.stringify(await stored('orders', 'client'))})`)
-  ok(await text(1, 'spent') === '10', `Bo's rollup follows: 3 + 7 = 10 (${await text(1, 'spent')})`)
+    // editing the mirror writes the owner
+    await openCell(1, mirror.id)
+    await page.locator('.dk-pick .dk-item', { hasText: 'Jam' }).click()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    ok(JSON.stringify((await stored('orders', 'client'))[2]) === '[2]' || (await stored('orders', 'client'))[2] === '2',
+      `ticking Jam on Bo's backlinks wrote Orders.Client for Jam (${JSON.stringify(await stored('orders', 'client'))})`)
+    ok(await text(1, 'spent') === '10', `Bo's rollup follows: 3 + 7 = 10 (${await text(1, 'spent')})`)
 
-  // a target value changes → the rollup follows
-  await tab('Orders')
-  await openCell(0, 'amount')
-  await page.keyboard.press('Control+a')
-  await page.keyboard.type('30')
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(150)
-  await tab('Clients')
-  ok(await text(0, 'spent') === '30' && await text(1, 'spent') === '37',
-    `Tea's amount 3 → 30 moves Ada to 30 and Bo to 37 (${await text(0, 'spent')}, ${await text(1, 'spent')})`)
+    // a target value changes → the rollup follows
+    await tab('Orders')
+    await openCell(0, 'amount')
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('30')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    await tab('Clients')
+    ok(await text(0, 'spent') === '30' && await text(1, 'spent') === '37',
+      `Tea's amount 3 → 30 moves Ada to 30 and Bo to 37 (${await text(0, 'spent')}, ${await text(1, 'spent')})`)
 
-  // ------------------------------------------------------------ rating
-  console.log('\nrating: stars, click to set')
-  await tab('Orders')
-  await chooseKind('stars', 'rating')
-  await page.waitForTimeout(150)
-  ok(await cell(0, 'stars').locator('.dk-star').count() === 5 && await cell(0, 'stars').locator('.dk-star.dk-on').count() === 2,
-    'five stars, two lit for the stored 2')
-  await cell(0, 'stars').locator('.dk-star').nth(3).click()
-  await page.waitForTimeout(100)
-  ok((await stored('orders', 'stars'))[0] === 4 && await cell(0, 'stars').locator('.dk-star.dk-on').count() === 4,
-    `clicking the fourth star stores 4 (${JSON.stringify(await stored('orders', 'stars'))})`)
-  await cell(0, 'stars').locator('.dk-star').nth(3).click()
-  await page.waitForTimeout(100)
-  ok((await stored('orders', 'stars'))[0] === null, 'clicking the lit top star clears the rating')
+    // ------------------------------------------------------------ rating
+    console.log('\nrating: stars, click to set')
+    await tab('Orders')
+    await chooseKind('stars', 'rating')
+    await page.waitForTimeout(150)
+    ok(await cell(0, 'stars').locator('.dk-star').count() === 5 && await cell(0, 'stars').locator('.dk-star.dk-on').count() === 2,
+      'five stars, two lit for the stored 2')
+    await cell(0, 'stars').locator('.dk-star').nth(3).click()
+    await page.waitForTimeout(100)
+    ok((await stored('orders', 'stars'))[0] === 4 && await cell(0, 'stars').locator('.dk-star.dk-on').count() === 4,
+      `clicking the fourth star stores 4 (${JSON.stringify(await stored('orders', 'stars'))})`)
+    await cell(0, 'stars').locator('.dk-star').nth(3).click()
+    await page.waitForTimeout(100)
+    ok((await stored('orders', 'stars'))[0] === null, 'clicking the lit top star clears the rating')
 
-  // ------------------------------------------------------------ url
-  console.log('\nurl: only http(s), mailto and tel become links')
-  await chooseKind('site', 'url')
-  await page.waitForTimeout(150)
-  ok(await cell(0, 'site').locator('a').count() === 0 && (await text(0, 'site')).startsWith('javascript:'),
-    `a javascript: URL is shown as text, with no link (${await text(0, 'site')})`)
-  ok(await cell(1, 'site').locator('a').getAttribute('href') === 'https://example.com/a', 'an https URL is a link')
-  ok(await cell(1, 'site').locator('a').getAttribute('rel') === 'noopener noreferrer', 'opened without an opener')
-  ok(await cell(2, 'site').locator('a').count() === 0, 'a mailto: in a URL field is not a web link either')
+    // ------------------------------------------------------------ url
+    console.log('\nurl: only http(s), mailto and tel become links')
+    await chooseKind('site', 'url')
+    await page.waitForTimeout(150)
+    ok(await cell(0, 'site').locator('a').count() === 0 && (await text(0, 'site')).startsWith('javascript:'),
+      `a javascript: URL is shown as text, with no link (${await text(0, 'site')})`)
+    ok(await cell(1, 'site').locator('a').getAttribute('href') === 'https://example.com/a', 'an https URL is a link')
+    ok(await cell(1, 'site').locator('a').getAttribute('rel') === 'noopener noreferrer', 'opened without an opener')
+    ok(await cell(2, 'site').locator('a').count() === 0, 'a mailto: in a URL field is not a web link either')
 
-  // ------------------------------------------------------------ duration entry
-  console.log('\nduration: h:mm:ss, typed as a clock')
-  await chooseKind('amount', 'duration')
-  await page.waitForTimeout(150)
-  await openCell(1, 'amount')
-  await page.keyboard.press('Control+a')
-  await page.keyboard.type('1:30')
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(150)
-  ok((await stored('orders', 'amount'))[1] === 5400 && await text(1, 'amount') === '1:30:00',
-    `1:30 is stored as 5400 seconds and shows 1:30:00 (${JSON.stringify(await stored('orders', 'amount'))}, ${await text(1, 'amount')})`)
+    // ------------------------------------------------------------ duration entry
+    console.log('\nduration: h:mm:ss, typed as a clock')
+    await chooseKind('amount', 'duration')
+    await page.waitForTimeout(150)
+    await openCell(1, 'amount')
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('1:30')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    ok((await stored('orders', 'amount'))[1] === 5400 && await text(1, 'amount') === '1:30:00',
+      `1:30 is stored as 5400 seconds and shows 1:30:00 (${JSON.stringify(await stored('orders', 'amount'))}, ${await text(1, 'amount')})`)
+
+  } catch (e) {
+    ok(false, `the walk-through stopped: ${String(e?.message ?? e).split('\n')[0]}`)
+  }
 
   ok(await page.evaluate(() => window.__pwned === undefined), 'nothing from the document ran')
   ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
