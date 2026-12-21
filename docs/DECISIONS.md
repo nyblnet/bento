@@ -18677,3 +18677,27 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: a Google Takeout import (unreleased)
+
+- **Detection.** An imported mbox message carrying Gmail's `X-Gmail-Labels` header is a Takeout message (the first
+  such header wins; Takeout writes its own at the top). Any such message makes the import ask first, with a summary
+  (messages, labels, starred, unread); other `.mbox` and `.eml` imports are added at once, to the inbox, as before.
+- **What a Gmail label means.** Trash, Spam, Inbox, Drafts, Sent, in that precedence, pick the folder (a missing
+  folder of that role is added); none of them means Archive. `Starred` is the star; `Unread` means unread and every
+  other Takeout message is read. `Important`, `Opened`, `Archived`, `Chat` and `Category …` are read for their
+  meaning and are NOT made into labels (categories belong to the screener's own splits). Every other label is a label
+  of the file, by exact name, nested names kept with `/`; a new one gets id `l-g-<FNV-1a of the name>` (`~` while
+  taken), so the same export gives the same ids in every file. An existing label of the same name is reused.
+- **Hostile names.** Names lose controls and direction/invisible characters, are capped at 225 characters; a message
+  keeps at most 100 labels and one import creates at most 500; what is left out is counted in the summary.
+- **Threads.** References alone split some of Gmail's conversations (replies whose mailer left References out).
+  `sum.gthr` (Gmail's X-GM-THRID, digits only) is an ADDITIVE summary field: thread.ts joins messages that share it
+  (Trash and Spam still apart); parseDoc drops a non-digit value and reports it; older builds keep it as an unknown
+  summary field.
+- **Duplicates.** An import skips a message the file holds with the same Message-ID AND the same size (no
+  Message-ID: the same size and bytes). This replaces Message-ID alone for every import, so a different message
+  reusing a Message-ID is no longer lost.
+- **Streaming.** An mbox is read in 4 MB slices of the File, cut where a message starts. A 207 MB, 50,000-message
+  Takeout read in 5.3 s in headless Chromium with no main-thread gap over 55 ms; under node the peak RSS fell from
+  938 MB (whole-file read) to 739 MB.

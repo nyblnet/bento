@@ -42,6 +42,10 @@ export interface MessageSummary {
   refs: string[];
   att: number;
   cal: boolean;
+  /** Gmail's thread id (decimal digits), recorded by a Google Takeout import
+   *  (takeout.ts) so its conversations come out as Gmail had them. Additive:
+   *  absent on every other message. */
+  gthr?: string;
 }
 
 export interface MessageFlags { seen?: boolean; star?: boolean; answered?: boolean; draft?: boolean }
@@ -105,6 +109,8 @@ export const DEFAULT_CALENDAR_COLOR = '#3B82F6';
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 /** A binary string: every char code 0..255. */
 const NOT_BINARY = /[^\u0000-ÿ]/;
+/** A Gmail thread id as a Takeout export writes it. */
+const GTHR = /^\d{1,20}$/;
 
 /**
  * Keys never copied from a parsed file onto an object of ours. JSON.parse makes
@@ -237,12 +243,17 @@ export function forFile(doc: MailDoc): MailDoc {
 }
 
 function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {
-  const KEYS = ['from', 'fromName', 'to', 'subject', 'date', 'snippet', 'msgid', 'refs', 'att', 'cal'];
+  const KEYS = ['from', 'fromName', 'to', 'subject', 'date', 'snippet', 'msgid', 'refs', 'att', 'cal', 'gthr'];
   const s = isObj(raw) ? raw : {};
   if (!isObj(raw)) n.repaired.push(`${where}: summary missing, read as empty`);
   const text = (k: string): string => (isStr(s[k]) ? s[k] as string : '');
   const num = (k: string): number => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? s[k] as number : 0);
+  // a Gmail thread id is decimal digits; anything else is dropped, so a file
+  // cannot join conversations through it with arbitrary text
+  const gthr = isStr(s.gthr) && GTHR.test(s.gthr) ? s.gthr : undefined;
+  if (s.gthr !== undefined && gthr === undefined) n.repaired.push(`${where}: dropped a Gmail thread id that is not one`);
   return {
+    ...(gthr ? { gthr } : {}),
     ...unknownOf(s, KEYS, n),
     from: text('from'), fromName: text('fromName'), to: strings(s.to),
     subject: text('subject'), date: num('date'), snippet: text('snippet'),

@@ -7,7 +7,9 @@
 // for no other reason: never the subject (two people writing "Hello" are not
 // talking to each other). A reference to a message the file does not hold
 // still joins the two messages that name it, so a thread survives a missing
-// middle.
+// middle. The one other join is Gmail's own thread id, which a Google Takeout
+// import records (`sum.gthr`, takeout.ts): two messages Gmail showed as one
+// conversation stay one here, even when a mailer left References out.
 //
 // Where a message is filed does not matter: a reply kept in Sent sits in the
 // thread of the message it answers. The exceptions are Trash and Spam. Mail in
@@ -66,6 +68,7 @@ export function buildThreads(folders: Folder[]): ThreadIndex {
       // A message with no Message-ID is still one node, under its own stored id.
       const n = node(msg.sum.msgid ? `${space}i:${msg.sum.msgid}` : `${space}s:${msg.id}`);
       for (const ref of msg.sum.refs) if (ref) union(n, node(`${space}i:${ref}`));
+      if (msg.sum.gthr) union(n, node(`${space}g:${msg.sum.gthr}`));
       all.push({ item: { msg, folder }, n });
     }
   }

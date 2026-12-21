@@ -37,7 +37,8 @@ import {
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
 import { createReader, showSource, type MessageAction } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
-import { readMailFiles } from './mail-import.ts';
+import { readMailFiles, knownKeys, placeImport } from './mail-import.ts';
+import { askTakeout } from './takeout-ui.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
 
@@ -832,9 +833,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (importing) { ctx.toast(t('An import is already running.')); return; }
     importing = true;
     cancelImport = false;
-    const known = new Set<string>();
+    const known = knownKeys(store.doc);
     const taken = new Set<string>();
-    for (const f of store.doc.folders) for (const m of f.messages) { taken.add(m.id); if (m.sum.msgid) known.add(m.sum.msgid); }
+    for (const f of store.doc.folders) for (const m of f.messages) taken.add(m.id);
     progressText.textContent = t('Reading…');
     progressFill.style.width = '0%';
     progress.hidden = false;
@@ -849,13 +850,14 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         cancelled: () => cancelImport,
       });
       if (res.cancelled) { ctx.toast(t('Import cancelled. Nothing was added.')); return; }
+      // a Google Takeout export says what it holds and is added only on Import (takeout-ui.ts)
+      if (res.takeout && !(await askTakeout(res.takeout, res.skipped, res.added.length - res.takeout.messages))) {
+        ctx.toast(t('Import cancelled. Nothing was added.'));
+        return;
+      }
       if (res.added.length) {
         // one commit: one undo takes the whole import back
-        store.commit((doc) => {
-          let inbox = doc.folders.find((f) => f.role === 'inbox');
-          if (!inbox) { inbox = { id: doc.folders.some((f) => f.id === 'f-inbox') ? uid('f') : 'f-inbox', name: 'Inbox', role: 'inbox', messages: [] }; doc.folders.unshift(inbox); }
-          for (const m of res.added) inbox.messages.push(m);
-        }, t('Import'));
+        store.commit((doc) => placeImport(doc, res), res.takeout ? t('Import from Gmail') : t('Import'));
       }
       const said: string[] = [];
       if (res.added.length || res.skipped) {

@@ -176,3 +176,35 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-takeout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: A Google Takeout mbox keeps its folders, labels, stars, read state and threads
+        # The X-Gmail-Labels list (quoted labels with commas, encoded words,
+        # raw UTF-8), what each label means, hostile names (markup, direction
+        # overrides, 10,000 labels), streaming in chunks, re-import adds
+        # nothing (Message-ID + size), Outlook .mbox and .eml as before, and
+        # Gmail's thread id in the format with its repair.
+        run: node scripts/test-mail-takeout.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A Takeout export dropped on the built shell, by keyboard
+        # The summary before anything is added, Esc adds nothing, Enter on
+        # Import: labels in the sidebar with unread counts, star, unread,
+        # Archive, Spam, Gmail's conversations; again adds nothing; one undo
+        # takes it back; a plain .eml imports with no question.
+        run: node scripts/test-mail-takeout-browser.mjs
