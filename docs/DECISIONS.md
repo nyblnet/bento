@@ -18693,9 +18693,13 @@ and its mutant rig.
   "CONFIDENTIAL" on every page is part of what was agreed. A replica that predates the field does not emit
   or accept it over sync (the allowlist), and keeps it in a file it opens and saves (parseDoc spreads unknown
   fields).
-- **Validation.** parseDoc keeps one line per slot (line breaks become spaces, per the coordinator's "no `\n` in
-  document text" rule), drops control characters, caps a slot at 200 characters, and keeps UNKNOWN keys
-  inside `running` and inside each band (additivity). An empty band means "none", not "the default".
+- **Stored verbatim, cleaned on read.** parseDoc does NOT normalize `running`: it is signed, and a newer build
+  may write what this one cannot read (a longer slot, an unknown `first`, another slot key). Rewriting it on
+  open would lose that value on the next save and break signatures merely by opening the file. Where it is
+  READ for rendering (runhead.ts `liveRunning`), a slot is one line (line breaks become spaces, per the
+  coordinator's "no `\n` in document text" rule), control characters are dropped and it is capped at 200
+  characters; junk reads as the default. The dialog writes back only the slots the person changed. An empty
+  band means "none", not "the default".
 - **On screen.** The editor is one continuous flow (paginate.ts), so the head is drawn in page 1's real top
   margin and the foot in the last page's real bottom margin; interior page boundaries have no band to draw
   into. Print draws them on every page.
