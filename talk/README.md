@@ -117,6 +117,16 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+- **The quick switcher.** ⌘K (Ctrl+K) opens one field that finds a channel
+  (with its unread count), a person (Enter goes to their newest message), the
+  newest messages that match, and every command (`src/commands.ts`: new,
+  rename, topic, mute, pins, search, export, live, copies, theme, name). Empty,
+  it lists the channels you opened lately first, so ⌘K Enter goes back. `#`,
+  `@` and `>` keep channels, people or commands only. Alt+↑/↓ go to the
+  previous or next channel, Alt+Shift+↑/↓ to one with something unread (not
+  while a message is being edited: switching would drop the edit). The open
+  switcher repaints as peers write. The search box is ⌘⇧F (Ctrl+Shift+F). The recent channels are the reader's, kept
+  in this browser by `docId`, never in the file.
 
 - **Times are claims.** Every time in a talk is the sending copy's clock, and
   a file can hold any number. One a Date cannot hold (past ±8.64e15 ms, such
@@ -277,6 +287,7 @@ node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
+node ../scripts/test-talk-palette.ts        # the command list and the ⌘K switcher's ranking
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)

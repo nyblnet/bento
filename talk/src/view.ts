@@ -31,6 +31,7 @@ import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
 import { paintSearchResults, wireSearchBox } from './searchview.ts'
 import type { Store } from './store.ts'
+import type { ViewActions } from './commands.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
   rememberedChannel, draft, setDraft, isMuted, setMuted,
@@ -1086,6 +1087,38 @@ export class View {
     row.scrollIntoView({ block: 'center' })
     row.classList.add('flash')
     window.setTimeout(() => row.classList.remove('flash'), 1400)
+  }
+
+  /** What the command registry and the ⌘K switcher may ask of the view
+   *  (commands.ts, palette.ts): the actions behind its own buttons, nothing new. */
+  actions(): ViewActions {
+    const searchBox = (): HTMLInputElement => this.$<HTMLInputElement>('tkSearch')
+    return {
+      host: this.host,
+      newChannel: () => this.askChannelName(),
+      renameChannel: () => this.askRename(),
+      setTopic: () => this.askTopic(),
+      openPins: () => this.openPins(),
+      pinCount: () => pinsOf(this.store.doc, this.store.channelId).length,
+      exportMarkdown: () => this.openExport(),
+      setName: () => this.askName(),
+      muted: () => isMuted(this.store.doc.docId, this.store.channelId),
+      toggleMute: () => this.$('tkMute').click(),
+      search: (query) => {
+        const box = searchBox()
+        if (query !== undefined) { box.value = query; this.query = query; this.paintList(false) }
+        box.focus()
+        box.select()
+      },
+      openChannel: (id) => { this.store.openChannel(id); this.root.classList.remove('tk-side-open') },
+      show: (channelId, messageId) => {
+        this.store.openChannel(channelId)
+        this.root.classList.remove('tk-side-open')
+        if (this.query) { this.query = ''; searchBox().value = ''; this.paintList(false) }
+        this.jumpTo(messageId)
+      },
+      status: (text) => this.status(text),
+    }
   }
 
   // ───────────────────────────────────────────────────────────── actions

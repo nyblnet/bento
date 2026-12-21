@@ -39,6 +39,7 @@ import { FileKeeper, applyPlan, missingKeys } from './keep.ts'
 import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
+import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
@@ -404,6 +405,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   else if (isReaderCopy(doc)) view.banner(() => t('This is a view-only copy. It follows the talk live but cannot write to it.'))
   else if (doc.readonly) view.banner(() => t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
   if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+
+  // ⌘K: the quick switcher and the keys of the command list (palette.ts)
+  installPalette(store, view.actions())
 
   if (session) {
     let here = 0
