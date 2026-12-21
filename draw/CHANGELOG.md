@@ -18,6 +18,21 @@ pre-1.0.
 bento.page; the README's status is the authority. The first published version
 will say so here.
 
+## Unreleased
+
+- **Review comments.** Pin a comment to a shape, a connector or any point of
+  the page: select it and press Shift+C, or pick the Comment tool and click.
+  A thread takes replies, can be resolved and reopened, and can be deleted;
+  the Comments panel lists every thread by page, unresolved or resolved, and
+  takes you to one. A pin stays on its shape as it moves, at the same size at
+  every zoom, and when the shape is deleted it stays where the shape last
+  was. Comments are saved inside the file, work offline, and are never part
+  of the drawing: they are not in an SVG export, the still a saved file
+  carries, or a talk. The name on a comment is the one you type once, kept by
+  this browser. Adding, answering, resolving and deleting are each one undo
+  step. A comment from a file is shown as plain text, never as markup or a
+  link.
+
 ## [0.1.0] - unreleased
 
 The first slice: one person, one file, diagrams and a whiteboard.

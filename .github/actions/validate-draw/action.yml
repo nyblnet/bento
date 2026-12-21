@@ -103,3 +103,13 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw comments rig
+      # Review comments arrive in a file somebody else wrote: the map is read
+      # bounded and typed, threads come out in one order on every machine, a
+      # thread outlives the item it is about, and each change is one exact
+      # undo step. If this goes red, a hostile file can plant a comment the
+      # app cannot bound, two readers number the threads differently, or
+      # deleting a shape throws its comments away.
+      shell: bento-step {0}
+      run: node scripts/test-draw-comments.ts

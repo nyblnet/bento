@@ -74,6 +74,10 @@ follows. In short:
 - Nothing about the viewer is in the file: pan, zoom, the open page and the
   grid toggle belong to the reader.
 - A frame's members are computed from positions, never stored.
+- Review comments are a doc-level map, `comments`, one entry per message
+  keyed by id (`src/comments.ts`). A thread has a page, a point and,
+  optionally, the item it is about; a reply names its thread in `parent`.
+  Comments are never drawn into the drawing, an export or the still.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An
@@ -131,6 +135,8 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/spatial.ts` | A uniform-grid spatial index: which items are near this box, without scanning every item. |
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
+| `src/comments.ts` | Review comments: the format, its bounds and order, and the pure actions over it. |
+| `src/commentsui.ts` | The comment pins over the canvas, a thread's popover, the Comments panel and the Comment tool. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
@@ -148,6 +154,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-comments.ts  # review comments: hostile maps, order, anchors, undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language

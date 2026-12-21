@@ -36,6 +36,8 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { CommentsUI } from './commentsui.ts'
+import { threadsOf } from './comments.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -92,6 +94,8 @@ const ICON = {
   save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
   style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
+  comment: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M12 8v5M9.5 10.5h5"/>'),
+  comments: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/>'),
   mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
 }
 
@@ -220,9 +224,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let comments: CommentsUI | null = null
   const canvas = new Canvas(store, stage, {
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); comments?.toolChanged() },
     onCamera: (cam) => {
+      comments?.onCamera()
       pct.textContent = `${Math.round(cam.z * 100)}%`
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
@@ -264,6 +270,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
   const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
   bSelect.classList.add('on')
+  // review comments (commentsui.ts): the tool, and the panel of every thread
+  const bComment = button(ICON.comment, () => t('Comment (Shift+C)'), () => {
+    if (comments?.placing) { comments.setPlacing(false); canvas.root.focus() } else comments?.tool()
+  })
+  const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
+  bComments.setAttribute('aria-pressed', 'false')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
     ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
@@ -381,6 +393,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
       more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
       more.separator()
+      more.item(t('Add a comment (Shift+C)'), () => comments?.add(), { off: store.readOnly })
+      more.item(t('Comments'), () => comments?.togglePanel(), { selected: !!comments?.panelOpen })
+      more.separator()
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
@@ -402,15 +417,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   say(() => menuTip(more.trigger, t('More')))
 
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bComments, el('span', 'd-grow'), status, more.root)
+    bComments.classList.add('d-wide')
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
-      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline,
+      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bComment, toolsMenu.root, el('span', 'd-sep'),
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, bComments,
       el('span', 'd-grow'), status, bSave, more.root,
     )
-    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
+    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bComment, bRedo, bOutline, bComments]) b.classList.add('d-wide')
   }
 
   // ── what floats over the stage
@@ -460,6 +476,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => { toastEl.hidden = true }, 2600)
   }
+
+  comments = new CommentsUI({ store, canvas, stage, main, toast })
+  comments.onMode((on) => { bComment.classList.toggle('on', on); bComment.setAttribute('aria-pressed', String(on)) })
+  comments.onPanel((open) => { bComments.classList.toggle('on', open); bComments.setAttribute('aria-pressed', String(open)) })
+  bComment.setAttribute('aria-pressed', 'false')
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -739,6 +760,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintPages()
     paintProps()
     paintOutline()
+    comments?.paint()
+    comments?.paintPanel()
   }
 
   if (frozen === 'router') toast(t('This drawing uses newer connector rules than this version knows. It is open read-only.'))
@@ -1084,6 +1107,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** review comments: the threads in their one order, and the UI (pins, popover, panel) */
+    threads: () => threadsOf(store.doc),
+    comments,
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

@@ -40,6 +40,8 @@
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save, on the document, a page and an item.
 
+import { cleanComments, type CommentMap } from './comments.ts'
+
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
 /** The newest routing rules this build can draw (router.ts, router2.ts). */
@@ -148,6 +150,9 @@ export interface DrawDoc {
   /** A reading copy: opens locked. */
   readonly?: boolean
   template?: boolean
+  /** Review comments, keyed by id (comments.ts). Not part of the drawing:
+   *  never drawn, exported or in the still. */
+  comments?: CommentMap
   [extra: string]: unknown
 }
 
@@ -311,6 +316,11 @@ export function parseDoc(text: string): ParseResult {
   if (!doc.pages.length) {
     doc.pages.push({ id: FIRST_PAGE, name: 'Page 1', shapes: [] })
     repaired.push('the drawing had no page; an empty one was added')
+  }
+  if ('comments' in doc) {
+    const comments = cleanComments(doc.comments, repaired)
+    if (comments) doc.comments = comments
+    else delete doc.comments
   }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting, or cannot draw its connectors the way it was drawn.

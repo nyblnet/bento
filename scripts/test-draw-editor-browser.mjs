@@ -68,8 +68,23 @@
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
 //
+//  AG. COMMENTS. On a selected shape by Shift+C, the pin's point is 4 px off
+//      the shape's top right corner, measured, 26 px at any zoom, and follows
+//      the shape; without a name nothing posts. A reply is listed and is one
+//      undo step (Escape gives the keys back to the canvas first). Resolve
+//      takes the pin off the canvas and out of Unresolved; Resolved lists it
+//      and Reopen brings it back. The tool puts a comment on a clicked point
+//      and selects nothing. A deleted shape's thread stays where the shape
+//      last was. Off-screen pins are not in the DOM, and a panel row brings
+//      one into view. No comment is in the SVG export or anywhere in the saved
+//      file but its data, none shows in present mode, and saving and opening
+//      again keeps every thread. Hostile text and names from a file make no
+//      element, link or handler. A reading copy offers nothing to change. No
+//      request, no page error. (Chromium only.)
+//
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
-// those sections, by hand. Both say what they did not run.
+// those sections, by hand (a list with a comma, DRAW_SECTIONS=AA,J, picks by
+// whole name). Both say what they did not run.
 //
 // Mutations, each run and judged by exit code:
 //   A. make Canvas.endAt return the free point where it now returns
@@ -123,6 +138,11 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//  AG. in commentsui.ts: write a comment's words with innerHTML; drop
+//      PIN_GAP from the pin's place; let the comment tool's click through to
+//      the canvas (no stopImmediatePropagation); stop culling pins; close
+//      without giving focus back; show resolved pins under Unresolved. In
+//      store.ts: drop the settle in change(). Each turns AG red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -202,7 +222,10 @@ const blockOf = (html) => /<script type="application\/bento\+json" id="bento-doc
 /** Start a section; false when this engine does not run it, which is said. */
 const near = (a, b, by = 1.5) => Math.abs(a - b) <= by
 const section = (name) => {
-  const runs = (ONLY ? ONLY.includes(name[0]) : true) && (!WEBKIT || 'JNOP'.includes(name[0]))
+  // DRAW_SECTIONS=JL picks one-letter sections; a list with a comma (AA,J) picks by whole name
+  const id = name.slice(0, name.indexOf('.'))
+  const picked = !ONLY || (ONLY.includes(',') ? ONLY.split(',').map((x) => x.trim()).includes(id) : id.length === 1 && ONLY.includes(id))
+  const runs = picked && (!WEBKIT || (id.length === 1 && 'JNOP'.includes(id)))
   console.log(`\n${name}${runs ? '' : `  NOT RUN (${WEBKIT ? 'webkit runs only J, N, O and P' : `DRAW_SECTIONS=${ONLY}`})`}`)
   return runs
 }
@@ -1488,7 +1511,7 @@ try {
       await ctx.close()
     }
 
-    // a wide window is as it was
+    // a wide window is as it was (11 wide-only controls: the 9 of the first slice, and the Comment tool and Comments panel)
     {
       const { ctx, p } = await fresh()
       const wide = await p.evaluate(() => {
@@ -1500,7 +1523,7 @@ try {
         return { narrow: seen('.d-narrow'), wide: seen('.d-wide'), all: document.querySelectorAll('.d-wide').length, save: document.querySelector('.d-primary').innerText, fit: JSON.stringify(c) === JSON.stringify(window.bento.canvas.cam), bar: document.querySelector('.d-bar').offsetHeight, props }
       })
       const views = await kept(p)
-      ok(wide.narrow === 0 && wide.wide === wide.all && wide.all === 9 && wide.save === 'Save' && wide.fit && wide.bar === 45 && wide.props < 110 && Object.keys(views).length === 1,
+      ok(wide.narrow === 0 && wide.wide === wide.all && wide.all === 11 && wide.save === 'Save' && wide.fit && wide.bar === 45 && wide.props < 110 && Object.keys(views).length === 1,
         `at 1440 px there is no phone control, every button is back, and a drawing opens fitted (${JSON.stringify([wide, views])})`)
       await ctx.close()
     }
@@ -1789,6 +1812,199 @@ try {
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+  // ──────────────────────────────────────────────────────── AG. comments
+  if (section('AG. comments')) {
+    const { ctx, p, requests, errors } = await fresh()
+    const review = {
+      format: 'bento/draw', version: 1, docId: '5c0f7d2a-8e14-4b6b-9f3a-0d4c2b1e7a90', title: 'Review', router: 2,
+      pages: [
+        { id: 'p1', name: 'Board', shapes: [
+          { id: 's1', kind: 'process', x: 200, y: 150, w: 160, h: 80, text: 'Box' },
+          { id: 's2', kind: 'process', x: 600, y: 150, w: 160, h: 80, text: 'Other' },
+        ] },
+        { id: 'p2', name: 'Second', shapes: [] },
+      ],
+    }
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(review))
+    await frames(p)
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await frames(p)
+    const threads = () => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.threads())))
+    const pinBox = (q, id) => q.evaluate((id) => {
+      const n = [...document.querySelectorAll('.d-pins .d-pin')].find((x) => x.dataset.id === id)
+      if (!n) return null
+      const r = n.getBoundingClientRect()
+      return r.width ? { left: r.left, bottom: r.bottom, w: r.width, h: r.height, text: n.textContent } : null
+    }, id)
+    const pins = (q) => q.evaluate(() => document.querySelectorAll('.d-pins .d-pin:not(.new)').length)
+    const pop = p.locator('.d-cpop')
+    const atCorner = (b, c, label) => ok(!!b && near(b.left, c.x + 4) && near(b.bottom, c.y - 4) && near(b.w, 26) && near(b.h, 26),
+      `${label}: the pin's point is 4 px off the corner, 26 px whatever the zoom (pin ${JSON.stringify(b)}, corner ${JSON.stringify(c)})`)
+
+    // on a shape, by keyboard: select, Shift+C, write, sign, post
+    await p.evaluate(() => window.bento.select(['s1']))
+    await frames(p)
+    await p.locator('.d-canvas').focus()
+    await p.keyboard.press('Shift+C')
+    await frames(p)
+    ok(await pop.count() === 1 && await p.evaluate(() => document.activeElement?.classList.contains('d-ctext')) && (await p.evaluate(() => window.bento.canvas.tool.t)) === 'select',
+      'Shift+C on a selected shape opens a new comment with the caret in it, and leaves the connector tool alone')
+    await pop.locator('textarea').fill('Is this the right box?')
+    await pop.getByRole('button', { name: 'Comment', exact: true }).click()
+    ok(await pop.locator('.d-err').textContent() !== '' && (await threads()).length === 0, 'without a name nothing is posted, and it says why')
+    await pop.getByRole('textbox', { name: 'Your name' }).fill('Reviewer')
+    const depth0 = await p.evaluate(() => window.bento.store.undoDepth)
+    await pop.getByRole('button', { name: 'Comment', exact: true }).click()
+    await frames(p)
+    let th = await threads()
+    const id = th[0]?.root.id
+    ok(th.length === 1 && th[0].root.el === 's1' && th[0].root.page === 'p1' && th[0].root.author === 'Reviewer' && th[0].root.text === 'Is this the right box?'
+      && await p.evaluate(() => window.bento.store.undoDepth) === depth0 + 1, `posted on the shape, signed, as one undo step (${JSON.stringify(th[0]?.root)})`)
+    atCorner(await pinBox(p, id), await toClient(p, { x: 360, y: 150 }), 'on the shape')
+    ok((await pinBox(p, id))?.text === '1', 'numbered 1')
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 100, y: 50, z: 2 }))
+    await frames(p)
+    atCorner(await pinBox(p, id), await toClient(p, { x: 360, y: 150 }), 'zoomed in two times')
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await p.evaluate(() => window.bento.store.change(() => { const s = window.bento.store.page.shapes.find((x) => x.id === 's1'); s.x = 240; s.y = 300 }))
+    await frames(p)
+    atCorner(await pinBox(p, id), await toClient(p, { x: 400, y: 300 }), 'the shape moved, and the pin with it')
+
+    // reply; undo and redo by keyboard once the thread is closed
+    await pop.locator('textarea').fill('Yes, keep it.')
+    await pop.getByRole('button', { name: 'Reply', exact: true }).click()
+    await frames(p)
+    th = await threads()
+    ok(th[0].replies.length === 1 && th[0].replies[0].text === 'Yes, keep it.' && th[0].replies[0].author === 'Reviewer' && await pop.locator('.d-centry').count() === 2,
+      'a reply is listed under the comment')
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(await pop.count() === 0 && await p.evaluate(() => document.activeElement === window.bento.canvas.root), 'Escape closes the thread and gives the keys back to the canvas')
+    await p.keyboard.press('Control+z')
+    const undone = (await threads())[0].replies.length
+    await p.keyboard.press('Control+Shift+z')
+    ok(undone === 0 && (await threads())[0].replies.length === 1, 'the reply is one undo step, and comes back on redo')
+
+    // resolve: gone from the canvas and from Unresolved; Resolved lists it; reopen from there
+    await p.locator(`.d-pin[data-id="${id}"]`).click()
+    await pop.getByRole('button', { name: 'Resolve', exact: true }).click()
+    await frames(p)
+    ok((await threads())[0].root.resolved === true && await pop.count() === 0 && await pins(p) === 0, 'Resolve puts the thread away: its pin leaves the canvas')
+    await p.locator('.d-bar').getByRole('button', { name: 'Comments', exact: true }).click()
+    await frames(p)
+    const panel = p.locator('.d-cpanel')
+    const rowsShown = () => panel.locator('.d-crow').count()
+    ok(await panel.isVisible() && await rowsShown() === 0 && /Unresolved 0/.test(await panel.locator('.d-cfilter').textContent()), 'the panel opens on Unresolved, which no longer lists it')
+    await panel.getByRole('button', { name: /^Resolved/ }).click()
+    await frames(p)
+    ok(await rowsShown() === 1 && await pins(p) === 1, 'Resolved lists it, and shows its pin again')
+    await panel.locator('.d-crow').click()
+    await frames(p)
+    await pop.getByRole('button', { name: 'Reopen', exact: true }).click()
+    await panel.getByRole('button', { name: /^Unresolved/ }).click()
+    await frames(p)
+    ok(!(await threads())[0].root.resolved && await rowsShown() === 1 && await pins(p) === 1, 'Reopen brings it back to Unresolved and to the canvas')
+
+    // a comment at a point, with the tool and a click on empty paper
+    await p.keyboard.press('Escape')
+    await p.locator('.d-bar').getByRole('button', { name: 'Comment (Shift+C)' }).click()
+    const spot = await toClient(p, { x: 700, y: 500 })
+    const was = await p.evaluate(() => JSON.stringify([[...window.bento.store.selection], window.bento.store.undoDepth, window.bento.store.page.shapes]))
+    await p.mouse.click(spot.x, spot.y)
+    await frames(p)
+    ok(await pop.count() === 1 && /Commenting as Reviewer/.test(await pop.textContent())
+      && await p.evaluate(() => JSON.stringify([[...window.bento.store.selection], window.bento.store.undoDepth, window.bento.store.page.shapes])) === was,
+      'the tool: a click on the paper opens a new comment there and remembers the name; the canvas never sees the click (selection, drawing and undo as they were)')
+    await pop.locator('textarea').fill('Something missing here?')
+    await p.keyboard.press('Control+Enter')
+    await frames(p)
+    th = await threads()
+    const pt = th.find((x) => x.root.text === 'Something missing here?')?.root
+    ok(!!pt && !pt.el && near(pt.x, 700, 1) && near(pt.y, 500, 1), `pinned to the page point (${JSON.stringify(pt)})`)
+    atCorner(await pinBox(p, pt?.id), spot, 'at a point')
+
+    // the shape is deleted: its thread stays where the shape last was
+    await p.keyboard.press('Escape')
+    const before = await pinBox(p, id)
+    await p.evaluate(() => { window.bento.select(['s1']); window.bento.canvas.deleteSelection() })
+    await frames(p)
+    const after = await pinBox(p, id)
+    ok(!!after && near(after.left, before.left) && near(after.bottom, before.bottom) && (await threads()).some((x) => x.root.id === id && x.root.el === 's1'),
+      `deleting the shape leaves its thread where the shape last was (${JSON.stringify([before, after])})`)
+
+    // culled: only pins the camera can see are in the DOM
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 50000, y: 50000, z: 1 }))
+    await frames(p)
+    ok(await pins(p) === 0, 'panned far away, no pin is in the DOM')
+    await panel.locator('.d-crow').first().click()
+    await frames(p)
+    const jumped = await pinBox(p, id)
+    const vp = await p.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom } })
+    ok(!!jumped && jumped.left > vp.l && jumped.left < vp.r && jumped.bottom > vp.t && jumped.bottom < vp.b && await pop.count() === 1, 'a row in the panel brings its pin into view and opens the thread')
+    await p.keyboard.press('Escape')
+
+    // not the drawing: the export and the still have none of it
+    const svg = await p.evaluate(() => window.bento.exportSvg())
+    const html = await p.evaluate(() => window.bento.file())
+    const outsideDoc = html.replace(/<script type="application\/bento\+json" id="bento-doc">[\s\S]*?<\/script>/, '')
+    ok(!svg.includes('right box') && !svg.includes('Reviewer') && !outsideDoc.includes('right box') && !outsideDoc.includes('Something missing'),
+      'no comment is in the SVG export, or anywhere in the saved file but the drawing\'s own data')
+    // and a talk shows none (body.dp-on is the present mode's)
+    await p.evaluate(() => document.body.classList.add('dp-on'))
+    ok(await pinBox(p, id) === null, 'in present mode no pin is shown')
+    await p.evaluate(() => document.body.classList.remove('dp-on'))
+
+    // saved and opened again: the same threads, and their pins
+    const file = join(dir, 'comments.bento.html')
+    writeFileSync(file, html)
+    const q = await fresh(pathToFileURL(file).href)
+    const want = JSON.stringify(await threads())
+    await q.p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await frames(q.p)
+    ok(await q.p.evaluate(() => JSON.stringify(window.bento.threads())) === want && await pins(q.p) === 2, `saved and opened again: every thread, reply and state, and both pins (${await pins(q.p)})`)
+    await q.ctx.close()
+
+    // hostile: from a file, words are words
+    const EVIL = '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script> see https://example.com or javascript:alert(1)'
+    const WHO = '<b onmouseover="window.__pwned=3">Mallory</b>'
+    const hostile = { ...review, docId: '1b7e3c55-2f6a-4d08-8c9e-5a1d3f7b2c64', comments: {
+      h1: { id: 'h1', page: 'p1', el: 's2', x: 0, y: 0, author: WHO, at: '"><img src=x onerror=alert(1)>', text: EVIL },
+      h2: { id: 'h2', parent: 'h1', author: WHO, at: '2026-12-01T00:00:00Z', text: EVIL },
+    } }
+    await p.evaluate((j) => window.bento.loadDoc(j), JSON.stringify(hostile))
+    await frames(p)
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await frames(p)
+    await p.locator('.d-pin[data-id="h1"]').click()
+    await frames(p)
+    const seen = await p.evaluate(() => {
+      const scope = [...document.querySelectorAll('.d-cpop, .d-cpanel, .d-pins')]
+      const bad = scope.flatMap((n) => [...n.querySelectorAll('img, script, a, iframe, [onerror], [onmouseover]')]).length
+      const words = [...document.querySelectorAll('.d-cpop .d-cwords')].map((n) => n.textContent)
+      const names = [...document.querySelectorAll('.d-cpop .d-cmeta b')].map((n) => n.textContent)
+      const row = document.querySelector('.d-cpanel .d-cexcerpt')?.textContent
+      return { bad, words, names, row, pwned: window.__pwned ?? null, label: document.querySelector('.d-pin[data-id="h1"]').getAttribute('aria-label') }
+    })
+    ok(seen.bad === 0 && seen.pwned === null && seen.words.length === 2 && seen.words.every((w) => w === EVIL) && seen.names.every((n) => n === WHO) && seen.row === EVIL,
+      `hostile text and names are shown as the characters they are, with no element, link or handler made of them (${JSON.stringify(seen).slice(0, 300)})`)
+    ok(seen.label.includes('<img src=x'), 'and the pin\'s name is the same characters')
+    await p.keyboard.press('Escape')
+
+    // a reading copy shows the threads and offers nothing to change
+    const reading = { ...hostile, docId: '9a3c1e70-6b2d-4f15-a8e9-3d7c5b0f1e42', readonly: true }
+    const rfile = join(dir, 'comments-ro.bento.html')
+    writeFileSync(rfile, readFileSync(fileURLToPath(SHELL_URL), 'utf8').replace(/(<script type="application\/bento\+json" id="bento-doc">)[\s\S]*?(<\/script>)/, (_, a, b) => a + JSON.stringify(reading).replace(/</g, '\\u003c') + b))
+    const r = await fresh(pathToFileURL(rfile).href)
+    await r.p.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    await frames(r.p)
+    await r.p.locator('.d-pin[data-id="h1"]').click()
+    await frames(r.p)
+    ok(await r.p.locator('.d-cpop .d-centry').count() === 2 && await r.p.locator('.d-cpop textarea, .d-cpop .d-cresolve, .d-cpop .d-cdel').count() === 0
+      && await r.p.locator('.d-bar').getByRole('button', { name: 'Comment (Shift+C)' }).count() === 0, 'a reading copy shows the thread, with no reply, resolve or delete, and no comment tool')
+    ok([...requests, ...q.requests, ...r.requests].length === 0 && [...errors, ...q.errors, ...r.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors, r.errors])})`)
+    await r.ctx.close()
     await ctx.close()
   }
 } finally {
