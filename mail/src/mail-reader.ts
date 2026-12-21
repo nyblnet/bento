@@ -31,7 +31,7 @@ import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
 import type { ThreadMessage } from './thread.ts';
 import { when } from './thread.ts';
-import { bodyLines, findTrim, foldByDefault, isForward, repeats, LONG_QUOTE, type Trim } from './quotes.ts';
+import { bodyLines, findTrim, foldByDefault, isForward, repeats, runsOf, LONG_QUOTE, type Trim } from './quotes.ts';
 import { bodyText } from './search.ts';
 import './quotes.css';
 import { icon, iconButton, textButton, openDialog, openMenu, fullDate, listDate, byteSize, count, download, safeName, exportOut } from './mail-ui.ts';
@@ -237,13 +237,21 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     if (refocus) (nodes.get(id)?.querySelector('.mv-trim') as HTMLElement | null)?.focus();
   }
 
-  /** The bodies of the messages before `id` in the conversation, as text. */
-  function earlierText(id: string): string[] {
-    const out: string[] = [];
+  /** each message's five-word runs (quotes.ts runsOf), read once while its
+   *  conversation is open */
+  const runs = new Map<string, { raw: string; set: ReadonlySet<string> }>();
+  /** The bodies of the messages before `id` in the conversation, as runs. */
+  function earlierText(id: string): Array<ReadonlySet<string>> {
+    const out: Array<ReadonlySet<string>> = [];
     for (const it of items) {
       if (it.msg.id === id) break;
-      const q = env.parse(it.msg);
-      out.push(q.text.trim() ? capped(q.text) : bodyText('', q.html));
+      let hit = runs.get(it.msg.id);
+      if (!hit || hit.raw !== it.msg.raw) {
+        const q = env.parse(it.msg);
+        hit = { raw: it.msg.raw, set: runsOf(q.text.trim() ? capped(q.text) : bodyText('', q.html)) };
+        runs.set(it.msg.id, hit);
+      }
+      out.push(hit.set);
     }
     return out;
   }
@@ -506,6 +514,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
         expanded.clear();
         plain.clear();
         trimChoice.clear();
+        runs.clear();
         // open what has not been read, and always the newest
         for (const it of next) if (!it.msg.flags.seen && !it.msg.flags.draft) expanded.add(it.msg.id);
         if (next.length) expanded.add(next[next.length - 1].msg.id);

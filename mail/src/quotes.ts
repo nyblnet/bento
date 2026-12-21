@@ -117,23 +117,36 @@ export function isForward(subject: string): boolean {
   return /^\s*(?:(?:re|aw|sv|antw|r)\s*:\s*)*(?:fwd?|fw|wg|tr|rv|enc|i|doorst|vs|转发|轉寄|転送)\s*:/i.test(subject);
 }
 
+/** Suffix counts over lines [i, n): non-blank lines not quoted, and quoted
+ *  lines. They make every "is the rest all quoted?" question O(1), so a hostile
+ *  body of thousands of attributions stays linear (it was quadratic: seconds). */
+interface Tail { own: Int32Array; quoted: Int32Array }
+
+function tails(lines: readonly string[], n: number): Tail {
+  const own = new Int32Array(n + 1), q = new Int32Array(n + 1);
+  for (let i = n - 1; i >= 0; i--) {
+    const l = lines[i];
+    own[i] = own[i + 1] + (!blank(l) && !quoted(l) ? 1 : 0);
+    q[i] = q[i + 1] + (quoted(l) ? 1 : 0);
+  }
+  return { own, quoted: q };
+}
+
 /** True when line i starts history that runs to the end of the body. */
-function historyFrom(lines: readonly string[], i: number, n: number, forward: boolean): boolean {
+function historyFrom(lines: readonly string[], i: number, tail: Tail, forward: boolean): boolean {
   const line = lines[i];
   if (forward) return false;
   const a = attributionAt(lines, i);
   if (a) {
     // Quoted with ">": everything after must be (an answer below is not history).
     // Not quoted at all: some clients send the history bare.
-    const rest = lines.slice(i + a, n).filter((l) => !blank(l));
-    if (!rest.length) return false;
-    return rest.every(quoted) || !rest.some(quoted);
+    const at = Math.min(i + a, tail.own.length - 1);
+    const own = tail.own[at], q = tail.quoted[at];
+    if (!own && !q) return false;
+    return own === 0 || q === 0;
   }
   if (ORIGINAL.test(line) || headerAt(lines, i)) return true;
-  if (quoted(line)) {
-    for (let j = i; j < n; j++) if (!blank(lines[j]) && !quoted(lines[j])) return false;
-    return true;
-  }
+  if (quoted(line)) return tail.own[i] === 0;
   return false;
 }
 
@@ -147,6 +160,7 @@ export function findTrim(lines: readonly string[], opts: TrimOptions = {}): Trim
   while (n > 0 && blank(lines[n - 1])) n--;
   if (!n) return null;
   const forward = !!opts.forward;
+  const tail = tails(lines, n);
 
   let start = -1;
   let kind: TrimKind = 'quote';
@@ -161,7 +175,7 @@ export function findTrim(lines: readonly string[], opts: TrimOptions = {}): Trim
     if (blank(lines[i])) continue;
     // what follows a forward's own header is the forwarded message: content
     if (FORWARDED.test(lines[i])) return null;
-    if (historyFrom(lines, i, n, forward)) { start = i; break; }
+    if (historyFrom(lines, i, tail, forward)) { start = i; break; }
   }
 
   // A signature: the last delimiter, with only a few lines after it and no
@@ -223,18 +237,25 @@ const shingles = (words: readonly string[]): string[] => {
   return out;
 };
 
+/** The five-word runs of a text, as repeats() compares them. The reader keeps
+ *  one per earlier message while a conversation is open, so each body is read
+ *  once, not once for every later message (that was quadratic: seconds for a
+ *  long unread thread). */
+export function runsOf(text: string): ReadonlySet<string> {
+  return new Set(shingles(contentWords(text)));
+}
+
 /**
  * True when most of `hidden` (the trimmed text) already appears in `earlier`
- * (the bodies of the conversation's earlier messages): five-word runs, at
- * least half of them found.
+ * (the bodies of the conversation's earlier messages, or their runsOf()):
+ * five-word runs, at least half of them found.
  */
-export function repeats(hidden: string, earlier: readonly string[]): boolean {
+export function repeats(hidden: string, earlier: ReadonlyArray<string | ReadonlySet<string>>): boolean {
   const mine = shingles(contentWords(hidden));
   if (!mine.length || !earlier.length) return false;
-  const seen = new Set<string>();
-  for (const e of earlier) for (const s of shingles(contentWords(e))) seen.add(s);
+  const sets = earlier.map((e) => (typeof e === 'string' ? runsOf(e) : e));
   let found = 0;
-  for (const s of mine) if (seen.has(s)) found++;
+  for (const s of mine) if (sets.some((set) => set.has(s))) found++;
   return found * 2 >= mine.length;
 }
 

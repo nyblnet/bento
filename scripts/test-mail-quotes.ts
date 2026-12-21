@@ -16,7 +16,7 @@
 // cannot make the detector slow.
 
 import {
-  bodyLines, findTrim, repeats, foldByDefault, isForward, quoteMarker, isAttribution, attributionAt,
+  bodyLines, findTrim, repeats, runsOf, foldByDefault, isForward, quoteMarker, isAttribution, attributionAt,
   MIN_HIDDEN, LONG_QUOTE, type Trim,
 } from '../mail/src/quotes.ts';
 
@@ -203,6 +203,42 @@ H('a hostile body cannot make it slow');
   findTrim(bodyLines(longLine));
   const ms = performance.now() - t0;
   ok(ms < 1500, `20,000 alternating lines, 3,000 attributions, 20,000 delimiters and a 300 KB line: ${ms.toFixed(0)} ms`);
+}
+
+{
+  // Every attribution followed by a mix of quoted and unquoted lines makes the
+  // "is the rest all quoted?" question about the whole remaining body: asked
+  // naively for each one, a 300 KB message (the reader's cap) took 9 seconds.
+  let mixed = 'hi\n';
+  while (mixed.length < 300_000) mixed += 'On 1 a wrote:\n> x\n';
+  mixed += 'mine\n';
+  const t0 = performance.now();
+  const t = findTrim(bodyLines(mixed));
+  const ms = performance.now() - t0;
+  ok(t === null && ms < 1000, `300 KB of attributions, each followed by a quote, then the sender's own line: nothing folds, in ${ms.toFixed(0)} ms`);
+  let bare = 'hi\n';
+  while (bare.length < 300_000) bare += 'On 1 a wrote:\nfoo\n> x\n';
+  const t1 = performance.now();
+  findTrim(bodyLines(bare));
+  const ms1 = performance.now() - t1;
+  ok(ms1 < 1000, `300 KB of attributions, bare and quoted lines after each: ${ms1.toFixed(0)} ms`);
+}
+{
+  // A long unread conversation: every later message with a short quote asks
+  // whether it repeats ALL the earlier ones. Read once each (runsOf), sixty
+  // messages of 12 KB take milliseconds; read again for every message, seconds.
+  const body = (k: number) => Array.from({ length: 200 }, (_, i) => `message ${k} line ${i} with some words about the plan and budget`).join('\n');
+  const msgs = Array.from({ length: 60 }, (_, k) => body(k));
+  const t0 = performance.now();
+  const sets = msgs.map(runsOf);
+  let any = false;
+  for (let k = 1; k < 60; k++) any = repeats('> message 3 line 7 with some words\n> about the plan and budget\n> thanks', sets.slice(0, k)) || any;
+  const ms = performance.now() - t0;
+  ok(any && repeats('> message 3 line 7 with some words\n> about the plan and budget', [sets[3]]) && !repeats('> nothing anyone wrote before here', sets),
+    'runsOf: the same answers as the bodies themselves');
+  ok(ms < 1000, `sixty 12 KB messages, each asked about every earlier one: ${ms.toFixed(0)} ms`);
+  ok(repeats('> message 3 line 7 with some words\n> about the plan and budget', [msgs[3]]) === repeats('> message 3 line 7 with some words\n> about the plan and budget', [sets[3]]),
+    'repeats() takes a body or its runs alike');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

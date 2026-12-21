@@ -261,10 +261,34 @@ const ws = (n: Node | null) => !!n && n.nodeType === 3 && (n.nodeValue ?? '').tr
 const prevEl = (n: Node): Node | null => { let p = n.previousSibling; while (p && (ws(p) || (p as Element).localName === 'br')) p = p.previousSibling; return p; };
 const nextEl = (n: Node): Node | null => { let p = n.nextSibling; while (p && (ws(p) || (p as Element).localName === 'br')) p = p.nextSibling; return p; };
 
-/** Text a person would read in a fragment: no style sheet, no folded part. */
-function readable(frag: DocumentFragment | Element): string {
+/** Something a person would read or see in a fragment: text (no style
+ *  sheet, no folded part) or an image. */
+function readable(frag: DocumentFragment | Element): boolean {
   for (const x of Array.from(frag.querySelectorAll('style, details[data-trim]'))) x.remove();
-  return (frag.textContent ?? '').replace(/\s+/g, '');
+  return /\S/.test(frag.textContent ?? '') || !!frag.querySelector('img');
+}
+
+/** The node after `n` and all it holds, in document order, within `body`. */
+function following(n: Node, body: Node): Node | null {
+  for (let x: Node | null = n; x && x !== body; x = x.parentNode) if (x.nextSibling) return x.nextSibling;
+  return null;
+}
+
+/** Whether anything readable lies after `from` (and its contents) and before
+ *  `stop` (the end of the body when null). */
+function readableBetween(from: Node, stop: Node | null, body: Node): boolean {
+  for (let n = following(from, body); n && n !== stop;) {
+    if (stop && n.contains(stop)) { n = n.firstChild!; continue; }
+    if (n.nodeType === 3) { if (/\S/.test(n.nodeValue ?? '')) return true; }
+    else if (n.nodeType === 1) {
+      const e = n as Element;
+      if (e.localName !== 'style' && !(e.localName === 'details' && e.hasAttribute('data-trim'))) {
+        if (e.querySelector('style, details[data-trim]') ? readable(e.cloneNode(true) as Element) : /\S/.test(e.textContent ?? '') || e.localName === 'img' || !!e.querySelector('img')) return true;
+      }
+    }
+    n = following(n, body);
+  }
+  return false;
 }
 
 /**
@@ -298,12 +322,14 @@ function foldQuotes(out: Document, trim: { label: string; open: boolean }): numb
   }
   let made = 0;
   // From the last block back: each must have nothing of the sender's after it.
+  // Only the stretch up to the fold made just before is read: everything past
+  // it was read already, so a message of thousands of quote blocks stays
+  // linear (reading to the end each time took minutes). No Range: every live
+  // Range is updated on each move below, which is quadratic again.
+  let fold: Node | null = null;
   for (let g = groups.length - 1; g >= 0; g--) {
     const [first, end] = groups[g];
-    const after = out.createRange();
-    after.setStartAfter(end);
-    after.setEnd(body, body.childNodes.length);
-    if (readable(after.cloneContents())) break;
+    if (readableBetween(end, fold, body)) break;
     const box = out.createElement('details');
     box.setAttribute('data-trim', '');
     if (trim.open) box.setAttribute('open', '');
@@ -318,12 +344,13 @@ function foldQuotes(out: Document, trim: { label: string; open: boolean }): numb
       box.appendChild(n);
       n = next;
     }
+    fold = box;
     made++;
   }
   // never the only content
   if (made) {
     const rest = body.cloneNode(true) as Element;
-    if (!readable(rest) && !rest.querySelector('img')) {
+    if (!readable(rest)) {
       for (const d of Array.from(body.querySelectorAll('details[data-trim]'))) {
         d.querySelector(':scope > summary')?.remove();
         d.replaceWith(...Array.from(d.childNodes));

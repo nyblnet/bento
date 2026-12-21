@@ -67,6 +67,10 @@ const GMAIL = `<div dir="ltr">New text of the HTML reply.</div><br>
 const OUTLOOK = `<div style="font-family:Aptos">Outlook new text.</div><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1">
 <div id="divRplyFwdMsg" dir="ltr"><b>From:</b> Ana Lima &lt;ana@example.org&gt;<br><b>Sent:</b> Monday, November 30, 2026 10:00<br><b>To:</b> You<br><b>Subject:</b> Plan</div>
 <div><p>Outlook old text.</p><img src="https://img.example/outlook.png" width="200" height="60"></div>`
+// thousands of quote blocks, each apart from the next: folding them from the
+// last back once read to the end of the body each time (and moved nodes under
+// a live Range each), minutes for this message; it must stay about a second
+const MANY = `<p>Many quotes new text.</p>${'<blockquote type="cite">old</blockquote><span></span>'.repeat(4000)}`
 const INLINE_HTML = `<div>Top line.</div><blockquote type="cite"><p>A question you asked.</p><p>And another.</p><p>And a third.</p></blockquote><div id="answer">My answer, written below the quote.</div>`
 
 const browser = await chromium.launch({ headless: true })
@@ -83,7 +87,7 @@ try {
   const messages = [
     stored('m-plan', planRaw), stored('m-reply', replyRaw),
     stored('m-ask', askRaw), stored('m-short', shortRaw), stored('m-inline', inlineRaw),
-    htmlMsg('m-gmail', 'HTML reply', GMAIL), htmlMsg('m-below', 'HTML answer below', INLINE_HTML), htmlMsg('m-outlook', 'Outlook reply', OUTLOOK),
+    htmlMsg('m-gmail', 'HTML reply', GMAIL), htmlMsg('m-below', 'HTML answer below', INLINE_HTML), htmlMsg('m-outlook', 'Outlook reply', OUTLOOK), htmlMsg('m-many', 'Many quotes', MANY),
   ]
   await p.evaluate((list) => {
     const d = JSON.parse(window.bento.serialize())
@@ -245,6 +249,16 @@ try {
     }))
     ok(o.trims === 1 && o.hrInside && o.fromInside && o.oldInside && !o.oldShown && o.newOutside,
       `Outlook's rule, header block and the history after it fold as one; the new text stays (${JSON.stringify(o)})`)
+  })
+
+  // ── a hostile number of quote blocks
+  await section('thousands of quote blocks', async () => {
+    const t0 = Date.now()
+    await p.locator('.mv-row[data-key="m-many"]').click()
+    await fl.locator('text=Many quotes new text.').waitFor({ timeout: 20_000 })
+    const ms = Date.now() - t0
+    const m = await mf().then((f) => f.evaluate(() => ({ trims: document.querySelectorAll('details[data-trim]').length, open: document.querySelectorAll('details[data-trim][open]').length })))
+    ok(m.trims > 0 && m.open === 0 && ms < 5000, `4,000 separate quote blocks after the new text fold, and the message opens in ${ms} ms (${JSON.stringify(m)})`)
   })
 
   // ── the stored mail did not change
