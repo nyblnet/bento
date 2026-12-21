@@ -331,6 +331,11 @@ try {
     await a.close()
     pages.delete(path)
     rows.push(row)
+    // a size over its budget stops the run: the next is five times larger and
+    // can only be slower (on the build before this rig, its export took two
+    // minutes at 50k)
+    const missed = Object.keys(BUDGET).filter((k) => !(row[k] <= (BUDGET[k][n] ?? BUDGET[k][50000])))
+    if (missed.length) { console.log(`  ${n}: over budget (${missed.join(', ')}); larger talks are not run`); break }
   }
 } finally {
   await browser.close()
