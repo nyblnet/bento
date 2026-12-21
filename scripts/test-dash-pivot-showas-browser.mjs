@@ -16,7 +16,10 @@
 //      Qtr1..Qtr4 under each of 2025 and 2026 — chronologically, although the
 //      rows are not in date order — captioned "Years · Date".
 //   4. Sort largest first and Top 2 on a row field, from the chip.
-//   5. Everything survives a save and a reopen of the file.
+//   5. ⧉ shows the value again beside itself (plain next to %); changing the
+//      aggregate the sort and Top N rank by carries them, a "by" menu picks the
+//      value, and removing it clears them — undoably.
+//   6. Everything survives a save and a reopen of the file.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -206,11 +209,67 @@ try {
     const top = p.locator('.dp-panel .dpf-chip[data-col="region"] .dpf-top')
     await top.fill('2')
     await top.dispatchEvent('change')
+    // Leave the field, as a reader does: panels.ts defers the panel's rebuild
+    // while a text input has focus, and a click that lands mid-rebuild is lost.
+    await top.evaluate((e) => e.blur())
     await p.waitForTimeout(250)
     labs = (await leafRows(p)).map((r) => r[0])
     ok(JSON.stringify(labs) === '["South","North"]', `Top 2 keeps the two largest, still smallest first (${labs})`)
     ok(await grandText(p) === '100.00%' && (await leafRows(p))[0][1] === '37.50%',
       `and the shares are of what is shown: South 30/80 = 37.50% (${(await leafRows(p))[0][1]})`)
+
+    console.log('\none value shown twice; the sort follows its value')
+    const leafCells = () => p.evaluate(() => [...document.querySelectorAll('.dx-pivotview .dxp-r.dxp-leaf')].map((tr) =>
+      [tr.querySelector('th')?.textContent, ...[...tr.querySelectorAll('td')].map((td) => td.textContent)].join(' ')))
+    await p.locator('.dp-panel .dpf-well[data-area="values"] .dpf-chip').first().locator('.dpf-dup').click()
+    await p.waitForTimeout(250)
+    spec = await pivotSpec(p)
+    ok(spec.values.length === 2 && spec.values[0].showAs?.mode === 'pctGrand' && !spec.values[1].showAs,
+      `⧉ on the % value adds the plain Sum of Value beside it (${JSON.stringify(spec.values)})`)
+    let cells = await leafCells()
+    ok(JSON.stringify(cells) === '["South 37.50% 30","North 62.50% 50"]', `each region reads % and sum side by side (${cells})`)
+    const heads = await p.evaluate(() => [...document.querySelectorAll('.dx-pivotview thead tr:last-child th')].map((th) => th.textContent).filter(Boolean))
+    ok(heads.includes('Sum of Value (% of grand total)') && heads.includes('Sum of Value'), `and the headers tell them apart (${heads})`)
+
+    // Sum → Max on the value the sort and Top 2 rank by. Max per region:
+    // North 20, South 10, East 10 — Top 2 keeps the tie at the cut, so three
+    // items, smallest first. Before the fix the stale reference left all three
+    // in DATA order (North first) while the chip still said "Smallest first".
+    await p.locator('.dp-panel .dpf-well[data-area="values"] .dpf-chip').first().locator('.dpf-agg').selectOption('max')
+    await p.waitForTimeout(250)
+    spec = await pivotSpec(p)
+    ok(spec.fieldOpts?.region?.sort?.by?.fn === 'max' && spec.fieldOpts?.region?.top?.by?.fn === 'max',
+      `Sum → Max carries the sort and the Top N (${JSON.stringify(spec.fieldOpts)})`)
+    labs = (await leafRows(p)).map((r) => r[0])
+    ok(JSON.stringify(labs) === '["South","East","North"]', `still applied, by Max: South 10, East 10, North 20 (${labs})`)
+    ok(await p.locator('.dx-pivotview .dxp-finding').count() === 0, 'with nothing to report')
+    ok(await p.locator('.dp-panel .dpf-chip[data-col="region"] .dpf-sort').inputValue() === 'asc' &&
+      await p.locator('.dp-panel .dpf-chip[data-col="region"] .dpf-top').inputValue() === '2',
+    'and the chip says what is applied: Smallest first, Top 2')
+    const bySel = p.locator('.dp-panel .dpf-chip[data-col="region"] .dpf-by')
+    ok(await bySel.count() === 1, 'with two values, the row field asks which one it ranks by')
+    await bySel.selectOption('1')
+    await p.waitForTimeout(250)
+    labs = (await leafRows(p)).map((r) => r[0])
+    ok(JSON.stringify(labs) === '["South","North"]', `by the plain Sum again: Top 2 is South 30, North 50 (${labs})`)
+    await p.locator('.dp-panel .dpf-well[data-area="values"] .dpf-chip').first().locator('.dpf-agg').selectOption('sum')
+    await p.waitForTimeout(250)
+
+    // Removing the value they rank by clears them — one undoable step.
+    await p.locator('.dp-panel .dpf-well[data-area="values"] .dpf-chip').nth(1).locator('.dpf-x').click()
+    await p.waitForTimeout(250)
+    spec = await pivotSpec(p)
+    labs = (await leafRows(p)).map((r) => r[0])
+    ok(!spec.fieldOpts && JSON.stringify(labs) === '["North","South","East"]' &&
+      await p.locator('.dp-panel .dpf-chip[data-col="region"] .dpf-sort').inputValue() === '',
+    `removing the value they rank by clears the sort and Top N, and the chip says Data order (${labs}; ${JSON.stringify(spec.fieldOpts)})`)
+    await p.locator('.dx-pivotview').click({ position: { x: 5, y: 5 } })
+    await p.keyboard.press(`${MOD}+z`)
+    await p.waitForTimeout(250)
+    spec = await pivotSpec(p)
+    cells = await leafCells()
+    ok(spec.values.length === 2 && spec.fieldOpts?.region?.top?.n === 2 && JSON.stringify(cells) === '["South 37.50% 30","North 62.50% 50"]',
+      `⌘Z brings the value, the sort and the Top 2 back in one step (${cells})`)
     specAtSave = await pivotSpec(p)
     saved = join(tmp, 'saved.bento.html')
     writeFileSync(saved, await p.evaluate(() => window.bento.serialize()))

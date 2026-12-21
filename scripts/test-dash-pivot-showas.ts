@@ -34,6 +34,10 @@
 //      spreads the rest through untouched — is the base pivot, every number in
 //      it right. A Show-as mode or date level this build does not know is
 //      reported and drawn as the plain value.
+//   7. A sort or Top N names its value by identity and FOLLOWS it: changing
+//      Sum to Min re-points it, removing the value clears it, and a reference
+//      naming nothing (a peer, a foreign file) is reported, never silent. One
+//      value shown plain AND as % of grand total sits side by side.
 
 import { registerHooks } from 'node:module'
 
@@ -354,6 +358,69 @@ console.log('\nthe old-build path: additive, preserved, and the base pivot under
   ok(v(cellAt(future, ['North'])) === 290 && future.findings.some((f) => f.kind === 'unknown-show-as'),
     'a Show-as mode this build does not know is REPORTED and the plain value drawn — never a guessed percentage')
   ok(labels(future).join() === 'South,North,East,West', 'a date level it does not know groups nothing')
+}
+
+// =================================================================== 7
+console.log('\na sort or Top N follows its value; one value shown two ways')
+{
+  const fo = (x: PivotSpec) => JSON.stringify(x.fieldOpts ?? null)
+  const sumRef = { col: 'value', fn: 'sum' as const }
+  // Largest first, Top 2, by Sum of Value: South 290, North 290.
+  const s = F.setFieldTop(F.setFieldSort(spec(), 'region', { dir: 'desc', by: sumRef }), 'region', { n: 2, by: sumRef })
+  ok(labels(runPivot(source(), s)).join() === 'South,North', 'Top 2 by Sum: South, North')
+  // Sum → Min. Min per region: South −50, North −20, East 5, West none.
+  const m = F.setAgg(s, 0, 'min')
+  ok(fo(m) === '{"region":{"sort":{"dir":"desc","by":{"col":"value","fn":"min"}},"top":{"n":2,"by":{"col":"value","fn":"min"}}}}',
+    `changing Sum to Min carries the sort AND the Top N with it (${fo(m)})`)
+  const mr = runPivot(source(), m)
+  ok(labels(mr).join() === 'East,North' && !mr.findings.length,
+    `so they still apply, now by Min: East 5, North −20 — not every region in data order (${labels(mr)})`)
+  // Two values; removing the one the options rank by clears them, the other does not.
+  const two = F.addField(s, 'value', 'values', { fn: 'count' })
+  ok(fo(F.removeField(two, 'values', 1)) === fo(s), 'removing a value the options do NOT rank by leaves them')
+  const gone = F.removeField(two, 'values', 0)
+  ok(gone.fieldOpts === undefined && labels(runPivot(source(), gone)).join() === 'South,North,East,West',
+    `removing the value they rank by clears the sort and the Top N (${fo(gone)})`)
+  ok(F.toggleField(s, 'value').fieldOpts === undefined, 'so does unticking the column in the field list')
+  ok(F.moveField(two, { area: 'values', index: 0 }, { area: 'cols' }).fieldOpts === undefined,
+    'and dragging it out of Values')
+  ok(fo(F.moveField(two, { area: 'values', index: 0 }, { area: 'values', index: 2 })) === fo(s),
+    'a reorder within Values keeps them: they name the value, not its position')
+
+  // A reference that names nothing (a peer's edit, a foreign file) is REPORTED.
+  const stale = runPivot(source(), spec({
+    fieldOpts: { region: { sort: { dir: 'desc', by: { col: 'value', fn: 'max' } }, top: { n: 1, by: { col: 'value', fn: 'max' } } } },
+  }))
+  ok(labels(stale).join() === 'South,North,East,West' &&
+    stale.findings.filter((f) => f.kind === 'missing-value').length === 2,
+  `a sort and a Top N by a value not in Values do nothing — and each says so (${stale.findings.map((f) => f.detail).join(' | ')})`)
+
+  // Rule 2 is column + function + Show Values As: plain and % side by side.
+  const pct = F.setShowAs(spec(), 0, 'pctGrand')
+  const side = F.addField(pct, 'value', 'values', { fn: 'sum' })
+  ok(side.values.length === 2 && !side.values[1].showAs,
+    'with Sum of Value shown as % of grand total, adding Value to Values again adds the plain Sum beside it')
+  ok(F.addField(side, 'value', 'values', { fn: 'sum' }) === side, 'a THIRD identical Sum is still refused (rule 2)')
+  ok(F.setShowAs(side, 1, 'pctGrand') === side, 'and so is making the plain one a second % of grand total')
+  const dup = F.duplicateValue(spec(), 0)
+  ok(JSON.stringify(dup.values) === '[{"col":"value","fn":"sum"},{"col":"value","fn":"sum","showAs":{"mode":"pctGrand"}}]',
+    `"show again" on a plain value adds it as % of grand total, right after it (${JSON.stringify(dup.values)})`)
+  ok(JSON.stringify(F.duplicateValue(pct, 0).values[1]) === '{"col":"value","fn":"sum"}',
+    'and on a % value adds the plain one')
+  const dr = runPivot(source(), dup)
+  ok(v(cellAt(dr, ['North'])) === 290 && near(rowAt(dr, ['North'])?.cells[1]?.v, 290 / 665),
+    `North reads 290 and 290/665 = 43.6% side by side (${rowAt(dr, ['North'])?.cells.map((c) => c.v)})`)
+  ok(dr.header.at(-1)!.map((h) => h.label).join(' | ') === 'Sum of Value | Sum of Value (% of grand total)',
+    `the headers tell them apart (${dr.header.at(-1)!.map((h) => h.label).join(' | ')})`)
+  // A reference names the % one, not the first Sum of Value found.
+  const byPct = { col: 'value', fn: 'sum' as const, showAs: 'pctGrand' as const }
+  const sp = F.setFieldSort(dup, 'region', { dir: 'asc', by: byPct })
+  ok(fo(sp) === '{"region":{"sort":{"dir":"asc","by":{"col":"value","fn":"sum","showAs":"pctGrand"}}}}', 'a reference to the % value says so')
+  ok(fo(F.removeField(sp, 'values', 0)) === fo(sp), 'removing the PLAIN Sum leaves a sort by the % one')
+  ok(F.removeField(sp, 'values', 1).fieldOpts === undefined, 'removing the % one clears it')
+  ok(fo(F.setShowAs(sp, 1, 'pctRow')).includes('"showAs":"pctRow"'), 'switching the % value to % of row total carries the reference')
+  ok(fo(F.setFieldBy(sp, 'region', { col: 'value', fn: 'sum' })) === '{"region":{"sort":{"dir":"asc","by":{"col":"value","fn":"sum"}}}}',
+    'the editor\'s "by" menu re-points it at the plain one')
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)
