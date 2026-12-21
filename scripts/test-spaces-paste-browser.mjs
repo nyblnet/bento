@@ -311,6 +311,73 @@ try {
     eq((await blocksOf(page)).length, 2, 'and nothing changed')
 
   })
+  await section('shell: lines pasted into a list item are items of it', async () => {
+    await seed(page, [{ id: 'l1', type: 'bullet', html: 'Hello world' }, { id: 'l2', type: 'p', html: 'after' }])
+    await settle(page)
+    const listBefore = await rawBlocks(page)
+    await caretAt(page, 'l1', 5)
+    await paste(page, { 'text/plain': 'one\ntwo\nthree' })
+    await settle(page)
+    eq((await blocksOf(page)).map((b) => [b.type, b.html]), [['bullet', 'Helloone'], ['bullet', 'two'], ['bullet', 'three world'], ['p', 'after']],
+      'three lines into a bullet are three bullets, as Docs and Notion make them')
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('.sp-page [data-type="bullet"]')].map((e) => Math.round(e.getBoundingClientRect().left)))
+    ok(drawn.length === 3 && new Set(drawn).size === 1, `…drawn as three items of one list (${drawn})`)
+    await page.keyboard.press('Control+z')
+    await settle(page)
+    eq(await rawBlocks(page), listBefore, 'one ⌘Z takes them back')
+
+  })
+  await section('shell: lines pasted onto an empty canvas card', async () => {
+    await seed(page, [{ id: 'cv', type: 'canvas', html: 'Board' }, { id: 'k1', type: 'p', html: '', parent: 'cv', x: 50, y: 40 }])
+    await settle(page)
+    await page.locator('[data-edit="k1"]').click()
+    // a heading first, so the empty card BECOMES the pasted heading
+    await paste(page, { 'text/plain': '# first card\n\nsecond card\n\nthird card' })
+    await settle(page)
+    const cards = await blocksOf(page)
+    eq(cards.slice(1).map((b) => [b.type, b.html, b.parent]), [['h1', 'first card', 0], ['p', 'second card', 0], ['p', 'third card', 0]], 'each block is a card on the canvas')
+    eq([cards[1].x, cards[1].y], [50, 40], 'the card pasted into stays where it was, though it became a heading')
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('[data-edit]')].filter((e) => /card/.test(e.textContent)).map((e) => {
+      const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]
+    }))
+    const overlap = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+    ok(boxes.length === 3 && !boxes.some((a, i) => boxes.some((b, j) => i < j && overlap(a, b))), `…and the new cards are placed apart, not stacked (${JSON.stringify(boxes)})`)
+
+  })
+  await section('shell: reading view copies a drag across lines, and leaves one line to the browser', async () => {
+    await seed(page, [
+      { id: 'r1', type: 'p', html: 'First paragraph with <strong>bold</strong> words' },
+      { id: 'r2', type: 'h2', html: 'A heading' },
+      { id: 'r3', type: 'bullet', html: 'Item one' },
+      { id: 'r4', type: 'p', html: 'Last' },
+    ])
+    await settle(page)
+    await page.locator('button[aria-label="Reading view"]').first().click()
+    await settle(page)
+    await page.evaluate(() => {
+      window.__readCopy = null
+      window.addEventListener('copy', (e) => { window.__readCopy = { prevented: e.defaultPrevented, plain: e.clipboardData.getData('text/plain'), bento: e.clipboardData.getData('application/x-bento-spaces+json') } })
+    })
+    const box = (id) => page.locator(`[data-edit="${id}"]`).boundingBox()
+    const a = await box('r1'), z = await box('r3')
+    await page.mouse.move(a.x + 40, a.y + a.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(z.x + 30, z.y + z.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await page.keyboard.press('Control+c')
+    await settle(page)
+    const drag = await page.evaluate(() => window.__readCopy)
+    ok(drag?.prevented && /^\S.*\*\*bold\*\* words\n\n## A heading\n\n- It/.test(drag.plain) && drag.bento, `a mouse drag across lines in reading view copies them as Markdown and blocks: ${JSON.stringify(drag?.plain)}`)
+    await page.evaluate(() => { window.__readCopy = null })
+    await page.mouse.click(a.x + 20, a.y + a.height / 2, { clickCount: 3 })
+    await page.keyboard.press('Control+c')
+    await settle(page)
+    const triple = await page.evaluate(() => window.__readCopy)
+    ok(triple && !triple.prevented && !triple.bento, `a triple-clicked line is the browser's copy, not the line plus an empty "##" from the next one: ${JSON.stringify(triple)}`)
+    await page.keyboard.press('Escape')
+    await settle(page)
+
+  })
   await section('shell: a paste too big for one go', async () => {
     await seed(page, [{ id: 'y1', type: 'p', html: '' }])
     await settle(page)

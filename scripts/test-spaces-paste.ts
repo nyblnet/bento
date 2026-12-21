@@ -308,6 +308,45 @@ const P = (html: string, extra: Partial<Block> = {}): Block => ({ id: `n-${Math.
   spliceInto(pg, t, 'parent', '', [P('A', { type: 'h3' }), P('B', { type: 'h3' })])
   eq(pg.blocks.map((b) => b.html), ['parent', 'kid', 'A', 'B'], 'blocks go after the line\'s own children')
 }
+{
+  // plain lines into the middle of a list item are items of that list
+  const t = P('Hello world', { id: 't', type: 'bullet' })
+  const pg = pageOf(t)
+  const pasted = [P('one'), P('two'), P('three')]
+  const at = spliceInto(pg, t, 'Hello', ' world', pasted)
+  eq(pg.blocks.map((b) => [b.type, b.html]), [['bullet', 'Helloone'], ['bullet', 'two'], ['bullet', 'three world']],
+    'three lines into a bullet are three bullets, the line\'s halves joined to the first and last')
+  eq(at, { id: pasted[2].id, offset: 5 }, '…and the caret lands after the pasted words')
+}
+{
+  // …and into an empty to-do, unticked to-dos
+  const t = P('', { id: 't', type: 'todo', done: false })
+  const pg = pageOf(t)
+  spliceInto(pg, t, '', '', [P('one'), P('two')])
+  eq(pg.blocks.map((b) => [b.type, b.html, b.done]), [['todo', 'one', false], ['todo', 'two', false]], 'lines into an empty to-do are to-dos')
+}
+{
+  // a paste with its own structure keeps it, even in a list item
+  const t = P('Item', { id: 't', type: 'bullet' })
+  const pg = pageOf(t)
+  spliceInto(pg, t, 'Item', '', [P('Head', { type: 'h2' }), P('body')])
+  eq(pg.blocks.map((b) => b.type), ['bullet', 'h2', 'p'], 'a heading and its paragraph stay a heading and a paragraph')
+}
+{
+  // the rest of a heading joins a pasted PARAGRAPH, not a second heading
+  const t = P('Hello world', { id: 't', type: 'h2' })
+  const pg = pageOf(t)
+  spliceInto(pg, t, 'Hello', ' world', [P('one'), P('two')])
+  eq(pg.blocks.map((b) => [b.type, b.html]), [['h2', 'Helloone'], ['p', 'two world']], 'one¶two into a heading leaves "two world" a paragraph')
+}
+{
+  // an empty canvas card keeps where it sits when a paste replaces it
+  const cv = P('Board', { id: 'cv', type: 'canvas' })
+  const t = P('', { id: 't', parent: 'cv', x: 50, y: 40 })
+  const pg = pageOf(cv, t)
+  spliceInto(pg, t, '', '', [P('Title', { type: 'h1' }), P('more')])
+  eq([pg.blocks[1].type, pg.blocks[1].x, pg.blocks[1].y, pg.blocks[1].parent], ['h1', 50, 40, 'cv'], 'the card turns into the heading in the same spot')
+}
 
 // ---- cut -----------------------------------------------------------------------------
 console.log('\ncutBlocks — one commit\'s worth of removal')

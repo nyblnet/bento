@@ -29,6 +29,7 @@ import {
   BENTO_MIME, fromHtml, fromInternal, fromText, toHtml, toInternal, toMarkdown, spliceInto,
   mergeFootnotes, cutBlocks, copyOf, withDescendants, type Pasted, type Covered, type Landing,
 } from './paste.ts'
+import { placeNewCard } from './canvas.ts'
 
 /** What the clipboard needs from the editor. */
 export interface ClipHost {
@@ -210,6 +211,9 @@ async function commitPaste(host: ClipHost, id: string, before: string, after: st
   s.commit(() => {
     mergeFootnotes(s.doc, pasted)
     at = spliceInto(page, b, before, after, pasted.blocks as Block[])
+    // a card pasted onto a canvas is placed in a free spot, as a new card is
+    // (canvas.ts placeNewCard) — never stacked on the card it was pasted from
+    for (const p of pasted.blocks) if (typeof p.x !== 'number' && page.blocks.includes(p)) placeNewCard(page, p)
   })
   host.paint()
   land(host, at)
@@ -236,7 +240,31 @@ function coveredBy(host: ClipHost, range: Range): { covered: Covered; head?: str
     const own = node.querySelector<HTMLElement>(`[data-edit="${CSS.escape(b.id)}"]`) ?? node
     if (range.intersectsNode(own)) hit.push(b.id)
   }
+  // A SELECTION THAT ONLY TOUCHES AN EDGE LINE does not take it. A triple
+  // click on a paragraph selects to offset 0 of the NEXT line, and a drag
+  // that starts after a line's last letter begins at its end: neither means
+  // that line, and taking it copied an empty "##" after the paragraph.
+  const partOf = (el: HTMLElement): string => {
+    const r = document.createRange()
+    r.selectNodeContents(el)
+    if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset)
+    if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset)
+    return r.collapsed ? '' : r.toString()
+  }
+  const textHost = (id: string) => host.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
+  while (hit.length > 1) {
+    const h = textHost(hit[hit.length - 1])
+    if (!h || partOf(h)) break
+    hit.pop()
+  }
+  while (hit.length > 1) {
+    const h = textHost(hit[0])
+    if (!h || partOf(h)) break
+    hit.shift()
+  }
   if (!hit.length) return null
+  // what is left is one line of text: the browser's own copy is right there
+  if (hit.length === 1 && textHost(hit[0])) return null
   // INSIDE ONE BLOCK THAT HAS NO TEXT OF ITS OWN — across a table's cells, a
   // board's cards, an embedded page — the selection is the reader's text, not
   // the block: the browser's own copy is the right one there

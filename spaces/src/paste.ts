@@ -1241,6 +1241,8 @@ export function toHtml(blocks: Block[], doc: SpacesDoc): string {
 
 // ---- the splice -------------------------------------------------------------------
 
+const LIST_ITEM = new Set(['bullet', 'number', 'todo'])
+
 /** Where the caret goes after a paste: a block, and a text offset into it. */
 export interface Landing { id: string; offset: number }
 
@@ -1291,6 +1293,16 @@ export function spliceInto(page: Page, target: Block, before: string, after: str
   }
   const first = pasted[0]
   const end = (b: Block): Landing => ({ id: b.id, offset: runsLen(b.html ?? '') })
+  // LINES PASTED INTO A LIST ITEM BECOME ITEMS of that list, as Docs and
+  // Notion make them: three lines into a bullet are three bullets, not a
+  // bullet, two loose paragraphs and a bullet holding the line's second half.
+  // Only when every pasted block is a top-level paragraph — a paste that
+  // brings its own structure (a heading, a list, a quote) keeps it.
+  const plainLines = LIST_ITEM.has(target.type) && pasted.every((b) => b.type === 'p' && !b.parent)
+  const adopt = (list: Block[]) => {
+    if (!plainLines) return
+    for (const b of list) { b.type = target.type; if (target.type === 'todo') b.done = false }
+  }
 
   // one line of prose into a line with text: inline, at the caret
   if (pasted.length === 1 && isProse(first) && textual && (before || after)) {
@@ -1308,12 +1320,15 @@ export function spliceInto(page: Page, target: Block, before: string, after: str
       const keep: Partial<Block> = { id: target.id }
       if (target.parent) keep.parent = target.parent
       if (target.comments) keep.comments = target.comments
+      // a canvas card keeps where it sits on the surface
+      if (typeof target.x === 'number' && typeof target.y === 'number') { keep.x = target.x; keep.y = target.y }
       for (const k of Object.keys(target)) delete target[k]
       Object.assign(target, first, keep)
       if (!keep.parent) delete target.parent
     }
     for (const b of pasted) if (b.parent === first.id) b.parent = target.id
     const rest = pasted.slice(1)
+    adopt(rest)
     page.blocks.splice(subtreeEnd(page, target.id) + 1, 0, ...rest)
     return end(rest[rest.length - 1] ?? target)
   }
@@ -1321,6 +1336,7 @@ export function spliceInto(page: Page, target: Block, before: string, after: str
   // at the very start of a line with text: the blocks go in above it
   if (!before) {
     place(target.parent)
+    adopt(pasted)
     target.html = after
     page.blocks.splice(at, 0, ...pasted)
     return end(pasted[pasted.length - 1])
@@ -1337,6 +1353,7 @@ export function spliceInto(page: Page, target: Block, before: string, after: str
     for (const b of pasted) if (b.parent === first.id) b.parent = target.id
     rest = pasted.slice(1)
   }
+  adopt(rest)
   // into a callout its first lines go first; anywhere else after the line's own children
   const pos = into ? at + 1 : subtreeEnd(page, target.id) + 1
   page.blocks.splice(pos, 0, ...rest)
@@ -1344,8 +1361,12 @@ export function spliceInto(page: Page, target: Block, before: string, after: str
   const last = restTops[restTops.length - 1]
   if (rest.length) landing = end(rest[rest.length - 1])
   if (after) {
+    // the line's second half joins the last pasted line when it is plain
+    // text, or the same kind of line — the rule every rich editor follows
+    // (Docs, Notion, ProseMirror): "one¶two" into the middle of a heading
+    // leaves "two world" a paragraph, not a second heading made of a tail
     const sameKind = !!last && isProse(last) && last.type !== 'toggle' && last.type !== 'callout'
-      && (last.type === target.type || target.type === 'p')
+      && (last.type === target.type || target.type === 'p' || last.type === 'p')
     if (!last) {
       target.html = join(target.html ?? '', after)
     } else if (sameKind && rest[rest.length - 1] === last) {
