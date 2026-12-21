@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   Starred, Archived and the channel browser (sidebar.ts). The tokens and the
+   shapes are styles.css's: a group head is .tk-side-head, a channel is .tk-ch,
+   a listed channel in the browser is a .tk-hit. */
+
+/* ————— the sidebar's rows that are not channels ————— */
+.tk-side-row {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 5px 8px; border: 0; border-radius: 7px; background: none; cursor: pointer;
+  text-align: start; color: var(--muted); font-size: 13px;
+}
+.tk-side-row:hover { background: var(--hover); color: var(--ink-2); }
+.tk-side-row:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-side-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; }
+.tk-fold { margin-top: 6px; font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; }
+.tk-fold-chev { display: inline-flex; flex: none; width: 14px; justify-content: center; transition: transform 0.12s ease-out; }
+.tk-fold[aria-expanded="true"] .tk-fold-chev { transform: rotate(90deg); }
+[dir="rtl"] .tk-fold[aria-expanded="false"] .tk-fold-chev { transform: scaleX(-1); }
+.tk-fold-word { flex: 1; min-width: 0; }
+.tk-fold-n { font-weight: 600; letter-spacing: 0; }
+.tk-ch.archived { color: var(--muted); }
+.tk-ch.archived .tk-ch-name { font-style: italic; }
+
+/* ————— the channel header ————— */
+.tk-star { flex: none; min-height: 28px; min-width: 28px; padding: 3px; margin-inline-start: -6px; border-color: transparent; background: none; color: var(--muted); }
+.tk-star.on { color: var(--accent-text); }
+.tk-chmenu { flex: none; min-height: 28px; min-width: 28px; padding: 3px; }
+.tk-arch-tag {
+  flex: none; display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--chrome-2); color: var(--muted);
+  font-size: 11px; font-weight: 600; font-style: normal; white-space: nowrap;
+}
+.tk-arch-tag[hidden] { display: none; }
+
+/* ————— an archived channel open: read-only, and it says so ————— */
+.tk-arch-bar {
+  flex: none; display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 0 16px 14px; padding: 10px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--chrome); color: var(--muted); font-size: 13px;
+  margin-bottom: max(14px, env(safe-area-inset-bottom));
+}
+.tk-arch-bar[hidden] { display: none; }
+.tk-arch-bar .tk-btn { min-height: 28px; padding: 3px 10px; }
+.tk-arch-on #tkComposer, .tk-arch-on #tkReplying, .tk-arch-on #tkPending, .tk-arch-on #tkTyping,
+.tk-arch-on #tkThreadComposer, .tk-arch-on #tkThreadPending,
+.tk-arch-on #tkList .tk-acts, .tk-arch-on #tkThreadList .tk-acts { display: none !important; }
+.tk-arch-on #tkList .tk-chip, .tk-arch-on #tkThreadList .tk-chip { cursor: default; }
+
+/* ————— Browse channels ————— */
+.tk-browser { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 80vw); }
+.tk-browse-filter { flex: none; width: 100%; }
+.tk-browse-list { display: flex; flex-direction: column; max-height: 55vh; overflow-y: auto; }
+.tk-browse-row { padding-inline: 10px; border-radius: 8px; }
+.tk-browse-row.active { background: var(--chrome-2); }
+.tk-browse-row .tk-meta { display: flex; align-items: center; gap: 8px; }
+.tk-browse-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-browse-row.archived .tk-browse-name { color: var(--muted); }
+.tk-browse-here { color: var(--muted); font-size: 12px; }
+.tk-browse-topic { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-browse-stats { color: var(--muted); font-size: 12px; }

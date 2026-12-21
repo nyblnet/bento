@@ -27,7 +27,9 @@ import {
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
+import { isArchived } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { Sidebar, archivedTag } from './sidebar.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -595,6 +597,9 @@ export class View {
 
   // ───────────────────────────────────────────────────────────── sidebar
 
+  /** Starred, Archived and the channel browser (sidebar.ts) */
+  private side?: Sidebar
+
   private paintChannels(): void {
     const ul = this.$('tkChannels')
     const doc = this.store.doc
@@ -638,6 +643,7 @@ export class View {
       li.appendChild(b)
       return li
     }))
+    ;(this.side ??= new Sidebar(this.root, { store: this.store, status: (w) => this.status(w), repaint: () => this.paintChannels() })).arrange(ul)
   }
 
   private paintPeople(): void {
@@ -1055,6 +1061,7 @@ export class View {
       const top = el('div', 'tk-meta')
       top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
       top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + dayLabel(message.at) + ' ' + clock(message.at)))
+      if (isArchived(channel)) top.appendChild(archivedTag())
       b.appendChild(top)
       b.appendChild(el('div', 'tk-text', gist(message, 240)))
       b.onclick = () => {

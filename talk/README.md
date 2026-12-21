@@ -36,12 +36,12 @@ talking.
 
 ## What is here
 
-Channels (create, rename, topic, delete), messages with a little markdown,
+Channels (create, rename, topic, star, archive, browse, delete), messages with a little markdown,
 replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
-`edit()`, `remove()`, `react()`, `addChannel()`, `thread()`, `markdown()`).
+`edit()`, `remove()`, `react()`, `addChannel()`, `archive()`, `unarchive()`, `thread()`, `markdown()`).
 
 - **Threads.** A reply stays in the channel, quoting its parent. A message
   that has replies also shows "N replies · last reply …", which opens the
@@ -93,6 +93,23 @@ a password (below), light and dark themes, a phone layout, translations
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
+- **Starred.** The star beside a channel's name (or *Star channel* in its ⋯
+  menu) lists it first, under Starred. Like mute it is this reader's: kept in
+  this browser by `docId`, never in the file.
+- **Archive.** *Archive channel* in the channel's ⋯ menu takes it out of the
+  list for everyone, into a folded Archived group at the end of the sidebar.
+  Open, it is read-only: the composer is replaced by "This channel is archived
+  · Unarchive", and its messages take no reply, reaction, edit or pin. Nothing
+  is deleted: its messages, pins, reactions and files stay, search still finds
+  them (marked Archived), and Unarchive puts it back as it was. Deleting a
+  channel is still in its rename dialog. The last channel that is not archived
+  cannot be archived. **Archiving is not a lock**: `window.bento.post()` into
+  an archived channel works, and so does a post from an older build, which
+  does not know the field and shows the channel as a normal one.
+- **Browse channels** in the sidebar (or the channel's ⋯ menu) lists every
+  channel, archived ones included and marked, with its topic, message count and
+  last activity, the most recently active first. Type to filter by name or
+  topic; ↑ ↓ and Enter open one.
 
 ### Markdown export
 
@@ -177,6 +194,7 @@ built from the packed table, so it cannot offer a different set.
 { "format": "bento/talk", "version": 1, "docId": "…", "title": "Design team",
   "channels": [
     { "id": "c-general", "name": "general", "topic": "",
+      "archived": { "by": "u…", "at": 1764500000000 },
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
@@ -201,13 +219,19 @@ built from the packed table, so it cannot offer a different set.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.
+- `archived` is optional, on a channel: who archived it (a claim) and when. It
+  is one field of the channel, which the sync engine keeps one register per
+  key, so an archive racing a post into that channel keeps both. Its absence
+  means not archived; a value that is not an object is not an archive and is
+  kept as written. An older build keeps the field and shows the channel as a
+  normal one. A fresh talk keeps which channels are archived.
 - `mentions` is optional: the author ids a message names. A file without it
   loads unchanged.
 - `files` is optional too. `key` names an entry of `assets`, keyed by the
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
   where a live talk's large files are, for a copy that lacks the bytes.
-- What a reader has read, which channels they muted, their open channel, their open thread, their draft
+- What a reader has read, which channels they muted or starred, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
 - `src/sync/crdt.ts` binds the shared sync engine to this shape: `channels` are
