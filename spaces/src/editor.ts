@@ -41,6 +41,7 @@ import {
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
 import { planImport, type SourceFile } from './markdown'
+import { importDocuments, isDocumentPath, DOC_ACCEPT } from './docimport'
 import { extractSpace, planGraft } from './portable'
 import { headingsOf } from './embed.ts'
 import { countOutsideTags, replaceOutsideTags } from './findreplace'
@@ -429,7 +430,7 @@ export class Editor {
     //
     // A command slides has no equivalent for goes where slides would put one
     // of its kind (DECISIONS 2026-09-26): "Make this page an issue" acts on
-    // one page, so it is in the page's own menu; Import Markdown… is the
+    // one page, so it is in the page's own menu; Import… is the
     // document arriving as data, so it sits under Save beside Replace from JSON.
     //
     // THE BAR CARRIES LESS THAN IT DID (maintainer, 2026-10-20): Reading view
@@ -5502,6 +5503,8 @@ export class Editor {
       what.className = 'sp-note'
       what.textContent = t('Each .md file becomes a page, folders become the page tree, and [[wikilinks]] become real links. Pages are added — nothing here is replaced.')
       card.append(what)
+      // Word, OpenDocument and web pages come in by the same two gestures
+      card.append(el('p', 'sp-note', t('Word (.docx), OpenDocument (.odt) and web pages (.html) — a Google Docs download too — each become a page, with their headings, lists, tables, pictures and footnotes.')))
 
       // WHERE the arriving pages land, and it governs BOTH ways in. An import
       // that can only append at the root is an import into a pile: the point of
@@ -5525,7 +5528,7 @@ export class Editor {
       card.append(whereRow)
       const where = () => under.value || undefined
 
-      const zone = el('div', 'sp-dropzone', t('Drop .md files or a folder here'))
+      const zone = el('div', 'sp-dropzone', t('Drop notes, documents or a folder here'))
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('sp-drop') })
       zone.addEventListener('dragleave', () => zone.classList.remove('sp-drop'))
       zone.addEventListener('drop', (e) => {
@@ -5556,6 +5559,19 @@ export class Editor {
         input.click()
       }
 
+      const pickDocs = () => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.multiple = true
+        input.accept = DOC_ACCEPT
+        const at = where()
+        input.addEventListener('change', () => {
+          close()
+          void this.importFiles([...(input.files ?? [])].map((file) => ({ path: file.name, file })), { under: at })
+        })
+        input.click()
+      }
+
       const pickSpace = () => {
         const input = document.createElement('input')
         input.type = 'file'
@@ -5572,6 +5588,7 @@ export class Editor {
       const acts = el('div', 'sp-actions')
       acts.append(
         plainBtn(t('Choose .md files…'), () => pick(false), true),
+        plainBtn(t('Choose documents…'), pickDocs),
         plainBtn(t('Choose a folder…'), () => pick(true)),
         plainBtn(t('Choose a space…'), pickSpace),
       )
@@ -5844,6 +5861,15 @@ export class Editor {
     const s = this.store
     if (s.readOnly) { this.notice(t('This file is open read-only')); return }
     const notes = picked.filter((p) => NOTE_EXT.test(p.path))
+    // Word, OpenDocument and web-page files are DOCUMENTS (docimport.ts).
+    // Beside notes they are attachments, as they always were.
+    if (!notes.length && picked.some((p) => isDocumentPath(p.path))) {
+      await importDocuments({
+        store: s, notice: (m) => this.notice(m), status: (m, ms) => this.status(m, ms), repaint: () => this.repaint(),
+        openOverlay: (title, build) => { this.openOverlay(title, build) }, importSpace: (f, u) => this.importSpace(f, u),
+      }, picked, opts.under)
+      return
+    }
     if (!notes.length) {
       // A space is a legitimate thing to drop on the import, and it arrives by
       // the same gesture: one route in, whatever kind of notes they are.
@@ -6771,7 +6797,7 @@ async function walkEntry(entry: FileSystemEntry, base: string, out: PickedFile[]
 /** Is this drop an IMPORT (markdown, or any folder) rather than an image? */
 function isImportDrop(dt: DataTransfer | null): boolean {
   if (!dt) return false
-  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name))) return true
+  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name) || isDocumentPath(f.name))) return true
   return [...dt.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)
 }
 

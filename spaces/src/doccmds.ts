@@ -85,13 +85,13 @@ export function saveRows(m: Menu, h: DocHost): void {
     run: () => copyJson(h) })
   row(m, { icon: ICONS.code, label: t('Replace from JSON…'), desc: t('Replaces every page — ⌘Z undoes'),
     off: ro, run: () => openReplaceJson(h) })
-  row(m, { icon: ICONS.markdown, label: t('Import Markdown…'), off: ro, desc: t('A folder of .md files becomes pages, with the folder tree and the [[wikilinks]] intact.'), run: () => h.importMarkdown() })
+  row(m, { icon: ICONS.markdown, label: t('Import…'), off: ro, desc: t('Markdown notes or a whole folder of them, Word, OpenDocument and web pages become pages.'), run: () => h.importMarkdown() })
 }
 
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
   'Save a copy…', 'Duplicate as new space…', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
-  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import Markdown…',
+  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]
 
 // ---- the commands ---------------------------------------------------------

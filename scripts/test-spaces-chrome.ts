@@ -171,7 +171,7 @@ const EQUIV: Record<string, string | null> = {
   'Version history…': 'Version history…', 'Copy document JSON': 'Copy document JSON',
   'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start from scratch…': null,
   // slides' way in from another format, in the slot spaces gives its own
-  'Import PowerPoint…': 'Import Markdown…',
+  'Import PowerPoint…': 'Import…',
   // the converter's other direction; spaces has no PowerPoint form to export
   'Export for PowerPoint…': null,
 }
@@ -184,7 +184,7 @@ ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save m
 // exports. Spaces still has one menu, with Encrypt after its exports and
 // Import last, where slides had both before. Everything else keeps slides'
 // order. If spaces gains a File menu, take these out again.
-const PARTED = new Set(['Encrypt with password…', 'Import Markdown…'])
+const PARTED = new Set(['Encrypt with password…', 'Import…'])
 ok([...PARTED].every((l) => SAVE_ORDER.includes(l) && Object.values(EQUIV).includes(l)), `the two commands exempt from slides' order are still real commands on both sides (${[...PARTED].join(', ')})`)
 const wantOrder = slidesSave.map((l) => EQUIV[l]).filter((x): x is string => !!x && !PARTED.has(x))
 const got = wantOrder.map((l) => SAVE_ORDER.indexOf(l))
@@ -691,7 +691,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     // ——— dialogs: the kernel's ———
     const MODAL = `[...document.querySelectorAll('[aria-modal="true"]')].find(d => d.getBoundingClientRect().height > 0)`
     await tap(SAVEM)
-    await tap(`[...document.querySelectorAll('.bkm-open .bkm-item')].find(b => b.textContent.startsWith('Import Markdown'))`)
+    await tap(`[...document.querySelectorAll('.bkm-open .bkm-item')].find(b => b.textContent.startsWith('Import…'))`)
     const title = await js<any>(`(() => { const d = ${MODAL}; const h = d && d.querySelector('.bkd-title'); if (!h) return null; const c = getComputedStyle(h); return { text: h.textContent, size: c.fontSize, weight: c.fontWeight, labelled: document.getElementById(d.getAttribute('aria-labelledby') || '') === h } })()`)
     ok(title && title.size === '17px' && title.weight === '650' && title.labelled,
       `a dialog opens on a real title, 17px/650, wired to aria-labelledby (D4) (${JSON.stringify(title)})`)
@@ -1029,7 +1029,7 @@ async function browser(chrome: string, html: string): Promise<void> {
       'Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'To-do', 'Toggle', 'Callout',
       'Quote', 'Code', 'Divider', 'Table', 'Link to page', 'Link to the web', 'Board or list', 'Canvas', 'Image',
       'Video or audio', 'Save a copy…', 'Export as Markdown…', 'Export page as a space…',
-      'New page', "Today's journal", 'New issue', 'Make this page an issue', 'Import Markdown…', 'Graph',
+      'New page', "Today's journal", 'New issue', 'Make this page an issue', 'Import…', 'Graph',
       'Print or save as PDF', 'Rename', 'New page inside', 'Comment on this page', 'Archive', 'Column', 'Wide',
       'Full width', 'Use this width for every page', 'Delete…', 'Check for updates', 'Set a password…',
       'Copy document JSON', 'Export as Markdown', 'Duplicate as a new space…', 'Replace from JSON…', 'Close',
