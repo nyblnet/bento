@@ -26,12 +26,14 @@ What this slice does not have yet, stated plainly:
 - **No live collaboration.** The model is shaped for the shared sync engine
   (flat properties, one item array per page), but no session is wired up. A
   drawing is edited by one person at a time.
-- **One importer, draw.io's, and no exporter to it.** Labels become plain
-  text; pictures, links, data fields, gradients and hidden layers are left
-  out; a shape this app does not have becomes a rectangle. The app lists all
-  of it after an import. Nothing else is imported: "Replace from JSON" takes
-  a `bento/draw` document. The reader has only been tried on files written by
-  hand in draw.io's format, never yet on one saved by draw.io itself.
+- **Two importers, draw.io's and Mermaid's, and no exporter to either.**
+  Labels become plain text; pictures, links, data fields, gradients and
+  hidden layers are left out; a shape this app does not have becomes a
+  rectangle. The app lists all of it after an import. "Replace from JSON"
+  takes a `bento/draw` document. The draw.io reader has only been tried on
+  files written by hand in draw.io's format, never yet on one saved by
+  draw.io itself. The Mermaid reader takes flowcharts only (`flowchart` and
+  `graph`); styles, classes, clicks and link styles are left out and listed.
 - **Older drawings keep their older lines.** Under rule set 1, connectors run
   through shapes and meet a turned shape at its upright outline. "Re-route
   the connectors" moves a drawing to rule set 2. Frames cannot be turned.
@@ -135,6 +137,10 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
+| `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions): boxes in, corners out. Pure, deterministic, integer. |
+| `src/tidy.ts` | "Tidy up": which shapes move, in which groups, where they go, and what happens to their connectors, as a plan applied in one edit. |
+| `src/io/mermaid.ts` | Reads a Mermaid flowchart into laid-out items and a list of what was lost. |
+| `src/arrange.ts` | The chrome for the Mermaid import and Tidy up: the dialogs, the paste, `Shift+L`. |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
 | `src/styles.css` | The chrome and canvas styles. |
 
@@ -149,6 +155,8 @@ node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
+node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
+node scripts/test-draw-layout.ts    # the layout and Tidy up: golden corners, determinism, no overlaps
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 ```
@@ -244,6 +252,8 @@ script or a test harness can tell at once what state the file is in:
 | `file()` | The whole file as a save would write it now (encrypted, if a password is set). |
 | `loadDoc(json)` | Replace the drawing from `bento/draw` JSON text. The file keeps its identity and mode. Throws if the text is not a readable drawing. |
 | `importDrawio(blob)` | Add a draw.io file's pages. Resolves to `{ pages, items, lost }`, or `null` if the file was refused. |
+| `importMermaid(text)` | Add a Mermaid flowchart to the open page, laid out on empty paper in view, as one undo step. Returns `{ nodes, links, frames, lost }`, or `null` if the text was refused. |
+| `tidy(dir = 'auto')` | Tidy up the selection, or the whole page: `'auto'`, `'TB'`, `'BT'`, `'LR'` or `'RL'`. Returns how many shapes it placed. |
 | `describe()` | The drawing as text: each shape and what it connects to. |
 | `exportSvg(selectionOnly = false)` | The current page, or the selection, as a standalone SVG document (a string). |
 | `add(kind, x, y, text?, extra?)` | Add a shape centred on a page point. Returns its id. |

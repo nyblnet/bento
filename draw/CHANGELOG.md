@@ -75,6 +75,20 @@ The first slice: one person, one file, diagrams and a whiteboard.
   in one undo step: shapes, connectors still attached, labels, colours and
   corners. A list says what could not be brought in, such as pictures, links
   and shapes this app does not have. Nothing in the file is run or fetched.
+- **Paste a Mermaid flowchart, get a diagram.** Text that starts with
+  `flowchart` or `graph` is drawn instead of pasted as notes: every bracket
+  shape becomes the nearest shape here, links keep their labels, arrows,
+  dashes and weight, and subgraphs become frames around their members. It is
+  laid out on the spot, on empty paper in view, as one undo step, with no
+  network and no AI. "Import Mermaid…" in the menu does the same from a box.
+  Labels stay plain text, and a list says what was left out, such as styles,
+  clicks and lines it could not read.
+- **Tidy up.** `Shift+L`, or "Tidy up" in the menu, lays the selection (or
+  the whole page) out in layers that follow its connectors: top to bottom or
+  left to right, whichever way most of them already run, or the way you
+  choose in the menu. Nothing overlaps, the selection keeps its top-left
+  corner, frames and locked shapes stay where they are, and a frame grows to
+  hold what was tidied inside it. One undo puts it all back.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

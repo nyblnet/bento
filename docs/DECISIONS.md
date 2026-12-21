@@ -18677,3 +18677,48 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Tidy up" (provisional, recommended; unreleased)
+
+- **Layout is an edit, never derived.** `draw/src/layout.ts` places shapes once,
+  when asked (Tidy up, a Mermaid import), and the result is stored as ordinary
+  `x`/`y`. Nothing in the format names a layout, so a better layout later
+  changes no saved drawing; the router rule (connector paths derived and
+  frozen per rule set) does not apply to it.
+- **It is still deterministic, by the router's rules.** Same ids, sizes and
+  edges in, same corners out, whatever order the arrays came in: nodes are
+  taken in code-unit order of their ids, ties are broken by id, the sweeps
+  and rounds are fixed counts, coordinates are whole pixels, and there is no
+  trig and no random. A caller names its ids to choose the tie-break order:
+  the Mermaid import numbers them in declaration order, Tidy up by where the
+  shapes stand. `scripts/test-draw-layout.ts` holds it with shuffled inputs.
+- **Tidy up moves shapes, never frames or locked shapes.** A shape is tidied
+  with the others in the smallest frame its centre is in, so it never leaves
+  its frame; that frame grows right and down, and never moves or shrinks. A
+  group keeps its top-left corner unless something that stays (a frame, a
+  locked or unselected shape) is in the way, and then steps down past it.
+  A connector between two tidied shapes loses its waypoints and, where it runs
+  forward, is pinned to the facing sides; otherwise its ends ride the outline.
+- **Its key is `Shift+L`.** Plain `L` and `C` pick the connector tool and
+  `Shift+letter` picked the same tool as the letter; `Shift+L` now tidies
+  instead (the L of layout). Every `Ctrl`/`Alt` chord near it was taken by a
+  browser or a desktop (Ctrl+Shift+T reopens a tab, Ctrl+Alt+T opens a
+  terminal on Ubuntu, Alt+Shift switches the keyboard on Windows).
+- **The Mermaid reader follows the draw.io reader's rules** (2026-11-30, "how
+  an imported drawing is read"): no DOM and no parser over the whole text (a
+  cursor reads it once, every search stops at the line's end), items built
+  from empty with minted ids, labels as plain text (`<br>` a line break, a
+  few formatting tags dropped and said, any other `<` kept as a character),
+  counts as limits (1,000,000 characters, 5,000 nodes, 10,000 links, 1,000
+  subgraphs; past one the import is refused whole; nesting past 24 is
+  flattened and said), and what is lost listed. It is added to the open page
+  as one undo step, never as pages. A line it cannot read adds nothing and is
+  quoted in the list.
+- **A paste is Mermaid only when its first line says so:** `flowchart` or
+  `graph`, an optional direction, and nothing else on that line (after
+  comments, `%%{…}%%` settings and front matter). "graph paper is cheap" is
+  still pasted as notes. Other Mermaid diagram kinds are not recognised on
+  paste; the dialog refuses them in words.
+
+Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
+section W of `scripts/test-draw-editor-browser.mjs`.

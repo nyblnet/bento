@@ -87,6 +87,22 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-drawio.ts
 
+    - name: Draw Mermaid import rig
+      # Pasted Mermaid text is untrusted: every flowchart shape and link reads
+      # as its nearest kind, labels stay plain text, what could not be carried
+      # is listed, and hostile text is refused or read in bounded time. If this
+      # goes red, a paste can drop links or labels without saying so, or hang.
+      shell: bento-step {0}
+      run: node scripts/test-draw-mermaid.ts
+
+    - name: Draw layout and Tidy up rig
+      # The layered layout behind Tidy up and the Mermaid import: golden
+      # corners, the same answer for shuffled input, no overlaps, and a tidy
+      # that moves only what it should. If this goes red, Tidy up can stack
+      # shapes on each other, move frames, or lay one drawing out two ways.
+      shell: bento-step {0}
+      run: node scripts/test-draw-layout.ts
+
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for
       # thumbnails. If this goes red, the still can outgrow its budget in
