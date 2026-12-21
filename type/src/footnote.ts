@@ -42,6 +42,13 @@ const ICON =
 
 let pop: HTMLElement | null = null;
 let closeCurrent: ((commit: boolean) => void) | null = null;
+/**
+ * Asked at the moment of a SAVE, not when the editor opened: Track changes can
+ * be switched on (from the menu, or by a collaborator) and the copy can become
+ * receive-only while the editor is open. True means "refused": the editor stays
+ * open with its text, so nothing the person typed is lost or written untracked.
+ */
+let refuseCommit: (() => boolean) | null = null;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const n = document.createElement(tag);
@@ -95,6 +102,8 @@ const TRACK_MSG = () => t('Footnotes cannot be recorded as tracked changes yet. 
 // ─────────────────────────────────────────────────────────────── the editor
 
 function closePopover(commit = false): void {
+  if (commit && refuseCommit?.()) return;
+  refuseCommit = null;
   const f = closeCurrent;
   closeCurrent = null;
   pop?.remove();
@@ -146,6 +155,7 @@ function openEditor(ctx: FeatureContext, tgt: Target, rect: DOMRect): void {
     foot.append(el('span', 't-fn-hint', t('Enter to save · Esc to cancel')));
     if (tgt.kind === 'edit') {
       foot.append(btn(t('Delete'), 't-fn-rm', () => {
+        if (refuseCommit?.()) return;   // the same re-check as a save
         closeCurrent = null;            // a delete is its own commit; skip the save
         closePopover(false);
         const at = findNote(ctx.store.doc, tgt.id);
@@ -159,9 +169,27 @@ function openEditor(ctx: FeatureContext, tgt: Target, rect: DOMRect): void {
 
   box.append(head, field, foot);
 
+  // Once refused, the editor is read-only for good: a later Enter or click
+  // outside closes it without writing, rather than refusing again and again.
+  let refused = false;
+  refuseCommit = readOnly ? null : () => {
+    if (refused) return false;
+    const locked = ctx.store.locked;
+    if (!locked && !tracking(ctx.store.doc)) return false;
+    const msg = locked
+      ? t('This is a view-only copy — it follows the live session but can’t change the document.')
+      : TRACK_MSG();
+    ctx.toast(msg);
+    // the editor turns read-only in place: the words stay, and say why
+    refused = true;
+    field.readOnly = true;
+    foot.replaceChildren(el('span', 't-fn-why', msg), btn(t('Close'), 't-fn-ok', () => closePopover(false)));
+    return true;
+  };
+
   closeCurrent = (commit: boolean) => {
     const text = cleanNoteText(field.value);
-    if (commit && !readOnly) {
+    if (commit && !readOnly && !refused) {
       if (tgt.kind === 'new') {
         if (text) {
           let id: string | null = null;

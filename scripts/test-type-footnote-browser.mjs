@@ -21,7 +21,9 @@
 //     one step each;
 //   - IME composition inside the editor commits the composed text and Enter
 //     during composition does not save;
-//   - a tracked document refuses (a note cannot be a tracked change yet);
+//   - a tracked document refuses (a note cannot be a tracked change yet), and
+//     so does an editor that was opened BEFORE tracking was switched on: the
+//     check is at the save, the words stay in the editor, nothing is written;
 //   - a note's text from the file is TEXT: markup in it renders as characters.
 //
 // Mutation (run, judged by exit code): scope the insert commit in footnote.ts
@@ -232,6 +234,34 @@ try {
   await p.waitForTimeout(150)
   ok(!(await state(p)).pop && (await p.evaluate(() => document.body.innerText.includes('There is already a footnote here'))),
     'a second note at the same offset is refused, with the reason')
+
+  // ── tracking switched on WHILE the editor is open: the save is refused
+  for (const mode of ['new', 'edit']) {
+    if (mode === 'new') { await caretAt(p, 'p5', 4); await p.keyboard.press(SHORTCUT) }
+    else await p.click(`#paper sup.t-note[data-note="${n1.id}"]`)
+    await popOpens(p, mode === 'new' ? 'the shortcut (before tracking)' : 'the marker (before tracking)')
+    await p.fill('.t-fn-pop textarea', 'Typed before tracking began.')
+    const pre = (await state(p)).json
+    // as a collaborator or the Review menu would: the document starts tracking
+    await p.evaluate(() => bento.store.commit((d) => { d.track = true }))
+    const tracked = (await state(p)).json
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    const after = await p.evaluate(() => ({
+      open: !!document.querySelector('.t-fn-pop'),
+      value: document.querySelector('.t-fn-pop textarea')?.value,
+      readOnly: document.querySelector('.t-fn-pop textarea')?.readOnly,
+      why: document.querySelector('.t-fn-pop .t-fn-why')?.textContent ?? '',
+    }))
+    ok((await state(p)).json === tracked, `${mode}: a save after tracking began writes nothing`)
+    ok(after.open && after.value === 'Typed before tracking began.' && after.readOnly && /Track changes/.test(after.why),
+      `${mode}: the editor stays open, read-only, with the words and the reason`)
+    await p.mouse.click(5, 880)                   // a click outside now closes without writing
+    await p.waitForTimeout(150)
+    ok(!(await state(p)).pop && (await state(p)).json === tracked, `${mode}: a later click outside closes it, still writing nothing`)
+    await p.evaluate(() => bento.store.commit((d) => { delete d.track }))
+    ok((await state(p)).json === pre, `${mode}: (rig) tracking off again restores the starting point`)
+  }
 
   // ── a tracked document refuses
   const pre = (await state(p)).json
