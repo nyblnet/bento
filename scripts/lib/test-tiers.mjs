@@ -83,6 +83,7 @@ export const ENTRIES = [
   { rig: 'test-mail-save-browser.mjs', tier: 'full', why: 'the built shell reopened a dozen times with a 2.6 s wait for each autosave and a 600k-round PBKDF2 per seal and unlock, and a 5 s wait on a write that never answers: about 32 s here. The recovery gate itself is in test-mail-model.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
   { rig: 'test-mail-trackers.ts', tier: 'fast', why: 'pure node, well under a second: which images are trackers and how List-Unsubscribe is read, the rules every reader row rests on' },
+  { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 2.5 s here: a JMAP account connected in the built shell against the local mock, and a saved file reopened without its token. It guards where a sign-in token may go, so the quick check runs it' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

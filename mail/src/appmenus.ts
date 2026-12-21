@@ -135,7 +135,16 @@ export function openPreferences(ctx: AppContext): void {
   zone.append(pick);
   rows.push(zone);
 
-  openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
+  // Accounts: where mail comes from. The sheet itself is accounts.ts.
+  const accounts = el('div', 'm-pref');
+  accounts.append(el('span', 'm-pref-k', t('Accounts')));
+  const manage = el('button', 'm-btn m-pref-accounts', t('Manage accounts…'));
+  manage.type = 'button';
+  accounts.append(manage);
+  rows.push(accounts);
+
+  const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
+  manage.addEventListener('click', () => { dlg.close(); ctx.commands.run('app.accounts'); });
 }
 
 /** About: what this file is. Only about. */
@@ -163,6 +172,7 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
     { label: isEncryptionActive() ? t('Change password…') : t('Set password…'), icon: 'lock', run: run('file.password'),
       tip: t('Encrypt the saved file: it opens only with the password') },
     ...(isEncryptionActive() ? [{ label: t('Remove password'), icon: 'lock', run: run('file.remove-password') }] : []),
+    { label: t('Accounts…'), icon: 'mail', run: run('app.accounts'), tip: t('Connect a JMAP mail account, sign in again, or sync') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

@@ -153,7 +153,7 @@ export function mountSafekeeping(ctx: AppContext, save: () => Promise<string>): 
     if (isBodySealed() || removing) return;
     timer = setTimeout(() => { void putCopy(); }, copyDelay(lastCost, performance.now() - lastEnd));
   };
-  store.on((_doc, why) => { if (why !== 'saved') schedule(); });
+  store.on((_doc, why) => { if (why !== 'saved' && why !== 'remote') schedule(); });
   void pruneOld();
   void offerRecovery(ctx);
 

@@ -14,7 +14,9 @@
 import type { MailDoc } from './model.ts';
 import { FROM_LIVE } from '../../kernel/src/docfields.ts';
 
-export type StoreEvent = 'commit' | 'undo' | 'redo' | 'replace' | 'saved';
+/** `remote`: mail synced from an account was put into (or taken out of) the
+ *  open document by `project`. Not an edit: no undo step, not unsaved. */
+export type StoreEvent = 'commit' | 'undo' | 'redo' | 'replace' | 'saved' | 'remote';
 export type Listener = (doc: MailDoc, why: StoreEvent) => void;
 
 interface Snap { doc: MailDoc; label: string }
@@ -74,7 +76,7 @@ export class Store {
 
   /** Subscribe; returns the unsubscribe. */
   on(fn: Listener): () => void { this.#listeners.add(fn); return () => this.#listeners.delete(fn); }
-  #emit(why: StoreEvent) { if (why !== 'saved') this.#rev++; for (const fn of this.#listeners) fn(this.#doc, why); }
+  #emit(why: StoreEvent) { if (why !== 'saved' && why !== 'remote') this.#rev++; for (const fn of this.#listeners) fn(this.#doc, why); }
 
   #push(label: string) {
     this.#undo.push({ doc: clone(this.#doc), label });
@@ -105,6 +107,18 @@ export class Store {
     this.#doc = doc;
     this.#dirty = true;
     this.#emit('replace');
+  }
+
+  /**
+   * Put what a provider account holds into the open document, or take it out
+   * (sync.ts, through remote.ts). NOT an edit: no undo step, the unsaved flag
+   * and `rev` are untouched, and none of it reaches a file (outgoing.ts leaves
+   * projected mail out). Listeners hear 'remote', unless the mutator returns
+   * false: nothing changed, so nothing is repainted.
+   */
+  project(mutator: (doc: MailDoc) => boolean | void): void {
+    if (mutator(this.#doc) === false) return;
+    this.#emit('remote');
   }
 
   undo(): boolean {

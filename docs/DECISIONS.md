@@ -18788,3 +18788,40 @@ Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
   then no plaintext copy is written and the cache's sealed marker stays.
 - Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
   `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.
+
+## 2026-12-21 — bento/mail: server mail is a cache, shown in the document and never written to the file (provisional, recommended; unreleased)
+
+Settled with the first read-only JMAP sync (`mail/src/sync.ts`, `remote.ts`,
+`accounts.ts`).
+
+- **The provider is the record.** A JMAP account's mail lives on its server
+  and, on this device, in the mail cache (`cache.ts`: memory only on
+  `file://`, IndexedDB on https, cleared by a password). The file holds the
+  account's descriptor `{ id, kind: 'jmap', name, address, session }` and
+  nothing else of it. Writing server mail into the file would make every copy
+  of the file a copy of the mailbox, defeat the password's cache clear, and
+  grow the file with mail the server already keeps. A later "keep a copy in
+  this file" is a separate, explicit action.
+- **Projected, not stored.** So that the views, the reader and search work
+  unchanged, synced mail is put into the open document's folders by role
+  (a mailbox with no role becomes a folder `rf:<account>:<mailbox>`), as a
+  StoredMessage with `acct` set and id `r:<account>:<email>`. `Store.project`
+  does it with no undo step and without marking the document unsaved.
+  `outgoing()` leaves every projected message and every projected folder left
+  empty out of whatever is written; projection remembers ids for the life of
+  the page, so a snapshot an undo brings back is still recognised. Recognition
+  is by what this page projected, never by an id prefix, so a future build that
+  does store such mail in a file is not stripped by this one.
+- **Read-only for now.** Marking, moving and archiving synced mail changes it
+  in this window only; a sync keeps where the person filed it and follows the
+  server's own moves and flags. Sending changes back is the next step.
+- **Status, never dialogs.** Each account is connected, syncing, offline,
+  signed out (no token on this device: always so after reopening a local
+  file) or an error, worded by the app from the error's kind; a server's own
+  text is never shown.
+- **Other hosts are asked about.** When the session sends the token to a host
+  other than its own origin (jmap.ts' endpoint rule), connecting stops and
+  names the host; allowing it is a per-device choice kept in localStorage by
+  document and account, never in the file.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (fast) and the projection
+  rows of `scripts/test-mail-model.ts`.

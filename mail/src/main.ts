@@ -17,6 +17,8 @@ import { Store } from './store.ts';
 import { mountChrome, APP_NAME } from './chrome.ts';
 import { mountViews, viewerTz } from './views.ts';
 import { starterDoc } from './starter.ts';
+import { SyncEngine } from './sync.ts';
+import { mountAccounts } from './accounts.ts';
 import './invite.ts';   // side effect: registers the invitation card
 import { passwordGate, mountSafekeeping, type Safekeeping } from './safekeep.ts';
 
@@ -132,6 +134,11 @@ function boot(doc: MailDoc): void {
   const ctx = mountViews(store, chrome, save);
   // Crash recovery, and the password (PLATFORM §4): safekeep.ts.
   safe = mountSafekeeping(ctx, () => write());
+  // Provider accounts (JMAP): the bar's status, the Accounts sheet, and a sync
+  // on open for every account whose token this device holds (sync.ts).
+  const sync = new SyncEngine(store);
+  mountAccounts(ctx, sync);
+  sync.start();
 
   addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {

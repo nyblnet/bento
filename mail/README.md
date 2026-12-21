@@ -74,6 +74,11 @@ Three rules the format is built on:
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
+- `src/accounts.ts`: the Accounts sheet (add a JMAP account by session
+  address and app token, sign in again, sync, remove) and the bar's sync
+  status. `src/sync.ts`: read-only JMAP sync into the mail cache.
+  `src/remote.ts`: shows synced mail in the open document's folders and keeps
+  it out of every file (DECISIONS 2026-12-21).
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
