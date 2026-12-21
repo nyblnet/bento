@@ -120,19 +120,20 @@ export function scanPeople(text: string, names: readonly string[]): PersonHit[] 
   if (!text || !names.length || text.indexOf('@') < 0) return out
   const sorted = [...names].sort((a, b) => b.length - a.length)
   const lower = sorted.map((n) => n.toLowerCase())
+  // A boundary after the name only where its last character is in a spacing
+  // script: `@佐藤さん` names 佐藤, because a kana particle IS a letter and a
+  // Latin word boundary would never match in ja/zh (the rule mentions.ts
+  // records for unlinked mentions). Worked out once per name, not per `@`.
+  const bounded = sorted.map((n) => !CJK.test([...n].pop() ?? ''))
   let i = text.indexOf('@')
   while (i >= 0) {
     if (OPENS(text[i - 1])) {
+      const first = (text[i + 1] ?? '').toLowerCase()[0]
       for (let k = 0; k < sorted.length; k++) {
         const n = sorted[k]
+        if (lower[k][0] !== first) continue
         const seg = text.slice(i + 1, i + 1 + n.length).replace(/\u00a0/g, ' ')
-        // A boundary after the name only where its last character is in a
-        // spacing script: `@佐藤さん` names 佐藤, because a kana particle IS a
-        // letter and a Latin word boundary would never match in ja/zh (the
-        // rule mentions.ts records for unlinked mentions).
-        const last = [...n].pop() ?? ''
-        const bounded = !CJK.test(last)
-        if (seg.length === n.length && seg.toLowerCase() === lower[k] && (!bounded || ENDS(text[i + 1 + n.length]))) {
+        if (seg.length === n.length && seg.toLowerCase() === lower[k] && (!bounded[k] || ENDS(text[i + 1 + n.length]))) {
           out.push({ at: i, len: n.length + 1, name: n })
           break
         }
