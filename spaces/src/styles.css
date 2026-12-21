@@ -2397,6 +2397,78 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 .sp-view-list { list-style: none; margin: 0; padding: 0; }
 .sp-view-list li { margin: 0 0 6px; }
 
+/* ————— formulas (formula.ts, formulaui.ts) —————
+   A computed property sits in the header strip with the others, in the same
+   chip, with a sigma before its name so it reads as computed at a glance. Its
+   NAME is the control (it opens the definition); its value is not one, since
+   there is nothing to set. */
+.sp-fx-key {
+  display: inline-flex; align-items: center; gap: 4px;
+  font: inherit; color: var(--muted); background: none;
+  border: 0; border-radius: 6px; padding: 2px 4px; margin: -2px -4px;
+}
+button.sp-fx-key { cursor: pointer; }
+button.sp-fx-key:hover { color: var(--ink); background: var(--chrome-2); }
+button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-fx-ico { display: inline-flex; color: var(--muted); }
+.sp-fx-ico svg { width: 12px; height: 12px; }
+.sp-fx-val { cursor: default; font-variant-numeric: tabular-nums; }
+.sp-fx-val.sp-fx-boxval { background: none; border-color: transparent; padding-inline: 2px; }
+.sp-fx-none { color: var(--muted); }
+.sp-fx-err { color: var(--c-red); }
+.sp-fx-cell { font-variant-numeric: tabular-nums; }
+.sp-fx-check { vertical-align: -2px; }
+
+/* the editor: a name, the expression, what it says, what it gives */
+.sp-fx-dlg .sp-fx-exprrow { position: relative; }
+.sp-fx-expr {
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-height: 64px;
+}
+.sp-fx-expr[aria-invalid='true'] { border-color: var(--c-red); }
+.sp-fx-hint { font-size: 12px; color: var(--muted); }
+.sp-fx-error { font-size: 12.5px; line-height: 1.45; color: var(--c-red); margin: -2px 0 6px; }
+.sp-fx-where {
+  display: block; margin: 0 0 10px; padding: 6px 8px; border-radius: 7px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--chrome); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sp-fx-where[hidden], .sp-fx-error[hidden], .sp-fx-sugg[hidden] { display: none; }
+.sp-fx-where mark {
+  background: color-mix(in srgb, var(--c-red) 22%, transparent); color: inherit;
+  border-bottom: 2px solid var(--c-red); border-radius: 2px;
+}
+.sp-fx-preview {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 10px 12px; border-radius: 9px; background: var(--chrome);
+}
+.sp-fx-pval { font-size: 14px; font-weight: 550; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sp-fx-pval.sp-fx-none { font-weight: 400; color: var(--muted); font-size: 13px; }
+.sp-fx-pnote { font-size: 12px; font-weight: 400; color: var(--muted); }
+.sp-fx-ptype {
+  margin-inline-start: auto; font-size: 11.5px; color: var(--muted);
+  background: var(--chrome-2); border-radius: 20px; padding: 1px 8px;
+}
+.sp-fx-ptype:empty { display: none; }
+.sp-fx-sugg {
+  position: absolute; z-index: 5; inset-inline: 0; top: calc(100% - 18px);
+  list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow: auto;
+  background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: 9px;
+  box-shadow: var(--pop-shadow);
+}
+.sp-fx-opt {
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.sp-fx-opt:hover, .sp-fx-opt.sp-on { background: var(--pop-hover); }
+.sp-fx-optico { display: inline-flex; color: var(--muted); }
+.sp-fx-optico svg { width: 13px; height: 13px; }
+.sp-fx-optlbl { color: var(--ink); white-space: nowrap; }
+.sp-fx-optdet {
+  margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+}
+
 /* CHARTS: the timeline and the workload chart.
    Almost nothing here. Both pictures are svg carrying their own colour and
    geometry as PRESENTATION ATTRIBUTES (render.ts says why), so this file owns

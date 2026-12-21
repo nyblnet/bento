@@ -48,6 +48,8 @@ import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
 import { columnsOf, columnIdOf, chipText } from './fieldkinds.ts'
+import { withFormulas, valueField } from './formula.ts'
+import { formulaMdLines } from './formulaui.ts'
 import {
   issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
 } from './fields'
@@ -603,7 +605,10 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       const field = fieldByKey(doc, groupKey)
       const rows = sortRows(
         doc,
-        issuesOf(doc).filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
+        // formulas computed first, so a view filtered or sorted by one exports
+        // as it reads on screen
+        withFormulas(issuesOf(doc), fieldsOf(doc))
+          .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
@@ -623,6 +628,8 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // the same chips the card shows, in the same words
         fields: fieldsOf(doc)
           .filter((f) => f.key !== groupKey)
+          // a formula reads as what it returns
+          .map((f) => valueField(fieldsOf(doc), f)!)
           // a ticked box reads as its name, an unticked one as nothing
           .map((f) => chipText(f, r.values.get(f.key), optionOf(f, r.values.get(f.key))?.label))
           .filter(Boolean).join(' · '),
@@ -654,6 +661,12 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       // are properties of the TREE, not of a block, so they come from the
       // registry in one pass (blocks.ts mdLayout).
       const layout = mdLayout(page.blocks)
+      // A PAGE'S FORMULAS, as text after its own fields: `**Days left:** 4`.
+      // Computed now — the export is a snapshot, like the screen it mirrors.
+      const fx = formulaMdLines(store.doc, page)
+      let head = 0
+      while (head < page.blocks.length && page.blocks[head].type === 'prop') head++
+      if (fx.length && !head) out.push(...fx, '')
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
         const text = htmlToMd(b.html ?? '')
@@ -677,6 +690,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // the `</details>` of every fold that ends at this block (blocks.ts)
         for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
         out.push(sep)
+        if (fx.length && i === head - 1) for (const l of fx) out.push(l, sep)
       })
       // FOOTNOTE DEFINITIONS, AFTER THE PAGE THEY BELONG TO.
       //

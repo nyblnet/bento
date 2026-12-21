@@ -20,11 +20,13 @@ import {
   fieldByKey, fieldsOf, optionOf, viewRows, headerLength, propBlockOf,
   passesFilter, filterCount, unknownFilterKeys, unknownSourceKeys,
   sortRows, unknownSortKeys, sortDirOf, layoutOf, nextLayout,
-  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow,
+  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow, type FieldOption,
 } from './fields'
 import { ganttModel } from './gantt.ts'
 import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
 import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
+import { isFormula, valueField, withFormulas } from './formula.ts'
+import { appendFormulaChips, formulaPropBlock, formulaCell, formulaColumns } from './formulaui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -229,6 +231,8 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       stack.push([b.id, node, b.type])
     }
   })
+  // the page's FORMULAS close its header strip — computed, never stored
+  if (strip) appendFormulaChips(strip, doc, page, opts.editable === true)
   return frag
 }
 
@@ -553,6 +557,10 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       const value = (b as { value?: unknown }).value
       el.classList.add('sp-prop')
       el.dataset.field = key
+      // a value an older build left for a FORMULA: the formula wins (formulaui.ts)
+      if (isFormula(f)) {
+        return formulaPropBlock(el, doc, doc.pages.find((p) => p.blocks.includes(b)), f!, opts.editable === true)
+      }
 
       const label = document.createElement('span')
       label.className = 'sp-prop-key'
@@ -1344,10 +1352,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const layout = String((b as { layout?: unknown }).layout ?? 'board')
   const calSpan = (b as { span?: unknown }).span
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
-  const field = fieldByKey(doc, groupKey)
+  // a formula groups, filters and sorts as what it RETURNS (formula.ts)
+  const computedGroup = isFormula(fieldByKey(doc, groupKey))
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const filter = (b as { filter?: unknown }).filter
   const sort = (b as { sort?: unknown }).sort
-  const all = viewRows(doc, (b as { source?: unknown }).source)
+  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc))
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, filter, r.page)), sort)
 
   const head = document.createElement('div')
@@ -1692,7 +1702,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       // be the board wearing a different shape.
       const meta = document.createElement('span')
       meta.className = 'sp-issue-meta'
-      for (const f of fieldsOf(doc)) {
+      for (const f0 of fieldsOf(doc)) {
+        const f = valueField(fieldsOf(doc), f0)!
         const v = r.values.get(f.key)
         if (f?.vt === 'checkbox') {
           if (!r.values.has(f.key)) continue
@@ -1825,6 +1836,8 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         const td = document.createElement('td')
         const f = fieldByKey(doc, k)
         const v = r.values.get(k)
+        // COMPUTED: shown, never a control — there is nothing to set
+        if (f && isFormula(f)) { td.appendChild(formulaCell(doc, f, v)); tr.appendChild(td); continue }
         // A CELL IS A CONTROL where there is an editor — a real <button>, so it
         // is in the tab order and answers Enter and Space without a key handler
         // of its own. It is emitted even for a page carrying no such prop block:
@@ -1911,14 +1924,16 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const board = document.createElement('div')
   board.className = 'sp-board'
   // a select's options, or a box's two columns (fieldkinds.ts columnsOf)
-  const cols = columnsOf(field) ?? []
+  // …or a text formula's distinct values
+  const cols: FieldOption[] = columnsOf(field) ?? (computedGroup ? formulaColumns(rows, groupKey) : [])
   const seen = new Set<string>()
   for (const opt of cols) {
     const mine = rows.filter((r) => columnIdOf(field, r.values.get(groupKey)) === opt.id)
     mine.forEach((r) => seen.add(r.page.id))
     const col = document.createElement('div')
     col.className = 'sp-col'
-    col.dataset.group = opt.id
+    // a computed column takes no drop: there is no value a card could be given
+    if (!computedGroup) col.dataset.group = opt.id
     const ch = document.createElement('div')
     ch.className = 'sp-col-head'
     const dot = document.createElement('span')

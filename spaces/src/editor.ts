@@ -37,9 +37,11 @@ import {
 import { bucketField } from './workload.ts'
 import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
 import { valueInput, typePicker, keepFocus } from './fieldui.ts'
+import { isFormula, valueField } from './formula.ts'
+import { openFormulaEditor, groupableFormula, previewPage } from './formulaui.ts'
 import { nextSpan } from './calendar.ts'
 import {
-  clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel,
+  clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel, storeClauses,
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
 import { planImport, type SourceFile } from './markdown'
@@ -1781,6 +1783,8 @@ export class Editor {
     // opposite of what the box showed — one click, one commit, one undo step
     // — and the focus stays on the box, so Space ticks and unticks it in turn
     if (f.vt === 'checkbox') { keepFocus(anchor, this.main, () => write(!isChecked(cur))); return }
+    // A FORMULA IS NOT SET, it is defined: its value is computed (formula.ts)
+    if (isFormula(f)) { this.editFormula(f.key); return }
     if (f.vt === 'select' && f.options?.length) {
       const now = String(cur ?? '')
       const options = f.options
@@ -2074,7 +2078,8 @@ export class Editor {
 
       // A property somebody invented is the interesting case, so it comes
       // first among the fields and lists every one the vocabulary has.
-      for (const f of fieldsOf(s.doc)) {
+      // not a formula: no page CARRIES one, so "has" would select nothing
+      for (const f of fieldsOf(s.doc).filter((x) => !isFormula(x))) {
         row(m, { icon: ICONS.tag, label: f.label, hint: t('Pages that have this property'), run: () => set({ has: f.key }) })
       }
 
@@ -2160,7 +2165,9 @@ export class Editor {
       f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text'))
       // a box makes a board of two columns, and a workload of two bars:
       // Checked and Unchecked
-      || f.vt === 'checkbox')
+      || f.vt === 'checkbox'
+      // and so does a formula that returns one, or text (formulaui.ts)
+      || groupableFormula(s.doc, f))
     // The DEFAULT for this shape is what absence already means, so choosing it
     // clears the key rather than writing it down — the rule filter, source and
     // sort all follow, and what keeps a view that was fiddled with and put back
@@ -2224,15 +2231,11 @@ export class Editor {
   /** Add, remove or re-combine a view's typed conditions. */
   private editClauses(blockId: string, edit: (list: Clause[]) => Clause[]): void {
     this.editViewFilter(blockId, (f) => {
-      const next = edit(clausesOf(f))
-      // an empty list is DELETED, never stored: the same rule `is` and `open`
-      // follow, and what keeps a view conditioned and then cleared
-      // byte-identical to one nobody ever touched
-      if (next.length) f.where = next
-      else { delete f.where; delete f.any }
-      // `any` over one clause is a distinction without a difference, and a
-      // stored key that changes nothing is a key somebody has to explain
-      if (next.length < 2) delete f.any
+      // an empty list is DELETED, never stored, and `any` over one clause is a
+      // distinction without a difference — and a condition on a FORMULA goes
+      // in `computed`, where a build that predates formulas skips it out loud
+      // rather than hiding every row (query.ts storeClauses)
+      storeClauses(f as Record<string, unknown>, edit(clausesOf(f)), this.store.doc)
     })
   }
 
@@ -2252,7 +2255,8 @@ export class Editor {
   private openAddCondition(blockId: string, anchor: HTMLElement): void {
     const s = this.store
     if (!s.block(blockId) || s.readOnly || this.reading) return
-    const fields = fieldsOf(s.doc)
+    // a formula is offered the operators of what it RETURNS
+    const fields = fieldsOf(s.doc).map((f) => valueField(fieldsOf(s.doc), f)!)
     this.popover(anchor, (pop) => {
       pop.append(el('div', 'sp-pop-title', t('Add a condition')))
 
@@ -2867,6 +2871,9 @@ export class Editor {
           const id = (chip.closest('[data-block-id]') as HTMLElement).dataset.blockId!
           this.openFieldPicker(id, chip)
         })
+      }
+      for (const fx of view.querySelectorAll<HTMLElement>('[data-edit-formula]')) {
+        fx.addEventListener('click', (e) => { e.preventDefault(); this.editFormula(fx.dataset.editFormula!) })
       }
       this.wireBoard(view)
       this.wireTables(view)
@@ -4293,6 +4300,30 @@ export class Editor {
   }
 
   /**
+   * Define a formula, or change one — the editor is formulaui.ts's; this is
+   * only its seat: the app's modal, the page in view for the preview, and the
+   * ONE commit that writes the schema (and, on a rename, every formula that
+   * read the old name), so one Save is one undo step.
+   */
+  editFormula(key?: string, name?: string): void {
+    const s = this.store
+    if (s.readOnly || this.reading) return
+    const field = key ? fieldByKey(s.doc, key) : undefined
+    if (key && !isFormula(field)) return
+    openFormulaEditor({
+      doc: s.doc, field, name,
+      page: previewPage(s.page ?? undefined),
+      freeKey: (label) => freeFieldKey(s.doc, label),
+      overlay: (title, build) => { this.openOverlay(title, build, { className: 'sp-fx-body' }) },
+      save: (fields, saved) => {
+        s.commit(() => { (s.doc as { fields?: FieldSpec[] }).fields = fields })
+        this.repaint()
+        this.status(field ? t('Saved {name}', { name: saved.label }) : t('Added {name}', { name: saved.label }))
+      },
+    })
+  }
+
+  /**
    * Put a property on this page — and define it, if it does not exist yet.
    *
    * THE SCHEMA IS EDITED WHERE IT IS USED. `doc.fields` has been a per-document
@@ -4332,10 +4363,19 @@ export class Editor {
         this.status(t('Added {name}', { name: f.label }))
       }
 
-      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key))
+      // a formula is never PUT on a page — it is computed wherever it applies
+      // — so it is listed apart, and choosing one opens its definition
+      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key) && !isFormula(f))
       if (spare.length) {
         caption(m, t('Add a property'))
         for (const f of spare) row(m, { icon: ICONS.tag, label: f.label, hint: fieldTypeLabel(f.vt), run: () => put(f) })
+      }
+      const formulas = fieldsOf(s.doc).filter(isFormula)
+      if (formulas.length) {
+        caption(m, t('Formulas'))
+        for (const f of formulas) {
+          row(m, { icon: ICONS.formula, label: f.label, hint: t('Edit formula'), run: () => { m.close(); this.editFormula(f.key) } })
+        }
       }
 
       caption(m, t('New property'))
@@ -4350,6 +4390,7 @@ export class Editor {
       const submit = () => {
         const label = name.value.trim()
         if (!label) { name.focus(); return }
+        if (type.value() === 'formula') { m.close(); this.editFormula(undefined, label); return }
         const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value() }
         put(spec, withField(s.doc, spec))
       }
