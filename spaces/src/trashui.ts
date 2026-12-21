@@ -227,6 +227,25 @@ export function trashSideRow(host: TrashHost, onOpen: () => void): HTMLElement |
   }
   b.setAttribute('aria-label', n ? t('Trash, {n} page(s)', { n }) : t('Trash, empty'))
   b.addEventListener('click', () => { onOpen(); openTrash(host) })
+  // A PAGE DRAGGED ONTO THE TRASH GOES THERE — Finder's bin and Notion's
+  // sidebar both take a drop, and the row used to swallow it silently (the
+  // sidebar's own drop ignores anything landing on a row). Same verb as the
+  // menu: one commit, one ⌘Z, the notice says what went.
+  if (!host.locked) {
+    const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes('text/bento-page')
+    b.addEventListener('dragover', (e) => {
+      if (!carries(e)) return
+      e.preventDefault(); b.classList.add('sp-drop')
+    })
+    b.addEventListener('dragleave', () => b.classList.remove('sp-drop'))
+    b.addEventListener('drop', (e) => {
+      b.classList.remove('sp-drop')
+      const id = e.dataTransfer?.getData('text/bento-page')
+      if (!id) return
+      e.preventDefault(); e.stopPropagation()
+      moveToTrash(host, id)
+    })
+  }
   wrap.append(b)
   return wrap
 }

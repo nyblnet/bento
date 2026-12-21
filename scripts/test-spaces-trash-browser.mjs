@@ -21,6 +21,10 @@
 //   4. a subpage deleted on its own goes back under its old parent;
 //   5. Delete forever (confirm accepted) removes the page from the document,
 //      and ⌘Z brings it back to the Trash; Empty trash empties it, one ⌘Z.
+//   6. a page dragged onto the Trash row goes to the Trash, one ⌘Z.
+// And the deleted page in view is READ-ONLY in fact, not just in the band's
+// words: no insert group on the bar, a to-do's box and ⌘B change nothing, no
+// format bar over a selection.
 // No runtime error anywhere.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -223,6 +227,15 @@ try {
   await undo()
   await settle()
   ok(await trashed() === 'p-b', 'one ⌘Z brings the whole Trash back')
+
+  // ---- 6. a page dragged onto the Trash row goes to the Trash --------------
+  await page.locator('.sp-tree .sp-treelink', { hasText: 'Other page' }).dragTo(page.locator('.sp-trash-open'))
+  await settle()
+  ok((await trashed()).split(',').sort().join() === 'p-b,p-d' && !(await labels()).includes('Other page'),
+    `a page dropped on the Trash row goes to the Trash (${await trashed()})`)
+  await undo()
+  await settle()
+  ok(await trashed() === 'p-b' && (await labels()).includes('Other page'), '…and one ⌘Z brings it back')
 
   ok(errors.length === 0, `no runtime errors (${errors.join(' | ')})`)
 } catch (e) {

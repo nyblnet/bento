@@ -17,7 +17,7 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 - **A Trash for pages.** Deleting a page — the page's ⋯ → **Move to Trash**,
   which used to be a permanent *Delete…* that left every link to it dead — now
   moves it, with everything under it, to a **Trash** at the foot of the page
-  list. It leaves the tree, ⌘K, ⌘F, the `[[` and embed pickers, every view and
+  list (dragging a page onto that row does the same). It leaves the tree, ⌘K, ⌘F, the `[[` and embed pickers, every view and
   board, tags, the graph, backlinks, the journal, unlinked mentions, the
   Markdown and slides exports, print, a page exported as its own space and a
   reading copy; it stays in the file. A link to it is drawn struck through with
