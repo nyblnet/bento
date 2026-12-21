@@ -253,9 +253,11 @@ console.log('\n6. a formula that does not parse is refused at entry (finding 3.4
     ['=(1+2', /never closed/],
     ['=1 2', /“2” cannot go there/],
     ['=1+*2', /“\*” cannot go there/],
-    // An EMPTY argument is Excel's missing argument and is accepted (`=SUM(1,)`
-    // is 1, `=SEQUENCE(3,,5)` is 5, 6, 7 — see test-dash-lambda.ts); a list
-    // that never closes still is not.
+    // An EMPTY argument is accepted only where dash reads it as Excel does
+    // (`=SEQUENCE(3,,5)` is 5, 6, 7); to the older functions Excel reads it as
+    // 0, not the default, so it is still refused there — test-dash-lambda.ts.
+    ['=SUM(1,)', /“\)” cannot go there/],
+    ['=LEFT("abc",)', /“\)” cannot go there/],
     ['=SUM(1,', /ends after “,”|never closed/],
     ['=A1:', /“:” cannot go there/],
     ['=A1)', /“\)” cannot go there/],
@@ -269,7 +271,7 @@ console.log('\n6. a formula that does not parse is refused at entry (finding 3.4
     '=SUM(A1:A3)', '=Pipeline!D1*2', "='My Sheet'!A1+1", '=IF(A1>1,"a","b")', '=-A1%',
     '=#REF!+1', '=A1&" x"', '=10*15%', '=$A$1+B$2', '=SUM(amount)', '=TODAY()', '=1', '=--A1',
     '=XLOOKUP(A1,B1:B9,C1:C9)', '=A1:B3*2', '="a, b) c"',
-    '=SUM(1,)', '=SEQUENCE(3,,5)', '=LAMBDA(x,x+1)(2)', '=LET(x,A1,x*2)',
+    '=SEQUENCE(3,,5)', '=IF(A1,,1)', '=LAMBDA(x,x+1)(2)', '=LET(x,A1,x*2)',
   ]
   for (const src of fine) ok(formulaRefusal(src) === null, `${src} is accepted   (${formulaRefusal(src) ?? 'ok'})`)
   // NO FALSE REFUSALS on real formulas: every formula the starter workbook ships

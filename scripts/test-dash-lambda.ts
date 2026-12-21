@@ -261,12 +261,28 @@ table('an EMPTY argument is the default, as in Excel', [
   ['=SEQUENCE(3,,5)', [[5], [6], [7]], 'columns left empty is 1, not 0 (which would be #CALC!)'],
   ['=SEQUENCE(2,2,,10)', [[1, 11], [21, 31]], 'start left empty is 1'],
   ['=SORT(A1:A3,,-1)', [[3], [2], [1]]],
-  ['=SUM(1,)', [[1]]],
+  ['=UNIQUE(A1:A3,,TRUE)', [[1], [2], [3]], 'by_col left empty is FALSE'],
   ['=IF(TRUE,)', [[0]], 'an empty branch is 0'],
   ['=IF(FALSE,1,)', [[0]]],
   ['=IF(FALSE,1)', [[false]], 'an ABSENT one is still FALSE'],
   ['=IF(TRUE,A9)', [[null]], 'a branch reading a blank cell is that blank, not TRUE (dash shows a blank where Excel prints 0 — the engine-wide rule for =A9)'],
   ['=NOTAFUNCTION(1)', [['#NAME?']]],
+])
+
+// Excel reads an empty argument to its OLDER functions as 0 / "" / FALSE — not
+// the default — so LEFT("abc",) is "" and MID("abc",,2) is #VALUE!. dash's
+// older functions read a missing value as the default, which would be a quiet
+// wrong answer; until each is taught Excel's reading it is #VALUE! (and
+// refused at entry, and kept as Excel's value on import) — never the default.
+table('an EMPTY argument to an older function is never quietly the default', [
+  ['=LEFT("abc",)', [['#VALUE!']], 'Excel: "" — dash would have said "a"'],
+  ['=RIGHT("abc",)', [['#VALUE!']], 'Excel: "" — dash would have said "c"'],
+  ['=MID("abc",,2)', [['#VALUE!']], 'Excel: #VALUE! (start 0)'],
+  ['=FIND("b","abc",)', [['#VALUE!']], 'Excel: #VALUE! (start 0)'],
+  ['=SUBSTITUTE("aaa","a","b",)', [['#VALUE!']], 'Excel: #VALUE! (instance 0)'],
+  ['=IFERROR(1/0,)', [['#VALUE!']], 'Excel: 0 — dash would have said ""'],
+  ['=SUM(1,)', [['#VALUE!']]],
+  ['=LET(x,SUM(1,),x)', [['#VALUE!']], 'inside a LET too'],
 ])
 
 // --- 7. entry, the column language, the picker --------------------------------------
@@ -277,6 +293,9 @@ console.log('\ntyped into a cell, written in a column, listed in the picker')
     ok(cellFormulaProblem(f) === null, `${f} is accepted at entry (${JSON.stringify(cellFormulaProblem(f))})`)
   }
   ok(cellFormulaProblem('=LET(x,1,x') !== null, '=LET(x,1,x is still refused — a bracket never closed')
+  for (const f of ['=LEFT("abc",)', '=INDEX(A1:C3,2,)', '=IFERROR(1/0,)', '=IFNA(NA(),)', '=LET(x,1,)']) {
+    ok(cellFormulaProblem(f) !== null, `${f} is refused at entry — Excel reads that empty argument as 0, dash would not`)
+  }
 
   // the column language is the same engine: LET per row
   const cols = new Map<string, Vec>([['price', [2, 3, 4]], ['qty', [10, 10, 1]]])
@@ -285,6 +304,25 @@ console.log('\ntyped into a cell, written in a column, listed in the picker')
   const deps = dependencies('LET(t, price*qty, LAMBDA(x, x+t)(qty))').sort()
   ok(JSON.stringify(deps) === '["price","qty"]',
     `a LET or LAMBDA name is not a column the expression depends on: ${JSON.stringify(deps)}`)
+  const own = dependencies('LET(price, price*2, price)')
+  ok(JSON.stringify(own) === '["price"]',
+    `a LET value is read BEFORE its name binds, so LET(price, price*2, price) depends on the column price: ${JSON.stringify(own)}`)
+  // …and the recalc graph orders it: the column first, then the formula
+  const shadow = evaluate('LET(price, price*2, price)', { cols: new Map<string, Vec>([['price', [5, 7]]]), n: 2 })
+  ok(JSON.stringify(shadow) === '[10,14]', `and it computes price*2 from the column: ${JSON.stringify(shadow)}`)
+  const { recalc } = await import('../dash/src/formula.ts')
+  const r = recalc({
+    id: 'sh', name: 'S', kind: 'table', rids: [[1, 2]], steps: [],
+    columns: [
+      { id: 'out', name: 'out', type: 'number', formula: 'LET(price, price*2, price)' },
+      { id: 'price', name: 'price', type: 'number', formula: 'qty*10' },
+      { id: 'qty', name: 'qty', type: 'number' },
+    ],
+    data: { qty: { enc: 'raw', v: [1, 2] } },
+  } as never)
+  ok(r.order.indexOf('price') >= 0 && r.order.indexOf('price') < r.order.indexOf('out') &&
+    JSON.stringify(r.values.get('out')) === '[20,40]',
+    `recalc computes the column price before LET(price, price*2, price) reads it: order ${JSON.stringify(r.order)}, out ${JSON.stringify(r.values.get('out')?.map(String))}`)
 
   const added = ['LET', 'LAMBDA', 'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY', 'TEXTSPLIT', 'TEXTBEFORE',
     'TEXTAFTER', 'HSTACK', 'VSTACK', 'TAKE', 'DROP', 'CHOOSECOLS', 'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS', 'TOCOL',
@@ -344,6 +382,9 @@ if (!xlfn) {
       `<row r="2">${nc('A2', 1)}${nc('B2', 10)}${fc('C2', '_xlfn.LET(_xlpm.x,B2*2,_xlpm.x+1)', 21)}</row>` +
       `<row r="3">${nc('A3', 2)}${nc('B3', 20)}${fc('C3', '_xlfn.XLOOKUP(2,A2:A3,B2:B3)', 20)}</row>` +
       `<row r="4">${nc('A4', 3)}${nc('B4', 30)}${fc('C4', '_xlfn.GROUPBY(A2:A3,B2:B3,SUM)', 7)}</row>` +
+      `<row r="5">${nc('A5', 4)}${nc('B5', 40)}${fc('C5', '_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)', 10)}</row>` +
+      `<row r="6">${nc('A6', 5)}${nc('B6', 50)}${fc('C6', 'VLOOKUP(2,A2:B3,2,)', 20)}</row>` +
+      `<row r="7">${nc('A7', 6)}${nc('B7', 60)}${fc('C7', '_xlfn.TEXTBEFORE("a-b","-")&_xlfn.TAKE(B2:B3,-1)', 0)}</row>` +
       '</sheetData></worksheet>'],
   ].map(([name, s]) => ({ name, data: enc.encode(s) }))
   const imported = await importXlsx(await writeZip(parts), { idPrefix: 'lx' })
@@ -353,7 +394,24 @@ if (!xlfn) {
   const at = (r: number) => sheet.cells?.[`${calc}:${r + 1}`] ?? {}
   ok(at(0).f === '=LET(x,B1*2,x+1)',
     `an Excel LET imports LIVE, without its prefixes: ${JSON.stringify(at(0))}`)
-  ok(at(1).f === '=XLOOKUP(2,A1:A2,B1:B2)', `and so does _xlfn.XLOOKUP: ${JSON.stringify(at(1))}`)
+  // XLOOKUP is NOT brought in live: dash reads no match_mode or search_mode, so
+  // going live would swap Excel's right answer for a wrong one (#N/A here)
+  ok(at(1).f === undefined && at(1).xlsxF === '=_xlfn.XLOOKUP(2,A2:A3,B2:B3)',
+    `_xlfn.XLOOKUP keeps Excel's value and its prefixed text — dash's XLOOKUP lacks the match modes: ${JSON.stringify(at(1))}`)
+  ok(at(3).f === undefined && at(3).xlsxF === '=_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)',
+    `XLOOKUP(…,,-1) (next smaller match) is not replaced by dash's #N/A: ${JSON.stringify(at(3))}`)
+  ok(at(4).f === undefined && at(4).xlsxF === '=VLOOKUP(2,A2:B3,2,)',
+    `VLOOKUP(…,2,) — an empty argument Excel reads as FALSE — keeps Excel's value: ${JSON.stringify(at(4))}`)
+  ok(at(5).f === '=TEXTBEFORE("a-b","-")&TAKE(B1:B2,-1)',
+    `a function dash computes as Excel does still imports live, prefixes off: ${JSON.stringify(at(5))}`)
+  const nl = imported.findings.find((x: { code: string }) => x.code === 'formula-not-live') as { message: string } | undefined
+  ok(!!nl && /^4 formulas/.test(nl.message), `and the import says 4 formulas stayed as Excel's values: ${nl?.message}`)
+  const { liveFormula } = await import('../dash/src/xlsx.ts')
+  const lx = liveFormula('_xlfn.XLOOKUP(2,A2:A3,B2:B3)')
+  ok(!lx.ok && 'inexact' in lx && lx.inexact === 'XLOOKUP',
+    `and names XLOOKUP as one dash has but not exactly — not as a function dash lacks: ${JSON.stringify(lx)}`)
+  const le = liveFormula('VLOOKUP(2,A2:B3,2,)')
+  ok(!le.ok && 'inexact' in le && le.inexact === 'VLOOKUP', `likewise VLOOKUP given an empty argument: ${JSON.stringify(le)}`)
   ok(at(2).f === undefined && typeof at(2).xlsxF === 'string' && (at(2).xlsxF as string).includes('_xlfn.GROUPBY'),
     `a function dash lacks keeps Excel's number and its prefixed text: ${JSON.stringify(at(2))}`)
 
