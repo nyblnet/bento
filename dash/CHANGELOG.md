@@ -12,6 +12,24 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Pivot tables show values as a share, a difference, a running total or a
+  rank.** Each value in the field editor has Excel's "Show values as": % of
+  grand total, % of column total, % of row total, % of parent row total,
+  difference from previous, % difference from previous, running total in and
+  rank largest to smallest, with a base field where the mode walks one. Blank
+  groups stay blank; a zero denominator is #DIV/0! and a missing base item
+  #NULL!, as in Excel.
+- **Pivot date fields group by years, quarters, months and days.** Tick the
+  levels on a date field in Rows or Columns and it becomes Years › Qtr1..Qtr4
+  (or months, in your language's short names), in time order whatever order
+  the rows are in. Text that is not a date is reported, not guessed.
+- **Sort a pivot row field by its values, and keep only the top N.** Largest
+  first, smallest first, or data order; Top N keeps ties at the cut, and the
+  totals are of the items shown. All of these are new optional fields on the
+  pivot: an older dash opens the file and shows the plain pivot.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
