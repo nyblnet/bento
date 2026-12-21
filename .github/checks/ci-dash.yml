@@ -85,6 +85,15 @@ jobs:
         # positive control, light and dark; bare checkboxes; a formula over
         # Money is Money and one column never mixes grouping.
         run: node scripts/test-dash-panel-context-browser.mjs
+      - name: The record card opens a row as a form and walks the view
+        # On the starter's Pipeline: Space on a row opens the record in the
+        # panel with every column by name and the row's values (computed
+        # read-only with its formula, a date picker); 12,345 typed into Value
+        # and Enter updates the grid cell and one undo takes it back; Escape
+        # returns focus to the row's cell; J/↓/K follow an active sort; a
+        # hidden column is listed and marked; the gutter ⤢ opens its row; a
+        # comment added in the card anchors to that record.
+        run: node scripts/test-dash-recordcard-browser.mjs
       - name: The grid's core gestures, with a real mouse and keyboard
         # A header click selects the column and never sorts (sort lives in ▾,
         # and the selection follows its row); double-click renames in place;

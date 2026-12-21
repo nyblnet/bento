@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Record": "記錄",
+  "Record {n} of {total}": "第 {n} 筆，共 {total} 筆",
+  "Previous record (K)": "上一筆記錄 (K)",
+  "Next record (J)": "下一筆記錄 (J)",
+  "Close record (Esc)": "關閉記錄 (Esc)",
+  "{name} (hidden)": "{name}（已隱藏）",
+  "Computed: ={formula}": "計算欄：={formula}",
+  "Comments": "評論",
+  "No comments on this record yet.": "此記錄尚無評論。",
+  "Add a comment": "新增評論",
+  "Expand record (Space)": "展開記錄 (空白鍵)",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

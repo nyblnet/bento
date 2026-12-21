@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Record": "记录",
+  "Record {n} of {total}": "第 {n} 条，共 {total} 条",
+  "Previous record (K)": "上一条记录 (K)",
+  "Next record (J)": "下一条记录 (J)",
+  "Close record (Esc)": "关闭记录 (Esc)",
+  "{name} (hidden)": "{name}（已隐藏）",
+  "Computed: ={formula}": "计算列：={formula}",
+  "Comments": "评论",
+  "No comments on this record yet.": "此记录暂无评论。",
+  "Add a comment": "添加评论",
+  "Expand record (Space)": "展开记录 (空格)",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

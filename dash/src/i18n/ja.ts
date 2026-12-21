@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Record": "レコード",
+  "Record {n} of {total}": "レコード {n} / {total}",
+  "Previous record (K)": "前のレコード (K)",
+  "Next record (J)": "次のレコード (J)",
+  "Close record (Esc)": "レコードを閉じる (Esc)",
+  "{name} (hidden)": "{name}（非表示）",
+  "Computed: ={formula}": "計算列: ={formula}",
+  "Comments": "コメント",
+  "No comments on this record yet.": "このレコードにはまだコメントがありません。",
+  "Add a comment": "コメントを追加",
+  "Expand record (Space)": "レコードを展開 (Space)",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

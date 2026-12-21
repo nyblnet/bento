@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Record": "Datensatz",
+  "Record {n} of {total}": "Datensatz {n} von {total}",
+  "Previous record (K)": "Vorheriger Datensatz (K)",
+  "Next record (J)": "Nächster Datensatz (J)",
+  "Close record (Esc)": "Datensatz schließen (Esc)",
+  "{name} (hidden)": "{name} (ausgeblendet)",
+  "Computed: ={formula}": "Berechnet: ={formula}",
+  "Comments": "Kommentare",
+  "No comments on this record yet.": "Noch keine Kommentare zu diesem Datensatz.",
+  "Add a comment": "Kommentar hinzufügen",
+  "Expand record (Space)": "Datensatz erweitern (Leertaste)",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

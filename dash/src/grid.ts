@@ -1857,6 +1857,17 @@ export class Grid {
     el.hidden = false
   }
 
+  /**
+   * A dataset cell formula's computed value, by rid — undefined when the cell
+   * holds no formula (or the sheet is a canvas). The record card reads it so a
+   * field with its own `=…` shows what the grid shows, not the stale stored value.
+   */
+  cellFormulaValueAt(rid: number, colId: string): unknown {
+    if (this.canvas) return undefined
+    const r = dataRow(this.sheet, rid)
+    return r < 0 ? undefined : this.cellFormulaValue(r, colId)
+  }
+
   /** The value under the cursor — the properties panel's format sample. */
   cursorValue(): unknown {
     return this.valueAt(this.sel.cursor.row, this.sel.cursor.col)
@@ -3809,47 +3820,20 @@ export class Grid {
       const typed = cell.textContent ?? ''
       // THE REFUSAL, and the only place in the app that has one. Checked
       // BEFORE anything is torn down, so a refused entry leaves the editor
-      // exactly as it was with the author's own text still in it.
-      if (write && !isFormula(typed)) {
-        const why = this.refusal(columnRule(col), coerceForColumn(typed, col.type))
-        if (why !== null) { this.refuse(cell, why); return }
-      }
+      // exactly as it was with the author's own text still in it. The patches
+      // come from `datasetWrite`, the one spelling the record card shares.
+      const w = write ? datasetWrite(s, col, rid, typed) : null
+      if (w && 'refused' in w) { this.refuse(cell, w.refused); return }
       cell.classList.remove('dv-refused')
       cell.removeAttribute('title')
       this.dropRefusalTip()
       done = true
       this.editing = null
-      const text = typed
       cell.contentEditable = 'false'
       cell.classList.remove('dg-editing')
       cell.onblur = null
-      if (write) {
-        const key = `${colId}:${rid}`
-        const had = s.cells?.[key]
-        if (isFormula(text)) {
-          // A formula rides on the cell OVERRIDE (`CellOverride.f`), which the
-          // format reserved for exactly this. The stored value is left alone:
-          // the document holds the expression and the number is derived, so a
-          // file can never carry a result that disagrees with its own formula.
-          this.store.runEdit(key, {
-            op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...had, f: text }],
-          })
-        } else {
-          const v = coerceForColumn(text, col.type)
-          const patches: Patch[] = [
-            { op: 'setCells', sheet: s.id, col: colId, rids: [rid], v: [v] },
-          ]
-          // Typing over a formula REMOVES it. Leaving `f` in place would show
-          // the typed number for one paint and then quietly recompute over it.
-          if (had?.f !== undefined) {
-            const { f: _f, ...rest } = had
-            patches.push({
-              op: 'setOverrides', sheet: s.id, keys: [key],
-              v: [Object.keys(rest).length ? rest : null], dropEmpty: true,
-            })
-          }
-          this.store.runEdit(key, patches)
-        }
+      if (w) {
+        this.store.runEdit(w.key, w.patches)
         this.store.endRun()
       }
       // COMMIT AND MOVE. Enter goes down, Tab goes right — a spreadsheet that
@@ -4172,6 +4156,50 @@ export function coerceForColumn(text: string, type: ColumnType): unknown {
   }
   if (type === 'bool') return /^(y|yes|true|1|✓)$/i.test(s)
   return s
+}
+
+/**
+ * What committing `typed` into one dataset cell writes — or why it may not.
+ *
+ * THE ONE SPELLING of a dataset cell entry. The in-cell editor and the record
+ * card (recordcard.ts) both commit through here, so "1,200" in a money column,
+ * a `reject` rule's refusal sentence and "typing over a formula removes it"
+ * cannot mean one thing in the grid and another in the card. Pure: the caller
+ * hands `patches` to `store.runEdit(key, …)` and closes the run, which is what
+ * makes each entry one undo step.
+ */
+export type DatasetWrite = { refused: string } | { key: string; patches: Patch[] }
+
+export function datasetWrite(s: TableSheet, col: Column, rid: number, typed: string): DatasetWrite {
+  if (!isFormula(typed)) {
+    const rule = columnRule(col)
+    if (rule && rule.on === 'reject') {
+      const why = violationOf(rule, coerceForColumn(typed, col.type))
+      if (why !== null) return { refused: why }
+    }
+  }
+  const key = `${col.id}:${rid}`
+  const had = s.cells?.[key]
+  if (isFormula(typed)) {
+    // A formula rides on the cell OVERRIDE (`CellOverride.f`), which the
+    // format reserved for exactly this. The stored value is left alone:
+    // the document holds the expression and the number is derived, so a
+    // file can never carry a result that disagrees with its own formula.
+    return { key, patches: [{ op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...had, f: typed }] }] }
+  }
+  const patches: Patch[] = [
+    { op: 'setCells', sheet: s.id, col: col.id, rids: [rid], v: [coerceForColumn(typed, col.type)] },
+  ]
+  // Typing over a formula REMOVES it. Leaving `f` in place would show
+  // the typed number for one paint and then quietly recompute over it.
+  if (had?.f !== undefined) {
+    const { f: _f, ...rest } = had
+    patches.push({
+      op: 'setOverrides', sheet: s.id, keys: [key],
+      v: [Object.keys(rest).length ? rest : null], dropEmpty: true,
+    })
+  }
+  return { key, patches }
 }
 
 /**

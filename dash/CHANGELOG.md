@@ -12,6 +12,24 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **A row opens as a record card.** On a dataset, press Space on a selected
+  row (or click the ⤢ that appears in the hovered row's gutter) and the
+  properties panel shows that record as a form, as Airtable's expanded record
+  does: every field labelled, with an editor for its type — numbers through the
+  column's format, a date picker, a checkbox, a choice list for a Category or
+  a validation list — hidden columns included and marked, and computed columns
+  read-only with their formula shown. Edits go through exactly the grid's
+  entry rules (the same reading of `£1,200` and `15%`, the same refusal from a
+  reject rule) and each one is one undo. The record's comments are listed with
+  a box to add one. ↑/↓ or J/K step to the previous or next record in the
+  current sort and filter, and Escape closes the card, discarding an unsaved
+  draft as the grid's Escape does, and puts you back on the row. A date field
+  saves when you leave it or press Enter, so typing a year is one edit and one
+  undo, not one per digit. A cell with its own formula shows its source in the
+  field and the grid's result beside it.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
