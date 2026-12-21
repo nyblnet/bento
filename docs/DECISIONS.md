@@ -18677,3 +18677,14 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/dash: peer presence carries an optional selection, by identity on a dataset
+
+- **Decision.** dash's `PresenceInfo` gains an optional `sel` (dash/src/sync/presence.ts): an A1 cursor + range
+  on a spreadsheet, and on a dataset the cursor and range corners as **rid + column id**, never row positions —
+  sort and filter are per reader, so a position names a different record on each screen. Absent `sel` = draw
+  nothing; older peers ignore it. Presence (including `sel`) is view state: never in the document, never an op.
+- **Every received presence goes through `cleanPresence`** before the peer map holds it: integers inside Excel's
+  grid, ids at most 128 chars, colour `#rgb`/`#rrggbb` only (else the sender's derived colour), name at most 48
+  code points without control/bidi characters, unknown fields dropped, sender ids short tokens. Apps adding
+  fields to dash presence extend that gate rather than reading raw frames.
