@@ -91,6 +91,8 @@ export class EmojiUi {
   private ac: { input: HTMLTextAreaElement; box: HTMLElement; items: EmojiEntry[]; on: number } | null = null
   private tip: HTMLElement | null = null
   private tipFor: HTMLElement | null = null
+  /** whether a composer's last change was a typed colon (beforeinput) */
+  private typedColon = new WeakMap<HTMLTextAreaElement, boolean>()
 
   constructor(host: EmojiHost) { this.host = host }
 
@@ -244,6 +246,11 @@ export class EmojiUi {
     b.setAttribute('aria-expanded', 'false')
     this.label(b)
     b.onclick = () => this.open(b, (emoji) => insertAt(input, emoji))
+    // a whole :code: becomes its emoji only as its closing colon is typed, not
+    // when a Backspace, a paste or an undo happens to leave one before the caret
+    input.addEventListener('beforeinput', (e) => {
+      this.typedColon.set(input, e.inputType === 'insertText' && !!e.data?.endsWith(':'))
+    })
     const send = form.querySelector('button[type="submit"]')
     form.insertBefore(b, send)
     return b
@@ -261,7 +268,9 @@ export class EmojiUi {
     if (this.host.readOnly()) { this.acClose(); return }
     const caret = input.selectionStart
     const before = input.value.slice(0, caret)
-    const typed = typedShortcode(before)
+    const colon = this.typedColon.get(input) ?? false
+    this.typedColon.delete(input)
+    const typed = colon ? typedShortcode(before) : null
     if (typed) {
       this.acClose()
       const start = caret - typed.code.length - 2
@@ -370,6 +379,9 @@ export class EmojiUi {
     chip.addEventListener('click', (e) => { if (held) { held = false; e.preventDefault(); e.stopImmediatePropagation() } }, true)
     chip.setAttribute('aria-describedby', 'tkWho')
     chip.dataset.emoji = emoji
+    // the row is drawn again when anyone reacts; a chip it threw away under
+    // the pointer gets no mouseleave, so its words must not stay up
+    queueMicrotask(() => { if (this.tipFor && !this.tipFor.isConnected) this.hideTip(this.tipFor) })
   }
 
   private showTip(chip: HTMLElement, text: string): void {

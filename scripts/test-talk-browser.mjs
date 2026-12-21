@@ -86,6 +86,10 @@
 //      emoji and a 21st on a message; a chip says who reacted on hover, focus
 //      and right-click, and a name made of markup stays text there.
 //
+//  19. a reaction that draws like another one (an invisible tail, a missing
+//      VS16) is refused, and a Backspace that leaves `:ok:` before the caret
+//      does not turn it into an emoji.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1733,6 +1737,31 @@ try {
     ok(!saved18.includes('bento-talk:emoji') && !saved18.includes('tk-emoji'), 'what the reader used is not in the file')
     ok(await b.evaluate(() => window.__pwned === undefined) && outside.length === 0, 'nothing ran on Ben\'s page and nothing was fetched')
     await ac.close(); await bc.close()
+  }
+
+  // ---- 19. an emoji key is written one way, and only a typed colon finishes a :code: -----------------
+  // A reaction that draws exactly like another (👍 with a VS16 it does not
+  // need, with an invisible tag, ❤ without its VS16) would split one chip in
+  // two that nobody can tell apart; window.bento.react refuses each while the
+  // real one is taken. And a whole `:code:` becomes its emoji only as its
+  // closing colon is typed: a Backspace that leaves `:ok:` before the caret
+  // keeps the text the person was deleting.
+  {
+    const c = await person(), p = await openIn(c, '/fresh.html')
+    const id = await p.evaluate(() => window.bento.post('one thumbs up'))
+    const got = await p.evaluate((id) => ['👍\uFE0F', '👍\u{E0041}', '❤', '👍\u200D', '👍', '❤️'].map((e) => window.bento.react(id, e)), id)
+    const chips = await p.$$eval(`#tkList .tk-msg[data-id="${id}"] .tk-chip`, (ns) => ns.map((n) => n.textContent)).catch(() => [])
+    ok(JSON.stringify(got) === '[false,false,false,false,true,true]' && chips.join() === '👍1,❤️1',
+      `a look-alike of an emoji is refused as a reaction: one chip per emoji as drawn (${JSON.stringify({ got, chips })})`)
+    await p.fill('#tkInput', 'x :ok:z')
+    await p.focus('#tkInput')
+    await p.keyboard.press('End')
+    await p.keyboard.press('Backspace')
+    const left = await p.$eval('#tkInput', (n) => n.value)
+    await p.keyboard.type(' :ok:')
+    const typed = await p.$eval('#tkInput', (n) => n.value)
+    ok(left === 'x :ok:' && typed === 'x :ok: 🆗', `a Backspace that leaves :ok: keeps it as text; typing one turns it into 🆗 (${JSON.stringify({ left, typed })})`)
+    await c.close()
   }
 } finally {
   await browser.close()
