@@ -12,6 +12,21 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **A data story presents on two screens, like a slides deck.** Each story
+  step has speaker notes, edited in the story panel under its caption.
+  **Presenter view** turns this window into the presenter's screen — the
+  current step, a preview of the next one, the notes, an elapsed timer (click
+  to reset) and "Step 2 of 5" — and opens the story itself in a second window
+  for the projector; double-click that window for full screen. It works from
+  a file opened off disk, with no network. The notes never reach the audience
+  window. Keys match slides in both windows and in the single-screen show:
+  → Space PageDown forward, ← PageUp back (what presentation clickers send),
+  Home/End, B black screen, W white screen, M reduced motion, Esc to finish.
+  Reduced motion is honoured on both screens. Older builds keep the notes
+  when they re-save the file.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
