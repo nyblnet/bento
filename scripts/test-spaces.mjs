@@ -83,9 +83,11 @@ const RIGS = [
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
   { name: 'field-types', file: 'scripts/test-spaces-field-types.ts' },
   // formula properties: the language, hostile expressions, cycles, views, the
-  // agent verbs, Markdown and an older build. Date arithmetic, so every zone.
+  // agent verbs, Markdown and an older build. Date arithmetic and a reader's
+  // today(), so the trail's zones: Kiritimati and Niue bracket every hour
+  // where "which day is it" has two answers, Berlin has a DST night.
   // (Loads the app through scripts/lib/ts-resolve-hooks.mjs itself.)
-  { name: 'formula', file: 'scripts/test-spaces-formula.ts', tzs: TZS_JOURNAL },
+  { name: 'formula', file: 'scripts/test-spaces-formula.ts', tzs: TZS_TRAIL },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).

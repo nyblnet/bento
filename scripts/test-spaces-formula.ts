@@ -18,8 +18,9 @@
 //    on every formula of the loop, and a "broken reference" on one outside it.
 //  · DATES, IN EVERY TIMEZONE. The calendar arithmetic is integer arithmetic
 //    on civil days, so the same expression gives the same answer in UTC,
-//    Berlin, Los Angeles, Kiritimati (UTC+14), Niue (UTC-11) and Lord Howe
-//    (a half-hour DST) — CI runs this file under each.
+//    Berlin (a DST night), Kiritimati (UTC+14) and Niue (UTC-11) — CI runs
+//    this file under each, and it passes under Los Angeles and Lord Howe's
+//    half-hour DST too.
 //  · VIEWS. Rows carry computed values; sort, filter (in `computed`) and
 //    grouping read a formula as what it returns.
 //  · THE AGENT SURFACE AND MARKDOWN. setField refuses a formula; validate()
