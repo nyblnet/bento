@@ -290,12 +290,17 @@ export class SyncEngine {
   // ───────────────────────────────────────────────────────────── sending
   // (DECISIONS 2026-12-21, "sending is send-now"; the hold is send.ts')
 
-  /** Which account, if any, can send as `addr` from this device now. */
-  sender(addr: string): SendRoute {
+  /**
+   * Which account, if any, can send as `addr` from this device now. `exact`:
+   * only an identity of exactly that address (or the account's own address)
+   * counts, never a `*@domain` one: an address someone else's message names
+   * (an invitation's attendees) is not ours just because our domain covers it.
+   */
+  sender(addr: string, exact = false): SendRoute {
     const a = addr.trim().toLowerCase();
     const list = [...this.#rt.values()];
     if (!list.length) return { ok: false, why: 'none' };
-    const mine = list.find((rt) => rt.ids?.some((i) => identityCovers(i.email, a)))
+    const mine = list.find((rt) => rt.ids?.some((i) => (exact ? i.email === a : identityCovers(i.email, a))))
       ?? list.find((rt) => (rt.acct.address ?? '').toLowerCase() === a);
     if (!mine) {
       const pending = list.find((rt) => rt.ids === null && (rt.status.state === 'syncing' || rt.running));

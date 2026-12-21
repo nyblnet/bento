@@ -18764,7 +18764,13 @@ calendar" above.
   connected account can send as (the viewer's own From first when it is one
   of them), else the viewer's own From if an account sends as it. The same
   route as the composer's Send (sync.ts `sender()`): signed in, submission
-  offered, an Identity for the address.
+  offered, an Identity for the address. For an attendee address other than
+  the viewer's own From the Identity must be exactly that address (or the
+  account's own): a `*@domain` Identity covers every colleague on the
+  invitation, and must never answer on their behalf. The name sent is the
+  viewer's own, never the invitation's CN for that address.
+- **Undo send drops the redo step** of the answer: redoing it would put the
+  answer back in the calendar with no reply sent.
 - **With such an account, Accept / Maybe / Decline send.** The calendar change
   is one named step ("Answer invitation"); the reply waits in the Undo send
   hold ("Sending your reply…"). Undo (button, `z`, ⌘Z) during the hold takes

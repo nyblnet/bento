@@ -72,8 +72,8 @@ let engine: SyncEngine | null = null;
 let app: AppContext | null = null;
 
 /** Can `addr` be sent from, and through which account? */
-export function route(addr: string): SendRoute {
-  return engine ? engine.sender(addr) : { ok: false, why: 'none' };
+export function route(addr: string, exact = false): SendRoute {
+  return engine ? engine.sender(addr, exact) : { ok: false, why: 'none' };
 }
 
 /** Called whenever what route() answers may have changed. Returns the unsubscribe. */

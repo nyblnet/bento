@@ -185,14 +185,20 @@ export function sendingAs(ev: CalEvent): { me: Address; via: Sendable } | null {
   const known = myAddress();
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const people = (ev.attendees ?? []).filter((a) => a.addr.includes('@'));
-  const order: Address[] = [
-    ...people.filter((a) => known && same(a.addr, known.addr)),
-    ...people,
-    ...(known ? [known] : []),
-  ].map((a) => ({ name: a.name || (known && same(a.addr, known.addr) ? known.name : ''), addr: a.addr }));
-  for (const me of order) {
-    const via = route(me.addr);
-    if (via.ok) return { me, via };
+  // An attendee address counts only when an account has exactly that address
+  // (exact): a `*@domain` identity covers every colleague on the invitation,
+  // and answering as one of them would accept on their behalf.
+  const order: [string, boolean][] = [
+    ...people.filter((a) => known && same(a.addr, known.addr)).map((a): [string, boolean] => [a.addr, false]),
+    ...people.map((a): [string, boolean] => [a.addr, true]),
+    ...(known ? [[known.addr, false] as [string, boolean]] : []),
+  ];
+  for (const [addr, exact] of order) {
+    const via = route(addr, exact);
+    // The name is the viewer's own, never the invitation's CN for that
+    // address: what the sender of the invitation wrote must not become the
+    // display name of mail sent from the viewer's account.
+    if (via.ok) return { me: { name: known?.name ?? '', addr }, via };
   }
   return null;
 }
@@ -252,7 +258,11 @@ export function answer(ctx: AppContext, inv: Invitation, parsed: ParsedMessage, 
     stillWanted: () => holds(ctx.store.doc, uidOf, me.addr, how),
     reopen: () => {
       // one undo: the reply is not sent, and the calendar is as it was
-      if (ctx.store.rev === rev && ctx.store.undoLabel === ANSWER_STEP) ctx.store.undo();
+      if (ctx.store.rev === rev && ctx.store.undoLabel === ANSWER_STEP) {
+        ctx.store.undo();
+        // a redo would answer again without a reply: the step is gone
+        ctx.store.dropRedo(ANSWER_STEP);
+      }
       else {
         ctx.store.commit((doc) => {
           for (const c of doc.calendars) c.events = c.events.filter((e) => e.uid !== uidOf);

@@ -45,7 +45,10 @@
 //     exactly one EmailSubmission whose upload is an RFC 5546 REPLY with one
 //     ATTENDEE (me, PARTSTAT=ACCEPTED), the UID, SEQUENCE, DTSTAMP and the
 //     note, to the organiser only; Undo within the hold sends nothing and
-//     puts the answer back to NEEDS-ACTION in one step.
+//     puts the answer back to NEEDS-ACTION in one step, and Redo does not
+//     answer again; a *@domain identity never makes a colleague on the
+//     invitation "me", and the reply's name is the viewer's, never the
+//     invitation's CN.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,6 +78,10 @@ ${body}
 
 const mock = await startJmapMock()
 const S = mock.store
+// A second identity of the account that covers a whole domain (*@team.test),
+// as Fastmail offers a domain's owner: it must not make every colleague on an
+// invitation "me".
+S.identities.set('I2', { id: 'I2', name: 'Team', email: '*@team.test', replyTo: null, bcc: null, textSignature: '', htmlSignature: '', mayDelete: false })
 S.addEmail(msg(0, 'Zebra quarterly plan', '<p>The plan for the quarter is attached in spirit.</p><script>window.PWNED=1</script>', 'ana@example.org', 'text/html'), { mailbox: 'inbox' })
 S.addEmail(msg(1, 'Lunch Friday', 'Shall we have lunch on Friday?'), { mailbox: 'inbox', keywords: { $seen: true, $flagged: true } })
 S.addEmail(msg(2, 'Old receipt', 'Your receipt.'), { mailbox: 'archive', keywords: { $seen: true } })
@@ -412,6 +419,10 @@ try {
   await p.clock.fastForward(6000)
   await p.waitForTimeout(400)
   ok(sends().sub === us0.sub && sends().up === us0.up && S.submissions.length === usubs0, `past the hold, no submission and no upload (${JSON.stringify(sends())})`)
+  await p.locator('.iv-card .iv-btn', { hasText: /^Accept$/ }).focus()
+  await p.keyboard.press('ControlOrMeta+Shift+Z')
+  await p.waitForTimeout(100)
+  ok(await partstat('rsvp-2@example.org') === 'needs-action' && sends().sub === us0.sub, `Redo after Undo send does not answer again without a reply (${await partstat('rsvp-2@example.org')})`)
   // A second answer while the first waits replaces it: only the last goes.
   await p.locator('.iv-card .iv-btn', { hasText: /^Accept$/ }).click()
   await p.locator('.m-sendbar').waitFor()
@@ -425,6 +436,39 @@ try {
   await p.waitForTimeout(300)
   const last = parseIcs(parseMessage([...S.blobs.values()].at(-1).bytes.toString('latin1')).calendar[0].text).events[0]
   ok(S.submissions.length === usubs0 + 1 && last.attendees[0].status === 'declined', `exactly one submission, the Decline (${S.submissions.length - usubs0}, ${last.attendees[0].status})`)
+
+  H('invitation: who answers is the viewer, never a colleague or the invitation\'s words')
+  const icsWith = (uid, title, attendees) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//x//EN', 'METHOD:REQUEST', 'BEGIN:VEVENT',
+    `UID:${uid}`, 'DTSTAMP:20261201T080000Z', 'DTSTART;TZID=Europe/Berlin:20261204T100000', 'DURATION:PT1H', 'SEQUENCE:0', `SUMMARY:${title}`,
+    `ORGANIZER;CN=Olu:mailto:${ORG}`, ...attendees, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
+  const inviteWith = (uid, title, n, attendees) => buildMessage({ from: { name: 'Olu', addr: ORG }, to: [{ name: '', addr: 'me@mock.test' }],
+    subject: `Invitation: ${title}`, text: 'Please come.', date: Date.UTC(2026, 11, 1, n), messageId: `${uid}.msg`, calendar: { method: 'REQUEST', text: icsWith(uid, title, attendees) } })
+  const sendIt = async () => {
+    const n0 = S.submissions.length
+    await p.locator('.iv-card .iv-btn', { hasText: /^Accept$/ }).click()
+    await p.locator('.m-sendbar').waitFor()
+    await p.clock.fastForward(5100)
+    await p.locator('.m-toast', { hasText: 'Reply sent' }).last().waitFor()
+    await p.waitForTimeout(300)
+    const sub = S.submissions.at(-1)
+    const raw = [...S.blobs.values()].at(-1).bytes.toString('latin1')
+    return { n: S.submissions.length - n0, sub, msg: parseMessage(raw), ev: parseIcs(parseMessage(raw).calendar[0].text).events[0] }
+  }
+  // The account also sends as *@team.test; the invitation names two
+  // colleagues there and not the viewer's own address.
+  S.addEmail(inviteWith('rsvp-3@example.org', 'Team offsite', 11, ['ATTENDEE;CN=Alice;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:alice@team.test', 'ATTENDEE;CN=Carl;PARTSTAT=NEEDS-ACTION:mailto:carl@team.test']), { mailbox: 'inbox' })
+  await openInvite('Invitation: Team offsite')
+  const where3 = await p.locator('.iv-where').textContent()
+  ok(/as me@mock\.test/.test(where3) && !/team\.test/.test(where3), `a domain-wide identity does not make a colleague "me": the card says the viewer's own address (${where3})`)
+  const r3 = await sendIt()
+  ok(r3.n === 1 && r3.sub.identityId === 'I1' && r3.msg.from[0]?.addr === 'me@mock.test' && JSON.stringify(r3.ev.attendees.map((a) => a.addr)) === JSON.stringify(['me@mock.test']),
+    `the reply is from the viewer, never Alice's acceptance (${r3.sub.identityId} ${r3.msg.from[0]?.addr} ${JSON.stringify(r3.ev.attendees.map((a) => a.addr))})`)
+  // The invitation names the viewer with a display name of its sender's choosing.
+  S.addEmail(inviteWith('rsvp-4@example.org', 'Vendor call', 12, ['ATTENDEE;CN="Mallory Impostor";PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:me@mock.test']), { mailbox: 'inbox' })
+  await openInvite('Invitation: Vendor call')
+  const r4 = await sendIt()
+  ok(r4.n === 1 && r4.msg.from[0]?.name === 'Me' && r4.ev.attendees[0]?.name === 'Me' && !/Mallory/.test(r4.msg.headers?.from ?? JSON.stringify(r4.msg.from)),
+    `the reply carries the viewer's own name, not the invitation's (${JSON.stringify(r4.msg.from)} ${JSON.stringify(r4.ev.attendees)})`)
 
   H('send: a message holding the token is never sent')
   const up2 = sends().up
@@ -506,8 +550,8 @@ try {
   await q.keyboard.type(TOKEN.slice(6))
   await q.keyboard.press('Enter')
   await q.waitForSelector('.m-sync[data-state="connected"]')
-  // two messages, Fresh news, and the two invitations
-  ok(await remote(q).then((r) => r.inbox?.length === 5), 'signing in brings the mail back')
+  // two messages, Fresh news, and the four invitations
+  ok(await remote(q).then((r) => r.inbox?.length === 7), 'signing in brings the mail back')
 
   H('remove')
   await q.locator('.m-acct-acts button', { hasText: 'Remove' }).click()
