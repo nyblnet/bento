@@ -54,6 +54,7 @@ import {
   DROPDOWN_HTML, INVALID_CLASS, canvasRuleAt, canvasRules, closeListMenu, columnRule,
   hasDropdown, listOptions, openListMenu, violationOf, type DataRule,
 } from './datavalid.ts'
+import { checkHtml, checkState, chipHtml, chipIndex, isCheckCell, toggleCells, checkboxCells, CHECK_CAP } from './checkcell.ts'
 
 /**
  * Row height, in px — SPREADSHEET density, not web-table density.
@@ -1564,6 +1565,10 @@ export class Grid {
           const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
           const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
           const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
+          // A Yes/No column draws a checkbox: the dataset's own boolean type,
+          // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
+          const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
+            fv !== undefined || !!comp, rule ?? null, v, esc(shown))
           return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}"${dvTitle} ` +
             `role="gridcell" aria-colindex="${ariaColIndex(ci)}" aria-selected="${inSel}" ` +
             // THE ROVING TABINDEX. Exactly one cell in the grid is in the tab
@@ -1571,7 +1576,7 @@ export class Grid {
             // Tab presses to get past the grid, and Tab already means "next
             // cell" inside it (select.ts owns that key).
             `tabindex="${isCursor ? 0 : -1}" ` +
-            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}<span class="dg-v">${esc(shown)}</span>${dvArrow}</div>`
+            `data-col="${esc(c.id)}" data-ci="${ci}" style="${fz.st}${st}">${bar}<span class="dg-v">${face}</span>${dvArrow}</div>`
         }).join('') + '</div>')
     }
     this.paintEmptyGrid(gridN * ROW_H)
@@ -2472,6 +2477,8 @@ export class Grid {
   handleKey(e: KeyboardEvent): boolean {
     if (this.editing || this.cvEditing) return false
     if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && this.clearCopyMark()) return true
+    // Alt+↓ opens a list-validated cell's picker (Excel, Sheets).
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowDown' && this.openCursorDropdown()) return true
     const a = keyToAction(e)
     if (!a) return false
     if (a.kind === 'edit') return this.editActive()
@@ -2908,13 +2915,15 @@ export class Grid {
         const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
         const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
         const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
+        const face = this.cellFace(isCheckCell(cell) ? checkState(v) : null,
+          cell?.f !== undefined, rule, v, esc(canvasShown(cell, v)))
         cells.push(
           `<div class="dg-cell${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
           `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${dvCls}"${dvTitle} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
           `data-ci="${c}" data-key="${key}" style="${st}">` +
-          `<span class="dg-v">${esc(canvasShown(cell, v))}</span>${dvArrow}</div>`)
+          `<span class="dg-v">${face}</span>${dvArrow}</div>`)
       }
       body.push(
         `<div class="dg-row" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
@@ -3283,54 +3292,217 @@ export class Grid {
    * click. The same reason the fill handle and the column grips do it.
    */
   private wireDropdowns(): void {
+    this.wireChecks()
     this.table.querySelectorAll<HTMLElement>('.dv-arrow').forEach((arrow) => {
       arrow.onmousedown = (e) => {
         e.preventDefault(); e.stopPropagation()
         const cell = arrow.closest<HTMLElement>('.dg-cell')
         if (!cell || this.store.readOnly) return
-        const cv = this.canvas
-        if (cv) {
-          const key = cell.dataset.key
-          const pos = key ? canvasPos(key) : null
-          if (!pos) return
-          const rule = canvasRuleAt(canvasRules(cv), pos.row, pos.col)
-          if (!rule) return
-          openListMenu({
-            anchor: cell,
-            options: listOptions(rule),
-            current: this.cvValueAt(pos.row, pos.col),
-            onPick: (v) => {
-              const had = this.canvas?.cells[key!]
-              const next = canvasCellEdit(had, v)
-              if (next !== null || had !== undefined) this.writeCanvas({ [key!]: next })
-              this.paint(); this.announce()
-            },
-          })
-          return
-        }
-        const s = this.sheet
-        const colId = cell.dataset.col
-        const rid = Number(cell.parentElement?.dataset.rid)
-        const col = s.columns.find((c) => c.id === colId)
-        if (!col || !Number.isFinite(rid) || rid < 0) return
-        const rule = columnRule(col)
-        if (!rule) return
-        openListMenu({
-          anchor: cell,
-          options: listOptions(rule),
-          current: readCell(s.data[col.id], dataRow(s, rid)),
-          onPick: (v) => {
-            // Through `coerceForColumn`, exactly as a typed entry is: a list on
-            // a number column stores numbers, or the dropdown would be the one
-            // door into the sheet that writes the wrong type.
-            this.store.commit({
-              op: 'setCells', sheet: s.id, col: col.id, rids: [rid],
-              v: [coerceForColumn(v, col.type)],
-            })
-            this.paint(); this.announce()
-          },
-        })
+        this.openDropdownFor(cell)
       }
+    })
+  }
+
+  /** What goes inside a cell's `.dg-v`: a checkbox, a dropdown chip, or the
+   *  shown text. `shownEscaped` is already escaped. Shared by both paint
+   *  loops so a Yes/No column and a spreadsheet checkbox wear one face. */
+  private cellFace(
+    tick: boolean | null, computed: boolean, rule: DataRule | null, v: unknown, shownEscaped: string,
+  ): string {
+    if (tick !== null) return checkHtml(tick, computed || this.store.readOnly)
+    const chip = rule && hasDropdown(rule) ? chipIndex(rule, v) : null
+    return chip === null ? shownEscaped : chipHtml(shownEscaped, chip)
+  }
+
+  /**
+   * A click on a checkbox toggles THAT cell (and selects it). Mousedown with
+   * `stopPropagation`, for the reason `wireDropdowns` gives: the cell's own
+   * mousedown repaints and the node under the pointer is gone before a click.
+   */
+  private wireChecks(): void {
+    this.table.querySelectorAll<HTMLElement>('.dg-check').forEach((box) => {
+      box.onmousedown = (e) => {
+        if ((e as MouseEvent).button !== undefined && (e as MouseEvent).button !== 0) return
+        e.preventDefault(); e.stopPropagation()
+        const cell = box.closest<HTMLElement>('.dg-cell')
+        const row = Number(cell?.parentElement?.dataset.row)
+        const ci = Number(cell?.dataset.ci)
+        if (!cell || !Number.isFinite(row) || !Number.isFinite(ci)) return
+        this.sel.moveTo(row, ci)
+        this.toggleChecks([{ row, col: ci }])
+        this.paint(); this.announce(); this.focusGrid()
+      }
+    })
+  }
+
+  /** The selected cells, row-major, clipped to the used range (plus the
+   *  cursor) and to `CHECK_CAP` — a whole-column selection is a million. */
+  private selectedPositions(): Array<{ row: number; col: number }> {
+    const out: Array<{ row: number; col: number }> = []
+    const cv = this.canvas
+    const cur = this.sel.cursor
+    const used = cv ? canvasUsed(cv) : { rows: this.sel.rows, cols: this.sel.cols }
+    const maxR = Math.max(used.rows - 1, cur.row)
+    const maxC = Math.max(used.cols - 1, cur.col)
+    const seen = new Set<string>()
+    for (const rg of this.sel.ranges()) {
+      const b = normalize(rg)
+      // A block the reader drew is taken whole; only a block too big to write
+      // (a whole column, a whole sheet) is clipped to the used range.
+      const big = (b.bottom - b.top + 1) * (b.right - b.left + 1) > CHECK_CAP
+      const bottom = big ? Math.min(b.bottom, maxR) : b.bottom
+      const right = big ? Math.min(b.right, maxC) : b.right
+      for (let r = b.top; r <= bottom; r++) {
+        for (let c = b.left; c <= right; c++) {
+          const k = `${r}:${c}`
+          if (seen.has(k)) continue
+          seen.add(k)
+          out.push({ row: r, col: c })
+          if (out.length >= CHECK_CAP) return out
+        }
+      }
+    }
+    return out
+  }
+
+  /**
+   * Toggle the checkboxes among `at` (default: the selection). One commit, so
+   * one undo step per press. Returns false when none of them is a checkbox —
+   * the caller then lets the key do what it did before (Space types a space).
+   */
+  toggleChecks(at?: Array<{ row: number; col: number }>): boolean {
+    if (this.store.readOnly) return false
+    const pos = at ?? this.selectedPositions()
+    const cv = this.canvas
+    if (cv) {
+      const cells = toggleCells(cv, pos.map((p) => canvasKey(p.row, p.col)))
+      if (!Object.keys(cells).length) return false
+      this.writeCanvas(cells)
+      return true
+    }
+    // A dataset: the Yes/No columns, through `setCells`, one column per patch
+    // in a single commit.
+    const s = this.sheet
+    const vis = cols(s)
+    const byCol = new Map<string, number[]>()
+    const ticked: boolean[] = []
+    for (const p of pos) {
+      const col = vis[p.col]
+      if (!col || col.type !== 'bool' || col.formula !== undefined) continue
+      if (this.computed.has(col.id)) continue
+      const rid = ridAt(this.store, s, p.row)
+      if (rid < 0) continue
+      const v = this.valueAt(p.row, p.col)
+      const st = checkState(v)
+      if (st === null) continue
+      ticked.push(st)
+      const list = byCol.get(col.id) ?? []
+      list.push(rid)
+      byCol.set(col.id, list)
+    }
+    if (!byCol.size) return false
+    const next = !ticked.every(Boolean)
+    const patches: Patch[] = [...byCol].map(([col, rids]) =>
+      ({ op: 'setCells', sheet: s.id, col, rids, v: rids.map(() => next) }) as Patch)
+    this.store.commit(patches.length === 1 ? patches[0] : patches)
+    return true
+  }
+
+  /**
+   * Insert ▸ Checkbox, and the panel's Checkbox switch: make the selected
+   * spreadsheet cells checkboxes (`on` true), plain cells again (false), or
+   * toggle (undefined — off only when every one already is one). Returns false
+   * on a dataset, whose checkboxes are its Yes/No columns.
+   */
+  setCheckboxes(on?: boolean): boolean {
+    const cv = this.canvas
+    if (!cv || this.store.readOnly) return false
+    const keys = this.selectedPositions().map((p) => canvasKey(p.row, p.col))
+    const cells = checkboxCells(cv, keys, on)
+    if (Object.keys(cells).length) this.writeCanvas(cells)
+    this.paint(); this.announce()
+    return true
+  }
+
+  /** Can Space toggle the cursor cell — a spreadsheet checkbox holding a
+   *  boolean or blank, or a stored Yes/No cell of a dataset? */
+  private cursorToggleable(): boolean {
+    const { row, col } = this.sel.cursor
+    const cv = this.canvas
+    if (cv) {
+      const c = cv.cells[canvasKey(row, col)]
+      return isCheckCell(c) && c!.f === undefined && checkState(c!.v) !== null
+    }
+    const colm = cols(this.sheet)[col]
+    if (!colm || colm.type !== 'bool' || colm.formula !== undefined || this.computed.has(colm.id)) return false
+    if (ridAt(this.store, this.sheet, row) < 0) return false
+    return checkState(this.valueAt(row, col)) !== null
+  }
+
+  /** Is the cursor cell a spreadsheet checkbox? The panel's switch reads it. */
+  cursorIsCheckbox(): boolean {
+    const cv = this.canvas
+    return !!cv && isCheckCell(cv.cells[canvasKey(this.sel.cursor.row, this.sel.cursor.col)])
+  }
+
+  /**
+   * Alt+↓ on a list-validated cell: open its picker, Excel's and Sheets' key.
+   * Returns false when the cursor cell has no dropdown.
+   */
+  openCursorDropdown(): boolean {
+    if (this.store.readOnly) return false
+    const cell = this.cellEl(this.sel.cursor.row, this.sel.cursor.col)
+    if (!cell || !cell.querySelector('.dv-arrow')) return false
+    this.openDropdownFor(cell)
+    return true
+  }
+
+  /** Open the list picker for one painted cell — the arrow's click and Alt+↓. */
+  private openDropdownFor(cell: HTMLElement): void {
+    const back = (): void => { this.paint(); this.announce(); this.focusGrid() }
+    const cv = this.canvas
+    if (cv) {
+      const key = cell.dataset.key
+      const pos = key ? canvasPos(key) : null
+      if (!pos) return
+      const rule = canvasRuleAt(canvasRules(cv), pos.row, pos.col)
+      if (!rule) return
+      openListMenu({
+        anchor: cell,
+        options: listOptions(rule),
+        current: this.cvValueAt(pos.row, pos.col),
+        onPick: (v) => {
+          const had = this.canvas?.cells[key!]
+          const next = canvasCellEdit(had, v)
+          if (next !== null || had !== undefined) this.writeCanvas({ [key!]: next })
+          back()
+        },
+        onCancel: () => this.focusGrid(),
+      })
+      return
+    }
+    const s = this.sheet
+    const colId = cell.dataset.col
+    const rid = Number(cell.parentElement?.dataset.rid)
+    const col = s.columns.find((c) => c.id === colId)
+    if (!col || !Number.isFinite(rid) || rid < 0) return
+    const rule = columnRule(col)
+    if (!rule) return
+    openListMenu({
+      anchor: cell,
+      options: listOptions(rule),
+      current: readCell(s.data[col.id], dataRow(s, rid)),
+      onPick: (v) => {
+        // Through `coerceForColumn`, exactly as a typed entry is: a list on
+        // a number column stores numbers, or the dropdown would be the one
+        // door into the sheet that writes the wrong type.
+        this.store.commit({
+          op: 'setCells', sheet: s.id, col: col.id, rids: [rid],
+          v: [coerceForColumn(v, col.type)],
+        })
+        back()
+      },
+      onCancel: () => this.focusGrid(),
     })
   }
 
@@ -4103,6 +4275,13 @@ export class Grid {
    */
   typeInto(ch: string): boolean {
     if (this.editing || this.cvEditing || this.store.readOnly) return false
+    // SPACE ON A CHECKBOX TOGGLES the checkboxes in the selection (Sheets,
+    // Excel 365) instead of starting an entry. Only when the cursor cell is
+    // one: Space on a text cell still types a space.
+    if (ch === ' ' && this.cursorToggleable() && this.toggleChecks()) {
+      this.paint(); this.announce()
+      return true
+    }
     if (this.canvas) {
       const cur = this.sel.cursor
       const cell = this.cellEl(cur.row, cur.col)

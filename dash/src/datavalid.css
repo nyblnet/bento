@@ -137,3 +137,105 @@
   border-radius: 0 0 var(--radius) var(--radius);
   color: var(--muted);
 }
+
+/* ————— the picker's search field, and the active option —————
+   The field holds focus while the picker is open; ↑/↓ move `.dv-opt-active`. */
+.dv-search {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 4px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: var(--fs-ui);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.dv-opt[hidden] {
+  display: none;
+}
+
+.dv-opt-active {
+  background: var(--hover);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+/* ————— dropdown CHIPS (checkcell.ts) —————
+   A list-validated value is drawn as a pill. The colour is the option's index
+   into THIS fixed palette — never a colour read from the document. Eight
+   swatches, each a tint and an ink with readable contrast, redefined for the
+   dark theme. `inline-block` so its padding is real box, not a painted halo. */
+.dv-chip {
+  --chip-bg: #e3ecfb;
+  --chip-ink: #1d4e9e;
+  display: inline-block;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  padding: 0 8px;
+  line-height: 18px;
+  border-radius: 9px;
+  font-size: 12px;
+  background: var(--chip-bg);
+  color: var(--chip-ink);
+}
+.dv-chip[data-dv-c="1"] { --chip-bg: #dcf3e4; --chip-ink: #17653a; }
+.dv-chip[data-dv-c="2"] { --chip-bg: #fde4e1; --chip-ink: #a32a1c; }
+.dv-chip[data-dv-c="3"] { --chip-bg: #fdf0cf; --chip-ink: #7a5200; }
+.dv-chip[data-dv-c="4"] { --chip-bg: #ece3fb; --chip-ink: #5b2fa3; }
+.dv-chip[data-dv-c="5"] { --chip-bg: #d9f2f4; --chip-ink: #13626b; }
+.dv-chip[data-dv-c="6"] { --chip-bg: #fbe3f1; --chip-ink: #9a2569; }
+.dv-chip[data-dv-c="7"] { --chip-bg: #e8eaee; --chip-ink: #3c4350; }
+:root[data-theme="dark"] .dv-chip { --chip-bg: #1f3352; --chip-ink: #a9c6f5; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="1"] { --chip-bg: #183b27; --chip-ink: #95dbb0; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="2"] { --chip-bg: #46201b; --chip-ink: #f5aa9f; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="3"] { --chip-bg: #41331a; --chip-ink: #f0cf87; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="4"] { --chip-bg: #31244a; --chip-ink: #cbb4f3; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="5"] { --chip-bg: #163c41; --chip-ink: #92d6de; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="6"] { --chip-bg: #432036; --chip-ink: #f2a8d3; }
+:root[data-theme="dark"] .dv-chip[data-dv-c="7"] { --chip-bg: #30343c; --chip-ink: #c3c8d2; }
+
+.dv-swatch {
+  max-width: none;
+}
+
+/* ————— in-cell CHECKBOXES (checkcell.ts) —————
+   A drawn box, not an <input>: the grid is painted as markup and an input per
+   cell would be focusable, which breaks the roving tabindex. The role and
+   aria-checked are on the span; the tick is a pseudo-element. */
+.dg-check {
+  display: inline-block;
+  vertical-align: middle;
+  position: relative;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.dg-check.dg-check-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.dg-check.dg-check-on::after {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 0.5px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.dg-check[aria-readonly="true"] {
+  cursor: default;
+  opacity: 0.75;
+}
