@@ -106,6 +106,8 @@ H('every way out of the app is known');
     'calview.ts: download(',               // .ics export, from what outgoing() returned
     'main.ts: saveFile(',                  // every save, from what outgoing() returned
     'main.ts: JSON.stringify(outgoing(',   // bento.serialize()
+    'compose-format.ts: clipboard',        // not a way out: READS a paste (row below: it never writes one)
+    'compose-format.ts: execCommand',      // not a way out: formatting in the composer (row below: never copy or cut)
   ];
   const WAYS = /\b(saveFile\(|serialize(?:With|File|DocInto|Auto)\(|writeUpdatedFile(?:As)?\(|writeBackupBeside\(|createObjectURL|showSaveFilePicker|createWritable|clipboard|execCommand|sendBeacon|postMessage\(|autosave|JSON\.stringify\((?:outgoing\(|store\.doc|ctx\.store\.doc)|(?<!function )download\()/g;
   const dir = new URL('../mail/src/', import.meta.url);
@@ -115,6 +117,9 @@ H('every way out of the app is known');
     for (const m of code.matchAll(WAYS)) found.add(`${file}: ${m[1].replace(/^JSON\.stringify\(outgoing\($/, 'JSON.stringify(outgoing(')}`);
   }
   eq([...found].sort(), [...KNOWN].sort(), 'exactly the known ways out, no more and no fewer');
+  const fmt = readFileSync(new URL('compose-format.ts', dir), 'utf8');
+  ok(!/execCommand\(\s*['"](?:copy|cut)['"]|clipboard\.write|navigator\.clipboard|setData\(/.test(fmt),
+    'compose-format.ts only reads the clipboard: no copy or cut command, no clipboard write');
 }
 
 // ───────────────────────────────────────────────────────────── memoryBackend

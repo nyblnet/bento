@@ -9,6 +9,9 @@
 // can send. The composer says so, in plain words, rather than showing a Send
 // button that would not do what it says.
 //
+// The body is formatted or plain text (compose-format.ts). Either way a reply
+// or forward quotes the message's TEXT; a formatted one puts it in a quote.
+//
 // The address a message is written from is the viewer's (localStorage), not
 // the file's: the same mailbox file can be opened by someone else.
 
@@ -19,6 +22,7 @@ import type { Folder, StoredMessage } from './model.ts';
 import { uid } from './model.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
+import { mountBodyEditor } from './compose-format.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
 
 const FROM_KEY = 'bento-mail-from';
@@ -28,6 +32,8 @@ export interface Draft {
   cc: Address[];
   subject: string;
   text: string;
+  /** a formatted draft's HTML, read through the composer's allowlist; absent: `text` is the body */
+  html?: string;
   inReplyTo?: string;
   references?: string[];
   attachments?: Array<{ filename: string; type: string; bytes: Uint8Array }>;
@@ -159,6 +165,7 @@ export function forwardDraft(p: ParsedMessage, stored: StoredMessage, tz: string
 export function editDraft(p: ParsedMessage, stored: StoredMessage): Draft {
   return {
     to: p.to, cc: p.cc, subject: p.subject, text: p.text.replace(/\r\n?/g, '\n'),
+    html: p.html.trim() ? p.html : undefined,
     inReplyTo: p.inReplyTo || undefined, references: p.references,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
     draftId: stored.id, title: t('Edit draft'),
@@ -221,14 +228,13 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const cc = line(showList(init.cc));
   const subject = line(init.subject);
   subject.spellcheck = true;
-  const text = el('textarea', 'mv-input mv-compose-text');
-  text.value = init.text;
-  text.setAttribute('aria-label', t('Message'));
+  // formatted or plain text (compose-format.ts); a reply's quote is plain text either way
+  const text = mountBodyEditor(ctx, { text: init.text, html: init.html });
 
   const note = el('div', 'mv-compose-note');
   note.append(icon('info', 15), el('span', '', t('This file has no account to send from yet. Save the message as a draft in this file, or download it as a .eml file and send it from another mail program.')));
 
-  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text];
+  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text.root];
   const atts = init.attachments ?? [];
   if (atts.length) {
     const row = el('div', 'mv-atts');
@@ -241,12 +247,12 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   }
   body.push(note);
 
-  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.value}`;
-  const dirty = () => `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
+  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}`;
+  const dirty = () => `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}` !== initial;
 
   const source = (): string => buildMessage({
     from, to: parseAddressList(to.value), cc: parseAddressList(cc.value),
-    subject: subject.value.trim(), text: text.value.replace(/\r\n?/g, '\n'),
+    subject: subject.value.trim(), text: text.text(), html: text.html() ?? undefined,
     date: Date.now(), inReplyTo: init.inReplyTo, references: init.references,
     attachments: atts.length ? atts : undefined,
   });
@@ -272,6 +278,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
 
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
+    onClose: () => text.dispose(),
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);
@@ -295,5 +302,5 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveDraft(); dlg.close(); }
   });
   // a reply starts in the text, above the quote; a new message starts at To
-  if (init.to.length) { text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0; } else to.focus();
+  if (init.to.length) text.focusStart(); else to.focus();
 }

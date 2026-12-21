@@ -86,6 +86,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-mail-thread.ts
 
+    - name: Mail formatted writing rig
+      # What of a paste or a stored draft the composer keeps: only b, i, u,
+      # links (https: and mailto:), lists, paragraphs, breaks and quotes; no
+      # attribute but a checked href; svg, scripts, styles and images gone
+      # with what they hold. The HTML written escapes every character of
+      # text; the plain part marks *bold*, links and list items; a formatted
+      # message is multipart/alternative and parses back the same.
+      shell: bento-step {0}
+      run: node scripts/test-mail-richtext.ts
+
     - name: Mail sign-in custody rig
       # The exact check on everything the app writes: a held token stops it, a
       # token-like string in ordinary mail does not, and every way out of the

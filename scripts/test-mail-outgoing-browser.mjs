@@ -233,7 +233,7 @@ try {
     await p.locator('.mv-subject').click()
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.fill('.mv-compose textarea', text)
+    await p.fill('.mv-compose .mv-compose-text', text)
     await p.locator('.mv-compose button', { hasText: 'Download .eml' }).click()
   })
   await hold(p)
@@ -247,7 +247,7 @@ try {
       `${what}: the token is only there once decoded, and nothing is saved (${place})`)
   }
   ok((await saveDraftEml('a clean draft \u00fc')).made === 1, 'control: a clean draft downloads')
-  await p.fill('.mv-compose textarea', `a draft \u00fc ${TOKEN}`)
+  await p.fill('.mv-compose .mv-compose-text', `a draft \u00fc ${TOKEN}`)
   const draft = await made(() => p.locator('.mv-compose button', { hasText: 'Download .eml' }).click())
   ok(draft.made === 0 && draft.alert.up && draft.alert.text.includes('message') && !PIECES.some((x) => draft.alert.text.includes(x)) && await p.locator('.mv-compose').count() === 1,
     'a draft as .eml: not downloaded, and the draft stays open')

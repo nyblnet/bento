@@ -71,6 +71,9 @@ Three rules the format is built on:
   the file's identity.
 - `src/chrome.ts`: the bar (mark, title, theme, Save) and the empty
   `<main id="m-main">` the views mount into. DOM APIs and `textContent` only.
+- `src/richtext.ts` and `src/compose-format.ts`: formatted writing. The
+  allowlist a paste or a draft is read through (in a detached document, so
+  nothing in it loads), and the plain-text and HTML parts made from it.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
