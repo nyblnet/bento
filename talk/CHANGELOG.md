@@ -25,4 +25,7 @@ below once a change is user-visible in a shipped file.
   `YYYY-MM-DD` (the reader's local day), and "quoted phrases"; case and
   accents are ignored. Results are grouped by channel and day, the matches are
   highlighted, and each hit shows the message before and after it. Filter
-  chips under the search box insert them. Nothing about the file changes.
+  chips under the search box insert them. A hit shows the names of the files
+  it carries (a word may have matched one), results that are open take in new
+  messages without moving the keyboard focus, and a Greek final sigma matches
+  as sigma. Nothing about the file changes.

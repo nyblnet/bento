@@ -217,6 +217,19 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
         const text = node('div', 'tk-text')
         text.appendChild(marked(sn.text, sn.ranges))
         b.appendChild(text)
+        // the files it carries, by name: a word may have matched one of them
+        // (has:file, plan.pdf), and the text alone would not show why
+        const files = filesOf(h.message)
+        if (files.length && String(h.message.text ?? '').trim()) {
+          const line = node('div', 'tk-hit-files')
+          files.slice(0, 4).forEach((f, i) => {
+            if (i) line.appendChild(document.createTextNode(' · '))
+            const fname = shownFileName(f.name)
+            line.appendChild(marked(fname, matchRanges(fname, terms)))
+          })
+          if (files.length > 4) line.appendChild(document.createTextNode(' · +' + (files.length - 4)))
+          b.appendChild(line)
+        }
         b.onclick = () => p.pick(channel.id, h.message.id)
         hitKeys(list, box, b)
         res.appendChild(b)
@@ -226,7 +239,12 @@ export function paintSearchResults(list: HTMLElement, p: SearchPaint): void {
     }
     out.push(group)
   }
+  // a repaint while a result has the focus (a message arrived, a peer edited
+  // one) keeps it on that result, so a keyboard reader is not thrown to <body>
+  const had = document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
+    ? document.activeElement.closest<HTMLElement>('.tk-hit')?.dataset.id : undefined
   list.replaceChildren(...out)
+  if (had !== undefined) [...list.querySelectorAll<HTMLElement>('.tk-hit')].find((n) => n.dataset.id === had)?.focus({ preventScroll: true })
 }
 
 function contextLine(m: Message): HTMLElement {

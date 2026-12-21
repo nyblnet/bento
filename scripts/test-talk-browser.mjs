@@ -88,6 +88,10 @@
 //      characters; an unreadable filter is named; Down then Enter opens the
 //      hit in its channel.
 //
+//  19. search, continued: a hit on a file's name shows the name, marked and
+//      as text; a Greek final sigma finds the capital; a message from another
+//      tab joins open results and the focused result keeps the focus.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -126,6 +130,10 @@
 // → the recovery row; keep.ts without `restore` → the small file's race,
 // without `offer` → the large one's, without `drop` → the two delete rows,
 // without `forget` → the download one.
+//
+// Mutation for 19, same way (2026-12-21): in talk/src/searchview.ts
+// paintSearchResults, drop the refocus after replaceChildren → "the focus
+// stays on the result it was on" goes red (f2 → BODY).
 //
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
@@ -1716,6 +1724,51 @@ try {
     ok(jumped.q === '' && jumped.name === '#design' && jumped.flash, `Enter on a result opens its channel at the message (${JSON.stringify(jumped)})`)
     ok(sErrors.length === 0, `no page error (${JSON.stringify(sErrors)})`)
     await sc.close()
+  }
+
+  // ---- 19. search results stay put while the talk moves; file names; Greek --------------------
+  {
+    const EVIL = '<img src=x onerror="window.__pwned19=1">'
+    const at = Date.UTC(2026, 10, 10, 9, 0)
+    pages.set('/search19.html', withDoc(shell, {
+      format: 'bento/talk', version: 1, docId: 'doc-search-rig-19', title: 'Search 19',
+      channels: [{ id: 'c-general', name: 'general', messages: [
+        { id: 'f1', by: 'u-ana', name: 'Ana', at, text: 'the budget, attached', files: [{ key: 'kmissing', name: EVIL + ' budget.xlsx', mime: 'application/octet-stream', size: 3 }] },
+        { id: 'f2', by: 'u-ben', name: 'Ben', at: at + 60_000, text: 'ΣΑΣ ευχαριστώ για το budget' },
+      ] }],
+    }))
+    const tc = await browser.newContext({ viewport: { width: 1200, height: 800 }, timezoneId: 'UTC' })
+    await tc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await tc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    const ta = await openIn(tc, '/search19.html')
+    const tb = await openIn(tc, '/search19.html')
+    const tErrors = []
+    ta.on('pageerror', (e) => tErrors.push(e.message))
+    const ids = () => ta.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => n.dataset.id).sort().join())
+
+    // a word that matched a file's NAME shows that name in the hit, marked, as text
+    await ta.fill('#tkSearch', 'xlsx')
+    const files = await ta.$eval('#tkList .tk-hit[data-id="f1"] .tk-hit-files', (n) => ({ text: n.textContent, marks: [...n.querySelectorAll('mark')].map((m) => m.textContent), imgs: n.querySelectorAll('img').length })).catch(() => null)
+    ok(!!files && files.text.includes('budget.xlsx') && files.marks.join() === 'xlsx' && files.imgs === 0 && await ta.evaluate(() => window.__pwned19 === undefined),
+      `a hit on a file name shows that name with the match marked, as text (${JSON.stringify(files)})`)
+
+    // a Greek word typed with its final sigma finds the same word in capitals
+    await ta.fill('#tkSearch', 'σας')
+    ok(await ids() === 'f2', `σας finds ΣΑΣ: a final sigma folds as sigma (${await ids()})`)
+
+    // a message from the other tab arrives while a result has the focus: the
+    // list repaints with it, and the focus stays on the result it was on
+    await ta.fill('#tkSearch', 'budget')
+    await ta.press('#tkSearch', 'ArrowDown')
+    await ta.keyboard.press('ArrowDown')
+    const before = await ta.evaluate(() => document.activeElement?.dataset?.id ?? '')
+    await tb.evaluate(() => window.bento.post('one more budget line'))
+    await ta.waitForFunction(() => document.querySelectorAll('#tkList .tk-hit').length === 3, null, { timeout: 5000 }).catch(() => {})
+    const after = await ta.evaluate(() => ({ n: document.querySelectorAll('#tkList .tk-hit').length, focus: document.activeElement?.classList.contains('tk-hit') ? document.activeElement.dataset.id : document.activeElement?.tagName }))
+    ok(after.n === 3, `the other tab's message joins the results while they are open (${after.n} hits)`)
+    ok(before !== '' && after.focus === before, `and the focus stays on the result it was on (${before} → ${after.focus})`)
+    ok(tErrors.length === 0, `no page error (${JSON.stringify(tErrors)})`)
+    await tc.close()
   }
 } finally {
   await browser.close()

@@ -55,7 +55,8 @@ const HAS_ALIAS: Record<string, Query['has'][number]> = {
 const OPEN_Q = '"“„«'
 const CLOSE_Q = '"”“»'
 
-/** Lower case with accents and other combining marks dropped: `Élan` → `elan`. */
+/** Lower case with accents and other combining marks dropped: `Élan` → `elan`,
+ *  and a Greek final sigma as sigma. */
 export function fold(s: string): string {
   const str = String(s ?? '')
   // the common case, and the cost of every keystroke over a long talk
@@ -75,7 +76,8 @@ export function folded(s: string): { s: string; at: number[] } {
     return { s: str.toLowerCase(), at }
   }
   for (const ch of str) {
-    const f = ch.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    // final sigma is a spelling of sigma: σας finds ΣΑΣ (which lowers to σασ)
+    const f = ch.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ')
     for (let k = 0; k < f.length; k++) at.push(i)
     out += f
     i += ch.length

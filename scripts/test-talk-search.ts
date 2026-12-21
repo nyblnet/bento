@@ -29,6 +29,11 @@
 //     accent rows go red.
 //   model.ts searchTalk(): ignore opts.tz (dayOf(message.at)) → the Tokyo row
 //     goes red under TZ=UTC (this rig sets TZ=UTC for itself).
+//   model.ts searchTalk(): `w === 'me' ? … : nameMatches` back to `(me && by) ||
+//     nameMatches` → the two from:me rows go red (it found "Melissa").
+//   model.ts hasLink(): trust the cache without `hit.src === src` → "a link
+//     added by an edit is found by has:link" goes red.
+//   query.ts folded(): drop `.replace(/ς/g, 'σ')` → the final sigma row goes red.
 
 process.env.TZ = 'UTC'
 
@@ -98,6 +103,9 @@ console.log('bento/talk — search\n')
   ok(same(matchRanges('Cafe\u0301 ok', ['cafe']), [[0, 5]]), 'a decomposed accent is inside the range it belongs to')
   ok(same(matchRanges('🙂 Ana 🙂 ana', ['ana']), [[3, 6], [10, 13]]), 'ranges count UTF-16 units across astral characters')
   ok(same(matchRanges('aaaa', ['aa', 'a']), [[0, 4]]), 'overlapping matches merge')
+  // a capital sigma lowers to σ wherever it stands, so a typed word ending in
+  // ς must fold to σ too, or "σας" never finds "ΣΑΣ" (nor "Σας" in "ΣΑΣ")
+  ok(fold('σας') === fold('ΣΑΣ') && same(matchRanges('Είπε ΣΑΣ', [fold('σας')]), [[5, 8]]), `a final sigma folds as sigma (${fold('σας')} / ${fold('ΣΑΣ')})`)
   ok(same(matchRanges('abc', ['', 'zz']), []), 'an empty term or a miss marks nothing')
   const long = 'x '.repeat(300) + 'needle' + ' y'.repeat(300)
   const sn = snippet(long, ['needle'], 80)
@@ -190,6 +198,12 @@ function fixed(): TalkDoc {
   searchTalk(d, 'lunch')
   d.channels[0].messages[2].text = 'Dinner instead'
   ok(ids('lunch') === '' && ids('dinner') === 'g3', 'an edited message is searched as it reads now')
+  // and so is has:link, whose answer is cached per message too
+  ids('has:link')
+  d.channels[0].messages[2].text = 'Dinner at https://example.org/menu'
+  ok(ids('has:link') === 'g2,g3', `a link added by an edit is found by has:link (${ids('has:link')})`)
+  d.channels[0].messages[2].text = 'Dinner instead'
+  ok(ids('has:link') === 'g2', 'and a link edited away is not')
 
   // a document a peer wrote: fields of the wrong type are not a crash
   const odd = emptyDoc('odd')
@@ -197,6 +211,19 @@ function fixed(): TalkDoc {
   let crashed = ''
   try { searchTalk(odd, 'from:x has:file before:2026 is:thread 7') } catch (e) { crashed = (e as Error).message }
   ok(!crashed, `odd field types in a message do not throw (${crashed || 'none'})`)
+
+  // `me` is the reader, never the start of a name: from:me must not find a
+  // "Melissa" or a "Mei" (a name prefix match would)
+  const mine = emptyDoc('me')
+  const stamp = Date.UTC(2026, 10, 1, 12)
+  mine.channels[0].messages = [
+    { id: 'm1', by: 'u-me', name: 'Ben', at: stamp, text: 'mine' },
+    { id: 'm2', by: 'u-mel', name: 'Melissa', at: stamp + 1, text: 'hers' },
+  ]
+  const who = (q: string, opts = {}) => searchTalk(mine, q, 200, opts).hits.map((x) => x.message.id).sort().join()
+  ok(who('from:me', { me: 'u-me' }) === 'm1', `from:me is the reader only, not a name that starts "me" (${who('from:me', { me: 'u-me' })})`)
+  ok(who('from:me') === '', `and with no reader id, from:me finds nobody (${who('from:me')})`)
+  ok(who('from:mel') === 'm2', 'a name that starts "me" is still found by more of it')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

@@ -836,9 +836,18 @@ function hayOf(m: Message): string {
   return hay
 }
 
-const hasLink = (text: string): boolean => {
+/** Whether a message's text holds a link, cached as hayOf is: parsing the
+ *  markdown of every message on every keystroke of `has:link` is ~200 ms over
+ *  50 000 messages, the cached answer a map lookup. */
+const linkCache = new WeakMap<Message, { src: string; has: boolean }>()
+const hasLink = (m: Message): boolean => {
+  const src = String(m.text ?? '')
+  const hit = linkCache.get(m)
+  if (hit && hit.src === src) return hit.has
   const walk = (ns: Inline[]): boolean => ns.some((n) => n.t === 'link' || ('c' in n && walk(n.c)))
-  return parseMd(String(text ?? '')).some((b) => b.t !== 'pre' && walk(b.c))
+  const has = parseMd(src).some((b) => b.t !== 'pre' && walk(b.c))
+  linkCache.set(m, { src, has })
+  return has
 }
 
 /** The talk searched for `query` (query.ts: words, "phrases", from: in: has:
@@ -883,7 +892,8 @@ export function searchTalk(doc: TalkDoc, query: string, limit = 200, opts: Searc
     channel.messages.forEach((message, i) => {
       if (q.from.length) {
         const n = fold(String(message.name ?? ''))
-        if (!q.from.some((w) => (w === 'me' && !!me && message.by === me) || nameMatches(n, w))) return
+        // `me` is the reader, never a name: from:me must not find "Melissa"
+        if (!q.from.some((w) => (w === 'me' ? !!me && message.by === me : nameMatches(n, w)))) return
       }
       if (mentionIdsWanted && !mentionsOf(message).some((id) => mentionIdsWanted!.has(id))) return
       if (!dayPasses(q, dayOf(message.at, opts.tz))) return
@@ -891,13 +901,14 @@ export function searchTalk(doc: TalkDoc, query: string, limit = 200, opts: Searc
         if (h === 'file' && !filesOf(message).length) return
         if (h === 'pin' && !isPinned(doc, message.id)) return
         if (h === 'reaction' && !reacted.has(message.id)) return
-        if (h === 'link' && !hasLink(message.text)) return
       }
       if (roots && size && (size.get(roots.get(message.id) ?? message.id) ?? 0) < 2) return
       if (q.terms.length) {
         const hay = hayOf(message)
         if (!q.terms.every((w) => hay.includes(w))) return
       }
+      // the dearest test last, on what every cheaper one let through
+      if (q.has.includes('link') && !hasLink(message)) return
       all.push({ channel, i })
     })
   }

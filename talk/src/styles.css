@@ -299,6 +299,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
 .tk-ctx-name { flex: none; font-weight: 600; }
+.tk-hit-files { margin-top: 2px; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tk-ctx-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.32); color: inherit; }
 

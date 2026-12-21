@@ -100,7 +100,8 @@ a password (below), light and dark themes, a phone layout, translations
   reader's own day. Repeating `from:` or `in:` means either; different filters
   all apply. A filter it cannot read (`before:soon`) is named, not silently
   applied. Results are grouped by channel and day, matches are highlighted,
-  and each hit shows the message before and after it; Enter (or a click)
+  and each hit shows the message before and after it and the names of its
+  files; `from:me` is only the reader, never a name that starts "me". Enter (or a click)
   opens the hit in its channel. The parser is `src/query.ts`, the search
   `searchTalk()` in `src/model.ts`, the results `src/searchview.ts`. Nothing
   about search is written into the file.
