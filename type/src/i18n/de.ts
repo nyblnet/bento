@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Sidebar": "Seitenleiste",
+  "Footnote {n}": "Fußnote {n}",
   " (downloads a copy)": " (lädt eine Kopie herunter)",
   "(empty paragraph)": "(leerer Absatz)",
   "(no heading)": "(keine Überschrift)",

@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Sidebar": "サイドバー",
+  "Footnote {n}": "脚注 {n}",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",

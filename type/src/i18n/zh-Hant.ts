@@ -4,6 +4,8 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Sidebar": "側邊欄",
+  "Footnote {n}": "註腳 {n}",
   " (downloads a copy)": "（下載副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（無標題）",

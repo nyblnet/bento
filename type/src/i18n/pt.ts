@@ -15,6 +15,8 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Sidebar": "Barra lateral",
+  "Footnote {n}": "Nota de rodapé {n}",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",
