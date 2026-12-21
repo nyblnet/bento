@@ -27,7 +27,9 @@
 //   - Sync now uses Email/changes, and a new message shows up;
 //   - the saved file reopened: the descriptor is there, the bar and the sheet
 //     say sign in again, nothing is requested; signing in brings the mail back;
-//   - Remove takes the mail out of view and the descriptor out of the file.
+//   - Remove takes the mail out of view and the descriptor out of the file;
+//   - the sheet from the bar by keyboard keeps focus through a repaint, shows
+//     the host a token goes to, and the bar's status fits at phone width.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -186,6 +188,23 @@ try {
   await p.locator('.mv-row', { hasText: 'Fresh news' }).waitFor()
   ok(true, 'and in the list')
 
+  H('the sheet by keyboard, and the bar on a phone')
+  await p.locator('.m-sync').focus()
+  await p.keyboard.press('Enter')
+  await p.locator('.m-accounts').waitFor()
+  ok(/127\.0\.0\.1/.test(await p.locator('.m-acct-addr').first().textContent()), 'each account shows the host its token goes to')
+  await p.locator('.m-acct-acts [data-act="sync"]').first().focus()
+  await p.keyboard.press('Enter')
+  await p.waitForSelector('.m-sync[data-state="connected"]')
+  await p.waitForTimeout(50)
+  ok(await p.evaluate(() => document.activeElement?.dataset.act === 'sync'), 'Enter on Sync now keeps the focus there while the list repaints, not on the page behind the sheet')
+  await p.keyboard.press('Escape')
+  await p.setViewportSize({ width: 380, height: 800 })
+  const overflow = await p.evaluate(() => [...document.querySelectorAll('.m-bar button')].filter((b) => b.offsetParent)
+    .map((b) => b.getBoundingClientRect().right).filter((r) => r > innerWidth + 0.5).length)
+  ok(overflow === 0 && await p.locator('.m-sync').isVisible(), `at phone width the status fits in the bar and pushes nothing off screen (${overflow} past the edge)`)
+  await p.setViewportSize({ width: 1280, height: 900 })
+
   H('the saved file, opened again')
   const before = mock.requests.length
   const q = await context.newPage()
@@ -205,7 +224,14 @@ try {
   ok(mock.requests.length === before, 'and nothing was requested without a token')
   ok(Object.keys(await remote(q)).length === 0, 'no server mail is shown before signing in')
   await q.locator('.m-acct-acts button', { hasText: 'Sign in' }).click()
-  await q.keyboard.type(TOKEN)
+  ok(/127\.0\.0\.1/.test(await q.locator('.m-acct-where').textContent()), 'signing in says which host the token is sent to')
+  await q.keyboard.type(TOKEN.slice(0, 6))
+  // anything that repaints the list (here an edit) must not eat a half-typed token
+  await q.evaluate(() => window.bento.store.commit((d) => { d.title = `${d.title} ` }, 'rig'))
+  await q.waitForTimeout(50)
+  ok(await q.evaluate(() => document.activeElement?.dataset.act === 'token' && document.activeElement.value.length === 6),
+    'a repaint while the token is being typed keeps what was typed, and the focus')
+  await q.keyboard.type(TOKEN.slice(6))
   await q.keyboard.press('Enter')
   await q.waitForSelector('.m-sync[data-state="connected"]')
   ok(await remote(q).then((r) => r.inbox?.length === 3), 'signing in brings the mail back')

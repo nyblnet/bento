@@ -13,6 +13,12 @@
 @keyframes m-sync-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .m-sync-dot { animation: none !important; } }
 @media (max-width: 760px) { .m-sync-label { display: none; } }
+/* A phone's bar has no room to spare: the status is a dot, and the keyboard
+   shortcuts button (no keyboard there; ? still opens the sheet) makes way. */
+@media (max-width: 520px) {
+  .m-sync { padding: 4px 7px; min-width: 0; }
+  .m-bar:has(.m-sync:not([hidden])) .m-keys-narrow { display: none; }
+}
 
 .mv-dialog.m-accounts { width: min(100%, 560px); }
 .m-acct-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; }
@@ -23,11 +29,14 @@
 }
 .m-acct-who { display: flex; flex-direction: column; min-width: 0; }
 .m-acct-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-acct-addr { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* wraps, never clipped: the host is where a token typed here goes */
+.m-acct-addr { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .m-acct-status { grid-column: 1; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12.5px; }
 .m-acct-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
 .m-acct-signin { grid-column: 1 / -1; display: flex; gap: 8px; }
 .m-acct-signin .mv-input { flex: 1; }
+.m-acct-where { grid-column: 1 / -1; }
+.m-acct-acts [aria-disabled="true"] { opacity: .5; cursor: default; }
 .m-acct-add { display: flex; flex-direction: column; gap: 8px; }
 .m-acct-head { font-size: 13px; margin: 0; }
 .m-acct-note { color: var(--muted); font-size: 12px; margin: 0; line-height: 1.5; }

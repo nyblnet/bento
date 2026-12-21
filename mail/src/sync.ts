@@ -120,7 +120,16 @@ export interface SyncOptions {
 export class SyncEngine {
   #store: Store;
   #fetch: typeof fetch;
-  #grants: Grants;
+  #backend: GrantBackend;
+  #grantsDoc = '';
+  #grantsFor: Grants | null = null;
+  /** Grants are keyed by document: a replaced document (loadDoc) with another
+   *  id has its own, never the previous document's. */
+  get #grants(): Grants {
+    const d = this.#store.doc.docId;
+    if (!this.#grantsFor || this.#grantsDoc !== d) { this.#grantsFor = new Grants(d, this.#backend); this.#grantsDoc = d; }
+    return this.#grantsFor;
+  }
   #recent: number;
   #rt = new Map<string, Rt>();
   #listeners = new Set<() => void>();
@@ -128,12 +137,16 @@ export class SyncEngine {
   constructor(store: Store, o: SyncOptions = {}) {
     this.#store = store;
     this.#fetch = o.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.#grants = new Grants(store.doc.docId, o.backend ?? chooseBackend());
+    this.#backend = o.backend ?? chooseBackend();
+    let docId = store.doc.docId;
     this.#recent = Math.max(1, Math.min(RECENT, o.recent ?? RECENT));
     store.on((_doc, why: StoreEvent) => {
       if (why === 'remote' || why === 'saved') return;
       // after the event: a store listener must not change the store mid-emit
       queueMicrotask(() => {
+        // Another document (loadDoc): its accounts are its own, with their
+        // own cache and sign-ins, even where an account id is the same.
+        if (this.#store.doc.docId !== docId) { docId = this.#store.doc.docId; this.#rt.clear(); }
         this.#reconcile();
         if (why !== 'commit') this.#project();
       });
@@ -188,7 +201,7 @@ export class SyncEngine {
     const user = session.username;
     let host = '';
     try { host = new URL(o.session).hostname; } catch { /* checked above */ }
-    const acct: Account = { id, kind: 'jmap', name: (o.name ?? '').trim() || user || host, session: o.session };
+    const acct: Account = { id, kind: 'jmap', name: ((o.name ?? '').trim() || user || host).slice(0, 80), session: o.session };
     if (/^[^\s@]+@[^\s@]+$/.test(user)) acct.address = user;
     this.#store.commit((doc) => { doc.accounts.push(acct); }, t('Add account'));
     this.#reconcile();             // starts the first sync: the token is held

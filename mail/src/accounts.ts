@@ -74,9 +74,22 @@ export function openAccounts(ctx: AppContext, engine: SyncEngine): void {
   };
 
   let signingIn = '';
+  // The sign-in field outlives a repaint (another account's status changing
+  // repaints the list), so a half-typed token is not lost and focus stays.
+  let signIn: { field: HTMLInputElement; go: () => void } | null = null;
+  /** What had focus in the list, by account and action, so a repaint puts it
+   *  back: a keyboard user who pressed Sync now is not dropped onto the page. */
+  const focusKey = (): string => {
+    const a = document.activeElement as HTMLElement | null;
+    if (!a || !list.contains(a)) return '';
+    return `${a.closest<HTMLElement>('.m-acct')?.dataset.account ?? ''}|${a.dataset.act ?? ''}`;
+  };
+  const act = <T extends HTMLElement>(node: T, name: string): T => { node.dataset.act = name; return node; };
   function paintList() {
+    const had = focusKey();
     list.replaceChildren();
     const accts = engine.accounts();
+    if (!accts.some((a) => a.id === signingIn)) { signingIn = ''; signIn = null; }
     if (!accts.length) list.append(el('p', 'm-acct-empty', t('No accounts yet. Mail in this file stays in this file.')));
     for (const a of accts) {
       const s = engine.status(a.id);
@@ -84,40 +97,61 @@ export function openAccounts(ctx: AppContext, engine: SyncEngine): void {
       row.dataset.account = a.id;
       row.dataset.state = s.state;
       const who = el('div', 'm-acct-who');
-      who.append(el('span', 'm-acct-name', a.name), el('span', 'm-acct-addr', a.address || hostOf(a)));
+      // The host is always shown: it is where a token typed here goes, whatever
+      // name and address the file gives the account.
+      const host = hostOf(a);
+      who.append(el('span', 'm-acct-name', a.name), el('span', 'm-acct-addr', a.address && host ? `${a.address} · ${host}` : a.address || host));
       const st = el('div', 'm-acct-status');
       st.append(el('span', 'm-sync-dot'), el('span', 'm-acct-status-text', statusText(s)));
       const acts = el('div', 'm-acct-acts');
       if (s.state === 'signedout' || (s.state === 'error' && s.reason === 'auth')) {
-        acts.append(textButton(t('Sign in…'), () => { signingIn = a.id; paintList(); }));
+        acts.append(act(textButton(t('Sign in…'), () => {
+          signingIn = a.id;
+          signIn = null;
+          paintList();
+          (signIn as { field: HTMLInputElement } | null)?.field.focus();   // paintList made it
+        }), 'signin'));
       } else {
-        const b = textButton(t('Sync now'), () => { void engine.sync(a.id); });
-        b.disabled = s.state === 'syncing';
+        // aria-disabled, not disabled: a disabled button cannot keep the focus
+        // a keyboard user put on it.
+        const busy = s.state === 'syncing';
+        const b = act(textButton(t('Sync now'), () => { if (!busy) void engine.sync(a.id); }), 'sync');
+        b.setAttribute('aria-disabled', String(busy));
         acts.append(b);
       }
-      acts.append(textButton(t('Remove'), () => {
+      acts.append(act(textButton(t('Remove'), () => {
         confirmDialog(t('Remove {name}?', { name: a.name }),
           t('Its mail leaves this window and this device, and the token is forgotten. Nothing on the server changes.'),
           t('Remove'), () => { void engine.remove(a.id); }, true);
-      }));
+      }), 'remove'));
       row.append(who, st, acts);
       if (signingIn === a.id) {
         const again = el('div', 'm-acct-signin');
-        const tok = tokenField(t('App token'));
-        const go = () => {
-          const v = tok.value;
-          tok.value = '';
-          if (v.length < MIN_TOKEN) { tok.focus(); return; }
-          signingIn = '';
-          void engine.signIn(a.id, v);
-          paintList();
-        };
-        tok.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-        again.append(tok, textButton(t('Sign in'), go, 'mv-primary'));
-        row.append(again);
-        queueMicrotask(() => tok.focus());
+        if (!signIn) {
+          const field = act(tokenField(t('App token')), 'token');
+          const go = () => {
+            const v = field.value;
+            field.value = '';
+            if (v.length < MIN_TOKEN) { field.focus(); return; }
+            signingIn = '';
+            signIn = null;
+            void engine.signIn(a.id, v);
+            paintList();
+          };
+          field.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+          signIn = { field, go };
+        }
+        const { field: tok, go } = signIn;
+        again.append(tok, act(textButton(t('Sign in'), go, 'mv-primary'), 'signin-go'));
+        row.append(again, el('p', 'm-acct-note m-acct-where', t('The token is sent only to {host}.', { host: host || t('this account’s server') })));
       }
       list.append(row);
+    }
+    if (had) {
+      const [id, name] = had.split('|');
+      const back = list.querySelector<HTMLElement>(`.m-acct[data-account="${CSS.escape(id)}"] [data-act="${CSS.escape(name)}"]`);
+      const target = back ?? list.querySelector<HTMLElement>(`.m-acct[data-account="${CSS.escape(id)}"] [data-act]`);
+      (target ?? url).focus();
     }
   }
 
@@ -195,6 +229,10 @@ export function mountAccounts(ctx: AppContext, engine: SyncEngine): void {
   pill.append(el('span', 'm-sync-dot'), el('span', 'm-sync-label'));
   pill.hidden = true;
   ctx.chrome.tools.prepend(pill);
+  // Enter on the focused pill presses it: kept from the page's own keys
+  // (where Enter opens the conversation under the cursor).
+  pill.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); });
+  ctx.chrome.keysBtn.classList.add('m-keys-narrow');   // accounts.css: makes way on a phone
   const paint = () => {
     const o = overall(engine);
     pill.hidden = !o;
