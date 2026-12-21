@@ -18981,3 +18981,57 @@ private from the rest of its talk without per-channel keys (a kernel and format 
   has no way to encrypt a second document under another; a private talk under the open talk's password would hand
   that password to the other person. Setting one is the private talk's own About.
 - No format change: both files are ordinary `bento/talk` v1 documents.
+## 2026-12-21 — bento/talk: audio is played, decided from its bytes (provisional, recommended; unreleased)
+
+Amends "bento/talk: files in messages" (2026-11-30), which drew images only.
+Voice messages (`talk/src/voice.ts`) add a recorder and a player; the format
+does not change.
+
+- **A recording is an ordinary file.** The composer's microphone records with
+  MediaRecorder (webm/opus where the browser can, else mp4), at most five
+  minutes and within the 7 MB file limit, and attaches the result through the
+  same path as a picked file: `files`, the asset pool by content hash, the
+  blob offload when live, the password envelope when sealed. No `voice` field,
+  no duration, no waveform is stored. Its name, `Voice message <date> <time>`,
+  is English in every interface language: it is the sender's content, like a
+  camera's file name, and it ends up in the file and in the Markdown export.
+- **What is played is decided from the first bytes** (`audioType` in
+  `talk/src/audio.ts`), never from the name or the `mime` a sender wrote:
+
+  | bytes | played as |
+  | --- | --- |
+  | `1A45DFA3` EBML header whose DocType element (walked, not searched) is `webm` | `audio/webm` |
+  | `OggS` | `audio/ogg` |
+  | `....ftyp` with `M4A ` or `M4B ` as major or compatible brand | `audio/mp4` |
+  | `....ftyp` of another brand whose `moov` has tracks, every one with handler `soun` (moov → trak → mdia → hdlr, walked as boxes) | `audio/mp4` |
+  | `ID3` v2.2–2.4, or an MPEG-1/2 layer III frame header (not ADTS, not JPEG) | `audio/mpeg` |
+  | `RIFF....WAVE` | `audio/wav` |
+
+  A webm with a video track also passes (proving "audio only" means walking
+  the tracks) and plays as sound. An MP4 can be proved sound-only cheaply,
+  so it is: a browser's audio/mp4 recording (brand `isom`) plays, and an MP4
+  with a video track, or whose `moov` is not where a walk finds it (after a
+  large `mdat`, or cut off), does not. Matroska, QuickTime and 3GP do not
+  either. Video stays a download, as SVG and HTML do. Images are sniffed first (a WEBP is RIFF too).
+- **Why playing audio is safe on this origin.** The bytes reach an `<audio>`
+  element (created in script, never in the DOM) from a `blob:` URL that this
+  page makes of its own bytes under the `audio/*` type it sniffed. A media
+  element only decodes: it builds no document, runs no script and follows no
+  reference inside the file, and bytes it cannot decode fire `error`. The URL
+  is never navigated to, put in a link or a frame, or opened in a window, which
+  is the only way a `blob:` URL becomes a document of the talk's origin. So
+  the sniff decides which bytes reach a decoder; it is not what stops script.
+  Both directions are rows: `scripts/test-talk-voice.ts` (each magic, and
+  HTML/SVG/script bytes, a different DocType, a generic MP4 refused) and
+  section 18 of `scripts/test-talk-browser.mjs` (no frame, no element, no
+  `blob:` link, a hostile `.webm` name stays text, an HTML file named
+  `.webm` is a download).
+- **One player per pool entry, outliving its row.** A row is rebuilt whenever
+  a reaction or an edit lands; the `<audio>` is kept per blob URL so playback
+  does not stop then. It pauses when no row showing it is on screen, and is
+  emptied before files.ts revokes its URL (when the pool no longer holds those
+  bytes). One plays at a time.
+- **Limits.** An audio file this table does not know (flac, aac in ADTS,
+  opus in Matroska) is a download. A view-only copy has no microphone (its
+  composer is hidden); it can listen. Calls and live voice stay a kernel and
+  relay design (`docs/briefs/talk.md`), not this.

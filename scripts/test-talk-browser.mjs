@@ -234,6 +234,23 @@
 //      formatting (the note promises "no link"); a long unbroken name wraps
 //      inside the ready dialog.
 //
+//  42. voice messages, in a second Chromium with a fake microphone: the mic
+//      records with a running clock and a level meter that moves, Send sends
+//      it as an ordinary file of the message, and the other person, live, gets
+//      a player that plays it (its position advances) at 1×/1.5×/2×, from an
+//      <audio> that is never a frame, a link or a navigation. Esc throws a
+//      recording away. A file NAMED .webm is played only if its bytes are
+//      audio, and a hostile name is text. A view-only copy has no mic and can
+//      still listen; a sealed talk records the same and keeps the recording,
+//      name included, out of the saved bytes. A refused microphone, no
+//      microphone and no MediaRecorder each say so. Where only mp4 can be
+//      recorded, the .m4a it makes is played too.
+//
+//  43. a recording belongs to where it began: going to another channel, or
+//      closing the thread it was made in, throws it away and lets the
+//      microphone go (every track it opened ends). It is never sent to the
+//      channel the reader went to, and never left listening out of sight.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -4569,6 +4586,279 @@ try {
     ok(gErrors.length === 0, `no page error in this section (${JSON.stringify(gErrors)})`)
     await gc.close()
   }
+
+  // ---- 42. voice messages -----------------------------------------------------------------------------
+  // Chromium's fake capture device (a beeping tone) and auto-accepted
+  // permission prompt, in a browser of their own so no other section records.
+  // A build with no microphone button (the base, for red on base) turns these
+  // rows red: a missing control is a failed row, never a crash, and once it is
+  // seen to be missing the waits are short, so the rows fail inside the
+  // check's time limit instead of timing out on it.
+  let noMic = false
+  const T = (ms) => (noMic ? 250 : ms)
+  const tap = (loc) => loc.click({ timeout: T(5000) }).catch(() => {})
+  if (ENGINE === 'chromium') {
+    const mb = await engine.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+    try {
+      const w18 = relayWorld()
+      const peer = async (tag) => {
+        const c = await mb.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true, permissions: ['microphone'] })
+        await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+        await c.addInitScript(() => { delete window.showSaveFilePicker })
+        await w18.attach(c, tag)
+        await w18.attachBlobs(c, tag)
+        return c
+      }
+      const ac = await peer('ana'), a = await openIn(ac, '/fresh.html')
+      const aerr = []
+      a.on('pageerror', (e) => aerr.push(e.message))
+      await named(a, 'Ana Example')
+      noMic = !(await a.locator('#tkComposer .tk-mic').count())
+      await a.click('#tkLive')
+      await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+      pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
+      const bc = await peer('ben'), b = await openIn(bc, '/invite18.html')
+      const berr = []
+      b.on('pageerror', (e) => berr.push(e.message))
+      await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
+      await named(b, 'Ben Example')
+      const count = (pg) => pg.evaluate(() => window.bento.doc.channels[0].messages.length)
+
+      // record about two seconds
+      const before = await count(a)
+      await tap(a.locator('#tkComposer .tk-mic'))
+      await a.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      const recUi = await a.evaluate(() => ({
+        strip: document.querySelector('#tkComposer .tk-rec')?.hidden === false,
+        input: getComputedStyle(document.querySelector('#tkInput')).display,
+        label: document.querySelector('#tkComposer .tk-mic')?.getAttribute('aria-label'),
+      }))
+      ok(recUi.strip && recUi.input === 'none' && recUi.label === 'Send voice message', `the mic starts a recording: its strip replaces the text box, and the mic becomes Send (${JSON.stringify(recUi)})`)
+      await a.waitForTimeout(2100)
+      // the meter is measured, not read back: its rendered width (CLAUDE.md)
+      const live = await a.evaluate(() => ({ time: document.querySelector('#tkComposer .tk-rec-time')?.textContent, fill: document.querySelector('#tkComposer .tk-rec-fill')?.getBoundingClientRect().width ?? 0 }))
+      ok(/^0:0[2-3]$/.test(live.time) && live.fill > 0, `while it records, the clock runs and the level meter moves (${JSON.stringify(live)})`)
+      await tap(a.locator('#tkComposer .tk-mic'))
+      await a.waitForFunction((n) => window.bento.doc.channels[0].messages.length === n + 1, before, { timeout: T(8000) }).catch(() => {})
+      const sent = await a.evaluate(() => {
+        const m = window.bento.doc.channels[0].messages.at(-1)
+        const f = m.files?.[0]
+        return { n: m.files?.length, name: f?.name, mime: f?.mime, size: f?.size, held: !!window.bento.doc.assets?.[f?.key], pend: document.querySelectorAll('#tkPending .tk-pend').length, input: getComputedStyle(document.querySelector('#tkInput')).display }
+      })
+      ok(sent.n === 1 && /^Voice message \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.webm$/.test(sent.name) && sent.mime === 'audio/webm' && sent.size > 1000 && sent.held && sent.pend === 0 && sent.input !== 'none',
+        `Send stops it and sends one ordinary file, in the pool by its hash; the composer is back (${JSON.stringify(sent)})`)
+      ok(await a.$eval('#tkList .tk-msg:last-child .tk-voice .tk-voice-play', (n) => !!n).catch(() => false), 'the sender sees a player for it')
+
+      // the other person, live
+      const got = await b.waitForFunction(() => {
+        const m = window.bento.doc.channels[0].messages.at(-1)
+        return m.files?.length === 1 && !!window.bento.doc.assets?.[m.files[0].key] && !!document.querySelector('#tkList .tk-voice')
+      }, null, { timeout: T(15000) }).then(() => true, () => false)
+      ok(got, 'the voice message reaches the other person, as a player')
+      const vb = '#tkList .tk-msg:last-child .tk-voice'
+      await b.waitForFunction((sel) => !/–/.test(document.querySelector(sel + ' .tk-voice-time')?.textContent ?? '–'), vb, { timeout: T(8000) }).catch(() => {})
+      const dur = await b.$eval(`${vb} .tk-voice-time`, (n) => n.textContent).catch(() => '')
+      ok(/^0:0[1-3]$/.test(dur), `the player knows how long it is, though a recorded webm does not say (${dur})`)
+      await tap(b.locator(`${vb} .tk-voice-play`))
+      const played = await b.waitForFunction((sel) => Number(document.querySelector(sel + ' .tk-voice-seek')?.value) > 0.2 && !!document.querySelector(sel)?.classList.contains('tk-playing'), vb, { timeout: T(8000) }).then(() => true, () => false)
+      const pos = await b.$eval(`${vb} .tk-voice-seek`, (n) => [n.value, n.max]).catch(() => [])
+      ok(played, `Play plays it: the position advances (${JSON.stringify(pos)})`)
+      const rates = []
+      for (let i = 0; i < 3; i++) { await tap(b.locator(`${vb} .tk-voice-rate`)); rates.push(await b.$eval(`${vb} .tk-voice-rate`, (n) => n.textContent).catch(() => '')) }
+      ok(rates.join() === '1.5×,2×,1×', `the speed button goes 1.5×, 2×, 1× (${rates})`)
+      const shape = await b.evaluate(() => ({ audioInDom: document.querySelectorAll('audio, video, iframe, object, embed').length, blobLinks: [...document.querySelectorAll('a[href]')].filter((x) => x.getAttribute('href').startsWith('blob:')).length, url: location.href }))
+      ok(shape.audioInDom === 0 && shape.blobLinks === 0 && b.frames().length === 1 && shape.url.endsWith('/invite18.html'),
+        `the sound is played by an <audio> outside the page: no frame, no element, no blob: link, no navigation (${JSON.stringify(shape)})`)
+
+      // Esc throws a recording away
+      const n1 = await count(a)
+      await tap(a.locator('#tkComposer .tk-mic'))
+      await a.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await a.waitForTimeout(600)
+      await a.keyboard.press('Escape')
+      await a.waitForTimeout(1200)
+      const gone = await a.evaluate(() => ({ strip: document.querySelector('#tkComposer .tk-rec')?.hidden !== false, pend: document.querySelectorAll('#tkPending .tk-pend').length, status: document.querySelector('#tkStatus').textContent }))
+      ok(await count(a) === n1 && gone.strip && gone.pend === 0 && gone.status === 'Recording discarded.', `Esc discards a recording: nothing is sent or queued (${JSON.stringify(gone)})`)
+
+      // a file NAMED .webm: played only if its bytes are audio; a hostile name is text
+      const real = Buffer.from(await a.evaluate(() => {
+        const f = window.bento.doc.channels[0].messages.findLast((m) => m.files?.length)?.files[0]
+        return f ? window.bento.doc.assets[f.key].split(',')[1] : ''
+      }), 'base64')
+      // what a composer attaches has its name made safe to save (no `<`), so
+      // the attached name carries entities; a raw `<` comes below, by the document
+      const evil = '&lt;img src=x onerror=window.pwnedVoice=1&gt; &amp; it.webm'
+      await a.setInputFiles('#tkFile', [
+        { name: evil, mimeType: 'audio/webm', buffer: Buffer.concat([real, Buffer.from([0])]) },
+        { name: 'clip.webm', mimeType: 'audio/webm', buffer: Buffer.from('<!doctype html><script>window.pwnedVoice=2</scr' + 'ipt><svg onload="window.pwnedVoice=3"></svg>') },
+      ])
+      await a.waitForFunction(() => document.querySelectorAll('#tkPending .tk-pend').length === 2, null, { timeout: T(8000) }).catch(() => {})
+      await a.press('#tkInput', 'Enter')
+      const two = await b.waitForFunction(() => {
+        const m = window.bento.doc.channels[0].messages.at(-1)
+        return m.files?.length === 2 && m.files.every((x) => window.bento.doc.assets?.[x.key]) && document.querySelectorAll('#tkList .tk-msg:last-child .tk-files > *').length === 2
+      }, null, { timeout: T(15000) }).then(() => true, () => false)
+      await b.waitForTimeout(300)
+      const hostile = await b.evaluate(() => {
+        const row = document.querySelector('#tkList .tk-msg:last-child')
+        return {
+          players: row.querySelectorAll('.tk-voice').length,
+          playerName: row.querySelector('.tk-voice .tk-voice-name')?.textContent ?? '',
+          downloads: [...row.querySelectorAll('.tk-file:not(.tk-voice) .tk-file-name')].map((n) => n.textContent),
+          img: document.querySelectorAll('#tkList img').length,
+          svg: row.querySelectorAll('svg:not([aria-hidden])').length,
+          pwned: window.pwnedVoice,
+        }
+      })
+      ok(two && hostile.players === 1 && hostile.downloads.join() === 'clip.webm',
+        `of two files named .webm, only the one whose bytes are audio is played; HTML named clip.webm is a download (${JSON.stringify(hostile)})`)
+      ok(hostile.playerName.startsWith(evil + ' · ') && hostile.img === 0 && hostile.svg === 0 && hostile.pwned === undefined && await a.evaluate(() => window.pwnedVoice) === undefined,
+        `a name made of entities is shown as typed, and nothing in either file ran (${hostile.playerName})`)
+      // a peer's document can name a file anything: a raw tag, on the player
+      const raw = '<img src=x onerror="window.pwnedVoice=4">.webm'
+      await a.evaluate((name) => { const d = window.bento.read(); const f = d.channels[0].messages.at(-1).files?.[0]; if (f) { f.name = name; window.bento.loadDoc(d) } }, raw)
+      await a.waitForFunction((name) => document.querySelector('#tkList .tk-msg:last-child .tk-voice-name')?.textContent.startsWith(name), raw, { timeout: T(5000) }).catch(() => {})
+      const rawShown = await a.evaluate(() => ({ name: document.querySelector('#tkList .tk-msg:last-child .tk-voice-name')?.textContent, label: document.querySelector('#tkList .tk-msg:last-child .tk-voice')?.getAttribute('aria-label'), img: document.querySelectorAll('#tkList img').length, pwned: window.pwnedVoice }))
+      ok(rawShown.name?.startsWith(raw) && rawShown.label === 'Voice message ' + raw && rawShown.img === 0 && rawShown.pwned === undefined,
+        `a raw tag as a voice message's name is text on the player and in its label (${JSON.stringify(rawShown)})`)
+
+      // a view-only copy can listen and cannot record
+      pages.set('/view18.html', await downloadOf(a, () => menuItem(a, 'Save a view-only copy…')))
+      const vc = await peer('viewer'), v = await openIn(vc, '/view18.html')
+      await v.waitForFunction(() => document.querySelectorAll('#tkList .tk-voice').length >= 2, null, { timeout: T(15000) }).catch(() => {})
+      const vo = await v.evaluate(() => ({ players: document.querySelectorAll('#tkList .tk-voice').length, mic: [...document.querySelectorAll('.tk-mic')].filter((n) => n.offsetParent !== null).length }))
+      ok(vo.players >= 2 && vo.mic === 0, `a view-only copy shows the players and no microphone (${JSON.stringify(vo)})`)
+      ok(aerr.length === 0 && berr.length === 0, `no page error on either side (${JSON.stringify([...aerr, ...berr])})`)
+      await vc.close(); await ac.close(); await bc.close()
+
+      // a sealed talk records the same, and its saved bytes hide the recording
+      const sc = await mb.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['microphone'] })
+      await sc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await sc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+      await sc.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
+      const s = await openIn(sc, '/fresh.html')
+      await s.click('#tkMark')
+      await s.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+      for (const i of [0, 1]) await s.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
+      await s.locator('.bkd-actions .tk-primary').click()
+      await s.waitForFunction(() => window.bento.sealed === true)
+      await tap(s.locator('#tkComposer .tk-mic'))
+      await s.waitForTimeout(1200)
+      await tap(s.locator('#tkComposer .tk-mic'))
+      const sealedSent = await s.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1).files?.[0]?.name?.startsWith('Voice message'), null, { timeout: T(8000) }).then(() => true, () => false)
+      const env = await s.evaluate(() => window.bento.serializeAuto())
+      ok(sealedSent && !env.includes('Voice message') && !env.includes('audio/webm') && !!await s.$('#tkList .tk-voice'), 'a sealed talk records and plays the same, and its saved file holds neither the recording nor its name')
+      await sc.close()
+
+      // a browser that records only mp4: the fallback is sent as .m4a and plays
+      const mc = await mb.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['microphone'] })
+      await mc.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await mc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+      await mc.addInitScript(() => {
+        localStorage.setItem('bento-author', 'Ana Example')
+        const real = MediaRecorder.isTypeSupported.bind(MediaRecorder)
+        MediaRecorder.isTypeSupported = (t) => !t.startsWith('audio/webm') && real(t)
+      })
+      const m = await openIn(mc, '/fresh.html')
+      await tap(m.locator('#tkComposer .tk-mic'))
+      await m.waitForTimeout(1500)
+      await tap(m.locator('#tkComposer .tk-mic'))
+      await m.waitForSelector('#tkList .tk-msg:last-child .tk-voice', { timeout: T(8000) }).catch(() => {})
+      const m4a = await m.evaluate(() => ({ name: window.bento.doc.channels[0].messages.at(-1).files?.[0]?.name, players: document.querySelectorAll('#tkList .tk-msg:last-child .tk-voice').length }))
+      await tap(m.locator('#tkList .tk-msg:last-child .tk-voice-play'))
+      const m4aPlays = await m.waitForFunction(() => Number(document.querySelector('#tkList .tk-msg:last-child .tk-voice-seek')?.value) > 0.2, null, { timeout: T(8000) }).then(() => true, () => false)
+      ok(/\.m4a$/.test(m4a.name ?? '') && m4a.players === 1 && m4aPlays, `where only mp4 can be recorded, the recording is an .m4a that is played: every track of it is sound (${JSON.stringify(m4a)})`)
+      await mc.close()
+    } finally { await mb.close() }
+  } else console.log('  (18 needs Chromium\'s fake microphone; not run under ' + ENGINE + ')')
+
+  // ---- 18b. a microphone that cannot be had says so ------------------------------------------------------
+  for (const [what, stub, says] of [
+    ['a refused microphone', () => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')) }, 'Microphone access was refused.'],
+    ['no microphone', () => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotFoundError')) }, 'No microphone was found.'],
+    ['a browser with no MediaRecorder', () => { delete window.MediaRecorder }, 'This browser cannot record audio.'],
+  ]) {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c.addInitScript(stub)
+    const x = await openIn(c, '/fresh.html')
+    const n = await x.evaluate(() => window.bento.doc.channels[0].messages.length)
+    await tap(x.locator('#tkComposer .tk-mic'))
+    await x.waitForFunction(() => document.querySelector('#tkStatus').textContent, null, { timeout: T(5000) }).catch(() => {})
+    const r = await x.evaluate(() => ({ status: document.querySelector('#tkStatus').textContent, strip: document.querySelector('#tkComposer .tk-rec')?.hidden !== false, n: window.bento.doc.channels[0].messages.length }))
+    ok(r.status.startsWith(says) && r.strip && r.n === n, `${what} says so, and nothing starts (${JSON.stringify(r)})`)
+    await c.close()
+  }
+
+  // ---- 43. a recording does not follow the reader elsewhere -----------------------------------------------
+  // Every stream getUserMedia hands out is kept, so "the microphone is let go"
+  // is read from the tracks themselves (readyState 'ended'), not from the UI.
+  if (ENGINE === 'chromium') {
+    const mb = await engine.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+    try {
+      const c = await mb.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['microphone'] })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+      await c.addInitScript(() => {
+        localStorage.setItem('bento-author', 'Ana Example')
+        window.__streams = []
+        const md = navigator.mediaDevices
+        const real = md?.getUserMedia?.bind(md)
+        if (real) md.getUserMedia = async (x) => { const st = await real(x); window.__streams.push(st); return st }
+      })
+      const x = await openIn(c, '/fresh.html')
+      const xerr = []
+      x.on('pageerror', (e) => xerr.push(e.message))
+      noMic = !(await x.locator('#tkComposer .tk-mic').count())
+      const first = await x.evaluate(() => window.bento.channel)
+      const second = await x.evaluate(() => window.bento.addChannel('elsewhere'))
+      await x.evaluate((id) => window.bento.open(id), first)
+      const filesIn = (id) => x.evaluate((ch) => window.bento.doc.channels.find((k) => k.id === ch).messages.filter((m) => m.files?.length).length, id)
+      const mic = () => x.evaluate(() => ({
+        opened: window.__streams.length,
+        live: window.__streams.flatMap((st) => st.getTracks()).filter((tr) => tr.readyState === 'live').length,
+      }))
+
+      // a recording in one channel, then the reader opens another
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1200)
+      const during = await mic()
+      await x.evaluate((id) => window.bento.open(id), second)
+      await x.waitForTimeout(800)
+      const after = await mic()
+      const ui = await x.evaluate(() => ({ recording: !!document.querySelector('#tkComposer.tk-recording'), strip: document.querySelector('#tkComposer .tk-rec')?.hidden, label: document.querySelector('#tkComposer .tk-mic')?.getAttribute('aria-label'), status: document.querySelector('#tkStatus').textContent }))
+      ok(during.opened === 1 && during.live > 0 && after.live === 0 && !ui.recording && ui.strip === true && ui.label === 'Record a voice message' && ui.status === 'Recording discarded.',
+        `opening another channel throws the recording away and lets the microphone go (${JSON.stringify({ during, after, ui })})`)
+      // the mic now starts a NEW recording here; the old one is not sent here
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForSelector('#tkComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1200)
+      await tap(x.locator('#tkComposer .tk-mic'))
+      await x.waitForFunction((id) => window.bento.doc.channels.find((k) => k.id === id).messages.some((m) => m.files?.length), second, { timeout: T(8000) }).catch(() => {})
+      const sent = { first: await filesIn(first), second: await filesIn(second), mic: await mic() }
+      ok(sent.first === 0 && sent.second === 1 && sent.mic.opened === 2 && sent.mic.live === 0,
+        `what is sent in the channel the reader went to is what was recorded there, once; the first recording went nowhere (${JSON.stringify(sent)})`)
+
+      // a recording in a thread, then the thread is closed
+      const root = await x.evaluate(() => window.bento.post('a thread to talk in'))
+      await x.evaluate((r) => window.bento.post('a reply', undefined, r), root)
+      await tap(x.locator('#tkList .tk-thread-link').last())
+      await x.waitForSelector('#tkThreadComposer .tk-mic', { state: 'visible', timeout: T(5000) }).catch(() => {})
+      await tap(x.locator('#tkThreadComposer .tk-mic'))
+      await x.waitForSelector('#tkThreadComposer .tk-rec:not([hidden])', { timeout: T(5000) }).catch(() => {})
+      await x.waitForTimeout(1000)
+      const inThread = await mic()
+      await tap(x.locator('#tkThreadClose'))
+      await x.waitForTimeout(800)
+      const closed = { mic: await mic(), recording: await x.evaluate(() => !!document.querySelector('#tkThreadComposer.tk-recording')), replies: await x.evaluate((r) => window.bento.thread(r).length, root) }
+      ok(inThread.opened === 3 && inThread.live > 0 && closed.mic.live === 0 && !closed.recording && closed.replies === 2,
+        `closing the thread throws its recording away: nothing listens out of sight, nothing is posted (${JSON.stringify({ inThread, closed })})`)
+      ok(xerr.length === 0, `no page error (${JSON.stringify(xerr)})`)
+      await c.close()
+    } finally { await mb.close() }
+  } else console.log('  (19 needs Chromium\'s fake microphone; not run under ' + ENGINE + ')')
 } finally {
   await browser.close()
   server.close()

@@ -126,3 +126,8 @@ below once a change is user-visible in a shipped file.
   Enter / Shift+Enter hint. The toolbar is one Tab stop; the arrow keys move
   along it. *Aa* hides it, for this reader. ↑ in a thread's
   empty composer edits your last reply there, as it already did in a channel.
+- Voice messages: a microphone button in each composer records up to five
+  minutes (clock and level meter; the button again sends, Esc or × discards)
+  and sends the recording as an ordinary file. Audio files whose first bytes
+  are webm, ogg, m4a, mp3 or wav get an inline player (play/pause, scrubber,
+  duration, 1×/1.5×/2×); video and SVG stay download-only. No format change.

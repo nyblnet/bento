@@ -46,6 +46,7 @@ a password (below), light and dark themes, a phone layout, translations
 `edit()`, `remove()`, `react()`, `poll()`, `vote()`, `addChannel()`, `thread()`, `markdown()`).
 Channels (create, rename, topic, star, archive, browse, delete), messages with a little markdown,
 replies, threads, @mentions, files, reactions, edit and delete of your own messages, unread marks, search
+replies, threads, @mentions, files, voice messages, reactions, edit and delete of your own messages, unread marks, search
 across the open talk, who is here now and who is typing, save and recovery,
 a password (below), light and dark themes, a phone layout, translations
 (below), and the scripting surface every bento app has (`window.bento`: `doc`, `read()`, `serialize()`, `loadDoc()`, `post()`,
@@ -78,10 +79,15 @@ a password (below), light and dark themes, a phone layout, translations
   - The bytes are in the document's asset pool, once per content; a message
     holds only a name and a pointer. Deleting the last message that carries a
     file drops its bytes.
-  - **Only an image is shown**, and what is an image is decided from its first
-    bytes (png, jpeg, gif, webp, avif), never from the name or type its sender
-    wrote. Everything else, SVG and HTML included, is a row with one action,
-    Download, saved as plain bytes under a name that cannot leave the folder.
+  - **Only an image is shown and only audio is played**, and what a file is
+    is decided from its first bytes, never from the name or type its sender
+    wrote: an image is png, jpeg, gif, webp or avif, in an `<img>`; audio is
+    webm (an EBML header whose DocType is `webm`), ogg, m4a (an `ftyp` with an
+    M4A/M4B brand, or whose every track is sound), mp3 (ID3 or a layer III frame) or wav, in a player. Both
+    come from a `blob:` URL of the bytes typed by what was found, which the
+    page never navigates to, frames or links. Everything else, SVG, HTML and
+    video included, is a row with one action, Download, saved as plain bytes
+    under a name that cannot leave the folder.
   - **A bento document is a card** with its app and title, read from its bytes
     as text, and it is download-only too. Shown in a frame or opened from a
     `blob:` URL it would run as this page, with this talk's keys and storage.
@@ -114,6 +120,18 @@ a password (below), light and dark themes, a phone layout, translations
   and is let go when the toast goes. Nothing new is stored in the talk.
   There is no undo of a send: a message other people may already have read is
   taken back by deleting it.
+- **Voice messages.** The microphone beside Send records (the browser asks
+  for the microphone first): a clock and a level meter run, the button
+  becomes Send, and × or Esc throws the recording away, as does going to
+  another channel or closing the thread it was made in (the microphone is
+  let go at once). At five minutes it sends by itself. The recording (webm/opus where the browser can, else m4a,
+  named `Voice message <date> <time>`) goes as an ordinary file of the
+  message, with whatever was typed: same limits, pool, live blob offload and
+  password as any file, and nothing new in the format. An audio file shows a
+  player: play/pause, a scrubber, its length, and 1×, 1.5× or 2×; one plays at
+  a time, and it keeps playing while the row is redrawn. A view-only copy has
+  no microphone. A refused or missing microphone, or a browser that cannot
+  record, says so.
 - **Pins.** Anyone who can write can pin or unpin any message from its
   controls. A pinned message is marked, and the channel header shows a count
   that opens the list, newest pin first. Pins are part of the talk, so everyone
@@ -604,6 +622,7 @@ node ../scripts/test-talk-import.ts         # history import: four exports, host
 node ../scripts/test-talk-preview.ts        # what the file's thumbnail is made of, and when it shows messages
 node ../scripts/test-talk-people.ts         # the People panel: ✓, roles, joined/left, as data
 node ../scripts/test-talk-private.ts        # a private talk holds nothing of the open one, and its own keys
+node ../scripts/test-talk-voice.ts          # what is played is decided from bytes; the recorder's type and name
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 node ../scripts/test-talk-scale.mjs         # 10,000 and 50,000 messages: times and budgets (about 25 s)

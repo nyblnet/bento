@@ -394,6 +394,34 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 }
 .tk-thumb:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .tk-thumb img { display: block; max-width: min(320px, 100%); max-height: 240px; min-width: 32px; min-height: 32px; object-fit: contain; }
+
+/* ————— voice messages (voice.ts) ————— */
+.tk-voice { gap: 8px; padding: 6px 8px; }
+.tk-voice-play { flex: none; border-radius: 50%; }
+.tk-playing .tk-voice-play { background: var(--accent); border-color: var(--accent); color: #3a2a00; }
+.tk-voice-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tk-voice-seek { width: 100%; margin: 0; accent-color: var(--accent); }
+.tk-voice-words { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.tk-voice-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tk-voice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-voice-rate { flex: none; min-width: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tk-rec {
+  flex: 1; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--field);
+}
+.tk-rec[hidden] { display: none; }
+.tk-rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: tk-rec-blink 1.2s ease-in-out infinite; }
+@keyframes tk-rec-blink { 50% { opacity: 0.35; } }
+.tk-rec-time { flex: none; font-variant-numeric: tabular-nums; font-size: 13px; }
+/* blocks, so the width written each frame moves pixels (CLAUDE.md) */
+.tk-rec-meter { flex: 1; display: block; height: 6px; border-radius: 3px; background: var(--chrome-2); overflow: hidden; }
+.tk-rec-fill { display: block; height: 100%; width: 0; background: var(--good); transition: width 0.08s linear; }
+.tk-composer .tk-rec .tk-btn { min-height: 30px; min-width: 30px; border-color: transparent; background: none; }
+.tk-recording > textarea, .tk-recording > .tk-clip, .tk-recording > button[type="submit"] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tk-rec-dot { animation: none; }
+  .tk-rec-fill { transition: none; }
+}
 .tk-zoom { display: grid; place-items: center; min-width: min(380px, 80vw); }
 .tk-zoom img { max-width: min(80vw, 900px); max-height: 70vh; object-fit: contain; }
 

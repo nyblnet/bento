@@ -35,6 +35,7 @@ import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestio
 import { openImport, importBadge } from './importui.ts'
 import { Sidebar } from './sidebar.ts'
 import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
+import { labelVoice, wireVoice } from './voice.ts'
 import type { Store } from './store.ts'
 import type { ViewActions } from './commands.ts'
 import { Attention, wireJumps } from './attentionui.ts'
@@ -531,6 +532,7 @@ export class View {
       clip.setAttribute('aria-label', t('Attach files'))
     }
     for (const b of this.root.querySelectorAll<HTMLElement>('.tk-emoji-btn')) this.emo.label(b)
+    labelVoice()
   }
 
   // ───────────────────────────────────────────────────────────── attaching
@@ -552,6 +554,14 @@ export class View {
     clip.onclick = () => pick.click()
     pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files) }
     form.prepend(clip, pick)
+    // the microphone: a recording is sent as a file of this composer (voice.ts)
+    wireVoice(form, {
+      attach: async (file) => { const n = this.pend.get(input)?.length ?? 0; await this.addFiles(input, [file]); return (this.pend.get(input)?.length ?? 0) > n },
+      send: () => form.requestSubmit(),
+      say: (text) => this.status(text),
+      canWrite: () => !this.store.readOnly,
+      where: () => id === 'tk' ? `${this.store.doc.docId} ${this.store.channelId}` : this.threadId && `${this.store.doc.docId} ${this.threadId}`,
+    })
     // a pasted picture is attached; pasted TEXT stays text, even when the
     // clipboard also holds a picture of it (a spreadsheet's cells do)
     input.addEventListener('paste', (e) => {
