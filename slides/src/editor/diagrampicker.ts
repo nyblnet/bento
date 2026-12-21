@@ -84,8 +84,12 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
     const name = document.createElement('span')
     name.className = 'ed-diagrampick-name'
     name.textContent = kindName(kind)
+    // how many items this kind will draw: the field asks, each kind clamps
+    // to its own range (a Venn stops at 3, a matrix is always 4)
+    const many = document.createElement('span')
+    many.className = 'ed-diagrampick-n'
     b.title = kindName(kind)
-    b.append(thumb, name)
+    b.append(thumb, name, many)
     b.addEventListener('click', () => insert(kind))
     grid.appendChild(b)
     return b
@@ -99,18 +103,25 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
     const { width: w, height: h } = doc.size
     const box = { x: w * 0.07, y: h * 0.1, w: w * 0.86, h: h * 0.8 }
     const n = Number(count.value) || lastCount
+    // as wide as a tile's content box allows (a 320px phone has less than 112)
+    const cs = getComputedStyle(tiles[0])
+    const inner = tiles[0].clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const tw = Math.max(48, Math.min(112, Math.floor(inner) || 112))
     for (const tile of tiles) {
       const kind = tile.dataset.kind as DiagramKind
+      const items = clampCount(kind, n)
       const elements = generateDiagram({
-        kind, count: clampCount(kind, n), base: 'dgprev-' + kind, box, doc,
+        kind, count: items, base: 'dgprev-' + kind, box, doc,
         background: store.slide.background, mirror: isRtl(), labels: [],
+        // drawn ~10× down: hairline arrows, axes and dots need the weight
+        bold: (w / tw) * 0.4,
       })
       // labels are too small to read here: the shapes are the preview
       const slide = emptySlide({ id: 'dgprev', background: store.slide.background, elements: elements.filter((e) => e.type !== 'text') })
-      tile.querySelector('.ed-diagrampick-thumb')!.replaceChildren(renderThumbnail(slide, doc, 112))
+      tile.querySelector('.ed-diagrampick-thumb')!.replaceChildren(renderThumbnail(slide, doc, tw))
+      tile.querySelector('.ed-diagrampick-n')!.textContent = String(items)
     }
   }
-  drawPreviews()
 
   const setCount = (n: number) => {
     const v = Math.max(MIN, Math.min(MAX, Math.round(n)))
@@ -129,6 +140,7 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
   const close = (refocus: boolean) => {
     pick.remove()
     document.removeEventListener('pointerdown', outside, true)
+    window.removeEventListener('resize', place)
     if (refocus && anchor?.isConnected && anchor.getClientRects().length) anchor.focus()
   }
   const insert = (kind: DiagramKind) => {
@@ -181,22 +193,28 @@ export function openDiagramPicker(o: { store: Store; anchor: HTMLElement | null;
 
   // Under the opener, at its inline-start edge; centred under the bar when
   // there is none on screen (⌘K, or the phone ＋ menu that has closed).
+  // Placed again whenever the window resizes, so it never strands off-screen.
   document.body.appendChild(pick)
-  const barBottom = document.querySelector('.ed-topbar')?.getBoundingClientRect().bottom ?? 56
-  pick.style.maxHeight = `${Math.max(160, window.innerHeight - barBottom - 16)}px`
-  const pw = pick.offsetWidth
-  const r = anchor?.getBoundingClientRect()
-  const shown = !!r && (r.width > 0 || r.height > 0)
-  let left: number, top: number
-  if (shown) {
-    left = isRtl() ? r!.right - pw : r!.left
-    top = r!.bottom + 6
-  } else {
-    left = (window.innerWidth - pw) / 2
-    top = barBottom + 6
+  drawPreviews()
+  function place() {
+    const barBottom = document.querySelector('.ed-topbar')?.getBoundingClientRect().bottom ?? 56
+    pick.style.maxHeight = `${Math.max(160, window.innerHeight - barBottom - 16)}px`
+    const pw = pick.offsetWidth
+    const r = anchor?.getBoundingClientRect()
+    const shown = !!r && (r.width > 0 || r.height > 0)
+    let left: number, top: number
+    if (shown) {
+      left = isRtl() ? r!.right - pw : r!.left
+      top = r!.bottom + 6
+    } else {
+      left = (window.innerWidth - pw) / 2
+      top = barBottom + 6
+    }
+    pick.style.left = `${Math.max(8, Math.min(left, window.innerWidth - pw - 8))}px`
+    pick.style.top = `${Math.max(8, Math.min(top, window.innerHeight - pick.offsetHeight - 8))}px`
   }
-  pick.style.left = `${Math.max(8, Math.min(left, window.innerWidth - pw - 8))}px`
-  pick.style.top = `${Math.max(8, Math.min(top, window.innerHeight - pick.offsetHeight - 8))}px`
+  place()
+  window.addEventListener('resize', place)
 
   setTimeout(() => document.addEventListener('pointerdown', outside, true))
   o.signal?.addEventListener('abort', () => close(false), { once: true })

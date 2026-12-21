@@ -1705,6 +1705,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   gap: 8px;
 }
 .ed-diagrampick-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1724,6 +1725,22 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 .ed-diagrampick-item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-color: var(--accent); }
 .ed-diagrampick-thumb { max-width: 100%; overflow: hidden; border-radius: 4px; line-height: 0; box-shadow: 0 0 0 1px var(--line); }
 .ed-diagrampick-thumb .bento-thumb-surface { max-width: 100%; }
+/* the item count this kind draws (each kind clamps the field to its range) */
+.ed-diagrampick-n {
+  position: absolute;
+  inset-block-start: -7px;
+  inset-inline-end: -7px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
 .ed-diagrampick-name {
   max-width: 100%;
   font-size: 11px;

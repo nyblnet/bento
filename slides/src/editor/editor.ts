@@ -2296,8 +2296,6 @@ export class Editor {
 
   // --- layouts ---------------------------------------------------------------
 
-  /** Layout popover. Serves three flows: the New-slide button, the
-   *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
   /** Insert ▸ Diagram (diagrampicker.ts): under its button, or centred under
    *  the bar when that is folded into the phone ＋ menu or ⌘K opened it. */
   private openDiagrams() {
@@ -2311,6 +2309,8 @@ export class Editor {
     })
   }
 
+  /** Layout popover. Serves three flows: the New-slide button, the
+   *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
   private openLayoutPicker(
     anchor: HTMLElement,
     action: { kind: 'insert'; at: number } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },

@@ -10,6 +10,9 @@
 //   1. Shape: one group (groupId = base, a groupName), ids unique and all
 //      `${base}-…`, the member count each kind promises, every box inside the
 //      diagram's box and the slide, no NaN anywhere.
+//      On 16:9, 4:3, A4 portrait, 9:16 and square slides no two nodes
+//      collide (chevrons and Venn circles overlap by design), every member
+//      stays in the box and no label drops below 12px.
 //   2. Ids are the design: the same options give the same output; one more
 //      item keeps every id it had; node i and label i keep their ids across a
 //      change of kind; a duplicated slide regenerated with one more item
@@ -42,7 +45,7 @@ import { Store } from '../slides/src/store.ts'
 // without it the rig fails on the missing file by name, not at bundle time.
 const mod: typeof import('../slides/src/diagrams.ts') =
   await import(pathToFileURL(resolve(process.cwd(), 'slides/src/diagrams.ts')).href)
-const { DIAGRAM_KINDS, clampCount, diagramBox, generateDiagram, insertDiagram, contrast } = mod
+const { DIAGRAM_KINDS, clampCount, diagramBox, generateDiagram, insertDiagram, contrast, over, VENN_OPACITY } = mod
 type Kind = (typeof DIAGRAM_KINDS)[number]['kind']
 
 let checks = 0
@@ -57,6 +60,9 @@ const canon = (v: unknown): string => {
   return '{' + Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canon(o[k])).join(',') + '}'
 }
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+/** a document's content: canon without `modified`, which every commit (and
+ *  so every undo) restamps to the current millisecond */
+const content = (d: BentoDoc): string => canon({ ...d, modified: undefined })
 
 function deck(theme?: Partial<BentoDoc['theme']>, palette?: BentoDoc['theme']['palette']): BentoDoc {
   const d = newDoc()
@@ -141,6 +147,39 @@ console.log('\n1. every kind at every count is one well-formed group\n')
   ok(ol.length === 3 && ol.every((l) => l.shape === 'line' && l.from!.el === 'dg-test-1-n0' && l.from!.side === 'bottom' && l.to!.side === 'top'), 'an org chart’s lines run from the root’s bottom to each child’s top')
 }
 
+console.log('\n1b. on every slide shape, nodes never collide and labels stay readable\n')
+{
+  // process chevrons nest into each other and Venn circles overlap by design
+  const separate = (kind: Kind) => kind !== 'process' && kind !== 'venn'
+  for (const size of [{ width: 1280, height: 720 }, { width: 1024, height: 768 }, { width: 794, height: 1123 }, { width: 720, height: 1280 }, { width: 1080, height: 1080 }]) {
+    const doc = deck()
+    doc.size = size
+    const box = diagramBox(size)
+    const hits: string[] = []
+    const out: string[] = []
+    const small: string[] = []
+    for (const { kind, min, max } of DIAGRAM_KINDS) {
+      for (let n = min; n <= max; n++) {
+        const els = gen(doc, kind, n)
+        const nodes = els.filter((e) => /-n\d+$/.test(e.id))
+        if (separate(kind)) for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i], b = nodes[j]
+          if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) hits.push(`${kind}/${n} ${a.id.slice(-2)}×${b.id.slice(-2)}`)
+        }
+        for (const e of els) {
+          if (e.type === 'shape' && (e as ShapeElement).shape === 'line') continue
+          if (e.x < box.x - 1 || e.y < box.y - 1 || e.x + e.w > box.x + box.w + 1 || e.y + e.h > box.y + box.h + 1) out.push(`${kind}/${n} ${e.id}`)
+          if (e.type === 'text' && (e as TextElement).fontSize! < 12) small.push(`${kind}/${n} ${(e as TextElement).fontSize}px`)
+        }
+      }
+    }
+    const tag = `${size.width}×${size.height}`
+    ok(hits.length === 0, `${tag}: no two nodes overlap${hits.length ? ' — ' + hits.slice(0, 5).join('; ') : ''}`)
+    ok(out.length === 0, `${tag}: every member inside the diagram's box${out.length ? ' — ' + out.slice(0, 5).join('; ') : ''}`)
+    ok(small.length === 0, `${tag}: no label below 12px${small.length ? ' — ' + small.slice(0, 5).join('; ') : ''}`)
+  }
+}
+
 console.log('\n2. ids are stable, so a diagram morphs\n')
 {
   const doc = deck()
@@ -201,7 +240,9 @@ console.log('\n3. colours are the palette’s\n')
           const t = e as TextElement
           // the label's ground: its node, or the slide for labels beside the shape
           const node = byId.get(e.id.replace(/-t(\d+)$/, '-n$1')) as ShapeElement | undefined
-          const ground = kind === 'timeline' || !node ? doc.slides[0].background : node.fill
+          // (a translucent node is composited over the slide: that is what the label sits on)
+          const ground = kind === 'timeline' || !node ? doc.slides[0].background
+            : node.opacity < 1 ? over(node.fill, doc.slides[0].background, node.opacity) : node.fill
           const best = Math.max(contrast(pal.tx1, ground), contrast(pal.bg1, ground))
           const c = contrast(t.color, ground)
           if (c + 1e-9 < best) bad.push(`${kind}/${n} ${e.id}: ink ${t.color} is not the better of Text 1 / Background 1 on ${ground}`)
@@ -211,6 +252,14 @@ console.log('\n3. colours are the palette’s\n')
     }
     ok(bad.length === 0, `${name}: every literal is its ref’s colour, and ink is the better of Text 1 / Background 1${bad.length ? ' — ' + bad.slice(0, 4).join('; ') : ''}`)
     ok(weak.length === 0, `${name}: every label reads at 3:1 or better${weak.length ? ' — ' + weak.slice(0, 4).join('; ') : ''}`)
+  }
+  for (const [name, doc] of [palettes[0], palettes[1]]) {
+    const cols = gen(doc, 'columns', 4)
+    const panels = cols.filter((e) => /-p\d+$/.test(e.id))
+    ok(panels.length === 4 && panels.every((p) => {
+      const head = cols.find((e) => e.id === p.id.replace(/-p(\d+)$/, '-n$1'))!
+      return p.themeRefs?.fill === head.themeRefs?.fill && p.opacity > 0 && p.opacity <= 0.25
+    }), `${name}: comparison panels are a faint wash of their column's own colour (${panels.map((p) => p.opacity)})`)
   }
   const six = palettes[3][1]
   const fills = gen(six, 'process', 6).filter((e) => e.type === 'shape').map((e) => e.themeRefs!.fill)
@@ -289,7 +338,7 @@ console.log('\n8. through the Store\n')
   const doc = deck()
   doc.slides[0].elements.push({ id: 'keep', type: 'shape', shape: 'rect', x: 10, y: 10, w: 50, h: 50, rotation: 0, opacity: 1, fill: '#123456', stroke: 'transparent', strokeWidth: 0, radius: 0 })
   const store = new Store(doc)
-  const before = canon(store.doc)
+  const before = content(store.doc)
   const depth = (store as unknown as { undoStack: unknown[] }).undoStack.length
   const els = insertDiagram(store, { kind: 'process', count: 4, labels: ['a', 'b', 'c', 'd'], name: 'Process' })
   ok(!!els && els.length === 8 && store.slide.elements.length === 9, `insert adds the diagram (${els?.length} members)`)
@@ -297,7 +346,7 @@ console.log('\n8. through the Store\n')
   ok(json(store.selection) === json(els?.map((e) => e.id)), 'the selection is the diagram')
   ok((store as unknown as { undoStack: unknown[] }).undoStack.length === depth + 1, 'one undo step')
   store.undo()
-  ok(canon(store.doc) === before, 'one undo restores the exact prior document')
+  ok(content(store.doc) === before, 'one undo restores the exact prior document')
   store.redo()
   ok(store.slide.elements.length === 9 && store.slide.elements.slice(1).every((e) => e.groupId === els![0].groupId), 'redo brings it back')
   const again = insertDiagram(store, { kind: 'process', count: 4 })

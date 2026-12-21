@@ -18686,9 +18686,13 @@ and its mutant rig.
 - **The id scheme is the contract.** `groupId` is a `dg-…` base from `uid('dg')`; members are
   `${base}-n{i}` (node), `-t{i}` (label), `-c{i}` (connector), `-p{i}` (an extra per-item shape) and `-axis`.
   The generators keep ids stable across a count change (n → n+1 keeps 0..n-1) and keep `n{i}`/`t{i}` across a
-  change of kind, which is what lets a duplicated, regenerated slide morph (morph pairs by `morphKey`).
+  change of kind, which is what lets a duplicated, regenerated slide morph (morph pairs by `morphKey`). Today
+  only a fresh insert calls the generators (always a new base); regenerating a diagram in place ("Change
+  diagram…", one more item) is a follow-up, and it must reuse the diagram's base so these ids hold.
 - **Colours are palette refs** whose literal is exactly `resolveRef(token, paletteOf(doc))`, with no alpha colours,
-  so derive() after an insert changes nothing and a theme or palette change restyles a diagram.
+  so derive() after an insert changes nothing and a theme or palette change restyles a diagram. Translucency
+  (Venn circles, comparison-column panels) is element `opacity`, and a label's ink is chosen against the
+  translucent fill composited over the slide.
 - **The tension, named.** Anything else that generates diagrams (the outline-to-deck generator, the assistant, a
   future `window.bento` scripting entry or a compact-form macro) uses diagrams.ts rather than inventing another
   id scheme; two schemes would stop diagrams from different sources pairing in a morph. A copy made by ⌘D or

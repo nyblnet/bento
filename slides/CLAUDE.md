@@ -426,9 +426,12 @@ anim, charts, i18n, sync), shared by every app.
   `groupId` = a `dg-…` base (model.uid) and a `groupName`; member ids are
   `${base}-n{i}` node, `-t{i}` label, `-c{i}` connector, `-p{i}` extra panel,
   `-axis`. Same base + one more item keeps every id, and n{i}/t{i} survive a
-  change of kind, so a duplicated slide regenerated morphs. Colours are palette
-  refs whose literal is exactly `resolveRef` (no alpha colours — Venn uses
-  element opacity), so derive() after an insert is a fixed point; connectors
+  change of kind, so a regenerated copy morphs (no UI regenerates yet: insert
+  always mints a new base). Colours are palette refs whose literal is exactly
+  `resolveRef` (no alpha colours — Venn circles and column panels use element
+  opacity, and ink is judged on the composite), so derive() after an insert is
+  a fixed point; sizes scale by slide AREA (portrait text stays readable) and
+  the rig checks five slide shapes for node overlap; connectors
   are routed before return. One store.commit per insert. The picker is
   body-mounted (hard-won #9/#10); previews use `dgprev-` ids (hard-won #3).
   Rigs: `test-slides-diagrams.ts` (rules), `-browser.mjs` (the real flow).

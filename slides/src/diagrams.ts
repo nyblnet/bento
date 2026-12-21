@@ -77,6 +77,9 @@ export interface DiagramOpts {
   mirror?: boolean
   /** the group's name in Layers */
   name?: string
+  /** thicker strokes and dots, for a picker preview that is drawn ~10× down
+   *  (never set on an inserted diagram) */
+  bold?: number
 }
 
 // --- colour ------------------------------------------------------------------
@@ -89,6 +92,21 @@ function luminance(c: string): number | null {
   const lin = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
   const n = parseInt(s, 16)
   return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+}
+
+/** `fg` at opacity `a` painted over `bg`, as one opaque hex colour (`fg` when
+ *  either is not a hex colour): what a label on a translucent shape sits on. */
+export function over(fg: string, bg: string, a: number): string {
+  const hex = (c: string) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(c.trim()) ?? /#([0-9a-f]{6})/i.exec(c)
+    if (!m) return null
+    const s = m[1].length === 3 ? m[1].split('').map((x) => x + x).join('') : m[1]
+    const n = parseInt(s, 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const f = hex(fg), b = hex(bg)
+  if (!f || !b) return fg
+  return '#' + f.map((v, i) => Math.round(v * a + b[i] * (1 - a)).toString(16).padStart(2, '0')).join('')
 }
 
 /** WCAG contrast ratio of two colours (1 when either is not a hex colour). */
@@ -110,15 +128,13 @@ function inkOn(under: string, pal: Palette): Paint {
 
 /** The fill of item i of n: the deck's own accents in turn when it sets more
  *  than one, else a lightness ramp on accent 1 (darker → lighter, so ordered
- *  kinds read as a progression). `lift` is a fixed tint of the same slot
- *  instead (column panels). */
-function itemPaint(doc: BentoDoc, pal: Palette, i: number, n: number, lift = 0): Paint {
+ *  kinds read as a progression). */
+function itemPaint(doc: BentoDoc, pal: Palette, i: number, n: number): Paint {
   const accents = (['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'] as const).filter((s) => slotIsSet(doc, s))
   let slot: PaletteSlot = 'accent1'
   let shift = 0
   if (accents.length > 1) slot = accents[i % accents.length]
   else shift = n > 1 ? Math.round(-20 + (60 * i) / (n - 1)) : 0
-  if (lift) shift = lift
   return paintOf(formatThemeRef({ slot, shift }), pal)
 }
 
@@ -137,6 +153,8 @@ interface Ctx {
   /** the slide-size scale: 1 at 1280 wide */
   k: number
   font: number
+  /** stroke and dot multiplier (DiagramOpts.bold) */
+  bold: number
   common: { rotation: number; opacity: number; groupId: string; groupName: string }
 }
 
@@ -190,7 +208,7 @@ function curveEl(c: Ctx, id: string, a: Pt, mid: Pt, b: Pt, ink: Paint, from: st
     id: `${c.o.base}-${id}`, type: 'shape', shape: 'path',
     x: r2(x), y: r2(y), w: r2(w), h: r2(h),
     ...c.common,
-    fill: 'transparent', stroke: ink.literal, strokeWidth: r2(3 * c.k), radius: 0,
+    fill: 'transparent', stroke: ink.literal, strokeWidth: r2(3 * c.k * c.bold), radius: 0,
     d: anchorsToPath(pts.map((p) => ({ x: p.x - x, y: p.y - y }))), pathBox: [0, 0, r2(w), r2(h)],
     lineEnd: 'arrow',
     from: { el: `${c.o.base}-${from}`, side: 'auto' }, to: { el: `${c.o.base}-${to}`, side: 'auto' },
@@ -200,7 +218,7 @@ function curveEl(c: Ctx, id: string, a: Pt, mid: Pt, b: Pt, ink: Paint, from: st
 
 /** A straight line shape; a line's colour is its `fill`. */
 function lineEl(c: Ctx, id: string, a: Pt, b: Pt, ink: Paint, extra: Partial<ShapeElement> = {}): ShapeElement {
-  const el = shapeEl(c, id, 'line', { x: 0, y: 0, w: 1, h: 4 * c.k }, ink, { strokeWidth: r2(3 * c.k), ...extra })
+  const el = shapeEl(c, id, 'line', { x: 0, y: 0, w: 1, h: 4 * c.k }, ink, { strokeWidth: r2(3 * c.k * c.bold), ...extra })
   setLineEndpoints(el, a, b)
   el.x = r2(el.x); el.y = r2(el.y); el.w = r2(el.w); el.h = r2(el.h); el.rotation = r2(el.rotation)
   return el
@@ -237,14 +255,30 @@ const process: Gen = (c) => {
 const cycle: Gen = (c) => {
   const { box } = c.o, n = c.n
   const q = 0.62 * Math.sin(Math.PI / n)
-  const s = Math.min(box.h * 0.3, (q * box.h) / (1 + q))
-  const nw = s * 1.45
-  const ry = box.h / 2 - s / 2, rx = Math.min(box.w / 2 - nw / 2, ry * 1.5)
+  // the node height starts from the box height (and its width from the box
+  // width, which binds on a portrait slide) ...
+  let s = Math.min(box.h * 0.3, (q * box.h) / (1 + q), (box.w * 0.32) / 1.45)
+  let nw = 0, rx = 0, ry = 0
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2
   const dir = c.o.mirror ? -1 : 1
   const at = (i: number) => {
     const th = -Math.PI / 2 + dir * (2 * Math.PI * i) / n
     return { x: cx + Math.cos(th) * rx, y: cy + Math.sin(th) * ry }
+  }
+  // ... then shrinks until no two nodes touch: a narrow ring (9:16, A4
+  // portrait) packs its nodes closer than the height alone allows for
+  const clear = 12 * c.k
+  for (let tries = 0; tries < 60; tries++) {
+    nw = s * 1.45
+    ry = box.h / 2 - s / 2
+    rx = Math.min(box.w / 2 - nw / 2, ry * 1.5)
+    let hit = false
+    for (let i = 0; i < n && !hit; i++) for (let j = i + 1; j < n && !hit; j++) {
+      const a = at(i), b = at(j)
+      hit = Math.abs(a.x - b.x) < nw + clear && Math.abs(a.y - b.y) < s + clear
+    }
+    if (!hit) break
+    s *= 0.94
   }
   c.font = fontFor(c, nw, s)
   const back: SlideElement[] = [], links: SlideElement[] = [], labels: SlideElement[] = []
@@ -273,7 +307,7 @@ const timeline: Gen = (c) => {
   const { box } = c.o, n = c.n
   const ink = inkOn(c.o.background, c.pal)
   const ay = box.y + box.h / 2
-  const dot = 28 * c.k
+  const dot = 28 * c.k * Math.min(c.bold, 2.5)
   const slot = box.w / n
   const lw = Math.min(slot * 1.8, box.w), lh = Math.min(box.h / 2 - dot - 12 * c.k, 110 * c.k)
   c.font = fontFor(c, slot * 1.6, lh)
@@ -344,15 +378,16 @@ const columns: Gen = (c) => {
   const cw = (box.w - (n - 1) * gap) / n
   const hh = Math.min(76 * c.k, box.h * 0.22)
   const rad = r2(12 * c.k)
-  // the panels are a quiet tint of their column's colour: light on a light
-  // slide, deep on a dark one
-  const tint = (luminance(c.o.background) ?? 1) < 0.18 ? -70 : 80
+  // the panels are a quiet wash of their column's own colour over the slide:
+  // element opacity, not a lightness shift, so on a dark slide they stay a
+  // dim tint of the accent instead of turning into a deep saturated block
+  const wash = (luminance(c.o.background) ?? 1) < 0.18 ? 0.16 : 0.14
   c.font = fontFor(c, cw, hh * 1.25)
   const back: SlideElement[] = [], labels: SlideElement[] = []
   for (let i = 0; i < n; i++) {
     const x = mx(c, i * (cw + gap), cw)
     const paint = itemPaint(c.o.doc, c.pal, i, n)
-    back.push(shapeEl(c, `p${i}`, 'rect', { x, y: box.y, w: cw, h: box.h }, itemPaint(c.o.doc, c.pal, i, n, tint), { radius: rad }))
+    back.push(shapeEl(c, `p${i}`, 'rect', { x, y: box.y, w: cw, h: box.h }, paint, { radius: rad, opacity: wash }))
     back.push(shapeEl(c, `n${i}`, 'rect', { x, y: box.y, w: cw, h: hh }, paint, { radius: rad, radii: [rad, rad, 0, 0] }))
     labels.push(label(c, i, { x: x + 12 * c.k, y: box.y, w: cw - 24 * c.k, h: hh }, inkOn(paint.literal, c.pal)))
   }
@@ -390,6 +425,9 @@ const org: Gen = (c) => {
   return { back, links, labels }
 }
 
+/** A Venn circle's element opacity, so the overlaps show. */
+export const VENN_OPACITY = 0.72
+
 const venn: Gen = (c) => {
   const { box } = c.o, n = c.n
   const step = 0.7 // centre distance, in diameters: circles overlap by 30%
@@ -410,11 +448,13 @@ const venn: Gen = (c) => {
   for (let i = 0; i < n; i++) {
     const p = centres[i]
     const paint = itemPaint(c.o.doc, c.pal, i, n)
-    back.push(shapeEl(c, `n${i}`, 'ellipse', { x: p.x - d / 2, y: p.y - d / 2, w: d, h: d }, paint, { opacity: 0.72 }))
+    back.push(shapeEl(c, `n${i}`, 'ellipse', { x: p.x - d / 2, y: p.y - d / 2, w: d, h: d }, paint, { opacity: VENN_OPACITY }))
     // in the part of the circle no other circle covers: away from the centroid
     const vx = p.x - gx, vy = p.y - gy, len = Math.hypot(vx, vy) || 1
     const q = { x: p.x + (vx / len) * d * 0.2, y: p.y + (vy / len) * d * 0.2 }
-    labels.push(label(c, i, { x: q.x - lw / 2, y: q.y - lh / 2, w: lw, h: lh }, inkOn(paint.literal, c.pal)))
+    // the ink is judged against what the label actually sits on: the
+    // translucent circle composited over the slide, not the opaque accent
+    labels.push(label(c, i, { x: q.x - lw / 2, y: q.y - lh / 2, w: lw, h: lh }, inkOn(over(paint.literal, c.o.background, VENN_OPACITY), c.pal)))
   }
   return { back, links: [], labels }
 }
@@ -429,9 +469,11 @@ const GENERATORS: Record<DiagramKind, Gen> = {
  */
 export function generateDiagram(o: DiagramOpts): SlideElement[] {
   const n = clampCount(o.kind, o.count)
-  const k = (o.doc.size?.width || 1280) / 1280
+  // the scale goes by area, not width: a 720×1280 portrait slide is as big
+  // as a 1280×720 one, and its text should be too
+  const k = Math.sqrt(((o.doc.size?.width || 1280) * (o.doc.size?.height || 720)) / (1280 * 720))
   const c: Ctx = {
-    o, n, k, pal: paletteOf(o.doc), font: 20,
+    o, n, k, pal: paletteOf(o.doc), font: 20, bold: o.bold && o.bold > 0 ? o.bold : 1,
     common: { rotation: 0, opacity: 1, groupId: o.base, groupName: o.name || o.kind },
   }
   const { back, links, labels } = GENERATORS[o.kind](c)
