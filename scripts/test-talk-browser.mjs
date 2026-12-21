@@ -1657,7 +1657,7 @@ try {
     const hitIds = () => s.$$eval('#tkList .tk-hit', (ns) => ns.map((n) => n.dataset.id).sort().join())
     const query = async (q) => {
       await s.fill('#tkSearch', q)
-      await s.waitForFunction(() => !!document.querySelector('#tkList .tk-search-head'))
+      await s.waitForFunction(() => !!document.querySelector('#tkList .tk-search-head'), null, { timeout: 3000 }).catch(() => {})
       return hitIds()
     }
 
@@ -1665,8 +1665,9 @@ try {
     const tips = await s.$eval('#tkSearchTips', (n) => [...n.querySelectorAll('.tk-search-chip')].map((b) => b.textContent)).catch(() => [])
     ok(tips.includes('from:') && tips.includes('in:#') && tips.includes('has:file') && tips.includes('before:') && tips.includes('after:'),
       `the focused, empty search box offers the filters (${tips.join(' ')})`)
-    await s.locator('#tkSearchTips .tk-search-chip', { hasText: 'has:file' }).click()
-    await s.waitForSelector('#tkList .tk-hit')
+    // short waits, caught: on a build without the feature these rows go red, they do not hang
+    await s.locator('#tkSearchTips .tk-search-chip', { hasText: 'has:file' }).click({ timeout: 3000 }).catch(() => {})
+    await s.waitForSelector('#tkList .tk-hit', { timeout: 3000 }).catch(() => {})
     ok(await s.$eval('#tkSearch', (n) => n.value) === 'has:file ' && await hitIds() === 's4', `a chip writes its filter into the box and searches: has:file finds the message with a file (${await hitIds()})`)
     ok(await s.evaluate(() => !document.getElementById('tkSearchTips')), 'and the hints give way to the results')
 
@@ -1679,7 +1680,7 @@ try {
     ok(await query('cafe') === 'd2', 'an unaccented word finds the accented one')
 
     await query('numbers')
-    const groups = await s.$$eval('#tkList .tk-search-group', (gs) => gs.map((g) => ({ ch: g.querySelector('.tk-search-ch').textContent, days: g.querySelectorAll('.tk-day').length, hits: g.querySelectorAll('.tk-hit').length })))
+    const groups = await s.$$eval('#tkList .tk-search-group', (gs) => gs.map((g) => ({ ch: g.querySelector('.tk-search-ch')?.textContent, days: g.querySelectorAll('.tk-day').length, hits: g.querySelectorAll('.tk-hit').length })))
     ok(groups.length === 2 && groups[0].ch === '#design' && groups[1].ch === '#general' && groups[1].days === 1 && groups[1].hits === 2 && groups[0].days === 1,
       `results are grouped by channel (newest first) and by day (${JSON.stringify(groups)})`)
     const marks = await s.$$eval('#tkList .tk-hit mark.tk-hl', (ms) => ms.map((m) => m.textContent))
@@ -1700,7 +1701,7 @@ try {
       `markup in a hit's text and name is shown as text, makes no element and runs nothing (img ${hostile.img})`)
     ok(hostile.mark.join() === 'needle' && hostile.onlyText, 'and the highlight around it holds only text')
     await query('(?<=x)[a-')
-    ok(await s.$eval('#tkList .tk-search-head', (n) => n.textContent.includes('Nothing found')), 'a query that looks like a pattern is searched as characters, and finds nothing')
+    ok(await s.$eval('#tkList .tk-search-head', (n) => n.textContent.includes('Nothing found')).catch(() => false), 'a query that looks like a pattern is searched as characters, and finds nothing')
 
     await query('before:soon numbers')
     ok(await s.$eval('#tkList .tk-search-bad', (n) => n.textContent.includes('before:soon')).catch(() => false), 'a filter it cannot read is named, not silently applied')
@@ -1710,7 +1711,7 @@ try {
     await s.press('#tkSearch', 'ArrowDown')
     ok(await s.evaluate(() => document.activeElement?.classList.contains('tk-hit')), 'Down from the box goes to the first result')
     await s.keyboard.press('Enter')
-    await s.waitForSelector('#tkList .tk-msg[data-id="d1"]')
+    await s.waitForSelector('#tkList .tk-msg[data-id="d1"]', { timeout: 3000 }).catch(() => {})
     const jumped = await s.evaluate(() => ({ q: document.getElementById('tkSearch').value, name: document.getElementById('tkChName').textContent, flash: !!document.querySelector('#tkList .tk-msg[data-id="d1"].flash') }))
     ok(jumped.q === '' && jumped.name === '#design' && jumped.flash, `Enter on a result opens its channel at the message (${JSON.stringify(jumped)})`)
     ok(sErrors.length === 0, `no page error (${JSON.stringify(sErrors)})`)
