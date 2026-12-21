@@ -30,6 +30,9 @@ status is the authority. The first published version will say so here.
   blocked on arrival. Format: `protect` and `protectedRanges` on the sheet,
   `unlocked: true` on a cell — all optional, all round-tripped by older
   builds.
+  Inserting or deleting rows and columns on an unprotected dataset still
+  updates the formulas on a protected sheet that read it, as Excel does; a
+  row or column shift that would move a protected range's cells is refused.
 
 ## [0.3.0] — unreleased
 

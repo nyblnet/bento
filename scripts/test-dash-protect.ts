@@ -34,6 +34,8 @@ import { Store, type Patch } from '../dash/src/store.ts'
 import { DashSync } from '../dash/src/sync/crdt.ts'
 import type { Op } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
+import { shiftSheetFormulas } from '../dash/src/cellformula.ts'
+import { insertRowsAt, deleteRowsAt, insertColumn, deleteColumn } from '../dash/src/rowcol.ts'
 import type { CanvasSheet, DashDoc, TableSheet } from '../dash/src/model.ts'
 import {
   PATCH_POLICY, installGuard, protectionHits, decide, cellProtection, lockPatch,
@@ -283,6 +285,66 @@ const EXEMPT: Record<string, Patch> = {
     'a dataset column expression rides a rename too')
   ok(attempt([rename[0], { op: 'setColumn', sheet: 't1', col: 'a', patch: { name: 'x' } }]).refused,
     'but not a column rename')
+}
+
+{
+  // Review finding: inserting a row on an UNPROTECTED dataset carries
+  // grid.shiftFormulas' rewrite of every formula that reads it — including one
+  // on a protected sheet. Excel updates those; refusing them made the dataset
+  // impossible to insert into while any protected sheet read it.
+  console.log('inserting or deleting rows/columns elsewhere still shifts formulas on a protected sheet (Excel does)…')
+  const withSum = (): DashDoc => {
+    const d = baseDoc()
+    ;(d.sheets[0] as CanvasSheet).cells.C3 = { f: "=SUM('Open data'!A1:A3)" }
+    return d
+  }
+  const shifted = (axis: 'row' | 'col', at: number, count: number): Patch => {
+    const moved = shiftSheetFormulas([['C3', "=SUM('Open data'!A1:A3)"]], axis, at, count, { on: 'Open data', self: 'Model' })
+    ok(moved.length === 1, `the shift moved C3's reference (${JSON.stringify(moved)})`)
+    return { op: 'setCanvasCells', sheet: 'c1', cells: { C3: { f: moved[0]?.[1] ?? '' } } }
+  }
+  const t3 = (d: DashDoc) => d.sheets.find((x) => x.id === 't3') as TableSheet
+  let d = withSum()
+  const ins = attempt([...insertRowsAt(t3(d), 1, 1), shifted('row', 1, 1)], d)
+  ok(!ins.refused && ins.changed, 'insert a row on Open data + the shifted SUM on protected Model: lands')
+  ok((ins.store.doc.sheets[0] as CanvasSheet).cells.C3?.f === "=SUM('Open data'!A1:A4)", 'and Model\'s SUM now covers the inserted row')
+  d = withSum()
+  ok(!attempt([...deleteRowsAt(t3(d), 1, 1), shifted('row', 1, -1)], d).refused, 'delete a row there: lands')
+  d = withSum()
+  ok(!attempt([...insertColumn(t3(d), 0, { id: 'z', name: 'Z', type: 'text' }), shifted('col', 0, 1)], d).refused,
+    'insert a column there: lands')
+  d = withSum()
+  ok(!attempt([...deleteColumn(t3(d), 'a'), shifted('col', 0, -1)], d).refused, 'delete a column there: lands')
+  d = withSum()
+  ok(attempt([...insertRowsAt(t3(d), 1, 1), { op: 'setCanvasCells', sheet: 'c1', cells: { C3: { f: '=1', v: 1 } } }], d).refused,
+    'but an insert cannot carry a change to anything besides the formula text')
+  d = withSum()
+  const own = d.sheets.find((x) => x.id === 't1') as TableSheet
+  ok(attempt([...insertRowsAt(own, 1, 1), shifted('row', 1, 1)], d).refused,
+    'and inserting a row INTO a protected dataset is still refused')
+}
+
+{
+  // Review finding: open PR #1135 adds a spreadsheet row/column shift op
+  // (`shiftCanvas`, 0-based `at`, `axis`). An unclassified op takes the
+  // 'structure' policy, which refuses a shift that would move or delete cells
+  // of a protected range (whose ref is not shifted) — not only a protected sheet.
+  console.log('a structural shift is judged against protected ranges, and an unknown op defaults to it…')
+  const doc = baseDoc()
+  const shift = (sheet: string, axis: string, at: number): Patch =>
+    ({ op: 'shiftCanvas', sheet, axis, at, count: 1 }) as unknown as Patch
+  const ids = (hs: Hit[]) => hs.map((h) => h.range?.id ?? h.by).sort().join(',')
+  ok(ids(protectionHits(doc, [shift('c2', 'row', 0)])) === 'r1,r2', 'a row shift at row 1 of Plan reaches both ranges')
+  ok(ids(protectionHits(doc, [shift('c2', 'row', 5)])) === 'r2', 'at row 6: only Totals (C5:C6) moves')
+  ok(decide(protectionHits(doc, [shift('c2', 'row', 5)])) === 'block', '…and Totals is block')
+  ok(protectionHits(doc, [shift('c2', 'row', 6)]).length === 0, 'at row 7, below every range: free')
+  ok(ids(protectionHits(doc, [shift('c2', 'col', 2)])) === 'r2', 'a column shift at C reaches Totals, not A1:B2')
+  ok(protectionHits(doc, [shift('c2', 'col', 3)]).length === 0, 'at D: free')
+  ok(ids(protectionHits(doc, [{ op: 'someFutureOp', sheet: 'c2' } as unknown as Patch])) === 'r1,r2',
+    'an unknown op with no position crosses every range on its sheet')
+  ok(ids(protectionHits(doc, [shift('c1', 'row', 50)])) === 'sheet', 'on a protected sheet any shift is refused')
+  ok(protectionHits(doc, [shift('c3', 'row', 0)]).length === 0, 'on a free sheet: free')
+  ok(PATCH_POLICY.insertRows === 'structure' && PATCH_POLICY.removeColumn === 'structure', 'the dataset structural ops share the policy')
 }
 
 {

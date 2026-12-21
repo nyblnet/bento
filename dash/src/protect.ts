@@ -105,22 +105,29 @@ export const SHEET_PROPS_ALLOWED: ReadonlySet<string> = new Set([
  *   cells    writes spreadsheet cells — checked per address (locked + ranges)
  *   sheet    writes a whole sheet's content or layout — refused whenever the
  *            sheet (or, for a placed table, its host grid) is protected
+ *   structure  inserts or removes rows/columns — refused as 'sheet' is, AND, on
+ *            a spreadsheet, whenever the shift reaches a protected range (it
+ *            would move or delete fenced cells, and a range's `ref` is not
+ *            shifted). An op with numeric `at` and `axis` ('row' | 'col') is
+ *            judged by where it lands: a shift wholly after a range leaves it
+ *            alone. One without them crosses every range on the sheet. This is
+ *            also the policy for an op nobody classified (see protectionHits).
  *   props    `setSheetProps` — refused on a protected sheet unless every key
  *            is in SHEET_PROPS_ALLOWED
  *   replace  `setSheet` — adding or removing a sheet is workbook structure and
  *            allowed; REPLACING an existing protected sheet's body is refused
  *   exempt   not about a sheet's cells at all
  */
-export type OpPolicy = 'cells' | 'sheet' | 'props' | 'replace' | 'exempt'
+export type OpPolicy = 'cells' | 'sheet' | 'structure' | 'props' | 'replace' | 'exempt'
 
 export const PATCH_POLICY: Record<Patch['op'], OpPolicy> = {
   setCells: 'sheet',
   setOverrides: 'sheet',
-  insertRows: 'sheet',
-  deleteRows: 'sheet',
+  insertRows: 'structure',
+  deleteRows: 'structure',
   setColumn: 'sheet',
-  addColumn: 'sheet',
-  removeColumn: 'sheet',
+  addColumn: 'structure',
+  removeColumn: 'structure',
   reorderColumns: 'sheet',
   applySteps: 'sheet',
   refreshBinding: 'sheet',
@@ -292,7 +299,9 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     out.push(h)
   }
   for (const p of patches) {
-    const policy = PATCH_POLICY[p.op] ?? 'sheet' // an op from nowhere: stricter
+    // An op from nowhere (a newer build's, or one a merge added before anyone
+    // classified it): the strictest policy that still lets a free sheet work.
+    const policy: OpPolicy = PATCH_POLICY[p.op] ?? 'structure'
     if (policy === 'exempt') continue
     if (carries && isRefRewrite(doc, p)) continue
     if (policy === 'cells' && p.op === 'setCanvasCells') {
@@ -333,26 +342,61 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     const sid = (p as { sheet?: unknown }).sheet
     if (typeof sid !== 'string') continue
     const s = sheetById(doc, sid)
-    if (s) add(wholeSheetProtection(doc, s))
+    if (!s) continue
+    add(wholeSheetProtection(doc, s))
+    if (policy === 'structure' && s.kind === 'canvas') {
+      for (const { r, box } of resolvedRanges(doc, s)) {
+        if (shiftReaches(p, box)) {
+          add({ sheet: s.id, sheetName: s.name, by: 'range', mode: modeOf(r.mode), range: r })
+        }
+      }
+    }
   }
   return out
+}
+
+/**
+ * Does a structural op move or delete cells inside `box`? Inserting or
+ * deleting at index `at` (0-based) shifts everything from `at` on, so a range
+ * that ends before `at` is untouched and every other one moves or loses
+ * cells. An op without a readable position crosses every range.
+ */
+function shiftReaches(p: Patch, box: Box): boolean {
+  const { axis, at } = p as { axis?: unknown; at?: unknown }
+  if (typeof at !== 'number' || !Number.isFinite(at)) return true
+  if (axis === 'row') return at <= box.bottom
+  if (axis === 'col') return at <= box.right
+  return true
 }
 
 /**
  * CARRIED REFERENCE REWRITES. Renaming or deleting a sheet rewrites every
  * formula that names it, on every sheet, in the same commit (tabs.ts
  * `renameSheetPatches`) — so undo puts the name and the formulas back
- * together. Excel updates those formulas on a protected sheet too: the sheet's
- * MEANING did not change, only the spelling of a reference into it. Without
- * this, protecting one sheet would make every other sheet impossible to
- * rename. Narrow on purpose: only alongside a rename or a removal, and only a
- * write that changes nothing but a formula's text — a find-and-replace that
- * rewrites formulas on a protected sheet is still refused.
+ * together. Inserting or deleting rows or columns does the same: grid.ts
+ * `shiftFormulas` walks EVERY sheet and moves each reference into the rows
+ * that moved (gridmenu.ts commits it with the insert). Excel updates those
+ * formulas on a protected sheet too: the sheet's MEANING did not change, only
+ * the spelling of a reference into it. Without this, protecting one sheet
+ * would make every other sheet impossible to rename, and every dataset it
+ * reads impossible to insert a row into. Narrow on purpose: only alongside a
+ * rename, a removal or a structural op, and only a write that changes nothing
+ * but a formula's text — a find-and-replace that rewrites formulas on a
+ * protected sheet is still refused. The structural op itself is still judged
+ * by its own policy, so inserting a row INTO a protected sheet is refused.
  */
+const STRUCTURAL_OPS: ReadonlySet<string> = new Set([
+  'insertRows', 'deleteRows', 'addColumn', 'removeColumn',
+  // open PR #1135's spreadsheet row/column shift — named before it lands so the
+  // formulas it carries are exempt the day it does
+  'shiftCanvas',
+])
+
 function carriesRefRewrites(patches: readonly Patch[]): boolean {
   return patches.some((p) =>
     (p.op === 'setSheetProps' && !p.drop?.length && Object.keys(p.props).length === 1 && 'name' in p.props) ||
-    (p.op === 'setSheet' && !p.sheet))
+    (p.op === 'setSheet' && !p.sheet) ||
+    STRUCTURAL_OPS.has(p.op))
 }
 
 const sameButF = (a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean => {
