@@ -16,6 +16,7 @@ import { isEncryptionActive } from '../../kernel/src/save.ts';
 import { setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts';
 import { keyName, type Command, type CommandGroup } from './commands.ts';
 import type { AppContext } from './ctx.ts';
+import { undoSendPref } from './send.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
   ['go', () => t('Move around')],
@@ -142,6 +143,7 @@ export function openPreferences(ctx: AppContext): void {
   manage.type = 'button';
   accounts.append(manage);
   rows.push(accounts);
+  rows.push(undoSendPref());
 
   const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
   manage.addEventListener('click', () => { dlg.close(); ctx.commands.run('app.accounts'); });

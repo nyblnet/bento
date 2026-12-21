@@ -3,11 +3,13 @@
 //
 // Writing a message: new, reply, reply all, forward, and editing a draft.
 //
-// This file has no account, so nothing here sends. A written message is real
-// RFC 5322 source from buildMessage, and it goes one of two places: into the
-// Drafts folder of the file, or out as a .eml download that any mail program
-// can send. The composer says so, in plain words, rather than showing a Send
-// button that would not do what it says.
+// A written message is real RFC 5322 source from buildMessage. It goes into
+// the Drafts folder of the file, or out as a .eml download that any mail
+// program can send, or, when the From address belongs to a connected JMAP
+// account that can send as it (send.ts route()), out through that account
+// with Send. Send is shown only then; otherwise the composer says why, in
+// plain words, rather than showing a button that would not do what it says.
+// What Send hands on has been through outgoing(), as a .eml download has.
 //
 // The address a message is written from is the viewer's (localStorage), not
 // the file's: the same mailbox file can be opened by someone else.
@@ -22,6 +24,7 @@ import { sanitizeHtml } from './sanitize.ts';
 import { freeTime, availabilityLines } from './availability.ts';
 import { fmtDay, fmtTime } from './cal-ui.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
+import { route, routeNote, onRouteChange, hold, setActiveSend } from './send.ts';
 
 const FROM_KEY = 'bento-mail-from';
 
@@ -37,6 +40,10 @@ export interface Draft {
   draftId?: string;
   /** dialog title */
   title?: string;
+  /** who it is from, when not the viewer's usual address (an Undo send) */
+  from?: Address;
+  /** what it holds is nowhere else (an Undo send): leaving asks first */
+  unsaved?: boolean;
 }
 
 /** The address the viewer writes from, or null when they have not said. */
@@ -199,7 +206,7 @@ export function draftsFolder(folders: Folder[]): Folder {
 }
 
 export function openComposer(ctx: AppContext, init: Draft): void {
-  const me = myAddress();
+  const me = init.from ?? myAddress();
   if (!me) { askFrom(() => openComposer(ctx, init)); return; }
 
   const field = (label: string, input: HTMLElement): HTMLElement => {
@@ -215,7 +222,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   };
 
   const fromText = el('span', 'mv-compose-from', show(me));
-  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); }), 'mv-linkbtn');
+  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); refresh(); }), 'mv-linkbtn');
   let from = me;
   const fromRow = el('div', 'mv-field');
   fromRow.append(el('span', 'mv-field-k', t('From')), fromText, change);
@@ -229,7 +236,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   text.setAttribute('aria-label', t('Message'));
 
   const note = el('div', 'mv-compose-note');
-  note.append(icon('info', 15), el('span', '', t('This file has no account to send from yet. Save the message as a draft in this file, or download it as a .eml file and send it from another mail program.')));
+  const noteText = el('span', 'mv-compose-note-text');
+  note.append(icon('info', 15), noteText);
+  const sendErr = el('div', 'mv-field-err mv-compose-err');
+  sendErr.setAttribute('role', 'status');
 
   const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text];
   const atts = init.attachments ?? [];
@@ -242,10 +252,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     }
     body.push(row);
   }
-  body.push(note);
+  body.push(note, sendErr);
 
   const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.value}`;
-  const dirty = () => `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
+  const dirty = () => !!init.unsaved || `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
 
   const source = (): string => buildMessage({
     from, to: parseAddressList(to.value), cc: parseAddressList(cc.value),
@@ -254,8 +264,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     attachments: atts.length ? atts : undefined,
   });
 
-  const saveDraft = () => {
-    const raw = source();
+  const toDrafts = (raw: string, label: string) => {
     const sum = summarize(raw);
     ctx.store.commit((doc) => {
       if (init.draftId) {
@@ -269,7 +278,10 @@ export function openComposer(ctx: AppContext, init: Draft): void {
       let id = uid('m');
       while (taken.has(id)) id = uid('m');
       draftsFolder(doc.folders).messages.push({ id, raw, sum, flags: { seen: true, draft: true }, labels: [], added: Date.now() });
-    }, t('Save draft'));
+    }, label);
+  };
+  const saveDraft = () => {
+    toDrafts(source(), t('Save draft'));
     ctx.toast(t('Saved to Drafts'));
   };
 
@@ -302,9 +314,49 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     text.value = u.value;
     text.setSelectionRange(u.at, u.end);
   });
+  // ── Send: only when the From address can be sent from (send.ts route())
+  const sendBtn = textButton(t('Send'), () => send(), 'mv-primary m-send-btn');
+  sendBtn.title = t('Send (⌘↵)');
+  let canSend = false;
+  function refresh() {
+    const r = route(from.addr);
+    noteText.textContent = routeNote(r, from.addr);
+    note.dataset.route = r.ok ? 'send' : r.why;
+    canSend = r.ok;
+    const foot = dlg?.box.querySelector('.mv-dialog-foot');
+    if (!foot) return;
+    const keep = foot.querySelector<HTMLElement>('.m-save-draft');
+    keep?.classList.toggle('mv-primary', !r.ok);
+    if (r.ok && !sendBtn.isConnected) foot.append(sendBtn);
+    else if (!r.ok && sendBtn.isConnected) { if (document.activeElement === sendBtn) keep?.focus(); sendBtn.remove(); }
+  }
+  function send() {
+    const r = route(from.addr);
+    if (!r.ok) { refresh(); return; }
+    const toList = parseAddressList(to.value), ccList = parseAddressList(cc.value);
+    if (!toList.some((a) => a.addr.includes('@')) && !ccList.some((a) => a.addr.includes('@'))) {
+      sendErr.textContent = t('Add someone to send it to.');
+      to.focus();
+      return;
+    }
+    sendErr.textContent = '';
+    const raw = source();
+    // the same check as a .eml download: the bytes and what they decode to
+    const out = exportOut(ctx, { raw, decoded: decoded(parseMessage(raw)) }, 'message');
+    if (!out) return;
+    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.value, from, unsaved: true };
+    dlg.close();                       // optimistic: it is on its way
+    hold({
+      raw: out.raw, accountId: r.accountId, identityId: r.identityId, draftId: init.draftId,
+      reopen: () => openComposer(ctx, again),
+      toDrafts: (label) => toDrafts(out.raw, label),
+    });
+  }
+  const offRoute = onRouteChange(() => refresh());
 
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
+    onClose: () => { offRoute(); setActiveSend(null); },
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);
@@ -324,9 +376,15 @@ export function openComposer(ctx: AppContext, init: Draft): void {
       { label: t('Save draft'), kind: 'primary', tip: t('Keep it in the Drafts folder of this file'), run: saveDraft },
     ],
   });
-  // ⌘Enter is the habit for "send"; here it does the nearest honest thing.
+  dlg.box.querySelector('.mv-dialog-foot .mv-primary')?.classList.add('m-save-draft');
+  refresh();
+  setActiveSend(() => send());
+  // ⌘Enter sends when it can; otherwise it does the nearest honest thing.
   dlg.box.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveDraft(); dlg.close(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (canSend) send(); else { saveDraft(); dlg.close(); }
+    }
   });
   // a reply starts in the text, above the quote; a new message starts at To
   if (init.to.length) { text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0; } else to.focus();

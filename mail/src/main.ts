@@ -19,6 +19,7 @@ import { mountViews, viewerTz } from './views.ts';
 import { starterDoc } from './starter.ts';
 import { SyncEngine } from './sync.ts';
 import { mountAccounts } from './accounts.ts';
+import { mountSend } from './send.ts';
 import './invite.ts';   // side effect: registers the invitation card
 import { passwordGate, mountSafekeeping, type Safekeeping } from './safekeep.ts';
 
@@ -138,6 +139,7 @@ function boot(doc: MailDoc): void {
   // on open for every account whose token this device holds (sync.ts).
   const sync = new SyncEngine(store);
   mountAccounts(ctx, sync);
+  mountSend(ctx, sync);            // Send through those accounts, with Undo send
   sync.start();
 
   addEventListener('keydown', (e) => {

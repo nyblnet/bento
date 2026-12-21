@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 //
-// Read-only sync of JMAP accounts (RFC 8620 / 8621) into the open document.
+// Read-only sync of JMAP accounts (RFC 8620 / 8621) into the open document,
+// and Send through them (sender() and send(); the undo hold is send.ts').
 //
 // WHAT GOES WHERE (DECISIONS 2026-12-21, "bento/mail: server mail is a cache").
 //   - The FILE holds the account's descriptor { id, kind: 'jmap', name,
@@ -69,6 +70,38 @@ interface Rt {
   running: Promise<void> | null;
   again: boolean;
   loaded: boolean;
+  /** The session offers submission (known after a sync). */
+  canSubmit: boolean;
+  /** Who the account may send as (Identity/get); null until asked. */
+  ids: Identity[] | null;
+}
+
+/** A sending identity: `email` may be `*@domain`. */
+export interface Identity { id: string; name: string; email: string }
+
+/** Whether a From address can be sent from, and through which account.
+ *  `none`: no JMAP account at all; `nomatch`: no account sends as it;
+ *  `checking`: an account has not said yet who it sends as. */
+export type SendRoute =
+  | { ok: true; accountId: string; identityId: string; account: string }
+  | { ok: false; why: 'none' | 'nomatch' | 'checking' | 'signedout' | 'nosubmit' | 'noidentity'; account?: string };
+
+/** Why a send did not go. `maybe`: it is not known whether the server took it. */
+export type SendReason = 'signedout' | 'auth' | 'network' | 'refused' | 'mailboxes' | 'maybe' | 'failed';
+export class SendError extends Error {
+  readonly reason: SendReason;
+  constructor(reason: SendReason) {
+    super('bento/mail: the message was not sent');
+    this.name = 'SendError';
+    this.reason = reason;
+  }
+}
+
+/** Does identity address `id` cover `addr` (both lower case)? */
+export function identityCovers(id: string, addr: string): boolean {
+  if (!addr || !id) return false;
+  if (id === addr) return true;
+  return id.startsWith('*@') && addr.endsWith(id.slice(1)) && addr.indexOf('@') === addr.length - id.length + 1;
 }
 
 // ───────────────────────────────────────────────────── allowed hosts (viewer)
@@ -214,6 +247,7 @@ export class SyncEngine {
     if (!rt) return;
     if (token.length < MIN_TOKEN) { this.#set(rt, 'error', 'auth'); return; }
     await this.#grants.put(id, { token, kind: 'bearer', obtained: Date.now() });
+    rt.ids = null;                 // another token may send as someone else
     await this.sync(id);
   }
 
@@ -253,6 +287,67 @@ export class SyncEngine {
     return rt.running;
   }
 
+  // ───────────────────────────────────────────────────────────── sending
+  // (DECISIONS 2026-12-21, "sending is send-now"; the hold is send.ts')
+
+  /** Which account, if any, can send as `addr` from this device now. */
+  sender(addr: string): SendRoute {
+    const a = addr.trim().toLowerCase();
+    const list = [...this.#rt.values()];
+    if (!list.length) return { ok: false, why: 'none' };
+    const mine = list.find((rt) => rt.ids?.some((i) => identityCovers(i.email, a)))
+      ?? list.find((rt) => (rt.acct.address ?? '').toLowerCase() === a);
+    if (!mine) {
+      const pending = list.find((rt) => rt.ids === null && (rt.status.state === 'syncing' || rt.running));
+      return pending ? { ok: false, why: 'checking', account: pending.acct.name } : { ok: false, why: 'nomatch' };
+    }
+    const account = mine.acct.name;
+    const s = mine.status;
+    if (s.state === 'signedout' || (s.state === 'error' && s.reason === 'auth')) return { ok: false, why: 'signedout', account };
+    if (mine.ids === null) {
+      if (s.state === 'syncing' || mine.running) return { ok: false, why: 'checking', account };
+      return { ok: false, why: mine.canSubmit || s.state !== 'connected' ? 'noidentity' : 'nosubmit', account };
+    }
+    if (!mine.canSubmit) return { ok: false, why: 'nosubmit', account };
+    const id = mine.ids.find((i) => i.email === a) ?? mine.ids.find((i) => identityCovers(i.email, a));
+    if (!id) return { ok: false, why: 'noidentity', account };
+    return { ok: true, accountId: mine.acct.id, identityId: id.id, account };
+  }
+
+  /**
+   * Send `raw` (already through outgoing()) now: the upload, Email/import into
+   * the account's Drafts mailbox, EmailSubmission/set moving it to Sent
+   * (jmap.ts send()). Throws SendError. On success a sync follows, which
+   * shows the message in Sent. Never retried here.
+   */
+  async send(o: { accountId: string; identityId: string; raw: string }): Promise<void> {
+    const rt = this.#rt.get(o.accountId);
+    if (!rt?.acct.session) throw new SendError('signedout');
+    let grant;
+    try { grant = await this.#grants.get(o.accountId); } catch { grant = null; }
+    if (!grant) throw new SendError('signedout');
+    try {
+      const jo: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, o.accountId) };
+      const client = new JmapClient(await openSession(jo), jo);
+      let boxes = rt.boxes;
+      if (!boxes.some((b) => b.role === 'drafts') || !boxes.some((b) => b.role === 'sent')) boxes = (await client.mailboxes()).list;
+      const draftsId = boxes.find((b) => b.role === 'drafts')?.id;
+      const sentId = boxes.find((b) => b.role === 'sent')?.id;
+      if (!draftsId || !sentId) throw new SendError('mailboxes');
+      await client.send({ raw: o.raw, identityId: o.identityId, draftsId, sentId });
+    } catch (e) {
+      if (e instanceof SendError) throw e;
+      if (e instanceof JmapError) {
+        if (e.type === 'maybeSent') throw new SendError('maybe');
+        if (e.kind === 'auth') throw new SendError('auth');
+        if (e.kind === 'network') throw new SendError('network');
+        if (e.kind === 'method') throw new SendError('refused');
+      }
+      throw new SendError('failed');
+    }
+    void this.sync(o.accountId);
+  }
+
   // ─────────────────────────────────────────────────────────── internals
 
   #emit(): void { for (const fn of this.#listeners) { try { fn(); } catch { /* a listener's own trouble */ } } }
@@ -275,6 +370,7 @@ export class SyncEngine {
       const rt: Rt = {
         acct: a, cache: null, boxes: [], mail: new Map(), raws: new Map(),
         status: { state: 'signedout', reason: '', at: 0, messages: 0 }, running: null, again: false, loaded: false,
+        canSubmit: false, ids: null,
       };
       this.#rt.set(a.id, rt);
       void this.#boot(rt);
@@ -349,6 +445,13 @@ export class SyncEngine {
       const session = await openSession(o);
       const client = new JmapClient(session, o);
       const cache = await this.#openCache(rt);
+      rt.canSubmit = session.canSubmit;
+      if (session.canSubmit && rt.ids === null) {
+        try { rt.ids = await client.identities(); } catch (e) {
+          if (e instanceof JmapError && (e.kind === 'network' || e.kind === 'auth')) throw e;
+          // otherwise asked again at the next sync; reading mail goes on
+        }
+      }
 
       // Mailboxes, in full.
       const mb = await client.mailboxes();
