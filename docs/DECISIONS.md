@@ -18702,6 +18702,11 @@ every saved sync state is minted under these names; changing one forks a drawing
   `SyncState` shows the engine every item with a label (`''` when absent) on diff, apply,
   mergeSnapshot and restoreLimbo, and takes the empty ones away again after. Nothing on the wire changes
   shape. Reported for a kernel fix; once it lands the adaptation can go, wire-compatibly.
+- **draw joins the shared relay.** A live drawing uses the same E2EE relay (`server/sync-worker`)
+  and kernel transport (`kernel/src/sync/online.ts`) as slides, spaces and talk, with no relay or
+  kernel change: the relay does not gate by app and sees only ciphertext under the document-held
+  key. This is a platform-level step (one more app's traffic and frame budget on the shared relay),
+  recorded here so relay changes keep draw's clients in their backward-compatibility set.
 - **Dormant by default.** A drawing that has never been made live is written with `collab.on: false`
   (`draw/src/live.ts`), so a reopened file never dials the relay; two tabs of one file sync over
   BroadcastChannel only.
