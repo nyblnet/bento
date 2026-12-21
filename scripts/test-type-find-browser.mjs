@@ -106,6 +106,28 @@ try {
     const undone = await p.evaluate(() => window.bento.serialize())
     ok(JSON.parse(undone).body.length && JSON.stringify(JSON.parse(undone).body) === JSON.stringify(JSON.parse(before).body),
       'one ⌘Z undoes the whole tracked Replace all')
+
+    // Replace, pressed repeatedly, with a replacement that CONTAINS the query:
+    // each original is replaced once and the cursor never lands inside its own
+    // tracked insertion ("Payment terms terms terms…").
+    await p.fill('.t-find-r', 'Payment terms')
+    await p.dispatchEvent('.t-find-r', 'input')
+    await p.fill('.t-find-q', 'Payment')
+    await p.dispatchEvent('.t-find-q', 'input')
+    await p.waitForTimeout(200)
+    for (let i = 0; i < hits + 2; i++) {
+      await p.getByRole('button', { name: 'Replace', exact: true }).click()
+      await p.waitForTimeout(150)
+    }
+    const reader = await p.evaluate(() => window.bento.doc.body.map((b) => {
+      const del = (b.marks ?? []).filter((m) => m.t === 'del').sort((a, z) => z.from - a.from)
+      let t = b.text
+      for (const m of del) t = t.slice(0, m.from) + t.slice(m.to)
+      return t
+    }).join('\n'))
+    const terms = (reader.match(/Payment terms/gi) ?? []).length
+    ok(terms === hits && !/terms terms/i.test(reader),
+      `pressing Replace ${hits + 2} times replaces each of the ${hits} originals once (${terms} "Payment terms", no "terms terms")`)
     await p.close()
   }
 } finally {

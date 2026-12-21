@@ -189,19 +189,51 @@ export function trackedReplace(b: Block, from: number, to: number, replacement: 
   if (own && from < to) return spliceText(b, from, to - from, replacement);
 
   const n = replacement.length;
-  let out = spliceText(b, to, 0, replacement);          // after the original
-  const next: Mark[] = (out.marks ?? []).map(m => {
-    // a run that covered the whole original and ended with it stops at `to`
-    // after an insertion there (inline.ts shift); carry it over the new words
-    if (m.t !== 'ins' && m.t !== 'del' && m.from <= from && m.to === to && from < to) return { ...m, to: to + n };
-    return m;
+  // The text, footnote anchors, citations, refs and fields go through
+  // spliceText as usual (an anchor AT `to` moves past the insertion, which is
+  // where an untracked replace puts it too). The MARKS are done here, from the
+  // block before the splice: inline.ts `shift` leaves a mark that STARTS at
+  // the insertion point where it is, so it would grow over the new words —
+  // a bold run starting right after "Supplier" would make "Vendor" bold, and
+  // the next adjacent match's `del` would swallow this one's insertion.
+  const out = spliceText(b, to, 0, replacement);
+  const next: Mark[] = marks.map(m => {
+    const from2 = m.from < to ? m.from : m.from + n;
+    let to2 = m.to < to ? m.to : m.to > to ? m.to + n : to;
+    // a run that covered the whole original and ended with it carries over
+    // the new words, as an untracked replace's splice would give them
+    if (m.to === to && m.t !== 'ins' && m.t !== 'del' && m.from <= from && from < to) to2 = to + n;
+    return { ...m, from: from2, to: to2 };
   });
   if (from < to) next.push({ t: 'del', from, to, by: track.by, at: track.at });
   if (n) next.push({ t: 'ins', from: to, to: to + n, by: track.by, at: track.at });
   const norm = normalize(next, out.text.length);
-  out = { ...out };
-  if (norm.length) out.marks = norm; else delete out.marks;
-  return out;
+  const res: Block = { ...out };
+  if (norm.length) res.marks = norm; else delete res.marks;
+  return res;
+}
+
+/**
+ * Where Replace lands next: the first match at or after `at` (wrapping, as
+ * nextFrom does) that is not inside text this find session itself inserted as
+ * a tracked change — the `ins` marks by `by` stamped with one of `stamps`.
+ *
+ * A tracked replacement ends at `to + replacement.length`, not at
+ * `from + replacement.length`, and a replacement that contains the query
+ * ("cat" → "the cat") would otherwise be matched again on the next press, and
+ * the next: "the the the cat". Returns -1 when every match is our own.
+ */
+export function nextOutsideOwn(body: readonly Block[], matches: readonly Match[], block: number, at: number,
+                               by: string, stamps: ReadonlySet<string>): number {
+  if (!matches.length) return -1;
+  const start = Math.max(0, nextFrom(matches, block, at));
+  const own = (m: Match) => (body[m.block]?.marks ?? []).some(k =>
+    k.t === 'ins' && k.by === by && k.at !== undefined && stamps.has(k.at) && k.from <= m.from && k.to >= m.to);
+  for (let k = 0; k < matches.length; k++) {
+    const i = (start + k) % matches.length;
+    if (!own(matches[i])) return i;
+  }
+  return -1;
 }
 
 /**
@@ -308,11 +340,13 @@ interface State {
   opts: FindOpts;
   matches: Match[];
   cur: number;
+  /** timestamps of the tracked replacements this panel made (see nextOutsideOwn) */
+  stamps: Set<string>;
 }
 
 class FindPanel {
   readonly #ctx: FeatureContext;
-  readonly #state: State = { query: '', replacement: '', opts: {}, matches: [], cur: -1 };
+  readonly #state: State = { query: '', replacement: '', opts: {}, matches: [], cur: -1, stamps: new Set() };
   #q!: HTMLInputElement;
   #r!: HTMLInputElement;
   #count!: HTMLElement;
@@ -515,16 +549,25 @@ class FindPanel {
     if (!m) return;
     const { store } = this.#ctx;
     store.breakRun();
+    let stamp: TrackAs | undefined;
     store.commit(d => {
       const i = d.body.findIndex(b => b.id === m.id);
       if (i < 0) return;
-      d.body[i] = replaceMatch(d.body[i], m, s.replacement, trackStamp(d));
+      stamp = trackStamp(d);
+      d.body[i] = replaceMatch(d.body[i], m, s.replacement, stamp);
     }, { scope: { block: m.id } });
     this.#ctx.refresh();
     // Re-find, then land on the first match PAST the text just written, so a
     // replacement containing the query does not re-match itself for ever.
+    // Tracked, the written text ends after the struck original (m.to + n),
+    // and our own earlier insertions are skipped when the search wraps.
     s.matches = findMatches(store.doc.body, s.query, s.opts);
-    s.cur = s.matches.length ? Math.max(0, nextFrom(s.matches, m.block, m.from + s.replacement.length)) : -1;
+    if (stamp) {
+      s.stamps.add(stamp.at);
+      s.cur = nextOutsideOwn(store.doc.body, s.matches, m.block, m.to + s.replacement.length, stamp.by, s.stamps);
+    } else {
+      s.cur = s.matches.length ? Math.max(0, nextFrom(s.matches, m.block, m.from + s.replacement.length)) : -1;
+    }
     this.#paint();
     this.#repaint();
     this.#reveal();

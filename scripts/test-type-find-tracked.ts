@@ -17,7 +17,7 @@
 // Also pinned: text already marked `del` is not matched (a reader does not see
 // it), and an untracked document replaces byte-for-byte as it did before.
 
-import { findMatches, replaceAll, replaceMatch, type TrackAs } from '../type/src/find.ts';
+import { findMatches, replaceAll, replaceMatch, nextOutsideOwn, type TrackAs } from '../type/src/find.ts';
 import { resolveAll } from '../type/src/track.ts';
 import { emptyDoc, readerText, type Block, type TypeDoc } from '../type/src/model.ts';
 
@@ -110,6 +110,64 @@ console.log('the replacement keeps the formatting of the words it replaces');
   const b = tracked.body[0];
   const bold = b.marks?.find(m => m.t === 'b');
   ok(!!bold && b.text.slice(bold.from, bold.to) === 'SupplierVendor', 'bold covers both the struck original and the new word');
+}
+
+console.log('marks at the edges of a match do not grow over the replacement');
+{
+  // Adjacent matches: the second match's del starts exactly where the first
+  // match's insertion goes. Before the fix accept-all of "aa" gave "X".
+  const { tracked } = roundTrip('adjacent matches', doc([para('p1', 'aa')]), 'a', 'X');
+  const acc = clone(tracked); resolveAll(acc, true);
+  ok(acc.body[0].text === 'XX', `adjacent matches: accept all reads "XX" (got "${acc.body[0].text}")`);
+  roundTrip('three adjacent', doc([para('p1', 'aaa b aa')]), 'a', 'XY');
+
+  // A bold run starting exactly at the end of the match must not cover "Vendor".
+  const { tracked: t2 } = roundTrip('bold after', doc([para('p1', 'Supplier Inc', { marks: [{ t: 'b', from: 8, to: 12 }] })]), 'Supplier', 'Vendor');
+  const b2 = t2.body[0], bold = b2.marks?.find(m => m.t === 'b');
+  ok(!!bold && b2.text.slice(bold.from, bold.to) === ' Inc', 'a bold run starting at the match end stays on " Inc"');
+
+  // A link starting exactly at the match end.
+  roundTrip('link after', doc([para('p1', 'SupplierLink', { marks: [{ t: 'link', from: 8, to: 12, href: 'https://example.com' }] })]), 'Supplier', 'Vendor');
+
+  // Someone else's tracked insertion starting exactly at the match end.
+  const { tracked: t3 } = roundTrip('other ins after', doc([para('p1', 'Supplier, Inc.', { marks: [{ t: 'ins', from: 8, to: 14, by: 'Ben', at: 'y' }] })]), 'Supplier', 'Vendor');
+  const ben = t3.body[0].marks?.find(m => m.t === 'ins' && m.by === 'Ben');
+  ok(!!ben && t3.body[0].text.slice(ben.from, ben.to) === ', Inc.', "Ben's insertion after the match is still exactly his");
+
+  // A mark ending exactly at the match start.
+  roundTrip('bold before', doc([para('p1', 'Pay Supplier', { marks: [{ t: 'b', from: 0, to: 4 }] })]), 'Supplier', 'Vendor');
+  // Someone else's insertion ending exactly at the match start.
+  roundTrip('other ins before', doc([para('p1', 'Pay Supplier', { marks: [{ t: 'ins', from: 0, to: 4, by: 'Ben', at: 'y' }] })]), 'Supplier', 'Vendor');
+  // A footnote anchor right after the match.
+  const nd = doc([para('p1', 'the Supplier. More', { notes: [{ id: 'n1', at: 12 }] })]);
+  nd.footnotes = { n1: 'x' };
+  const { tracked: t4 } = roundTrip('note after', nd, 'Supplier', 'Vendor');
+  ok(t4.body[0].notes?.[0].at === 4 + 'Supplier'.length + 'Vendor'.length, 'a footnote right after the match sits after the replacement');
+}
+
+console.log('Replace advances past its own tracked insertion');
+{
+  // "cat" → "the cat": the struck "cat" is not matched and the inserted
+  // "the cat" contains the query. Replace must move on, not re-replace.
+  let d = doc([para('p1', 'a cat and a cat')]);
+  const stamps = new Set<string>();
+  const press = (n: number) => {
+    const ms = findMatches(d.body, 'cat');
+    const m = ms[n];
+    const stamp: TrackAs = { by: 'Ana', at: `2026-12-21T10:00:0${stamps.size}.000Z` };
+    d = { ...d, body: [replaceMatch(d.body[0], m, 'the cat', stamp)] };
+    stamps.add(stamp.at);
+    const after = findMatches(d.body, 'cat');
+    return { after, next: nextOutsideOwn(d.body, after, m.block, m.to + 'the cat'.length, 'Ana', stamps) };
+  };
+  const r1 = press(0);
+  ok(r1.next >= 0 && d.body[0].text.slice(r1.after[r1.next].from - 2, r1.after[r1.next].from) === 'a ', 'after the first Replace the cursor is on the SECOND original "cat"');
+  const r2 = press(r1.next);
+  ok(r2.next === -1, 'after replacing both, every remaining match is our own insertion: nothing left to replace');
+  ok(readerText(d.body[0]) === 'a the cat and a the cat', `two presses replace each cat once ("${readerText(d.body[0])}")`);
+  // someone ELSE's insertion containing the query is still a match
+  const other = doc([para('p1', 'the cat', { marks: [{ t: 'ins', from: 0, to: 7, by: 'Ben', at: 'z' }] })]);
+  ok(nextOutsideOwn(other.body, findMatches(other.body, 'cat'), 0, 0, 'Ana', new Set(['z'])) === 0, "another author's insertion is not skipped");
 }
 
 console.log('deleted text is not found and not replaced');
