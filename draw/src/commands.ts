@@ -37,6 +37,7 @@ import type { Store } from './store.ts'
 import type { Item, Pt, RouteKind, Tip } from './model.ts'
 import { isEdge, isShape, itemOf, uid } from './model.ts'
 import { kindOf } from './kinds.ts'
+import { linkable } from './keylink.ts'
 import {
   align, canAlign, canDistribute, canGroup, canArrangeGrid, canMatch, canUngroup, distribute, arrangeGrid, group, matchSize, ungroup,
   type AlignHow,
@@ -373,6 +374,15 @@ export function drawCommands(env: Env): Command[] {
       })
     }
   }
+
+  // connecting by keyboard (keylink.ts): Shift+C from one selected shape;
+  // with no such shape, Shift+C is the comment's (main.ts) — the integration's
+  // provisional split of one chord two branches chose
+  add({
+    id: 'connect-from', group: 'connector', en: msg('Connect from the selection'), keys: ['Shift+C'],
+    when: () => { const it = one(); return editable() && !!it && isShape(it) && linkable(it) }, run: () => canvas.startLink(),
+  })
+  add({ id: 'say-links', group: 'connector', en: msg("Hear the selection's connections"), keys: ['I'], when: has, run: () => canvas.sayLinks() })
 
   // ── arrange
   add({ id: 'front', group: 'arrange', en: msg('Bring to front'), keys: [']'], when: () => editable() && has(), run: () => canvas.restackSelection('front') })

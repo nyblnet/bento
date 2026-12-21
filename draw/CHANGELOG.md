@@ -302,6 +302,15 @@ The first slice: one person, one file, diagrams and a whiteboard.
   and nothing selected, the bar sets only that. This browser remembers it.
   Hatching and Sketch are in the SVG export too. An older version keeps them
   and draws the shapes plain.
+- **Connect shapes without a mouse, and hear how they connect.** Select a
+  shape and press Shift+C: the shapes it could connect to are outlined, and a
+  cursor sits on the nearest. Tab or the arrow keys move it, Enter connects
+  (Shift+Enter the other way round) and selects the shape you connected to,
+  so the next Shift+C carries on from there; Escape gives up. Each connector
+  is one undo step, and a screen reader hears one sentence per key, such as
+  "Connected Start to Validate cart". Press I to hear what a shape is
+  connected to and from, or a connector's two ends and its label. The
+  outline now also says what each shape is connected from.
 - **Smarter connectors.** In a new drawing, elbow connectors go around the
   shapes in their way, and every connector meets a turned shape where it is
   drawn. Your own corners stay where you put them. Existing drawings keep

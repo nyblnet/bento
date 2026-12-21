@@ -50,6 +50,7 @@ import { AssetUrls } from './imagein.ts'
 import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
 import { rebaseText } from './textmerge.ts'
+import { describeEdge, describeLinks, joinedTo, linkable, linkTargets, nameAndKind, nameOf, stepTarget, wayOfKey } from './keylink.ts'
 
 import { voterId, voteTotal } from './workshop.ts'
 
@@ -214,6 +215,14 @@ export class Canvas {
   private drawn = new WeakMap<SVGSVGElement, string>()
   /** what Find matched on this page: each gets a ring (findbar.ts) */
   private found: ReadonlySet<string> = new Set()
+  /** connecting by keyboard (Shift+C): from the selected shape to the cursor's */
+  private link: { from: string; to: string } | null = null
+  private linkChip: HTMLElement | null = null
+  /** a selection made by an action that says its own words: not announced */
+  private hush = false
+  /** the Enter or Escape that ended connecting: its auto-repeat is not a new
+   *  press, so holding it never opens the label editor or drops the selection */
+  private linkHeld = ''
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
     const root = (this.root = document.createElement('div'))
@@ -260,6 +269,9 @@ export class Canvas {
     root.addEventListener('pointermove', point)
     root.addEventListener('pointerdown', point)
     root.addEventListener('pointerleave', () => { this.pointer = null })
+    // a pointer, or focus going elsewhere, ends connecting by keyboard
+    root.addEventListener('pointerdown', () => this.endLink(false), true)
+    root.addEventListener('focusout', () => this.endLink(false))
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
@@ -444,6 +456,7 @@ export class Canvas {
     this.ghost = null
     this.hover = null
     this.way = null
+    this.endLink(false)
     const page = this.page
     this.pageShown = page.id
     this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
@@ -529,6 +542,7 @@ export class Canvas {
     if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
     if (this.editing && !this.store.selection.has(this.editing.id)) this.closeEditor(true)
     if (this.way && !this.store.selection.has(this.way.id)) this.way = null
+    if (this.link && !(this.store.selection.size === 1 && this.store.selection.has(this.link.from))) this.endLink(false)
     this.paintOverlay()
     this.announceSelection()
   }
@@ -772,7 +786,7 @@ export class Canvas {
       }
     }
     const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing
-    if (one && editable && !this.drag) {
+    if (one && editable && !this.drag && !this.link) {
       if (isEdge(one)) {
         const r = this.routeOf(one)
         if (!one.locked) out += this.wayHandles(one, r)
@@ -838,6 +852,7 @@ export class Canvas {
       out += `<polyline class="d-ghost" points="${pts}"/>`
     }
     out += this.quickPreview()
+    out += this.linkMarks()
     // every number above is computed here; no text from the drawing is in it
     this.overlay.innerHTML = out
   }
@@ -999,14 +1014,14 @@ export class Canvas {
   }
 
   private announceSelection(): void {
+    if (this.hush) return
     const sel = this.store.selection
     if (!sel.size) { this.live.textContent = ''; return }
     if (sel.size > 1) { this.live.textContent = t('{n} items selected', { n: String(sel.size) }); return }
     const it = this.single()
     if (!it) return
     if (isEdge(it)) {
-      const name = (e: End): string => { const s = shapeOf(this.page, e.el); return s ? (s.text?.trim() || t(kindOf(s.kind).name)) : t('a free point') }
-      this.live.textContent = t('Connector from {a} to {b}', { a: name(it.from), b: name(it.to) })
+      this.live.textContent = describeEdge(this.page, it)
       return
     }
     const outs = this.page.shapes.filter((e): e is Edge => isEdge(e) && e.from.el === it.id)
@@ -1909,10 +1924,161 @@ export class Canvas {
     return { items: this.page.shapes.length, mounted: this.nodes.size, zoom: this.cam.z }
   }
 
+  // ─────────────────────────────────────────── connecting by keyboard
+  // Shift+C on a selected shape: a connect cursor walks the shapes it could go
+  // to (Tab in keylink.ts's order, arrows by direction), Enter makes a glued
+  // elbow connector in one undo step and selects where it went, so the next
+  // Shift+C carries on from there; Shift+Enter makes it the other way round;
+  // Escape gives up. Each key says one thing in the live region.
+
+  private say(text: string): void { this.live.textContent = text }
+
+  /** "Connect to Charge card, Process", and whether it is already joined. */
+  private linkPhrase(to: Shape): string {
+    const base = t('Connect to {name}', { name: nameAndKind(to) })
+    return this.link && joinedTo(this.page, this.link.from).has(to.id) ? `${base}, ${t('already connected')}` : base
+  }
+
+  /** Start connecting from the one selected shape. */
+  startLink(): void {
+    if (this.store.readOnly) { this.say(t('This drawing is read-only')); return }
+    const one = this.single()
+    if (!one || !isShape(one) || !linkable(one)) { this.say(t('Select one shape to connect from')); return }
+    const first = linkTargets(this.page, one.id)[0]
+    if (!first) { this.say(t('Nothing to connect {name} to', { name: nameOf(one) })); return }
+    if (this.drag) this.cancelDrag()
+    if (this.tool.t !== 'select') this.setTool({ t: 'select' })
+    this.way = null
+    this.link = { from: one.id, to: first.id }
+    this.reveal(first.id)
+    this.paintOverlay()
+    this.say(`${t('Connecting from {name}.', { name: nameOf(one) })} ${t('Tab or the arrow keys choose a shape, Enter connects, Escape cancels.')} ${this.linkPhrase(first)}`)
+  }
+
+  /** Leave the mode; `aloud` says so (Escape), a pointer or a blur does not. */
+  endLink(aloud: boolean): void {
+    if (!this.link) return
+    this.link = null
+    this.paintOverlay()
+    if (aloud) this.say(t('Connecting cancelled'))
+  }
+
+  /** A key while connecting. False lets the canvas have it (a command with
+   *  Ctrl, Cmd or Alt ends the mode first, so undo or save still work). */
+  private linkKey(e: KeyboardEvent): boolean {
+    const l = this.link!
+    const key = e.key
+    if (e.metaKey || e.ctrlKey || e.altKey) { this.endLink(false); return false }
+    if (key === 'Escape') { this.linkHeld = key; this.endLink(true); return true }
+    if (key === 'Enter') { this.linkHeld = key; this.commitLink(e.shiftKey); return true }
+    const cands = linkTargets(this.page, l.from)
+    const at = cands.findIndex((s) => s.id === l.to)
+    let next: Shape | null | undefined
+    if (key === 'Tab') next = cands[(at + (e.shiftKey ? -1 : 1) + cands.length) % cands.length]
+    else if (wayOfKey(key)) {
+      const from = shapeOf(this.page, l.to) ?? shapeOf(this.page, l.from)
+      next = from ? stepTarget(cands, from, wayOfKey(key)!) : null
+      if (!next) { this.say(t('No shape that way')); return true }
+    } else {
+      // a bare modifier is part of a chord to come; anything else is not a
+      // key of this mode, and must not act on the shape behind it (Delete)
+      if (!['Shift', 'Control', 'Meta', 'Alt', 'CapsLock'].includes(key)) this.say(t('Tab or the arrow keys choose a shape, Enter connects, Escape cancels.'))
+      return true
+    }
+    if (!next) return true
+    l.to = next.id
+    this.reveal(next.id)
+    this.paintOverlay()
+    this.say(this.linkPhrase(next))
+    return true
+  }
+
+  /** Make the connector, glued at both ends as a pointer makes it. */
+  private commitLink(reverse: boolean): void {
+    const l = this.link
+    const a = l && shapeOf(this.page, l.from), b = l && shapeOf(this.page, l.to)
+    this.link = null
+    if (!a || !b || this.store.readOnly) { this.paintOverlay(); return }
+    const [src, dst] = reverse ? [b, a] : [a, b]
+    const edge: Edge = { id: uid('e'), kind: 'edge', from: { el: src.id }, to: { el: dst.id } }
+    // a glued end keeps where it was drawn, for the day its shape is gone
+    const r = this.route(edge)
+    edge.from = { el: src.id, x: Math.round(r.a.x), y: Math.round(r.a.y) }
+    edge.to = { el: dst.id, x: Math.round(r.b.x), y: Math.round(r.b.y) }
+    this.store.change(() => { this.page.shapes.push(edge) })
+    this.hush = true
+    try { this.store.select([b.id]) } finally { this.hush = false }
+    this.paintOverlay()
+    this.say(t('Connected {a} to {b}', { a: nameOf(src), b: nameOf(dst) }))
+  }
+
+  /** `I`: what the selection is connected to, said once. */
+  sayLinks(): void {
+    const sel = this.store.selection
+    const one = this.single()
+    if (!one) { this.say(sel.size > 1 ? t('{n} items selected', { n: String(sel.size) }) : t('Select a shape or a connector to hear its connections')); return }
+    this.say(isEdge(one) ? describeEdge(this.page, one) : describeLinks(this.page, one))
+  }
+
+  /** The connect cursor, in screen pixels: dashed outlines on the shapes in
+   *  view it could go to, the one it is on, the line it would draw, and a
+   *  chip naming it. Numbers only; the chip's words go in as text. */
+  private linkMarks(): string {
+    const l = this.link
+    const from = l && shapeOf(this.page, l.from)
+    let to = l && shapeOf(this.page, l.to)
+    // the cursor's shape went (a peer, a script): the next one, said aloud, so
+    // Enter never connects to a shape other than the one last named; or none
+    if (l && from && !to) { to = linkTargets(this.page, from.id)[0] ?? null; if (to) { l.to = to.id; this.say(this.linkPhrase(to)) } }
+    if (!l || !from || !to) {
+      if (l) this.say(t('Connecting cancelled'))
+      this.link = null
+      this.linkChip?.remove()
+      this.linkChip = null
+      return ''
+    }
+    const z = this.cam.z
+    const mark = (s: Shape, cls: string): string => {
+      const p = this.toScreen({ x: s.x, y: s.y })
+      const rot = s.rot ? ` transform="rotate(${s.rot} ${p.x + (s.w * z) / 2} ${p.y + (s.h * z) / 2})"` : ''
+      return `<rect class="${cls}" x="${p.x - 4}" y="${p.y - 4}" width="${s.w * z + 8}" height="${s.h * z + 8}" rx="6"${rot}/>`
+    }
+    let out = ''
+    const byId = this.byId()
+    let n = 0
+    for (const id of this.grid.query(this.viewBox())) {
+      const s = byId.get(id)
+      if (!s || !isShape(s) || s.id === from.id || s.id === to.id || !linkable(s)) continue
+      if (++n > 400) break // a crowded view: the cursor is what matters
+      out += mark(s, 'd-cand')
+    }
+    const routed = this.route({ id: '', kind: 'edge', from: { el: from.id }, to: { el: to.id } })
+    out += `<polyline class="d-ghost" points="${routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')}"/>`
+    out += mark(to, 'd-link-to')
+    if (!this.linkChip) {
+      this.linkChip = document.createElement('div')
+      this.linkChip.className = 'd-link-chip'
+      this.linkChip.setAttribute('aria-hidden', 'true')
+      this.root.append(this.linkChip)
+    }
+    const name = document.createElement('b')
+    name.textContent = nameOf(to)
+    const keys = document.createElement('span')
+    keys.textContent = t('Enter connects · Esc cancels')
+    this.linkChip.replaceChildren(name, keys)
+    const a = this.toScreen({ x: to.x, y: to.y })
+    const below = a.y - 34 < 4
+    this.linkChip.style.left = `${clamp(a.x - 4, 4, Math.max(4, this.root.clientWidth - this.linkChip.offsetWidth - 4))}px`
+    this.linkChip.style.top = `${below ? a.y + to.h * z + 10 : a.y - 34}px`
+    return out
+  }
+
   // ───────────────────────────────────────────────────────────── keyboard
 
   private onKey(e: KeyboardEvent): void {
     if (e.target === this.editing?.ta) return
+    if (this.linkHeld) { if (e.repeat && e.key === this.linkHeld) { e.preventDefault(); e.stopPropagation(); return } this.linkHeld = '' }
+    if (this.link && this.linkKey(e)) { e.preventDefault(); e.stopPropagation(); return }
     const mod = e.metaKey || e.ctrlKey
     const key = e.key
     const done = (): void => { e.preventDefault(); e.stopPropagation() }

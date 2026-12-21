@@ -31,6 +31,7 @@ import {
 } from './model.ts'
 import { NEW_ROUTER, type Pt } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
+import { fromPhrase } from './keylink.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
 import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
@@ -529,6 +530,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     // content only: a shared drawing's room key and signing key stay in the file
     { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
+    { section: 'arrange', label: () => t('Connect from the selection'), key: 'Shift+C', run: () => { canvas.root.focus(); canvas.startLink() }, off: () => store.readOnly || store.selection.size !== 1 },
     { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
     { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
     { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
@@ -898,7 +900,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       b.setAttribute('role', 'listitem')
       b.append(document.createTextNode(s.text?.trim().replace(/\s+/g, ' ') || t('(no text)')))
       const to = outs.get(s.id)
-      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '')))
+      const from = fromPhrase(page, s)
+      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '') + (from ? ` · ${from}` : '')))
       b.addEventListener('click', () => { store.select([s.id]); canvas.reveal(s.id) })
       list.append(b)
     }

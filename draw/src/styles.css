@@ -62,6 +62,23 @@ html, body {
   clip-path: inset(50%); white-space: nowrap;
 }
 
+/* connecting by keyboard (Shift+C): the shapes it could go to, the one the
+   cursor is on, and a chip naming it */
+.d-cand { fill: none; stroke: #2f6fed; stroke-width: 1; stroke-dasharray: 3 3; stroke-opacity: 0.55; }
+.d-link-to { fill: rgb(47 111 237 / 0.1); stroke: #2f6fed; stroke-width: 2.5; }
+.d-link-chip {
+  position: absolute; z-index: 4; pointer-events: none; max-width: min(400px, calc(100% - 8px));
+  display: flex; gap: 8px; align-items: baseline; padding: 4px 9px; border-radius: 7px;
+  background: #1E2A3A; color: #fff; font-size: 12px; line-height: 1.35; white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+.d-link-chip b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.d-link-chip span { opacity: 0.72; flex: none; }
+@media (forced-colors: active) {
+  .d-cand, .d-link-to { stroke: Highlight; }
+  .d-link-chip { border: 1px solid CanvasText; }
+}
+
 /* ————— the bar ————— */
 .d-bar {
   display: flex; align-items: center; gap: 4px; flex: 0 0 auto; min-width: 0;
