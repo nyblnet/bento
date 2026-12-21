@@ -59,7 +59,7 @@ jobs:
         # A stored x-pseudo or malformed language tag still boots; swept
         # strings (Total, SUM/AVG, chart kind, xlsx/CSV notices) answer to the
         # audit locale; the formula dialog errors as you type; one click on ＋
-        # adds a spreadsheet Sheet3 with A1 focused (Shift+F11 too), ▾ and a
+        # adds a spreadsheet Sheet3 with A1 focused (Shift+F11 too, never from a field or under a dialog), ▾ and a
         # right-click on ＋ still add a dataset; Tab walks top bar → grid → panel → tabs with the ring, F6
         # walks regions, Tab leaves the grid at its last column.
         run: node scripts/test-dash-firstrun-browser.mjs

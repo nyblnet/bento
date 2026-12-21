@@ -262,6 +262,38 @@ try {
     const fk = await focusAt(page)
     ok(k.length === 1 && k[0].kind === 'canvas' && k[0].name === `Sheet${n + 2}` && fk.cursor && fk.row === '0' && fk.ci === '0',
       `Shift+F11 adds "Sheet${n + 2}", a spreadsheet, with A1 focused (${JSON.stringify(k)})`)
+
+    // ...but never from a text field or under a dialog: there it would switch
+    // the grid behind the dialog and pull focus out of it (review finding).
+    const count = async () => (await sheetsOf(page)).length
+    const n2 = await count()
+    const title = page.locator('input.dx-title').first()
+    if (await title.count()) {
+      await title.focus()
+      await page.keyboard.press('Shift+F11')
+      await page.waitForTimeout(150)
+      const inTitle = await page.evaluate(() => document.activeElement?.matches?.('input.dx-title') ?? false)
+      ok(await count() === n2 && inTitle, `Shift+F11 in the title field adds no sheet and leaves focus there (${await count() - n2} added)`)
+      await page.keyboard.press('Escape')
+    } else ok(false, 'control: the title field exists to type in')
+    await page.locator('.dx-tab').first().click()
+    await page.waitForTimeout(150)
+    const tabBefore = await page.evaluate(() => document.querySelector('.dx-tab[aria-selected="true"]')?.getAttribute('data-sheet') ?? null)
+    await page.locator('[data-act="formula"]').click()
+    await page.waitForTimeout(200)
+    const dlg = page.locator('.dx-ask-in').first()
+    ok(await dlg.isVisible(), 'control: the Formula dialog is open')
+    await dlg.fill('Val')
+    await page.keyboard.press('Shift+F11')
+    await page.waitForTimeout(150)
+    const st = await page.evaluate(() => ({
+      tab: document.querySelector('.dx-tab[aria-selected="true"]')?.getAttribute('data-sheet') ?? null,
+      inDialog: !!document.activeElement?.closest?.('.dx-ask'),
+    }))
+    ok(await count() === n2 && st.tab === tabBefore && st.inDialog,
+      `Shift+F11 under the Formula dialog adds no sheet, keeps the sheet on screen and the focus in the dialog (${JSON.stringify(st)})`)
+    await page.keyboard.type('ue')
+    ok(await dlg.inputValue() === 'Value', `and the next keys still reach the dialog (${await dlg.inputValue()})`)
     ok(errors.length === 0, `no page errors (${errors.join(' | ')})`)
     await ctx.close()
   })

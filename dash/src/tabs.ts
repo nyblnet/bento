@@ -1291,8 +1291,14 @@ export function mountTabs(host: TabsHost): Tabs {
   }, true)
 
   // Shift+F11 inserts a worksheet in Excel and Sheets alike: the same as ＋.
+  // NOT from a text field or under a dialog (the same guards as `[` and F6):
+  // it would switch the grid behind an open dialog, pull focus out of it, and
+  // the dialog's Add would then land on a sheet no longer on screen.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'F11' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+    const target = e.target as HTMLElement | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    if (document.querySelector('.dx-ask-back, .dx-about-back, [aria-modal="true"]')) return
     e.preventDefault()
     e.stopImmediatePropagation()
     addSheetOf('canvas')
