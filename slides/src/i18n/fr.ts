@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Shrink text on overflow": "Réduire le texte en cas de dépassement",
+  "Shrunk from {base} pt to {size} pt to fit": "Réduit de {base} pt à {size} pt pour tenir",
+  "Still overflows at the smallest size": "Dépasse encore à la plus petite taille",
+  "Not available while the size follows a token or a main component": "Indisponible tant que la taille suit un jeton ou un composant principal",
   "View": "Affichage",
   "Current slide": "Diapositive actuelle",
   "Slide thumbnails": "Miniatures des diapositives",

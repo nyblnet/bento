@@ -19,6 +19,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Tiếng Việt'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Thu nhỏ chữ khi tràn",
+  "Shrunk from {base} pt to {size} pt to fit": "Đã thu nhỏ từ {base} pt xuống {size} pt cho vừa",
+  "Still overflows at the smallest size": "Vẫn tràn ở cỡ nhỏ nhất",
+  "Not available while the size follows a token or a main component": "Không khả dụng khi cỡ chữ theo một token hoặc thành phần chính",
   "View": "Hiển thị",
   "Current slide": "Trang chiếu hiện tại",
   "Slide thumbnails": "Hình thu nhỏ trang chiếu",

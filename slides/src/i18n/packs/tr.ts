@@ -20,6 +20,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Taşmada metni küçült",
+  "Shrunk from {base} pt to {size} pt to fit": "Sığması için {base} pt'den {size} pt'ye küçültüldü",
+  "Still overflows at the smallest size": "En küçük boyutta bile hâlâ taşıyor",
+  "Not available while the size follows a token or a main component": "Boyut bir token'ı veya ana bileşeni izlediği sürece kullanılamaz",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

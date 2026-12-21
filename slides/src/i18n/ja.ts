@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Shrink text on overflow": "はみ出す場合はテキストを縮小",
+  "Shrunk from {base} pt to {size} pt to fit": "収まるように {base} pt から {size} pt に縮小しました",
+  "Still overflows at the smallest size": "最小サイズでもまだはみ出しています",
+  "Not available while the size follows a token or a main component": "サイズがトークンまたはメインコンポーネントに従っている間は使用できません",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

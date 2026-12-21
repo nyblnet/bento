@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Shrink text on overflow": "溢出時縮小文字",
+  "Shrunk from {base} pt to {size} pt to fit": "已從 {base} pt 縮小到 {size} pt 以符合",
+  "Still overflows at the smallest size": "縮到最小字級仍然溢出",
+  "Not available while the size follows a token or a main component": "字級跟隨權杖或主要元件時無法使用",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

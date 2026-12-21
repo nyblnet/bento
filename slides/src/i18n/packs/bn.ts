@@ -32,6 +32,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "উপচে পড়লে টেক্সট ছোট করুন",
+  "Shrunk from {base} pt to {size} pt to fit": "আঁটানোর জন্য {base} pt থেকে {size} pt-এ ছোট করা হয়েছে",
+  "Still overflows at the smallest size": "সবচেয়ে ছোট আকারেও এখনও উপচে পড়ছে",
+  "Not available while the size follows a token or a main component": "আকার কোনো টোকেন বা মূল কম্পোনেন্ট অনুসরণ করলে উপলভ্য নয়",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

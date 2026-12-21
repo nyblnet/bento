@@ -520,6 +520,9 @@ export const ELEMENT_CHECKS: Record<string, Check> = {
   fx,
   // text
   html: str(LIMITS.html), placeholder: str(LIMITS.prose),
+  // "Shrink text on overflow" (autofit.ts): a bad mode or base drops the whole
+  // object, which leaves an ordinary text box at its stored fontSize
+  autofit: shape(['mode', 'base'], { mode: oneOf('shrink'), base: num(1, 4000) }, ['mode', 'base']),
   fontSize: num(0, 4000), fontFamily: fontStack, fontWeight: num(1, 1000),
   lineHeight: num(0, 100), letterSpacing: num(-1000, 1000),
   color: color(), colorGradient: gradient,

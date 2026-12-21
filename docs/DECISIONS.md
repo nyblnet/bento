@@ -18677,3 +18677,35 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — Auto-fit stores fontSize; only the actor refits
+
+- **The field.** `TextElement.autofit?: { mode: 'shrink'; base: number }` (slides). `base` is the size the author
+  chose; the fitted size is written into the ordinary `fontSize`. There is no render-time scale: render.ts,
+  present.ts, measure.ts, print, export and thumbnails never read `autofit`, so an older build draws exactly
+  what this one shows, and keeps the field (unknown keys survive open; element keys sync generically).
+  An older build's paste or restore gate drops only the flag, never the look.
+- **Who writes, and when.** `slides/src/autofit.ts wireAutofit` refits only while the store announces a LOCAL
+  change (`Store.announcingLocal`: commit, touch, replaceDoc; not a remote op, not undo/redo). Its writes fold
+  into that same undo step. Remote ops, undo/redo, open, Replace from JSON, version restore and collab-join
+  snapshots never write. The receiving replicas get `fontSize` / `autofit.base` as ordinary ops and never refit
+  on their own, so replicas cannot trade fits. It is NOT a derive pass: a fit depends on rendered measurement
+  and loaded fonts, which are not deterministic across machines.
+- **Base adoption from replica memory.** A local `fontSize` that differs from the size this replica last saw is
+  the author choosing a size: it becomes `base`. The memory is per replica, not a stored "fitted" field — a
+  stored marker would be a register of its own, and a merge could pair one peer's marker with the other's
+  fontSize and drift `base` downward.
+- **The floor** is #1212 outline's `fitFloor` rule: titles (title, subtitle, kicker, attribution) 70% and 14px,
+  everything else 60% and 12px, minima scaled by `size.width / 1280`, never above `base`, on a 0.5px grid. It
+  never goes below #1228's `SMALL_PX = 12` at 1280. Past the floor the text overflows (validate() still says
+  so); the box never grows.
+- **Not on by default.** Nothing writes on open, so existing decks are untouched. Defaulting new placeholders
+  would mean editing `builtinLayouts()`, which is also the layout source for agents (compact.ts) and outline,
+  and which #1245 rewrites. A follow-up may set it on body/quote boxes in the editor's layout-picker insert path
+  only, with its own entry here.
+- **#1212's "No autofit field" still holds** for outline's one-shot fit at creation: it writes plain `fontSize`
+  and does not set `autofit`. The opt-in field added here does not change that.
+- **Inert sizes.** A token-bound `fontSize` (`themeRefs.fontSize`) and a component copy are never fitted
+  (writing would read as a hand edit and drop the binding, or become a hidden override); a main is fitted and
+  its copies follow through derive.
+

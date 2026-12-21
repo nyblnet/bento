@@ -23,6 +23,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Norsk bokmål'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Krymp tekst ved overflyt",
+  "Shrunk from {base} pt to {size} pt to fit": "Krympet fra {base} pt til {size} pt for å få plass",
+  "Still overflows at the smallest size": "Flyter fortsatt over ved minste størrelse",
+  "Not available while the size follows a token or a main component": "Ikke tilgjengelig mens størrelsen følger et token eller en hovedkomponent",
   "View": "Visning",
   "Current slide": "Gjeldende lysbilde",
   "Slide thumbnails": "Lysbildeminiatyrer",

@@ -15,6 +15,8 @@ import { autoformatAtCaret, autolinkAtCaret, clearAutoformat, markdownToHtml, st
 import { enterInEmptyNested } from './typedlist'
 import { inList, shiftList, shiftListHtml, undoIndent } from './listindent'
 import { bulletsToLists } from './bullets'
+import { autofitActive } from '../autofit'
+import { previewAutofit } from './autofit'
 import { clipboardToHtml } from './paste'
 import { freshGroups } from './clipboard'
 import { adoptComponents } from '../components'
@@ -1812,6 +1814,11 @@ export class SlideCanvas {
     ) => {
       target.style.width = `${w}px`
       target.style.height = `${h}px`
+      // Shrink text on overflow: the text follows the box live (DOM only; the
+      // release commits the frame and the refit happens in that step)
+      const fitEl = target.dataset.elId ? this.store.element(target.dataset.elId) : undefined
+      const fitInner = target.querySelector<HTMLElement>(':scope > .bento-text-inner')
+      if (fitEl?.type === 'text' && fitInner && autofitActive(fitEl)) previewAutofit(target, fitInner, fitEl, this.store.doc)
       const c = resizeCenters.get(target)
       if (inputEvent?.altKey && c) {
         target.style.left = `${c.cx - w / 2}px`
@@ -2303,6 +2310,10 @@ export class SlideCanvas {
     }, { signal })
     inner.addEventListener('input', () => {
       if (!autoformatAtCaret()) clearAutoformat()
+      // Shrink text on overflow: the text fits while it is typed (DOM only;
+      // the commit refits in the model)
+      const live = this.store.element(node.dataset.elId ?? '')
+      if (live?.type === 'text' && autofitActive(live)) previewAutofit(node, inner, live, this.store.doc)
     }, { signal })
     inner.addEventListener('paste', (ev) => {
       // formatting travels: the clipboard's html flavour, through the one
@@ -2359,17 +2370,19 @@ export class SlideCanvas {
         return
       }
     }
-    if (el && el.type === 'text' && (el.html !== html || grownH > el.h)) {
+    // a box that shrinks its text to fit never grows to fit it (autofit.ts)
+    const fitted = el?.type === 'text' && autofitActive(el)
+    if (el && el.type === 'text' && (el.html !== html || (!fitted && grownH > el.h))) {
       this.store.commit(() => {
         el.html = html
-        if (grownH > el.h) el.h = Math.ceil(grownH)
+        if (!fitted && grownH > el.h) el.h = Math.ceil(grownH)
       })
     } else if (el && el.type === 'code' && (el.content !== text || grownH > el.h)) {
       this.store.commit(() => {
         el.content = text
         if (grownH > el.h) el.h = Math.ceil(grownH)
       })
-    } else if (this.editingShowedRaw) {
+    } else if (this.editingShowedRaw || inner.dataset.autofitPreview) {
       // Nothing changed, so there is no commit to re-render off the back of —
       // but startTextEdit replaced the rendered formula (or {{page}} field)
       // with its raw source, and that raw source is still on screen. Editing a

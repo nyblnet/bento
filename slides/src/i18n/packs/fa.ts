@@ -25,6 +25,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "کوچک کردن متن هنگام سرریز",
+  "Shrunk from {base} pt to {size} pt to fit": "برای جا شدن از {base} pt به {size} pt کوچک شد",
+  "Still overflows at the smallest size": "در کوچک‌ترین اندازه هم هنوز سرریز می‌شود",
+  "Not available while the size follows a token or a main component": "تا وقتی اندازه از یک توکن یا مؤلفهٔ اصلی پیروی می‌کند در دسترس نیست",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

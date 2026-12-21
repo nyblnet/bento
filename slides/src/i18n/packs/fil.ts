@@ -38,6 +38,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Paliitin ang teksto kapag umapaw",
+  "Shrunk from {base} pt to {size} pt to fit": "Pinaliit mula {base} pt hanggang {size} pt para magkasya",
+  "Still overflows at the smallest size": "Umaapaw pa rin sa pinakamaliit na laki",
+  "Not available while the size follows a token or a main component": "Hindi available habang sumusunod ang laki sa isang token o pangunahing component",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

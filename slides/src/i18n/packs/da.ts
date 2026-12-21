@@ -21,6 +21,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Dansk'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Formindsk tekst ved overløb",
+  "Shrunk from {base} pt to {size} pt to fit": "Formindsket fra {base} pt til {size} pt, så den passer",
+  "Still overflows at the smallest size": "Løber stadig over ved den mindste størrelse",
+  "Not available while the size follows a token or a main component": "Ikke tilgængelig, mens størrelsen følger et token eller en hovedkomponent",
   "View": "Visning",
   "Current slide": "Aktuelt dias",
   "Slide thumbnails": "Diasminiaturer",

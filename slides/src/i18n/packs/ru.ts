@@ -21,6 +21,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "Сжимать текст при переполнении",
+  "Shrunk from {base} pt to {size} pt to fit": "Уменьшено с {base} pt до {size} pt, чтобы поместилось",
+  "Still overflows at the smallest size": "Не помещается даже при наименьшем размере",
+  "Not available while the size follows a token or a main component": "Недоступно, пока размер задаёт токен или главный компонент",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

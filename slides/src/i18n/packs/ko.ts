@@ -13,6 +13,10 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "넘치면 텍스트 축소",
+  "Shrunk from {base} pt to {size} pt to fit": "맞추기 위해 {base}pt에서 {size}pt로 줄였습니다",
+  "Still overflows at the smallest size": "가장 작은 크기에서도 여전히 넘칩니다",
+  "Not available while the size follows a token or a main component": "크기가 토큰이나 메인 컴포넌트를 따르는 동안에는 사용할 수 없습니다",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

@@ -22,6 +22,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "הקטנת טקסט בגלישה",
+  "Shrunk from {base} pt to {size} pt to fit": "הוקטן מ־{base} pt ל־{size} pt כדי שייכנס",
+  "Still overflows at the smallest size": "עדיין גולש גם בגודל הקטן ביותר",
+  "Not available while the size follows a token or a main component": "לא זמין כל עוד הגודל נקבע לפי אסימון או רכיב ראשי",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

@@ -23,6 +23,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Shrink text on overflow": "ย่อข้อความเมื่อล้น",
+  "Shrunk from {base} pt to {size} pt to fit": "ย่อจาก {base} pt เป็น {size} pt ให้พอดี",
+  "Still overflows at the smallest size": "ยังล้นอยู่แม้ใช้ขนาดเล็กที่สุด",
+  "Not available while the size follows a token or a main component": "ใช้ไม่ได้ขณะที่ขนาดเป็นไปตามโทเค็นหรือคอมโพเนนต์หลัก",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

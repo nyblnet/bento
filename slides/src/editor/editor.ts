@@ -44,6 +44,7 @@ import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, l
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
 import { keepSpaces } from './markdown'
+import { installAutofit, autofitCommand } from './autofit'
 import { openSpeakerWindow, speakerIdleBody, speakerWindow } from '../screens'
 import { neutralWindowTitle, speakerWindowTitle, titleSealed } from '../wintitle'
 import { ICONS } from '../icons'
@@ -270,6 +271,16 @@ export class Editor {
     document.addEventListener('bento:apply-layout', ((ev: CustomEvent) => {
       this.openLayoutPicker(ev.detail.anchor as HTMLElement, { kind: 'apply' })
     }) as EventListener)
+    // "Shrink text on overflow": after the derive listener, so frame layout has
+    // settled every box before it is measured. It writes only inside a local
+    // step (autofit.ts); what it writes can move a component main, so derive
+    // runs again for its copies, inside the same step.
+    installAutofit(store, { changed: () => {
+      derive(this.store.doc, this.derived)
+      this.canvas.render()
+      this.scheduleThumbs()
+      this.panel.rebuild()
+    } })
     this.rebuildSidebar()
   }
 
@@ -3945,6 +3956,7 @@ export class Editor {
       { id: 'speaker', label: 'Speaker view', scope: 'always', run: () => this.openSpeakerView() },
       { id: 'about', label: 'About bento/slides', scope: 'always', run: () => this.openAbout() },
     ]
+    list.push(autofitCommand(this.store, sel, writable))
     this.commandList = list
     return [...list, ...this.modeCommands()]
   }

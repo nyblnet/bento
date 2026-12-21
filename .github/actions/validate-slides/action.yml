@@ -780,6 +780,14 @@ runs:
       # another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-textfield.ts
+    - name: Shrink text on overflow (autofit)
+      # The fitted size is written into fontSize, only inside a LOCAL step (one
+      # undo restores text and size), never on open, Replace from JSON,
+      # read-only, undo/redo or a remote op; two peers never trade fits; the
+      # floor, base adoption, the paste gate and schema keys; renderers never
+      # read the flag. Real Store and sync engine, fake measurer.
+      shell: bento-step {0}
+      run: node scripts/test-slides-autofit.ts
     - name: Editing a saved file outside Bento (scripts/bento-edit.ts)
       # the tool writes the edited document and its live-sync state together;
       # rows open, reload and merge the result with live peers in every order,

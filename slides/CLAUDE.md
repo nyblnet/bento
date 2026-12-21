@@ -751,6 +751,12 @@ anim, charts, i18n, sync), shared by every app.
   LAST on its OWN line (kernel `docText`), so an agent can stop before the
   base64 — the Tooling note says so. No assets = exactly JSON.stringify(doc).
 
+- **Shrink text on overflow (`autofit`, 2026-12-21)**: autofit.ts writes the
+  fitted size into `fontSize` inside the user's own step, never from a
+  remote or undo/redo event (`Store.announcingLocal`), and renderers must
+  never read `autofit`, so older builds draw the fitted size. Guards:
+  scripts/test-slides-autofit.ts and test-slides-autofit-browser.mjs.
+
 ## Commands
 
 - `npm run dev` (in slides/) — dev server; `.claude/launch.json` has `slides-dev` (:5199)

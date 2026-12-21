@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Shrink text on overflow": "溢出时缩小文字",
+  "Shrunk from {base} pt to {size} pt to fit": "已从 {base} pt 缩小到 {size} pt 以适应",
+  "Still overflows at the smallest size": "缩到最小字号仍然溢出",
+  "Not available while the size follows a token or a main component": "字号跟随令牌或主组件时不可用",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",
