@@ -127,13 +127,14 @@ const HOLLOW: ReadonlyMap<string, Tip> = new Map<string, Tip>([
   ['triangle_outline', 'triangle'], ['circle_outline', 'dot'], ['diamond_outline', 'diamond'],
 ])
 
-/** Excalidraw's font numbers. Helvetica (2), Nunito (6) and Liberation Sans
- *  (9) are plain sans faces, as this app's own is; the rest are reported. */
+/** Excalidraw's font numbers. Helvetica (2), Nunito (6), Liberation Sans (9)
+ *  and Assistant (10) are plain sans faces, as this app's own is; the rest are
+ *  reported. 4 was Assistant once, and is now a font of a host's own. */
 const FONTS: ReadonlyMap<number, string> = new Map([
-  [1, 'Virgil (hand-drawn)'], [3, 'Cascadia (code)'], [4, 'Assistant'], [5, 'Excalifont (hand-drawn)'],
+  [1, 'Virgil (hand-drawn)'], [3, 'Cascadia (code)'], [4, 'custom font'], [5, 'Excalifont (hand-drawn)'],
   [7, 'Lilita One'], [8, 'Comic Shanns'],
 ])
-const PLAIN_FONTS = new Set([2, 6, 9])
+const PLAIN_FONTS = new Set([2, 6, 9, 10])
 
 /** Degrees from radians, turned into [0, 360) and to two decimals; 0 if none. */
 export function degrees(rad: unknown): number {
@@ -152,7 +153,7 @@ interface El {
 
 /** Which Excalidraw types become which kinds. */
 const BOXES: ReadonlyMap<string, string> = new Map([
-  ['rectangle', 'rect'], ['ellipse', 'ellipse'], ['diamond', 'diamond'], ['frame', 'frame'], ['magicframe', 'frame'],
+  ['rectangle', 'rect'], ['stickynote', 'sticky'], ['ellipse', 'ellipse'], ['diamond', 'diamond'], ['frame', 'frame'], ['magicframe', 'frame'],
 ])
 const LINES = new Set(['arrow', 'line'])
 const LEFT_OUT: ReadonlyMap<string, LostCode> = new Map<string, LostCode>([
@@ -327,10 +328,15 @@ function edgeFrom(
     const glue = ref ? ids.get(ref) : undefined
     if (!glue) { lost.add('end'); return free }
     const out: End = { el: glue, x: at[0], y: at[1] }
-    // an elbow's end is pinned to a point of the box; any other end rides the
-    // outline, and the router finds where, as Excalidraw does from its focus
+    // An elbow's end is pinned to a point of the box, and so is any end bound
+    // 'inside' (it runs to that exact point). Any other end rides the outline
+    // and the router finds where: Excalidraw since its 2025 binding rework
+    // stores a fixedPoint on EVERY binding, and for an 'orbit' end (the
+    // default) it is only the point the line aims at, often the middle of the
+    // shape. Pinned there, a straight arrow would start inside its box.
     const fp = own(bind, 'fixedPoint')
-    if (Array.isArray(fp) && typeof fp[0] === 'number' && typeof fp[1] === 'number' && Number.isFinite(fp[0]) && Number.isFinite(fp[1])) {
+    const pinned = elbow || own(bind, 'mode') === 'inside'
+    if (pinned && Array.isArray(fp) && typeof fp[0] === 'number' && typeof fp[1] === 'number' && Number.isFinite(fp[0]) && Number.isFinite(fp[1])) {
       const u = Math.round(clamp(fp[0], 0, 1) * 1e4) / 1e4
       const v = Math.round(clamp(fp[1], 0, 1) * 1e4) / 1e4
       const side = SIDE_AT.find(([a, b]) => Math.abs(a - u) <= 0.02 && Math.abs(b - v) <= 0.02)
@@ -361,6 +367,9 @@ function edgeFrom(
     if (text) it.text = text
     labelLook(it, label.o, { color: EDGE.color, size: EDGE.size }, lost)
     delete it.align
+    // where along the line it sits: both apps measure it 0…1 along the path
+    const along = numIn(own(label.o, 'labelPosition'), 0, 1)
+    if (along !== undefined && r2(along) !== 0.5) it.labelAt = r2(along)
   }
   return it
 }

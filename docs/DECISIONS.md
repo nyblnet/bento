@@ -18693,8 +18693,12 @@ losses listed, one undo step). What it settles beyond them:
   `#rrggbbaa`, then svg.ts `safeColor` as well). A named colour or anything
   else is the default, and counted.
 - **Ends.** A bound arrow end is glued (`el`) and keeps its drawn point as the
-  fallback. Excalidraw's `focus`/`gap` are left to the router; an elbow's
-  `fixedPoint` within 0.02 of a side's middle is that `side`, else `at`.
+  fallback. Excalidraw's `focus`/`gap` are left to the router. A `fixedPoint`
+  pins the end only on an elbow or a binding whose `mode` is `inside`: within
+  0.02 of a side's middle it is that `side`, else `at`. Excalidraw since its
+  2025 binding rework stores a `fixedPoint` on EVERY binding, and for the
+  default `orbit` mode it is only the point the line aims at (often the
+  shape's middle), so it is not kept: the router finds the outline.
   Elbow corners are NOT kept as waypoints (both apps derive them); a curved
   or straight line's middle points are.
 - **The look is not a loss worth a dialog.** Nearly every Excalidraw drawing

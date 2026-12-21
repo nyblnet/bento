@@ -8,8 +8,10 @@
 //
 //   1. WHAT A DRAWING BECOMES. Every element type: kinds, boxes, turns (exact
 //      degrees), bound text as its container's label, arrows glued to what
-//      they were bound to (fixed points as sides or fractions), waypoints,
-//      routes, tips, looks, frames at the back, locks.
+//      they were bound to (an elbow's or an 'inside' binding's fixed point as
+//      a side or fractions; an 'orbit' one, which every newer binding has, is
+//      only an aim and rides the outline), waypoints, routes, tips, looks,
+//      frames at the back, locks, sticky notes, a label's place on its line.
 //   2. WHAT IS LOST IS SAID. Pictures, freehand, embeds, groups, links,
 //      fonts, hand-drawn lines, hatching, odd tips, loose ends; deleted
 //      elements are skipped and never reported.
@@ -141,6 +143,39 @@ H('1. what a drawing becomes')
   // negative sizes, as a line or a hand-written file may have
   const n = read(fileOf([E('rectangle', 'r', { x: 100, y: 100, width: -40, height: -20 })]))
   eq([shapes(n)[0].x, shapes(n)[0].y, shapes(n)[0].w, shapes(n)[0].h], [60, 80, 40, 20], 'a negative width or height is measured from the other corner')
+}
+{
+  // Excalidraw since its 2025 binding rework: EVERY binding has a fixedPoint
+  // and a mode. 'orbit' (the default) only aims at the point, often the
+  // middle; 'inside' runs to it. Only the second, or an elbow, is pinned.
+  const B = (mode: string | undefined, fp: number[]): J => ({ elementId: 'P', fixedPoint: fp, ...(mode ? { mode } : {}) })
+  const r = read(fileOf([
+    E('rectangle', 'P', { x: 0, y: 0, width: 100, height: 100 }),
+    E('rectangle', 'Q', { x: 400, y: 0, width: 100, height: 100 }),
+    L('arrow', 'o', [[0, 0], [296, 0]], { x: 102, y: 50, startBinding: B('orbit', [0.5001, 0.5001]), endBinding: { elementId: 'Q', fixedPoint: [0.4999, 0.5001], mode: 'orbit' } }),
+    L('arrow', 'n', [[0, 0], [296, 0]], { x: 102, y: 50, startBinding: B(undefined, [0.5, 0.5]), endBinding: null }),
+    L('arrow', 'i', [[0, 0], [296, 0]], { x: 50, y: 50, startBinding: B('inside', [0.3, 0.4]), endBinding: B('inside', [1.0001, 0.5]) }),
+  ]))
+  const [o, n, i] = edges(r)
+  eq([o.from.at, o.from.side, o.to.at, o.to.side, n.from.at, n.from.side, !!o.from.el && !!o.to.el && !!n.from.el],
+    [undefined, undefined, undefined, undefined, undefined, undefined, true],
+    'an orbit end (or one with no mode) on a straight arrow is glued and rides the outline: its aim point is not where it starts')
+  eq([i.from.at, i.to.side], [[0.3, 0.4], 'right'], 'an end bound inside runs to its exact point: a fraction, or the side whose middle it is')
+  eq(repairs(r), [], 'the loader has nothing to repair in them')
+}
+{
+  // newer Excalidraw: sticky notes, a label's place along its arrow, Assistant
+  const r = read(fileOf([
+    E('stickynote', 'N', { x: 0, y: 0, width: 200, height: 200, baseHeight: 200, backgroundColor: '#ffec99', roughness: 0 }),
+    T('NT', 'Remember', { x: 20, y: 90, width: 160, height: 25, containerId: 'N', fontFamily: 10, baseFontSize: 20, verticalAlign: 'middle' }),
+    L('arrow', 'W', [[0, 0], [300, 0]], { x: 0, y: 300, roughness: 0, boundElements: [{ id: 'WT', type: 'text' }] }),
+    T('WT', 'early', { x: 60, y: 290, width: 40, height: 25, containerId: 'W', labelPosition: 0.25, fontFamily: 10 }),
+  ]))
+  const note = shapes(r).find((s) => s.kind === 'sticky')
+  const [w] = edges(r)
+  eq([note?.text, note?.fill, w?.text, w?.labelAt, shapes(r).length, r.lost], ['Remember', '#ffec99', 'early', 0.25, 1, []],
+    'a sticky note is a sticky note with its label; an arrow\'s label keeps its place along the line; Assistant is a plain face, not a loss')
+  eq(repairs(r), [], 'the loader has nothing to repair in them')
 }
 
 H('2. what is lost is said')

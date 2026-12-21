@@ -79,9 +79,9 @@ The first slice: one person, one file, diagrams and a whiteboard.
   `.excalidraw` drawing as a new page, beside the open ones, or puts a
   `.excalidrawlib` library's items on the open page, side by side. Shapes
   copied in Excalidraw can be pasted straight in. Boxes, ellipses, diamonds,
-  frames and free text keep their places, turns, colours and words; text
-  bound to a shape or an arrow becomes its label; arrows stay attached to
-  what they were bound to. Each import is one undo step. Pictures, freehand
+  sticky notes, frames and free text keep their places, turns, colours and
+  words; text bound to a shape or an arrow becomes its label; arrows stay
+  attached to what they were bound to. Each import is one undo step. Pictures, freehand
   lines, embedded pages, groups and links are left out and listed; the
   hand-drawn font and lines are drawn in this app's own, which is said in
   passing. Nothing in the file is run or fetched.

@@ -74,7 +74,9 @@
 //      text, and closing the list gives the keyboard back to the canvas. A
 //      library lands on the open page, side by side and selected. Excalidraw's
 //      clipboard JSON pasted here is shapes in the middle of the view, glued,
-//      one undo; a paste that lost only its look says so in a word. Damaged
+//      one undo; a paste that lost only its look says so in a word. An arrow
+//      bound in Excalidraw's 'orbit' mode around a box's middle runs, measured
+//      on screen, between the boxes and not from inside them. Damaged
 //      input changes nothing. No address in any of it is asked for.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
@@ -135,7 +137,9 @@
 //   AB. in excalidraw-ui.ts: push the page or the items without the store's
 //      change -> AB goes red (one undo does not take it back); drop the
 //      canvas.root.focus() before the list opens -> AB goes red; in main.ts,
-//      skip excalidraw.paste -> AB goes red (sticky notes, not shapes).
+//      skip excalidraw.paste -> AB goes red (sticky notes, not shapes); in
+//      io/excalidraw.ts, pin an end at every fixedPoint -> AB goes red (the
+//      line starts in the middle of its box).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1946,6 +1950,29 @@ try {
       await pasteText(JSON.stringify({ type: 'excalidraw/clipboard', elements: [X('ellipse', 'e1', { roughness: 2 })] }))
       const quiet = await p.waitForFunction(() => /Pasted 1 items from Excalidraw\. Drawn in this app’s own font, with clean lines/.test(document.querySelector('.d-toast')?.textContent ?? ''), null, { timeout: 5000 }).then(() => true, () => false)
       ok(quiet && !(await p.evaluate(() => !!document.querySelector('.bkd-card'))), `a paste that lost only its hand-drawn look is told in a word, without a dialog (${await p.evaluate(() => document.querySelector('.d-toast')?.textContent)})`)
+      // Excalidraw since its 2025 binding rework stores a fixedPoint on EVERY
+      // binding; an 'orbit' one (the default) is only where the line aims,
+      // here the middle of each box. Measured: the line runs between the
+      // boxes, not from the middle of one to the middle of the other.
+      const ORBIT = { mode: 'orbit', fixedPoint: [0.5, 0.5] }
+      await pasteText(JSON.stringify({ type: 'excalidraw/clipboard', elements: [
+        X('rectangle', 'm1', { roughness: 0 }), X('rectangle', 'm2', { x: 400, roughness: 0 }),
+        X('arrow', 'ma', { x: 162, y: 40, width: 236, height: 0, roughness: 0, points: [[0, 0], [236, 0]], startBinding: { elementId: 'm1', ...ORBIT }, endBinding: { elementId: 'm2', ...ORBIT }, startArrowhead: null, endArrowhead: 'arrow', elbowed: false }),
+      ] }))
+      await frames(p)
+      const orbit = await p.evaluate(() => {
+        const sel = [...window.bento.store.selection]
+        const shapes = window.bento.store.page.shapes.filter((s) => sel.includes(s.id))
+        const box = (s, path) => { let n = document.querySelector(`.d-world .d-item[data-id="${s.id}"]`); if (path) n = n?.querySelector('path'); const b = n?.getBoundingClientRect(); return b && { l: b.left, r: b.right } }
+        const [a, b] = shapes.filter((s) => s.kind === 'rect').sort((x, y) => x.x - y.x)
+        const e = shapes.find((s) => s.kind === 'edge')
+        return { a: a && box(a), b: b && box(b), e: e && box(e, true), glued: !!e && e.from.el === a?.id && e.to.el === b?.id }
+      })
+      ok(orbit.glued && orbit.e && orbit.e.l >= orbit.a.r - 4 && orbit.e.r <= orbit.b.l + 4,
+        `an arrow bound in orbit around the middle of each box is glued and, measured on screen, runs between them, not from inside them (${JSON.stringify(orbit)})`)
+      await p.evaluate(() => window.bento.canvas.root.focus())
+      await p.keyboard.press('ControlOrMeta+z')
+      await frames(p)
       // refusals change nothing
       const now = await doc()
       await choose('broken.excalidraw', FILE.slice(0, 200))
