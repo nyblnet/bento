@@ -73,7 +73,7 @@ export const zhHant: Catalog = {
   "Orders": "訂單",
   "Org chart": "組織圖",
   "Pack and ship": "打包並出貨",
-  "People": "人員",
+  "Stakeholders": "利害關係人",
   "Phone app": "手機 App",
   "Pick a date": "確定日期",
   "Place an order": "下訂單",

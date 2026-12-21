@@ -73,7 +73,7 @@ export const zhHans: Catalog = {
   "Orders": "订单",
   "Org chart": "组织结构图",
   "Pack and ship": "打包并发货",
-  "People": "人员",
+  "Stakeholders": "相关方",
   "Phone app": "手机应用",
   "Pick a date": "确定日期",
   "Place an order": "下订单",

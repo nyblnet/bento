@@ -73,7 +73,7 @@ export const ja: Catalog = {
   "Orders": "注文",
   "Org chart": "組織図",
   "Pack and ship": "梱包して発送する",
-  "People": "人",
+  "Stakeholders": "関係者",
   "Phone app": "スマホアプリ",
   "Pick a date": "日付を決める",
   "Place an order": "注文する",

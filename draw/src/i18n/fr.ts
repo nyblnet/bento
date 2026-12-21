@@ -73,7 +73,7 @@ export const fr: Catalog = {
   "Orders": "Commandes",
   "Org chart": "Organigramme",
   "Pack and ship": "Emballer et expédier",
-  "People": "Personnes",
+  "Stakeholders": "Parties prenantes",
   "Phone app": "App mobile",
   "Pick a date": "Choisir une date",
   "Place an order": "Passer commande",

@@ -163,7 +163,7 @@ export const TEMPLATES: readonly Template[] = [
       const mid = k.s('ellipse', 340, 200, 220, 110, t('Central idea'), { fill: YELLOW, stroke: 'none', size: 18, ...BOLD })
       const arms: Array<[number, number, string, string, string]> = [
         [80, 80, BLUE, t('Goals'), t('Launch in spring')],
-        [80, 380, GREEN, t('People'), t('Who decides?')],
+        [80, 380, GREEN, t('Stakeholders'), t('Who decides?')],
         [670, 80, PINK, t('Ideas'), t('Try a small pilot')],
         [670, 380, ORANGE, t('Questions'), t('What does it cost?')],
       ]

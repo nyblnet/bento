@@ -73,7 +73,7 @@ export const it: Catalog = {
   "Orders": "Ordini",
   "Org chart": "Organigramma",
   "Pack and ship": "Imballare e spedire",
-  "People": "Persone",
+  "Stakeholders": "Stakeholder",
   "Phone app": "App per telefono",
   "Pick a date": "Scegliere una data",
   "Place an order": "Fare un ordine",
