@@ -304,6 +304,9 @@ H('every kind draws, with finite numbers only');
   }
   ok(bad === 0, `${Object.keys(KINDS).length} kinds x ${sizes.length} sizes x 3 labels = ${drawn} shapes, all well-formed, finite, one path each, label present`);
   ok(Object.keys(KINDS).length >= 51, 'the kind table was really read (51 or more kinds)');
+  // a picture is a kind of its own, out of the palette; with nothing to show it is an empty frame
+  const pic = 'image' in KINDS ? shapeMarkup(shape({ kind: 'image', w: 200, h: 100, src: 'javascript:alert(1)' }), estimate) : '';
+  ok(!KINDS.image?.set && count(pic, 'path') === 3 && !/<image|href/.test(pic) && verdict(pic) === null, 'the picture kind is not in the palette, and without its asset draws an empty frame of paths, with no href');
   const out: string[] = [];
   // a frame's title sits above it and a picture's caption below it, on purpose
   for (const [kind, k] of Object.entries(KINDS)) if (kind !== 'frame' && kind !== 'image') for (const [w, h] of [[k.w, k.h], [k.w * 2, k.h], [k.w, k.h * 2]]) {
