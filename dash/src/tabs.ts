@@ -48,6 +48,7 @@ import type { Patch, Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import type { SetSheetProps } from './rowcol.ts'
 import { renameSheetRefs } from './a1.ts'
+import { isTab } from './placement.ts'
 
 /** Remembered per browser, never in the document: this is a viewer preference. */
 const LS_SHUT = 'bento-dash-tabs-shut'
@@ -531,7 +532,7 @@ export function kindMarkSvg(kind: string): string {
 
 /** Every `data-act` in the top bar. */
 export type ActionId =
-  | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment'
+  | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment' | 'table'
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
@@ -601,6 +602,14 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'canvas'
       ? t('A CSV is one header row and one row per row. A spreadsheet has no columns to name — make a range into a dataset first.')
       : t('A CSV is one header row and one row per row, and this sheet has no columns to name.'),
+  },
+  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md); a dataset
+  // is already one table, and a pivot has no cells to place it among.
+  table: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('A table is placed on a spreadsheet’s grid — this sheet is already a dataset.')
+      : t('A table is placed on a spreadsheet’s grid, and this sheet is not one.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these
@@ -765,7 +774,9 @@ export function mountTabs(host: TabsHost): Tabs {
 
   const signature = (): string =>
     `${ro() ? 'r' : 'w'}|${showing()}|` +
-    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}`).join('')
+    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}` +
+      // a table placed on a grid has no tab, so placing or moving one redraws
+      (s.kind === 'table' && s.placed !== undefined ? `@${JSON.stringify(s.placed)}` : '')).join('')
 
   function refresh(force = false): void {
     if (renaming && !force) return
@@ -779,7 +790,13 @@ export function mountTabs(host: TabsHost): Tabs {
     strip.textContent = ''
     const cur = showing()
     addBtn.hidden = ro()
-    for (const sheet of store.doc.sheets) strip.appendChild(tabEl(sheet, sheet.id === cur))
+    // A table PLACED on a grid is not a tab — it is drawn inside its grid
+    // (docs/dash-unified.md). It stays reachable: the ☰ list opens it as its
+    // own sheet, and while it is the sheet on screen its tab shows here.
+    for (const sheet of store.doc.sheets) {
+      if (sheet.id !== cur && !isTab(store.doc, sheet)) continue
+      strip.appendChild(tabEl(sheet, sheet.id === cur))
+    }
     scrollActiveIntoView()
   }
 

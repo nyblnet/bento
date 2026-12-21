@@ -97,6 +97,7 @@ import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { insertTableFromSelection, placeTable, type PlaceTableArgs } from './placedui.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
 // own rigs (scripts/test-dash-pastespecial.ts, scripts/test-dash-tocolumns.ts);
 // what lives in this file is only the gesture that calls them.
@@ -137,6 +138,7 @@ const ICON = {
   fx: SVG('<path d="M12 4.5h-1.2a2 2 0 0 0-2 2V16"/><path d="M6.5 9.5h5"/><path d="M13 11l4 5M17 11l-4 5"/>'),
   chart: SVG('<path d="M3.5 16.5h13"/><path d="M6.5 16.5v-5M10 16.5V5.5M13.5 16.5v-8"/>'),
   cube: SVG('<path d="M10 2.8l6 3.4v7.6l-6 3.4-6-3.4V6.2z"/><path d="M4 6.2l6 3.4 6-3.4M10 9.6v7.6"/>'),
+  table: SVG('<rect x="3.2" y="4" width="13.6" height="12" rx="1.6"/><path d="M3.2 8h13.6M3.2 12h13.6M8.5 8v8"/>'),
   pivot: SVG('<rect x="3.2" y="3.2" width="13.6" height="13.6" rx="1.6"/><path d="M3.2 8h13.6M8 3.2v13.6"/>'),
   dashboard: SVG('<rect x="3.2" y="3.2" width="6" height="6" rx="1.2"/><rect x="10.8" y="3.2" width="6" height="6" rx="1.2"/>' +
     '<rect x="3.2" y="10.8" width="6" height="6" rx="1.2"/><rect x="10.8" y="10.8" width="6" height="6" rx="1.2"/>'),
@@ -400,6 +402,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `</div></div>` +
     `<div class="dx-group dx-insert">` +
     barBtn('formula', ICON.fx, t('Formula'), t('Add a formula column')) +
+    barBtn('table', ICON.table, t('Table'), t('Insert a new table at the selection')) +
     barBtn('chart', ICON.chart, t('Chart'), t('Chart the selected columns')) +
     barBtn('viz3d', ICON.cube, t('3D'), t('Plot three numeric columns in 3D')) +
     barBtn('pivot', ICON.pivot, t('Pivot'), t('Summarise this sheet as a pivot table')) +
@@ -1867,6 +1870,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
   app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
+  app.querySelector('[data-act="table"]')!.addEventListener('click', () => insertTableFromSelection(store, grid, toast))
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers
@@ -2537,6 +2541,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
     addComment: () => comments.commentOnSelection(),
+    /** Place a new table on a grid: `{ on?, at?: 'C3', name?, columns?, rows?, totals?, data? }`. */
+    placeTable: (args?: PlaceTableArgs) => placeTable(store, grid, args),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

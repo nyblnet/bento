@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Table": "テーブル",
+  "Insert a new table at the selection": "選択範囲に新しいテーブルを挿入",
+  "Insert table": "テーブルを挿入",
+  "Select this table": "このテーブルを選択",
+  "Change this column’s type": "この列の型を変更",
+  "A table is placed on a spreadsheet’s grid — this sheet is already a dataset.": "テーブルはスプレッドシートのグリッド上に配置されます — このシートはすでにデータセットです。",
+  "A table is placed on a spreadsheet’s grid, and this sheet is not one.": "テーブルはスプレッドシートのグリッド上に配置されますが、このシートはそうではありません。",
+  "Tables cannot overlap — there is already a table there.": "テーブルは重ねられません — そこにはすでにテーブルがあります。",
+  "That name is already used by a sheet or table in this workbook.": "その名前は、このブック内のシートまたはテーブルですでに使われています。",
+  "A table name starts with a letter and holds only letters, digits, _ and . — no spaces.": "テーブル名は英字で始まり、英字・数字・_・. のみを使えます — スペースは使えません。",
+  "A table needs at least one column and one row, at a cell on the sheet.": "テーブルには、シート上のセルを起点に少なくとも 1 列と 1 行が必要です。",
+  "{n} cells under the new table will be hidden. They are kept, and show again if the table is moved.": "新しいテーブルの下にある {n} 個のセルが隠れます。内容は保持され、テーブルを移動すると再び表示されます。",
+  "This is the table’s header row. Its column names are edited from the table’s own sheet.": "ここはテーブルの見出し行です。列名はテーブル自身のシートで編集します。",
+  "This is the table’s totals row. It is computed from the column.": "ここはテーブルの集計行です。列から計算されます。",
+  "This column is calculated by its formula, so its cells are not typed into.": "この列は数式で計算されるため、セルに直接入力できません。",
+  "A formula in a table belongs to the whole column. Type a value here, or add a formula column.": "テーブル内の数式は列全体に属します。ここには値を入力するか、数式列を追加してください。",
+  "This cell is no longer part of the table.": "このセルはもうテーブルの一部ではありません。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",
