@@ -67,7 +67,7 @@ import {
 } from './a1.ts'
 import { readCell } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
-import { isHiddenByMerge, mergesOf } from './merge.ts'
+import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
 import { judgePlacements, type Judged } from './placement.ts'
 import { overlaySource, type PlacedRead } from './placedsource.ts'
 import { desugar, tableIndex } from './structured.ts'
@@ -125,6 +125,13 @@ export interface CellSource {
    * to the same need — one expression down a whole column — already exists.
    */
   spill?: boolean
+  /**
+   * OPTIONAL. Is this position inside a MERGED range (merge.ts), anchor
+   * included? A spill may not land on one: Excel answers `#SPILL!` ("Spill
+   * range has merged cell") rather than writing through it, and that holds for
+   * the formula's own cell too when the result is bigger than one cell.
+   */
+  merged?(row: number, col: number): boolean
 }
 
 /**
@@ -1111,11 +1118,15 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (a.row + a.rows > SPILL_MAX_ROWS || a.col + a.cols > SPILL_MAX_COLS) {
         return 'the result runs off the edge of the sheet'
       }
+      const merged = sheets[a.at]?.source.merged
       for (let r = 0; r < a.rows; r++) {
         for (let c = 0; c < a.cols; c++) {
-          if (r === 0 && c === 0) continue
           const row = a.row + r
           const col = a.col + c
+          if (merged && a.rows * a.cols > 1 && merged(row, col)) {
+            return `${formatRef({ col, row, absCol: false, absRow: false })} is a merged cell`
+          }
+          if (r === 0 && c === 0) continue
           if (occupied(a.at, row, col)) {
             return `${formatRef({ col, row, absCol: false, absRow: false })} is not empty`
           }
@@ -1433,6 +1444,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource 
     cols,
     // THE SPREADSHEET KIND, and the only one. See the SPILL block above.
     spill: true,
+    ...(merged.length ? { merged: (r: number, c: number) => mergeAt(merged, r, c) !== null } : {}),
     formulaAt: (r, c) => {
       const f = cells.get(cellKey(r, c))?.f
       return typeof f === 'string' && f.trim() !== '' ? f : undefined
