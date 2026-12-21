@@ -18677,3 +18677,40 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/spaces: a deleted page goes to a Trash, as one field on the page
+
+- **Decision.** Deleting a page no longer removes it. It gets one optional field, `Page.trashed = { at, by? }`
+  (ISO time; `by` only when a live session knows a name), and it and every page under it are "in the Trash".
+  Nothing else changes: `parent` and the page's place in `doc.pages` are untouched, so Restore is deleting the
+  key. A bare ISO string or `true` in a hand-written file means the same. `spaces/src/trash.ts` holds the rules
+  (`trashedIds` is the one answer to "is this page in the Trash"); `buildIndex` keeps trashed pages in `page` and
+  `block` (a link still resolves, the panel can open one) and out of `children` and the backlinks.
+- **Why a field on the page and not a doc-level collection** (the shape `doc.templates` chose, for its reason —
+  a surface that does not know the collection cannot leak it). Two things decided it, both measured:
+  - *Collaboration.* A page field is one last-writer-wins register in the kernel CRDT. Trashing converges, and a
+    colleague typing in the page at the same moment keeps every keystroke (their ops land on blocks that never
+    moved). Moving a page between two arrays is a delete plus an insert, and the concurrent typing would land
+    on a deleted node. `scripts/test-spaces-trash.ts` runs two replicas through exactly that.
+  - *Older builds.* `parseDoc` keeps unknown page keys and the engine syncs page-level keys, so a build that
+    predates this shows a deleted page as an ordinary page in its old place — readable, editable, and saved with
+    the field intact (checked on a shell built from main before this change). A doc-level key would be worse
+    twice over: doc-level keys sync by allowlist (`SPACES_SHAPE`), so an older peer would not carry it, and its
+    pages would be invisible there.
+- **The cost, paid once.** Every surface that walks `doc.pages` has to ask. They ask `trashedIds` /
+  `livePages` / `store.live()` / `index.trashed`: the tree, ⌘K, ⌘F, the pickers, `bento.search`, name
+  resolution and unlinked mentions, tags, `viewRows`/`issuesOf` (so every view, chart, trail count and the slides
+  export), the graph, journal lookups, embeds, reading order, `homePage`, print, the Markdown export, the agent's
+  outline / issues. `test-spaces-trash.ts` plants one deleted page and asks each of them, with a live control.
+  A new surface that walks `doc.pages` must do the same.
+- **Copies for somebody else carry none of it.** `readingCopy` (sealed) and `extractSpace` run `dropTrash`: the
+  pages go, so does any asset or footnote only they used, a card or embed of one is dropped, and an inline link to
+  one becomes its own words (not even the id travels). The file itself, Copy document JSON, a duplicate, an
+  invite and a live viewer keep the Trash: they are the space, and a viewer would receive it from the room anyway.
+  Version history is unaffected.
+- **Nothing is purged by age.** There is no server and the file is the user's: a page leaves the file only by
+  Delete forever or Empty trash, each confirmed and each one ⌘Z. The panel says what the Trash weighs.
+- **Agents.** `outline()` leaves the Trash out (counted as `inTrash`; `outline({ trashed: true })` lists it,
+  marked), `validate()` reports `in-trash` (info), `home-in-trash` and `link-to-trash`, and the verbs are
+  `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, `trash()`. `updatePage` refuses `trashed` (the verbs keep
+  the last-page rule) and a `parent` inside the Trash. `removePage` stays the direct, permanent delete.
