@@ -18677,3 +18677,23 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — dash comments sync per thread PART, not as one sheet register
+
+- **What.** dash comment threads travel as `setComment` patches (one thread by id), and the CRDT
+  (`dash/src/sync/commentsync.ts`, wired from `crdt.ts`) splits each thread into a virtual node
+  `m␟<sheet>␟<thread>` with three kinds of LWW register: `b` (body: anchor, author, text, edited,
+  mentions, unknown fields; absent = deleted), `k` (resolution: resolved/resolvedBy/resolvedAt;
+  absent = open) and `y␟<reply id>` (one per reply). Reply ∥ resolve, reply ∥ reply and edit ∥ resolve
+  all keep both sides; delete beats a concurrent reply, which parks and returns if the delete is undone
+  while its register still wins.
+- **Why.** `setSheetProps {comments}` was one register for every thread on the sheet, so concurrent
+  replies/resolves silently kept one. Parts ride as ordinary `set` ops, so no SYNC_V bump: a build
+  without the change pends them as ops for an unknown column (inert) and simply does not see peers'
+  comment edits until it updates or a snapshot arrives.
+- **Order.** New threads/replies go after the last entry sorting at or before them by (at, id): a pure
+  function of the set on an array in that order (everything dash writes). A hand-reordered file can
+  list concurrent threads in different orders on two replicas — order only, never content.
+- **Mentions.** dash has no accounts: `@Name` mentions a name seen as a comment author or presence
+  name, stored as plain text plus an additive `mentions: string[]`; no notification. Names are
+  attacker-controlled and are only ever rendered with textContent.
