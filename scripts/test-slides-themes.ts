@@ -27,9 +27,9 @@
 //   7. Through the Store it is ONE undo step, and redo brings it back.
 //   8. A read-only store does not apply it.
 
-import {
-  BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily, type DeckTheme,
-} from '../slides/src/themes.ts'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { DeckTheme } from '../slides/src/themes.ts'
 import {
   applyChartPalette, builtinLayouts, defaultChart, defaultShape, defaultTable, defaultText, instantiateLayout, newDoc, parseDoc,
   type BentoDoc, type Slide, type SlideElement,
@@ -40,6 +40,13 @@ import { derive, deriveMemory } from '../slides/src/derive.ts'
 import { validateDoc } from '../slides/src/validate.ts'
 import { starterDoc } from '../slides/src/starterdeck.ts'
 import { Store } from '../slides/src/store.ts'
+
+// themes.ts is loaded as it stands in the tree, at run time, not bundled: it
+// and everything it imports resolve in plain node, so on a tree without it
+// the rig fails on the missing file by name rather than at bundle time.
+const themesModule: typeof import('../slides/src/themes.ts') =
+  await import(pathToFileURL(resolve(process.cwd(), 'slides/src/themes.ts')).href)
+const { BUILTIN_THEMES, LEGACY_LAYOUT_LITERALS, applyTheme, previewDoc, themeMatches, firstFamily } = themesModule
 
 let checks = 0
 let failures = 0
