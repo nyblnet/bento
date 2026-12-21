@@ -1186,8 +1186,12 @@ try {
     // from a copy that holds one. A still that was added to would pile up.
     let html = plain
     const counts = []
+    // a context of their own: a tab of the same drawing left open here would
+    // be live with each one (section X) and hand it the drawing it holds
+    const gens = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await gens.route(/^https?:/, (r) => r.abort())
     for (let i = 0; i < 3; i++) {
-      const g = await ctx.newPage()
+      const g = await gens.newPage()
       await g.goto(write(`gen${i}.bento.html`, html.replace(REMOVER, '')))
       await g.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
       const had = await g.evaluate(() => document.querySelectorAll('div[data-bento-preview]').length)
@@ -1197,6 +1201,7 @@ try {
       html = twice
       await g.close()
     }
+    await gens.close()
     ok(counts.every(([had, h, r]) => had === 1 && h === 1 && r === 1) && Math.abs(counts[2][3] - counts[0][3]) < 200,
       `saving over and over never piles stills up (held before, stills, scripts, size: ${JSON.stringify(counts)})`)
 
