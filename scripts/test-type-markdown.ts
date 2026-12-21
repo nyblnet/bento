@@ -169,39 +169,50 @@ timed('1,000-deep quote', '>'.repeat(1000) + ' x', 3000);
 const huge = timed('a 400-row, 30-column table', ['|' + ' h |'.repeat(30), '|' + ' --- |'.repeat(30), ...Array.from({ length: 400 }, () => '|' + ' c |'.repeat(30))].join('\n'), 3000);
 ok(huge.body.every(b => b.cell?.cols === 20), 'a table wider than MAX_TABLE_COLS is clamped');
 
-// every regex shape that can backtrack, at ~200 KB, under 200 ms each (each is
-// a few ms when linear; the ATX heading regex this replaced took 2 s at 32 KB)
+// every regex shape that can backtrack, at ~200 KB. Judged by GROWTH, not by
+// a wall-clock number alone: the quick check runs rigs side by side, and a
+// fixed 200 ms bound flaked under that load while the same rows took 30 ms
+// alone. Each shape is timed at a quarter size and at full size (best of two):
+// linear work grows about 4×, the quadratic ATX regex this replaced grew 16×
+// (and took 2 s at 32 KB). A row passes under 10× growth (+30 ms of slack for
+// timer noise on tiny numbers) and under 1 s outright.
 console.log('linear on long lines (~200 KB)');
-const N = 100_000, sp = ' '.repeat(N);
-const SHAPES: Array<[string, string]> = [
-  ['ATX heading: spaces, #, spaces, x', '# a' + sp + '#' + sp + 'x'],
-  ['ATX heading: #, then 200k #', '#' + ' ' + '#'.repeat(2 * N) + 'x'],
-  ['table delimiter row: spaces around a pipe', 'a|b\n' + sp + '|' + sp + '-x'],
-  ['table delimiter row: 100k cells', 'a|b\n' + '|-'.repeat(N) + '|x'],
-  ['thematic break: - - - … x', '- '.repeat(N) + 'x'],
-  ['thematic break: ---, spaces, x', '---' + sp + sp + 'x'],
-  ['setext underline: ===, spaces, x', 'para\n' + '='.repeat(N) + sp + 'x'],
-  ['list marker after 200k spaces', sp + sp + 'x'],
-  ['unclosed fence of 200k backticks', '```' + '`'.repeat(2 * N)],
-  ['image: ![ then 200k chars', '![' + 'a'.repeat(2 * N)],
-  ['image: dest then unclosed title', '![a](' + 'b'.repeat(N) + ' "' + 'c'.repeat(N)],
-  ['footnote definition of 200k spaces', '[^a]:' + sp + sp + 'x'],
-  ['$$ then spaces then x', '$$' + sp + sp + 'x'],
-  ['link destination "[a](" repeated', '[a]('.repeat(N / 2)],
-  ['link destination "[a](<" repeated', '[a](<'.repeat(N / 2.5)],
-  ['link title "[a](x \"" repeated', '[a](x "'.repeat(N / 3.5)],
-  ['hard break after 200k spaces (backslash)', 'a' + sp + sp + 'b\\\nc'],
-  ['hard break after 200k spaces (<br>)', 'a' + sp + sp + 'b<br>c'],
-  ['citation chains "[@a;" repeated', '[@a;'.repeat(N / 2)],
-  ['entities "&#" repeated', '&#'.repeat(N)],
-  ['quote markers "> " repeated', '> '.repeat(N)],
+const SHAPES: Array<[string, (n: number) => string]> = [
+  ['ATX heading: spaces, #, spaces, x', n => '# a' + ' '.repeat(n) + '#' + ' '.repeat(n) + 'x'],
+  ['ATX heading: #, then a run of #', n => '# ' + '#'.repeat(2 * n) + 'x'],
+  ['table delimiter row: spaces around a pipe', n => 'a|b\n' + ' '.repeat(n) + '|' + ' '.repeat(n) + '-x'],
+  ['table delimiter row: many cells', n => 'a|b\n' + '|-'.repeat(n) + '|x'],
+  ['thematic break: - - - … x', n => '- '.repeat(n) + 'x'],
+  ['thematic break: ---, spaces, x', n => '---' + ' '.repeat(2 * n) + 'x'],
+  ['setext underline: ===, spaces, x', n => 'para\n' + '='.repeat(n) + ' '.repeat(n) + 'x'],
+  ['list marker after a run of spaces', n => ' '.repeat(2 * n) + 'x'],
+  ['unclosed fence of backticks', n => '```' + '`'.repeat(2 * n)],
+  ['image: ![ then a long run', n => '![' + 'a'.repeat(2 * n)],
+  ['image: dest then unclosed title', n => '![a](' + 'b'.repeat(n) + ' "' + 'c'.repeat(n)],
+  ['footnote definition of spaces', n => '[^a]:' + ' '.repeat(2 * n) + 'x'],
+  ['$$ then spaces then x', n => '$$' + ' '.repeat(2 * n) + 'x'],
+  ['link destination "[a](" repeated', n => '[a]('.repeat(n / 2)],
+  ['link destination "[a](<" repeated', n => '[a](<'.repeat(Math.floor(n / 2.5))],
+  ['link title "[a](x \"" repeated', n => '[a](x "'.repeat(Math.floor(n / 3.5))],
+  ['hard break after spaces (backslash)', n => 'a' + ' '.repeat(2 * n) + 'b\\\nc'],
+  ['hard break after spaces (<br>)', n => 'a' + ' '.repeat(2 * n) + 'b<br>c'],
+  ['citation chains "[@a;" repeated', n => '[@a;'.repeat(n / 2)],
+  ['entities "&#" repeated', n => '&#'.repeat(n)],
+  ['quote markers "> " repeated', n => '> '.repeat(n)],
 ];
-for (const [name, src] of SHAPES) {
-  const t0 = performance.now();
-  const r = fromMarkdown(src, { mint });
-  toMarkdown(docOf(r.body, r.footnotes));
-  const ms = performance.now() - t0;
-  ok(ms < 200, `${name}: ${ms.toFixed(0)} ms`);
+const cost = (src: string): number => {
+  let best = Infinity;
+  for (let k = 0; k < 2; k++) {
+    const t0 = performance.now();
+    const r = fromMarkdown(src, { mint });
+    toMarkdown(docOf(r.body, r.footnotes));
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+};
+for (const [name, make] of SHAPES) {
+  const small = cost(make(25_000)), big = cost(make(100_000));
+  ok(big < 10 * small + 30 && big < 1000, `${name}: ${small.toFixed(0)} ms at ~50 KB, ${big.toFixed(0)} ms at ~200 KB`);
 }
 
 // ── 4. coordinator constraints
