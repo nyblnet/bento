@@ -24,5 +24,5 @@ below once a change is user-visible in a shipped file.
   after 1, 7, 30 or 90 days (the channel's topic dialog, or the timer badge in
   its header). The rule is applied to the document itself — on opening, before
   every save, copy and export, after every merge and once a minute — so no
-  saved file or copy holds an expired message. Additive channel fields `ttl`,
-  `ttlBy`, `ttlAt`.
+  saved file or copy holds an expired message. Additive channel fields `ttl`
+  and `ttlSet` (who set it, to what, and when).

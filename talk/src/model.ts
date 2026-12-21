@@ -84,13 +84,17 @@ export interface Channel {
   /** Disappearing messages: a message older than this many ms is deleted from
    *  the talk (rule 5). Absent means off. */
   ttl?: number
-  /** Who last set or cleared `ttl` (an author id: a CLAIM, as `Message.by`
-   *  is), and when (their clock). Shown, never obeyed. */
-  ttlBy?: string
-  ttlAt?: number
+  /** The last change to `ttl`: the value it set (0 for off), who made it (an
+   *  author id: a CLAIM, as `Message.by` is) and when (their clock). ONE
+   *  value, so the engine merges it as one register: who, when and what never
+   *  come from different people's changes. Shown, never obeyed. */
+  ttlSet?: TtlSet
   messages: Message[]
   [extra: string]: unknown
 }
+
+/** Who last set a channel's disappearing messages, to what, and when. */
+export interface TtlSet { ttl: number; by: string; at: number; [extra: string]: unknown }
 
 /** A pinned message: who pinned it (a CLAIM, as `Message.by` is) and when
  *  (their clock). */
@@ -510,21 +514,34 @@ export function ttlOf(ch: Channel | undefined): number {
 
 /**
  * Set or clear a channel's disappearing messages. Only TTL_CHOICES are taken;
- * 0 clears. `who` and `now` are recorded either way, so the change can be told
- * ("Ana turned off disappearing messages"). False when nothing changed.
+ * 0 clears. Who and when are recorded either way, in `ttlSet` with the value,
+ * so the change can be told ("Ana turned off disappearing messages"). False
+ * when nothing changed.
  *
- * The three fields are written together, every time, in one order: the engine
- * merges each as its own register, and a race between two people setting it
- * then resolves every field the same way.
+ * `ttl` and `ttlSet` are two fields, so the engine merges them as two
+ * registers: two people changing it at once can leave `ttl` from one and
+ * `ttlSet` from the other. `ttlChange` then tells nobody's change rather than
+ * the wrong one (it requires `ttlSet.ttl` to be the value in force).
  */
 export function setTtl(doc: TalkDoc, channelId: string, ttl: number, who: string, now = Date.now()): boolean {
   const ch = channelOf(doc, channelId)
   if (!ch || !(TTL_CHOICES as readonly number[]).includes(ttl) || ttlOf(ch) === ttl) return false
   if (ttl) ch.ttl = ttl
   else delete ch.ttl
-  ch.ttlBy = who
-  ch.ttlAt = now
+  ch.ttlSet = { ttl, by: who, at: now }
   return true
+}
+
+/** The change that put the channel's ttl where it is now, or undefined when
+ *  none is recorded, it is damaged, or it does not describe the value in force
+ *  (a race resolved the two fields differently, or a hand edit). */
+export function ttlChange(ch: Channel | undefined): { ttl: number; by: string; at: number } | undefined {
+  const s = ch?.ttlSet
+  if (!isObj(s)) return undefined
+  const { ttl, by, at } = s as Record<string, unknown>
+  if (typeof by !== 'string' || typeof at !== 'number' || !Number.isFinite(at) || typeof ttl !== 'number') return undefined
+  const was = Number.isFinite(ttl) && ttl >= MIN_TTL ? ttl : 0
+  return was === ttlOf(ch) ? { ttl: was, by, at } : undefined
 }
 
 /** When a message's time runs from: its `at` (the sender's clock), or, for a
@@ -532,9 +549,12 @@ export function setTtl(doc: TalkDoc, channelId: string, ttl: number, who: string
  *  saw it if that is earlier. Never `edited`: an edit does not restart a
  *  message's clock, or editing would keep it forever. */
 const bornAt = (m: Message, now: number, seen?: (id: string) => number | undefined): number => {
-  if (!(m.at > now + FUTURE_SLACK)) return m.at
+  // a time that is not a number (a peer's op carries anything; parseDoc reads
+  // it as 0 too) is no time at all: such a message is due, never immortal
+  const at = typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : 0
+  if (!(at > now + FUTURE_SLACK)) return at
   const s = seen?.(m.id)
-  return typeof s === 'number' && Number.isFinite(s) && s < m.at ? s : m.at
+  return typeof s === 'number' && Number.isFinite(s) && s < at ? s : at
 }
 
 /** The messages expire() would delete now: channel id → message ids. */

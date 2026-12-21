@@ -36,6 +36,9 @@
 // while it expired elsewhere is dropped by the rule re-run after the merge.
 // Mutant IN the rig: the same merge with the sweep NOT re-run after it keeps
 // that reaction (and the late message) — so the rows measure the re-run.
+// Two people changing the setting at once leave both copies agreeing, and the
+// change told (`ttlSet`) names the person whose value is in force or nobody;
+// a second mutant, who and when as separate fields, names the wrong person.
 
 import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -44,7 +47,7 @@ import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
-  setTtl, expire, danglingReacts, DAY,
+  setTtl, ttlChange, ttlOf, expire, danglingReacts, DAY,
 } from '../talk/src/model.ts'
 import { TALK_FIELDS } from '../talk/src/docclass.ts'
 
@@ -478,7 +481,61 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
     const oa = local(a, (d) => { setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) })
     deliver(b, oa)
     const cb = b.doc.channels[0]
-    ok(cb.ttl === 7 * DAY && cb.ttlBy === ANA.by && cb.ttlAt === NOW && view(a.doc) === view(b.doc), 'a channel\'s ttl, who set it and when reach the other copy')
+    ok(cb.ttl === 7 * DAY && JSON.stringify(ttlChange(cb)) === JSON.stringify({ ttl: 7 * DAY, by: ANA.by, at: NOW }) && view(a.doc) === view(b.doc),
+      'a channel\'s ttl, who set it and when reach the other copy')
+  }
+
+  // two people change it at once: Ana turns it off, Ben sets 30 days. Each
+  // actor order and each head start, so every way the registers can resolve
+  // is met. Whatever wins, both copies agree, and the change told names the
+  // person whose value is in force, or nobody.
+  {
+    let told = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      for (const lead of [0, 1, 2]) {
+        const s = ttlSeed()
+        setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+        const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+        const a = mk(an), b = mk(bn), c = mk('cat')
+        // a head start on Ana's clock: a third copy's changes, which Ben has not seen yet
+        for (let i = 0; i < lead; i++) deliver(a, local(c, (d) => { d.channels[0].topic = `t${i}` }))
+        const oa = local(a, (d) => { setTtl(d, GENERAL, 0, ANA.by, NOW + 1) })
+        const ob = local(b, (d) => { setTtl(d, GENERAL, 30 * DAY, BEN.by, NOW) })
+        deliver(a, ob); deliver(b, oa)
+        const ca = a.doc.channels[0], cb = b.doc.channels[0]
+        const ch = ttlChange(ca)
+        const right = !ch || (ch.ttl === 0 ? ch.by === ANA.by : ch.by === BEN.by)
+        if (ch) told++
+        ok(ttlOf(ca) === ttlOf(cb) && JSON.stringify(ttlChange(ca)) === JSON.stringify(ttlChange(cb)) && right,
+          `a race between turning it off and setting 30 days (${an}/${bn}, head start ${lead}): the copies agree, and no one is named for the other's change (${ttlOf(ca) ? '30 days' : 'off'}, told: ${ch ? ch.by : 'nobody'})`)
+      }
+    }
+    ok(told > 0, `and the change is still told whenever the record matches (${told} of 6)`)
+
+    // Mutant IN the rig: the first shape of this feature, who and when as two
+    // more fields of their own (\`ttlBy\`, \`ttlAt\`), each its own register.
+    // Ana turning it off does not rewrite \`ttlBy\` (still hers), so her change
+    // is one op shorter than Ben's, and the registers split: Ben is named for
+    // turning it off. So the rows above would see that shape.
+    let wrong = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      const old = (d: TalkDoc, ttl: number, by: string, at: number): void => {
+        const c = d.channels[0] as Record<string, unknown>
+        if (ttl) c.ttl = ttl
+        else delete c.ttl
+        c.ttlBy = by; c.ttlAt = at
+      }
+      const s = ttlSeed()
+      old(s, 7 * DAY, ANA.by, 1)
+      const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+      const a = mk(an), b = mk(bn)
+      const oa = local(a, (d) => { old(d, 0, ANA.by, NOW + 1) })
+      const ob = local(b, (d) => { old(d, 30 * DAY, BEN.by, NOW) })
+      deliver(a, ob); deliver(b, oa)
+      const c = a.doc.channels[0]
+      if ((c.ttl === undefined) !== (c.ttlBy === ANA.by)) wrong++
+    }
+    ok(wrong > 0, `mutant (who and when as separate fields): a race names the wrong person (${wrong} of 2) — so the rows above measure the single record`)
   }
 
   // an offline copy that still holds an expired message, merged back

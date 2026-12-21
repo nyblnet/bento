@@ -102,7 +102,9 @@ a password (below), light and dark themes, a phone layout, translations
     every copy receives. Every copy runs the rule when it opens, before every
     save, copy (invite, view-only, reading, *Save a copy…*), update download,
     `serialize()`/`serializeAuto()`, `read()`, *Copy talk JSON* and Markdown
-    export, after every change that arrives, and once a minute. So a file or
+    export, after every change that arrives, on a whole talk swapped in
+    (*Replace from JSON*, a recovered copy) before it is shown, and once a
+    minute. So a file or
     copy written by this build never holds an expired message, and a copy that
     kept one cannot bring it back by merging.
   - **It applies to what is already there.** Turning it on, or shortening it,
@@ -203,7 +205,7 @@ built from the packed table, so it cannot offer a different set.
 { "format": "bento/talk", "version": 1, "docId": "…", "title": "Design team",
   "channels": [
     { "id": "c-general", "name": "general", "topic": "",
-      "ttl": 604800000, "ttlBy": "u…", "ttlAt": 1764500000000,
+      "ttl": 604800000, "ttlSet": { "ttl": 604800000, "by": "u…", "at": 1764500000000 },
       "messages": [
         { "id": "m…", "by": "u…", "name": "Ana", "at": 1764500000000,
           "text": "plain text with **light** markdown",
@@ -227,8 +229,10 @@ built from the packed table, so it cannot offer a different set.
   build from before the map is folded back into it on load (`foldDottedMapKeys`).
 - `ttl` is optional: a channel's disappearing messages, in ms. The control
   writes 1, 7, 30 or 90 days; any other value of at least a minute is obeyed,
-  a smaller or broken one is off. `ttlBy` (an author id, a claim) and `ttlAt`
-  say who last set or cleared it, and stay when it is off.
+  a smaller or broken one is off. `ttlSet` says what the last change set (0
+  for off), who made it (an author id, a claim) and when, as one value so a
+  race cannot pair one person's value with another's name; it stays when it is
+  off, and names nobody when it is not the value in force.
 - `re` is the id of the message a reply answers, in the same channel. A thread
   is the root and everything whose `re` chain reaches it; the walk stops at a
   parent that is gone and at a cycle, so any file resolves.

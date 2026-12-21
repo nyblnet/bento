@@ -53,7 +53,7 @@ import {
   filesOf, fileRefusal, bytesToAsset, assetBytes, assetKey, internAsset, dropUnusedAssets, poolBytes, safeFileName,
   shownFileName, cleanMime, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES, MAX_FILE_NAME, type NewFile,
   togglePin, isPinned, pinsOf, dropDanglingPins, foldDottedMapKeys, MAX_PINS,
-  setTtl, ttlOf, expire, expiring, danglingReacts, DAY, TTL_CHOICES, MIN_TTL, FUTURE_SLACK,
+  setTtl, ttlOf, ttlChange, expire, expiring, danglingReacts, DAY, TTL_CHOICES, MIN_TTL, FUTURE_SLACK,
 } from '../talk/src/model.ts'
 import { encodedSize, MAX_BLOB } from '../kernel/src/sync/blobs.ts'
 import { FileKeeper, applyPlan, missingKeys } from '../talk/src/keep.ts'
@@ -566,9 +566,19 @@ console.log('bento/talk — the format\n')
   ok(JSON.stringify(TTL_CHOICES) === JSON.stringify([0, DAY, 7 * DAY, 30 * DAY, 90 * DAY]), 'the offered values are off, 1, 7, 30 and 90 days')
   ok(!setTtl(d, GENERAL, 3 * DAY, ANA.by, NOW) && d.channels[0].ttl === undefined, 'a value that is not offered is refused')
   ok(!setTtl(d, 'c-nope', DAY, ANA.by, NOW), 'and so is a channel that is not here')
-  ok(setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) && d.channels[0].ttl === 7 * DAY && d.channels[0].ttlBy === ANA.by && d.channels[0].ttlAt === NOW,
-    'setting it records the value, who set it and when')
-  ok(!setTtl(d, GENERAL, 7 * DAY, BEN.by, NOW + 1) && d.channels[0].ttlBy === ANA.by, 'setting the same value again changes nothing')
+  ok(setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) && d.channels[0].ttl === 7 * DAY &&
+    JSON.stringify(d.channels[0].ttlSet) === JSON.stringify({ ttl: 7 * DAY, by: ANA.by, at: NOW }),
+    'setting it records the value, who set it and when, as one value')
+  ok(!setTtl(d, GENERAL, 7 * DAY, BEN.by, NOW + 1) && d.channels[0].ttlSet?.by === ANA.by, 'setting the same value again changes nothing')
+  ok(JSON.stringify(ttlChange(d.channels[0])) === JSON.stringify({ ttl: 7 * DAY, by: ANA.by, at: NOW }), 'ttlChange() tells that change')
+  {
+    // a race left `ttl` from one person and `ttlSet` from the other: told as nobody's
+    const c = { id: 'x', name: 'x', messages: [], ttl: 30 * DAY, ttlSet: { ttl: 0, by: BEN.by, at: NOW } }
+    ok(ttlChange(c) === undefined, 'a recorded change that is not the value in force is not told (no one is named for what someone else did)')
+    ok(ttlChange({ id: 'x', name: 'x', messages: [], ttlSet: { ttl: 0, by: BEN.by, at: NOW } })?.by === BEN.by, 'turning it off is told while it is off')
+    ok([null, 'x', { ttl: 0, at: NOW }, { ttl: 0, by: 7, at: NOW }, { ttl: 0, by: 'u', at: 'x' }].every((v) => ttlChange({ id: 'x', name: 'x', messages: [], ttlSet: v as never }) === undefined),
+      'a damaged record is not told')
+  }
   ok(ttlOf(d.channels[1]) === 0, 'another channel is not affected')
   ok(ttlOf({ id: 'x', name: 'x', messages: [], ttl: 2 * 3_600_000 }) === 2 * 3_600_000, 'a newer build\'s other value is obeyed')
   ok([MIN_TTL - 1, 0, -5, NaN, Infinity, '7d', null].every((v) => ttlOf({ id: 'x', name: 'x', messages: [], ttl: v as number }) === 0),
@@ -622,8 +632,16 @@ console.log('bento/talk — the format\n')
   ok(expire(d, NOW, () => NOW - 30 * DAY) === 0 && d.channels[0].messages.some((m) => m.id === late.id),
     'a first sight counts only for a message dated in the future: it never makes an ordinary one go early')
 
+  // a time that is not a number: a peer's op can carry anything, and parseDoc
+  // (which reads such a time as 0) does not see what arrives by sync
+  for (const bad of ['x', null, undefined, NaN, {}]) {
+    const m = post(d, GENERAL, BEN, 'no real time', undefined, NOW)!
+    ;(m as { at: unknown }).at = bad
+    ok(expire(d, NOW) >= 1 && !d.channels[0].messages.some((x) => x.id === m.id), `a message whose time is ${JSON.stringify(bad) ?? 'undefined'} is due, never kept forever`)
+  }
+
   // a shorter ttl takes effect on what is already there; off keeps everything
-  ok(setTtl(d, GENERAL, 0, BEN.by, NOW) && d.channels[0].ttl === undefined && d.channels[0].ttlBy === BEN.by && d.channels[0].ttlAt === NOW,
+  ok(setTtl(d, GENERAL, 0, BEN.by, NOW) && d.channels[0].ttl === undefined && JSON.stringify(d.channels[0].ttlSet) === JSON.stringify({ ttl: 0, by: BEN.by, at: NOW }),
     'turning it off removes the value and records who did')
   ok(expire(d, NOW + 1000 * DAY) === 0, 'and then nothing expires')
 }
@@ -636,7 +654,7 @@ console.log('bento/talk — the format\n')
   const off = emptyDoc('Plain')
   ok(JSON.stringify(parseDoc(JSON.stringify(off)).ok && (parseDoc(JSON.stringify(off)) as { doc: TalkDoc }).doc) === JSON.stringify(off) && !('ttl' in off.channels[0]),
     'and a talk without one has no such field, and loads byte for byte')
-  const ttlFields = (x: TalkDoc): string => JSON.stringify([x.channels[0].ttl, x.channels[0].ttlBy, x.channels[0].ttlAt])
+  const ttlFields = (x: TalkDoc): string => JSON.stringify([x.channels[0].ttl, x.channels[0].ttlSet])
   ok([readingCopy(d), forClipboard(d), duplicateAsNew(d, false)].every((c) => ttlFields(c) === ttlFields(d)),
     'a reading copy, the clipboard and a fresh talk keep the channel\'s ttl')
 }

@@ -18680,14 +18680,22 @@ and its mutant rig.
 
 ## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
 
-- **Format (additive).** A channel gets optional `ttl` (ms), `ttlBy` (author
-  id, a claim) and `ttlAt` (their clock). The control writes off, 1, 7, 30 or
-  90 days; a reader obeys any finite value of at least a minute (a newer
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
   build's choices) and reads a smaller or broken one as off, so a damaged
-  field cannot empty a channel. Off removes `ttl` and keeps who and when. They
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
   are channel (parent-node) properties: the engine merges each as its own
-  register, already for every build, so no `DOC_MAPS` change. `setTtl` writes
-  all three, in one order, every time.
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
 - **Semantics: a retention rule over the document.** A message whose time plus
   its channel's ttl is not in the future is deleted (`model.ts expire`), with
   its reaction keys, its pin and the bytes of files no other message carries
@@ -18700,7 +18708,9 @@ and its mutant rig.
   part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
   every copy kind, the update download, `serialize()` and `serializeAuto()`;
   in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
-  every change, local or remote; and once a minute.
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
 - **The clock.** A message's time is its `at`, the sender's claim, never
   `edited`: an edit restarting the clock would let anyone keep a message by
   editing it, and the ttl is about when it was said. A message dated more than
@@ -18709,7 +18719,9 @@ and its mutant rig.
   or hostile clock cannot keep it alive here (another reader keeps their own
   first sight). Limits: a sender whose clock is behind sees its messages go
   early; a reader whose clock is far ahead deletes early, for everyone. Each
-  copy's clock is trusted to be roughly right.
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
 - **Sync and merge.** The engine's delete is a tombstone that beats a
   concurrent edit, and a restored fork's snapshot does not revive it (rows in
   `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What

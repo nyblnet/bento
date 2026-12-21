@@ -14,7 +14,9 @@
 //   · after every change, local or remote, on the next task (while the session
 //     applies a remote change it takes no local one): so a copy that kept an
 //     expired message cannot bring it back by merging;
-//   · once a minute while the talk is open.
+//   · once a minute while the talk is open;
+//   · on a whole document swapped in (Replace from JSON, loadDoc, a recovered
+//     snapshot), before the swap paints it.
 //
 // A writable copy deletes through store.commit, so the delete is an ordinary
 // change the session sends. A copy that cannot write (a reading copy, a
@@ -33,7 +35,7 @@ import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
 import {
-  channelOf, danglingReacts, expire, expiring, people, setTtl, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
+  channelOf, danglingReacts, expire, expiring, people, setTtl, ttlChange, ttlOf, DAY, FUTURE_SLACK, TTL_CHOICES,
   type Channel, type TalkDoc,
 } from './model.ts'
 import type { Store } from './store.ts'
@@ -100,6 +102,16 @@ export function startDisappearing(store: Store, opts: { frozen: boolean; gone?: 
     return n
   }
   sweep()
+  // A whole document from outside the file (Replace from JSON, loadDoc, a
+  // recovered snapshot) is swept BEFORE it is swapped in: the swap repaints at
+  // once, and the next-task sweep would come after an expired message had
+  // been drawn. Its deletes go out with the swap's own change.
+  const replace = store.replaceDoc.bind(store)
+  store.replaceDoc = (next: TalkDoc): void => {
+    const now = Date.now()
+    expire(next, now, seenOf(next, now))
+    replace(next)
+  }
   let queued = 0
   const later = (): void => {
     if (queued) return
@@ -156,13 +168,14 @@ const lines = new Map<string, { el: HTMLElement; sig: string }>()
 /**
  * Put the line that says who last changed the channel's disappearing messages
  * into `want` (the list's nodes, in order), before the first message written
- * after the change. Derived from `ttlBy`/`ttlAt`; nothing is stored for it.
+ * after the change. Derived from `ttlSet` (model.ts ttlChange); nothing is
+ * stored for it. No line when the record does not describe the value in force.
  */
 export function placeTtlLine(want: HTMLElement[], ch: Channel, doc: TalkDoc): void {
-  const at = typeof ch.ttlAt === 'number' && Number.isFinite(ch.ttlAt) ? ch.ttlAt : undefined
-  if (at === undefined) return
-  const ttl = ttlOf(ch)
-  const name = nameOf(doc, typeof ch.ttlBy === 'string' ? ch.ttlBy : undefined)
+  const change = ttlChange(ch)
+  if (!change) return
+  const { ttl, at } = change
+  const name = nameOf(doc, change.by)
   const text = ttl
     ? t('{name} turned on disappearing messages: {time}', { name, time: ttlWords(ttl) })
     : t('{name} turned off disappearing messages', { name })
@@ -236,9 +249,11 @@ export function openTtl(store: Store, channelId: string): void {
   /** how many messages the chosen value would delete at once */
   const toll = (): number => {
     const v = Number(sel.value)
-    if (!v) return 0
-    const now = Date.now()
-    return channelOf(store.doc, channelId)?.messages.filter((m) => m.at + v <= now).length ?? 0
+    const c = channelOf(store.doc, channelId)
+    if (!v || !c) return 0
+    // the rule itself (model.ts expiring), on the channel as it would be
+    const what: TalkDoc = { ...store.doc, channels: [{ ...c, ttl: v }] }
+    return expiring(what, Date.now(), seenOf(store.doc, Date.now())).get(c.id)?.length ?? 0
   }
   const say = (): void => {
     const n = toll()

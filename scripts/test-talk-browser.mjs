@@ -87,7 +87,9 @@
 //      what expired since; the topic dialog sets it, warning first how many
 //      go at once; in two tabs the change and its deletes reach the other, and
 //      the rule re-runs after a remote change; with the clock moved on, a
-//      message leaves within the minute while the talk is open.
+//      message leaves within the minute while the talk is open; a peer's name
+//      that is markup is text on the line, and a "who set it" record that does
+//      not describe the value in force names nobody.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -1641,12 +1643,12 @@ try {
       window.__drawn = []
       new MutationObserver(() => {
         const t = document.getElementById('tkList')?.textContent ?? ''
-        for (const w of ['EXPIRED-AT-LOAD']) if (t.includes(w) && !window.__drawn.includes(w)) window.__drawn.push(w)
+        for (const w of ['EXPIRED-AT-LOAD', 'EXPIRED-LOADDOC']) if (t.includes(w) && !window.__drawn.includes(w)) window.__drawn.push(w)
       }).observe(document, { subtree: true, childList: true, characterData: true })
     })
     const fileOf = (msgs, ttl, extra = {}) => ({
       format: 'bento/talk', version: 1, docId: 'doc-ttl-18-' + Math.random().toString(36).slice(2), title: 'Disappearing',
-      channels: [{ id: 'c-general', name: 'general', ...(ttl ? { ttl, ttlBy: 'u-ana', ttlAt: Date.now() - 3 * DAY } : {}), messages: msgs }],
+      channels: [{ id: 'c-general', name: 'general', ...(ttl ? { ttl, ttlSet: { ttl, by: 'u-ana', at: Date.now() - 3 * DAY } } : {}), messages: msgs }],
       ...extra,
     })
     const msg = (id, text, agoMs, more = {}) => ({ id, by: 'u-ana', name: 'Ana', at: Date.now() - agoMs, text, ...more })
@@ -1698,6 +1700,16 @@ try {
     ok(!(await rc.$eval('#tkList', (n) => n.textContent)).includes('EXPIRED-SINCE-COPY') && await rc.$eval('#tkComposer', (n) => n.hidden),
       'a reading copy opened after its messages expired does not show them, though it cannot write')
     await rc.close()
+    // a whole document swapped in (loadDoc; Replace from JSON and a recovered copy take the same path)
+    const swapped = await x.evaluate(() => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.channels[0].messages.push({ id: 'm-swap', by: 'u-ana', name: 'Ana', at: Date.now() - 3 * 24 * 3600_000, text: 'EXPIRED-LOADDOC' })
+      d.channels[0].messages.push({ id: 'm-swap2', by: 'u-ana', name: 'Ana', at: Date.now() - 1000, text: 'fresh in the swap' })
+      return window.bento.loadDoc(d)
+    })
+    await x.waitForFunction(() => document.getElementById('tkList').textContent.includes('fresh in the swap'))
+    ok(swapped && !(await inDoc(x, 'EXPIRED-LOADDOC')) && !(await x.evaluate(() => window.__drawn.includes('EXPIRED-LOADDOC'))),
+      'a whole document swapped in (loadDoc) arrives without its expired message, which is never drawn')
     await x.close()
 
     // C. the control: in the topic dialog, with a warning when it deletes at once
@@ -1716,7 +1728,7 @@ try {
     await u.locator('.bkd-actions button', { hasText: 'Save' }).click()
     await u.waitForFunction(() => !JSON.stringify(window.bento.doc).includes('OLD-BEFORE-TTL'))
     const set = await u.evaluate(() => ({ ch: window.bento.doc.channels[0], me: localStorage.getItem('bento-talk-author-id') }))
-    ok(set.ch.ttl === 7 * DAY && set.ch.ttlBy === set.me && typeof set.ch.ttlAt === 'number' && (await texts(u)).join() === 'from yesterday',
+    ok(set.ch.ttl === 7 * DAY && set.ch.ttlSet?.by === set.me && set.ch.ttlSet.ttl === 7 * DAY && typeof set.ch.ttlSet.at === 'number' && (await texts(u)).join() === 'from yesterday',
       'Save sets 7 days as this person, and the older message leaves the screen and the document')
     ok(await u.$eval('#tkTtl', (b) => !b.hidden && b.title === 'Messages disappear after 7 days')
       && (await u.$$eval('#tkList .tk-sys', (ns) => ns.map((n) => n.textContent))).join() === 'You turned on disappearing messages: 7 days',
@@ -1762,6 +1774,28 @@ try {
     ok(before.includes('GOES-IN-A-MOMENT') && !after.includes('GOES-IN-A-MOMENT') && after.includes('stays'),
       `a message whose time runs out while the talk is open leaves within the minute (${JSON.stringify(before)} → ${JSON.stringify(after)})`)
     await tc.close()
+
+    // F. what a peer wrote, on the line: a name that is markup stays text; a
+    // record that does not describe the value in force (a race, a hand edit)
+    // names nobody; a time that is not a number does not keep a message
+    const evil = '<img src=x onerror="window.__pwned=1">'
+    const fx = fileOf([msg('m-n', 'named', 60_000, { by: 'u-eve', name: evil }), msg('m-nan', 'NO-REAL-TIME', 0, { at: 'soon' })], DAY)
+    fx.channels[0].ttlSet = { ttl: DAY, by: 'u-eve', at: Date.now() - DAY }
+    pages.set('/ttl-name.html', withDoc(shell, fx))
+    const f1 = await openIn(dc, '/ttl-name.html')
+    await f1.waitForSelector('#tkList .tk-sys')
+    const line = await f1.evaluate(() => ({ text: document.querySelector('#tkList .tk-sys').textContent, imgs: document.querySelectorAll('#tkList .tk-sys *').length, pwned: !!window.__pwned }))
+    ok(line.text === `${evil} turned on disappearing messages: 1 day` && line.imgs === 1 && !line.pwned, `a name that is markup is shown as text on the line (${JSON.stringify(line)})`)
+    ok(!(await inDoc(f1, 'NO-REAL-TIME')), 'a message whose time is not a number is not kept forever')
+    await f1.close()
+    const fy = fileOf([msg('m-y', 'still here', 60_000)], 30 * DAY)
+    fy.channels[0].ttlSet = { ttl: 0, by: 'u-ben', at: Date.now() - DAY }
+    pages.set('/ttl-split.html', withDoc(shell, fy))
+    const f2 = await openIn(dc, '/ttl-split.html')
+    await f2.waitForSelector('#tkList .tk-msg')
+    ok(await f2.$$eval('#tkList .tk-sys', (ns) => ns.length) === 0 && await f2.$eval('#tkTtl', (b) => !b.hidden && b.title === 'Messages disappear after 30 days'),
+      'a record that says "turned off" while 30 days is in force names nobody; the badge still tells the rule')
+    await f2.close()
     ok(outside.length === net0.outside && sockets === net0.sockets, 'and none of it touched the network')
     await dc.close()
   }
