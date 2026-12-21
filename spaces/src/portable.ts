@@ -24,6 +24,7 @@ import { isPageRef } from './embed.ts'
 import { allNotes, mergeNotes, renameRefs } from './footnotes.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { SPACES_FIELDS } from './docclass.ts'
+import { trashedIds, withoutTrash } from './trash.ts'
 
 /** An `<a href="#p/…">` in a block, however many attributes it carries. */
 const PAGE_LINK = /<a\s([^>]*?)href="#p\/([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g
@@ -170,6 +171,12 @@ export function extractSpace(
   rootId: string,
   opts: ExtractOpts,
 ): { doc: SpacesDoc; stats: ExtractStats } {
+  // THE TRASH STAYS BEHIND. An extract is a file for somebody else, so a
+  // deleted subpage, a picture only a deleted page used and a link into one
+  // must not travel (trash.ts dropTrash). Only when the page asked for is
+  // itself in the Trash is the document taken as it is: that is a person
+  // exporting the deleted page on purpose, and refusing would lose it.
+  if (!trashedIds(doc).has(rootId)) doc = withoutTrash(doc)
   const ids = subtreeIds(doc, rootId, opts.subtree !== false)
   const inSet = new Set(ids)
   const titleOf = new Map(doc.pages.map((p) => [p.id, p.title]))

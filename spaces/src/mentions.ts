@@ -70,6 +70,7 @@
 // `Object.hasOwn`, never a bare `in` or a truthiness test.
 
 import type { SpacesDoc, Page, SpaceIndex } from './model.ts'
+import { livePages } from './trash.ts'
 
 // ---------------------------------------------------------------------------
 // names
@@ -172,7 +173,8 @@ export interface NameIndex {
 export function nameIndex(doc: SpacesDoc): NameIndex {
   const byName = new Map<string, string>()
   const claims = new Map<string, string[]>()
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // a page in the Trash answers to no name: `[[Name]]` must not resolve into it
+  const pages = livePages(doc)
 
   const claim = (name: string, id: string) => {
     const k = nameKey(name)
@@ -476,7 +478,8 @@ function scanDoc(
   probes: string[] = [],
 ): Mention[] {
   const out: Mention[] = []
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // text in a page in the Trash mentions nothing
+  const pages = livePages(doc)
   const probe = probes.length && probes.length <= MAX_PROBES ? probes : null
   for (const p of pages) {
     if (!p || typeof p.id !== 'string') continue
@@ -569,7 +572,7 @@ export function mentionsOf(doc: SpacesDoc, index: SpaceIndex, pageId: string): M
  * one call that answers "what is this space not linking".
  */
 export function mentionIndex(doc: SpacesDoc, limit = 5000): Map<string, Mention[]> {
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  const pages = livePages(doc)
   const owner = new Map<string, string>()
   const all: string[] = []
   for (const p of pages) {

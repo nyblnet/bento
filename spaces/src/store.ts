@@ -241,6 +241,12 @@ export class Store {
     return this.index.page.get(this.pageId)
   }
 
+  /** Every page outside the Trash, in document order (trash.ts). */
+  live(): Page[] {
+    const trash = this.index.trashed
+    return trash.size ? this.doc.pages.filter((p) => !trash.has(p.id)) : this.doc.pages
+  }
+
   block(id: string): Block | undefined {
     return this.index.block.get(id)?.block
   }
@@ -271,7 +277,7 @@ export class Store {
     // Anything a cycle kept off the root walk, listed rather than lost.
     if (parent === '' && depth === 0) {
       for (const p of this.doc.pages) {
-        if (p.archived || seen.has(p.id)) continue
+        if (p.archived || seen.has(p.id) || this.index.trashed.has(p.id)) continue
         seen.add(p.id)
         out.push({ page: p, depth: 0 })
       }

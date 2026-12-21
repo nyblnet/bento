@@ -39,6 +39,9 @@ import { designProblems, designAssetKeys, BUILT_IN_NAMES } from './designs.ts'
 import { isPageRef, anchorOf, sectionOf, embedReaches } from './embed.ts'
 import { danglingRefs, orphanNotes, LABEL_OK } from './footnotes.ts'
 import {
+  trashedIds, trashMark, trashPage, restorePage, purgePage, emptyTrash, entryPages, trashEntries,
+} from './trash.ts'
+import {
   type FieldSpec, ISSUE_FIELDS, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
 } from './fields.ts'
 
@@ -668,6 +671,46 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
     }
   }
 
+  // ---- the Trash -----------------------------------------------------------
+  // A deleted page is still in the file (trash.ts), so everything above
+  // checked it like any other. What only shows from here: the entries
+  // themselves, a landing page that is one of them, and a live page still
+  // pointing into the Trash — a reader sees that link struck through.
+  const trash = trashedIds(doc)
+  if (trash.size) {
+    for (const p of pages) {
+      const mark = trashMark(p)
+      if (!mark) continue
+      const n = entryPages(doc, p.id).length - 1
+      add({ page: p.id, code: 'in-trash', severity: 'info', path: 'trashed',
+        message: `"${p.title}" is in the Trash${n ? ` with ${n} subpage(s)` : ''}${mark.at ? ` since ${mark.at}` : ''}. It is in the file, and in no tree, search, view, export or reading copy.`,
+        fix: `Restore it with bento.restorePage("${p.id}"), or leave it; it leaves the file only when the Trash is emptied.` })
+    }
+    if (doc.home && trash.has(doc.home)) {
+      add({ code: 'home-in-trash', severity: 'warning', path: 'home',
+        message: `home names "${doc.home}", which is in the Trash. Readers land on the first page outside it instead.`,
+        fix: 'Restore that page, or set home to a page that is not in the Trash.' })
+    }
+    for (const p of pages) {
+      if (trash.has(p.id)) continue
+      for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
+        const targets = new Set<string>()
+        if (isPageRef(b) && typeof b.page === 'string') targets.add(b.page)
+        for (const m of String(b.html ?? '').matchAll(/href="#p\/([^"]+)"/g)) {
+          const raw = m[1]
+          const cut = raw.lastIndexOf('/')
+          targets.add(pageIx.has(raw) || cut <= 0 ? raw : raw.slice(0, cut))
+        }
+        for (const target of targets) {
+          if (!trash.has(target)) continue
+          add({ page: p.id, block: b.id, code: 'link-to-trash', severity: 'warning', path: isPageRef(b) ? 'page' : 'html',
+            message: `Points at "${pageIx.get(target)?.title ?? target}", which is in the Trash — readers see the link struck through, and a reading copy drops it.`,
+            fix: `Restore the page (bento.restorePage), or remove the link.` })
+        }
+      }
+    }
+  }
+
   const counts: Record<Severity, number> = { error: 0, warning: 0, info: 0 }
   for (const f of findings) counts[f.severity]++
   return { ok: counts.error === 0, counts, findings }
@@ -687,6 +730,8 @@ export interface OutlineNode {
   parent?: string
   icon?: string
   archived?: true
+  /** only with `outline({ trashed: true })`: this page is in the Trash */
+  trashed?: true
   /** the landing page */
   home?: true
   blocks: number
@@ -699,7 +744,10 @@ export interface OutlineNode {
 export interface OutlineResult {
   title: string
   docId: string
+  /** pages in the tree — the Trash is counted apart (`inTrash`) */
   pages: number
+  /** pages in the Trash, listed in `tree` only when asked for */
+  inTrash: number
   blocks: number
   words: number
   tree: OutlineNode[]
@@ -714,7 +762,16 @@ export interface OutlineResult {
  * answer is directly actionable: what comes back can be passed straight to
  * updateBlock or moveBlock.
  */
-export function outlineDoc(doc: SpacesDoc): OutlineResult {
+export interface OutlineOpts {
+  /**
+   * Include the pages in the Trash, each marked `trashed: true`, after the
+   * tree. Off by default: a deleted page is not part of the space an agent is
+   * orienting in, and an outline that listed it would invite edits to it.
+   */
+  trashed?: boolean
+}
+
+export function outlineDoc(doc: SpacesDoc, opts: OutlineOpts = {}): OutlineResult {
   const ix = buildIndex(doc)
   const tree: OutlineNode[] = []
   const emitted = new Set<string>()
@@ -741,6 +798,7 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
       ...(p.parent ? { parent: p.parent } : {}),
       ...(p.icon ? { icon: p.icon } : {}),
       ...(p.archived ? { archived: true as const } : {}),
+      ...(ix.trashed.has(p.id) ? { trashed: true as const } : {}),
       ...(doc.home === p.id ? { home: true as const } : {}),
       blocks: p.blocks.length,
       words: w,
@@ -761,13 +819,31 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
   // A page inside its own subtree is in no walk from the root. It is still in
   // the file and still linkable, so it must appear here — an outline that
   // silently omits pages is worse than no outline. validate() names the cycle.
-  for (const p of doc.pages) if (!emitted.has(p.id)) tree.push(node(p, 0))
+  // The Trash is not in a walk from the root either — on purpose, so it is
+  // skipped here unless asked for.
+  for (const p of doc.pages) if (!emitted.has(p.id) && !ix.trashed.has(p.id)) tree.push(node(p, 0))
+  if (opts.trashed) {
+    // each entry with its subpages under it, newest first, depth from the entry
+    for (const e of trashEntries(doc)) {
+      const depthOf = new Map<string, number>([[e.page.id, 0]])
+      for (const id of entryPages(doc, e.page.id)) {
+        const p = ix.page.get(id)
+        if (!p || emitted.has(id)) continue
+        const d = id === e.page.id ? 0 : (depthOf.get(String(p.parent)) ?? 0) + 1
+        depthOf.set(id, d)
+        emitted.add(id)
+        tree.push(node(p, d))
+      }
+    }
+  }
 
+  const live = doc.pages.filter((p) => !ix.trashed.has(p.id))
   return {
     title: doc.title,
     docId: doc.docId,
-    pages: doc.pages.length,
-    blocks: doc.pages.reduce((n, p) => n + p.blocks.length, 0),
+    pages: live.length,
+    inTrash: ix.trashed.size,
+    blocks: live.reduce((n, p) => n + p.blocks.length, 0),
     words: tree.reduce((n, t) => n + t.words, 0),
     tree,
   }
@@ -780,8 +856,11 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
 export interface AssetStat { key: string; bytes: number; mime: string; used: number }
 
 export interface StatsResult {
+  /** every page in the file, the Trash included — this call is about weight */
   pages: number
   archived: number
+  /** pages in the Trash: still in the file, still weighing what they weigh */
+  trashed: number
   blocks: number
   words: number
   characters: number
@@ -846,6 +925,7 @@ export function statsDoc(doc: SpacesDoc): StatsResult {
   return {
     pages: doc.pages.length,
     archived: doc.pages.filter((p) => p.archived).length,
+    trashed: trashedIds(doc).size,
     blocks,
     words: wordCount,
     characters,
@@ -1140,6 +1220,7 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
   if (!page) return fail('no-such-page', id)
   if ('id' in patch) return fail('immutable', 'a page id never changes — every #p/ link and backlink keys on it')
   if ('blocks' in patch) return fail('immutable', 'use insertBlocks / updateBlock / removeBlocks / moveBlock for block structure')
+  if ('trashed' in patch) return fail('immutable', 'use trashPage / restorePage: they keep the last-page rule and say where a restored page lands')
 
   const split = splitPatch(patch)
   if ('ok' in split) return split
@@ -1154,6 +1235,8 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
     const owner = String(sets.parent)
     if (owner === id) return fail('cycle', 'a page cannot contain itself')
     if (!doc.pages.some((p) => p.id === owner)) return fail('no-such-page', `parent "${owner}"`)
+    // under a deleted page IS in the Trash — a move that silently deletes
+    if (trashedIds(doc).has(owner)) return fail('in-trash', `parent "${owner}" is in the Trash`)
     // BOUNDED. A cycle already in the document (A.parent=B, B.parent=A)
     // survives parseDoc — it only drops parents that name no page — so it
     // arrives from any hand-edited or mailed file, and this walk ran forever:
@@ -1183,6 +1266,73 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
       Object.assign(page, sets)
     },
   }
+}
+
+// ---------------------------------------------------------------------------
+// the Trash (trash.ts) — a deleted page stays in the file until it is emptied
+// ---------------------------------------------------------------------------
+
+/** One Trash entry, as data. */
+export interface TrashReportEntry {
+  id: string
+  title: string
+  /** ISO, '' when the file does not say */
+  at: string
+  by?: string
+  /** pages that went with it, and come back with it */
+  subpages: number
+  /** where Restore puts it; '' = the top level */
+  restoresUnder: string
+  /** roughly what deleting it forever frees */
+  bytes: number
+}
+
+/** What is in the Trash, most recently deleted first. */
+export function trashReport(doc: SpacesDoc): TrashReportEntry[] {
+  return trashEntries(doc).map((e) => ({
+    id: e.page.id, title: e.page.title, at: e.at, ...(e.by ? { by: e.by } : {}),
+    subpages: e.subpages, restoresUnder: e.restoresUnder, bytes: e.bytes,
+  }))
+}
+
+/**
+ * Move a page, with everything under it, to the Trash — the editor's Delete.
+ * Nothing leaves the file; links to it render struck through until it is
+ * restored or the Trash is emptied. `by` is a name to record, if any.
+ */
+export function planTrashPage(
+  doc: SpacesDoc, id: string, opts: { by?: string; at?: string } = {},
+): Plan<{ id: string; pages: number }> {
+  const mark = { at: typeof opts.at === 'string' && opts.at ? opts.at : new Date().toISOString(),
+    ...(typeof opts.by === 'string' && opts.by.trim() ? { by: opts.by } : {}) }
+  const pre = trashPage(doc, id, mark, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, id, pages: pre.pages, apply() { trashPage(doc, id, mark) } }
+}
+
+/**
+ * Bring a Trash entry back with its subpages: under its old parent when that
+ * page is still in the space, else at the top level (`parent` says which).
+ */
+export function planRestorePage(doc: SpacesDoc, id: string): Plan<{ id: string; parent: string; pages: number }> {
+  const pre = restorePage(doc, id, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, id, parent: pre.parent, pages: pre.pages, apply() { restorePage(doc, id) } }
+}
+
+/** Delete one Trash entry forever. Only a Trash entry: removePage is the
+ *  direct, permanent delete for a page that is not in it. */
+export function planPurgePage(doc: SpacesDoc, id: string): Plan<{ removed: string[] }> {
+  const pre = purgePage(doc, id, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, removed: pre.removed, apply() { purgePage(doc, id) } }
+}
+
+/** Empty the Trash: every entry, forever, as one undoable step. */
+export function planEmptyTrash(doc: SpacesDoc): Plan<{ removed: string[] }> {
+  const pre = emptyTrash(doc, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, removed: pre.removed, apply() { emptyTrash(doc) } }
 }
 
 export interface RemovePageOpts {
@@ -1218,6 +1368,10 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
     }
   }
   if (doomed.size >= doc.pages.length) return fail('last-page', 'that would remove every page in the space')
+  const binned = trashedIds(doc)
+  if (!doc.pages.some((p) => !doomed.has(p.id) && !binned.has(p.id))) {
+    return fail('last-page', 'that would leave only pages in the Trash')
+  }
 
   const rehome = opts.descendants ? [] : doc.pages.filter((p) => p.parent === id)
   const ix = buildIndex(doc)
@@ -1433,9 +1587,11 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
   const want = query.group == null ? null
     : (Array.isArray(query.group) ? query.group : [query.group]).map(String)
   const out: IssueReport[] = []
+  // a deleted issue is on nobody's backlog, archived or not
+  const binned = trashedIds(doc)
 
   for (const page of doc.pages) {
-    if (!isIssue(page)) continue
+    if (!isIssue(page) || binned.has(page.id)) continue
     if (page.archived && !query.archived) continue
     const values = valuesOf(page)
     const raw = values.get('status')
@@ -1496,6 +1652,7 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   if (badTitle(src.title)) return fail('bad-title', 'title must be a string')
   const parent = src.parent == null ? '' : String(src.parent)
   if (parent && !doc.pages.some((p) => p.id === parent)) return fail('no-such-page', `parent "${parent}"`)
+  if (parent && trashedIds(doc).has(parent)) return fail('in-trash', `parent "${parent}" is in the Trash`)
 
   const schema = fieldsOf(doc)
   const values: Record<string, unknown> = {}

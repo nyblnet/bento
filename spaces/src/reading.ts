@@ -89,6 +89,7 @@ import type { SpacesDoc, Page } from './model.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { SPACES_FIELDS } from './docclass.ts'
 import { t } from './i18n.ts'
+import { dropTrash, trashedIds } from './trash.ts'
 
 /** Is this file one that was saved for reading? */
 export function isReadingCopy(doc: SpacesDoc): boolean {
@@ -116,6 +117,13 @@ export function readingCopy(doc: SpacesDoc): SpacesDoc {
   // Comments live INSIDE pages (content, which every tier keeps), so they are
   // not a field the kernel's table can see; taking them out is this app's.
   stripComments(out)
+  // THE TRASH IS NOT PUBLISHED. A deleted page is still in the file — that is
+  // what makes Restore possible — and a reading copy is the file most likely
+  // to reach a stranger. So the copy genuinely does not contain one: not the
+  // pages, not a picture or a footnote only they used, not a card, an embed or
+  // a link into them (trash.ts dropTrash). Removal, for the reason the header
+  // gives: bytes not in the file are not in the file, whatever opens it.
+  dropTrash(out)
   return out
 }
 
@@ -147,7 +155,8 @@ export function stripComments(doc: SpacesDoc): void {
 export function readingNeighbours(
   doc: SpacesDoc, pageId: string,
 ): { prev?: Page; next?: Page } {
-  const pages = (doc.pages ?? []).filter((p) => !p.archived)
+  const trash = trashedIds(doc)
+  const pages = (doc.pages ?? []).filter((p) => !p.archived && !trash.has(p.id))
   const i = pages.findIndex((p) => p.id === pageId)
   if (i < 0) return {}
   return { prev: pages[i - 1], next: pages[i + 1] }

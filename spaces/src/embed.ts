@@ -27,6 +27,7 @@
 // blank. Absent key = old behaviour; a default is never stored.
 
 import type { Block, Page, SpacesDoc } from './model.ts'
+import { trashedIds } from './trash.ts'
 
 /**
  * How many pages deep an embed chain is followed.
@@ -157,7 +158,7 @@ export function headingsOf(page: Page): Array<{ id: string; level: number; text:
 
 /** Why an embed has nothing to show. Each one RENDERS as a named placeholder —
  *  a blank box tells the reader nothing and looks like a bug in the app. */
-export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section'
+export type EmbedProblem = 'no-target' | 'missing' | 'cycle' | 'depth' | 'no-section' | 'trashed'
 
 export type EmbedView =
   | { ok: true; page: Page; blocks: Block[]; anchor?: string }
@@ -181,6 +182,10 @@ export function viewEmbed(b: Block, doc: SpacesDoc, chain: readonly string[] = [
   // `__proto__` and `toString` with something that is not a page.
   const page = doc.pages.find((p) => p.id === target)
   if (!page) return { ok: false, why: 'missing', target, ...(anchor ? { anchor } : {}) }
+  // A DELETED PAGE IS NOT SHOWN, here or anywhere: its content would otherwise
+  // live on, full size, inside every page that embedded it. The placeholder
+  // names the page and says where it went, so Restore is one click away.
+  if (trashedIds(doc).has(target)) return { ok: false, why: 'trashed', target, page, ...(anchor ? { anchor } : {}) }
   if (chain.includes(target)) return { ok: false, why: 'cycle', target, page, ...(anchor ? { anchor } : {}) }
   if (chain.length > EMBED_MAX_DEPTH) return { ok: false, why: 'depth', target, page, ...(anchor ? { anchor } : {}) }
   if (anchor) {

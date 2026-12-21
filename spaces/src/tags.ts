@@ -32,6 +32,7 @@
 // it replaces a stripped tag with a space rather than closing the gap.
 
 import type { SpacesDoc, Page } from './model.ts'
+import { livePages } from './trash.ts'
 
 /**
  * WHAT COUNTS AS A TAG. Every clause here exists because of a `#` that is not
@@ -257,7 +258,8 @@ function cellsText(rows: unknown[]): string {
 export function buildTagIndex(doc: SpacesDoc): TagIndex {
   const tags = new Map<string, TagEntry>()
   const byPage = new Map<string, string[]>()
-  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // a page in the Trash carries no tag: not in a tag sheet, a view or the graph
+  const pages = livePages(doc)
 
   for (const p of pages) {
     if (!p || !Array.isArray(p.blocks)) continue
