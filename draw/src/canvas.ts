@@ -34,7 +34,7 @@ import {
   shapeOf, uid, unionBox,
   type Box, type Edge, type End, type Item, type Page, type Pt, type Routed, type Shape, type Side,
 } from './model.ts'
-import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
+import { filled, kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, pointAlong, routeEdge } from './router.ts'
 import { anchorOf, sinCos } from './router2.ts'
 import { routerFor } from './scene.ts'
@@ -143,6 +143,8 @@ export class Canvas {
   small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
+  /** gives a new shape or connector the viewer's style (stylebar.ts) */
+  decorate: ((it: Item) => void) | null = null
 
   private world: HTMLElement
   private overlay: SVGSVGElement
@@ -536,7 +538,7 @@ export class Canvas {
     }
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
     const look = lookOf(s)
-    if (look.fill !== 'none' && look.fill !== 'transparent') return true
+    if (filled(look)) return true
     if (s.kind === 'text' || s.text) return true
     return !(x >= tol * 1.5 && x <= s.w - tol * 1.5 && y >= tol * 1.5 && y <= s.h - tol * 1.5)
   }
@@ -862,6 +864,7 @@ export class Canvas {
   private place(kind: string, p: Pt, snap: boolean): void {
     const s = newShape(uid('s'), kind, snapV(p.x, snap), snapV(p.y, snap))
     if (snap) { s.x = snapV(s.x, true); s.y = snapV(s.y, true) }
+    this.decorate?.(s)
     this.store.change(() => {
       this.page.shapes.push(s)
       // a frame goes behind what it will hold
@@ -887,6 +890,7 @@ export class Canvas {
 
   private startConnect(from: End, p: Pt): void {
     const edge: Edge = { id: uid('e'), kind: 'edge', from, to: { x: p.x, y: p.y } }
+    this.decorate?.(edge)
     this.drag = { k: 'connect', edge, fresh: true, which: 'to', orig: null }
     this.ghost = { edge, routed: this.route(edge) }
   }
@@ -1114,6 +1118,7 @@ export class Canvas {
     if (it) { this.store.select([it.id]); this.editText(it.id); return }
     // a double click on empty paper is the fastest way to a note
     const s = newShape(uid('s'), 'sticky', snapV(p.x, this.snap), snapV(p.y, this.snap))
+    this.decorate?.(s)
     this.store.change(() => { this.page.shapes.push(s) })
     this.store.select([s.id])
     this.editText(s.id)

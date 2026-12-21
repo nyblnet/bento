@@ -73,6 +73,11 @@ export interface ItemBase {
   bold?: boolean
   align?: Align
   opacity?: number
+  /** how a shape's inside is painted: 'none' | 'semi' | 'solid' | 'hatch';
+   *  absent, or a word this build does not know = as `fill` says */
+  fillStyle?: string
+  /** 'sketch' = drawn by hand; absent, or another word = clean */
+  look?: string
   locked?: boolean
   [extra: string]: unknown
 }

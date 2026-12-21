@@ -95,6 +95,15 @@ The first slice: one person, one file, diagrams and a whiteboard.
   Connectors meet their true outlines. By keyboard, choose one and press
   Enter to place it in the middle of the view. Where draw.io has a clear
   match, importing it brings in the shape itself.
+- **Sizes, fill styles and a Sketch look.** The style bar sets a selection
+  to S, M, L or XL (line and words together), fills it solid, semi-transparent,
+  hatched or not at all, and draws its lines by hand with Sketch: the outline
+  wanders a little, the same way every time, while the shape, its connectors
+  and what a click hits stay exactly where they were. Each choice is one undo
+  step, and also becomes the style of your next shapes; with a tool in hand
+  and nothing selected, the bar sets only that. This browser remembers it.
+  Hatching and Sketch are in the SVG export too. An older version keeps them
+  and draws the shapes plain.
 - **Smarter connectors.** In a new drawing, elbow connectors go around the
   shapes in their way, and every connector meets a turned shape where it is
   drawn. Your own corners stay where you put them. Existing drawings keep

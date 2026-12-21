@@ -368,7 +368,18 @@ export interface Look {
   bold: boolean
   dash: 'solid' | 'dashed' | 'dotted'
   opacity: number
+  /** how the inside is painted (item key `fillStyle`); absent = as the fill says */
+  fillStyle?: FillStyle
+  /** drawn by hand (item key `look: 'sketch'`); the geometry is the same */
+  sketch: boolean
 }
+
+/** The fill styles a shape may name. Anything else is read as absent. */
+export type FillStyle = 'none' | 'semi' | 'solid' | 'hatch'
+export const FILL_STYLES: readonly FillStyle[] = ['none', 'semi', 'solid', 'hatch']
+
+/** What a solid, half or hatched fill paints when the fill colour is none. */
+export const STYLE_FILL = FILL
 
 export function lookOf(it: ItemBase): Look {
   const k = it.kind === 'edge' ? { ...base, ...EDGE, fill: 'none' } : kindOf(it.kind)
@@ -384,7 +395,19 @@ export function lookOf(it: ItemBase): Look {
     bold: it.bold === true,
     dash: it.dash === 'dashed' || it.dash === 'dotted' ? it.dash : 'solid',
     opacity: Math.min(1, pos(it.opacity, 1, 1)),
+    fillStyle: it.kind !== 'edge' && (FILL_STYLES as readonly unknown[]).includes(it.fillStyle) ? it.fillStyle as FillStyle : undefined,
+    sketch: it.look === 'sketch',
   }
+}
+
+const bare = (c: string): boolean => /^(none|transparent)$/i.test(c.trim())
+
+/** Is the inside of a shape painted? An unpainted one is hit on its edge and
+ *  its label only (canvas.ts). */
+export function filled(look: Look): boolean {
+  if (look.fillStyle === 'none') return false
+  if (look.fillStyle) return true
+  return !bare(look.fill)
 }
 
 /** Where a shape's label may sit, in the shape's own coordinates. */

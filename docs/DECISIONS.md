@@ -18677,3 +18677,51 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: style presets, fill styles and the Sketch look
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Two additive item keys, no version bump.** `fillStyle`: `'none' | 'semi' |
+  'solid' | 'hatch'` (absent, or any other value = painted as `fill` says, as
+  before). `look`: `'sketch'` (absent, or any other value = clean). Edges take
+  `look` and ignore `fillStyle`. An older build keeps both keys (parseDoc
+  keeps unknown keys) and draws the shape clean and filled as `fill` says,
+  which reads as the same diagram. `solid` and `semi` on a shape whose fill is
+  none paint the shapes' grey; `hatch` draws lines in the line colour over the
+  fill colour. `fillStyle: 'none'` makes a shape hollow for hit testing too,
+  like `fill: 'none'` (kinds.ts `filled`).
+- **Sizes S/M/L/XL are not a key.** A preset writes the existing `sw` and
+  `size` together, scaled from the kind's defaults (S ×2/3 line, ×6/7 words;
+  L ×2, ×9/7; XL ×10/3, ×12/7; lines to 0.5 px, words to 1 px). M removes
+  both. "Which size" is worked out by comparison (`presets.ts sizeOf`). A
+  later Format panel or command should call `applySize`, not invent a key.
+- **The Sketch look is our own and generic.** No handwriting font (labels keep
+  FONT), nothing taken from other whiteboard tools' roughness or stroke
+  algorithms or palettes. `draw/src/sketch.ts`: flatten the kind's own path
+  (cubics in 8 steps, arcs by repeated halving of the end directions), a
+  point every 120 px along long sides, every point moved by a seeded integer
+  generator (mulberry32 seeded by FNV-1a of the item id), joined by bowed
+  cubics, drawn twice (second pass seed `^ 0x9e3779b9`, 0.6× width). Only
+  + - * / and sqrt: no trig, no hypot, no Math.random; two decimals. This is
+  FORMAT like the router: changing it redraws every sketched drawing, so the
+  golden string in `scripts/test-draw-svg.ts` holds it. Geometry, connectors
+  and hit testing never see the wobble.
+- **svg.ts writes one url(), for a hatch, and nothing else.** The rule "no
+  url() in the output" becomes: `fill="url(#bdh…)"` only, naming a
+  `<pattern>` written in the same markup, id = `bdh` + base-36 hash of the
+  item id + both colours after safeColor() spelled in `[a-z0-9_]`. What the
+  pattern draws is a function of its id, so duplicate ids (two exports on one
+  page) are harmless. The strict checker in `scripts/test-draw-svg.ts` allows
+  exactly this and still rejects any other url(), id or pattern transform.
+- **The new-shape style is the viewer's**, in localStorage
+  `bento-draw-new-style` (`{ size, fill, sketch }`), for every drawing, never
+  in a file. A choice on a selection also becomes it (one undo step for the
+  selection). With a place or connector tool in hand and nothing selected,
+  the floating bar shows only these controls. No keyboard key was taken.
+- **For the Format panel (#1139):** `stylebar.ts presetControls(items, mine,
+  { restyle, remember })` returns one group to append wherever the
+  selection's style lives.
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE
+of `scripts/test-draw-editor-browser.mjs`.

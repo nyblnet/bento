@@ -22,12 +22,21 @@
 //   - no `style` attribute, no <foreignObject>, no <script>, no event
 //     attribute and no `href` is ever written, so there is no place in the
 //     output where a value could turn into a request or into running code.
+//   - ONE url() is written, and only in one shape: `fill="url(#bdh…)"` for a
+//     hatched fill, naming a <pattern> written right beside it in the same
+//     markup. Its id is `bdh`, a number and the two colours after safeColor()
+//     spelled in [a-z0-9_] alone (`hatchId`), so nothing from a file can end
+//     the attribute or point anywhere but at that pattern. What the pattern
+//     draws follows from its id alone, so two copies of one id (two exports
+//     on one page) draw the same thing whichever one a browser finds.
 //
-// The elements written are svg, g, path, rect, text, tspan, title and desc.
+// The elements written are svg, g, path, rect, text, tspan, title, desc and
+// pattern.
 
 import type { Box, Edge, Page, Pt, Routed, Shape } from './model.ts'
 import { isEdge, shapeBounds, unionBox } from './model.ts'
-import { EDGE, kindOf, lookOf, textBoxOf } from './kinds.ts'
+import { EDGE, STYLE_FILL, kindOf, lookOf, textBoxOf, type Look } from './kinds.ts'
+import { hash32, seed2, wobble } from './sketch.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
  *  exported SVG draws with whatever the reader's machine has. */
@@ -303,6 +312,71 @@ function textMarkup(lines: string[], x: number, y0: number, lineHeight: number, 
   return out + '</text>'
 }
 
+// ───────────────────────────────────────────────────── fill styles, sketch
+
+const bare = (c: string): boolean => c === '' || /^(none|transparent)$/i.test(c)
+
+/** A colour after safeColor() as a word an id may hold: letters and digits
+ *  stay, anything else becomes `_` and its code, so two colours never give
+ *  the same word. */
+const idWord = (c: string): string => c.toLowerCase().replace(/[^a-z0-9]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`)
+
+/**
+ * The id of a hatch pattern: `bdh`, the item's number (a hash of its id: the
+ * id itself never reaches the output), and the two colours. Made of
+ * [a-z0-9_] only. Unique per item, so an item's own node always holds the
+ * pattern it names; and what the pattern draws is a function of the id.
+ */
+export function hatchId(itemId: unknown, bg: string, line: string): string {
+  return `bdh${hash32(String(itemId)).toString(36)}_${idWord(bg)}_${idWord(line)}`
+}
+
+/** Line spacing of a hatch, px. */
+const HATCH = 8
+
+/**
+ * How a shape's inside is painted: the fill attribute(s), and any <pattern>
+ * it names. `fillStyle` absent (or unknown) paints the fill as it always did.
+ */
+function paintOf(id: unknown, look: Look, kindFill: string, kindStroke: string): { attrs: string; defs: string } {
+  const base = safeColor(look.fill, kindFill)
+  const strong = bare(base) ? STYLE_FILL : base
+  switch (look.fillStyle) {
+    case 'none': return { attrs: ' fill="none"', defs: '' }
+    case 'solid': return { attrs: ` fill="${strong}"`, defs: '' }
+    case 'semi': return { attrs: ` fill="${strong}" fill-opacity="0.5"`, defs: '' }
+    case 'hatch': {
+      const st = safeColor(look.stroke, kindStroke)
+      const line = bare(st) ? EDGE.stroke : st
+      const bg = bare(base) ? 'none' : base
+      const pid = hatchId(id, bg, line)
+      const defs = `<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${HATCH}" height="${HATCH}" patternTransform="rotate(45)">`
+        + (bg === 'none' ? '' : `<rect width="${HATCH}" height="${HATCH}" fill="${bg}"/>`)
+        + `<path d="M${HATCH / 2} 0V${HATCH}" stroke="${line}" stroke-width="1.5"/></pattern>`
+      return { attrs: ` fill="url(#${pid})"`, defs }
+    }
+    default: return { attrs: ` fill="${base}"`, defs: '' }
+  }
+}
+
+/** How far a sketched stroke wanders: more for a thicker line, never more
+ *  than a twentieth of the shape's smaller side. */
+const sketchAmp = (sw: number, room: number): number => Math.min(0.6 + sw * 0.35, 3, Math.max(0.3, room / 20))
+
+/**
+ * A stroke drawn by hand: two passes along `d`, seeded by the item, the
+ * second thinner. Empty when `d` cannot be read (the caller draws it clean).
+ */
+function sketchStrokes(d: string, id: unknown, sw: number, room: number, attrs: string): string {
+  const seed = hash32(String(id))
+  const amp = sketchAmp(sw, room)
+  const a = wobble(d, seed, amp)
+  const b = wobble(d, seed2(seed), amp)
+  if (!a || !b || !PATH_OK.test(a) || !PATH_OK.test(b)) return ''
+  return `<path d="${a}" fill="none" stroke-width="${n(sw)}"${attrs}/>`
+    + `<path d="${b}" fill="none" stroke-width="${n(sw * 0.6)}"${attrs}/>`
+}
+
 /** Faded items are wrapped in one group, so the outline, the tips and the
  *  label fade as one picture and not as layers showing through each other. */
 const faded = (inner: string, opacity: number): string =>
@@ -319,8 +393,16 @@ export function shapeMarkup(s0: Shape, measure: Measure): string {
   const look = lookOf(s)
   let d = kind.path(s.w, s.h)
   if (typeof d !== 'string' || !PATH_OK.test(d)) d = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
-  let out = `<path d="${d}" fill="${safeColor(look.fill, kind.fill)}" stroke="${safeColor(look.stroke, kind.stroke)}"`
-    + ` stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
+  const paint = paintOf(s.id, look, kind.fill, kind.stroke)
+  const stroke = safeColor(look.stroke, kind.stroke)
+  const lines = ` stroke="${stroke}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}`
+  // sketched: the inside is the clean outline, the stroke is drawn by hand
+  const hand = look.sketch && look.sw > 0 && !bare(stroke)
+    ? sketchStrokes(d, s.id, look.sw, Math.min(s.w, s.h), lines + (look.dash === 'solid' ? ' stroke-linecap="round"' : ''))
+    : ''
+  let out = paint.defs + (hand
+    ? `<path d="${d}"${paint.attrs} stroke="none"/>` + hand
+    : `<path d="${d}"${paint.attrs} stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`)
   const l = labelLayout(s, measure)
   out += textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, look.bold, safeColor(look.color, kind.color))
   return faded(out, look.opacity)
@@ -356,7 +438,8 @@ const tipLen = (sw: number): number => Math.max(8, sw * 4)
  * One tip, drawn with its point AT `p` and pointing along `dir`.
  *
  * Tips are geometry of our own, not <marker>s: a marker is referenced through
- * `url(#id)`, ids are document-global, and this file writes no url() at all.
+ * `url(#id)`, ids are document-global, and the only url() this file writes is
+ * a hatch's (`paintOf`).
  * The tip NAME only chooses a branch here; an unknown one draws nothing.
  */
 function tipMarkup(tip: unknown, p: Pt, dir: Pt, len: number, stroke: string, sw: number): string {
@@ -402,8 +485,13 @@ export function edgeMarkup(e: Edge, r: Routed, measure: Measure, plate?: string)
   const d = typeof r?.d === 'string' && r.d !== '' && ROUTE_OK.test(r.d)
     ? r.d
     : flat.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('')
-  let out = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}"`
-    + ` stroke-linejoin="round" stroke-linecap="round"${look.dash === 'dashed' ? dashAttrs('dashed', look.sw) : look.dash === 'dotted' ? ` stroke-dasharray="0 ${n(look.sw * 2.2)}"` : ''}/>`
+  const dash = look.dash === 'dashed' ? dashAttrs('dashed', look.sw) : look.dash === 'dotted' ? ` stroke-dasharray="0 ${n(look.sw * 2.2)}"` : ''
+  // sketched: the router's line, drawn by hand; the tips stay clean
+  const hand = look.sketch && look.sw > 0 && !bare(stroke)
+    ? sketchStrokes(d, e.id, look.sw, Infinity, ` stroke="${stroke}" stroke-linejoin="round" stroke-linecap="round"${dash}`)
+    : ''
+  let out = hand || `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}"`
+    + ` stroke-linejoin="round" stroke-linecap="round"${dash}/>`
 
   // The start tip points OUT of the route, against the direction it leaves
   // in; the end tip points the way the route arrives.

@@ -35,6 +35,8 @@ import { Canvas, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { decorate, readStyle, type NewStyle } from './presets.ts'
+import { presetControls } from './stylebar.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -220,8 +222,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  // the style this viewer's new shapes get (stylebar.ts); kept by this browser for every drawing
+  const STYLE_KEY = 'bento-draw-new-style'
+  let mine: NewStyle = readStyle(lsJson(STYLE_KEY, {}))
+  let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); repaintStyle() },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
@@ -231,6 +237,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     },
   })
   if (saved.snap === false) canvas.snap = false
+  canvas.decorate = (it) => decorate(it, mine)
   canvas.small = phone.matches
   phone.addEventListener('change', () => { canvas.small = phone.matches })
   // a still of the first page in every save; the kernel keeps it out of an
@@ -618,7 +625,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const at = document.activeElement
     const had = at && props.contains(at) ? at.getAttribute('aria-label') : null
     props.replaceChildren()
-    props.hidden = !items.length || store.readOnly
+    // with a drawing tool in hand and nothing selected, the bar offers the new shapes' style
+    const tool = canvas.tool.t === 'place' || canvas.tool.t === 'edge'
+    props.hidden = (!items.length && !tool) || store.readOnly
     if (props.hidden) { styling(false); return }
     // on a phone these wait behind one button, so the drawing stays in view
     const style = el('div', 'd-style')
@@ -627,6 +636,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     bStyle.classList.add('d-narrow')
     props.append(bStyle)
     styling(props.classList.contains('open'))
+    const presets = presetControls(items, mine, {
+      restyle: (fn, only) => { if (items.length) store.change(() => { for (const it of items) if (only(it)) fn(it) }) },
+      remember: (c) => { mine = { ...mine, ...c }; lsSetJson(STYLE_KEY, mine); if (!items.length) paintProps() },
+    })
+    if (!items.length) {
+      style.append(presets)
+      props.append(style)
+      if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
+      return
+    }
     const shapes = items.filter(isShape)
     const edges = items.filter(isEdge)
     const first = items[0]
@@ -640,6 +659,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     }
     style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
+    style.append(el('span', 'd-sep'), presets)
     if (edges.length) {
       const e = edges[0]
       style.append(el('span', 'd-sep'))
@@ -725,6 +745,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintProps()
     queueOutline()
   })
+  repaintStyle = paintProps
   paintStatus()
   paintPages()
 
