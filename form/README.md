@@ -80,7 +80,11 @@ Results gives a clean summary, or a single response.
 
 Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
-this when…") are plain data, never code.
+this when…") are plain data, never code. So is branching: after a page, its
+jump rules ("if this answer, go to that page or Submit") and its default
+destination choose where the respondent goes, only ever forward, and the
+pages skipped are not asked, validated or kept. Endings replace the
+confirmation message with the first one whose condition holds.
 
 The responses leave as CSV or as a typed hand-off to bento/dash
 (`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row

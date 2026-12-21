@@ -19,8 +19,8 @@
 import { t } from './i18n.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, PATTERN_MAX,
-  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
-  type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
+  MAX_ENDINGS, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, newItem, uid,
+  type Cond, type CondOp, type Ending, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
 import { PATTERN_PRESETS, compilePattern, dropRules, isClosed, presetOf, type PatternPreset } from './rules.ts'
@@ -302,6 +302,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
   function lintText(l: Lint): string {
     const doc = store.doc
     if (l.code === 'noQuestions') return t('This form has no questions yet')
+    const flow = flowLintText(l)
+    if (flow) return flow
     const item = l.item ? allItems(doc).find((i) => i.id === l.item) : undefined
     const pageAt = l.item ? doc.pages.findIndex((p) => p.id === l.item) : -1
     const name = item ? nameOf(item) : pageAt >= 0 ? t('Page {n}', { n: pageAt + 1 }) : t('A question')
@@ -452,6 +454,337 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     if (!upTo) more.disabled = true
     box.append(more)
     return box
+  }
+
+  // ───────────────────────────────────────────────────────────── branching
+  //
+  // Self-contained: the "After this page" editor, the per-question "go to a
+  // page based on the answer" shortcut, the endings editor and the flow
+  // overview. Each is called from one short line in card() or build().
+
+  /** "Page 2" or "Page 2: Title", for a destination or a warning. */
+  function pageName(p: Page): string {
+    const n = store.doc.pages.indexOf(p) + 1
+    const raw = typeof p.title === 'string' ? p.title.trim().replace(/\s+/g, ' ') : ''
+    const title = raw.length > NAME_MAX ? `${raw.slice(0, NAME_MAX)}…` : raw
+    return title ? t('Page {n}: {title}', { n, title }) : t('Page {n}', { n })
+  }
+
+  /** The one condition of a rule this editor can show, or null when the
+   *  rule was written with more (by hand, or by another tool). */
+  function single(s: unknown): Cond | null {
+    if (!s || typeof s !== 'object') return null
+    const { all, any } = s as ShowIf
+    if (Array.isArray(any) && any.length) return null
+    return Array.isArray(all) && all.length === 1 && all[0] && typeof all[0] === 'object' ? all[0] : null
+  }
+  const noConds = (s: unknown): boolean => {
+    if (!s || typeof s !== 'object') return true
+    const { all, any } = s as ShowIf
+    return !(Array.isArray(all) && all.length) && !(Array.isArray(any) && any.length)
+  }
+
+  /** The controls of one condition, [question] [comparison] [value?],
+   *  offering the first `upTo` questions of `order` (as condEditor does). */
+  function condControls(k: string, cond: Cond, order: Item[], upTo: number): HTMLElement[] {
+    const at = order.findIndex((q) => q.id === cond.q)
+    const offered = at >= 0 && at < upTo
+    const target = offered ? order[at] : undefined
+    const qText = (q: Item): string => `${num.get(q.id) ?? ''}. ${nameOf(q)}`
+    const qNames = order.slice(0, upTo).map(qText)
+    if (!offered) qNames.push(at >= 0 ? t('(a later question)') : t('(a missing question)'))
+    const qSel = select(`${k}:q`, qNames, offered ? at : upTo, (i) => {
+      const q = order[i]
+      if (!q || i >= upTo) return
+      change(() => {
+        cond.q = q.id
+        if (!opsFor(q).includes(cond.op)) cond.op = opsFor(q)[0]
+        delete cond.v
+      }, `${k}:q`)
+    })
+    qSel.setAttribute('aria-label', t('Question'))
+    soft.push(() => { for (let i = 0; i < upTo; i++) if (qSel.options[i]) setText(qSel.options[i], qText(order[i])) })
+    const ops = opsFor(target)
+    if (!ops.includes(cond.op)) ops.unshift(cond.op)
+    const opSel = select(`${k}:op`, ops.map(opName), ops.indexOf(cond.op), (i) => change(() => {
+      cond.op = ops[i]
+      if (cond.op === 'answered' || cond.op === 'empty') delete cond.v
+    }, `${k}:op`))
+    opSel.setAttribute('aria-label', t('Comparison'))
+    const out: HTMLElement[] = [qSel, opSel]
+    if (cond.op === 'answered' || cond.op === 'empty') return out
+    let v: HTMLElement
+    const choose = (names: string[], ids: string[]): HTMLSelectElement =>
+      select(`${k}:v`, [t('Choose…'), ...names], ids.indexOf(String(cond.v)) + 1, (i) => edit(() => {
+        if (i > 0 && ids[i - 1] !== undefined) cond.v = ids[i - 1]
+        else delete cond.v
+      }))
+    if (target && OPTION_TYPES.includes(target.type)) {
+      const opts: Option[] = [...(target.options ?? []), ...(hasOther(target) ? [{ id: OTHER_ID, label: t('Other') }] : [])]
+      v = choose(opts.map((x) => x.label), opts.map((x) => x.id))
+    } else if (target?.type === 'yesno') {
+      v = choose([t('Yes'), t('No')], ['yes', 'no'])
+    } else if (target && (target.type === 'number' || target.type === 'scale' || target.type === 'rating')) {
+      v = numInput(`${k}:v`, typeof cond.v === 'number' ? cond.v : parseNum(String(cond.v ?? '')), (n) => edit(() => {
+        if (n === undefined) delete cond.v
+        else cond.v = n
+      }))
+    } else {
+      const ti = textInput(`${k}:v`, cond.v === undefined ? '' : String(cond.v), (s) => edit(() => {
+        if (s === '') delete cond.v
+        else cond.v = s
+      }))
+      if (target?.type === 'date') { ti.type = 'date'; ti.removeAttribute('dir') }
+      v = ti
+    }
+    v.setAttribute('aria-label', t('Value'))
+    out.push(v)
+    return out
+  }
+
+  /**
+   * A destination picker: the pages after `pi`, then Submit, after any
+   * `lead` entries. A destination that is missing or not later is shown for
+   * what it is (it is ignored when the form is filled), not silently moved.
+   * `onPick` gets undefined for a lead entry.
+   */
+  function destSelect(key: string, pi: number, lead: string[], current: string | undefined, onPick: (to: string | undefined, i: number) => void): HTMLSelectElement {
+    const pages = store.doc.pages
+    const later = pages.slice(pi + 1)
+    const ids = [...later.map((p) => p.id), SUBMIT]
+    const names = (): string[] => [...lead, ...later.map(pageName), t('Submit')]
+    const list = names()
+    let at = current === undefined ? 0 : ids.indexOf(current)
+    if (current !== undefined) {
+      if (at >= 0) at += lead.length
+      else {
+        list.push(pages.some((p) => p.id === current) ? t('(an earlier page)') : t('(a missing page)'))
+        at = list.length - 1
+      }
+    }
+    const sel = select(key, list, at, (i) => {
+      if (i < lead.length) onPick(undefined, i)
+      else if (ids[i - lead.length] !== undefined) onPick(ids[i - lead.length], i)
+    })
+    soft.push(() => names().forEach((n, i) => { if (sel.options[i]) setText(sel.options[i], n) }))
+    return sel
+  }
+
+  /** What happens after a page: its jump rules, then where it goes otherwise.
+   *  `upTo` = the questions on this page or an earlier one. */
+  function afterEditor(page: Page, pi: number, order: Item[], upTo: number): HTMLElement | null {
+    const pages = store.doc.pages
+    const jumps = Array.isArray(page.jumps) ? page.jumps : []
+    if (pi >= pages.length - 1 && !jumps.length && page.next === undefined) return null
+    const box = h('div', 'fm-flow')
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', t('After page {n}', { n: pi + 1 }))
+    box.dataset.after = page.id
+    box.append(h('span', 'fm-build-cap', t('After this page')))
+    const scope = `${page.id}|jump`
+
+    jumps.forEach((jump, ji) => {
+      const k = `${scope}:${ji}`
+      const row = h('div', 'fm-build-cond-row fm-flow-rule')
+      row.setAttribute('role', 'group')
+      row.setAttribute('aria-label', t('Rule {n}', { n: ji + 1 }))
+      const cond = single(jump?.if)
+      row.append(h('span', 'fm-flow-word', t('If')))
+      if (cond) row.append(...condControls(k, cond, order, upTo))
+      else row.append(h('span', 'fm-build-hint', noConds(jump?.if) ? t('always') : t('conditions set outside this editor hold')))
+      row.append(h('span', 'fm-flow-word', t('go to')))
+      const to = destSelect(`${k}:to`, pi, [], typeof jump?.to === 'string' ? jump.to : undefined, (dest) => {
+        if (dest !== undefined) change(() => { jump.to = dest }, `${k}:to`)
+      })
+      to.setAttribute('aria-label', t('Go to'))
+      row.append(to)
+      row.append(button(`${k}:del`, t('Remove'), () => {
+        const rest = jumps.filter((_, i) => i !== ji)
+        change(() => {
+          if (rest.length) page.jumps = rest
+          else delete page.jumps
+        }, rest.length ? `${scope}:${Math.min(ji, rest.length - 1)}:to` : `${scope}:add`)
+      }, () => t('Remove rule {n}', { n: ji + 1 }), 'fm-quiet'))
+      box.append(row)
+    })
+
+    const add = button(`${scope}:add`, t('Add rule'), () => {
+      const q = order[upTo - 1]
+      if (!q) return
+      const to = pages[pi + 1]?.id ?? SUBMIT
+      change(() => { page.jumps = [...jumps, { if: { all: [{ q: q.id, op: opsFor(q)[0] }] }, to }] }, `${scope}:${jumps.length}:q`)
+    }, () => t('Add a rule after page {n}', { n: pi + 1 }), 'fm-quiet')
+    if (!upTo || jumps.length >= MAX_JUMPS) add.disabled = true
+    box.append(add)
+
+    const next = destSelect(`${page.id}|next`, pi, [t('Next page')], page.next, (dest) => change(() => {
+      if (dest === undefined) delete page.next
+      else page.next = dest
+    }, `${page.id}|next`))
+    box.append(field(jumps.length ? t('Otherwise go to') : t('Go to'), next, 'fm-build-narrow'))
+    return box
+  }
+
+  /** On a choice, dropdown or yes/no question: one rule per answer, each
+   *  going to the next page for the owner to repoint. */
+  function branchShortcut(page: Page, item: Item): HTMLElement | null {
+    if (item.type !== 'choice' && item.type !== 'dropdown' && item.type !== 'yesno') return null
+    const pages = store.doc.pages
+    const pi = pages.indexOf(page)
+    if (pi < 0 || pi >= pages.length - 1) return null
+    const values = item.type === 'yesno' ? ['yes', 'no']
+      : [...(item.options ?? []).map((x) => x.id), ...(hasOther(item) ? [OTHER_ID] : [])]
+    const jumps = Array.isArray(page.jumps) ? page.jumps : []
+    // once there are rules on this question, they are edited after the page
+    if (jumps.some((j) => single(j?.if)?.q === item.id)) return null
+    const b = button(`${item.id}|branch`, t('Go to a page based on the answer'), () => {
+      const to = pages[pi + 1].id
+      change(() => {
+        page.jumps = [...jumps, ...values.map((v) => ({ if: { all: [{ q: item.id, op: 'is' as const, v }] }, to }))].slice(0, MAX_JUMPS)
+      }, `${page.id}|jump:${jumps.length}:to`)
+    }, () => t('Go to a page based on the answer: {name}', { name: nameOf(item) }), 'fm-quiet fm-flow-branch')
+    if (!values.length || jumps.length + values.length > MAX_JUMPS) b.disabled = true
+    return b
+  }
+
+  /** The endings: after Submit, the first whose condition holds replaces the
+   *  confirmation message. Conditions may name any question. */
+  function endingsEditor(order: Item[]): HTMLElement {
+    const doc = store.doc
+    const endings = Array.isArray(doc.endings) ? doc.endings : []
+    const box = h('div', 'fm-flow-endings')
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', t('Endings'))
+    box.append(h('h3', 'fm-build-h', t('Endings')),
+      h('p', 'fm-build-hint', t('After Submit, the first ending whose condition holds is shown instead of the confirmation message.')))
+    endings.forEach((e, ei) => {
+      const card = h('div', 'fm-flow-ending')
+      card.setAttribute('role', 'group')
+      card.setAttribute('aria-label', t('Ending {n}', { n: ei + 1 }))
+      card.dataset.ending = e.id
+      card.append(
+        field(t('Ending title'), textInput(`${e.id}|label`, typeof e.title === 'string' ? e.title : '', (v) => edit(() => {
+          if (v) e.title = v
+          else delete e.title
+        }), 300)),
+        field(t('Ending text'), textArea(`${e.id}|text`, typeof e.text === 'string' ? e.text : '', (v) => edit(() => { e.text = v }))),
+      )
+      const cond = single(e.showIf)
+      const k = `${e.id}|cond`
+      if (noConds(e.showIf)) {
+        const add = button(`${k}:add`, t('Show this ending only if…'), () => {
+          const q = order[order.length - 1]
+          if (q) change(() => { e.showIf = { all: [{ q: q.id, op: opsFor(q)[0] }] } }, `${k}:0:q`)
+        }, () => t('Show this ending only if…: {name}', { name: typeof e.title === 'string' && e.title.trim() ? e.title.trim() : t('Ending {n}', { n: ei + 1 }) }), 'fm-quiet')
+        if (!order.length) add.disabled = true
+        card.append(add)
+      } else {
+        const row = h('div', 'fm-build-cond-row')
+        row.setAttribute('role', 'group')
+        row.setAttribute('aria-label', t('Show this ending when'))
+        row.append(h('span', 'fm-flow-word', t('Show this ending when')))
+        if (cond) row.append(...condControls(`${k}:0`, cond, order, order.length))
+        else row.append(h('span', 'fm-build-hint', t('conditions set outside this editor hold')))
+        row.append(button(`${k}:del`, t('Remove'), () => change(() => { delete e.showIf }, `${k}:add`),
+          () => t('Remove the condition of ending {n}', { n: ei + 1 }), 'fm-quiet'))
+        card.append(row)
+      }
+      card.append(button(`${e.id}|del`, t('Remove ending'), () => {
+        const rest = endings.filter((_, i) => i !== ei)
+        const near = rest[Math.min(ei, rest.length - 1)]
+        change(() => {
+          if (rest.length) store.doc.endings = rest
+          else delete store.doc.endings
+        }, near ? `${near.id}|label` : 'form|ending:add')
+      }, () => t('Remove ending {n}', { n: ei + 1 }), 'fm-quiet fm-danger'))
+      box.append(card)
+    })
+    const add = button('form|ending:add', t('Add ending'), () => {
+      const e: Ending = { id: uid('end'), text: '' }
+      change(() => { store.doc.endings = [...endings, e] }, `${e.id}|label`)
+    }, undefined, 'fm-quiet')
+    if (endings.length >= MAX_ENDINGS) add.disabled = true
+    box.append(add)
+    return box
+  }
+
+  /** A condition in words, for the flow overview. */
+  function condWords(s: unknown): string {
+    const c = single(s)
+    if (!c) return noConds(s) ? t('always') : t('conditions set outside this editor hold')
+    const q = allItems(store.doc).find((i) => i.id === c.q)
+    const name = q ? nameOf(q) : t('(a missing question)')
+    if (c.op === 'answered' || c.op === 'empty') return `${name} ${opName(c.op)}`
+    const v = c.v === undefined ? '…'
+      : q?.type === 'yesno' ? (c.v === 'yes' ? t('Yes') : c.v === 'no' ? t('No') : String(c.v))
+      : c.v === OTHER_ID ? t('Other')
+      : q && OPTION_TYPES.includes(q.type) ? (q.options ?? []).find((x) => x.id === c.v)?.label ?? String(c.v)
+      : String(c.v)
+    return `${name} ${opName(c.op)} ${v}`
+  }
+
+  /** t() with author text in more than one slot, filled in one pass: t()
+   *  fills its slots one after another, so a question named "{dest}" would
+   *  otherwise take the destination's words into its own. Call it as
+   *  once(t(en, slots('a', 'b')), { a, b }). */
+  function slots(...keys: string[]): Record<string, string> {
+    return Object.fromEntries(keys.map((k) => [k, `\u0000${k}\u0000`]))
+  }
+  function once(said: string, vars: Record<string, string>): string {
+    return said.replace(/\u0000(\w+)\u0000/g, (m, k: string) => vars[k] ?? m)
+  }
+
+  /** Where each page can go, in words; null while nothing branches. Plain
+   *  text throughout: labels and titles are author content. */
+  function flowOverview(): HTMLElement | null {
+    const doc = store.doc
+    if (!doc.pages.some((p) => (Array.isArray(p.jumps) && p.jumps.length) || p.next !== undefined)) return null
+    const box = h('section', 'fm-flow-map')
+    box.append(h('h2', 'fm-build-h', t('Flow')))
+    const list = h('ol', 'fm-flow-list')
+    box.append(list)
+    const destName = (pi: number, to: unknown): string => {
+      if (to === SUBMIT) return t('Submit')
+      const j = doc.pages.findIndex((p) => p.id === to)
+      return j > pi ? pageName(doc.pages[j]) : j >= 0 ? t('(an earlier page)') : t('(a missing page)')
+    }
+    const paint = (): void => {
+      list.replaceChildren(...doc.pages.map((p, pi) => {
+        const li = h('li')
+        li.append(h('strong', undefined, pageName(p)))
+        const ul = h('ul')
+        const jumps = Array.isArray(p.jumps) ? p.jumps : []
+        for (const j of jumps) ul.append(h('li', undefined, once(t('If {cond}: {dest}', slots('cond', 'dest')), { cond: condWords(j?.if), dest: destName(pi, j?.to) })))
+        const then = p.next !== undefined ? destName(pi, p.next) : pi < doc.pages.length - 1 ? pageName(doc.pages[pi + 1]) : t('Submit')
+        ul.append(h('li', undefined, jumps.length ? t('Otherwise: {dest}', { dest: then }) : t('Then: {dest}', { dest: then })))
+        li.append(ul)
+        return li
+      }))
+    }
+    paint()
+    soft.push(paint)
+    return box
+  }
+
+  /** The words of a branching warning, or null for any other code. */
+  function flowLintText(l: Lint): string | null {
+    const doc = store.doc
+    const page = doc.pages.find((p) => p.id === l.item)
+    const name = page ? pageName(page) : t('A page')
+    switch (l.code) {
+      case 'flowMissing': return t('{name} goes to a page that no longer exists', { name })
+      case 'flowBack': return t('{name} goes back to itself or an earlier page, which is ignored', { name })
+      case 'flowCondMissing': return t('A rule after {name} depends on a question that no longer exists', { name })
+      case 'flowCondLater': return t('A rule after {name} depends on a question that comes after that page', { name })
+      case 'pageUnreachable': return t('No path through the form reaches {name}', { name })
+      case 'endingCondMissing': {
+        const ei = (Array.isArray(doc.endings) ? doc.endings : []).findIndex((e) => e?.id === l.item)
+        const e = doc.endings?.[ei]
+        const title = typeof e?.title === 'string' ? e.title.trim() : ''
+        return t('{name} depends on a question that no longer exists', { name: title || t('Ending {n}', { n: ei + 1 }) })
+      }
+      default: return null
+    }
   }
 
   // ───────────────────────────────────────────────────────────── a question
@@ -975,6 +1308,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
     const cond = condEditor(id, item, false, order, upTo)
     if (cond) el.append(cond)
+    const branch = branchShortcut(page, item)
+    if (branch) el.append(branch)
     return el
   }
 
@@ -1050,6 +1385,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       })),
       closingEditor(),
     )
+    settings.append(endingsEditor(allItems(doc).filter(isQuestion)))
     col.append(settings)
 
     const order = allItems(doc).filter(isQuestion)
@@ -1099,8 +1435,12 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         adder.append(b)
       }
       sec.append(adder)
+      const after = afterEditor(page, pi, order, seenQuestions)
+      if (after) sec.append(after)
       col.append(sec)
     })
+    const map = flowOverview()
+    if (map) col.append(map)
 
     const addPage = button('form|addpage', t('Add page'), () => {
       const page: Page = { id: uid('p'), items: [] }

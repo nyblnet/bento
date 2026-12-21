@@ -23,6 +23,18 @@ import type { Store } from './store.ts'
 //   visibleIds(doc, answers): Set<string>
 //       ids of the pages AND items shown for these answers. A condition on a
 //       hidden or unanswered question is false (except `empty`, which is true).
+//       A page off the respondent's path (pathOf) is hidden, and so is every
+//       item on it: its answers are dropped by cleanAnswers and not validated.
+//   pathOf(doc, answers): string[]
+//       the page ids visited, in order. Start at the first shown page; after
+//       page P apply P.jumps in order (the first whose `if` holds), then
+//       P.next, then the next page. A destination that is not a LATER page
+//       (P itself, an earlier page, a missing one) is ignored and the next
+//       rule decides, so no loop is possible. 'submit' ends the path. A
+//       destination whose own showIf fails passes on to the next shown page.
+//   endingFor(doc, answers): Ending | undefined
+//       the first of doc.endings whose showIf holds (absent = always),
+//       reading only answers on the path; undefined = settings.confirm.
 //   cleanAnswers(doc, answers): Answers
 //       only answers to visible questions, of the right type for their item,
 //       with unknown option ids removed and empty values dropped. For a choice
@@ -43,7 +55,13 @@ import type { Store } from './store.ts'
 //       what the builder warns about: a question with no label, a choice,
 //       ranking or matrix with fewer than two options, a matrix with no rows,
 //       a condition naming a missing or LATER question, a text question
-//       whose pattern fill mode will not use.
+//       whose pattern fill mode will not use. Branching: a jump
+//       or `next` to a missing page (flowMissing) or to this or an earlier
+//       page (flowBack), a jump condition on a missing question
+//       (flowCondMissing) or one after the page (flowCondLater), an ending
+//       condition on a missing question (endingCondMissing, `item` = the
+//       ending's id), and a page no path can reach (pageUnreachable, best
+//       effort). Branching warnings name the page's id in `item`.
 //   ratingMax(item): number         the top of a rating (1..max)
 //   hasOther(item): boolean         whether the question offers "Other"
 
@@ -65,6 +83,7 @@ export interface Score { got: number; max: number; per: Record<string, ItemScore
 /** badPattern: a text question's `pattern` does not compile, or has a shape
  *  that could backtrack without bound; fill mode does not use it. */
 export type LintCode = 'noLabel' | 'fewOptions' | 'noRows' | 'condMissing' | 'condLater' | 'noQuestions' | 'badPattern'
+  | 'flowMissing' | 'flowBack' | 'flowCondMissing' | 'flowCondLater' | 'endingCondMissing' | 'pageUnreachable'
 export interface Lint { item?: string; code: LintCode }
 
 // ───────────────────────────────────────────────────────────────── seal.ts
@@ -233,6 +252,9 @@ export interface Submitted {
   /** when the answers were sealed (ms), for the same receipt: the time inside
    *  the envelope, not the time Print was pressed */
   at?: number
+  /** the id of the ending these answers reached (endingFor); set by fill
+   *  mode itself, so a redraw after Submit shows the same ending */
+  ending?: string
 }
 
 export interface FillOpts {

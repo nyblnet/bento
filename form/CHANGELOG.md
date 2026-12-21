@@ -84,6 +84,21 @@ bento/form has not been released yet.
   and letters, including the marks that complete them. Older builds open
   these files and simply do not enforce the rules.
 
+- **Branching and endings.** After each page the builder offers "After this
+  page": rules of the form "If [question] [is] [answer] go to [a later page |
+  Submit]", and where to go otherwise. A yes/no, choice or dropdown question
+  has "Go to a page based on the answer", which makes one rule per answer. The
+  respondent follows the path: Next takes the jump, Back walks the path back,
+  the progress counts only the pages they will see, and a skipped page's
+  answers are not kept and its required questions do not block Submit. Rules
+  only ever go forward, so a form cannot loop. Endings (in Settings) replace
+  the confirmation message after Submit with the first whose condition holds:
+  "Thanks, see you there" for one answer, a different word for another. A
+  Flow overview lists where every page can go, and the builder warns about a
+  rule to a missing or earlier page, a condition on a later question, and a
+  page no path reaches. New optional fields `Page.jumps`, `Page.next` and
+  `endings`; an older build keeps them.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

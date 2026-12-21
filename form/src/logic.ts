@@ -14,14 +14,19 @@
 //      so a cycle cannot exist and a hidden answer can never steer the form.
 //   2. A HIDDEN ANSWER DOES NOT EXIST. It is not validated, not scored and
 //      not kept by cleanAnswers.
-//   3. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
+//   3. THE PATH ONLY MOVES FORWARD. After a page its jumps, then its `next`,
+//      choose where to go; a destination that is not a LATER page (itself,
+//      an earlier one, a missing one) is ignored and the next rule decides,
+//      so a loop cannot exist. A page off the path is hidden (rule 2).
+//   4. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
 //      answers may have come from a stranger: a malformed condition is false,
 //      a wrong-typed answer is no answer.
 
 import {
-  HAS_OPTIONS, ITEM_TYPES, MAX_TEXT_ANSWER, isRealDate, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, otherKey,
+  HAS_OPTIONS, ITEM_TYPES, MAX_ENDINGS, MAX_JUMPS, MAX_TEXT_ANSWER, isRealDate, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX,
+  SUBMIT, otherKey,
 } from './model.ts'
-import type { Answer, Answers, Cond, FormDoc, Item, MatrixAnswer, ShowIf } from './model.ts'
+import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, Page, ShowIf } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
 import { dateRange, minLengthOf, patternMatches, patternUnusable, pickRange } from './rules.ts'
 
@@ -199,17 +204,44 @@ function shown(showIf: unknown, known: Known): boolean {
   return true
 }
 
-/** One walk in document order: what is shown, and the usable answers of the
- *  shown questions (rule 1: `known` only ever holds what came before). */
-function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known; others: Map<string, string> } {
+/** The index of the page to go to after page `i` (rule 3): the first jump
+ *  that holds and names a later page, else `next` when it names one, else
+ *  the page after. `pages.length` means Submit. */
+function after(pages: Page[], i: number, known: Known): number {
+  const page = pages[i]
+  const dest = (to: unknown): number | undefined => {
+    if (to === SUBMIT) return pages.length
+    if (typeof to !== 'string') return undefined
+    const j = pages.findIndex((p) => p.id === to)
+    return j > i ? j : undefined
+  }
+  if (Array.isArray(page.jumps)) {
+    for (const jump of page.jumps.slice(0, MAX_JUMPS)) {
+      if (!isPlain(jump) || !isPlain(jump.if)) continue
+      const to = dest(jump.to)
+      if (to !== undefined && shown(jump.if, known)) return to
+    }
+  }
+  return dest(page.next) ?? i + 1
+}
+
+/** One walk along the respondent's path: what is shown, the pages visited in
+ *  order, and the usable answers of the shown questions (rule 1: `known`
+ *  only ever holds what came before). */
+function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; path: string[]; known: Known; others: Map<string, string> } {
   const ids = new Set<string>()
+  const path: string[] = []
   const known: Known = new Map()
   /** item id -> the text typed beside "Other", only while "Other" is chosen */
   const others = new Map<string, string>()
   const given = answers && typeof answers === 'object' ? answers : {}
-  for (const page of doc.pages) {
-    if (!shown(page.showIf, known)) continue
+  // `after` only ever moves forward, so this ends
+  for (let i = 0; i < doc.pages.length; ) {
+    const page = doc.pages[i]
+    // a page whose own condition fails passes the walk on to the page after it
+    if (!shown(page.showIf, known)) { i++; continue }
     ids.add(page.id)
+    path.push(page.id)
     for (const item of page.items) {
       if (!shown(item.showIf, known)) continue
       ids.add(item.id)
@@ -221,8 +253,26 @@ function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known;
         if (typeof text === 'string' && text.trim() !== '') others.set(item.id, text)
       }
     }
+    i = after(doc.pages, i, known)
   }
-  return { ids, known, others }
+  return { ids, path, known, others }
+}
+
+/** The ids of the pages the respondent visits for these answers, in order. */
+export function pathOf(doc: FormDoc, answers: Answers): string[] {
+  return walk(doc, answers).path
+}
+
+/** The endings that are well-formed enough to show, at most MAX_ENDINGS. */
+const endingsOf = (doc: FormDoc): Ending[] =>
+  (Array.isArray(doc.endings) ? doc.endings : []).slice(0, MAX_ENDINGS)
+    .filter((e): e is Ending => isPlain(e) && typeof e.id === 'string' && typeof e.text === 'string')
+
+/** The ending these answers reach: the first whose condition holds, reading
+ *  only the answers on the path. undefined = the confirmation message. */
+export function endingFor(doc: FormDoc, answers: Answers): Ending | undefined {
+  const { known } = walk(doc, answers)
+  return endingsOf(doc).find((e) => shown(e.showIf, known))
 }
 
 /** The ids of the pages AND items shown for these answers. */
@@ -497,5 +547,66 @@ export function lint(doc: FormDoc): Lint[] {
       pos++
     }
   }
+  flowLint(doc, at, say)
   return out
+}
+
+const condsOf = (showIf: unknown): unknown[] => {
+  if (!isPlain(showIf)) return []
+  const { all, any } = showIf as ShowIf
+  return [...(Array.isArray(all) ? all : []), ...(Array.isArray(any) ? any : [])]
+}
+const condQ = (c: unknown): string | undefined => (isPlain(c) && typeof c.q === 'string' ? c.q : undefined)
+
+/**
+ * The branching warnings: a jump or `next` to a page that is missing, or is
+ * this page or an earlier one (logic ignores it); a jump condition on a
+ * question after the page (it reads as unanswered there); an ending
+ * condition on a missing question; and a page no path reaches. The last is
+ * best effort: a jump is assumed able to go either way, and a page with a
+ * condition of its own may be passed over to the one after it.
+ */
+function flowLint(doc: FormDoc, at: Map<string, number>, say: (code: LintCode, item?: string) => void): void {
+  const pages = doc.pages
+  const reach = new Set<number>([])
+  const land = (j: number): void => {
+    for (; j < pages.length; j++) {
+      reach.add(j)
+      if (!condsOf(pages[j].showIf).length) return
+    }
+  }
+  land(0)
+  let end = 0
+  pages.forEach((page, i) => {
+    end += page.items.length
+    const dest = (to: unknown): number | undefined => {
+      if (to === SUBMIT) return pages.length
+      const j = pages.findIndex((p) => p.id === to)
+      if (j < 0) { say('flowMissing', page.id); return undefined }
+      if (j <= i) { say('flowBack', page.id); return undefined }
+      return j
+    }
+    const next = page.next === undefined ? undefined : dest(page.next)
+    const targets: number[] = [next ?? i + 1]
+    for (const jump of Array.isArray(page.jumps) ? page.jumps : []) {
+      if (!isPlain(jump)) continue
+      const to = dest(jump.to)
+      if (to !== undefined) targets.push(to)
+      for (const c of condsOf(jump.if)) {
+        const q = condQ(c)
+        const where = q === undefined ? undefined : at.get(q)
+        if (where === undefined) say('flowCondMissing', page.id)
+        else if (where >= end) say('flowCondLater', page.id)
+      }
+    }
+    if (reach.has(i)) for (const j of targets) land(j)
+  })
+  pages.forEach((page, i) => { if (!reach.has(i)) say('pageUnreachable', page.id) })
+  for (const e of Array.isArray(doc.endings) ? doc.endings : []) {
+    if (!isPlain(e) || typeof e.id !== 'string') continue
+    for (const c of condsOf(e.showIf)) {
+      const q = condQ(c)
+      if (q === undefined || !at.has(q)) say('endingCondMissing', e.id)
+    }
+  }
 }
