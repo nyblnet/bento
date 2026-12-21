@@ -89,11 +89,18 @@ const state = (p) => p.evaluate(() => {
   }
 })
 
+// After one palette has failed to open, the rest wait only briefly: a build
+// without a palette should report its red rows quickly, not wait out every one.
+let everOpened = false
+let missedOnce = false
 async function palette(p, query, chord = 'Control+k') {
   await p.keyboard.press(chord)
   // A palette that never opens is a FAILED ROW below, not a crash here: every
   // check reads `state()`, which reports `open: false`.
-  const opened = await p.waitForSelector('.dx-cmdk', { timeout: 3000 }).then(() => true, () => false)
+  const wait = everOpened || !missedOnce ? 3000 : 150
+  const opened = await p.waitForSelector('.dx-cmdk', { timeout: wait }).then(() => true, () => false)
+  if (opened) everOpened = true
+  else missedOnce = true
   if (query && opened) await p.keyboard.type(query)
   await p.waitForTimeout(50)
   return state(p)
