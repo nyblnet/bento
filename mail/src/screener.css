@@ -9,6 +9,7 @@
   overflow-x: auto; scrollbar-width: none;
 }
 .mv-splits::-webkit-scrollbar { display: none; }
+.mv-split-tabs, .mv-split-tools { flex: none; display: flex; align-items: center; gap: 2px; }
 .mv-split {
   flex: none; display: inline-flex; align-items: center; gap: 6px;
   min-height: 30px; padding: 4px 10px 6px; margin-bottom: -1px;

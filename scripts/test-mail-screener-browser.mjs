@@ -5,9 +5,12 @@
 //
 // The engine's rules are in test-mail-rules.ts (fast). Here, through the app:
 //   - the inbox has tabs, People / Newsletters / Receipts; a newsletter is in
-//     Newsletters and not in People; Tab and Shift+Tab change split while focus is on the
-//     list (j from nothing puts it there), and not with focus on nothing,
-//     while typing in search or on a button (Tab moves focus);
+//     Newsletters and not in People; Tab and Shift+Tab are never taken: from
+//     the list (j from nothing puts focus there), from nothing, from search or a
+//     button they move focus and leave the split alone (no keyboard trap,
+//     WCAG 2.1.2); } and { change split from anywhere in the mail view;
+//   - the strip is a tablist: tabs with aria-selected and aria-controls on the
+//     list, one Tab stop (roving tabindex), ←/→ Home/End move between tabs;
 //   - screening is off until turned on; then mail imported from a
 //     first-time sender waits in New senders instead of the inbox, as a card;
 //   - y (Yes) lets the sender in: the rule is in what a save writes, and the
@@ -69,18 +72,37 @@ try {
     await p.evaluate(() => document.activeElement?.blur())
     await p.keyboard.press('j')
     ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'j from nothing puts the focus on the list')
-    await p.keyboard.press('Tab')
-    ok(await tab() === 'news', `so Tab then changes split (${await tab()})`)
-    await p.keyboard.press('Shift+Tab')
+    // no keyboard trap (WCAG 2.1.2): Tab from the list goes on through the
+    // page and out of the list, and is never a split key. (Each row's star is a
+    // Tab stop on this branch, so it may take a press per row; with the list as
+    // one Tab stop it is one press.)
+    const outOfList = () => p.evaluate(() => { const a = document.activeElement; return !!a && a !== document.body && !document.querySelector('.mv-rows').contains(a) })
+    let presses = 0, splitKept = true
+    while (presses < 20 && !(await outOfList())) { await p.keyboard.press('Tab'); presses++; if (await tab() !== 'people') splitKept = false }
+    ok(await outOfList() && splitKept && await tab() === 'people',
+      `Tab from the list moves focus out of the list, and the split does not change (${presses} presses, ${await tab()}, ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))})`)
     await p.focus('.mv-rows')
-    await p.keyboard.press('Tab')
-    ok(await tab() === 'news' && JSON.stringify(await subjects()) === JSON.stringify(['Issue 42']), `Tab with focus on the list: Newsletters, holding the newsletter (${await tab()}, ${JSON.stringify(await subjects())})`)
+    await p.keyboard.press('Shift+Tab')
+    ok(await tab() === 'people' && await p.evaluate(() => { const a = document.activeElement; return !!a && a !== document.body && !document.querySelector('.mv-rows').contains(a) }),
+      `Shift+Tab from the list moves focus out of the list too, and the split does not change (${await tab()})`)
+    await p.focus('.mv-rows')
+    await p.keyboard.press('}')
+    ok(await tab() === 'news' && JSON.stringify(await subjects()) === JSON.stringify(['Issue 42']), `} : the next split, Newsletters, holding the newsletter (${await tab()}, ${JSON.stringify(await subjects())})`)
     ok(await p.evaluate(() => document.activeElement?.classList.contains('mv-rows')), 'and focus stays on the list')
-    await p.keyboard.press('Tab')
-    ok(await tab() === 'receipts' && JSON.stringify(await subjects()) === JSON.stringify(['Your receipt for order 1001']), `Tab again: Receipts, holding the receipt (${JSON.stringify(await subjects())})`)
-    await p.keyboard.press('Shift+Tab')
-    await p.keyboard.press('Shift+Tab')
-    ok(await tab() === 'people', `Shift+Tab twice: back to People (${await tab()})`)
+    await p.keyboard.press('}')
+    ok(await tab() === 'receipts' && JSON.stringify(await subjects()) === JSON.stringify(['Your receipt for order 1001']), `} again: Receipts, holding the receipt (${JSON.stringify(await subjects())})`)
+    await p.keyboard.press('{')
+    await p.keyboard.press('{')
+    ok(await tab() === 'people', `{ twice: back to People (${await tab()})`)
+    await p.evaluate(() => document.activeElement?.blur())
+    await p.keyboard.press('}')
+    ok(await tab() === 'news', `} with focus on nothing changes split too (${await tab()})`)
+    await p.keyboard.press('{')
+    await p.focus('.mv-search-input')
+    await p.keyboard.press('}')
+    ok(await tab() === 'people', '} typed in the search box is text, not a split key')
+    await p.fill('.mv-search-input', '')
+    await p.evaluate(() => document.activeElement?.blur())
     const counts = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.mv-split')].map((b) => [b.dataset.split, b.querySelector('.mv-split-count')?.textContent ?? ''])))
     ok(counts.people === '1' && counts.news === '1' && counts.receipts === '1', `each tab counts its unread conversations (${JSON.stringify(counts)})`)
     await p.focus('.mv-search-input')
@@ -90,12 +112,45 @@ try {
     const before = await p.evaluate(() => document.activeElement.outerHTML.slice(0, 60))
     await p.keyboard.press('Tab')
     ok(await tab() === 'people' && await p.evaluate((b) => document.activeElement.outerHTML.slice(0, 60) !== b, before), 'Tab on a bar button moves focus, as Tab does, and leaves the split alone')
+    // the strip is a tablist: one Tab stop, the arrows move within it
+    const aria = await p.evaluate(() => {
+      const list = document.querySelector('[role="tablist"]')
+      const tabs = [...list.children]
+      const rows = document.querySelector('.mv-rows')
+      return {
+        allTabs: tabs.every((b) => b.getAttribute('role') === 'tab'),
+        controls: tabs.every((b) => rows.id && b.getAttribute('aria-controls') === rows.id),
+        selected: tabs.map((b) => b.getAttribute('aria-selected')).join(),
+        stops: tabs.map((b) => b.tabIndex).join(),
+        labelled: document.getElementById(rows.getAttribute('aria-labelledby'))?.dataset.split,
+        label: list.getAttribute('aria-label'),
+      }
+    })
+    ok(aria.allTabs && aria.controls && aria.label, `the strip is a labelled tablist of tabs controlling the list (${JSON.stringify(aria)})`)
+    ok(aria.selected === 'true,false,false' && aria.stops === '0,-1,-1' && aria.labelled === 'people', `aria-selected on the open tab, which is the one Tab stop and labels the list (${JSON.stringify(aria)})`)
     await p.click('.mv-split[data-split="news"]')
     ok(await tab() === 'news', 'a click on a tab opens it')
-    await p.keyboard.press('ArrowLeft')
-    ok(await tab() === 'people', 'and the arrow keys move between tabs')
+    ok(await p.evaluate(() => document.activeElement?.dataset.split === 'news' && document.activeElement.tabIndex === 0), 'and focus is on it, now the Tab stop')
     await p.keyboard.press('ArrowRight')
+    ok(await tab() === 'receipts' && await p.evaluate(() => document.activeElement?.dataset.split === 'receipts'), `→ on the focused tablist: the next tab, opened and focused (${await tab()})`)
+    await p.keyboard.press('ArrowRight')
+    ok(await tab() === 'people', `→ on the last tab wraps to the first (${await tab()})`)
     await p.keyboard.press('ArrowLeft')
+    ok(await tab() === 'receipts', `← on the first wraps to the last (${await tab()})`)
+    await p.keyboard.press('Home')
+    ok(await tab() === 'people' && await p.evaluate(() => document.activeElement?.dataset.split === 'people'), `Home: the first tab (${await tab()})`)
+    await p.keyboard.press('End')
+    ok(await tab() === 'receipts' && await p.evaluate(() => document.activeElement?.dataset.split === 'receipts'), `End: the last tab (${await tab()})`)
+    ok(await p.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((b) => b.tabIndex).join()) === '-1,-1,0', 'the roving tabindex follows the open tab')
+    await p.keyboard.press('Tab')
+    ok(await tab() === 'receipts' && await p.evaluate(() => document.activeElement?.getAttribute('role') !== 'tab'), 'Tab from a tab leaves the tablist in one step')
+    await p.click('.mv-split[data-split="people"]')
+    await p.keyboard.press('ArrowRight')
+    ok(await tab() === 'news', '→ again: Newsletters')
+    await p.focus('.mv-split[data-split="receipts"]')
+    await p.keyboard.press(' ')
+    ok(await tab() === 'receipts', 'Space on a focused tab opens it')
+    await p.click('.mv-split[data-split="people"]')
     await p.focus('.mv-split[data-split="receipts"]')
     await p.keyboard.press('Enter')
     ok(await tab() === 'receipts' && await p.locator('.mv-read-empty:visible').count() === 1, 'Enter on a focused tab opens that tab, and opens no conversation')
@@ -147,7 +202,7 @@ try {
     ok(JSON.stringify(await subjects()) === JSON.stringify(['A first hello']), `the conversation is in Screened out (${JSON.stringify(await subjects())})`)
     ok(await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'inbox').messages.length === 4), 'and nothing was moved or deleted')
     const sheet = await p.evaluate(async () => { const c = window.bento.commands.all().filter((c) => (c.id.startsWith('mail.screen') || c.id.startsWith('mail.split')) && (c.keys?.length || c.shown)); return c.map((x) => x.keys?.[0] ?? x.shown) })
-    ok(JSON.stringify(sheet) === JSON.stringify(['y', 'n', 'Tab', '⇧Tab']), `the keys are commands, so the shortcut sheet lists them (${JSON.stringify(sheet)})`)
+    ok(JSON.stringify(sheet) === JSON.stringify(['y', 'n', '}', '{']), `the keys are commands, so the shortcut sheet lists them (${JSON.stringify(sheet)})`)
   } catch (e) { ok(false, `new-sender screening: ${String(e.message).split('\n')[0]}`) }
 
   H('move a sender to a split')

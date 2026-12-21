@@ -969,6 +969,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   store.on((_doc, why) => {
     if (why === 'saved') return;
     if (why === 'replace') { openMsg = ''; cursorMsg = ''; parsed.clear(); bodies.clear(); }
+    if (why !== 'commit') splits.forget();
     refresh();
   });
 

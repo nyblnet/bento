@@ -183,6 +183,12 @@ export interface Classifier {
   splits: SplitId[];
   /** is screening on? */
   screening: boolean;
+  /** Everything outside a conversation that its verdict depends on: the
+   *  rules, splits, labels, folders, screening (with who I wrote to and who
+   *  was in before), my address and the zone. Two classifiers with the same
+   *  rev give the same verdict for a conversation whose messages, folders,
+   *  flags and labels are the same, so a caller may keep verdicts across them. */
+  rev: string;
 }
 
 export function classifier(doc: MailDoc, cx: ClassifyContext): Classifier {
@@ -270,8 +276,14 @@ export function classifier(doc: MailDoc, cx: ClassifyContext): Classifier {
     return { sender, fromName: latest.msg.sum.fromName, split: v.split, screen };
   }
 
+  const rev = JSON.stringify([
+    doc.rules ?? [], doc.splits ?? [], labels.map((l) => [l.id, l.name]),
+    doc.folders.map((f) => [f.id, f.role, f.name]), screening, since, me, cx.tz,
+    screening ? [...wroteTo].sort() : [], screening ? [...earlier].sort() : [],
+  ]);
+
   return {
-    message, thread, splits, screening,
+    message, thread, splits, screening, rev,
     screenOf(addr) { return byAddrScreen(norm(addr))?.screen ?? null; },
   };
 }

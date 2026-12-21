@@ -240,5 +240,24 @@ H('decisions are rules, one undo step each');
     'deleting a split removes it, the rules that only pointed there, and the pointer from the others');
 }
 
+H('the classifier rev: what a kept verdict depends on outside its conversation');
+{
+  const cx = { me: 'you@example.com', tz: 'UTC' };
+  const d = doc([msg({ id: 'a', from: 'ana@example.org' })], { screening: { on: true, since: 1 } });
+  const r0 = classifier(d, cx).rev;
+  ok(classifier(d, cx).rev === r0, 'the same file gives the same rev');
+  d.rules.push({ id: 'r1', match: { from: 'ana@example.org' }, action: { split: 'news' } });
+  const r1 = classifier(d, cx).rev;
+  ok(r1 !== r0, 'a new rule changes it');
+  d.folders.find((f) => f.role === 'sent')!.messages.push(msg({ id: 's1', from: 'you@example.com', to: 'zed@x.example' }));
+  ok(classifier(d, cx).rev !== r1, 'with screening on, writing to someone changes it (they are no longer first-time anywhere)');
+  ok(classifier(d, { ...cx, tz: 'Europe/Paris' }).rev !== classifier(d, cx).rev && classifier(d, { ...cx, me: 'me@x.example' }).rev !== classifier(d, cx).rev,
+    'so do the zone and my address');
+  d.labels.push({ id: 'l1', name: 'Work' });
+  const r2 = classifier(d, cx).rev;
+  d.labels[0].name = 'Play';
+  ok(classifier(d, cx).rev !== r2, 'and renaming a label (a query rule can name it)');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

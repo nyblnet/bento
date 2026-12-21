@@ -16,9 +16,10 @@
 // moved or deleted.
 //
 // Keys (commands.ts): y and n answer for the conversation under the cursor or
-// open; Tab and Shift+Tab change split, only while focus is on the list (a
-// click on it, or j / k, puts it there), so Tab still moves focus through the
-// page's controls everywhere else, from nothing included.
+// open; { and } change split from anywhere in the mail view. Tab is never
+// taken: it moves focus as it does everywhere (WCAG 2.1.2, no keyboard trap).
+// The strip is a WAI-ARIA tablist with a roving tabindex: one Tab stop, and
+// with focus on it ←/→ (and Home/End) move between the splits, opening each.
 //
 // Everything a message or the file says is put on screen with textContent.
 
@@ -42,7 +43,7 @@ export interface SplitsDeps {
   me(): string;
   tz(): string;
   index(): ThreadIndex;
-  /** the list element: Tab changes split only while focus is in it (or nowhere) */
+  /** the list element: the tabs control it, and j / k from nothing focus it */
   list: HTMLElement;
   /** is the inbox the list on screen, with no search? */
   inboxShown(): boolean;
@@ -63,8 +64,12 @@ export interface SplitsDeps {
 }
 
 export interface Splits {
-  /** forget what was worked out: the document or the viewer's address changed */
+  /** forget what was worked out: the document or the viewer's address changed.
+   *  Verdicts of conversations that did not change are kept (see `verdict`). */
   reset(): void;
+  /** forget those too: the whole document was replaced, or an undo or redo
+   *  may have put back other messages under the same ids */
+  forget(): void;
   /** the inbox's conversations in the open split */
   inboxRows(threads: Thread[]): Thread[];
   /** a virtual list's conversations: one per waiting sender, or every screened-out one */
@@ -80,7 +85,7 @@ export interface Splits {
   heldUnread(): number;
   /** the sidebar entries that go under the inbox */
   sideItems(active: ListId | null): HTMLElement[];
-  /** the tab strip; paint() shows it over the inbox */
+  /** the strip of tabs (and the New split button); paint() shows it over the inbox */
   strip: HTMLElement;
   paint(): void;
   /** back to the first split: the inbox was picked from the sidebar */
@@ -98,10 +103,42 @@ export function createSplits(d: SplitsDeps): Splits {
   let verdicts = new Map<string, ThreadVerdict>();
   let current = 'people';
 
-  const C = (): Classifier => (cls ??= classifier(store.doc, { me: d.me(), tz: d.tz() }));
+  // Verdicts kept across refreshes: a refresh for something else (a flag on
+  // another conversation, a draft) reuses them. One holds while the
+  // classifier's rev (the rules and everything else outside the conversation)
+  // and the conversation's own key are the same. Kept for one refresh more
+  // than they are used, then dropped.
+  let kept = new Map<string, { key: string; v: ThreadVerdict }>();
+  let keptBefore = new Map<string, { key: string; v: ThreadVerdict }>();
+  let keptRev = '';
+  const C = (): Classifier => {
+    if (cls) return cls;
+    cls = classifier(store.doc, { me: d.me(), tz: d.tz() });
+    if (cls.rev !== keptRev) { kept = new Map(); keptBefore = new Map(); keptRev = cls.rev; }
+    return cls;
+  };
+  /** What a conversation's verdict reads of it: each message (its source is
+   *  fixed by its id; a draft, whose source can change, is skipped by the
+   *  verdict except for its draft flag; its length is in the key all the same), where it is filed, the flags and
+   *  labels a rule's query can test. */
+  const threadKey = (th: Thread): string => {
+    let k = '';
+    for (const it of th.items) {
+      const f = it.msg.flags;
+      k += `${it.msg.id}\u0000${it.msg.raw.length}\u0000${it.folder.id}\u0000${f.seen ? 1 : 0}${f.star ? 1 : 0}${f.draft ? 1 : 0}\u0000${it.msg.labels.join('\u0001')}\u0002`;
+    }
+    return k;
+  };
   const verdict = (th: Thread): ThreadVerdict => {
     let v = verdicts.get(th.id);
-    if (!v) { v = C().thread(th); verdicts.set(th.id, v); }
+    if (v) return v;
+    const c = C();
+    const key = threadKey(th);
+    const hit = kept.get(th.id) ?? keptBefore.get(th.id);
+    if (hit && hit.key === key) v = hit.v;
+    else v = c.thread(th);
+    kept.set(th.id, { key, v });
+    verdicts.set(th.id, v);
     return v;
   };
 
@@ -147,18 +184,35 @@ export function createSplits(d: SplitsDeps): Splits {
   }
 
   // ─────────────────────────────────────────────────────────── the strip
+  // The tablist holds only the tabs (a tablist owns tabs and nothing else);
+  // New split and Edit sit beside it in the strip, as their own Tab stops.
   const strip = el('div', 'mv-splits');
-  strip.setAttribute('role', 'tablist');
-  strip.setAttribute('aria-label', t('Splits of the inbox'));
+  const tablist = el('div', 'mv-split-tabs');
+  tablist.setAttribute('role', 'tablist');
+  tablist.setAttribute('aria-label', t('Splits of the inbox'));
+  const tools = el('div', 'mv-split-tools');
+  strip.append(tablist, tools);
   // Enter and Space on a focused control press it: the app's Enter (open the
   // conversation) is not for these, so the key stays here
   const keepEnter = (node: HTMLElement) => node.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
   keepEnter(strip);
-  strip.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  // with focus on a tab: ←/→ the next or previous (wrapping), Home/End the
+  // first or last; each opens as focus arrives (automatic activation)
+  tablist.addEventListener('keydown', (e) => {
+    if (!(e.target instanceof HTMLElement) || e.target.getAttribute('role') !== 'tab') return;
+    const ids = splitIds();
+    if (!ids.length) return;
+    const i = Math.max(0, ids.indexOf(e.target.dataset.split ?? current));
+    let to: number;
+    if (e.key === 'ArrowRight') to = (i + 1) % ids.length;
+    else if (e.key === 'ArrowLeft') to = (i - 1 + ids.length) % ids.length;
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = ids.length - 1;
+    else return;
     e.preventDefault();
     e.stopPropagation();
-    step(e.key === 'ArrowRight' ? 1 : -1);
+    choose(ids[to]);
+    tablist.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   });
 
   function choose(id: string) {
@@ -174,9 +228,11 @@ export function createSplits(d: SplitsDeps): Splits {
   }
 
   function paint() {
+    // the tabs control the list: it needs an id to be pointed at
+    if (!d.list.id) d.list.id = uid('mv-rows');
     const show = d.inboxShown();
     strip.hidden = !show;
-    if (!show) return;
+    if (!show) { d.list.removeAttribute('aria-labelledby'); return; }
     if (!splitIds().includes(current)) current = 'people';
     const unread = new Map<string, number>();
     for (const th of inboxThreads()) {
@@ -185,10 +241,15 @@ export function createSplits(d: SplitsDeps): Splits {
       unread.set(v.split, (unread.get(v.split) ?? 0) + 1);
     }
     const tabs: HTMLElement[] = [];
-    for (const id of splitIds()) {
+    // ids by position: a split's own id comes from the file, and is not
+    // trusted to be a valid id reference
+    const tabId = (i: number): string => `${d.list.id}-tab-${i}`;
+    for (const [i, id] of splitIds().entries()) {
       const b = el('button', 'mv-split');
       b.type = 'button';
       b.setAttribute('role', 'tab');
+      b.id = tabId(i);
+      b.setAttribute('aria-controls', d.list.id);
       b.dataset.split = id;
       const on = id === current;
       b.setAttribute('aria-selected', String(on));
@@ -200,23 +261,27 @@ export function createSplits(d: SplitsDeps): Splits {
         c.setAttribute('aria-label', n === 1 ? t('1 unread') : t('{n} unread', { n: count(n) }));
         b.append(c);
       }
-      b.title = t('{split} (Tab and Shift+Tab change split)', { split: splitName(id) });
+      b.title = t('{split} ({prev} and {next} change split)', { split: splitName(id), prev: '{', next: '}' });
       b.addEventListener('click', () => choose(id));
       tabs.push(b);
     }
+    const extra: HTMLElement[] = [];
     const add = iconButton('plus', t('New split from a search'), () => splitDialog(null, d.searchText()));
     add.classList.add('mv-split-add');
-    tabs.push(add);
+    extra.push(add);
     const mine = userSplits().find((s) => s.id === current);
     if (mine) {
       const edit = iconButton('edit', t('Edit this split'), () => splitDialog(mine, ''));
       edit.classList.add('mv-split-add');
-      tabs.push(edit);
+      extra.push(edit);
     }
-    const focused = strip.contains(document.activeElement);
-    strip.replaceChildren(...tabs);
-    // a tab chosen from the keyboard or a click keeps the focus on the strip
-    if (focused) strip.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    const focused = tablist.contains(document.activeElement);
+    tablist.replaceChildren(...tabs);
+    tools.replaceChildren(...extra);
+    // the open tab labels the list it controls
+    d.list.setAttribute('aria-labelledby', tabId(Math.max(0, splitIds().indexOf(current))));
+    // a tab chosen from the keyboard or a click keeps the focus on the tabs
+    if (focused) tablist.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 
   // ───────────────────────────────────────────────────── a split's dialog
@@ -402,14 +467,7 @@ export function createSplits(d: SplitsDeps): Splits {
     openMenu(anchor, items, t('Mail from {sender} goes to', { sender: who(v) }));
   }
 
-  /** Focus on the list: Tab is the split key only then. With focus on
-   *  nothing (just opened, a dialog just closed) Tab moves focus into the page
-   *  as it always does, so the page stays reachable from the keyboard; j and k
-   *  put the focus on the list, after which Tab changes split. */
-  const onList = (): boolean => {
-    const a = document.activeElement;
-    return !!a && d.list.contains(a);
-  };
+  /** Focus on nothing: just opened, a dialog just closed. */
   const onNothing = (): boolean => {
     const a = document.activeElement;
     return !a || a === document.body || a === document.documentElement;
@@ -418,7 +476,8 @@ export function createSplits(d: SplitsDeps): Splits {
   const targetVerdict = (): ThreadVerdict | null => { const th = d.target(); return th ? verdict(th) : null; };
 
   return {
-    reset() { cls = null; verdicts = new Map(); waiting = null; inbox = null; },
+    reset() { cls = null; verdicts = new Map(); waiting = null; inbox = null; keptBefore = kept; kept = new Map(); },
+    forget() { kept = new Map(); keptBefore = new Map(); keptRev = ''; },
     home() { current = 'people'; },
     inboxRows(threads) {
       if (!splitIds().includes(current)) current = 'people';
@@ -436,12 +495,11 @@ export function createSplits(d: SplitsDeps): Splits {
     title(id) { return id === 'new-senders' ? t('New senders') : t('Screened out'); },
     key(e) {
       // j and k start keyboard work on the list: the focus goes there too (the
-      // key still runs), so Tab then changes split
-      // (not while a conversation is open: the arrow keys scroll it)
-      if ((e.key === 'j' || e.key === 'k') && onNothing() && d.inboxShown() && !d.reading()) { d.list.focus({ preventScroll: true }); return false; }
-      if (e.key !== 'Tab' || !d.inboxShown() || !onList()) return false;
-      step(e.shiftKey ? -1 : 1);
-      return true;
+      // key still runs), so Tab then goes on from the list to the controls after it
+      // (not while a conversation is open: the arrow keys scroll it).
+      // Tab itself is never taken here: it moves focus, from the list too.
+      if ((e.key === 'j' || e.key === 'k') && onNothing() && d.inboxShown() && !d.reading()) d.list.focus({ preventScroll: true });
+      return false;
     },
     commands() {
       return [
@@ -451,9 +509,9 @@ export function createSplits(d: SplitsDeps): Splits {
         { id: 'mail.screen-out', group: 'triage', label: () => t('New sender: screen them out'), keys: ['n'], view: 'mail',
           enabled: () => targetVerdict()?.screen === 'waiting',
           run: () => { const th = d.target(); if (th) decide(th, 'out'); } },
-        { id: 'mail.split-next', group: 'go', label: () => t('Next split of the inbox'), shown: 'Tab', view: 'mail',
+        { id: 'mail.split-next', group: 'go', label: () => t('Next split of the inbox'), keys: ['}'], view: 'mail',
           enabled: () => d.inboxShown(), run: () => step(1) },
-        { id: 'mail.split-prev', group: 'go', label: () => t('Previous split of the inbox'), shown: '⇧Tab', view: 'mail',
+        { id: 'mail.split-prev', group: 'go', label: () => t('Previous split of the inbox'), keys: ['{'], view: 'mail',
           enabled: () => d.inboxShown(), run: () => step(-1) },
         { id: 'mail.screening', group: 'app', label: () => (store.doc.screening?.on ? t('Stop screening new senders') : t('Screen new senders')),
           run: () => setScreening(!store.doc.screening?.on) },
