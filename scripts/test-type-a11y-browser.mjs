@@ -169,6 +169,55 @@ try {
       'Esc closes Insert and returns focus to it')
   }
 
+  // ── keyboard ACTIVATION, not just focus ─────────────────────────────────
+  // Much of the chrome acts on mousedown (so the caret survives the press);
+  // the keyboard's activation fires only click. These rows press the keys and
+  // read the MODEL.
+  {
+    const caretIn = async () => {
+      const bb = await p.locator('#paper p[data-kind=para]').first().boundingBox()
+      await p.mouse.click(bb.x + 30, bb.y + bb.height / 2)
+    }
+    const blocks = () => p.evaluate(() => window.bento.doc.body.length)
+    // Insert ▸ Table from the keyboard
+    await caretIn()
+    const before = await blocks()
+    await p.focus('#insertMenuBtn')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(100)
+    const row = await activeInfo(p)
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(300)
+    const after = await blocks()
+    ok(after > before, `Enter on Insert ▸ ${row.text} inserts it (${before} → ${after} blocks)`)
+    const fa = await activeInfo(p)
+    ok(fa.tag !== 'BODY', `…and focus is not dropped on BODY (${fa.tag}#${fa.id})`)
+    // Undo from the keyboard (Space this time)
+    await p.focus('#undo')
+    await p.keyboard.press(' ')
+    await p.waitForTimeout(200)
+    ok((await blocks()) === before, `Space on Undo undoes it (${await blocks()} blocks)`)
+    await p.focus('#redo')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    ok((await blocks()) === after, `Enter on Redo redoes it (${await blocks()} blocks)`)
+    await p.focus('#undo'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+    // Bold from the keyboard, over a selected word
+    const para = p.locator('#paper p[data-kind=para]').first()
+    const pb = await para.boundingBox()
+    await p.mouse.dblclick(pb.x + 30, pb.y + 8)
+    const bid = await p.evaluate(() => document.getSelection().anchorNode.parentElement.closest('[data-id]').dataset.id)
+    const bolds = () => p.evaluate((id) => (window.bento.doc.body.find((b) => b.id === id).marks ?? []).filter((m) => m.t === 'b').length, bid)
+    const b0 = await bolds()
+    await p.focus('#mark-b')
+    await p.keyboard.press('Enter')
+    await p.waitForTimeout(200)
+    const b1 = await bolds()
+    ok(b1 !== b0, `Enter on the Bold button toggles bold on the selection (${b0} → ${b1} bold runs)`)
+    await p.focus('#undo'); await p.keyboard.press('Enter'); await p.waitForTimeout(200)
+    ok((await bolds()) === b0, '…and one keyboard Undo takes it back (no double-fire)')
+  }
+
   // ── Tab reaches every bar control ───────────────────────────────────────
   {
     const want = await p.evaluate(() => [...document.querySelectorAll('.t-bar button, .t-bar select, .t-bar input')]

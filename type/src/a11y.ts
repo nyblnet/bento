@@ -320,6 +320,62 @@ function wireNames(): void {
   addEventListener('resize', later);
 }
 
+// ───────────────────────────────────────────────────── 4b. keyboard activation
+
+/**
+ * Enter and Space must DO what a click does — including on the controls that
+ * act on `mousedown`.
+ *
+ * Much of the chrome acts on mousedown, not click, and for a good reason: the
+ * press must not take the caret out of the document (main.ts toolButton, the
+ * Insert rows, B/I/U, Undo/Redo, the panels' format buttons). The keyboard's
+ * activation of a button fires only `click`, so every one of those was focusable
+ * and announced and did NOTHING from the keyboard — measured: Enter on
+ * Insert ▸ Table left the body at 9 blocks; a mouse click made 18.
+ *
+ * So a keyboard activation is made to look like the mouse's: mousedown,
+ * mouseup, click on the button. That is exactly the event sequence a pointer
+ * press produces, which is why it cannot double-fire:
+ * a control whose mousedown AND click both acted would already act twice for
+ * every mouse user. Controls that act on click are untouched (their mousedown
+ * handler, if any, only keeps the caret).
+ */
+function wireKeyActivation(): void {
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.addEventListener('keydown', e => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat || e.isComposing) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const b = (e.target as HTMLElement | null)?.closest?.('button');
+    if (!b || b !== e.target || b.closest('.t-paper') || (b as HTMLButtonElement).disabled) return;
+    const menu = b.closest<HTMLElement>('.t-menu');
+    const r = b.getBoundingClientRect();
+    const init: MouseEventInit = {
+      bubbles: true, cancelable: true, composed: true, button: 0, buttons: 1,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, view: window,
+    };
+    // The key is CONSUMED and the whole press is synthesised. Letting the
+    // browser fire its own click after ours was not enough: a row that moves
+    // focus into the paper (Insert ▸ Table) then received the rest of the Enter
+    // as typing — a stray second undo step, measured.
+    e.preventDefault();
+    e.stopPropagation();
+    b.dispatchEvent(new MouseEvent('mousedown', init));
+    b.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+    b.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0, detail: 1 }));
+    // A row that ran and closed its menu leaves focus on a hidden button, i.e.
+    // nowhere. Unless the action put focus somewhere itself (into the paper, a
+    // dialog), hand it back to the menu's trigger.
+    if (menu) {
+      const trig = triggerOf(menu);
+      requestAnimationFrame(() => {
+        const a = document.activeElement as HTMLElement | null;
+        if (!a || a === document.body || (menu.hidden && menu.contains(a))) trig?.focus();
+      });
+    }
+  }, true);
+}
+
 // ───────────────────────────────────────────────────────────── 5. live
 
 let live: HTMLElement | null = null;
@@ -375,6 +431,7 @@ registerReady(ctx => {
   wireMenus();
   wireTabs();
   wireNames();
+  wireKeyActivation();
   wireLive();
   nameAtoms(ctx.editor.host);
 });
