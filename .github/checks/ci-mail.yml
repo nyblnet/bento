@@ -176,3 +176,29 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-save-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A password seals the saved file, and a crash gives the edit back
+        # The built shell over local http, by keys: Set password saves a
+        # bento/enc envelope with no plain text; it opens only with the right
+        # password and round-trips; a protected mailbox leaves no plaintext
+        # recovery copy; a closed tab's edit is offered and restored; a failed
+        # cache clear sets no password; unreadable files are still refused.
+        run: node scripts/test-mail-save-browser.mjs

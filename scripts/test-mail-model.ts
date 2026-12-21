@@ -24,6 +24,7 @@
 import assert from 'node:assert/strict';
 import { parseDoc, forFile, emptyDoc, uid, FORMAT, VERSION, type MailDoc, type ParseResult } from '../mail/src/model.ts';
 import { Store } from '../mail/src/store.ts';
+import { gateRecovery, MAX_RECOVERY_CHARS } from '../mail/src/recoverygate.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -444,6 +445,28 @@ H('the store — one step per commit, content undone, identity kept');
     const r = load(base({ accounts: [{ id: 'a1', kind: 'jmap', name: 'Work', session }] }));
     ok(!JSON.stringify(r.doc).includes('SECRET') && !r.repaired.join().includes('SECRET') && r.repaired.some((m) => /carries a sign-in/.test(m)), `a session address with a sign-in in it is dropped and never quoted (${session.replace('SECRET', '…')})`);
   }
+}
+
+H('a crash-recovery copy is gated before it may replace the open mailbox (recoverygate.ts)');
+{
+  const live = load(base()).doc;
+  const copyOf = (d: MailDoc) => JSON.stringify(forFile(d));
+  ok(!gateRecovery(copyOf(live), live).ok, 'a copy that reads as exactly the open mailbox is not offered');
+  const edited = structuredClone(live);
+  edited.title = 'Edited before the crash';
+  const g = gateRecovery(copyOf(edited), live);
+  ok(g.ok && g.doc.title === 'Edited before the crash' && g.doc.docId === live.docId, 'a copy that differs is offered, as this mailbox');
+  ok(!gateRecovery(copyOf({ ...edited, docId: 'd-someone-else' }), live).ok, 'a copy of ANOTHER mailbox, whatever key it was filed under, is refused');
+  ok(!gateRecovery(copyOf({ ...edited, version: VERSION + 1 }), live).ok, 'a copy written by a newer format version is refused, as a file would be');
+  ok(!gateRecovery('{"format":"bento/mail",', live).ok && !gateRecovery({}, live).ok, 'a copy that is not a document is refused');
+  ok(!gateRecovery('   ', live).ok, 'an empty copy is refused (it is never a new mailbox)');
+  ok(!gateRecovery(' '.repeat(MAX_RECOVERY_CHARS + 1), live).ok, 'and so is one over the size bound, before it is parsed');
+  const withCap = JSON.parse(copyOf(edited)) as Record<string, unknown>;
+  withCap.readonly = true; withCap.template = true;
+  const capped = gateRecovery(JSON.stringify(withCap), live);
+  ok(capped.ok && !('readonly' in capped.doc) && !('template' in capped.doc), 'identity and capability come from the open mailbox, never the copy');
+  const unknown = gateRecovery(JSON.stringify({ ...JSON.parse(copyOf(edited)), 'x-later': { kept: 1 } }), live);
+  ok(unknown.ok && JSON.stringify((unknown.doc as unknown as Record<string, unknown>)['x-later']) === '{"kept":1}', 'a field this build does not know survives a restore (additive)');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

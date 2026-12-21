@@ -12,6 +12,7 @@
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import { openMenu, openDialog, type MenuItem } from './mail-ui.ts';
+import { isEncryptionActive } from '../../kernel/src/save.ts';
 import { setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts';
 import { keyName, type Command, type CommandGroup } from './commands.ts';
 import type { AppContext } from './ctx.ts';
@@ -158,6 +159,10 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
     { label: t('Import calendar (.ics)…'), icon: 'calendar', run: run('file.import-ics') },
     { label: t('Export all mail (.mbox)'), icon: 'download', run: run('file.export-mbox'), tip: t('Every message except Trash and Spam, as one file any mail program imports') },
     { label: t('Export calendars (.ics)'), icon: 'download', run: run('file.export-ics') },
+    // the password (safekeep.ts): set it, or change and remove it once set
+    { label: isEncryptionActive() ? t('Change password…') : t('Set password…'), icon: 'lock', run: run('file.password'),
+      tip: t('Encrypt the saved file: it opens only with the password') },
+    ...(isEncryptionActive() ? [{ label: t('Remove password'), icon: 'lock', run: run('file.remove-password') }] : []),
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

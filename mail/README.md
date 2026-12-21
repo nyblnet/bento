@@ -79,8 +79,9 @@ Three rules the format is built on:
 
 ## Not yet on the platform checklist
 
-Stated rather than implied (`docs/PLATFORM.md` section 10): no autosave, no
-`bento/enc` password envelope (an encrypted file is refused, not opened), no
+Stated rather than implied (`docs/PLATFORM.md` section 10): no version
+history (crash recovery keeps one copy; see below), no identity-sealed
+documents (refused, not opened), no
 collaboration, no signed-update check wired into the chrome, no translated
 catalogs, and no starter content beyond the empty mailbox.
 
@@ -97,6 +98,17 @@ catalogs, and no starter content beyond the empty mailbox.
   password-protected document's cache is in memory only. `sealDocument()`
   clears what was stored and must finish before anything says the document is
   protected. After that, only the document's id is kept, as a marker.
+- **Crash recovery** (`src/safekeep.ts`): after edits, one copy of the
+  mailbox is kept in this browser's IndexedDB under its docId, made by
+  `outgoing()` like any save. Reopening the file offers it back (Restore /
+  Discard) once it passes `src/recoverygate.ts`. A password-protected mailbox
+  keeps no copy: protecting or opening one deletes what an earlier session
+  left. No version timeline: twenty copies of a large mailbox cost more than
+  they give.
+- **Password** (File ▸ Set password…): the saved file's block is a `bento/enc`
+  envelope, opened behind a password gate. Turning it on waits for the mail
+  cache's clear and reports one that fails instead of setting it. The password
+  is held in memory for the session only.
 - **There is no outbox.** A queue of unsent mail needs its own design first.
 - **Everything the app writes goes through `outgoing()`** (`src/outgoing.ts`).
   It removes credential fields from accounts, and stops if a token this page

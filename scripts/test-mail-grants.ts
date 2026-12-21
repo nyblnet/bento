@@ -106,6 +106,7 @@ H('every way out of the app is known');
     'calview.ts: download(',               // .ics export, from what outgoing() returned
     'main.ts: saveFile(',                  // every save, from what outgoing() returned
     'main.ts: JSON.stringify(outgoing(',   // bento.serialize()
+    'safekeep.ts: autosave',               // the crash-recovery copy, from what outgoing() returned
   ];
   const WAYS = /\b(saveFile\(|serialize(?:With|File|DocInto|Auto)\(|writeUpdatedFile(?:As)?\(|writeBackupBeside\(|createObjectURL|showSaveFilePicker|createWritable|clipboard|execCommand|sendBeacon|postMessage\(|autosave|JSON\.stringify\((?:outgoing\(|store\.doc|ctx\.store\.doc)|(?<!function )download\()/g;
   const dir = new URL('../mail/src/', import.meta.url);

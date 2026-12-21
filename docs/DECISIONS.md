@@ -18677,3 +18677,25 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: crash recovery and the password envelope (provisional, recommended; unreleased)
+
+- **Recovery is one copy, no timeline.** mail keeps the kernel's single
+  recovery snapshot per docId (autosave.ts putRecovery, 2 s after the last
+  edit) and no version history: a mailbox can be hundreds of megabytes, and
+  twenty copies in IndexedDB with no screen to browse them cost more than they
+  give. A version timeline needs its own design (size-capped, or a delta).
+- **The copy is a way out.** It is made from what `outgoing('doc', …)`
+  returns, like a save; a copy that would carry a held token is not written.
+  On open it passes `mail/src/recoverygate.ts` (bounded, parseDoc, this docId,
+  identity from the open file) and is offered only when it differs.
+- **Sealed means no plaintext beside the file.** While a password is held no
+  copy is written or offered, and protecting or opening a protected mailbox
+  deletes this docId's copies and versions. Turning a password on awaits
+  `cache.sealDocument()` first; if that rejects the password is NOT set and
+  the person is told (DECISIONS 2026-11-30).
+- **Identity-sealed envelopes (`kdf: 'hkdf-kdoc'`) are refused**, not asked a
+  password: mail has no identity unlock, and a gate that can never open would
+  read as a wrong password.
+- Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
+  `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.
