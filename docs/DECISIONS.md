@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/dash: defined names sync per entry; names the scanner or the CRDT cannot hold are refused
+
+- **Sync.** `setDocProps` writing `names` (or dropping it) is now emitted by `dash/src/sync/crdt.ts` as one
+  `names.<key>` register write per changed entry — the same per-entry registers `measures` already used, which
+  `writeDocKey`/`readDocKey` and `mergeSnapshot` already understood. Before, a names edit fell into the
+  "ship a whole snapshot" default and set no register, so a peer's snapshot merge did not take it. Every other
+  `setDocProps` key still ships as a snapshot. Rows: `scripts/test-dash-sync.ts` (defined names) and
+  `scripts/test-dash-namebox.ts` (sync section).
+- **Naming rules = Excel's ∩ what dash can read.** Excel accepts `\Rate`, `a?b` and non-ASCII letters; a1.ts's
+  scanner reads `[A-Za-z_][A-Za-z0-9_.]*`, so those are refused with an "unreachable" reason instead of being
+  saved and never consulted. Widening the scanner belongs to whoever owns formula semantics (a1.ts); when it
+  widens, `checkName` in `dash/src/names.ts` follows. `constructor`, `prototype` and `__proto__` are refused
+  because the CRDT refuses any op or snapshot carrying them as a key (`isUnsafeKey`).
+- **Scope stays the workbook** (model.ts DEFINED NAMES): the Name Manager shows Scope = Workbook and offers no
+  sheet scope.

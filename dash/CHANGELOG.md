@@ -12,6 +12,23 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Named ranges, the Excel way: a Name Box, a Name Manager and Create from
+  selection.** The box left of the formula bar is a field now. Type `J2` or
+  `Sheet2!B2:C4` and Enter to go there; type a defined name to select what it
+  names, on whichever sheet it lives; select a range and type a new name to
+  define it (`Sales` → `Scratch!$J$2:$K$4`). While you drag it reads `3R x 2C`,
+  and a selection that is exactly a named range shows the name. Its ▾ lists the
+  names and opens the **Name Manager** (Ctrl+F3: filter, edit name / refers to /
+  comment, delete) and **Create from selection** (Ctrl+Shift+F3: top row, left
+  column, bottom row, right column). Renaming a name rewrites every formula that
+  uses it in one undo step; deleting one leaves them reading `#NAME?`, as Excel
+  does. Names follow Excel's rules — no `A1`- or `R1C1`-shaped names, 255
+  characters, case-insensitive uniqueness — and say why when refused. Defined
+  names now sync per name between collaborators, so two people naming two
+  ranges at once both keep theirs.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

@@ -65,6 +65,8 @@ export const ENTRIES = [
   { rig: 'test-slides-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for slides: boots the built shell and saves (4 s)' },
   { rig: 'test-spaces-save-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for spaces: boots and saves (4 s)' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
+  { rig: 'test-dash-namebox.ts', tier: 'fast', why: 'named ranges UX rules, Name Box grammar and per-entry name sync, in node (about 1 s)' },
+  { rig: 'test-dash-namebox-browser.mjs', tier: 'full', why: 'drives a browser through the Name Box and Name Manager (about 8 s); its rules are fast rows in test-dash-namebox.ts' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
