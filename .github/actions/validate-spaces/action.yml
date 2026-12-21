@@ -263,12 +263,11 @@ runs:
       # attribute or a paint, planted defects flagged); labels fit their boxes
       # and connectors end on diamond and circle outlines; ```mermaid in and
       # out; todeck emits slides shapes and connectors that slides' parseDoc
-      # keeps attached. (Bundled: the app's imports are extensionless.)
+      # keeps attached; two replicas typing into one diagram converge. Run
+      # directly: it registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
       shell: bento-step {0}
-      run: |
-        slides/node_modules/.bin/esbuild scripts/test-spaces-diagram.ts --bundle --platform=node --format=esm \
-          --outfile="$RUNNER_TEMP/test-spaces-diagram.mjs"
-        node "$RUNNER_TEMP/test-spaces-diagram.mjs"
+      run: node scripts/test-spaces-diagram.ts
 
     - name: Spaces model rig
       # Properties that fail SILENTLY, and that a shipped file cannot be

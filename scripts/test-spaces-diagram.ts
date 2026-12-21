@@ -4,8 +4,7 @@
 //
 // bento/spaces — THE DIAGRAM BLOCK: Mermaid source in a block, drawn as svg.
 //
-//   node scripts/test-spaces.mjs diagram      (bundled: the app's imports are
-//                                              extensionless in places)
+//   node scripts/test-spaces-diagram.ts
 //
 // WHAT THIS PROVES, each half of it a way the feature fails quietly:
 //
@@ -37,20 +36,37 @@
 // Every checker in 3 and 4 is first run against a planted defect: a checker
 // that cannot fail proves nothing.
 
-import { diagramHtml, diagramSource, diagramKind, diagramIssues, starterSource } from '../spaces/src/diagram/source.ts'
-import { diagramModel, diagramSvg, wrapLabel, labelText, inkOn, outlinePoint, THEMED, type SvgHost } from '../spaces/src/diagram/svg.ts'
-import { parseMermaid, estimateWidth, validColor, type DShape, type DText } from '../spaces/src/diagram/mermaid.ts'
-import { SPEC } from '../spaces/src/blocks.ts'
-import { MD_SPECS } from '../spaces/src/blocks.ts'
-import { insertFamilies } from '../spaces/src/inserts.ts'
-import { parseNote } from '../spaces/src/markdown.ts'
-import { toMarkdown } from '../spaces/src/about.ts'
-import { Store } from '../spaces/src/store.ts'
-import { pageToDeck } from '../spaces/src/todeck.ts'
-import { parseDoc, defaultTheme, type Block, type SpacesDoc } from '../spaces/src/model.ts'
-import { parseDoc as slidesParseDoc } from '../slides/src/model.ts'
-import { SyncEngine } from '../kernel/src/sync/crdt.ts'
-import { SPACES_SHAPE } from '../spaces/src/sync/crdt.ts'
+// RUN DIRECTLY, not bundled: the app's extensionless imports go through the
+// repo's own resolve hooks (scripts/lib/ts-resolve-hooks.mjs, esbuild per file),
+// and every app module is imported AFTER they are registered. That also means
+// a base without the diagram modules fails to LOAD them by name, which is what
+// `check.mjs --red-on-base` reads as "the behaviour did not exist on base".
+import { register } from 'node:module'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { join, dirname } from 'node:path'
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+register(pathToFileURL(join(root, 'scripts/lib/ts-resolve-hooks.mjs')).href, import.meta.url)
+const app = <T>(path: string): Promise<T> => import(pathToFileURL(join(root, path)).href) as Promise<T>
+
+type Source = typeof import('../spaces/src/diagram/source.ts')
+type Svg = typeof import('../spaces/src/diagram/svg.ts')
+const { diagramHtml, diagramSource, diagramKind, diagramIssues, starterSource } = await app<Source>('spaces/src/diagram/source.ts')
+const { diagramModel, diagramSvg, wrapLabel, labelText, inkOn, outlinePoint, THEMED } = await app<Svg>('spaces/src/diagram/svg.ts')
+const { parseMermaid, estimateWidth, validColor } = await app<typeof import('../spaces/src/diagram/mermaid.ts')>('spaces/src/diagram/mermaid.ts')
+const { SPEC, MD_SPECS } = await app<typeof import('../spaces/src/blocks.ts')>('spaces/src/blocks.ts')
+const { insertFamilies } = await app<typeof import('../spaces/src/inserts.ts')>('spaces/src/inserts.ts')
+const { parseNote } = await app<typeof import('../spaces/src/markdown.ts')>('spaces/src/markdown.ts')
+const { pageToDeck } = await app<typeof import('../spaces/src/todeck.ts')>('spaces/src/todeck.ts')
+const { parseDoc, defaultTheme } = await app<typeof import('../spaces/src/model.ts')>('spaces/src/model.ts')
+const { parseDoc: slidesParseDoc } = await app<typeof import('../slides/src/model.ts')>('slides/src/model.ts')
+const { SyncEngine } = await app<typeof import('../kernel/src/sync/crdt.ts')>('kernel/src/sync/crdt.ts')
+const { SPACES_SHAPE } = await app<typeof import('../spaces/src/sync/crdt.ts')>('spaces/src/sync/crdt.ts')
+type DShape = import('../spaces/src/diagram/mermaid.ts').DShape
+type DText = import('../spaces/src/diagram/mermaid.ts').DText
+type SvgHost = import('../spaces/src/diagram/svg.ts').SvgHost
+type Block = import('../spaces/src/model.ts').Block
+type SpacesDoc = import('../spaces/src/model.ts').SpacesDoc
+type SyncEngineT = import('../kernel/src/sync/crdt.ts').SyncEngine
 
 let checks = 0
 let failures = 0
@@ -282,16 +298,15 @@ section('4. geometry')
 // ---- 5. markdown ---------------------------------------------------------------
 section('5. markdown')
 {
+  // The whole exporter (about.ts toMarkdown) is held by test-spaces-md-strict.ts,
+  // whose diagram fixture round trips byte for byte; here, the block's own form.
   const html = diagramHtml('flowchart LR\n  A["a & <b>"] --> B\n  %% note')
-  const doc: SpacesDoc = {
-    format: 'bento/spaces', version: 1, docId: 'd', title: 'T', theme: defaultTheme(),
-    pages: [{ id: 'p', title: 'Fixture', blocks: [{ id: 'b1', type: 'p', html: 'before' }, { id: 'b2', type: 'diagram', html }, { id: 'b3', type: 'p', html: 'after' }] }],
-  } as SpacesDoc
-  const md = toMarkdown(new Store(doc) as never)
-  ok(md.includes('```mermaid\nflowchart LR\n  A["a & <b>"] --> B\n  %% note\n```'), 'a diagram exports as a ```mermaid fence holding its source verbatim')
-  const back = parseNote(md.slice(md.indexOf('before')), 'Fixture').blocks
+  const lines = SPEC.get('diagram')!.toMd!({ id: 'b2', type: 'diagram', html } as Block, 'ignored', '', {} as never)
+  const md = ['before', '', ...lines, '', 'after'].join('\n')
+  ok(lines.join('\n') === '```mermaid\nflowchart LR\n  A["a & <b>"] --> B\n  %% note\n```', 'a diagram exports as a ```mermaid fence holding its source verbatim')
+  const back = parseNote(md, 'Fixture').blocks
   const dg = back.find((b) => b.type === 'diagram')
-  ok(!!dg && dg.html === html, `…and imports back as the same diagram block (${JSON.stringify(dg)})`)
+  ok(!!dg && dg.html === html && back.length === 3, `…and imports back as the same diagram block (${JSON.stringify(dg)})`)
   const seq = parseNote('```mermaid\nsequenceDiagram\n  A->>B: hi\n```\n', 'x').blocks
   ok(seq.length === 1 && seq[0].type === 'diagram' && diagramSource(seq[0].html) === 'sequenceDiagram\n  A->>B: hi',
     'any ```mermaid fence imports as a diagram, its source kept whatever kind it is')
@@ -359,7 +374,7 @@ section('7. collab: the source merges as text')
   }))
   class Replica {
     doc = base()
-    state: SyncEngine
+    state: SyncEngineT
     shadow = ''
     constructor(actor: string) { this.state = new SyncEngine(actor, SPACES_SHAPE); this.state.adopt(this.doc as never); this.shadow = JSON.stringify(this.doc) }
     type(edit: (src: string) => string) {

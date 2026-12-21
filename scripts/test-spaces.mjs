@@ -75,7 +75,7 @@ const RIGS = [
   { name: 'reading', file: 'scripts/test-spaces-reading.ts', bundle: true },
   { name: 'md-strict', file: 'scripts/test-spaces-md-strict.ts', bundle: true },
   // the diagram block: stored form, older builds, svg built safely, md, deck
-  { name: 'diagram', file: 'scripts/test-spaces-diagram.ts', bundle: true },
+  { name: 'diagram', file: 'scripts/test-spaces-diagram.ts' },
   { name: 'restore-gate', file: 'scripts/test-spaces-restore-gate.ts', bundle: true },
   { name: 'restore', file: 'scripts/test-spaces-restore.ts', tzs: TZS_TRAIL, bundle: true },
   { name: 'history', file: 'scripts/test-spaces-history.ts', bundle: true },
