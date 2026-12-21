@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Show messages in the file preview": "在文件预览中显示消息",
+  "A password-protected talk has no file preview.": "受密码保护的对话没有文件预览。",
+  "File managers show this talk’s name and channels as the file’s thumbnail. With this on, they show its latest messages too, to anyone who can see the file.": "文件管理器会把这个对话的名称和频道显示为文件的缩略图。开启后，最新的消息也会显示出来，任何能看到该文件的人都能看到。",
   "(edited)": "（已编辑）",
   "1 reply": "1 条回复",
   "1 reply · last reply {time}": "1 条回复 · 最后回复 {time}",

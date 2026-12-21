@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Show messages in the file preview": "ファイルのプレビューにメッセージを表示",
+  "A password-protected talk has no file preview.": "パスワードで保護されたトークにはファイルのプレビューがありません。",
+  "File managers show this talk’s name and channels as the file’s thumbnail. With this on, they show its latest messages too, to anyone who can see the file.": "ファイルマネージャーは、このトークの名前とチャンネルをファイルのサムネイルとして表示します。オンにすると、最新のメッセージも表示され、ファイルを見られる人なら誰でも読めます。",
   "(edited)": "（編集済み）",
   "1 reply": "返信 1 件",
   "1 reply · last reply {time}": "返信 1 件 · 最後の返信 {time}",

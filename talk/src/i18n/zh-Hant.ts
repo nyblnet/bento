@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Show messages in the file preview": "在檔案預覽中顯示訊息",
+  "A password-protected talk has no file preview.": "受密碼保護的對話沒有檔案預覽。",
+  "File managers show this talk’s name and channels as the file’s thumbnail. With this on, they show its latest messages too, to anyone who can see the file.": "檔案管理員會把這個對話的名稱和頻道顯示為檔案的縮圖。開啟後，最新的訊息也會顯示出來，任何能看到該檔案的人都能看到。",
   "(edited)": "（已編輯）",
   "1 reply": "1 則回覆",
   "1 reply · last reply {time}": "1 則回覆 · 最後回覆 {time}",

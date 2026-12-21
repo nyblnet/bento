@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- **A saved talk has a thumbnail.** File managers that draw a file without
+  running it (Finder and Quick Look, iOS Files, bento/home) now show the talk's
+  name and channels instead of the loading screen. The latest messages appear
+  in it only if you turn on *About → Show messages in the file preview*, kept in
+  the file as `previewText`. A password-protected talk has no preview.

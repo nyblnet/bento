@@ -97,6 +97,9 @@ export interface TalkDoc {
   reacts?: Record<string, number>
   /** message id → its pin. See rule 4. */
   pins?: Record<string, Pin>
+  /** May the file's thumbnail show the latest messages (preview.ts)? Only
+   *  `true` does; absent, or anything else, shows the title and channels. */
+  previewText?: boolean
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds

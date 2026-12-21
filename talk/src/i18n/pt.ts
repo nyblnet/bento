@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Show messages in the file preview": "Mostrar mensagens na prévia do arquivo",
+  "A password-protected talk has no file preview.": "Uma conversa protegida por senha não tem prévia do arquivo.",
+  "File managers show this talk’s name and channels as the file’s thumbnail. With this on, they show its latest messages too, to anyone who can see the file.": "Os gerenciadores de arquivos mostram o nome e os canais desta conversa como miniatura do arquivo. Com isto ativado, mostram também as mensagens mais recentes, para qualquer pessoa que veja o arquivo.",
   "(edited)": "(editado)",
   "1 reply": "1 resposta",
   "1 reply · last reply {time}": "1 resposta · última resposta {time}",

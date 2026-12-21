@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Show messages in the file preview": "Afficher les messages dans l’aperçu du fichier",
+  "A password-protected talk has no file preview.": "Une discussion protégée par un mot de passe n’a pas d’aperçu de fichier.",
+  "File managers show this talk’s name and channels as the file’s thumbnail. With this on, they show its latest messages too, to anyone who can see the file.": "Les gestionnaires de fichiers affichent le nom et les canaux de cette discussion comme vignette du fichier. Si cette option est activée, ils affichent aussi ses derniers messages, à quiconque peut voir le fichier.",
   "(edited)": "(modifié)",
   "1 reply": "1 réponse",
   "1 reply · last reply {time}": "1 réponse · dernière réponse {time}",

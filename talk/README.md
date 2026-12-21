@@ -90,6 +90,18 @@ a password (below), light and dark themes, a phone layout, translations
   that opens the list, newest pin first. Pins are part of the talk, so everyone
   sees them. A channel holds 50 (checked by the copy that pins). Deleting a
   message removes its pin, and a fresh talk starts with none.
+- **The file preview.** A file manager that draws a file without running it
+  (Finder and Quick Look, iOS Files, bento/home) shows a saved talk as its
+  name and channel names, in the light theme, instead of the loading screen.
+  Its latest messages are shown too only when *About → Show messages in the
+  file preview* is on: a thumbnail shows them to anyone who can see the file,
+  without opening it. That choice is the talk's (`previewText: true` in the
+  document; absent or `false`, title and channels only), so it syncs, every
+  copy carries it, and a reading or view-only copy shows it but cannot change
+  it. A message is one line of plain text with its author's name; a file is
+  counted, never named. Each save replaces the preview, and a talk with a
+  password has none, also when the password was set after a preview was
+  written. It is never seen by a reader: the file removes it before it is drawn.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -185,7 +197,8 @@ built from the packed table, so it cannot offer a different set.
           "files": [{ "key": "s…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213 }] } ] } ],
   "assets": { "s…": "data:application/octet-stream;base64,…" },
   "reacts": { "m… 👍 u…": 1764500000000 },
-  "pins": { "m…": { "by": "u…", "at": 1764500000000 } } }
+  "pins": { "m…": { "by": "u…", "at": 1764500000000 } },
+  "previewText": true }
 ```
 
 - A message's `text` is plain text. `src/md.ts` turns it into a small tree and
@@ -207,6 +220,11 @@ built from the packed table, so it cannot offer a different set.
   content's hash and always stored as `application/octet-stream`. `mime` and
   `size` are what the sender said and decide nothing. `blobs` is the kernel's:
   where a live talk's large files are, for a copy that lacks the bytes.
+- `previewText` is optional: whether the file's thumbnail shows the latest
+  messages (`src/preview.ts`). Only `true` does. It is one doc-level value, so
+  two people changing it at once end with one of the two, on every copy. The
+  thumbnail itself is not in the document: it is shell markup each save
+  rewrites (kernel `registerPreview`).
 - What a reader has read, which channels they muted, their open channel, their open thread, their draft
   and their name are in the browser's storage or in memory, never in the
   document.
@@ -233,6 +251,7 @@ node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
+node ../scripts/test-talk-preview.ts        # what the file's thumbnail is made of, and when it shows messages
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```

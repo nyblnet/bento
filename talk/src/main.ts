@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { installPreview, previewSetting } from './preview.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -54,6 +55,8 @@ capturePristine()
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
+// The still a file manager shows for the saved file (preview.ts).
+installPreview()
 
 type BentoWindow = { bento?: unknown }
 const publish = (api: unknown): void => { (window as unknown as BentoWindow).bento = api }
@@ -539,6 +542,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     p(t('bento/talk {v}', { v: APP_VERSION }), 'tk-about-v')
     p(t('This file is the conversation, the viewer and the composer. It opens with no network, and the messages in it are yours.'))
+    body.append(previewSetting({
+      doc: () => store.doc, readOnly: () => store.readOnly, sealed: () => isBodySealed(), commit: (fn) => store.commit(fn),
+    }))
     p(t('{n} message(s) in {c} channel(s).', { n: messageCount(store.doc), c: store.doc.channels.length }), 'tk-dim')
 
     const themeRow = document.createElement('label')
