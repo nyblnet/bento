@@ -319,6 +319,12 @@ export function drawCommands(env: Env): Command[] {
   tool('text', msg('Text'), ['T'], { t: 'place', kind: 'text' })
   tool('frame', msg('Frame'), ['F'], { t: 'place', kind: 'frame' })
   tool('connector', msg('Connector'), ['C', 'A', 'L'], { t: 'edge' })
+  // freehand ink (inktools.ts): P and M are the pen and highlighter, X the
+  // eraser, Shift+V the lasso, select's free-form sibling
+  tool('pen', msg('Pen'), ['P'], { t: 'ink', brush: 'pen' })
+  tool('highlighter', msg('Highlighter'), ['M'], { t: 'ink', brush: 'highlighter' })
+  tool('eraser', msg('Eraser'), ['X'], { t: 'erase' })
+  tool('lasso', msg('Lasso select'), ['Shift+V'], { t: 'lasso' })
 
   // ── edit
   add({ id: 'undo', group: 'edit', en: msg('Undo'), keys: ['Mod+Z'], scope: 'app', when: editable, enabled: () => store.canUndo, run: () => store.undo() })

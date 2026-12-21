@@ -387,6 +387,24 @@ body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
 /* what an import could not bring in */
 .d-lost { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
 
+/* ————— freehand ink: the stroke being drawn, the lasso, the eraser's reach,
+   and the drawing tools' bar at the start edge (inktools.ts, inkbar.ts) ————— */
+.d-inklayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.d-lasso { fill: rgb(47 111 237 / 0.08); stroke: #2f6fed; stroke-width: 1.25; stroke-dasharray: 5 4; stroke-linejoin: round; }
+.d-eraser { fill: rgb(30 42 58 / 0.06); stroke: rgb(30 42 58 / 0.55); stroke-width: 1; }
+.d-item.d-erasing { opacity: 0.22; }
+.d-inkbar {
+  position: absolute; z-index: 10; left: 10px; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  max-height: calc(100% - 130px); overflow: hidden auto; padding: 5px; border-radius: 12px;
+  background: var(--chrome); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
+}
+.d-inkbar[hidden] { display: none; }
+.d-inkbar > .d-sep { width: auto; height: 1px; align-self: stretch; margin: 2px 4px; }
+.d-inkset { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 3px 0; }
+.d-inkhint { margin: 0; max-width: 8.5em; padding: 2px 4px; font-size: 11.5px; line-height: 1.35; color: var(--muted); text-align: center; }
+@media (forced-colors: active) { .d-lasso, .d-eraser { stroke: Highlight; } }
+
 /* ————— phone width ————— LAST, because these answer rules all over the sheet
    and a media query does not outrank a later rule of the same weight. That is
    how the properties once stretched over the whole drawing. Everything a
@@ -462,6 +480,16 @@ body.d-scrubbing, body.d-scrubbing * { cursor: ew-resize !important; }
 
   .d-toast { bottom: 72px; width: max-content; }
   .d-note { flex-wrap: wrap; width: max-content; }
+
+  /* the drawing tools sit over the bottom bar, as the selection's do */
+  .d-inkbar {
+    top: auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 54px); left: 10px; right: 10px;
+    width: fit-content; max-width: none; max-height: 46%; margin-inline: auto; transform: none;
+    flex-direction: row; flex-wrap: wrap; justify-content: center; padding: 3px 6px;
+  }
+  .d-inkbar > .d-sep { display: none; }
+  .d-inkset { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 0; }
+  .d-inkhint { max-width: none; flex: 1 0 100%; }
 }
 
 /* quick-connect (quick.ts): an arrow outside each side of the shape, and a

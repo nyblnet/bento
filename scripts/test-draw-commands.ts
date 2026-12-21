@@ -120,7 +120,9 @@ H('1. a printed key is the key')
     && !matches('1', press('Mod+1')) && !matches('Shift+1', press('1')),
     'a digit chord without Shift takes the digit typed with Shift too (AZERTY), and one with Shift needs it')
   const tools = cmds.filter((c) => c.group === 'tools').map((c) => `${c.id}:${c.keys!.join('/')}`)
-  ok(J(tools) === J(['tool-select:V', 'tool-pan:H', 'tool-rect:R', 'tool-ellipse:O', 'tool-diamond:D', 'tool-sticky:N', 'tool-text:T', 'tool-frame:F', 'tool-connector:C/A/L']),
+  ok(J(tools) === J(['tool-select:V', 'tool-pan:H', 'tool-rect:R', 'tool-ellipse:O', 'tool-diamond:D', 'tool-sticky:N', 'tool-text:T', 'tool-frame:F', 'tool-connector:C/A/L',
+    // ink's tools (draw-ink), as its own keys had them before the list existed
+    'tool-pen:P', 'tool-highlighter:M', 'tool-eraser:X', 'tool-lasso:Shift+V']),
     `the tool letters are the recorded scheme (${J(tools)})`)
   const digits = cmds.filter((c) => c.keys?.some((k) => /^\d$/.test(k))).map((c) => `${c.id}:${c.keys}`)
   ok(J(digits) === J(['fit:1', 'fit-selection:2']), `1 and 2 stay fit and fit the selection (${J(digits)})`)

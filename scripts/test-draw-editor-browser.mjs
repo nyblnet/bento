@@ -172,6 +172,20 @@
 //      Enter still edits, and a Tab walk through a map visits every topic and
 //      adds none. A topic turned on its side keeps its "+" just outside what is
 //      drawn, and a sibling added beside it overlaps nothing on screen.
+//   Y. FREEHAND INK. A stored stroke draws the outline node draws, byte for
+//      byte. P takes the pen: a mouse stroke is one ink item whose box is the
+//      stroke's bounds, painted inside it, in one undo step; a tap is a dot;
+//      a pen pressed hard is measurably wider than one pressed lightly (the
+//      painted path's box, from synthetic pen events with pressure); once a
+//      pen is in use a finger pans and never draws; M is the see-through
+//      highlighter. A click selects a stroke on its line and
+//      not elsewhere in its box. Dragging a corner scales the painted stroke
+//      with its box. X erases the strokes it crosses and not a shape, fading
+//      them first and taking them in one step; Escape leaves no stroke, and
+//      neither does turning the page mid-stroke or mid-erase.
+//      Shift+V lassos what it goes round and hands over to Select. The
+//      stroke is in the SVG export and the file's still, and a saved file
+//      opens with every stroke.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -291,7 +305,14 @@
 //      its "+" sits on it) -> AF goes red.
 //      (Tree geometry, determinism and the non-tree and locked cases are held
 //      by test-draw-mindmap.ts.)
+//   Y. in canvas.ts hitShape, drop the ink branch (a click anywhere in the
+//      box selects); in inktools.ts, commit each erased stroke in its own
+//      change, take every shape in the lasso's bounds, or let a finger draw
+//      while a pen is in use; in ink.ts, make radiusAt ignore pressure, or
+//      fit points with a scale of 1; in canvas.ts rebuild, drop the
+//      ink.cancel() (a stroke begun on one page lands on the next) -> Y goes red.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { constants, deflateRawSync } from 'node:zlib'
@@ -1626,7 +1647,7 @@ try {
       }
       const rows = await choose('Tools', 'Pan (H, or hold Space)')
       const pan = await p.evaluate(() => [window.bento.canvas.tool.t, document.querySelector('.bkm-trigger[aria-label="Tools"]').classList.contains('on'), getComputedStyle(document.querySelector('.bkm-trigger[aria-label="Tools"]')).backgroundColor, getComputedStyle(document.querySelector('.bkm-trigger[aria-label="More"]')).backgroundColor])
-      ok(rows.length === 8 && pan[0] === 'pan' && pan[1] && pan[2] !== pan[3], `the tools menu holds the other tools, and shows when one of them is in hand (${JSON.stringify([rows, pan])})`)
+      ok(rows.length === 12 && ['Pen (P)', 'Highlighter (M)', 'Eraser (X)', 'Lasso select (Shift+V)'].every((r) => rows.includes(r)) && pan[0] === 'pan' && pan[1] && pan[2] !== pan[3], `the tools menu holds the other tools, and shows when one of them is in hand (${JSON.stringify([rows, pan])})`)
       await choose('Tools', 'Outline: the page as a list')
       ok(await p.locator('.d-outline').isVisible(), 'the outline opens from there')
       await choose('Tools', 'Outline: the page as a list')
@@ -1673,7 +1694,7 @@ try {
         return { narrow: seen('.d-narrow'), wide: seen('.d-wide'), all: document.querySelectorAll('.d-wide').length, save: document.querySelector('.d-primary').innerText, fit: JSON.stringify(c) === JSON.stringify(window.bento.canvas.cam), bar: document.querySelector('.d-bar').offsetHeight, props }
       })
       const views = await kept(p)
-      ok(wide.narrow === 0 && wide.wide === wide.all && wide.all === 9 && wide.save === 'Save' && wide.fit && wide.bar === 45 && wide.props < 110 && Object.keys(views).length === 1,
+      ok(wide.narrow === 0 && wide.wide === wide.all && wide.all === 10 && wide.save === 'Save' && wide.fit && wide.bar === 45 && wide.props < 110 && Object.keys(views).length === 1,
         `at 1440 px there is no phone control, every button is back, and a drawing opens fitted (${JSON.stringify([wide, views])})`)
       await ctx.close()
     }
@@ -3829,6 +3850,236 @@ try {
     }
     ok(fam.length === 4 && famRects.every(Boolean) && clash.length === 0, `a sibling added beside it: no two of the ${fam.length} siblings overlap on screen (${clash.join(', ') || 'none'})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
+    await ctx.close()
+  }
+
+  // ─────────────────────────────────────────────────────────── Y. freehand ink
+  if (section('Y. freehand ink')) {
+    const { ctx, p, requests, errors } = await fresh()
+    await p.evaluate(() => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p-1', name: 'Y', shapes: [
+        { id: 'a', kind: 'rect', x: 0, y: 0, w: 140, h: 80 }, { id: 'b', kind: 'ellipse', x: 200, y: 0, w: 140, h: 80 },
+        { id: 'c', kind: 'rect', x: 0, y: 400, w: 140, h: 80 },
+        // inside the lasso's bounds, outside the lasso
+        { id: 'd', kind: 'rect', x: 330, y: 100, w: 40, h: 24 },
+        // scripts/test-draw-ink.ts pins these two outlines in node
+        { id: 'g1', kind: 'ink', x: 40, y: 900, w: 173.3, h: 97.1, ink: [0, 30, 90, 37, 0, 160, 95, 41, 255, 150, 22, 60, 210, 80, 128], rot: 20 },
+        { id: 'g2', kind: 'ink', x: 40, y: 900, w: 173.3, h: 97.1, ink: [0, 30, 90, 37, 0, 160, 95, 41, 255, 150, 22, 60, 210, 80, 128], rot: 20, brush: 'highlighter', sw: 20 },
+      ] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await frames(p)
+    // after the opening view a replaced drawing is given, so it stays
+    await p.evaluate(() => window.bento.canvas.setCamera({ x: -100, y: -100, z: 1 }))
+    await frames(p)
+    const depth = () => p.evaluate(() => window.bento.store.undoDepth)
+    const inks = async () => (await items(p)).filter((x) => x.kind === 'ink' && !/^g[12]$/.test(x.id))
+    /** the drawn outline of an item, on screen: what the browser painted, not a style */
+    const pathRect = (id) => p.evaluate((id) => {
+      const n = [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)?.querySelector('path')
+      if (!n) return null
+      const r = n.getBoundingClientRect(), b = n.getBBox()
+      return { x: r.x, y: r.y, w: r.width, h: r.height, bw: b.width, bh: b.height }
+    }, id)
+    const along = async (pts, steps = 12) => {
+      const c = await Promise.all(pts.map((q) => toClient(p, q)))
+      await p.mouse.move(c[0].x, c[0].y)
+      await p.mouse.down()
+      for (let k = 1; k < c.length; k++) for (let i = 1; i <= steps; i++) await p.mouse.move(c[k - 1].x + ((c[k].x - c[k - 1].x) * i) / steps, c[k - 1].y + ((c[k].y - c[k - 1].y) * i) / steps)
+      await p.mouse.up()
+      await frames(p)
+    }
+
+    const golden = await p.evaluate(() => ['g1', 'g2'].map((id) => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)?.querySelector('path').getAttribute('d') ?? ''))
+    const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16)
+    ok(hash(golden[0]) === 'db62c8baf42dacb4' && hash(golden[1]) === '034e83ab7260fc50', `in this browser a stored stroke draws the outline node draws, byte for byte (${golden.map(hash)})`)
+
+    // the pen, by its key: one stroke is one item, whose box is the stroke, in one undo step
+    await p.mouse.click(...Object.values(await toClient(p, { x: 700, y: 600 })))
+    await p.keyboard.press('p')
+    const tool = await p.evaluate(() => [window.bento.canvas.tool, !document.querySelector('.d-inkbar').hidden])
+    const d0 = await depth()
+    await along([{ x: 600, y: 300 }, { x: 800, y: 360 }])
+    const made = await inks()
+    const s1 = made[0]
+    const pad = 4 * 0.8
+    const fits = s1 && near(s1.x, 600 - pad, 1) && near(s1.y, 300 - pad, 1) && near(s1.x + s1.w, 800 + pad, 1) && near(s1.y + s1.h, 360 + pad, 1)
+    const r1 = s1 ? await pathRect(s1.id) : null
+    const box1 = s1 ? await toClient(p, { x: s1.x, y: s1.y }) : null
+    ok(tool[0].t === 'ink' && tool[0].brush === 'pen' && tool[1], `P takes the pen and shows the drawing tools (${JSON.stringify(tool)})`)
+    ok(made.length === 1 && fits && Array.isArray(s1.ink) && s1.ink.length % 3 === 0 && s1.ink.every(Number.isInteger) && await depth() === d0 + 1,
+      `one stroke is one ink item, its box the stroke's bounds, its points whole numbers, in one undo step (${JSON.stringify(s1 && { x: s1.x, y: s1.y, w: s1.w, h: s1.h, n: s1.ink.length / 3 })})`)
+    ok(!!r1 && r1.w > 195 && r1.h > 55 && r1.x >= box1.x - 1 && r1.y >= box1.y - 1 && r1.x + r1.w <= box1.x + s1.w + 1 && r1.y + r1.h <= box1.y + s1.h + 1,
+      `what is painted spans the stroke and stays inside its box (${JSON.stringify(r1)})`)
+    await p.evaluate(() => window.bento.store.undo())
+    const undone = (await inks()).length
+    await p.evaluate(() => window.bento.store.redo())
+    ok(undone === 0 && (await inks()).length === 1, `undo takes the stroke away and redo puts it back (${undone})`)
+
+    // a tap is a dot
+    await p.mouse.click(...Object.values(await toClient(p, { x: 1000, y: 100 })))
+    await frames(p)
+    const dot = (await inks()).find((x) => x.id !== s1.id)
+    const dr = dot ? await pathRect(dot.id) : null
+    ok(!!dot && dot.ink.length === 3 && !!dr && dr.w > 2 && near(dr.w, dr.h, 0.6), `a tap leaves a round dot (${JSON.stringify([dot?.ink, dr])})`)
+
+    // a pen's pressure is the width: the same line pressed hard and lightly
+    const penLine = async (y, pressure) => {
+      const pts = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => toClient(p, { x: 600 + i * 25, y })))
+      await p.evaluate(([pts, pressure]) => {
+        const root = window.bento.canvas.root
+        const ev = (type, q) => root.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 41, pointerType: 'pen', isPrimary: true, clientX: q.x, clientY: q.y, pressure: type === 'pointerup' ? 0 : pressure, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1 }))
+        ev('pointerdown', pts[0])
+        for (const q of pts.slice(1)) ev('pointermove', q)
+        ev('pointerup', pts[pts.length - 1])
+      }, [pts, pressure])
+      await frames(p)
+      return (await inks()).at(-1)
+    }
+    const hard = await penLine(500, 1), light = await penLine(560, 0.15)
+    const hr = await pathRect(hard.id), lr = await pathRect(light.id)
+    ok(hr.bh > 5 && hr.bh > lr.bh * 2 && near(hr.bw, lr.bw, 2) && hard.ink.every((v, i) => i % 3 !== 2 || v === 255) && light.ink.every((v, i) => i % 3 !== 2 || v === 38),
+      `a pen pressed hard draws wider than one pressed lightly, the pressure kept in the points (${JSON.stringify([hr, lr])})`)
+
+    // palm rejection: once a pen is in use, a finger on the canvas pans and never draws
+    const palm = await p.evaluate(async () => {
+      const c = window.bento.canvas, root = c.root, r = root.getBoundingClientRect()
+      c.setTool({ t: 'ink', brush: 'pen' })
+      const cam0 = { ...c.cam }, n0 = window.bento.store.page.shapes.length
+      const ev = (type, x) => root.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 77, pointerType: 'touch', isPrimary: true, clientX: r.left + x, clientY: r.top + 300, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1 }))
+      ev('pointerdown', 500)
+      for (let i = 1; i <= 5; i++) ev('pointermove', 500 - i * 20)
+      ev('pointerup', 400)
+      const out = [c.cam.x - cam0.x, window.bento.store.page.shapes.length - n0]
+      c.setCamera(cam0)
+      return out
+    })
+    ok(near(palm[0], 100, 0.5) && palm[1] === 0, `with a pen in use, a finger drag with the pen in hand pans the canvas and draws nothing (${JSON.stringify(palm)})`)
+
+    // the highlighter: wide, see-through, written on the stroke
+    await p.keyboard.press('m')
+    await along([{ x: 600, y: 700 }, { x: 800, y: 700 }])
+    const hl = (await inks()).at(-1)
+    const hlOp = await p.evaluate((id) => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)?.querySelector('path').getAttribute('opacity'), hl.id)
+    ok(hl.brush === 'highlighter' && hl.sw === 20 && /^#/.test(hl.stroke) && hlOp === '0.4' && (await pathRect(hl.id)).bh > 18, `M takes the highlighter: a wide, see-through stroke (${JSON.stringify([hl.brush, hl.sw, hl.stroke, hlOp])})`)
+
+    // a click selects a stroke on its line, never anywhere in its box
+    await p.keyboard.press('v')
+    await p.mouse.click(...Object.values(await toClient(p, { x: 700, y: 330 })))
+    await frames(p)
+    const onLine = await p.evaluate(() => [...window.bento.store.selection])
+    await p.keyboard.press('Escape')
+    await p.mouse.click(...Object.values(await toClient(p, { x: 620, y: 352 })))
+    await frames(p)
+    const offLine = await p.evaluate(() => [...window.bento.store.selection])
+    ok(isDeepStrictEqual(onLine, [s1.id]) && offLine.length === 0, `a click on the line selects the stroke, one inside its box but off the line does not (${JSON.stringify([onLine, offLine])})`)
+
+    // resizing the box scales the stroke
+    await p.mouse.click(...Object.values(await toClient(p, { x: 700, y: 330 })))
+    await frames(p)
+    const before = await pathRect(s1.id)
+    const d1 = await depth()
+    await drag(p, await toClient(p, { x: s1.x + s1.w, y: s1.y + s1.h }), await toClient(p, { x: s1.x + s1.w + 100, y: s1.y + s1.h + 60 }))
+    const grown = await item(p, s1.id)
+    const after = await pathRect(s1.id)
+    ok(near(grown.w, s1.w + 100, 1) && near(grown.h, s1.h + 60, 1) && JSON.stringify(grown.ink) === JSON.stringify(s1.ink) && near(after.w - before.w, 100, 3) && near(after.h - before.h, 60, 3) && await depth() === d1 + 1,
+      `dragging a corner scales the drawn stroke with its box, points untouched, in one step (${JSON.stringify([before, after])})`)
+    await p.evaluate(() => window.bento.store.undo())
+    await p.keyboard.press('Escape')
+
+    // the eraser takes the strokes it crosses, and only strokes, in one step
+    const n1 = (await items(p)).length
+    await p.keyboard.press('p')
+    await along([{ x: 60, y: 300 }, { x: 60, y: 380 }])
+    await along([{ x: 100, y: 300 }, { x: 100, y: 380 }])
+    await along([{ x: 300, y: 300 }, { x: 300, y: 380 }])
+    const three = (await inks()).slice(-3).map((x) => x.id)
+    const d2 = await depth()
+    await p.keyboard.press('x')
+    const fading = []
+    // across the first two strokes, then down into the rectangle 'c'
+    const c = [await toClient(p, { x: 20, y: 340 }), await toClient(p, { x: 140, y: 350 }), await toClient(p, { x: 70, y: 440 })]
+    await p.mouse.move(c[0].x, c[0].y)
+    await p.mouse.down()
+    for (let k = 1; k < c.length; k++) for (let i = 1; i <= 10; i++) await p.mouse.move(c[k - 1].x + ((c[k].x - c[k - 1].x) * i) / 10, c[k - 1].y + ((c[k].y - c[k - 1].y) * i) / 10)
+    fading.push(...await p.evaluate(() => [...document.querySelectorAll('.d-erasing')].map((n) => n.dataset.id).sort()), await items(p).then((x) => x.length))
+    await p.mouse.up()
+    await frames(p)
+    const left = (await items(p)).map((x) => x.id)
+    ok(!left.includes(three[0]) && !left.includes(three[1]) && left.includes(three[2]) && left.includes('c') && await depth() === d2 + 1 && isDeepStrictEqual(fading, [...three.slice(0, 2).sort(), n1 + 3]),
+      `X erases the two strokes it crossed, not the one it missed or the rectangle under it, in one step, and nothing before release (${JSON.stringify([three, fading])})`)
+    await p.evaluate(() => window.bento.store.undo())
+    ok((await items(p)).length === n1 + 3, 'one undo brings both back')
+
+    // Escape puts a stroke being drawn back: nothing is made
+    await p.keyboard.press('p')
+    const d3 = await depth(), n3 = (await items(p)).length
+    const e0 = await toClient(p, { x: 900, y: 300 })
+    await p.mouse.move(e0.x, e0.y)
+    await p.mouse.down()
+    for (let i = 1; i <= 6; i++) await p.mouse.move(e0.x + i * 10, e0.y + i * 4)
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    ok((await items(p)).length === n3 && await depth() === d3, 'Escape during a stroke leaves nothing behind')
+
+    // a gesture belongs to the page it began on: turning the page while the
+    // pen or the eraser is down (a finger on a page tab, an undone page)
+    // puts it back, and nothing lands on the other page
+    const pageTurn = async (key, from, to) => {
+      await p.keyboard.press(key)
+      const a = await toClient(p, from), b = await toClient(p, to)
+      await p.mouse.move(a.x, a.y)
+      await p.mouse.down()
+      for (let i = 1; i <= 6; i++) await p.mouse.move(a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12)
+      await p.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-turn', name: 'turn', shapes: [] }) }); s.openPage('p-turn') })
+      for (let i = 7; i <= 12; i++) await p.mouse.move(a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12)
+      await p.mouse.up()
+      await frames(p)
+      const there = await p.evaluate(() => window.bento.store.page.shapes.length)
+      const fading = await p.evaluate(() => document.querySelectorAll('.d-erasing').length)
+      await p.evaluate(() => window.bento.store.undo())
+      await p.evaluate(() => window.bento.store.openPage('p-1'))
+      await frames(p)
+      return [there, fading, await p.evaluate(() => window.bento.store.doc.pages.length)]
+    }
+    const n4 = (await items(p)).length, d4 = await depth()
+    const turnPen = await pageTurn('p', { x: 900, y: 300 }, { x: 1000, y: 340 })
+    const crossed = (await inks()).slice(-3, -2)[0]?.id
+    const turnErase = await pageTurn('x', { x: 20, y: 340 }, { x: 140, y: 350 })
+    const kept4 = (await items(p)).map((x) => x.id)
+    ok(isDeepStrictEqual(turnPen, [0, 0, 1]) && isDeepStrictEqual(turnErase, [0, 0, 1]) && kept4.length === n4 && kept4.includes(crossed) && await depth() === d4,
+      `turning the page during a stroke or an eraser drag puts the gesture back: nothing lands on the new page or leaves the old one (${JSON.stringify([turnPen, turnErase, crossed, kept4.length, n4])})`)
+
+    // the lasso takes what it goes round, and hands over to Select
+    await p.keyboard.down('Shift')
+    await p.keyboard.press('V')
+    await p.keyboard.up('Shift')
+    const loop = []
+    for (let i = 0; i <= 24; i++) {
+      // an ellipse around a and b, clear of c and of every stroke
+      const t = (i / 24) * 2 * Math.PI
+      loop.push({ x: 170 + 230 * Math.cos(t), y: 40 + 90 * Math.sin(t) })
+    }
+    const lt = await p.evaluate(() => window.bento.canvas.tool.t)
+    await along(loop, 3)
+    const lassoed = await p.evaluate(() => [[...window.bento.store.selection].sort(), window.bento.canvas.tool.t])
+    ok(lt === 'lasso' && isDeepStrictEqual(lassoed, [['a', 'b'], 'select']), `Shift+V lassos the two shapes it goes round, and nothing else (${JSON.stringify([lt, lassoed])})`)
+
+    // what is saved, exported and opened again keeps the ink
+    const svg = await p.evaluate(() => window.bento.exportSvg())
+    const ds = await p.evaluate((id) => [...document.querySelectorAll('.d-world .d-item')].find((x) => x.dataset.id === id)?.querySelector('path').getAttribute('d'), s1.id)
+    const saved = await p.evaluate(() => window.bento.file())
+    const still = /<div data-bento-preview[\s\S]*?<script data-bento-preview/.exec(saved)?.[0] ?? ''
+    const file = join(dir, 'ink.bento.html')
+    writeFileSync(file, saved)
+    const want = await p.evaluate(() => JSON.stringify(window.bento.doc.pages))
+    const q = await fresh(pathToFileURL(file).href)
+    ok(!!ds && svg.includes(ds) && still.includes(ds) && await q.p.evaluate(() => JSON.stringify(window.bento.doc.pages)) === want && gate(file).code === 0,
+      'the stroke is the same path in the SVG export and the file still, and the saved file opens with every stroke as it was')
+    ok([...requests, ...q.requests].length === 0 && [...errors, ...q.errors].length === 0, `no request and no page error (${JSON.stringify([requests, errors, q.errors])})`)
+    await q.ctx.close()
     await ctx.close()
   }
 } finally {

@@ -335,6 +335,10 @@ export const KINDS: Readonly<Record<string, Kind>> = {
     // the title sits ABOVE the frame, the way a section heading does
     textBox: (w) => ({ x: 2, y: -22, w: Math.max(40, w - 4), h: 20 }),
   }),
+  // ── freehand ink: drawn from its own points (ink.ts), never from `path`,
+  // which is only what an older build would draw it as. Not in the palette:
+  // the pen makes it. No hull, and no connector meets it on purpose.
+  ink: K({ name: msg('Freehand stroke'), w: 120, h: 60, fill: 'none', stroke: INK, sw: 4, path: rect }),
 }
 
 /** What an unknown kind is drawn as. */

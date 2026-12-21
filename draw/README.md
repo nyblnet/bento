@@ -92,6 +92,13 @@ follows. In short:
   it shows: a PNG in an iTXt chunk named `bento/draw`, an SVG in a
   `<metadata>` element (`src/io/embed.ts`). Opening, dropping or pasting it
   adds them back, read as carefully as any file.
+- A freehand stroke is a shape of kind `'ink'` whose points are one flat
+  list of whole numbers, `ink: [x, y, pressure, ...]`, fitted to its box when
+  drawn, so moving or resizing the box moves or scales the stroke.
+  `brush: 'highlighter'` draws it wide and see-through; `stroke` and `sw` are
+  its colour and width. Its outline (`src/ink.ts`) is computed with
+  arithmetic and square roots only, so every engine draws the same bytes.
+  Connectors are not routed around ink.
 
 A small drawing, cut down from the welcome drawing (`src/starter.ts`):
 
@@ -141,6 +148,9 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
 | `src/quick.ts` | Quick-connect: where a shape's arrow (or Ctrl+arrow) puts a connected copy, and where Alt+arrow walks. Pure. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
+| `src/ink.ts` | Freehand ink with no DOM: the stored point list, its simplification, the outline, and hit, eraser and lasso tests. |
+| `src/inktools.ts` | The pen, highlighter, eraser and lasso gestures the canvas hands over to. |
+| `src/inkbar.ts` | The drawing tools' bar: tool, colour and size. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
@@ -170,6 +180,7 @@ node scripts/test-draw-mindmap.ts   # the tree layout and mind-map edits: golden
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
+node scripts/test-draw-ink.ts       # freehand ink: the stored points, the outline, hostile lists
 ```
 
 The browser rigs drive the built file with Playwright, so build first

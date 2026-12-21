@@ -44,8 +44,10 @@ import { snapToGuides, type Snap } from './guides.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
 import { dropBox, linkedShapes, panToShow, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
+import { inkTouches } from './ink.ts'
+import { InkTools, isInkTool, type InkTool } from './inktools.ts'
 
-export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
+export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' } | InkTool
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -156,6 +158,8 @@ export class Canvas {
   small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
+  /** the pen, the highlighter, the eraser and the lasso (inktools.ts) */
+  readonly ink: InkTools
 
   private world: HTMLElement
   private overlay: SVGSVGElement
@@ -210,6 +214,17 @@ export class Canvas {
     this.live.setAttribute('aria-live', 'polite')
     root.append(this.world, this.overlay, this.live)
     host.append(root)
+    this.ink = new InkTools({
+      root, store,
+      zoom: () => this.cam.z,
+      toPage: (x, y) => this.toPage(x, y),
+      toScreen: (p) => this.toScreen(p),
+      query: (b) => this.grid.query(b),
+      item: (id) => this.byId().get(id),
+      routeOf: (e) => this.routeOf(e),
+      node: (id) => this.nodes.get(id),
+      select: () => this.setTool({ t: 'select' }),
+    })
 
     root.addEventListener('pointerdown', (e) => this.onDown(e))
     root.addEventListener('pointermove', (e) => this.onMove(e))
@@ -315,6 +330,7 @@ export class Canvas {
     this.world.classList.toggle('d-far', z < 0.2)
     this.queueCull()
     this.paintOverlay()
+    this.ink.paint()
     this.placeEditor()
     this.hooks.onCamera(this.cam)
   }
@@ -372,6 +388,8 @@ export class Canvas {
     this.grid.clear()
     this.z.clear()
     this.drag = null
+    // a stroke, an eraser drag or a lasso belongs to the page it began on
+    this.ink.cancel()
     this.ghost = null
     this.hover = null
     this.way = null
@@ -558,6 +576,8 @@ export class Canvas {
       return inside && !deep
     }
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
+    // a stroke is hit on its line, never anywhere in its box
+    if (s.kind === 'ink') return inkTouches(s, { x, y }, { x, y }, tol)
     const look = lookOf(s)
     if (look.fill !== 'none' && look.fill !== 'transparent') return true
     if (s.kind === 'text' || s.text) return true
@@ -680,11 +700,11 @@ export class Canvas {
           this.handles.push({ k: 'rotate', x: grip.x, y: grip.y })
           out += `<line class="d-h-arm" x1="${edge.x}" y1="${edge.y}" x2="${grip.x}" y2="${grip.y}"/><circle class="d-h d-h-rotate" cx="${grip.x}" cy="${grip.y}" r="5.5"/>`
         }
-        if (one.kind !== 'text') out += this.connectHandles(one)
+        if (one.kind !== 'text' && one.kind !== 'ink') out += this.connectHandles(one)
       }
     } else if (!sel.size && this.hover && editable && !this.drag) {
       const s = shapeOf(page, this.hover)
-      if (s && !s.locked && s.kind !== 'frame' && s.kind !== 'text') out += this.connectHandles(s)
+      if (s && !s.locked && s.kind !== 'frame' && s.kind !== 'text' && s.kind !== 'ink') out += this.connectHandles(s)
     }
     if (this.drag?.k === 'marquee') {
       const a = this.toScreen(this.drag.a), b = this.toScreen(this.drag.b)
@@ -892,6 +912,7 @@ export class Canvas {
 
   setTool(tool: Tool): void {
     this.tool = tool
+    this.ink.toolChanged(tool)
     this.setCursor()
     this.paintOverlay()
     this.hooks.onTool(tool)
@@ -900,7 +921,7 @@ export class Canvas {
   private setCursor(): void {
     const c = this.drag?.k === 'pan' ? 'grabbing'
       : this.spaceDown || this.tool.t === 'pan' ? 'grab'
-        : this.tool.t === 'place' || this.tool.t === 'edge' ? 'crosshair' : ''
+        : this.tool.t === 'place' || this.tool.t === 'edge' || isInkTool(this.tool) ? 'crosshair' : ''
     this.root.style.cursor = c
   }
 
@@ -943,6 +964,9 @@ export class Canvas {
       this.setCursor()
       return
     }
+    const inked = this.ink.down(e, this.tool, p)
+    if (inked === 'pan') { this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }; this.setCursor(); return }
+    if (inked) return
     if (e.button !== 0) return
     const ro = this.store.readOnly
 
@@ -1060,7 +1084,7 @@ export class Canvas {
    *  side, when the point is near that side's middle), else a free point. */
   private endAt(p: Pt, skipEl: string | null): End {
     const it = this.hit(p, { shapesOnly: true })
-    const s = it && isShape(it) && it.kind !== 'text' && it.id !== skipEl ? it : null
+    const s = it && isShape(it) && it.kind !== 'text' && it.kind !== 'ink' && it.id !== skipEl ? it : null
     const free: End = { x: snapV(p.x, this.snap), y: snapV(p.y, this.snap) }
     if (!s) { this.target = null; return free }
     this.target = s.id
@@ -1087,6 +1111,7 @@ export class Canvas {
       this.setCamera({ x: d.at.x - (a.x + b.x) / 2 / z, y: d.at.y - (a.y + b.y) / 2 / z, z })
       return
     }
+    if (this.ink.move(e, this.tool)) return
     if (!d) {
       if (e.pointerType === 'touch') return
       // hovering a shape offers its connect dots
@@ -1224,6 +1249,7 @@ export class Canvas {
   private onUp(e: PointerEvent): void {
     const d = this.drag
     this.touches.delete(e.pointerId)
+    if (this.ink.up(e)) { try { this.root.releasePointerCapture(e.pointerId) } catch { /* not captured */ } return }
     // a pinch ends with its first finger; the other one starts nothing
     if (d && d.k !== 'pinch' && e.pointerType === 'touch' && this.touches.size) return
     this.drag = null
@@ -1309,6 +1335,7 @@ export class Canvas {
     this.ghost = null
     this.target = null
     this.snapped = null
+    this.ink.cancel()
     if (d?.k === 'move') { this.restore(d.orig); this.refresh(new Set(d.orig.keys())) }
     if (d?.k === 'resize') { const s = shapeOf(this.page, d.id); if (s) { Object.assign(s, d.orig); this.refresh(new Set([s.id])) } }
     if (d?.k === 'rotate' || d?.k === 'way') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
@@ -1341,7 +1368,8 @@ export class Canvas {
   editText(id: string): void {
     this.closeEditor(true)
     const it = itemOf(this.page, id)
-    if (!it || this.store.readOnly || it.locked) return
+    // a stroke has no words to edit
+    if (!it || this.store.readOnly || it.locked || it.kind === 'ink') return
     const ta = document.createElement('textarea')
     ta.className = 'd-edit'
     ta.value = it.text ?? ''
@@ -1738,7 +1766,7 @@ export class Canvas {
     // that the menus, the palette and the ? sheet say what it does.
     if (key === ' ') { this.spaceDown = true; this.setCursor(); done(); return }
     if (key === 'Escape') {
-      if (this.drag) this.cancelDrag()
+      if (this.drag || this.ink.busy) this.cancelDrag()
       else if (this.tool.t !== 'select') this.setTool({ t: 'select' })
       else if (this.activeWay()) this.setWay(null)
       else this.store.select([])

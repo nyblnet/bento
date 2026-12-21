@@ -40,6 +40,8 @@
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save, on the document, a page and an item.
 
+import { cleanInk } from './ink.ts'
+
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
 /** The newest routing rules this build can draw (router.ts, router2.ts). */
@@ -89,6 +91,11 @@ export interface Shape extends ItemBase {
   h: number
   /** degrees, clockwise, about the box centre */
   rot?: number
+  /** kind 'ink' only: the stroke's points, x, y, pressure, fitted to the box
+   *  when drawn (ink.ts) */
+  ink?: number[]
+  /** kind 'ink' only: 'highlighter', or absent for a pen */
+  brush?: string
 }
 
 /**
@@ -305,6 +312,15 @@ export function parseDoc(text: string): ParseResult {
           sh[k] = clampN(sh[k], 1, LIMIT)
         }
         if (sh.rot !== undefined && !num(sh.rot)) delete sh.rot
+        if (sh.kind === 'ink' && sh.ink !== undefined) {
+          // a stroke's points are bounded and whole, so drawing one cannot hang
+          const ink = cleanInk(sh.ink)
+          if (ink !== sh.ink) {
+            if (ink) sh.ink = ink
+            else delete sh.ink
+            repaired.push(`item ${pi}/${si} ink`)
+          }
+        }
       }
       items.push(it)
     })
