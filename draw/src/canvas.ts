@@ -660,11 +660,11 @@ export class Canvas {
       const a = this.toScreen(this.drag.a), b = this.toScreen(this.drag.b)
       out += `<rect class="d-marquee" x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`
     }
-    out += this.quickPreview()
     if (this.ghost) {
       const pts = this.ghost.routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
       out += `<polyline class="d-ghost" points="${pts}"/>`
     }
+    out += this.quickPreview()
     // every number above is computed here; no text from the drawing is in it
     this.overlay.innerHTML = out
   }
