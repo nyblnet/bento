@@ -456,14 +456,38 @@ export function decimal(text: string, radix: number): Num {
 }
 
 /** ROMAN, the classic form (Excel's form 0): 499 is CDXCIX. */
-export function roman(n: number): Num | string {
+export function roman(n: number, form = 0): Num | string {
   n = Math.trunc(n)
+  form = Math.trunc(form)
   if (n < 0 || n > 3999) return { e: '#VALUE!', why: 'ROMAN writes 0 to 3999' }
-  const table: Array<[number, string]> = [
-    [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
-    [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
-  ]
+  if (form < 0 || form > 4) return { e: '#VALUE!', why: 'ROMAN\'s form is 0 (classic) to 4 (simplified)' }
+  // Excel's concise forms: where the classic numeral writes a "4" or "9"
+  // pair (CD, XC, IX, ...), each step of `form` lets the subtracted letter
+  // reach one place further down (CDXCIX -> LDVLIV -> XDIX -> VDIV -> ID),
+  // as long as what it reaches still fits. The walk is the one LibreOffice
+  // uses to match Excel numeral for numeral.
+  const chars = ['M', 'D', 'C', 'L', 'X', 'V', 'I']
+  const vals = [1000, 500, 100, 50, 10, 5, 1]
+  const last = vals.length - 1
   let out = ''
-  for (const [v, s] of table) while (n >= v) { out += s; n -= v }
+  for (let i = 0; i <= last / 2; i++) {
+    let idx = 2 * i
+    const digit = Math.floor(n / vals[idx])
+    if (digit % 5 === 4) {
+      const idx2 = digit === 4 ? idx - 1 : idx - 2
+      let steps = 0
+      while (steps < form && idx < last) {
+        steps++
+        if (vals[idx2] - vals[idx + 1] <= n) idx++
+        else steps = form
+      }
+      out += chars[idx] + chars[idx2]
+      n = n + vals[idx] - vals[idx2]
+    } else {
+      if (digit > 4) out += chars[idx - 1]
+      out += chars[idx].repeat(digit % 5)
+      n %= vals[idx]
+    }
+  }
   return out
 }

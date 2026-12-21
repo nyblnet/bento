@@ -2050,14 +2050,20 @@ Object.assign(SCALAR, {
     const r = num(a[1] ?? null); if (isErr(r)) return r
     return fin(decimal(str(a[0]), r))
   },
-  /** `ROMAN(number)` — the classic form only; Excel's concise forms 1–4 are refused, not approximated. */
+  /**
+   * `ROMAN(number, [form])` — form 0 (or TRUE, or omitted) is classic, 1–3
+   * progressively more concise, 4 (or FALSE) simplified: ROMAN(499,4) = "ID".
+   * A logical is read as Excel reads it, not as a number: FALSE is form 4.
+   */
   ROMAN: (a: Cell[]) => {
     const n = num(a[0]); if (isErr(n)) return n
-    if (a[1] !== undefined) {
-      const f = num(a[1]); if (isErr(f)) return f
-      if (f !== 0 && a[1] !== true) return ERR.value('dash writes the classic form of ROMAN (form 0); the concise forms 1–4 are not built yet')
+    let f = 0
+    if (a[1] === false) f = 4
+    else if (a[1] !== undefined && a[1] !== null && a[1] !== true) {
+      const v = num(a[1]); if (isErr(v)) return v
+      f = v
     }
-    return fin(roman(n))
+    return fin(roman(n, f))
   },
   /** `NUMBERVALUE(text, [decimal_separator], [group_separator])` — locale-free number reading. */
   NUMBERVALUE: (a: Cell[]) => {
