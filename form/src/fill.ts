@@ -24,8 +24,9 @@ import {
   ITEM_TYPES, MAX_TEXT_ANSWER, OTHER_ID, otherKey, readAnswer,
   type Answer, type Answers, type Item, type MatrixAnswer, type Page,
 } from './model.ts'
-import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
-import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
+import { cleanAnswers, hasOther, ratingMax, scaleRange, score, validate, visibleIds } from './logic.ts'
+import { reviewList } from './quizreport.ts'
+import type { FillOpts, ItemScore, Problem, Submitted, Unmount } from './contract.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -989,7 +990,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     if (busy) return
     if (!check('all')) return
     const clean = cleanAnswers(doc, answers)
-    if (o.preview) { showPreviewDone(); return }
+    if (o.preview) { showPreviewDone(clean); return }
     busy = true
     if (submitBtn) submitBtn.disabled = true
     try {
@@ -1017,7 +1018,16 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
 
   // ───────────────────────────────────────────────────────────── afterwards
 
-  function showPreviewDone(): void {
+  /** A practice quiz, question by question (quizreport.ts): the score's
+   *  detail, after the score line. Nothing when this copy grades nothing. */
+  function quizReview(review: { answers: Answers; per: Record<string, ItemScore> } | undefined): HTMLElement[] {
+    if (!review || !Object.keys(review.per).length) return []
+    const list = reviewList(doc, review.answers, review.per)
+    list.dataset.quizReview = ''
+    return [h('h2', 'fm-quiz-h', t('Question by question')), list]
+  }
+
+  function showPreviewDone(clean: Answers): void {
     const box = h('div', 'fm-fill-done')
     const head = h('h1', 'fm-fill-title', doc.settings?.confirm?.trim() || t('Your answers are sealed.'))
     head.dir = 'auto'
@@ -1025,7 +1035,14 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     const again = h('button', 'fm-btn', t('Start over'))
     again.type = 'button'
     again.addEventListener('click', startOver)
-    box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')), again)
+    box.append(head, h('p', 'fm-fill-mode', t('This is a preview. Nothing was sealed or saved.')))
+    // the preview holds what a respondent would: a key only when it travels
+    const s = score(doc, clean)
+    if (s) {
+      box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.got, max: s.max })),
+        ...quizReview({ answers: clean, per: s.per }))
+    }
+    box.append(again)
     host.replaceChildren(box)
     head.focus()
   }
@@ -1111,6 +1128,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     receipt.append(t('Receipt:'), ' ', h('code', undefined, s.rid))
     box.append(receipt)
     if (s.score) box.append(h('p', 'fm-fill-score', t('You scored {got} of {max}', { got: s.score.got, max: s.score.max })))
+    const review = quizReview(s.review)
 
     // This version has no server: the sealed response travels back by hand.
     box.append(h('h2', 'fm-fill-page', t('One more step')))
@@ -1155,7 +1173,7 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     acts.append(save, copy)
     const more = h('div', 'fm-fill-nav')
     more.append(again)
-    box.append(acts, status, details, more)
+    box.append(acts, status, details, ...review, more)
     host.replaceChildren(box)
     head.focus()
   }

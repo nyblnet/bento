@@ -19,7 +19,7 @@
 import { t } from './i18n.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER,
-  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
+  KEY_FIELDS, MAX_FEEDBACK, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
   type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
@@ -96,7 +96,7 @@ function retype(item: Item, type: ItemType): void {
   if (type !== 'scale' && type !== 'rating') { delete item.minLabel; delete item.maxLabel }
   if (type !== 'text' && type !== 'paragraph') delete item.maxLength
   if (type === 'note') delete item.required
-  if (!GRADED.includes(type)) { delete item.points; delete item.correct }
+  if (!GRADED.includes(type)) for (const k of KEY_FIELDS) delete item[k]
 }
 
 /** A copy under fresh ids (rule 3): it is a new question, and its answers
@@ -658,7 +658,21 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       }))
       box.append(field(t('Accepted answers (comma separated)'), accepted))
     }
+    box.append(...feedbackFields(item))
     return box
+  }
+
+  /** What the person answering is told, right or wrong. It travels with the
+   *  key: on the done page of a practice quiz, in a graded quiz's score report. */
+  function feedbackFields(item: Item): HTMLElement[] {
+    return (['feedbackRight', 'feedbackWrong'] as const).map((k) => {
+      const ta = textArea(`${item.id}|${k}`, item[k] ?? '', (v) => edit(() => {
+        if (v.trim()) item[k] = v
+        else delete item[k]
+      }))
+      ta.maxLength = MAX_FEEDBACK
+      return field(k === 'feedbackRight' ? t('Feedback when right') : t('Feedback when wrong'), ta, 'fm-build-feedback')
+    })
   }
 
   function card(page: Page, idx: number, order: Item[], upTo: number, lastOfAll: boolean, firstOfAll: boolean, full: boolean): HTMLElement {

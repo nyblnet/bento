@@ -458,5 +458,26 @@ H('new types: lint')
   ])) === 'a:fewOptions b:fewOptions c:noRows d:fewOptions d:noRows i:noLabel', 'fewOptions for a ranking or a grid with under two options; noRows for a grid with none; noLabel for a consent with no statement')
 }
 
+H('score: per item detail carries the feedback for its outcome')
+{
+  const d = one([
+    { id: 'c', type: 'choice', label: 'Pick', options: opts('a', 'b'), correct: ['a'], points: 2, feedbackRight: '  Well done.  ', feedbackWrong: 'It was a.' },
+    { id: 't', type: 'text', label: 'Say', correct: ['yes'], feedbackRight: 'Only right text' },
+    { id: 'n', type: 'number', label: 'N', correct: ['3'], feedbackWrong: '   ' },
+    { id: 'u', type: 'text', label: 'Ungraded', feedbackRight: 'never used' },
+  ], { quiz: { on: true } })
+  const right = score(d, A({ c: 'a', t: 'YES', n: 3, u: 'x' }))!
+  ok(right.per.c.right && right.per.c.feedback === 'Well done.', 'right: feedbackRight, trimmed')
+  ok(right.per.t.feedback === 'Only right text', 'right text answer: its feedbackRight')
+  ok(!Object.hasOwn(right.per.n, 'feedback'), 'blank feedback is no feedback')
+  ok(!Object.hasOwn(right.per, 'u'), 'an item with no key is not graded, whatever feedback it holds')
+  const wrong = score(d, A({ c: 'b', t: 'no' }))!
+  ok(!wrong.per.c.right && wrong.per.c.feedback === 'It was a.' && wrong.per.c.got === 0 && wrong.per.c.max === 2, 'wrong: feedbackWrong, with the points it was worth')
+  ok(!Object.hasOwn(wrong.per.t, 'feedback'), 'wrong with only a feedbackRight written: no feedback')
+  ok(!wrong.per.n.right && !Object.hasOwn(wrong.per.n, 'feedback'), 'unanswered counts as wrong, and gets no blank feedback')
+  const odd = one([{ id: 'c', type: 'choice', label: 'Pick', options: opts('a', 'b'), correct: ['a'], feedbackRight: 7 as unknown as string }], { quiz: { on: true } })
+  ok(!Object.hasOwn(score(odd, A({ c: 'a' }))!.per.c, 'feedback'), 'a feedback that is not text is never handed on')
+}
+
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
 process.exit(failures ? 1 : 0)

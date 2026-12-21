@@ -46,6 +46,13 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. a quiz, question by question: the builder's feedback fields; a practice
+//      quiz answered by keyboard on a phone shows the score, then each graded
+//      question right or wrong (a mark and a word), the answer, the right
+//      answer and the author's feedback, as inert text; a graded quiz's copy
+//      carries no feedback; the owner's summary names the most missed question;
+//      a response's score report opens as a modal and saves as a static file
+//      with no script that holds that response alone, and opens on its own.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1195,6 +1202,184 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. a quiz, question by question: practice feedback and score reports
+  {
+    const qctx = await newContext()
+    const qo = await qctx.newPage()
+    watch(qo, 'quiz owner')
+    await qo.goto(SHELL)
+    await qo.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const RIGHT_FB = 'Bravo <img src=x onerror="window.__pwned=1">'
+    const WRONG_FB = 'Paris is the capital. <script>window.__pwned=2</script>'
+    const quizDoc = (feedback) => ({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000071a5', title: 'Quiz <i>night</i>',
+      quiz: { on: true, feedback },
+      pages: [{ id: 'p1', items: [
+        { id: 'qz-name', type: 'text', label: 'Your name' },
+        { id: 'qz-cap', type: 'choice', label: 'Capital of France', options: [{ id: 'o-paris', label: 'Paris' }, { id: 'o-lyon', label: 'Lyon' }],
+          correct: ['o-paris'], points: 2, feedbackRight: RIGHT_FB, feedbackWrong: WRONG_FB },
+        { id: 'qz-sum', type: 'text', label: '2 + 2', correct: ['4'] },
+      ] }],
+    })
+    const loaded = await qo.evaluate((d) => window.bento.loadDoc({ ...d, collect: { ...window.bento.doc.collect } }), quizDoc(true))
+    // the builder path: the wrong-answer feedback of "2 + 2" is typed into its field
+    const fbField = qo.locator('[data-builder] [data-item="qz-sum"] label.fm-build-feedback', { hasText: 'Feedback when wrong' }).locator('textarea')
+    await fbField.fill('Count again.', { timeout: 3000 }).catch(() => {})
+    const built = await qo.evaluate(() => ({
+      fields: document.querySelectorAll('[data-builder] .fm-build-feedback textarea').length,
+      sum: window.bento.doc.pages[0].items[2].feedbackWrong,
+    }))
+    ok(loaded === true && built.fields === 6 && built.sum === 'Count again.',
+      `a quiz's builder offers right / wrong feedback on every graded question, and typing there sets it (${JSON.stringify(built)})`)
+
+    // practice: the key and the feedback travel; answered on a phone, by keyboard alone
+    const practiceFile = join(tmp, 'quiz-practice.bento.html')
+    writeFileSync(practiceFile, await qo.evaluate(() => window.bento.serializeCopy()))
+    const phone = await qctx.newPage()
+    await phone.setViewportSize({ width: 390, height: 844 })
+    watch(phone, 'quiz practice (phone)')
+    await phone.goto(pathToFileURL(practiceFile).href)
+    await phone.waitForFunction(() => window.bento?.doc)
+    await phone.locator('[data-item="qz-name"] input').focus()
+    await phone.keyboard.type('Pat')
+    await phone.keyboard.press('Tab') // the first radio, Paris
+    await phone.keyboard.press('Space')
+    await phone.keyboard.press('Tab') // "Clear answer"
+    await phone.keyboard.press('Tab')
+    await phone.keyboard.type('5')
+    await phone.keyboard.press('Enter')
+    await phone.waitForSelector('[data-quiz-review]', { timeout: 5000 }).catch(() => {})
+    const practice = await phone.evaluate(() => {
+      const li = (id) => document.querySelector(`[data-quiz-review] [data-item="${id}"]`)
+      const text = (el, sel) => el?.querySelector(sel)?.textContent ?? null
+      const cap = li('qz-cap'), sum = li('qz-sum')
+      return {
+        score: document.querySelector('.fm-fill-score')?.textContent ?? '',
+        items: document.querySelectorAll('[data-quiz-review] > li').length,
+        code: !!document.querySelector('[data-response-code]'),
+        cap: { right: cap?.dataset.right, mark: text(cap, '.fm-quiz-mark'), word: text(cap, '.fm-quiz-word'), pts: text(cap, '.fm-quiz-pts'), given: text(cap, '.fm-quiz-given dd'), want: text(cap, '.fm-quiz-want dd'), fb: text(cap, '.fm-quiz-feedback') },
+        sum: { right: sum?.dataset.right, mark: text(sum, '.fm-quiz-mark'), word: text(sum, '.fm-quiz-word'), given: text(sum, '.fm-quiz-given dd'), want: text(sum, '.fm-quiz-want dd'), fb: text(sum, '.fm-quiz-feedback') },
+        markup: document.querySelectorAll('.fm-fill-done img, .fm-fill-done script, .fm-fill-done i').length,
+        pwned: window.__pwned ?? null,
+        wide: document.documentElement.scrollWidth,
+      }
+    })
+    ok(practice.score === 'You scored 2 of 3' && practice.items === 2 && practice.code,
+      `a practice quiz's done page shows the score, then each graded question, and still hands back the response (${JSON.stringify({ score: practice.score, items: practice.items })})`)
+    ok(practice.cap.right === 'true' && practice.cap.mark === '\u2713' && practice.cap.word === 'Right' && practice.cap.pts === 'Points: 2 of 2'
+      && practice.cap.given === 'Paris' && practice.cap.want === null && practice.cap.fb === RIGHT_FB,
+    `a right answer: a mark and the word "Right", its points, the answer, and the right-answer feedback as text (${JSON.stringify(practice.cap)})`)
+    ok(practice.sum.right === 'false' && practice.sum.mark === '\u2717' && practice.sum.word === 'Wrong' && practice.sum.given === '5'
+      && practice.sum.want === '4' && practice.sum.fb === 'Count again.',
+    `a wrong answer: a mark and the word "Wrong", the answer given, the right answer, and the wrong-answer feedback (${JSON.stringify(practice.sum)})`)
+    ok(practice.markup === 0 && practice.pwned === null && practice.wide <= 390,
+      `markup in the feedback is inert text, and the review fits a 390px phone (${JSON.stringify({ markup: practice.markup, pwned: practice.pwned, wide: practice.wide })})`)
+    if (process.env.FORM_SHOTS && practice.items) {
+      await phone.locator('[data-quiz-review]').scrollIntoViewIfNeeded()
+      await phone.screenshot({ path: join(process.env.FORM_SHOTS, 'quizfeedback-practice-phone.png'), fullPage: true })
+    }
+    await phone.close()
+
+    // graded: neither the key nor the feedback leaves; two people answer
+    await qo.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.quiz.feedback = false; return window.bento.loadDoc(d) })
+    const gradedHtml = await qo.evaluate(() => window.bento.serializeCopy())
+    ok(!gradedHtml.includes('Bravo') && !gradedHtml.includes('Paris is the capital') && !gradedHtml.includes('Count again') && !gradedHtml.includes('feedbackWrong'),
+      'a graded quiz\'s form copy carries no feedback text')
+    const gradedFile = join(tmp, 'quiz-graded.bento.html')
+    writeFileSync(gradedFile, gradedHtml)
+    const take = async (name, cap, sum) => {
+      const p = await qctx.newPage()
+      watch(p, `quiz graded ${name}`)
+      await p.goto(pathToFileURL(gradedFile).href)
+      await p.waitForFunction(() => window.bento?.doc)
+      await p.locator('[data-item="qz-name"] input').fill(name)
+      await p.locator('[data-item="qz-cap"] label', { hasText: cap }).click()
+      await p.locator('[data-item="qz-sum"] input').fill(sum)
+      await p.locator('[data-fill] button[type="submit"]').click()
+      await p.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+      const out = await p.evaluate(() => ({ code: document.querySelector('[data-response-code]')?.value ?? '', review: document.querySelectorAll('[data-quiz-review], .fm-fill-score').length }))
+      await p.close()
+      return out
+    }
+    const alpha = await take('Respondent-Alpha <b>x</b>', 'Lyon', '4')
+    const bravo = await take('Respondent-Bravo', 'Paris', '4')
+    ok(alpha.review === 0 && bravo.review === 0, 'a graded quiz\'s done page shows no score and no review: the key is not in that copy')
+    const imp = await qo.evaluate((c) => window.bento.importResponses(c), [alpha.code, bravo.code])
+    ok(imp.added === 2, `the owner imports both (${JSON.stringify(imp)})`)
+
+    // the summary: how often each graded question was right, worst first
+    await qo.locator('[data-tab="results"]').click()
+    await qo.waitForSelector('[data-results]')
+    const sum = await qo.evaluate(() => ({
+      missed: [...document.querySelectorAll('[data-most-missed] li')].map((li) => li.textContent),
+      rates: [...document.querySelectorAll('.fm-quiz-rate')].map((p) => p.textContent),
+    }))
+    ok(JSON.stringify(sum.missed) === JSON.stringify(['Capital of France 50% right (1 of 2)'])
+      && JSON.stringify(sum.rates) === JSON.stringify(['50% answered correctly (1 of 2)', '100% answered correctly (2 of 2)']),
+    `the summary names the most missed question and says under each graded one how often it was right (${JSON.stringify(sum)})`)
+
+    // the responses: a score report per response, by keyboard
+    await qo.locator('.fm-res-tab', { hasText: 'Responses' }).click()
+    const row = qo.locator('.fm-res-table tbody tr', { hasText: 'Respondent-Alpha' })
+    const repBtn = row.locator('.fm-res-report')
+    ok(await repBtn.count() === 1 && /^Score report for the response submitted /.test(await repBtn.getAttribute('aria-label') ?? ''),
+      'each graded response has a "Score report…" button, named for its row')
+    await repBtn.focus({ timeout: 3000 }).catch(() => {})
+    await qo.keyboard.press('Enter')
+    await qo.waitForSelector('[data-score-report]', { timeout: 3000 }).catch(() => {})
+    const dlg = await qo.evaluate(() => {
+      const r = document.querySelector('[data-score-report]')
+      return {
+        modal: r?.closest('[role="dialog"]')?.getAttribute('aria-modal') ?? null,
+        text: r?.textContent ?? '',
+        items: r?.querySelectorAll('.fm-quiz-item').length ?? 0,
+        wrong: r?.querySelector('[data-item="qz-cap"]')?.dataset.right ?? null,
+        fb: r?.querySelector('[data-item="qz-cap"] .fm-quiz-feedback')?.textContent ?? null,
+        markup: r?.querySelectorAll('script, img, b').length ?? -1,
+        focus: !!document.activeElement?.closest('[role="dialog"]'),
+      }
+    })
+    ok(dlg.modal === 'true' && dlg.focus && dlg.items === 3 && dlg.wrong === 'false' && dlg.fb === WRONG_FB && dlg.text.includes('Score: 1 of 3 (33%)')
+      && dlg.text.includes('Respondent-Alpha <b>x</b>') && !dlg.text.includes('Respondent-Bravo') && dlg.markup === 0,
+    `the report opens as a modal holding that response alone: every question, right or wrong, the points and the feedback as text (${JSON.stringify({ ...dlg, text: dlg.text.slice(0, 80) })})`)
+    if (process.env.FORM_SHOTS) await qo.screenshot({ path: join(process.env.FORM_SHOTS, 'quizfeedback-report-dialog.png') })
+    const dl = qo.waitForEvent('download', { timeout: 5000 }).catch(() => null)
+    await qo.locator('[data-report-save]').focus({ timeout: 3000 }).catch(() => {})
+    await qo.keyboard.press('Enter')
+    const download = await dl
+    const bytes = download ? readFileSync(await download.path(), 'utf8') : ''
+    ok(!!download && /score report .*\.html$/.test(download.suggestedFilename()) && /^<!doctype html>/i.test(bytes)
+      && !/<script/i.test(bytes) && !/\son[a-z]+\s*=/i.test(bytes) && !/<img/i.test(bytes)
+      && bytes.includes(`content="default-src 'none'; style-src 'unsafe-inline'`),
+    `"Save score report" downloads a static HTML file: no script, no handler, no image, a CSP that forbids them (${download?.suggestedFilename()}, ${bytes.length} bytes)`)
+    ok(bytes.includes('Respondent-Alpha &lt;b&gt;x&lt;/b&gt;') && !bytes.includes('Respondent-Bravo') && bytes.includes('Paris is the capital. &lt;script&gt;')
+      && bytes.includes('Quiz &lt;i&gt;night&lt;/i&gt;') && !bytes.includes(key.priv ?? '\u0000'),
+    'the file holds this response alone, every author and respondent text escaped')
+    await qo.keyboard.press('Escape')
+    ok(await qo.locator('[data-score-report]').count() === 0 && await qo.evaluate(() => document.activeElement?.classList.contains('fm-res-report')),
+      'Escape closes the report and puts focus back on its button')
+
+    // the saved file, opened on its own: it renders, runs nothing, asks for nothing
+    const sheetFile = join(tmp, 'score-report.html')
+    writeFileSync(sheetFile, bytes)
+    const sheet = await qctx.newPage()
+    await sheet.setViewportSize({ width: 390, height: 844 })
+    watch(sheet, 'score report file')
+    await sheet.goto(pathToFileURL(sheetFile).href)
+    const opened = await sheet.evaluate(() => ({
+      scripts: document.scripts.length, pwned: window.__pwned ?? null,
+      title: document.title, items: document.querySelectorAll('.fm-quiz-item').length,
+      verdicts: [...document.querySelectorAll('.fm-quiz-word')].map((e) => e.textContent),
+      wide: document.documentElement.scrollWidth,
+    }))
+    ok(opened.scripts === 0 && opened.pwned === null && opened.title === 'Score report · Quiz <i>night</i>' && opened.items === 3
+      && JSON.stringify(opened.verdicts) === '["Wrong","Right"]' && opened.wide <= 390,
+    `the saved report opens anywhere as a plain page that fits a phone (${JSON.stringify(opened)})`)
+    if (process.env.FORM_SHOTS) await sheet.screenshot({ path: join(process.env.FORM_SHOTS, 'quizfeedback-report-file.png'), fullPage: true })
+    await sheet.close()
+    await qo.close()
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

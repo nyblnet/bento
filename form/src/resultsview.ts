@@ -17,11 +17,12 @@
 //   4. NEVER COLOUR ALONE: every bar carries its count and its share as text.
 
 import { t } from './i18n.ts'
-import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, type Item, type Response } from './model.ts'
+import { OTHER_ID, formRev, questions, responseList, type Item, type Response } from './model.ts'
 import { counted, summarize } from './results.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
-import { cleanAnswer, otherText } from './logic.ts'
-import type { ImportReport, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
+import { answerText } from './quizreport.ts'
+import { mostMissed, openScoreReport, rightRates, rightRateLine, type RightRate } from './quizresults.ts'
+import type { ImportReport, ItemScore, ItemSummary, OptionCount, ResultsOpts, Unmount } from './contract.ts'
 
 const TEXTS_SHOWN = 50
 /** A collector file holds thousands of responses and the shell around them;
@@ -39,36 +40,6 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: s
 }
 
 const fmt = (n: number): string => n.toLocaleString(undefined, { maximumFractionDigits: 2 })
-
-function answerText(item: Item, r: Response): string {
-  const all: unknown = r.answers
-  if (!all || typeof all !== 'object' || !Object.hasOwn(all, item.id)) return ''
-  const a: unknown = (all as Record<string, unknown>)[item.id]
-  const one = (v: unknown): string => {
-    if (OPTION_TYPES.includes(item.type) && v === OTHER_ID) {
-      const text = otherText(item, all)
-      return text === undefined ? t('Other') : t('Other: {text}', { text })
-    }
-    return OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
-  }
-  if (item.type === 'yesno' || item.type === 'consent') return a === 'yes' ? t('Yes') : a === 'no' ? t('No') : ''
-  if (item.type === 'ranking') {
-    // an order that is not a full one is not an answer (logic.ts), so it is not shown as one
-    const order = cleanAnswer(item, a)
-    return Array.isArray(order) ? order.map((id, i) => `${i + 1}. ${optionLabel(item, id)}`).join('\n') : ''
-  }
-  if (item.type === 'matrix') {
-    const grid = cleanAnswer(item, a)
-    if (!grid || typeof grid !== 'object' || Array.isArray(grid)) return ''
-    return (item.rows ?? []).filter((row) => Object.hasOwn(grid, row.id)).map((row) => {
-      const x = grid[row.id]
-      return `${row.label}: ${(Array.isArray(x) ? x : [x]).map((id) => optionLabel(item, id)).join(', ')}`
-    }).join('\n')
-  }
-  if (Array.isArray(a)) return a.map(one).join(', ')
-  if (typeof a === 'string' || typeof a === 'number') return one(a)
-  return ''
-}
 
 export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
   const store = o.store
@@ -307,11 +278,13 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     return list
   }
 
-  function summarySection(s: ItemSummary): HTMLElement {
+  function summarySection(s: ItemSummary, rates?: Map<string, RightRate>): HTMLElement {
     const sec = h('section', 'fm-res-q')
     const head = h('h3', 'fm-res-q-h', s.item.label.trim() || t('Untitled question'))
     head.dir = 'auto'
     sec.append(head, h('p', 'fm-res-dim', t('{n} answered', { n: s.answered })))
+    const rate = rates?.get(s.item.id)
+    if (rate) sec.append(rightRateLine(rate))
     if (!s.answered) return sec
 
     if (typeof s.mean === 'number') {
@@ -382,7 +355,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     return sec
   }
 
-  const scoreOf = (r: Response): { got: number; max: number } | null => {
+  const scoreOf = (r: Response): { got: number; max: number; per?: Record<string, ItemScore> } | null => {
     try { return o.scoreOf(r) } catch { return null }
   }
 
@@ -402,7 +375,10 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
         out.push(h('p', 'fm-res-score', t('Average score: {got} of {max}', { got: fmt(got), max: fmt(max) })))
       }
     }
-    for (const s of summarize(doc)) out.push(summarySection(s))
+    const rates = doc.quiz?.on ? rightRates(rs.map(scoreOf)) : undefined
+    const missed = rates ? mostMissed(doc, rates) : null
+    if (missed) out.push(missed)
+    for (const s of summarize(doc)) out.push(summarySection(s, rates))
     return out
   }
 
@@ -442,13 +418,26 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       th.scope = 'row'
       tr.append(th)
       for (const q of qs) {
-        const td = h('td', undefined, answerText(q, r))
+        const td = h('td', undefined, answerText(q, r.answers))
         td.dir = 'auto'
         tr.append(td)
       }
       if (scores.size) {
         const s = scores.get(r.rid)
-        tr.append(h('td', undefined, s ? t('{got} of {max}', { got: fmt(s.got), max: fmt(s.max) }) : ''))
+        const cell = h('td', 'fm-res-cell-score', s ? t('{got} of {max}', { got: fmt(s.got), max: fmt(s.max) }) : '')
+        if (s) {
+          const rep = h('button', 'fm-btn fm-res-report', t('Score report…'))
+          rep.type = 'button'
+          rep.dataset.k = `report:${r.rid}`
+          rep.setAttribute('aria-label', t('Score report for the response submitted {when}', { when }))
+          rep.addEventListener('click', () => {
+            const live = store.doc.responses?.[r.rid]
+            const now = live && scoreOf(live)
+            if (live && now) openScoreReport(store.doc, live, now, o.saveScoreReport ? () => o.saveScoreReport?.(live) : undefined)
+          })
+          cell.append(rep)
+        }
+        tr.append(cell)
       }
 
       const test = h('input')
