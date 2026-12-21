@@ -38,6 +38,9 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { wireCommands } from './menus.ts'
+import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.ts'
+import { withKey } from './commands.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -237,6 +240,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
       saveView()
     },
+    onKey: (e) => commands.canvasKey(e),
   })
   if (saved.snap === false) canvas.snap = false
   canvas.small = phone.matches
@@ -376,7 +380,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       row(ICON.frame, t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
       row(ICON.edge, t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
       toolsMenu.separator()
-      toolsMenu.item(t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo })
+      appendKey(toolsMenu.item(t('Redo'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo }), 'Mod+Shift+Z')
       toolsMenu.item(t('Outline: the page as a list'), () => { bOutline.click(); toolsMenu.trigger.focus() }, { icon: ICON.outline, selected: !outline.hidden })
     },
   })
@@ -384,8 +388,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   say(() => menuTip(toolsMenu.trigger, t('Tools')))
   toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
 
-  const bUndo = button(ICON.undo, () => t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
-  const bRedo = button(ICON.redo, () => t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
+  const bUndo = button(ICON.undo, () => withKey(t('Undo'), 'Mod+Z'), () => { store.undo(); canvas.root.focus() })
+  const bRedo = button(ICON.redo, () => withKey(t('Redo'), 'Mod+Shift+Z'), () => { store.redo(); canvas.root.focus() })
   const bOutline = button(ICON.outline, () => t('Outline: the page as a list'), () => {
     outline.hidden = !outline.hidden
     bOutline.classList.toggle('on', !outline.hidden)
@@ -403,32 +407,31 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
-  const more = createMenu('', t('More'), {
-    alignEnd: true,
-    fill: () => {
-      more.item(t('Save a copy…'), () => void save(true))
-      more.separator()
-      more.item(t('Export page as SVG'), () => exportSvg(false))
-      more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
-      more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
-      more.separator()
-      more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
-      more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
-      more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
-      more.separator()
-      // only for a drawing that still has older rules: it keeps them until asked
-      if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
-      more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
-      more.item(isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…'), passwordDialog, { off: store.readOnly })
-      const names: Record<ThemeChoice, string> = { auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') }
-      more.item(names[themeChoice()], () => {
-        const order: ThemeChoice[] = ['auto', 'light', 'dark']
-        setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length])
-      })
-      more.separator()
-      more.item(t('About bento/draw'), aboutDialog)
+  // the More menu, in sections (moremenu.ts): a row says where it belongs
+  const moreMenu = createMoreMenu(canvas.root)
+  const more = moreMenu.menu
+  const ro = (): boolean => store.readOnly
+  for (const r of [
+    { section: 'file', label: () => t('Save a copy…'), key: 'Mod+Shift+S', run: () => void save(true) },
+    { section: 'file', label: () => (isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…')), run: passwordDialog, off: ro },
+    { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
+    { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
+    { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
+    { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
+    { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
+    { section: 'export', label: () => t('Copy document JSON'), run: () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')) },
+    // only for a drawing that still has older rules: it keeps them until asked
+    { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
+    { section: 'view', label: () => (canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off')), run: () => { canvas.snap = !canvas.snap; saveView() } },
+    {
+      section: 'view',
+      label: () => ({ auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') } as Record<ThemeChoice, string>)[themeChoice()],
+      run: () => { const order: ThemeChoice[] = ['auto', 'light', 'dark']; setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length]) },
     },
-  })
+    { section: 'help', label: () => t('Command palette'), key: 'Mod+K', run: () => commands.run('palette') },
+    { section: 'help', label: () => t('Keyboard shortcuts'), key: '?', run: () => commands.run('shortcuts') },
+    { section: 'help', label: () => t('About bento/draw'), run: aboutDialog },
+  ] as MoreItem[]) moreMenu.add(r)
   more.trigger.innerHTML = ICON.more
   say(() => menuTip(more.trigger, t('More')))
 
@@ -458,11 +461,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const pagesMenu = createMenu('-', t('Pages'), {
     className: 'd-narrow d-pagesel',
     fill: () => {
-      for (const p of store.doc.pages) pagesMenu.item(p.name, () => store.openPage(p.id), { selected: p.id === store.pageId })
+      for (const p of store.doc.pages) pagesMenu.item(p.name, () => { store.openPage(p.id); focusBack(canvas.root, pagesMenu.menu) }, { selected: p.id === store.pageId })
       if (store.readOnly) return
       pagesMenu.separator()
       pagesMenu.item(t('Rename this page…'), renameDialog)
-      pagesMenu.item(t('Add a page'), newPage)
+      pagesMenu.item(t('Add a page'), () => { newPage(); focusBack(canvas.root, pagesMenu.menu) })
       if (store.doc.pages.length > 1) pagesMenu.item(t('Delete this page'), dropPage)
     },
   })
@@ -530,8 +533,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     else if (store.readOnly) status.textContent = t('Read-only')
     else status.textContent = store.dirty ? t('Edited') : name ? t('Saved') : ''
     bSave.title = name
-      ? t('Save to {file} (⌘S)', { file: name }) + (canWriteInPlace() ? '' : t(' (downloads a copy)'))
-      : t('Save (⌘S)')
+      ? withKey(t('Save to {file}', { file: name }), 'Mod+S') + (canWriteInPlace() ? '' : t(' (downloads a copy)'))
+      : withKey(t('Save'), 'Mod+S')
     bUndo.disabled = !store.canUndo
     bRedo.disabled = !store.canRedo
     if (document.activeElement !== title) title.value = store.doc.title
@@ -697,7 +700,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     )
     props.append(
       style,
-      button(ICON.copy, t('Duplicate (⌘D)'), () => canvas.duplicateSelection()),
+      button(ICON.copy, withKey(t('Duplicate'), 'Mod+D'), () => canvas.duplicateSelection()),
       button(ICON.trash, t('Delete'), () => { canvas.deleteSelection(); canvas.root.focus() }),
     )
     if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
@@ -1039,12 +1042,31 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const a = document.activeElement
     return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a as HTMLElement).isContentEditable)
   }
-  addEventListener('keydown', (e) => {
-    const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
-    if (typing()) return
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
+  // every other key, the right-click menu, the palette and the ? sheet: one
+  // list of commands (commands.ts, menus.ts)
+  const commands = wireCommands({
+    store, canvas,
+    save: (picker) => void save(picker),
+    exportSvg, importDrawio: pickDrawio, newPage, renamePage: renameDialog,
+    toggleOutline: () => bOutline.click(),
+    outlineOpen: () => !outline.hidden,
+    toggleSnap: () => { canvas.snap = !canvas.snap; saveView() },
+    copy: (cut) => {
+      if (cut && store.readOnly) return
+      const text = canvas.copyText()
+      if (!text) return
+      void navigator.clipboard?.writeText(text).catch(() => { /* the tab keeps its own copy */ })
+      if (cut) canvas.deleteSelection()
+    },
+    paste: (at) => {
+      if (store.readOnly) return
+      // the clipboard may say no (a file:// page, a refused permission): the
+      // tab's own last copy is pasted then
+      const own = (): void => canvas.pasteText(canvas.lastCopied(), at)
+      const read = navigator.clipboard?.readText?.()
+      if (!read) { own(); return }
+      void read.then((text) => (text ? canvas.pasteText(text, at) : own()), own)
+    },
   })
   document.addEventListener('copy', (e) => {
     if (typing()) return
@@ -1110,12 +1132,21 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** every command (commands.ts): its id and words; run one by id, or open the menus */
+    commands: {
+      list: () => commands.list.map((c) => ({ id: c.id, title: c.title(), keys: c.keys ?? [], applies: (c.when?.() ?? true) && (c.enabled?.() ?? true) })),
+      run: (id: string) => commands.run(id),
+      openMenuAt: (x: number, y: number) => !!commands.openMenuAt(x, y),
+    },
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does
     i18n: { ...i18nApi, setLocale: speak },
   })
+  // the keys work from the first press: the canvas has the focus once the
+  // drawing is open, unless something else (a dialog, a field) already took it
+  if (!document.querySelector('.bkd-overlay')) focusBack(canvas.root)
 }
 
 function importRefused(e: unknown): string {

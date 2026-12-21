@@ -52,6 +52,9 @@ export interface CanvasHooks {
   onTool(tool: Tool): void
   /** the camera moved or zoomed */
   onCamera(cam: Camera): void
+  /** a key the canvas's own state does not decide: the commands' (commands.ts).
+   *  True when it was taken. */
+  onKey?(e: KeyboardEvent): boolean
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -613,6 +616,12 @@ export class Canvas {
         const pts = r.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
         out += `<polyline class="d-sel-edge" points="${pts}"/>`
       } else out += outline(it, 'd-sel')
+      // a locked item says so where it is selected: it will not move, size or turn
+      if (it.locked) {
+        const b = isEdge(it) ? this.routeOf(it).box : shapeBounds(it)
+        const q = this.toScreen({ x: b.x + b.w, y: b.y })
+        out += `<g class="d-lock" transform="translate(${q.x - 8} ${q.y - 8})"><rect width="16" height="16" rx="4"/><path d="M5.6 7.4V6a2.4 2.4 0 0 1 4.8 0v1.4M4.6 7.4h6.8v4.8H4.6z"/></g>`
+      }
     }
     const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing
     if (one && editable && !this.drag) {
@@ -1285,6 +1294,11 @@ export class Canvas {
 
   // ───────────────────────────────────────────────────────────── commands
 
+  /** Put one new shape of `kind` at a page point (a menu's "Add here"). */
+  placeAt(kind: string, p: Pt): void {
+    if (!this.store.readOnly) this.place(kind, p, this.snap)
+  }
+
   deleteSelection(): void {
     const ids = new Set([...this.store.selection].filter((id) => !itemOf(this.page, id)?.locked))
     if (!ids.size) return
@@ -1462,6 +1476,9 @@ export class Canvas {
     this.setCamera({ x: b.x + b.w / 2 - v.w / 2, y: b.y + b.h / 2 - v.h / 2, z: this.cam.z })
   }
 
+  /** What this tab copied last, for a paste the clipboard will not give. */
+  lastCopied(): string { return this.clip }
+
   /** The selection as clipboard text: our own JSON, tagged so a paste can tell
    *  it from ordinary text. */
   copyText(): string {
@@ -1475,10 +1492,10 @@ export class Canvas {
 
   /** Paste clipboard text: our own items, or plain text as sticky notes, one
    *  per line, the way a list becomes a wall of notes. */
-  pasteText(text: string): void {
+  pasteText(text: string, at?: Pt): void {
     if (this.store.readOnly || !text.trim()) return
     const v = this.viewBox()
-    const cx = v.x + v.w / 2, cy = v.y + v.h / 2
+    const cx = at?.x ?? v.x + v.w / 2, cy = at?.y ?? v.y + v.h / 2
     let clipItems: Item[] | null = null
     if (text.startsWith('{"__bento":"draw-clip"')) {
       try {
@@ -1548,6 +1565,9 @@ export class Canvas {
     const mod = e.metaKey || e.ctrlKey
     const key = e.key
     const done = (): void => { e.preventDefault(); e.stopPropagation() }
+    // These keys depend on what the canvas is doing, so they stay here. Every
+    // other key is a command, declared once in commands.ts with its words, so
+    // that the menus, the palette and the ? sheet say what it does.
     if (key === ' ') { this.spaceDown = true; this.setCursor(); done(); return }
     if (key === 'Escape') {
       if (this.drag) this.cancelDrag()
@@ -1556,60 +1576,36 @@ export class Canvas {
       else this.store.select([])
       done(); return
     }
-    if (mod && key.toLowerCase() === 'a') { this.selectAll(); done(); return }
-    if (mod && key.toLowerCase() === 'd') { this.duplicateSelection(); done(); return }
-    if (mod && (key === '=' || key === '+')) { this.zoomAt(this.cam.z * 1.25); done(); return }
-    if (mod && key === '-') { this.zoomAt(this.cam.z / 1.25); done(); return }
-    if (mod && key === '0') { this.zoomAt(1); done(); return }
-    if (mod || e.altKey) return
-    if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
-    if (key === ',' || key === '.') { this.rotate(key === ',' ? -15 : 15); done(); return }
-    if (key === '<' || key === '>') { this.rotate(key === '<' ? -1 : 1); done(); return }
-    if (key.toLowerCase() === 'e') { this.walkConnectors(e.shiftKey); done(); return }
-    if (key.toLowerCase() === 'w') { if (e.shiftKey) this.addWaypoint(); else this.walkWaypoints(); done(); return }
-    if (key === 'Delete' || key === 'Backspace') { this.deleteSelection(); done(); return }
-    if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
-      // a shape chosen by keyboard has no pointer to say where
-      const v = this.viewBox()
-      this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
-      done(); return
+    if (!mod && !e.altKey) {
+      if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
+      if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
+        // a shape chosen by keyboard has no pointer to say where
+        const v = this.viewBox()
+        this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
+        done(); return
+      }
+      if (key === 'Tab') {
+        const order = this.readingOrder()
+        if (!order.length) return
+        const cur = this.single()
+        const at = cur ? order.findIndex((s) => s.id === cur.id) : -1
+        const next = at + (e.shiftKey ? -1 : 1)
+        // off either end, Tab leaves the canvas, so the page stays walkable
+        if (next < 0 || next >= order.length) { this.store.select([]); return }
+        this.store.select([order[next].id])
+        this.reveal(order[next].id)
+        done(); return
+      }
+      if (key.startsWith('Arrow')) {
+        const step = e.shiftKey ? 1 : GRID
+        const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
+        const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
+        if (this.activeWay()) this.nudgeWay(dx, dy)
+        else if (this.store.selection.size) this.nudge(dx, dy)
+        else this.setCamera({ x: this.cam.x + dx * 6, y: this.cam.y + dy * 6, z: this.cam.z })
+        done(); return
+      }
     }
-    if (key === 'Enter' || key === 'F2') {
-      const one = this.single()
-      if (one) { this.editText(one.id); done() }
-      return
-    }
-    if (key === 'Tab') {
-      const order = this.readingOrder()
-      if (!order.length) return
-      const cur = this.single()
-      const at = cur ? order.findIndex((s) => s.id === cur.id) : -1
-      const next = at + (e.shiftKey ? -1 : 1)
-      // off either end, Tab leaves the canvas, so the page stays walkable
-      if (next < 0 || next >= order.length) { this.store.select([]); return }
-      this.store.select([order[next].id])
-      this.reveal(order[next].id)
-      done(); return
-    }
-    if (key.startsWith('Arrow')) {
-      const step = e.shiftKey ? 1 : GRID
-      const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
-      const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
-      if (this.activeWay()) this.nudgeWay(dx, dy)
-      else if (this.store.selection.size) this.nudge(dx, dy)
-      else this.setCamera({ x: this.cam.x + dx * 6, y: this.cam.y + dy * 6, z: this.cam.z })
-      done(); return
-    }
-    if (key === ']') { this.restackSelection('front'); done(); return }
-    if (key === '[') { this.restackSelection('back'); done(); return }
-    if (key === '1') { this.fit(); done(); return }
-    if (key === '2') { if (this.store.selection.size) this.fit(this.contentBounds(this.store.selection)); done(); return }
-    const tools: Record<string, Tool> = {
-      v: { t: 'select' }, h: { t: 'pan' }, r: { t: 'place', kind: 'rect' }, o: { t: 'place', kind: 'ellipse' },
-      d: { t: 'place', kind: 'diamond' }, n: { t: 'place', kind: 'sticky' }, t: { t: 'place', kind: 'text' },
-      f: { t: 'place', kind: 'frame' }, c: { t: 'edge' }, l: { t: 'edge' },
-    }
-    const tool = tools[key.toLowerCase()]
-    if (tool && !this.store.readOnly) { this.setTool(tool); done() }
+    if (this.hooks.onKey?.(e)) e.stopPropagation()
   }
 }

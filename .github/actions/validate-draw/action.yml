@@ -103,3 +103,12 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw commands rig
+      # One list of commands is read by the keys, the right-click menu, the
+      # palette and the ? sheet. Every printed chord is pressed and must run
+      # its own command; no chord is claimed twice or taken from the canvas;
+      # the menus name commands that exist; lock is one undo step. If this
+      # goes red, a shortcut the app shows does something else, or nothing.
+      shell: bento-step {0}
+      run: node scripts/test-draw-commands.ts

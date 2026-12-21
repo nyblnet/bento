@@ -95,6 +95,30 @@ The first slice: one person, one file, diagrams and a whiteboard.
   Connectors meet their true outlines. By keyboard, choose one and press
   Enter to place it in the middle of the view. Where draw.io has a clear
   match, importing it brings in the shape itself.
+- **A right-click menu, a command palette and a shortcuts sheet.** Right-click
+  (or hold a finger on) a shape, a connector or empty paper for what it can
+  do there: edit, copy, paste, duplicate, order, lock and delete a shape; set
+  a connector's route and tips; on the paper, paste, select all, add a shape
+  where you clicked and fit the page. Shift+F10 or the menu key opens it for
+  the selection, and it is walked with the arrow keys. ⌘K (or /) finds any
+  command by name and runs it, and ? lists every shortcut, by group, with a
+  field that finds one by its name or its keys. All three, and the keys, read
+  one list of commands, so a key the sheet shows is the key that works.
+  A right-drag still pans.
+- **Lock.** Lock a shape or a connector (⇧⌘L, or the menu) and it cannot be
+  moved, resized, turned, edited or deleted until it is unlocked; it can
+  still be selected, and a small lock says so.
+- **Tool keys** follow Excalidraw where the letter was free: A also takes the
+  connector, beside C and L. 1 and 2 still fit the page and the selection.
+- **Keys work from the first press.** The canvas has the focus as soon as
+  the drawing opens, and a key pressed with nothing focused, or after a click
+  on a toolbar button, still reaches the canvas, so R, Enter or Ctrl+D are
+  never silently lost. Adding or choosing a page from a menu or the palette
+  leaves the focus on the canvas.
+- **The More menu in sections** (File, Insert, Import, Export, Arrange, View,
+  Help) and never taller than the window: it scrolls, so its last rows can
+  always be reached. Keys are written one way everywhere, at the end of a
+  menu row: Ctrl off a Mac, ⌘ only on a Mac, and none on a touch-only device.
 - **Smarter connectors.** In a new drawing, elbow connectors go around the
   shapes in their way, and every connector meets a turned shape where it is
   drawn. Your own corners stay where you put them. Existing drawings keep

@@ -18677,3 +18677,71 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: one list of commands, and its keys
+
+Provisional (recommended), until bento/draw's first release.
+
+- **A command is declared once** (`draw/src/commands.ts`): id, words, keys,
+  when it applies, what it does. The keys, the right-click menu, the ⌘K
+  palette and the ? sheet all read that list; the menu names rows by command
+  id (`MENUS`). A format panel, an Arrange section or a toolbar that wants an
+  action calls the command by id rather than writing it again.
+- **The keys are data.** A command's chords (`'Mod+Shift+L'`) are what is
+  printed and what is matched, so a shortcut cannot show one key and answer
+  to another. Shift counts for letters, digits and named keys, never for
+  punctuation (`?`, `<`, `>`), which keyboards type differently. A ⌘/Ctrl
+  chord the app declares is held back from the browser even when its command
+  does not apply (⌘D with nothing selected is not a bookmark).
+  `scripts/test-draw-commands.ts` presses every printed chord.
+- **Only keys that depend on the canvas's state stay in canvas.ts**: Space,
+  Escape, Tab, the arrows, Delete on a chosen waypoint and Enter with a shape
+  in hand. No command may claim them.
+- **The tool letters** are V select, H pan, R rectangle, O ellipse,
+  D diamond, N sticky note, T text, F frame, and C, A or L the connector
+  (A is Excalidraw's arrow, added beside the letters draw already had).
+  E and W walk connectors and waypoints. **Digits are not tools**: 1 fits the
+  page and 2 the selection, as in Figma, so Excalidraw's number keys are not
+  copied. ⌘K and / open the palette, ? the sheet, ⇧⌘L locks or unlocks,
+  Shift+F10 and the menu key open the menu for the selection.
+- **A right-drag pans; a right-click without a drag opens the menu.** Since
+  browsers send `contextmenu` on the press on some systems and after the
+  release on others, a press that has not been let go waits for its release.
+  A finger held still for 550 ms opens it on a touch screen.
+- **Lock is the existing `locked` flag**, no format change: a locked item can
+  be selected (and its menu says Unlock) but is never moved, resized, turned,
+  edited, cut, duplicated or deleted, and the marquee and Select all pass it
+  by. Unlocked is the absence of the key.
+
+Guarded by `scripts/test-draw-commands.ts` and section T of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the More menu's sections, how a key is written, keys with no focus
+
+Provisional (recommended), until bento/draw's first release.
+
+- **The More menu is a list of sections** (`draw/src/moremenu.ts`), shown in
+  this order: `file`, `insert`, `import`, `export`, `arrange`, `view`,
+  `help`. A feature adds its row with `more.add({ section, label, run, key?,
+  hint?, off?, show? })` and never calls the kernel menu's `item()` in a fill
+  of its own. The popup scrolls inside the window (the kernel's `bkm-scroll`,
+  height capped from draw CSS scoped to `.d-more`), so no row is ever out of
+  reach however many branches add rows.
+- **One way to write a key**: `keyLabel(chord)` in `draw/src/commands.ts`
+  (⌘ and the glyphs on a Mac, `Ctrl+Shift+Z` elsewhere); `withKey(label,
+  chord)` for a tooltip or an aria-label (`Undo (Ctrl+Z)`). A menu row shows
+  its key at the end of the row (a `key` on a More row, `appendKey` on another
+  kernel menu row), never in its words. No string in a catalogue contains ⌘.
+  Key hints are hidden where no fine pointer exists (`(pointer: coarse) and
+  (not (any-pointer: fine))`); the ? sheet still lists every key.
+- **A key with no home is the canvas's.** With the focus on `<body>` (after
+  load, or once a menu row that had it is gone) every key but Tab is handed
+  to the canvas, which takes the focus; with the focus on a chrome button,
+  every key but those a button or a tab uses itself (Enter, Space, the
+  arrows, Home, End, Page keys, Tab, Escape, the menu key, F10) is. Nothing
+  is forwarded out of a field, a dialog, a menu or an open popup
+  (`draw/src/menus.ts` `forward`). The canvas takes the focus when a drawing
+  opens unless a dialog has it.
+
+Guarded by `scripts/test-draw-commands.ts` and section Tb of
+`scripts/test-draw-editor-browser.mjs`.
