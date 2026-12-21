@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **The features work together.** Where the form features meet, each now
+  knows the others: a translated label that recalls an answer is translated
+  first and then filled in, and a translation that dropped a `{{…}}` shows the
+  base text instead; endings, the closed message, pattern hints and quiz
+  feedback are translatable (a graded copy carries no feedback translations);
+  an ending fills in its score, then the answers it recalls; the receipt, the
+  blank form, the still, the quiz review and the score report print a
+  signature by its name and a file by its name and size, never their bytes,
+  resolve recalled labels and leave hidden fields out; Results' filter,
+  Individual view and Present results show calculations, the language, a
+  signature drawn and a file as a Download button, and name a hidden field
+  and a recall token as the owner reads them; a collector's next person starts
+  in the language it opened in; a form copy shows its key fingerprint once;
+  the Send sheet and the shortcuts sheet know the later checks and keys.
 - **Present results to a room.** A "Present results" button on Results
   opens a full-screen presentation (the Fullscreen API where the page may
   use it, else a full-window overlay): a title slide with the form's name,
