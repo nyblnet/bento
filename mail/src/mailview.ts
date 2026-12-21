@@ -303,7 +303,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
     const scroll = el('div', 'mv-side-scroll');
     scroll.append(folders, labelsHead, labels);
-    const was = side.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    // only a folder picked with the KEYBOARD keeps focus: after a click, j / k
+    // and Enter belong to the list, not to the button that was clicked
+    const was = sideKeyFocus();
     side.replaceChildren(top, scroll, foot);
     // a folder picked with the keyboard keeps focus across the redraw
     const again = was?.dataset.folder ? folders.querySelector<HTMLElement>(`[data-folder="${CSS.escape(was.dataset.folder)}"]`)
@@ -464,10 +466,26 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     paintRoving(rowsBox, cur);
   }
 
-  /** Put focus on the row under the cursor (the list's one tab stop). */
+  /** The sidebar control that has focus, when it got there by the keyboard. */
+  function sideKeyFocus(): HTMLElement | null {
+    const a = document.activeElement as HTMLElement | null;
+    return a && side.contains(a) && a.matches(':focus-visible') ? a : null;
+  }
+
+  /**
+   * Put focus on the row under the cursor (the list's one tab stop). With no
+   * cursor that is the first row, but focus put there does NOT select it: the
+   * next j selects row 1 (Gmail), it does not skip to row 2.
+   */
+  let placingFocus = false;
   function focusRow() {
-    const stop = paintRoving(rowsBox, index.of.get(cursorMsg)?.id ?? '');
-    stop?.focus({ preventScroll: true });
+    const cur = cursorThread();
+    const at = cur ? rowAt.get(cur.id) : undefined;
+    // the cursor row may lie past the drawn window: draw up to it
+    if (at !== undefined) while (at >= limit && limit < rows.length) grow();
+    const stop = paintRoving(rowsBox, cur?.id ?? '');
+    placingFocus = true;
+    try { stop?.focus({ preventScroll: true }); } finally { placingFocus = false; }
   }
 
   function appendRows(from: number, to: number) {
@@ -537,6 +555,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   rowsBox.addEventListener('focusin', (e) => {
     const row = (e.target as Element).closest<HTMLElement>('.mv-row');
     if (e.target === rowsBox) { focusRow(); return; }
+    if (placingFocus) return;   // focusRow put it there: the cursor stays as it is
     if (row?.dataset.key && row.dataset.key !== cursorThread()?.id) {
       const th = index.of.get(row.dataset.key);
       if (th) { cursorMsg = th.items[th.items.length - 1].msg.id; paintMarks(); }
@@ -568,12 +587,15 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   });
 
   function select(next: Selection) {
+    // picked with the mouse: the list takes the focus, so j / k / Enter work at once
+    const byMouse = side.contains(document.activeElement) && !sideKeyFocus();
     sel = next;
     if (query) { search.value = ''; queryText = ''; query = null; }
     cursorMsg = '';
     setPane('list');
     renderSide();
     renderList();
+    if (byMouse && rows.length && focusLost(document.activeElement)) focusRow();
   }
 
   // ───────────────────────────────────────────────────────────── reader
