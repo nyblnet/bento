@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "More kinds of sheet": "その他のシートの種類",
+  "New spreadsheet": "新しいスプレッドシート",
+  "New table (dataset)": "新しいテーブル（データセット）",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

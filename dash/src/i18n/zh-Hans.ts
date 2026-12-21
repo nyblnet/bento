@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "More kinds of sheet": "更多工作表类型",
+  "New spreadsheet": "新建电子表格",
+  "New table (dataset)": "新建表（数据集）",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",
