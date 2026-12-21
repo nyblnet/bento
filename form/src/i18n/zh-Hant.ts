@@ -11,6 +11,17 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Start": "開始",
+  "The last response is not saved yet. The next person can start once it is.": "最後一份回覆尚未儲存。儲存後下一位才能開始。",
+  "Responses collected on this device: {n}": "本裝置已收集的回覆：{n}",
+  "Are you still there?": "您還在嗎？",
+  "I'm still here": "我還在",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "為保護這些回答的隱私，此表單將在 {n} 秒後清除。",
+  "Back to the start screen in {n} seconds.": "{n} 秒後返回開始畫面。",
+  "Full screen": "全螢幕",
+  "Exit full screen": "結束全螢幕",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "收集用副本：閒置這麼多分鐘後清除未完成的表單（0 = 永不）",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "收集用副本：回覆儲存後這麼多秒返回開始畫面（0 = 永不）",
   "(a later question)": "（後面的問題）",
   "(a missing question)": "（已不存在的問題）",
   "(average {n})": "（平均 {n}）",

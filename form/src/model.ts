@@ -189,6 +189,14 @@ export interface Settings {
   confirm?: string
   /** Show "Page 2 of 4". Default on. */
   progress?: boolean
+  /** COLLECTOR: minutes with no input before an unfinished form asks "Are you
+   *  still there?" and then clears itself. Whole minutes, 0 = never; absent =
+   *  KIOSK_IDLE_DEFAULT. */
+  kioskIdle?: number
+  /** COLLECTOR: seconds the confirmation stays once a response is kept, before
+   *  the start screen comes back. Whole seconds, 0 = never; absent =
+   *  KIOSK_RETURN_DEFAULT. */
+  kioskReturn?: number
   [extra: string]: unknown
 }
 
@@ -244,6 +252,12 @@ export const MAX_RESPONSE_BYTES = 256 * 1024
 export const MAX_SEALED = 5000
 export const MAX_SEALED_BYTES = 32 * 1024 * 1024
 
+/** A collector's kiosk timings (Settings.kioskIdle / kioskReturn). */
+export const KIOSK_IDLE_DEFAULT = 3
+export const KIOSK_IDLE_MAX = 120
+export const KIOSK_RETURN_DEFAULT = 10
+export const KIOSK_RETURN_MAX = 600
+
 // ───────────────────────────────────────────────────────────────── ids
 
 const rand = (): string => {
@@ -293,6 +307,22 @@ export function emptyDoc(title = 'Untitled form'): FormDoc {
 }
 
 // ───────────────────────────────────────────────────────────────── reading
+
+const KIOSK = { kioskIdle: [KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX], kioskReturn: [KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX] } as const
+
+/** A kiosk timing as a whole number within its bounds, or null when `v` is
+ *  not a number at all. */
+export function kioskValue(key: keyof typeof KIOSK, v: unknown): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null
+  return Math.min(KIOSK[key][1], Math.max(0, Math.round(v)))
+}
+
+/** The collector's idle limit in minutes (0 = never), whatever the file says. */
+export const kioskIdle = (doc: FormDoc): number =>
+  (isObj(doc.settings) ? kioskValue('kioskIdle', doc.settings.kioskIdle) : null) ?? KIOSK_IDLE_DEFAULT
+/** Seconds before a kept response's screen goes back to the start (0 = never). */
+export const kioskReturn = (doc: FormDoc): number =>
+  (isObj(doc.settings) ? kioskValue('kioskReturn', doc.settings.kioskReturn) : null) ?? KIOSK_RETURN_DEFAULT
 
 /** The form answers are sealed for: the owner file's docId, whichever copy this is. */
 export const sealingId = (doc: FormDoc): string => (doc.copy === 'collector' && doc.collects ? doc.collects : doc.docId)
@@ -401,6 +431,19 @@ export function parseDoc(text: string): ParseResult {
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
+  // The kiosk timings: not a number goes (the default applies), a number is
+  // brought to a whole one within bounds. Anything else in settings is kept.
+  if (isObj(doc.settings)) {
+    for (const key of ['kioskIdle', 'kioskReturn'] as const) {
+      const was = doc.settings[key]
+      if (was === undefined) continue
+      const now = kioskValue(key, was)
+      if (now !== null && now === was) continue
+      if (now === null) delete doc.settings[key]
+      else doc.settings[key] = now
+      repaired.push(`settings.${key}`)
+    }
+  }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
     // a form copy with no usable key cannot seal: say so rather than guess
     if (doc.copy === 'form' || doc.copy === 'collector') return { ok: false, err: 'shape', detail: 'This form has lost the key its answers are sealed with. Ask its owner for a fresh copy.' }

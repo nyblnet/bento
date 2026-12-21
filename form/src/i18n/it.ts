@@ -11,6 +11,17 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Start": "Inizia",
+  "The last response is not saved yet. The next person can start once it is.": "L'ultima risposta non è ancora salvata. La persona successiva potrà iniziare non appena lo sarà.",
+  "Responses collected on this device: {n}": "Risposte raccolte su questo dispositivo: {n}",
+  "Are you still there?": "Ci sei ancora?",
+  "I'm still here": "Sono ancora qui",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "Per mantenere private queste risposte, questo modulo verrà svuotato tra {n} secondi.",
+  "Back to the start screen in {n} seconds.": "Ritorno alla schermata iniziale tra {n} secondi.",
+  "Full screen": "Schermo intero",
+  "Exit full screen": "Esci da schermo intero",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "Copia di raccolta: svuota un modulo non finito dopo questi minuti di inattività (0 = mai)",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "Copia di raccolta: torna all'inizio questi secondi dopo che una risposta è salvata (0 = mai)",
   "(a later question)": "(una domanda successiva)",
   "(a missing question)": "(una domanda mancante)",
   "(average {n})": "(media {n})",

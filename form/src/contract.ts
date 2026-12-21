@@ -228,6 +228,10 @@ export interface CollectorHost {
   exportAll(): void
   /** Somebody looked, and the downloaded file is there. */
   confirmExport(): void
+  /** Kiosk: seconds the confirmation of a KEPT response stays before
+   *  toStart() runs by itself. Absent: it stays until somebody moves on. */
+  returnAfter?: number
+  toStart?(): void
 }
 
 export interface BuilderOpts {

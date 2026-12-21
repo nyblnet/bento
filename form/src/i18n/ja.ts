@@ -11,6 +11,17 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Start": "開始",
+  "The last response is not saved yet. The next person can start once it is.": "最後の回答はまだ保存されていません。保存されると次の人が開始できます。",
+  "Responses collected on this device: {n}": "この端末で集めた回答: {n}",
+  "Are you still there?": "まだいらっしゃいますか？",
+  "I'm still here": "まだいます",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "回答を守るため、このフォームは {n} 秒後に消去されます。",
+  "Back to the start screen in {n} seconds.": "{n} 秒後に開始画面に戻ります。",
+  "Full screen": "全画面",
+  "Exit full screen": "全画面を終了",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "収集用コピー: 入力のない状態がこの分数続いたら、記入途中のフォームを消去する（0 = しない）",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "収集用コピー: 回答が保存されてからこの秒数で開始画面に戻る（0 = しない）",
   "(a later question)": "（後ろにある質問）",
   "(a missing question)": "（存在しない質問）",
   "(average {n})": "（平均 {n}）",

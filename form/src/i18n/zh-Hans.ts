@@ -11,6 +11,17 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Start": "开始",
+  "The last response is not saved yet. The next person can start once it is.": "最后一份回复尚未保存。保存后下一位才能开始。",
+  "Responses collected on this device: {n}": "本设备已收集的回复：{n}",
+  "Are you still there?": "您还在吗？",
+  "I'm still here": "我还在",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "为保护这些回答的隐私，此表单将在 {n} 秒后清空。",
+  "Back to the start screen in {n} seconds.": "{n} 秒后返回开始界面。",
+  "Full screen": "全屏",
+  "Exit full screen": "退出全屏",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "收集用副本：闲置这么多分钟后清空未完成的表单（0 = 从不）",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "收集用副本：回复保存后这么多秒返回开始界面（0 = 从不）",
   "(a later question)": "（后面的问题）",
   "(a missing question)": "（已不存在的问题）",
   "(average {n})": "（平均 {n}）",

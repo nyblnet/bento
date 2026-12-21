@@ -46,6 +46,12 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. kiosk mode on a collector, on the page's own clock (Playwright's): the
+//      owner's timings set in Build, bounded; the start screen; the idle
+//      warning at the threshold, "I'm still here" keeping the answers, expiry
+//      leaving nothing typed in the page or any storage, in the device's own
+//      language; a kept response returning to the start with the count up; and
+//      no return while the response is not saved yet or still being saved.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -68,6 +74,13 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 const SHELL = process.env.FORM_SHELL || new URL('../form/dist-single/Bento_Form.bento.html', import.meta.url).href
 const NAME = 'Ada Lovelace'
 const CHOICE = 'Yes, I will be there'
+
+/** A collector opens on its start screen (kiosk mode): press Start. Anything
+ *  else is left as it is. */
+const pastStart = async (page) => {
+  const go = page.locator('[data-kiosk-go]')
+  if (await go.count()) await go.click({ timeout: 5000 }).catch(() => {})
+}
 
 const tmp = mkdtempSync(join(tmpdir(), 'bento-form-rig-'))
 const browser = await engines[ENGINE].launch({ executablePath: ENGINE === 'chromium' ? process.env.CHROME_PATH : undefined, headless: true })
@@ -201,7 +214,15 @@ try {
 
   // ---- 7. a collector (run here, while the owner file still asks the picnic's questions)
   {
-    const colHtml = await owner.evaluate(() => window.bento.serializeCollector())
+    // The rows of 7, 9 and 11 are about keeping responses, timed in real time:
+    // this collector has the kiosk timers off (0), so a confirmation never goes
+    // back to the start screen under them. Section 12 runs the timers.
+    const colHtml = await owner.evaluate(() => {
+      const s = window.bento.doc.settings ?? {}
+      const was = { ...s }
+      window.bento.doc.settings = { ...s, kioskIdle: 0, kioskReturn: 0 }
+      try { return window.bento.serializeCollector() } finally { window.bento.doc.settings = was }
+    })
     ok(!!colHtml && colHtml.includes(key.pub) && !colHtml.includes(key.priv) && !colHtml.includes(NAME),
       'the collector file holds the public key, and neither the private key nor an answer')
     const colFile = join(tmp, 'picnic-collector.bento.html')
@@ -234,6 +255,7 @@ try {
     watch(col, 'collector')
     await col.goto(pathToFileURL(colFile).href)
     await col.waitForFunction(() => window.bento?.mode === 'collector')
+    await pastStart(col)
     const shape = await col.evaluate(() => ({
       api: Object.keys(window.bento).sort().join().replace(',loader', ''), docId: window.bento.doc.docId, collects: window.bento.doc.collects,
       owner: document.querySelectorAll('[data-builder], [data-results], [role="tab"]').length,
@@ -411,6 +433,7 @@ try {
       watch(p, name)
       await p.goto(at)
       await p.waitForFunction(() => window.bento?.mode)
+      await pastStart(p)
       return p
     }
     /** The owner file again, on its own, for an import that starts from what it holds. */
@@ -422,6 +445,8 @@ try {
       return p
     }
     const fill = async (p) => {
+      // a kept response's confirmation goes back to the start screen by itself (kiosk)
+      await pastStart(p)
       await p.locator('[data-item="q-name"] input').fill('Two Windows')
       await p.locator('[data-item="q-coming"] label', { hasText: CHOICE }).click()
     }
@@ -965,6 +990,168 @@ try {
       })
     }
     } else await off.c.close()
+
+    // ---- 12. kiosk mode on a collector: start screen, idle warning, return to the start
+    // a step that cannot go on fails here as a row, and the rig goes on
+    try {
+      // the owner sets the timings in Build; out of bounds is brought within them
+      await owner.locator('[data-k="form|kioskIdle"]').fill('999', { timeout: 5000 })
+      const clamped = await owner.evaluate(() => window.bento.doc.settings?.kioskIdle)
+      await owner.locator('[data-k="form|kioskIdle"]').fill('2')
+      await owner.locator('[data-k="form|kioskReturn"]').fill('5')
+      const set = await owner.evaluate(() => ({ ...window.bento.doc.settings }))
+      const kHtml = await owner.evaluate(() => window.bento.serializeCollector())
+      const kDoc = docOf(kHtml)
+      ok(clamped === 120 && set.kioskIdle === 2 && set.kioskReturn === 5 && kDoc?.settings?.kioskIdle === 2 && kDoc?.settings?.kioskReturn === 5,
+        `Build sets the collector's idle minutes and return seconds, bounded, and the collector carries them (${JSON.stringify({ clamped, set: kDoc?.settings })})`)
+      await owner.locator('[data-k="form|kioskIdle"]').fill('')
+      await owner.locator('[data-k="form|kioskReturn"]').fill('')
+      ok(await owner.evaluate(() => !('kioskIdle' in (window.bento.doc.settings ?? {})) && !('kioskReturn' in (window.bento.doc.settings ?? {}))),
+        'emptied, the fields leave the defaults to the file (no key written)')
+      const kPath = join(tmp, 'kiosk-collector.bento.html')
+      writeFileSync(kPath, kHtml)
+      const kUrl = pathToFileURL(kPath).href
+      const everything = (p) => p.evaluate(async () => {
+        const out = [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })]
+        for (const { name } of await indexedDB.databases()) {
+          const db = await new Promise((res, rej) => { const r = indexedDB.open(name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+          for (const st of db.objectStoreNames) out.push(JSON.stringify(await new Promise((res) => { const r = db.transaction(st).objectStore(st).getAll(); r.onsuccess = () => res(r.result) })))
+          db.close()
+        }
+        return out.join('\n')
+      })
+      /** A desk whose page clock the rig drives, on the kiosk collector, still on its start screen. */
+      const kiosk = async (o, name, mobile = false) => {
+        const x = await desk(o)
+        await x.c.clock.install()
+        const p = await x.c.newPage()
+        watch(p, name)
+        if (mobile) await p.setViewportSize({ width: 390, height: 844 })
+        await p.goto(kUrl)
+        await p.waitForFunction(() => window.bento?.mode === 'collector')
+        return { x, p }
+      }
+      const count = (p) => p.locator('[data-kiosk-count]').innerText().catch(() => '(no start screen)')
+      const onStart = (p) => p.locator('[data-kiosk-start]').count().then((n) => n === 1)
+
+      // idle: on a phone, by keyboard alone
+      {
+        const { x, p } = await kiosk({}, 'kiosk idle', true)
+        const first = await p.evaluate(() => ({
+          start: !!document.querySelector('[data-kiosk-start]'), form: !!document.querySelector('[data-fill]'),
+          title: document.querySelector('[data-kiosk-start] h1')?.textContent,
+          focus: document.activeElement?.hasAttribute('data-kiosk-go') ?? false,
+          go: document.querySelector('[data-kiosk-go]')?.getBoundingClientRect().height ?? 0,
+          wide: document.documentElement.scrollWidth <= window.innerWidth,
+        }))
+        ok(first.start && !first.form && first.title === kDoc.title && first.focus && first.go >= 44 && first.wide && /: 0$/.test(await count(p)),
+          `a collector opens on its start screen: the title, a focused Start of ${first.go}px, the count of responses and no form, within 390px (${JSON.stringify(first)})`)
+        await p.keyboard.press('Enter')
+        await p.waitForSelector('[data-fill]')
+        const SECRET = 'Kiosk Walked-Away'
+        await p.locator('[data-item="q-name"] input').focus()
+        await p.keyboard.type(SECRET)
+        await p.locator('.fm-lang').selectOption('de')
+        await p.locator('[data-item="q-name"] input').focus()
+        await p.evaluate(() => {
+          window.__scrolls = 0
+          window.addEventListener('scroll', () => { window.__scrolls++ }, true)
+          window.scrollTo(0, document.documentElement.scrollHeight)
+        })
+        // a scroll event is dispatched on a later rendering step, which this
+        // clock drives: the threshold counts from there
+        for (let i = 0; i < 100 && !await p.evaluate(() => window.__scrolls > 0); i++) await p.clock.runFor(50)
+        await p.clock.runFor(1000)
+        await p.clock.runFor(2 * 60_000 - 3000)
+        const early = await p.locator('[data-kiosk-idle]').count()
+        await p.clock.runFor(3000)
+        const warned = await p.evaluate(() => ({
+          up: !!document.querySelector('[data-kiosk-idle] [role="alertdialog"]'),
+          focus: document.activeElement?.hasAttribute('data-kiosk-here') ?? false,
+          inert: document.querySelector('.fm-fillpage')?.inert === true,
+          left: document.querySelector('[data-kiosk-left]')?.textContent,
+          card: (() => { const r = document.querySelector('.fm-kiosk-card')?.getBoundingClientRect(); return r ? r.left >= 0 && r.right <= window.innerWidth : false })(),
+        }))
+        ok(early === 0 && warned.up && warned.focus && warned.inert && Number(warned.left) >= 28 && Number(warned.left) <= 30 && warned.card,
+          `after the owner's 2 idle minutes, and not before, "Are you still there?" covers the form with a 30 second countdown, its button focused (${JSON.stringify({ early, ...warned })})`)
+        await p.clock.runFor(10_000)
+        await p.keyboard.press('Enter')
+        const kept = await p.evaluate(() => ({ gone: !document.querySelector('[data-kiosk-idle]'), name: document.querySelector('[data-item="q-name"] input')?.value, inert: document.querySelector('.fm-fillpage')?.inert }))
+        ok(kept.gone && kept.name === SECRET && kept.inert === false, `"I'm still here" (Enter) keeps the answers and the form (${JSON.stringify(kept)})`)
+        await p.clock.runFor(2 * 60_000 + 31_000)
+        await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
+        const after = await p.evaluate(() => ({
+          start: !!document.querySelector('[data-kiosk-start]'), fields: document.querySelectorAll('[data-fill], [data-item], input:not([type="checkbox"])').length,
+          lang: document.documentElement.lang, stored: localStorage.getItem('bento-lang'), y: window.scrollY,
+          focus: document.activeElement?.hasAttribute('data-kiosk-go') ?? false, warn: !!document.querySelector('[data-kiosk-idle]'),
+        }))
+        const all = await everything(p)
+        ok(after.start && after.fields === 0 && !after.warn && !all.includes(SECRET) && after.lang === 'en' && after.stored === 'en' && after.y === 0 && after.focus,
+          `left alone, the form clears itself: back on the start screen in the device's language, scrolled to the top, Start focused, nothing typed in the page or any storage (${JSON.stringify(after)}; typed text found ${all.includes(SECRET)})`)
+        await p.keyboard.press('Enter')
+        ok(await p.locator('[data-item="q-name"] input').inputValue() === '' && await p.evaluate(() => window.bento.doc.sealed.length) === 0,
+          'the next person starts blank, and nothing was sealed for the one who walked away')
+        await x.c.close()
+      }
+
+      // a kept response goes back to the start by itself; one not saved yet never does
+      {
+        const { x, p } = await kiosk({}, 'kiosk return')
+        await pastStart(p)
+        await fill(p)
+        await send(p)
+        await p.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
+        const says = await p.locator('[data-kiosk-back]').innerText().catch(() => '')
+        await p.clock.runFor(4000)
+        const still = !(await onStart(p))
+        await p.clock.runFor(1500)
+        await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
+        ok(/5 seconds/.test(says) && still && await onStart(p) && /: 1$/.test(await count(p)),
+          `once kept, the confirmation counts down the owner's 5 seconds and goes back to the start, which counts 1 (${JSON.stringify({ says, still, count: await count(p) })})`)
+        await x.c.close()
+      }
+      {
+        const { x, p } = await kiosk({ store: false }, 'kiosk not saved')
+        await pastStart(p)
+        await fill(p)
+        await send(p)
+        await p.waitForSelector('.fm-fill-done[data-phase="unsaved"]', { timeout: 5000 }).catch(() => {})
+        await p.clock.runFor(30_000)
+        const held = await p.evaluate(() => ({ phase: document.querySelector('.fm-fill-done')?.dataset.phase, back: document.querySelector('[data-kiosk-back]')?.hidden, next: document.querySelector('[data-next-person]')?.disabled }))
+        ok(held.phase === 'unsaved' && held.back === true && held.next === true && !(await onStart(p)),
+          `"Not saved yet" holds the confirmation: 30 seconds later no countdown and no way on (${JSON.stringify(held)})`)
+        await p.locator('.fm-right .fm-primary').click()
+        await p.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 }).catch(() => {})
+        await p.clock.runFor(6000)
+        await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
+        ok(await onStart(p) && /: 1$/.test(await count(p)), `once Save keeps it, the countdown runs and the start screen comes back (${await count(p)})`)
+        // a save still under way (its write held open) holds it too, past the 8 s limit
+        await pastStart(p)
+        x.disk.stick()
+        await fill(p)
+        await send(p)
+        await p.waitForSelector('.fm-fill-done[data-phase="saving"]', { timeout: 5000 }).catch(() => {})
+        const during = await p.evaluate(() => document.querySelector('.fm-fill-done')?.dataset.phase)
+        await p.clock.runFor(20_000)
+        const stuck = !(await onStart(p)) && await p.locator('[data-kiosk-back]').isHidden()
+        x.disk.release()
+        await p.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 }).catch(() => {})
+        await p.clock.runFor(6000)
+        await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
+        ok(during === 'saving' && stuck && await onStart(p) && /: 2$/.test(await count(p)),
+          `a save under way holds the confirmation, and only its finish lets the start screen back (${JSON.stringify({ during, stuck, count: await count(p) })})`)
+        await x.c.close()
+      }
+      {
+        // the full screen button is there where the browser offers full screen, and named
+        const { x, p } = await kiosk({}, 'kiosk full screen')
+        const fs = await p.evaluate(() => ({ can: !!document.fullscreenEnabled, hidden: document.querySelector('[data-fullscreen]')?.hidden, name: document.querySelector('[data-fullscreen]')?.getAttribute('aria-label') }))
+        ok(fs.hidden === !fs.can && (!fs.can || fs.name === 'Full screen'), `the collector offers "Full screen" where the browser can (${JSON.stringify(fs)})`)
+        await x.c.close()
+      }
+    } catch (e) {
+      ok(false, `the kiosk rows did not finish (${String(e.message ?? e).split('\n')[0]})`)
+    }
   }
 
   // ---- 6. one of each later question type, through the real controls
@@ -1099,6 +1286,7 @@ try {
     watch(page, name)
     await page.goto(url)
     await page.waitForFunction(() => window.bento?.doc)
+    await pastStart(page)
     return page
   }
   const copyUrl = pathToFileURL(copyFile).href

@@ -15,6 +15,20 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Kiosk mode on a collector.** For events, clinics and fieldwork on one
+  shared device: the collector now rests on a start screen (the form's title
+  and description, a big Start, and how many responses this device holds, as a
+  count). An unfinished form left alone for 3 minutes asks "Are you still
+  there?" with a 30 second countdown and an "I'm still here" button; when it
+  runs out the answers are dropped unsealed and the start screen comes back in
+  the device's own language, scrolled to the top, with nothing typed left in
+  the page or any storage. Once a response is kept, the confirmation counts
+  down 10 seconds and returns to the start by itself; a response that is not
+  saved yet, or still being saved, holds it there. A "Full screen" button sits
+  in the collector's bar where the browser offers one. Build's settings set
+  both timings (`settings.kioskIdle` minutes, `settings.kioskReturn` seconds,
+  0 = off), additive and bounded.
+
 - **Responses as a bento/dash workbook.** The owner file's menu gains "Copy
   responses for bento/dash" and "Save responses as a bento/dash data file…":
   the counted responses as one dataset with typed columns (numbers, dates,

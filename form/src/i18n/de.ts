@@ -11,6 +11,17 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Start": "Starten",
+  "The last response is not saved yet. The next person can start once it is.": "Die letzte Rückmeldung ist noch nicht gespeichert. Die nächste Person kann beginnen, sobald sie es ist.",
+  "Responses collected on this device: {n}": "Auf diesem Gerät gesammelte Rückmeldungen: {n}",
+  "Are you still there?": "Sind Sie noch da?",
+  "I'm still here": "Ich bin noch da",
+  "To keep these answers private, this form will be cleared in {n} seconds.": "Damit diese Antworten privat bleiben, wird dieses Formular in {n} Sekunden geleert.",
+  "Back to the start screen in {n} seconds.": "Zurück zum Startbildschirm in {n} Sekunden.",
+  "Full screen": "Vollbild",
+  "Exit full screen": "Vollbild beenden",
+  "Collector: clear an unfinished form after this many idle minutes (0 = never)": "Sammelkopie: ein unfertiges Formular nach so vielen untätigen Minuten leeren (0 = nie)",
+  "Collector: back to the start this many seconds after a response is kept (0 = never)": "Sammelkopie: so viele Sekunden nach dem Speichern einer Rückmeldung zurück zum Start (0 = nie)",
   "(a later question)": "(eine spätere Frage)",
   "(a missing question)": "(eine fehlende Frage)",
   "(average {n})": "(Durchschnitt {n})",

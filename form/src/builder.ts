@@ -20,6 +20,7 @@ import { t } from './i18n.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER,
   RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, allItems, newItem, uid,
+  KIOSK_IDLE_DEFAULT, KIOSK_IDLE_MAX, KIOSK_RETURN_DEFAULT, KIOSK_RETURN_MAX, kioskValue,
   type Cond, type CondOp, type Item, type ItemType, type Option, type Page, type ShowIf,
 } from './model.ts'
 import { hasOther, lint, ratingMax } from './logic.ts'
@@ -789,6 +790,32 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return el
   }
 
+  /** The collector's kiosk timings (settings.kioskIdle / kioskReturn). Empty
+   *  means the default; a number is kept whole and within bounds. */
+  function kioskFields(): HTMLElement {
+    const box = h('div', 'fm-build-row')
+    const one = (key: 'kioskIdle' | 'kioskReturn', label: string, max: number): HTMLLabelElement => {
+      const cur = store.doc.settings?.[key]
+      const i = numInput(`form|${key}`, typeof cur === 'number' ? cur : undefined, (n) => edit(() => {
+        const s = (store.doc.settings ??= {})
+        const v = n === undefined ? null : kioskValue(key, n)
+        if (v === null) delete s[key]
+        else s[key] = v
+      }))
+      i.min = '0'
+      i.max = String(max)
+      i.step = '1'
+      i.inputMode = 'numeric'
+      i.placeholder = String(key === 'kioskIdle' ? KIOSK_IDLE_DEFAULT : KIOSK_RETURN_DEFAULT)
+      return field(label, i, 'fm-build-narrow')
+    }
+    box.append(
+      one('kioskIdle', t('Collector: clear an unfinished form after this many idle minutes (0 = never)'), KIOSK_IDLE_MAX),
+      one('kioskReturn', t('Collector: back to the start this many seconds after a response is kept (0 = never)'), KIOSK_RETURN_MAX),
+    )
+    return box
+  }
+
   // ───────────────────────────────────────────────────────────── the column
 
   function build(): HTMLElement {
@@ -859,6 +886,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         if (on) delete s.progress
         else s.progress = false
       })),
+      kioskFields(),
     )
     col.append(settings)
 
