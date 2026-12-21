@@ -40,13 +40,21 @@ function chips(c: Command): HTMLElement {
 const SEARCH_ROWS = (): Array<[string, string]> => [
   ['from:ana', t('From an address or name')],
   ['to:ben', t('To or copied to')],
+  ['cc:mei', t('Copied to (bcc: for blind copies)')],
   ['subject:"board pack"', t('Words in the subject')],
   ['has:attachment', t('With attachments (has:invite for invitations)')],
+  ['filename:pdf', t('An attachment named so (filename:"q3 report")')],
   ['is:unread', t('Unread (is:starred for starred)')],
   ['in:sent', t('In one folder (in:anywhere includes Trash)')],
-  ['label:travel', t('With a label')],
-  ['after:2026-11-01', t('On or after a day (before: for earlier)')],
+  ['label:travel', t('With a label (label:"two words")')],
+  ['list:news.example.org', t('From a mailing list')],
+  ['after:2026-11-01', t('On or after a day (before: for earlier; 2026/11/01 also works)')],
+  ['newer_than:7d', t('In the last days (d), weeks (w), months (m) or years (y); older_than: for earlier')],
+  ['larger:5M', t('Bigger than a size (smaller:200K for less)')],
   ['-newsletter', t('Without a word')],
+  ['from:ana OR from:bo', t('Either one (OR in capitals)')],
+  ['{ana bo}', t('Any of these words')],
+  ['(lisbon OR porto) -draft', t('Group words with brackets')],
 ];
 
 /** The shortcut sheet: every keyed command, by group, and the search words. */

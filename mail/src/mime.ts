@@ -1343,3 +1343,35 @@ export function buildMessage(m: Outgoing): string {
   }
   return head.join(CRLF) + CRLF + root.head.join(CRLF) + CRLF + CRLF + root.body + CRLF;
 }
+
+// ───────────────────────────── for search ────────────────────────────────────
+
+/** The header facts search reads that a stored summary does not keep: Cc, Bcc
+ *  and List-Id. The top header block only, never the body. Never throws. */
+export function searchHeads(raw: string): { cc: Address[]; bcc: Address[]; listId: string } {
+  try {
+    const s = typeof raw === 'string' ? raw : '';
+    const list = parseHeaderBlock(s, 0, s.length, true).list;
+    return {
+      cc: parseAddressList(headerAll(list, 'cc')),
+      bcc: parseAddressList(headerAll(list, 'bcc')),
+      listId: tidy(decodeWords(decode8(headerGet(list, 'list-id')))),
+    };
+  } catch {
+    return { cc: [], bcc: [], listId: '' };
+  }
+}
+
+/** The file names of a message's attachments (what `att` in a summary
+ *  counts), from the MIME tree in the summary mode that leaves their bytes
+ *  undecoded. */
+export function attachmentNames(raw: string): string[] {
+  try {
+    const p = parseInternal(typeof raw === 'string' ? raw : '', true);
+    const out: string[] = [];
+    for (const part of p.attachments) if (part.filename) out.push(part.filename);
+    return out;
+  } catch {
+    return [];
+  }
+}

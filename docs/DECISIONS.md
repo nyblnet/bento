@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/mail: how search reads OR, groups and relative dates (unreleased)
+
+- **OR binds tighter than the space, as in Gmail.** `a b OR c` is a and (b or c). `OR` is a keyword only in
+  capitals; lower-case `or` is a word. `{a b}` is any of them, `(a b)` groups, `-` negates a term or a group,
+  and an operator may take a group (`from:(ana OR bo)`). `AND` may be written and changes nothing. Malformed
+  input never throws: an unclosed group runs to the end, a bracket past the depth cap (6) or with nothing open is
+  a letter, a leading or trailing OR is dropped. A query without OR or groups parses to exactly the flat
+  `{ terms }` it always did; one with them adds `root` (mail/src/search.ts).
+- **Relative dates are days in the viewer's zone, like before:/after:.** `newer_than:Nd` is `after:` the day N
+  days before today and `older_than:Nd` is `before:` it, so the two split the mail exactly. w = 7 days, m and y are
+  calendar months and years (31 March less a month is the last day of February).
+- **What a summary does not keep is read lazily and never stored.** cc:, bcc:, list: (List-Id) read the top header
+  block, filename: the MIME tree in summary mode, once per message object and source, in memory only. Stored
+  summaries are unchanged. `to:` also matches Cc, as the shortcut sheet already said. larger:/smaller: compare the
+  source size; K = 1,024 bytes, M = 1,048,576; `size:` is larger:.
+- **Matches are marked in the list rows only, as text nodes and <mark> elements; never inside the sealed message
+  frame.** The reader shows a count instead.

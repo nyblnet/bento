@@ -32,6 +32,7 @@ import {
   type Thread, type ThreadIndex, type ThreadMessage,
 } from './thread.ts';
 import { parseQuery, matches, bodyText, type Query } from './search.ts';
+import { markRow, matchNote } from './search-ui.ts';
 import {
   icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
@@ -181,7 +182,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const search = el('input', 'mv-search-input');
   search.type = 'search';
   search.placeholder = t('Search mail');
-  search.title = t('Search (/). Try from:ana, has:attachment, is:unread, before:2026-12-01');
+  search.title = t('Search (/). Try from:ana OR from:bo, has:attachment, filename:pdf, newer_than:7d, (a OR b) -c. Press ? for every search word');
   search.setAttribute('aria-label', t('Search mail'));
   search.autocomplete = 'off';
   search.spellcheck = false;
@@ -433,6 +434,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     star.setAttribute('aria-label', star.title);
     star.append(icon('star', 15));
     row.append(el('span', 'mv-row-dot'), main, star);
+    if (query) markRow(row, query);
     return row;
   }
 
@@ -605,6 +607,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       meta.append(chip);
     }
     if (th.items.length > 1) meta.append(el('span', 'mv-subject-n', t('{n} messages', { n: count(th.items.length) })));
+    const hits = matchNote(th.items, query, bodyOf);
+    if (hits) meta.append(hits);
     readHead.replaceChildren(subject, meta);
     toolbar.querySelector('.mv-tool-star')?.setAttribute('aria-pressed', String(threadStarred(th)));
     reader.show(th.id, th.items);
