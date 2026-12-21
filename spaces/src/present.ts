@@ -120,6 +120,7 @@ export class Presenter {
   private invite: HTMLElement | null = null
   private inviteFor = ''
   private dismissed = new Set<string>()
+  private pillRo: ResizeObserver | null = null
 
   constructor(private host: PresentHost) {
     // WINDOW, capture phase: before the editor's own document-level handler,
@@ -145,8 +146,12 @@ export class Presenter {
     // holds it there); this one sits on its start side, 8px off, wherever its
     // localized width puts its edge. Measured, because CSS cannot read a
     // sibling's width; a sealed copy hides that pill and this one takes the corner.
+    // The chrome is rebuilt on a language change, and with it this pill: the
+    // previous pill's observer goes with it.
+    this.pillRo?.disconnect()
+    this.pillRo = null
     if (readB && typeof ResizeObserver === 'function') {
-      const ro = new ResizeObserver(() => {
+      const ro = this.pillRo = new ResizeObserver(() => {
         const w = readB.getBoundingClientRect().width
         b.style.setProperty('--sp-readfab-w', w > 0 ? `${Math.round(w) + 8}px` : '0px')
       })
