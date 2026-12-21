@@ -134,6 +134,9 @@ export const ENTRIES = [
   // check (hidden mount 0.8 to 1.2 s against 0.4 s), whether run last and alone, first and
   // alone, or after a Chrome warm-up. Cause not found. The splice gate (pinned) still checks
   // every built shell per change; this rig runs in the sweep a release requires.
+  // ---- dash: Excel's keys (2026-12-21)
+  { rig: 'test-dash-excelkeys.ts', tier: 'fast', why: 'the Excel-key rules (AutoSum range, fill-handle reach, named series, ⌘arrow and ⌘End) as pure functions: under 0.2 s, no browser' },
+  { rig: 'test-dash-excelkeys-browser.mjs', tier: 'full', why: '21 s here: five fresh page loads driving every Excel key and fill-handle drag with trusted input on both sheet kinds; the rules themselves are fast rows in test-dash-excelkeys.ts' },
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
 ]
 
