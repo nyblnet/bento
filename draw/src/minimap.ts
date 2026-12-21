@@ -8,8 +8,15 @@
 //
 // RULES
 //   - It is the READER's: shown or hidden is kept by this browser (try/catch
-//     storage, kernel storage.ts), never in the file. A phone starts without
-//     it: a small screen has no corner to spare.
+//     storage, kernel storage.ts), never in the file. It starts hidden, on
+//     every screen, until the reader shows it: a corner of the board is not
+//     ours to cover (at 1024 px it hid the welcome drawing's title).
+//   - It is the app's chrome, so it takes the app's theme: its paper, ink and
+//     viewport colours are CSS variables on .d-map (styles.css), dark in the
+//     dark theme. A page colour the author chose is still the page's.
+//   - What it does not specifically know it draws as a faint outline of the
+//     bounds (navigate.ts mapMark): a kind from a newer build, a freehand
+//     stroke or a picture never becomes a solid bar.
 //   - It is presentational (aria-hidden). The outline is the accessible way
 //     round a page; the toggle is an ordinary button with a name.
 //   - TWO LAYERS, so 7,000 items cost nothing while panning. The items are
@@ -25,7 +32,7 @@
 import type { Canvas } from './canvas.ts'
 import type { Store } from './store.ts'
 import { isEdge, type Box, type Pt } from './model.ts'
-import { centreOn, fromMap, mapFill, mapFrame, toMap, type Frame } from './navigate.ts'
+import { centreOn, fromMap, mapFrame, mapMark, toMap, type Frame } from './navigate.ts'
 import { PAPER } from './canvas.ts'
 import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 
@@ -33,8 +40,6 @@ export interface MinimapHost {
   store: Store
   canvas: Canvas
   stage: HTMLElement
-  /** the stage is a phone's: start hidden, unless the reader showed it */
-  phone: boolean
   /** shown or hidden changed (the toggle button follows it) */
   onShow: (on: boolean) => void
 }
@@ -67,7 +72,7 @@ export function createMinimap(host: MinimapHost): Minimap {
 
   const kept = lsJson<unknown>(KEY, null)
   const was = kept && typeof kept === 'object' ? (kept as { on?: unknown }).on : undefined
-  let on = typeof was === 'boolean' ? was : !host.phone
+  let on = typeof was === 'boolean' ? was : false
   root.hidden = !on
 
   /** the map's size in CSS px, and the device pixels behind each */
@@ -80,6 +85,21 @@ export function createMinimap(host: MinimapHost): Minimap {
   /** a press holds the frame still */
   let held: Frame | null = null
   let grab: Pt = { x: 0, y: 0 }
+
+  /** the app's colours for the map, read from .d-map's CSS variables (the
+   *  app's own stylesheet, never the drawing), re-read when the theme turns */
+  const css = (name: string, d: string): string => {
+    const v = getComputedStyle(root).getPropertyValue(name).trim()
+    return /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s/%]+\))$/.test(v) ? v : d
+  }
+  let ink = { paper: PAPER, line: 'rgb(91 107 130 / 0.55)', frame: 'rgb(255 255 255 / 0.55)', view: '#2F6FED' }
+  const theme = (): void => {
+    ink = {
+      paper: css('--map-paper', PAPER), line: css('--map-ink', 'rgb(91 107 130 / 0.55)'),
+      frame: css('--map-frame', 'rgb(255 255 255 / 0.55)'), view: css('--map-view', '#2F6FED'),
+    }
+  }
+  new MutationObserver(() => { baseStale = true; queue() }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
   const view = (): Box => canvas.viewBox()
   const frame = (): Frame => held ?? mapFrame(content, view(), W, H)
@@ -98,6 +118,7 @@ export function createMinimap(host: MinimapHost): Minimap {
    *  the page changed. */
   function drawBase(): void {
     baseStale = false
+    theme()
     content = canvas.contentBounds()
     const f = (baseFrame = mapFrame(content, null, W, H))
     const g = base.getContext('2d')
@@ -114,7 +135,7 @@ export function createMinimap(host: MinimapHost): Minimap {
       if (isEdge(it)) {
         const pts = canvas.routeOf(it).flat
         if (pts.length < 2) continue
-        g.strokeStyle = 'rgb(91 107 130 / 0.55)'
+        g.strokeStyle = ink.line
         g.beginPath()
         const a = toMap(f, pts[0])
         g.moveTo(a.x, a.y)
@@ -125,14 +146,23 @@ export function createMinimap(host: MinimapHost): Minimap {
       const a = toMap(f, { x: it.x, y: it.y })
       const w = Math.max(least, it.w * f.s), h = Math.max(least, it.h * f.s)
       if (it.kind === 'frame') {
-        g.strokeStyle = 'rgb(91 107 130 / 0.7)'
-        g.fillStyle = 'rgb(255 255 255 / 0.55)'
+        g.strokeStyle = ink.line
+        g.fillStyle = ink.frame
         g.fillRect(a.x, a.y, w, h)
         g.strokeRect(a.x + 0.5, a.y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1))
         continue
       }
-      g.fillStyle = it.kind === 'text' ? '#8A96A8' : mapFill(it)
-      g.fillRect(a.x, a.y, w, h)
+      const mark = mapMark(it)
+      if ('fill' in mark) {
+        g.fillStyle = mark.fill
+        g.fillRect(a.x, a.y, w, h)
+      } else {
+        // a faint outline of its bounds, never a solid block
+        g.globalAlpha = 0.6
+        g.strokeStyle = mark.outline || ink.line
+        g.strokeRect(a.x + 0.5, a.y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1))
+        g.globalAlpha = 1
+      }
     }
   }
 
@@ -149,7 +179,7 @@ export function createMinimap(host: MinimapHost): Minimap {
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     // the paper: a strict hex or the app's own, as the canvas paints it
     const bg = store.page.bg
-    g.fillStyle = typeof bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
+    g.fillStyle = typeof bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : ink.paper
     g.fillRect(0, 0, W, H)
     if (content && baseFrame) {
       // the base layer was drawn for the content alone; place it in this frame
@@ -161,9 +191,11 @@ export function createMinimap(host: MinimapHost): Minimap {
     const v = view()
     const a = toMap(f, { x: v.x, y: v.y })
     const w = v.w * f.s, h = v.h * f.s
-    g.fillStyle = 'rgb(47 111 237 / 0.10)'
+    g.globalAlpha = 0.12
+    g.fillStyle = ink.view
     g.fillRect(a.x, a.y, w, h)
-    g.strokeStyle = '#2F6FED'
+    g.globalAlpha = 1
+    g.strokeStyle = ink.view
     g.lineWidth = 1.5
     g.strokeRect(a.x, a.y, w, h)
   }

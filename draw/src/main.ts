@@ -458,7 +458,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const find = createFind({ store, canvas, stage, say, covers: () => (minimap ? [minimap.root] : []) })
   const bMap = button(MAP_ICON, () => t('Minimap (Alt+Shift+M)'), () => minimap?.toggle())
   const mapOn = (on: boolean): void => { bMap.classList.toggle('on', on); bMap.setAttribute('aria-pressed', String(on)) }
-  minimap = createMinimap({ store, canvas, stage, phone: phone.matches, onShow: mapOn })
+  minimap = createMinimap({ store, canvas, stage, onShow: mapOn })
   mapOn(minimap.on)
   zoom.append(bMap)
 

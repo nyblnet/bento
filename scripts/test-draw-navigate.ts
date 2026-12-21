@@ -27,6 +27,10 @@
 //            are both inside the map; an empty page is a map of the viewport.
 //   COLOUR   only safeColor's whitelist reaches the map: url(), expression(),
 //            quotes and the like fall back to the outline or to grey.
+//   MARK     the map fills only a known kind with a usable fill; a kind from a
+//            newer build, a freehand stroke, a picture or an unfilled shape
+//            is an outline (so ink is never a solid black bar), and its
+//            colour is still only the whitelist's.
 //
 // The 7,000-item timing at the end is printed, never asserted.
 //
@@ -37,9 +41,11 @@
 //   findCamera's `else if (z < READ)` removed          -> CAMERA
 //   mapFill returning look.fill unchecked              -> COLOUR
 //   findCamera ignoring `cover`                        -> CAMERA
+//   mapMark filling every kind, or an unfilled one     -> MARK
 
-import { READ, FIND_MAX, between, centreOn, findCamera, findMatches, firstFrom, fold, fromMap, mapFill, mapFrame, toMap } from '../draw/src/navigate.ts';
+import { READ, FIND_MAX, between, centreOn, findCamera, findMatches, firstFrom, fold, fromMap, mapFill, mapFrame, mapMark, toMap } from '../draw/src/navigate.ts';
 import type { DrawDoc, Item } from '../draw/src/model.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -180,6 +186,22 @@ H('COLOUR');
   ok(mapFill(it('url(https://evil.example/x)', 'url(https://e2)')) === '#9AA5B4', 'with both colours hostile, the map uses its own grey');
   ok(mapFill(it('none', '#2F6FED')) === '#2F6FED', 'an unfilled shape is its outline colour');
   ok(mapFill(it(42 as unknown as string)) !== '42' && !/url/.test(mapFill(it({} as unknown as string))), 'a fill that is not a string falls back');
+}
+
+H('MARK');
+{
+  const it = (kind: string, more: Record<string, unknown> = {}): Item => ({ id: 'x', kind, x: 0, y: 0, w: 1, h: 1, ...more } as unknown as Item);
+  ok(isDeepStrictEqual(mapMark(it('rect', { fill: '#FFE08A' })), { fill: '#FFE08A' }), 'a known kind with a fill is a block of it');
+  ok('fill' in mapMark(it('rect')), 'a known kind with its default fill is a block');
+  ok(isDeepStrictEqual(mapMark(it('text')), { fill: '#8A96A8' }), 'a text item is the map\'s grey block');
+  // (known or not to the build this runs in: a stroke has no fill either way)
+  ok('outline' in mapMark(it('ink', { fill: 'none', stroke: '#1E2A3A', sw: 4 })), 'a freehand stroke is an outline, not a black bar');
+  ok(isDeepStrictEqual(mapMark(it('from-the-future', { fill: '#000000', stroke: '#000000' })), { outline: '' }), 'any kind it does not know is an outline, whatever fill it claims');
+  ok(isDeepStrictEqual(mapMark(it('ellipse', { fill: 'none', stroke: '#2F6FED' })), { outline: '#2F6FED' }), 'an unfilled known shape is an outline in its own colour');
+  ok(isDeepStrictEqual(mapMark(it('rect', { fill: 'transparent', stroke: 'none' })), { outline: '' }), 'with neither fill nor outline, the map\'s own ink');
+  const hostile = mapMark(it('ellipse', { fill: 'none', stroke: 'url(https://evil.example/x)' }));
+  ok(isDeepStrictEqual(hostile, { outline: '' }), `a hostile outline colour never reaches the map (${JSON.stringify(hostile)})`);
+  ok(isDeepStrictEqual(mapMark(it('toString')), { outline: '' }) && isDeepStrictEqual(mapMark(it(42 as unknown as string)), { outline: '' }), 'a kind named like an Object member, or not a string, is unknown');
 }
 
 H('7,000 items (timing printed, never asserted)');

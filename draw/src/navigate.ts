@@ -37,7 +37,7 @@
 
 import type { Box, DrawDoc, End, Item, Pt, Shape } from './model.ts'
 import { isEdge, shapeBounds } from './model.ts'
-import { lookOf } from './kinds.ts'
+import { KINDS, lookOf } from './kinds.ts'
 import { safeColor } from './svg.ts'
 
 // ───────────────────────────────────────────────────────────────── find
@@ -198,6 +198,23 @@ export function mapFill(it: Item): string {
   if (!none(look.fill)) { const c = safeColor(look.fill, ''); if (c) return c }
   if (!none(look.stroke)) { const c = safeColor(look.stroke, ''); if (c) return c }
   return '#9AA5B4'
+}
+
+/** How the minimap draws a shape (not a connector, not a frame). `fill`: a
+ *  block of that colour, only for a kind this build knows that has a usable
+ *  fill. `outline`: a faint outline of its bounds, for everything else: a
+ *  kind from a newer build, a freehand stroke, a picture, a shape with no
+ *  fill. The outline's colour is its own (whitelisted) one, or '' for the
+ *  map's own ink. A solid block of an outline colour would turn a thin ink
+ *  stroke into a black bar. */
+export type MapMark = { fill: string } | { outline: string }
+export function mapMark(it: Item): MapMark {
+  if (it.kind === 'text') return { fill: '#8A96A8' }
+  if (typeof it.kind !== 'string' || !Object.prototype.hasOwnProperty.call(KINDS, it.kind)) return { outline: '' }
+  const look = lookOf(it)
+  const none = (c: string): boolean => !c || c === 'none' || c === 'transparent'
+  if (!none(look.fill)) { const c = safeColor(look.fill, ''); if (c) return { fill: c } }
+  return { outline: none(look.stroke) ? '' : safeColor(look.stroke, '') }
 }
 
 /** A shape's box on the page, turned shapes by their upright bounds. */

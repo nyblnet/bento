@@ -78,7 +78,10 @@
 //      minimap centres that page point (the camera, from the model); the
 //      viewport rectangle in the map's own pixels follows a pan; dragging it
 //      and the wheel move the camera. Alt+Shift+M hides it, the browser keeps
-//      that (never the file), a phone starts without it, and a url() colour
+//      that (never the file), every window starts without it (at 1024 px it
+//      covers none of the welcome drawing) until the toggle shows it, in the
+//      dark theme it is the app's dark chrome, a kind it does not know or an
+//      unfilled shape is a faint outline (never a solid bar), and a url() colour
 //      in the drawing reaches no style and asks the network for nothing. A
 //      match the minimap floats over is brought out from under it, and Enter
 //      or an arrow while an input method composes does not step.
@@ -144,7 +147,9 @@
 //      drop minimap?.camera() from onCamera, or take Ctrl+F wherever the
 //      focus is; remember the minimap with lsSetJson left out; in main.ts
 //      drop `covers` from createFind; in findbar.ts drop the isComposing
-//      guard -> AC goes red.
+//      guard; in minimap.ts start shown on a wide window, paint PAPER rather
+//      than the --map-paper variable, or fill every shape with mapFill
+//      -> AC goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1958,8 +1963,17 @@ try {
         const b = [...document.querySelectorAll('.d-zoom button')].find((x) => x.getAttribute('aria-pressed') !== null)
         return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), name: b?.getAttribute('aria-label'), pressed: b?.getAttribute('aria-pressed') }
       })
-      ok(map0.on && map0.shown && map0.hidden === 'true' && !!map0.name && map0.pressed === 'true',
-        `a wide window shows the minimap, hidden from assistive technology, with a named toggle that says it is pressed (${JSON.stringify(map0)})`)
+      ok(!map0.on && !map0.shown && !!map0.name && map0.pressed === 'false',
+        `even a wide window starts without the minimap, its named toggle not pressed: the board's corner is the drawing's (${JSON.stringify(map0)})`)
+      await p.click('.d-zoom [aria-pressed]')
+      await frames(p)
+      await p.focus('.d-canvas')
+      const map1 = await p.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        return { on: window.bento.minimap.on, shown: !!m && !m.hidden && m.getBoundingClientRect().width > 0, hidden: m?.getAttribute('aria-hidden'), pressed: document.querySelector('.d-zoom [aria-pressed]')?.getAttribute('aria-pressed') }
+      })
+      ok(map1.on && map1.shown && map1.hidden === 'true' && map1.pressed === 'true',
+        `the toggle shows it, hidden from assistive technology, and says it is pressed (${JSON.stringify(map1)})`)
       /** where a page point is on the map, in viewport pixels */
       const onMap = (pt) => p.evaluate((pt) => {
         const f = window.bento.minimap.frame()
@@ -2102,6 +2116,69 @@ try {
       const phone = await q.evaluate(() => ({ on: window.bento.minimap.on, hidden: document.querySelector('.d-map').hidden, scroll: document.documentElement.scrollWidth <= innerWidth }))
       ok(!phone.on && phone.hidden && phone.scroll, `a phone starts without the minimap, and nothing scrolls sideways (${JSON.stringify(phone)})`)
       await ph.close()
+
+      // at 1024 px the welcome drawing is not covered: no minimap until asked
+      const lap = await browser.newContext({ viewport: { width: 1024, height: 768 } })
+      await lap.route(/^https?:/, (r) => r.abort())
+      const l = await lap.newPage()
+      await l.goto(SHELL_URL)
+      await l.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await frames(l)
+      const laptop = await l.evaluate(() => {
+        const m = document.querySelector('.d-map')
+        const mr = m && !m.hidden ? m.getBoundingClientRect() : null
+        const under = mr && mr.width > 0 ? [...document.querySelectorAll('.d-world .d-item')].filter((n) => {
+          const r = n.getBoundingClientRect()
+          return r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top
+        }).length : 0
+        return { on: window.bento.minimap.on, hidden: !!m?.hidden, under }
+      })
+      ok(!laptop.on && laptop.hidden && laptop.under === 0, `at 1024 px the welcome drawing opens with no minimap over any of it (${JSON.stringify(laptop)})`)
+
+      // shown, in the dark theme: the map is the app's dark chrome, and a kind
+      // it does not know (here a newer build's, black-outlined) is a faint
+      // outline, not a solid bar
+      await l.evaluate(() => window.bento.loadDoc(JSON.stringify({ format: 'bento/draw', version: 1, router: 2, title: 'm', pages: [{ id: 'p', name: 'P', shapes: [
+        { id: 'k', kind: 'rect', x: 0, y: 0, w: 400, h: 400, fill: '#FFE08A' },
+        { id: 'u', kind: 'scribble-from-the-future', x: 600, y: 0, w: 400, h: 400, stroke: '#000000', fill: '#000000' },
+        { id: 'n', kind: 'ellipse', x: 1200, y: 0, w: 400, h: 400, fill: 'none', stroke: '#000000', sw: 6 },
+      ] }] })))
+      // the camera well away from the items, so its tinted rectangle is not
+      // over them (after the frame in which the new page is given its view)
+      await frames(l)
+      await l.evaluate(() => { window.bento.minimap.show(true); window.bento.canvas.setCamera({ x: 4000, y: 3000, z: 2 }) })
+      await frames(l)
+      await frames(l)
+      /** the map's pixels: the commonest colour (its paper), and the colour at the middle of each item */
+      const mapPixels = () => l.evaluate(() => {
+        const cv = document.querySelector('.d-map canvas'), g = cv.getContext('2d')
+        const f = window.bento.minimap.frame()
+        const k = cv.width / cv.getBoundingClientRect().width
+        const d = g.getImageData(0, 0, cv.width, cv.height).data
+        const count = new Map()
+        for (let i = 0; i < d.length; i += 4) { const key = `${d[i]},${d[i + 1]},${d[i + 2]}`; count.set(key, (count.get(key) || 0) + 1) }
+        const paper = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number)
+        const at = (id) => {
+          const s = window.bento.store.page.shapes.find((x) => x.id === id)
+          const x = Math.round(((s.x + s.w / 2 - f.x) * f.s + f.ox) * k), y = Math.round(((s.y + s.h / 2 - f.y) * f.s + f.oy) * k)
+          return [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]
+        }
+        return { paper, known: at('k'), unknown: at('u'), unfilled: at('n'), theme: document.documentElement.dataset.theme }
+      })
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+      const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 6)
+      const light = await mapPixels()
+      ok(same(light.known, [0xff, 0xe0, 0x8a]) && same(light.unknown, light.paper) && same(light.unfilled, light.paper) && lum(light.paper) > 200,
+        `on the map a known filled shape is its fill; a kind it does not know and an unfilled outline are faint outlines, their middles the paper, never a black block (${JSON.stringify(light)})`)
+      await l.emulateMedia({ colorScheme: 'dark' })
+      await l.waitForFunction(() => document.documentElement.dataset.theme === 'dark', null, { timeout: 5000 }).catch(() => {})
+      await frames(l)
+      await frames(l)
+      const dark = await mapPixels()
+      const dm = await l.evaluate(() => getComputedStyle(document.querySelector('.d-map')).backgroundColor)
+      ok(dark.theme === 'dark' && lum(dark.paper) < 70 && same(dark.known, [0xff, 0xe0, 0x8a]) && same(dark.unknown, dark.paper) && !/247, 248, 250/.test(dm),
+        `in the dark theme the map's paper and box are the app's dark chrome, the drawing's own fill is kept (${JSON.stringify({ dark, box: dm })})`)
+      await lap.close()
     }
   }
 } finally {

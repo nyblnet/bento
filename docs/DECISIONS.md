@@ -18690,8 +18690,10 @@ and its mutant rig.
   command registry (`draw/src/commands.ts`, PR #1224) as `find` (`Mod+F`,
   scope: canvas or bar) and `minimap` (`Alt+Shift+M`).
 - **Viewer state, never the file.** The minimap's shown/hidden is kept in
-  localStorage (`bento-draw-minimap`, through kernel storage.ts), and a
-  phone starts without it. Find's query, matches and rings are not kept.
+  localStorage (`bento-draw-minimap`, through kernel storage.ts), and it
+  starts HIDDEN on every screen until the viewer shows it (a first-time
+  audit found it covering the welcome drawing at 1024 px). Find's query,
+  matches and rings are not kept.
 - **Searching is not editing.** Find selects, switches the page and moves the
   camera; none of it is an undo step or a revision. Matching is a plain
   substring after folding (lower case, NFKD, combining marks dropped, white
@@ -18702,6 +18704,13 @@ and its mutant rig.
   far out; otherwise only panned. A glide keeps the match on screen.
 - **Document colours on the map** pass `safeColor()` (items) or a strict hex
   (paper) and are drawn on a `<canvas>`; none is ever written to a style.
+  The map's own colours are chrome: CSS variables on `.d-map`
+  (`--map-paper`, `--map-ink`, `--map-frame`, `--map-view`), dark in the
+  dark theme.
+- **What the map fills** (`navigate.ts mapMark`): only a kind this build
+  knows with a usable fill is a block; anything else (a kind from a newer
+  build, freehand ink, a picture, an unfilled shape) is a faint outline of
+  its bounds. A new kind needs no minimap change to look sane.
 
 Guarded by `scripts/test-draw-navigate.ts` and section AC of
 `scripts/test-draw-editor-browser.mjs`.
