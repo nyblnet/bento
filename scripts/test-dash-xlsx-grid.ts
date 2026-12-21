@@ -22,7 +22,12 @@
 //     that is the same sheet — the round trip;
 //   * size guards: a cell past XFD1048576 is refused, a hostile `<col max>`
 //     does not loop, and a sheet past GRID_CELL_LIMIT stays a dataset;
-//   * an older parse (parseDoc) keeps every new field (PLATFORM §3).
+//   * an older parse (parseDoc) keeps every new field (PLATFORM §3);
+//   * review fixes: an ARRAY formula stays Excel's (cached block + t="array"
+//     back out, never a #SPILL! anchor over stale constants); a spreadsheet's
+//     reference INTO a dataset is shifted past the header Excel gets; an edited
+//     or cleared not-live cell does not get its old formula written back;
+//     built-in date-time format 22 keeps its time of day.
 
 import { readFileSync } from 'node:fs'
 import { writeZip, readZip } from '../dash/src/zip.ts'
@@ -272,6 +277,92 @@ console.log('\n— a hostile <col max> is clamped to the sheet, not looped over'
   ok(Date.now() - t1 < 2000, `and does not spin (${Date.now() - t1} ms)`)
 }
 
+console.log('\n— review: an array formula stays Excel\'s, block and all')
+{
+  const ARR = await build({
+    sheets: [{
+      name: 'Arr',
+      rows:
+        `<row r="1">${nc('A1', 1)}${nc('B1', 10)}<c r="C1"><f t="array" ref="C1:C3">A1:A3*B1:B3</f><v>10</v></c><c r="D1"><f t="array" ref="D1">SUM(A1:A3*B1:B3)</f><v>140</v></c></row>` +
+        `<row r="2">${nc('A2', 2)}${nc('B2', 20)}${nc('C2', 40)}</row>` +
+        `<row r="3">${nc('A3', 3)}${nc('B3', 30)}${nc('C3', 90)}</row>`,
+    }],
+  })
+  const r = await importXlsx(ARR, { layout: 'grid', idPrefix: 'a' })
+  const g = r.sheets[0] as CanvasSheet
+  ok(!('f' in cell(g, 'C1')) && cell(g, 'C1').xlsxF === '=A1:A3*B1:B3' && cell(g, 'C1').v === 10 &&
+    cell(g, 'C1').xlsxArray === 'C1:C3', `a multi-cell array formula is NOT made live: cached 10, source and block kept (${JSON.stringify(g.cells.C1)})`)
+  ok(cell(g, 'C2').v === 40 && cell(g, 'C3').v === 90, 'its covered cells keep Excel\'s results')
+  ok(cell(g, 'D1').xlsxArray === 'D1' && cell(g, 'D1').v === 140, 'a single-cell array formula is kept the same way')
+  const rc = recalcWorkbook(workbookSources({ sheets: r.sheets as Sheet[] })).get(g.id)
+  const c1 = rc?.values.get(cellKey(0, 2))
+  ok(c1 === undefined || c1 === 10, `nothing computes C1 into #SPILL! (${JSON.stringify(c1)})`)
+  ok(r.findings.some((f) => f.code === 'formula-not-live' && /array/i.test(f.message)), 'the finding says they are array formulas')
+  const out = await exportXlsx({ title: 'a', sheets: [g] } as unknown as DashDoc, { at: new Date(0) })
+  const ws = new TextDecoder().decode((await readZip(out.bytes)).get('xl/worksheets/sheet1.xml'))
+  ok(/<c r="C1" s="\d+"><f t="array" ref="C1:C3">A1:A3\*B1:B3<\/f><v>10<\/v><\/c>/.test(ws), 'export writes C1 back as <f t="array" ref="C1:C3">')
+  ok(/<f t="array" ref="D1">SUM\(A1:A3\*B1:B3\)<\/f>/.test(ws), 'and D1 as a one-cell array')
+  const back = (await importXlsx(out.bytes, { layout: 'grid', idPrefix: 'b' })).sheets[0] as CanvasSheet
+  ok(cell(back, 'C1').xlsxArray === 'C1:C3' && cell(back, 'C2').v === 40, 'and it re-imports as the same block')
+  // the dataset door: an array formula is not live there either
+  const ds = await importXlsx(ARR, { layout: 'table', idPrefix: 'd' })
+  const over = Object.values((ds.sheets[0] as { cells?: Record<string, Record<string, unknown>> }).cells ?? {})
+  ok(over.some((o) => o.xlsxArray && o.xlsxF) && !over.some((o) => typeof o.f === 'string' && /A1:A3|A\d:A\d/.test(o.f as string)),
+    'the dataset import keeps array formulas as Excel\'s too')
+}
+
+console.log('\n— review: a spreadsheet\'s reference into a dataset clears the header Excel adds')
+{
+  const dataSheet = data as Sheet
+  const calc = {
+    id: 'calc', name: 'Calc', kind: 'canvas',
+    cells: { A1: { f: '=Data!B1*2' }, A2: { f: '=SUM(Data!B1:B3)' }, A3: { f: "=SUM('Data'!$B$1:B$3)" }, A4: { f: '=B9+1' } },
+  } as unknown as CanvasSheet
+  const doc = { title: 'x', sheets: [dataSheet, calc] } as unknown as DashDoc
+  const rc = recalcWorkbook(workbookSources(doc)).get('calc')
+  ok(rc?.values.get(cellKey(0, 0)) === 2 && rc?.values.get(cellKey(1, 0)) === 6,
+    `dash reads Data!B1 as the first DATA row (${rc?.values.get(cellKey(0, 0))}, ${rc?.values.get(cellKey(1, 0))})`)
+  const out = await exportXlsx(doc, { at: new Date(0) })
+  const ws = new TextDecoder().decode((await readZip(out.bytes)).get('xl/worksheets/sheet2.xml'))
+  ok(ws.includes('<f>Data!B2*2</f>'), 'Excel gets Data!B2 — the row under the header')
+  ok(ws.includes('<f>SUM(Data!B2:B4)</f>'), 'and SUM(Data!B2:B4), not the header plus two values')
+  ok(ws.includes("<f>SUM('Data'!$B$2:B$4)</f>"), '$ and quoting kept, the row still moved')
+  ok(ws.includes('<f>B9+1</f>'), 'a reference on the spreadsheet itself does not move')
+}
+
+console.log('\n— review: an edited or cleared not-live cell does not get its old formula back')
+{
+  const base = cell(grid, 'C6')
+  ok(base.xlsxV === 1200, 'the import records the value the source was kept against (xlsxV)')
+  // What EVERY canvas editor does to a cell (cellprops.ts coerceInput, grid.ts,
+  // pastespecial.ts, tocolumns.ts): drop v and f, keep the rest — xlsxF and
+  // xlsxV included, because none of them knows those fields.
+  const { v: _v, f: _f, ...rest } = grid.cells.C6 as Record<string, unknown>
+  const typed = { ...rest, v: 99 }
+  const cleared = rest
+  const mk = (c: unknown) => ({ title: 'e', sheets: [{ ...grid, cells: { C6: c } }] } as unknown as DashDoc)
+  const ws = async (d: DashDoc) => new TextDecoder().decode((await readZip((await exportXlsx(d, { at: new Date(0) })).bytes)).get('xl/worksheets/sheet1.xml'))
+  const w1 = await ws(mk(typed))
+  ok(/<c r="C6"[^>]*><v>99<\/v><\/c>/.test(w1) && !w1.includes('OFFSET'), 'typing 99 over it exports 99, not OFFSET(...) that Excel would recalc back to 1200')
+  const w2 = await ws(mk(cleared))
+  ok(!w2.includes('OFFSET'), 'clearing it exports no formula')
+  const w3 = await ws(mk(base))
+  ok(/<c r="C6" s="\d+"><f>OFFSET\(A4,0,1\)<\/f><v>1200<\/v><\/c>/.test(w3), 'an untouched one still goes back as Excel wrote it')
+}
+
+console.log('\n— review: built-in date-time format 22 keeps its time of day')
+{
+  const DT = await build({
+    xfs: [{}, { fmt: 22 }],
+    sheets: [{ name: 'T', rows: `<row r="1">${nc('A1', 46023.5, 1)}</row><row r="3">${nc('C3', 1)}</row>` }],
+  })
+  const g = (await importXlsx(DT, { layout: 'grid', idPrefix: 't' })).sheets[0] as CanvasSheet
+  ok(cell(g, 'A1').v === '2026-01-01 12:00' && /h/.test(String(cell(g, 'A1').format)), `46023.5 under format 22 is 2026-01-01 12:00 (${JSON.stringify(g.cells.A1)})`)
+  const ws = new TextDecoder().decode((await readZip((await exportXlsx({ title: 't', sheets: [g] } as unknown as DashDoc, { at: new Date(0) })).bytes)).get('xl/worksheets/sheet1.xml'))
+  ok(/<c r="A1" s="\d+"><v>46023\.5<\/v><\/c>/.test(ws), 'and goes back out as 46023.5, the noon kept')
+  ok(classifyFormat('m/d/yyyy h:mm') === 'date', 'format 22\'s own code still classifies as a date')
+}
+
 console.log('\n— the format: an older reader keeps what it does not know (PLATFORM §3)')
 {
   const doc = {
@@ -282,8 +373,9 @@ console.log('\n— the format: an older reader keeps what it does not know (PLAT
   ok(!!s && s.kind === 'canvas', 'the imported spreadsheet parses')
   ok(!!s && JSON.stringify(s.frozen) === JSON.stringify(grid.frozen) &&
     JSON.stringify(s.validations) === JSON.stringify(grid.validations) &&
-    (s.cells.C6 as Record<string, unknown>).xlsxF === '=OFFSET(A4,0,1)',
-  'frozen, validations and xlsxF are preserved verbatim by parse')
+    (s.cells.C6 as Record<string, unknown>).xlsxF === '=OFFSET(A4,0,1)' &&
+    (s.cells.C6 as Record<string, unknown>).xlsxV === 1200,
+  'frozen, validations, xlsxF and xlsxV are preserved verbatim by parse')
 }
 
 console.log('\n— the bounds are the grid\'s bounds')

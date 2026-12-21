@@ -27,6 +27,17 @@ status is the authority. The first published version will say so here.
   table still arrive as datasets, and so does a sheet over 200,000 filled
   cells. Export to .xlsx now writes spreadsheets too, with their formulas,
   formats, widths and heights, so the file goes back to Excel intact.
+  Array formulas (Ctrl+Shift+Enter blocks and Excel 365 spills) keep Excel's
+  results and go back out as array formulas; a spreadsheet formula that
+  points into a dataset is written one row down, past the header Excel gets;
+  editing or clearing a cell whose formula dash could not run means the edit
+  is what goes back to Excel, not the old formula.
+- **Dates with a time keep the time.** A date-and-time cell in Excel's
+  built-in `m/d/yyyy h:mm` format came in as the date alone.
+- **Export respells references to datasets and renamed sheets.** A dataset
+  formula pointing at another dataset (`=Other!B1`) was written a row short,
+  and a sheet renamed for Excel's 31-character limit left its references
+  pointing at the old name.
 - **Accounting-formatted numbers import as numbers.** The `@` in the text
   section of Excel's accounting format (`…;_(@_)`) was read as "this column is
   text".
