@@ -16,6 +16,18 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Ask the workbook in SQL, and keep the answer live.** Data ▸ SQL query…
+  opens a query editor: type `SELECT Region, SUM(Value) AS Total FROM
+  Pipeline GROUP BY Region`, press ⌘/Ctrl+Enter and the first 50 rows appear
+  with each column's type. Sheet and column names complete as you type (or
+  on Ctrl+Space), and a mistake is shown where it is — line, column and a
+  caret under it; click it to put the cursor there. **Create table** turns
+  the answer into a new sheet that recomputes from its source: change a deal
+  in Pipeline and the total on the query sheet follows. It is one step to
+  undo, the query is saved in the file, reopening the panel on that sheet
+  loads the query and offers Update table, and typing into the result is
+  refused with a note to edit the source instead. Older builds open such a
+  file and show the result as it was when last saved.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
