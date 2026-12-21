@@ -71,6 +71,7 @@ export const ENTRIES = [
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-draw-arrange.ts', tier: 'fast', why: 'draw\'s arrange actions as exact coordinates, pure node and under a second' },
   { rig: 'test-draw-commands.ts', tier: 'fast', why: 'draw\'s one list of commands, pure node and under a second: every printed chord pressed, the menus, the palette\'s order, lock' },
+  { rig: 'test-draw-swap.ts', tier: 'fast', why: 'draw\'s Change shape, pure node and under a second: only the kind changes, frames and locked items refused, one undo step, glued connectors meet the new outline' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
 

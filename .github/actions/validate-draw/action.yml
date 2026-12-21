@@ -121,3 +121,12 @@ runs:
       # copy joins the group it was copied from.
       shell: bento-step {0}
       run: node scripts/test-draw-arrange.ts
+
+    - name: Draw change shape rig
+      # Change shape turns a box into another kind in place: only the kind
+      # changes (id, box, turn, text, style and unknown keys kept), frames,
+      # connectors, unknown kinds and locked items are refused, it is one
+      # undo step, and glued connectors keep their ends and meet the new
+      # outline. If this goes red, swapping a shape loses data or unglues it.
+      shell: bento-step {0}
+      run: node scripts/test-draw-swap.ts

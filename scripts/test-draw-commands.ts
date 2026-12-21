@@ -28,7 +28,7 @@
 import { Store } from '../draw/src/store.ts'
 import { FORMAT, ROUTER, VERSION, isEdge, type DrawDoc, type Item, type Shape } from '../draw/src/model.ts'
 import {
-  GESTURES, MENUS, applies, caps, dispatch, drawCommands, fuzzy, hint, keyLabel, matches, menuFor, rank, withKey, type Command, type Env,
+  GESTURES, MENUS, applies, caps, dispatch, drawCommands, fuzzy, hint, keyLabel, matches, menuFor, rank, withKey, type Command, type Env, type MenuRow,
 } from '../draw/src/commands.ts'
 
 let checks = 0, failures = 0
@@ -75,6 +75,7 @@ function rig(): { store: Store; ran: string[]; cmds: Command[]; env: Env } {
     save: (p) => ran.push(`save ${p}`), exportSvg: note('svg'), importDrawio: note('import'), newPage: note('page'), renamePage: note('rename'),
     toggleOutline: note('outline'), outlineOpen: () => false, toggleSnap: note('snap'), copy: (cut) => ran.push(`copy ${cut}`),
     paste: (at) => ran.push(`paste ${J(at)}`), openPalette: note('palette'), openShortcuts: note('shortcuts'), openMenu: note('menu'), here: () => null,
+    openKindPicker: note('kind-picker'), toast: (text) => ran.push(`toast ${text}`),
   }
   return { store, ran, cmds: drawCommands(env), env }
 }
@@ -211,7 +212,9 @@ H('5. the menus')
 {
   const { store, cmds } = rig()
   const ids = new Set(cmds.map((c) => c.id))
-  const missing = Object.values(MENUS).flat().flatMap((r) => (typeof r === 'string' ? [r] : r.ids)).filter((id) => id !== 'sep' && !ids.has(id))
+  // a submenu may hold submenus (Change shape › Basic › …): every level is read
+  const flat = (rows: MenuRow[]): string[] => rows.flatMap((r) => (typeof r === 'string' ? [r] : flat(r.ids)))
+  const missing = flat(Object.values(MENUS).flat()).filter((id) => id !== 'sep' && !ids.has(id))
   ok(missing.length === 0, `every row names a command (${J(missing)})`)
   const a = store.page.shapes.find((s) => s.id === 'a')!
   const ab = store.page.shapes.find((s) => s.id === 'ab')!

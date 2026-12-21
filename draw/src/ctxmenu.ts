@@ -27,6 +27,8 @@ export type CtxRow =
     danger?: boolean
     /** a radio row, and whether it is the one in force */
     checked?: boolean
+    /** a small picture of our own (a kind's outline), never the drawing's */
+    icon?: string
     run?: () => void
     sub?: CtxRow[]
   }
@@ -104,7 +106,15 @@ export function openCtxMenu(x: number, y: number, rows: CtxRow[], opts: { label:
       const text = document.createElement('span')
       text.className = 'd-ctx-text'
       text.textContent = row.label
-      b.append(mark, text)
+      b.append(mark)
+      if (row.icon) {
+        const ico = document.createElement('span')
+        ico.className = 'd-ctx-ico'
+        ico.setAttribute('aria-hidden', 'true')
+        ico.innerHTML = row.icon
+        b.append(ico)
+      }
+      b.append(text)
       if (row.hint) {
         const k = document.createElement('kbd')
         k.textContent = row.hint
