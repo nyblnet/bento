@@ -74,6 +74,10 @@ follows. In short:
 - Nothing about the viewer is in the file: pan, zoom, the open page and the
   grid toggle belong to the reader.
 - A frame's members are computed from positions, never stored.
+- A drawing may keep a shape library (`library`: id → name, items, created),
+  its items stored as page items starting at (0, 0) and cleaned on load as a
+  page's are (`src/libformat.ts`). The reader's own library stays in the
+  browser and never enters the file.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An

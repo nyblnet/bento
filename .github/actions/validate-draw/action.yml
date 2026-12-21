@@ -87,6 +87,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-drawio.ts
 
+    - name: Draw shape library rig
+      # The library is two shelves of reusable items, one in the file and one
+      # in this browser, and both are read from places nobody vouches for. If
+      # this goes red, a library entry in a file can skip the cleaning a page
+      # item gets, an insert can lose its connectors' glue or take more than
+      # one undo, or what another local page wrote into storage reaches a
+      # drawing uncleaned.
+      shell: bento-step {0}
+      run: node scripts/test-draw-library.ts
+
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for
       # thumbnails. If this goes red, the still can outgrow its budget in

@@ -36,6 +36,7 @@ import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { ADD_KEY, LIB_KEY, mountLibrary } from './libpanel.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -385,6 +386,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
       more.separator()
+      more.item(t('Library'), () => library.toggle(), { hint: t('Shortcut: {key}', { key: LIB_KEY }), selected: library.isOpen })
+      more.item(t('Add the selection to the library…'), () => library.addSelection(), { off: !store.selection.size, hint: t('Shortcut: {key}', { key: ADD_KEY }) })
+      more.separator()
       // only for a drawing that still has older rules: it keeps them until asked
       if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
       more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
@@ -401,13 +405,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   more.trigger.innerHTML = ICON.more
   say(() => menuTip(more.trigger, t('More')))
 
+  // the shape library: a shelf in the file and one in this browser (libpanel.ts)
+  const library = mountLibrary({ store, canvas, stage, toast, phone, say })
+
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, library.button, el('span', 'd-grow'), status, more.root)
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
       bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline,
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, library.button,
       el('span', 'd-grow'), status, bSave, more.root,
     )
     for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
@@ -1084,6 +1091,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** the shape library: add the selection, list, insert, move, rename, remove */
+    library,
     fit: () => canvas.fit(),
     stats: () => canvas.stats(),
     updates: { version: APP_VERSION },

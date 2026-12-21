@@ -103,5 +103,16 @@ The first slice: one person, one file, diagrams and a whiteboard.
   draw its connectors differently.
 - **A drawing from a newer version cannot replace the open one.** Replace from
   JSON now refuses it, with a reason. Opened as a file, it can be viewed.
+- **A shape library.** Keep any selection as a reusable item (More › Add the
+  selection to the library…, or Alt+Shift+L), with a name, and drop it into
+  any drawing: click an item to put it on a free spot in view, or drag it
+  onto the canvas. The copies come in selected, with their connectors still
+  joined, as one undo step. Two shelves, one action apart: "This drawing"
+  is saved in the file, so whoever has the file has its items; "My library"
+  stays in this browser for every drawing you open here and is never written
+  into a file. The panel (the Library button, More › Library, or Alt+L) has
+  live thumbnails, a search, names you can edit, and a deleted item can be
+  taken back. On a phone it is a sheet from the bottom. Items in a file are
+  read with the same care as the drawing itself.
 - **Not in this version.** No live collaboration, and no importer but
   draw.io's.
