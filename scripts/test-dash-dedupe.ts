@@ -27,8 +27,9 @@ registerHooks({
 
 const {
   dupKey, scanDuplicates, dedupeMessage, planCanvasDedupe, planTableDedupe,
-  trimText, planCanvasTrim, planTableTrim, trimMessage,
+  trimText, planCanvasTrim, planTableTrim, trimMessage, clipToUsed, touchesSpill, _internals,
 } = await import('../dash/src/dedupe.ts')
+const { recalcCells, canvasCellSource } = await import('../dash/src/cellformula.ts')
 const { parseDoc } = await import('../dash/src/model.ts')
 const { Store, readCell } = await import('../dash/src/store.ts')
 const { FormulaError } = await import('../dash/src/formula.ts')
@@ -199,6 +200,61 @@ console.log('\n-- a table placed on the grid is not shuffled from outside')
     'placed-table', 'a range overlapping a placed table is refused')
   eq(planCanvasDedupe(doc, cv, { top: 0, left: 0, bottom: 1, right: 0 }, { header: false, cols: [0] }).removed,
     1, 'a range beside it is not')
+}
+
+console.log('\n-- a spilled array is read, and never moved in part')
+{
+  // A2 `=D2:D4*1` spills 5, 5, 7 into A2:A4; no cell is stored at A3 or A4.
+  const cells = {
+    A1: { v: 'N' }, B1: { v: 'K' },
+    A2: { f: '=D2:D4*1' }, B2: { v: 'x' }, B3: { v: 'x' }, B4: { v: 'y' },
+    D2: { v: 5 }, D3: { v: 5 }, D4: { v: 7 },
+  }
+  const doc = cvDoc(cells)
+  const cv = doc.sheets[0] as CanvasSheet
+  const r = recalcCells(canvasCellSource({ cells: cv.cells }))
+  eq([r.values.get('0,2'), r.values.get('0,3')], [5, 7], '(the engine spills 5 and 7 into A3 and A4)')
+  const box = { top: 0, left: 0, bottom: 3, right: 1 }
+  const out = planCanvasDedupe(doc, cv, box, { header: true, cols: [0], computed: r.values, spills: r.spills })
+  eq([out.refusal, out.patches.length], ['spill', 0],
+    'a range holding part of a spilled array is refused, as Excel refuses changing part of an array')
+  eq(planCanvasDedupe(doc, cv, box, { header: true, cols: [0], computed: r.values }).refusal, 'spill',
+    'and refused from the computed map alone (a value with no stored cell is spill output)')
+  eq(planCanvasDedupe(doc, cv, { top: 0, left: 0, bottom: 1, right: 1 }, { header: true, cols: [0], computed: r.values, spills: r.spills }).refusal,
+    'spill', 'the ANCHOR alone is part of the array too: moving it drags the whole spill')
+  ok(!touchesSpill(cv, { top: 0, left: 1, bottom: 3, right: 1 }, r.values, r.spills),
+    'a range beside the spill does not touch it')
+  const beside = planCanvasDedupe(doc, cv, { top: 0, left: 1, bottom: 3, right: 1 }, { header: true, cols: [1], computed: r.values, spills: r.spills })
+  eq([beside.removed, beside.unique], [1, 2], 'and dedupes as usual')
+  eq(_internals.shown(cv, r.values, 3, 0), 7, 'a spill-covered cell READS its spilled value, not blank')
+}
+
+console.log('\n-- a whole-column selection is clipped to the used range')
+{
+  const cells = { A1: { v: 'Name' }, A2: { v: 'a' }, A3: { v: 'b' }, A4: { v: 'c' }, A5: { v: 'd' } }
+  const doc = cvDoc(cells)
+  const cv = doc.sheets[0] as CanvasSheet
+  // what a column-header click hands over: used rows plus the frontier
+  const raw = { top: 0, left: 0, bottom: 57, right: 0 }
+  const box = clipToUsed(cv, raw)
+  eq(box, { top: 0, left: 0, bottom: 4, right: 0 }, 'A1:A58 is clipped to A1:A5, Excel\'s used range')
+  const out = planCanvasDedupe(doc, cv, box!, { header: true, cols: [0] })
+  eq([out.removed, out.unique, out.patches.length], [0, 4, 0], 'no duplicates found, nothing written')
+  eq(dedupeMessage(out.removed, out.unique), 'No duplicate values found.', 'and Excel\'s sentence for it')
+  eq(clipToUsed(cv, { top: 9, left: 0, bottom: 20, right: 3 }), null, 'a selection wholly past the data is nothing')
+  eq(clipToUsed(cv, { top: 0, left: 0, bottom: 2, right: 5 }), { top: 0, left: 0, bottom: 2, right: 0 },
+    'columns past the data are clipped too; a range inside the data is untouched')
+  // blank rows INSIDE the used range are rows, and two blank rows are duplicates
+  const gap = cvDoc({ A1: { v: 'a' }, A4: { v: 'b' }, B6: { v: 'far' } })
+  const gcv = gap.sheets[0] as CanvasSheet
+  const gb = clipToUsed(gcv, { top: 0, left: 0, bottom: 99, right: 0 })!
+  eq(gb, { top: 0, left: 0, bottom: 5, right: 0 }, 'the used range is the whole sheet\'s, as Excel\'s is')
+  const go = planCanvasDedupe(gap, gcv, gb, { header: false, cols: [0] })
+  eq([go.removed, go.unique], [3, 3], 'blank rows inside it are compared (one blank kept)')
+  // duplicates that are all blank at the foot move nothing: no empty patch
+  const foot = cvDoc({ A1: { v: 'a' }, A2: { v: 'b' }, B4: { v: 'x' } })
+  const fo = planCanvasDedupe(foot, foot.sheets[0] as CanvasSheet, { top: 0, left: 0, bottom: 3, right: 0 }, { header: false, cols: [0] })
+  eq([fo.removed, fo.patches.length], [1, 0], 'a removal that moves nothing commits NO patch (no do-nothing undo step)')
 }
 
 // ============================================================ the dataset patch

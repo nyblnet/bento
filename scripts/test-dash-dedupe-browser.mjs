@@ -37,6 +37,20 @@ const GRID = {
     A9: { v: '  padded   text  ' }, B9: { v: 7 },
   },
 }
+// A2 spills 5, 5, 7 down A2:A4 — only the anchor is a stored cell.
+const SPILL = {
+  id: 'zq-spill', name: 'Spill', kind: 'canvas',
+  cells: {
+    A1: { v: 'N' }, B1: { v: 'K' },
+    A2: { f: '=D2:D4*1' }, B2: { v: 'x' }, B3: { v: 'x' }, B4: { v: 'y' },
+    D2: { v: 5 }, D3: { v: 5 }, D4: { v: 7 },
+  },
+}
+// No duplicates; a column-header click hands over the frontier rows too.
+const COLUMN = {
+  id: 'zq-col', name: 'Column', kind: 'canvas',
+  cells: { A1: { v: 'Qty' }, A2: { v: 1 }, A3: { v: 2 }, A4: { v: 3 }, A5: { v: 4 } },
+}
 const TABLE = {
   id: 'zq-table', name: 'Rows', kind: 'table', steps: [],
   rids: [[1, 5]], nextRid: 6,
@@ -55,17 +69,16 @@ try {
   await page.goto('file://' + SHELL)
   await page.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'))
   ok(await page.evaluate(() => document.visibilityState === 'visible'), 'the tab is visible (rAF is not throttled)')
-  await page.evaluate(([g, tb]) => {
-    window.bento.commit({ op: 'setSheet', id: g.id, sheet: g })
-    window.bento.commit({ op: 'setSheet', id: tb.id, sheet: tb })
-  }, [GRID, TABLE])
+  await page.evaluate((sheets) => {
+    for (const sh of sheets) window.bento.commit({ op: 'setSheet', id: sh.id, sheet: sh })
+  }, [GRID, TABLE, SPILL, COLUMN])
 
-  const cellsOf = () => page.evaluate(() => {
-    const s = window.bento.doc.sheets.find((x) => x.id === 'zq-grid')
+  const cellsOf = (id = 'zq-grid') => page.evaluate((id) => {
+    const s = window.bento.doc.sheets.find((x) => x.id === id)
     const o = {}
     for (const k of Object.keys(s.cells).sort()) o[k] = s.cells[k].v
     return o
-  })
+  }, id)
   const clickCell = async (key) => {
     const box = await page.locator(`.dg-cell[data-key="${key}"]`).first().boundingBox()
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
@@ -135,6 +148,51 @@ try {
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
   await page.waitForTimeout(100)
   eq((await cellsOf()).A9, '  padded   text  ', '⌘Z / ctrl+Z undoes it')
+
+  // ------------------------------------------------ a spilled array
+  console.log('\n-- a range holding part of a spilled array')
+  await page.locator('.dx-tab', { hasText: 'Spill' }).first().click()
+  await page.waitForTimeout(200)
+  eq((await page.locator('.dg-cell[data-key="A4"]').first().textContent()).trim(), '7', '(A2 spills 5, 5, 7 down column A)')
+  const spillBefore = await cellsOf('zq-spill')
+  await clickCell('A1')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Shift+ArrowRight')
+  await openData('dedupe')
+  eq((await page.locator('.dx-dedupe-cols label').allTextContents()).map((x) => x.trim()), ['N', 'K'],
+    'the dialog covers the drawn A1:B4')
+  await page.locator('.dx-dedupe-cols label', { hasText: 'K' }).click()
+  await page.locator('.dx-dedupe-ok').click()
+  await page.waitForTimeout(150)
+  ok(await page.locator('.dx-dedupe-err').isVisible()
+    && /spilled array/.test(await page.locator('.dx-dedupe-err').textContent()),
+    'OK is refused by name: part of a spilled array cannot be moved (Excel refuses changing part of an array)')
+  await page.keyboard.press('Escape')
+  eq(await cellsOf('zq-spill'), spillBefore, 'and no cell changed — B4 "y" still sits beside the 7')
+
+  // ------------------------------------------------ whole column
+  console.log('\n-- a column-header click is clipped to the used range')
+  await page.locator('.dx-tab', { hasText: 'Column' }).first().click()
+  await page.waitForTimeout(200)
+  const colBefore = await cellsOf('zq-col')
+  const hb = await page.locator('.dg-h[data-ci="0"]').first().boundingBox()
+  await page.mouse.click(hb.x + hb.width / 2, hb.y + hb.height / 2)
+  await page.waitForTimeout(80)
+  await openData('dedupe')
+  ok(/A1:A5\b/.test(await page.locator('.dx-dedupe').textContent()), 'the dialog names A1:A5, not the frontier rows below')
+  ok(await page.locator('.dx-dedupe-head input').isChecked(), 'and the header is detected on the clipped range (text over numbers)')
+  // a sentinel edit on ANOTHER sheet is the newest undo step before OK
+  await page.evaluate(() => window.bento.commit({ op: 'setCanvasCells', sheet: 'zq-spill', cells: { Z1: { v: 'sentinel' } } }))
+  await page.locator('.dx-dedupe-ok').click()
+  await page.waitForTimeout(150)
+  eq((await banner()).trim().replace(/^●/, ''), 'No duplicate values found.', 'Excel’s sentence: no blank rows counted as duplicates')
+  eq(await cellsOf('zq-col'), colBefore, 'nothing changed')
+  await page.evaluate(() => window.bento.undo())
+  await page.waitForTimeout(80)
+  eq(await page.evaluate(() => window.bento.doc.sheets.find((x) => x.id === 'zq-spill').cells.Z1 ?? null), null,
+    'and no do-nothing undo step was committed: the first undo takes back the edit made BEFORE OK')
 
   // ------------------------------------------------ dataset
   console.log('\n-- on a dataset')
