@@ -64,7 +64,7 @@ import { CommentsUI } from './commentsui.ts'
 import { threadsOf } from './comments.ts'
 import { writeDrawio } from './io/drawio-out.ts'
 import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
-import { ADD_KEY, LIB_KEY, mountLibrary } from './libpanel.ts'
+import { mountLibrary } from './libpanel.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
