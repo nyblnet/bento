@@ -35,7 +35,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   puts a live list of the page's headings in the page; it follows every edit and
   a click scrolls to the heading. In Markdown it is a list of links to GitHub's
   heading anchors under an invisible `<!-- bento:toc -->` marker, which this app
-  reads back as the live block rather than a stale list. A build from before
+  reads back as the live block rather than a stale list; in a page exported as
+  slides it becomes the agenda. A build from before
   this one shows the block as the line "Table of contents" and keeps it through
   a save — checked on a real older build, not assumed.
 
