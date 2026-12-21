@@ -4,6 +4,12 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "View-only copy": "唯讀副本",
+  "Reading view": "閱讀檢視",
+  "Page view": "頁面檢視",
+  "Notes": "註釋",
+  "Back to the text": "返回正文",
+  "Back to note {n} in the text": "返回正文中的註釋 {n}",
   " (downloads a copy)": "（下載副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（無標題）",

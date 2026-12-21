@@ -4,6 +4,12 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "View-only copy": "Copie en lecture seule",
+  "Reading view": "Mode lecture",
+  "Page view": "Vue page",
+  "Notes": "Notes",
+  "Back to the text": "Revenir au texte",
+  "Back to note {n} in the text": "Revenir à la note {n} dans le texte",
   " (downloads a copy)": " (télécharge une copie)",
   "(empty paragraph)": "(paragraphe vide)",
   "(no heading)": "(pas de titre)",

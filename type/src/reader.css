@@ -1,0 +1,135 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Reading view — see reader.ts.
+
+   Everything is scoped to `.t-scroll #paper` and its neighbours: preview.ts
+   lays out a detached .t-paper of its own at save time, and that one must keep
+   the page box whatever the viewer is looking at.
+
+   The column is still PAPER: the document surface is not themed (styles.css,
+   "Dark theme dims the APP, never the document"), so the reading sheet stays
+   white in dark mode and only the chrome around it — the banner, the popover —
+   follows the theme. */
+
+:root.t-reading {
+  /* the box the column sits in; the column itself is measured in ch */
+  --read-col: 760px;
+  --read-pad: clamp(20px, 6vw, 56px);
+}
+
+:root.t-reading .t-scroll {
+  padding: 0 0 max(120px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  overflow-x: hidden;
+}
+:root.t-reading .t-wrap {
+  width: min(100%, calc(var(--read-col) + var(--gutter)));
+  padding-inline-end: var(--gutter);
+}
+:root.t-reading .t-scroll #paper {
+  width: auto;
+  /* a reading measure in the document's own face: ~68 characters a line */
+  max-width: calc(68ch + 2 * var(--read-pad));
+  min-height: 0;
+  margin: 0 auto;
+  padding: clamp(28px, 7vw, 72px)
+           max(var(--read-pad), env(safe-area-inset-right))
+           32px
+           max(var(--read-pad), env(safe-area-inset-left));
+  box-shadow: none;
+  border-radius: 0;
+  font-size: max(16px, var(--doc-size, 17px));
+  line-height: 1.6;
+}
+/* Justified text in a narrow column opens rivers; ragged right reads better. */
+:root.t-reading .t-scroll #paper p { text-align: start; }
+/* Wide things scroll inside themselves instead of widening the page. */
+:root.t-reading .t-scroll #paper .t-table { display: block; max-width: 100%; overflow-x: auto; }
+:root.t-reading .t-scroll #paper img { max-width: 100%; height: auto; }
+:root.t-reading .t-scroll #paper .t-math,
+:root.t-reading .t-scroll #paper [data-kind="math"] { max-width: 100%; overflow-x: auto; }
+/* A forced page break means nothing in a column. */
+:root.t-reading .t-scroll #paper [data-break-before] { break-before: auto; }
+
+/* Page furniture: the rules, ticks, page numbers and margin notes. */
+:root.t-reading .t-scroll #deco { display: none; }
+/* Page numbers in the outline would be the column's, not the document's. */
+:root.t-reading .t-outline .pg { visibility: hidden; }
+/* Footnote markers become tap targets: a 44px hit area without moving a line. */
+:root.t-reading .t-scroll #paper sup.t-note { position: relative; cursor: pointer; }
+:root.t-reading .t-scroll #paper sup.t-note::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 44px; height: 44px; transform: translate(-50%, -50%);
+}
+
+@media (max-width: 699px) {
+  :root.t-reading .t-wrap { width: 100%; padding-inline-end: 0; }
+  /* margin cards have no margin to sit in; the Review tab still lists them */
+  :root.t-reading .t-cmt-card { display: none; }
+}
+
+/* ————— the banner (phones) ————— */
+.t-read-banner {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px max(12px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--chrome) 92%, transparent);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted); font: 500 13px/1.3 system-ui, sans-serif;
+}
+.t-read-pageview {
+  min-height: 44px; padding: 0 14px;
+  border: 0; border-radius: 8px; background: transparent;
+  color: var(--accent-text); font: 600 14px/1 system-ui, sans-serif; cursor: pointer;
+}
+.t-read-pageview:hover { background: var(--chrome-2); }
+.t-read-pageview:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ————— notes after the text ————— */
+.t-read-notes {
+  /* the paper's size, so 68ch here is the column's 68ch */
+  font-size: max(16px, var(--doc-size, 17px));
+  max-width: calc(68ch + 2 * var(--read-pad)); margin: 0 auto;
+  padding: 8px max(var(--read-pad), env(safe-area-inset-right)) 0 max(var(--read-pad), env(safe-area-inset-left));
+  color: var(--paper-ink-2);
+  font-family: var(--doc-family, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif);
+}
+.t-read-notes h2 {
+  margin: 0 0 10px; padding-top: 20px; border-top: 1px solid var(--paper-rule);
+  font: 600 12px/1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--paper-ink-2);
+}
+.t-read-notes ol { margin: 0; padding-inline-start: 1.6em; }
+.t-read-notes li { margin: 0 0 10px; font-size: .88em; line-height: 1.55; }
+.t-read-notes li::marker { color: var(--paper-ink-2); font-variant-numeric: tabular-nums; }
+.t-read-back {
+  min-width: 44px; min-height: 44px; margin: -12px 0 -12px 2px; vertical-align: middle;
+  border: 0; background: transparent; color: var(--paper-ink-2); cursor: pointer; font-size: 15px;
+}
+.t-read-back:hover { color: var(--paper-ink); }
+.t-read-back:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
+
+/* ————— a note opened from its marker ————— */
+.t-read-pop {
+  position: fixed; z-index: 60;
+  display: flex; gap: 8px;
+  padding: 12px 14px; border-radius: var(--radius);
+  background: var(--paper); color: var(--paper-ink);
+  border: 1px solid var(--paper-rule);
+  box-shadow: 0 8px 28px rgb(16 24 40 / 0.16);
+  font: 15px/1.5 var(--doc-family, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif);
+  animation: t-read-pop .14s ease-out;
+}
+.t-read-pop b { font: 600 12px/1.9 system-ui, sans-serif; color: var(--paper-ink-2); }
+@keyframes t-read-pop { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .t-read-pop { animation: none; } }
+
+@media print {
+  .t-read-banner, .t-read-notes, .t-read-pop { display: none; }
+}
+
+/* margin cards ride the gutter beside the column, not at the page's width */
+@media (min-width: 700px) {
+  :root.t-reading .t-cmt-card { left: auto; right: 0; }
+}
