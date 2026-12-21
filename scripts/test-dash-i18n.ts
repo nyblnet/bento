@@ -243,7 +243,9 @@ const SAME_AS_ENGLISH: Record<string, string[]> = {
   // name that matches the reader's own Excel is the whole point of the key.
   ja: ['OK', 'Sheet{n}'],
   'zh-Hans': ['Sheet{n}'],
-  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Symbol', 'Text', 'Updates'],
+  // 'Pipeline' and 'Region' (the starter's sheet and column) are German words
+  // too — a German sales team calls its pipeline exactly that.
+  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Pipeline', 'Region', 'Symbol', 'Text', 'Updates'],
   it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'vs'],
   // 'Total' and 'Editor' are the same word in Portuguese; 'OK' and 'vs' are
   // borrowed unchanged, as they are in the Italian list above.
