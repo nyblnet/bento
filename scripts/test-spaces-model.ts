@@ -510,6 +510,8 @@ for (const [label, input, err] of [
 {
   const fs = await import('node:fs')
   const ed = fs.readFileSync(new URL('../spaces/src/editor.ts', import.meta.url), 'utf8')
+  const selUrl = new URL('../spaces/src/blocksel.ts', import.meta.url)
+  const sel = fs.existsSync(selUrl) ? fs.readFileSync(selUrl, 'utf8') : ''
 
   ok(/openHelp\(\): void/.test(ed), 'there is a shortcut list')
   ok(/e\.key === '\?' && !isTyping\(\)/.test(ed),
@@ -527,12 +529,21 @@ for (const [label, input, err] of [
   // chord is `M(…'mod'…, 'X')`
   for (const m of table.matchAll(/M\([^)]*'mod', '([A-Z])'\)/g)) letters.add(m[1].toLowerCase())
   ok(letters.size >= 8, `the list actually names shortcuts (${letters.size} found)`)
+  // the block keys are on the sheet too — a keymap nobody is told about is
+  // one only Notion's users would ever find
+  ok(['a', 'c', 'd', 'x'].every((l) => letters.has(l)),
+    "…including block selection's ⌘A (twice), ⌘C, ⌘D and ⌘X")
   for (const c of [...letters].sort()) {
     // Both spellings the file uses: the long `e.key.toLowerCase() === 'x'` of
     // the command branches, and the short `k === 'x'` inside markKey(), which
     // is where ⌘B/I/U/E and ⇧⌘S/H actually live. Matching only the long one
     // reported ⌘U and ⌘H as unbound when they are bound three lines apart.
-    const bound = new RegExp(`=== '${c}'`).test(ed)
+    //
+    // And the block-selection keymap's (spaces/src/blocksel.ts, wired into
+    // the same keydown): it reads the physical key, `e.code === 'KeyD'`, so a
+    // Cyrillic or Greek layout — where ⌘D's `e.key` is not 'd' — still
+    // duplicates. Read there, the letter must be bound by its code.
+    const bound = new RegExp(`=== '${c}'`).test(ed) || new RegExp(`=== 'Key${c.toUpperCase()}'`).test(sel)
     ok(bound, `⌘${c.toUpperCase()} in the list is a key something actually binds`)
   }
 }
