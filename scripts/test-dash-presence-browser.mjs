@@ -21,7 +21,9 @@
 //      grid (no sizer rebuild per peer move: no repaint storm);
 //   4. A's sheet tab for B's sheet carries B's dot; A's avatar strip shows B;
 //   5. click-to-follow: A clicks B's avatar and lands on B's sheet AND cell,
-//      keeps tracking B as B moves, and stops at A's own click;
+//      keeps tracking B as B moves, and stops at A's own click — and the
+//      avatar is updated IN PLACE as B moves, so its focus and a click whose
+//      mousedown and mouseup straddle a peer frame both survive;
 //   6. presence never touches the document: A's and B's workbooks serialize
 //      identically before and after all of the above;
 //   7. a HOSTILE peer frame (markup in the name, CSS in the colour, out-of-range
@@ -210,6 +212,41 @@ try {
   await A.waitForTimeout(400)
   const after = await A.evaluate(() => document.querySelector('.dg-cell.dg-cursor')?.dataset.key ?? null)
   ok(after === 'A1', `…and B's next move no longer moves A (A's cursor ${after})`)
+
+  // ---- 5b. the avatar survives the peer moving -------------------------------
+  // The session announces on every heartbeat and every (throttled) peer move.
+  // An avatar strip rebuilt per announcement drops keyboard focus and loses a
+  // click whose mouseup lands on a new node — click-to-follow failing exactly
+  // while the person you want to follow is moving.
+  console.log('\n5b. the avatar is stable while its peer moves')
+  const ringAt = () => A.$eval(`.dx-peer-cur[data-actor="${bActor}"]`, (e) => { const r = e.getBoundingClientRect(); return `${r.left},${r.top}` }).catch(() => '')
+  /** B moves one cell; resolves once A has drawn the move (the frame arrived) */
+  const bMoves = async (key) => {
+    const before = await ringAt()
+    await B.keyboard.press(key)
+    for (let i = 0; i < 40; i++) { if (await ringAt() !== before) return true; await A.waitForTimeout(50) }
+    return false
+  }
+  await A.bringToFront()
+  await A.evaluate((actor) => { window.__avNode = document.querySelector(`.dx-peer-av[data-actor="${actor}"]`) }, bActor)
+  await A.focus(`.dx-peer-av[data-actor="${bActor}"]`)
+  const moved1 = await bMoves('ArrowDown')
+  ok(moved1, 'control: A drew B\'s move (a peer frame arrived)')
+  const kept = await A.evaluate((actor) => ({
+    same: window.__avNode === document.querySelector(`.dx-peer-av[data-actor="${actor}"]`),
+    focus: document.activeElement?.classList.contains('dx-peer-av') && document.activeElement.dataset.actor === actor,
+  }), bActor)
+  ok(kept.same, 'B\'s avatar is the SAME node after B moved (updated in place, not rebuilt)')
+  ok(kept.focus, 'keyboard focus on B\'s avatar survives B moving')
+  const avR = await box(A, `.dx-peer-av[data-actor="${bActor}"]`)
+  await A.mouse.move(avR.x + avR.w / 2, avR.y + avR.h / 2)
+  await A.mouse.down()
+  const moved2 = await bMoves('ArrowRight')
+  await A.mouse.up()
+  ok(moved2, 'control: a peer frame arrived between A\'s mousedown and mouseup')
+  const fol = await A.evaluate(() => document.querySelector('.dg-scroll')?.classList.contains('dx-following') ?? false)
+  ok(fol, 'a click on the avatar while B is moving still starts following')
+  await clickAt(A, '.dg-cell[data-key="A1"]')
 
   // ---- 6. never the document ------------------------------------------------
   console.log('\n6. presence is not in the document')

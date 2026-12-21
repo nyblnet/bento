@@ -19,7 +19,9 @@ status is the authority. The first published version will say so here.
   their cursor ringed and their name on a flag; the sheet tabs carry a dot
   for each person on that sheet; and an avatar strip beside Share follows a
   person on click — their sheet and their cell, tracked as they move, until
-  you click, type or scroll. On a dataset the cursor follows the RECORD, so a
+  you click, type or scroll. Clicking or tabbing to an avatar works while
+  that person is moving: the strip is updated in place, not rebuilt with
+  every update they send. On a dataset the cursor follows the RECORD, so a
   collaborator sorted differently from you still points at the right row.
   Presence never enters the file, travels end-to-end encrypted with the rest
   of the session, and everything a peer sends is checked before it is drawn.

@@ -156,29 +156,66 @@ export class PresenceUi {
 
   // --- the avatar strip ------------------------------------------------------
 
+  /** The avatar buttons, KEYED BY ACTOR and updated in place. The session
+   *  emits on every heartbeat and every throttled peer move, so rebuilding the
+   *  strip would drop keyboard focus every few seconds and swallow a click
+   *  whose mouseup lands on a freshly built node (click-to-follow failing
+   *  exactly while the person you want to follow is moving). Buttons are
+   *  added only on join and removed only on leave. */
+  private avatarEls = new Map<string, HTMLButtonElement>()
+  private moreEl: HTMLElement | null = null
+
+  private avatarFor(actor: string): HTMLButtonElement {
+    let b = this.avatarEls.get(actor)
+    if (b) return b
+    b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'dx-peer-av'
+    b.dataset.actor = actor
+    b.addEventListener('click', () => {
+      if (this.following === actor) this.unfollow()
+      else this.follow(actor)
+    })
+    this.avatarEls.set(actor, b)
+    return b
+  }
+
   private drawAvatars(): void {
     const peers = this.peers()
-    this.avatars.textContent = ''
     this.avatars.hidden = peers.length === 0
-    for (const p of peers.slice(0, MAX_AVATARS)) {
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.className = 'dx-peer-av'
-      b.dataset.actor = p.actor
-      b.textContent = initial(p.name)
+    const shown = peers.slice(0, MAX_AVATARS)
+    const keep = new Set(shown.map((p) => p.actor))
+    for (const [actor, b] of this.avatarEls) {
+      if (!keep.has(actor)) { b.remove(); this.avatarEls.delete(actor) }
+    }
+    const want: HTMLElement[] = []
+    for (const p of shown) {
+      const b = this.avatarFor(p.actor)
+      setText(b, initial(p.name))
       const color = presenceColor(p.color)
       if (color) b.style.setProperty('--peer', color)
+      else b.style.removeProperty('--peer')
       const label = t('Follow {name}', { name: p.name })
-      b.title = label
-      b.setAttribute('aria-label', label)
-      b.setAttribute('aria-pressed', String(this.following === p.actor))
-      b.addEventListener('click', () => {
-        if (this.following === p.actor) this.unfollow()
-        else this.follow(p.actor)
-      })
-      this.avatars.append(b)
+      if (b.title !== label) b.title = label
+      setAttr(b, 'aria-label', label)
+      setAttr(b, 'aria-pressed', String(this.following === p.actor))
+      want.push(b)
     }
-    if (peers.length > MAX_AVATARS) this.avatars.append(el('span', 'dx-peer-more', `+${peers.length - MAX_AVATARS}`))
+    if (peers.length > MAX_AVATARS) {
+      this.moreEl ??= el('span', 'dx-peer-more')
+      setText(this.moreEl, `+${peers.length - MAX_AVATARS}`)
+      want.push(this.moreEl)
+    } else if (this.moreEl) {
+      this.moreEl.remove()
+      this.moreEl = null
+    }
+    // touch the DOM order only when it differs: moving a node blurs it
+    const cur = [...this.avatars.children]
+    if (cur.length !== want.length || want.some((n, i) => cur[i] !== n)) {
+      want.forEach((n, i) => {
+        if (this.avatars.children[i] !== n) this.avatars.insertBefore(n, this.avatars.children[i] ?? null)
+      })
+    }
   }
 
   // --- the sheet tabs --------------------------------------------------------
@@ -264,6 +301,13 @@ export class PresenceUi {
     }
     if (p.sel && p.sheet === grid.showingId()) grid.revealPresence(p.sel)
   }
+}
+
+function setText(n: HTMLElement, text: string): void {
+  if (n.textContent !== text) n.textContent = text
+}
+function setAttr(n: HTMLElement, name: string, value: string): void {
+  if (n.getAttribute(name) !== value) n.setAttribute(name, value)
 }
 
 function place(n: HTMLElement, r: { left: number; top: number; width: number; height: number }): void {
