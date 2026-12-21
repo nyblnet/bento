@@ -93,6 +93,7 @@ import {
   type AppearanceField, type CellRange,
 } from './cellfmt.ts'
 import { rangeKeys, stylePatch } from './cellprops.ts'
+import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
 import { mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
@@ -419,6 +420,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-menu-sep"></div>` +
     barBtn('import-xlsx', ICON.imp, t('Import Excel…'), t('Add sheets from an .xlsx workbook')) +
     barBtn('export-xlsx', ICON.exp, t('Export Excel'), t('Download this workbook as .xlsx')) +
+    `<div class="dx-menu-sep"></div>` +
+    // Data tools on the sheet in front of the reader (dedupeui.ts).
+    barBtn('dedupe', ICON.data, t('Remove duplicates…'), t('Delete rows that repeat values in the columns you choose')) +
+    barBtn('trim', ICON.data, t('Trim whitespace'), t('Remove leading, trailing and repeated spaces from the selected cells')) +
     `<div class="dx-menu-sep"></div>` +
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
@@ -1426,6 +1431,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   store.on('doc', () => { cvValues = null; syncBridge() })
   syncBridge()
 
+
+  // Data ▸ Remove duplicates… / Trim whitespace — every decision in dedupe.ts.
+  const dedupeHost = {
+    store, grid, canvasView,
+    say: (m: string[]) => showFindings(findingsEl, m.map((message) => ({ message }))),
+  }
+  app.querySelector('[data-act="dedupe"]')!.addEventListener('click', () => openRemoveDuplicates(dedupeHost))
+  app.querySelector('[data-act="trim"]')!.addEventListener('click', () => trimSelection(dedupeHost))
 
   app.querySelector('[data-act="import-xlsx"]')!.addEventListener('click', () => {
     void pickXlsx(store, findingsEl, grid)
