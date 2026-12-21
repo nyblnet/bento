@@ -54,6 +54,13 @@ async function typeAtStart(p, s) {
   await p.keyboard.type(s)
 }
 const drawerOpen = (p) => p.evaluate(() => !!document.querySelector('.t-hist'))
+/** ⌘⌥⇧H, then wait for rows — FALSE (a red row, not a crash) on a build without the drawer. */
+async function openDrawer(p) {
+  if (!(await drawerOpen(p))) await p.keyboard.press('Meta+Alt+Shift+KeyH')
+  try { await p.waitForSelector('.t-hist .t-hist-row', { timeout: 4000 }); return true } catch { return false }
+}
+class NoDrawer extends Error {}
+const need = (opened, where) => { ok(opened, `the drawer opens (${where})`); if (!opened) throw new NoDrawer() }
 
 try {
   const p = await context.newPage()
@@ -75,8 +82,7 @@ try {
   ok(now.startsWith('Beta Alpha ') && now.endsWith(base), `two edits landed ("${now.slice(0, 20)}…")`)
 
   // ---- open with the keyboard
-  await p.keyboard.press('Meta+Alt+Shift+KeyH')
-  await p.waitForSelector('.t-hist .t-hist-row', { timeout: 5000 })
+  need(await openDrawer(p), 'first open, ⌘⌥⇧H')
   const rows0 = await p.$$eval('.t-hist .t-hist-row', (rs) => rs.map((r) => r.textContent))
   ok(rows0.length >= 2, `⌘⌥⇧H opens the drawer with this browser's versions (${rows0.length})`)
   ok(rows0.every((t) => /This browser/.test(t)), 'each autosaved version says it lives in this browser')
@@ -102,7 +108,7 @@ try {
   await p.waitForTimeout(200)
 
   // ---- pick the OLDEST autosaved version: the redline shows what was added since
-  if (!(await drawerOpen(p))) { await p.keyboard.press('Meta+Alt+Shift+KeyH'); await p.waitForSelector('.t-hist .t-hist-row') }
+  need(await openDrawer(p), 'to pick a version')
   const deviceRows = p.locator('.t-hist .t-hist-row', { hasText: 'This browser' })
   const nDev = await deviceRows.count()
   await deviceRows.nth(nDev - 1).click()
@@ -133,7 +139,7 @@ try {
   ok((await firstText(p)) === before.text, 'one ⌘Z returns to the text before the restore')
 
   // ---- name a device version; it survives a reload in this browser
-  if (!(await drawerOpen(p))) { await p.keyboard.press('Meta+Alt+Shift+KeyH'); await p.waitForSelector('.t-hist .t-hist-row') }
+  need(await openDrawer(p), 'to name a device version')
   await p.locator('.t-hist .t-hist-row', { hasText: 'This browser' }).first().click()
   await p.getByRole('button', { name: /^(Name|Rename)…$/ }).click()
   await p.keyboard.type('Before the call')
@@ -146,8 +152,7 @@ try {
 
   const p2 = await context.newPage()
   await boot(p2, saved)
-  await p2.keyboard.press('Meta+Alt+Shift+KeyH')
-  await p2.waitForSelector('.t-hist .t-hist-row', { timeout: 5000 })
+  need(await openDrawer(p2), 'after a reload')
   ok(await p2.locator('.t-hist .t-hist-row', { hasText: 'Before the call' }).count() === 1, 'after a reload, the device version keeps its name in this browser')
   await p2.keyboard.press('Escape')
   await p2.waitForTimeout(150)
@@ -160,8 +165,7 @@ try {
   viewOnly.collab = { room: 'wss://invalid.example/r', key: 'AAAAAAAAAAAAAAAAAAAAAA', role: 'reader', on: false }
   await boot(p3, JSON.stringify(viewOnly))
   const locked = await p3.evaluate(() => window.bento.store.locked)
-  await p3.keyboard.press('Meta+Alt+Shift+KeyH')
-  await p3.waitForSelector('.t-hist .t-hist-row', { timeout: 5000 })
+  need(await openDrawer(p3), 'on a view-only copy')
   await p3.locator('.t-hist .t-hist-row').first().click()
   await p3.waitForTimeout(300)
   const offers = await p3.evaluate(() => [...document.querySelectorAll('.t-hist button')].map((b) => b.textContent))
@@ -169,6 +173,8 @@ try {
     `a view-only copy is offered no Restore and no naming (locked=${locked})`)
   await p3.close()
   await p.close()
+} catch (e) {
+  if (!(e instanceof NoDrawer)) throw e
 } finally {
   await browser.close()
 }
