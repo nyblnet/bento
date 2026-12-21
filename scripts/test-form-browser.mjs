@@ -1257,6 +1257,11 @@ try {
     const flow = await bo.locator('.fm-flow-map').innerText().catch(() => '')
     ok(/If Do you have a pet\? is No: Page 3: Contact/.test(flow) && /Otherwise: Page 2: Your pet/.test(flow),
       `the flow overview says where each page goes (${JSON.stringify(flow)})`)
+    // author words that look like a slot stay the author's words
+    await k('b-own|label').fill('Pet {dest} {cond}?')
+    const slotted = await bo.locator('.fm-flow-map').innerText().catch(() => '')
+    ok(/If Pet \{dest\} \{cond\}\? is No: Page 3: Contact/.test(slotted), `a question named with "{dest}" keeps its name in the flow overview (${JSON.stringify(slotted)})`)
+    await k('b-own|label').fill('Do you have a pet?')
 
     // an ending, by keyboard: title, text, and "show when" the answer is No
     await k('form|ending:add').focus()

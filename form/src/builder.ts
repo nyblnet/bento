@@ -720,6 +720,17 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return `${name} ${opName(c.op)} ${v}`
   }
 
+  /** t() with author text in more than one slot, filled in one pass: t()
+   *  fills its slots one after another, so a question named "{dest}" would
+   *  otherwise take the destination's words into its own. Call it as
+   *  once(t(en, slots('a', 'b')), { a, b }). */
+  function slots(...keys: string[]): Record<string, string> {
+    return Object.fromEntries(keys.map((k) => [k, `\u0000${k}\u0000`]))
+  }
+  function once(said: string, vars: Record<string, string>): string {
+    return said.replace(/\u0000(\w+)\u0000/g, (m, k: string) => vars[k] ?? m)
+  }
+
   /** Where each page can go, in words; null while nothing branches. Plain
    *  text throughout: labels and titles are author content. */
   function flowOverview(): HTMLElement | null {
@@ -740,7 +751,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
         li.append(h('strong', undefined, pageName(p)))
         const ul = h('ul')
         const jumps = Array.isArray(p.jumps) ? p.jumps : []
-        for (const j of jumps) ul.append(h('li', undefined, t('If {cond}: {dest}', { cond: condWords(j?.if), dest: destName(pi, j?.to) })))
+        for (const j of jumps) ul.append(h('li', undefined, once(t('If {cond}: {dest}', slots('cond', 'dest')), { cond: condWords(j?.if), dest: destName(pi, j?.to) })))
         const then = p.next !== undefined ? destName(pi, p.next) : pi < doc.pages.length - 1 ? pageName(doc.pages[pi + 1]) : t('Submit')
         ul.append(h('li', undefined, jumps.length ? t('Otherwise: {dest}', { dest: then }) : t('Then: {dest}', { dest: then })))
         li.append(ul)
