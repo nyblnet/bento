@@ -143,6 +143,19 @@ await check('shift-click extends from the caret\'s block; a click into text lets
   assert.equal(await page.evaluate(() => document.activeElement?.closest?.('[data-edit]')?.dataset.edit), 'g', 'the click put the caret in Gamma')
 })
 
+await check('a press outside the page lets go, so a later ⌫ deletes nothing', async () => {
+  await reset()
+  await caretIn('b')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Shift+ArrowDown')
+  assert.deepEqual(await selected(), ['b', 'c'])
+  const head = await page.locator('.sp-side-title').boundingBox()
+  await page.mouse.click(head.x + 2, head.y + head.height / 2)
+  assert.deepEqual(await selected(), [])
+  await page.keyboard.press('Backspace')
+  assert.equal(await order(), 'a b c c1 d e f g')
+})
+
 await check('a drag from the margin draws a marquee and selects the blocks it crosses', async () => {
   await reset()
   const rect = (id) => page.evaluate((id) => {

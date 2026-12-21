@@ -109,6 +109,14 @@ export class BlockSel {
     this.sink = sink
 
     h.main.addEventListener('mousedown', (e) => this.onDown(e), true)
+    // A press anywhere else — the page list, the top bar, the panel — is the
+    // end of the selection too, or the next ⌫ would delete blocks from a page
+    // the reader has turned away from. Not while a menu or a popover is open:
+    // that press is choosing what to do WITH the selection.
+    document.addEventListener('mousedown', (e) => {
+      if (!this.ids.length || h.main.contains(e.target as Node) || h.overlayOpen()) return
+      this.clear()
+    }, true)
     // the caret arriving in any text — a click, Tab from the title, the editor
     // placing it — is the end of a block selection
     h.main.addEventListener('focusin', (e) => {
@@ -120,9 +128,6 @@ export class BlockSel {
     document.addEventListener('cut', (e) => this.onCopy(e, true))
   }
 
-  /** Something is selected. */
-  get active(): boolean { return this.ids.length > 0 }
-
   /** The roots of the selection (blockops.ts rule 2), in page order. */
   roots(): string[] {
     const page = this.h.store.page
@@ -131,25 +136,30 @@ export class BlockSel {
 
   // ---- the model of the selection ------------------------------------------
 
-  /** The blocks you can see on this page, in page order. */
-  private order(): string[] {
-    const page = this.h.store.page
-    if (!page) return []
-    const seen = new Set<string>()
-    for (const id of page.blocks.map((b) => b.id)) {
-      const n = this.node(id)
-      if (n && n.getClientRects().length) seen.add(id)
+  /** The page's own node for every block drawn — never a header-strip field
+   *  or a copy drawn somewhere else (an embed strips its ids; render.ts).
+   *  One query for the page, not one per block: a marquee asks per mousemove. */
+  private nodes(): Map<string, HTMLElement> {
+    const out = new Map<string, HTMLElement>()
+    for (const n of this.h.main.querySelectorAll<HTMLElement>('[data-block-id]')) {
+      const id = n.dataset.blockId!
+      if (!out.has(id) && !n.closest('.sp-props')) out.set(id, n)
     }
-    return page.blocks.filter((b) => seen.has(b.id)).map((b) => b.id)
+    return out
   }
 
-  /** The page's own node for a block — never a header-strip field or a copy
-   *  of it drawn somewhere else (an embed strips its ids; render.ts). */
   private node(id: string): HTMLElement | null {
     for (const n of this.h.main.querySelectorAll<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`)) {
       if (!n.closest('.sp-props')) return n
     }
     return null
+  }
+
+  /** The blocks you can see on this page, in page order. */
+  private order(nodes = this.nodes()): string[] {
+    const page = this.h.store.page
+    if (!page) return []
+    return page.blocks.filter((b) => nodes.get(b.id)?.getClientRects().length).map((b) => b.id)
   }
 
   private blockAt(target: EventTarget | null): string | null {
@@ -171,7 +181,8 @@ export class BlockSel {
     this.pageId = this.h.store.pageId
     this.h.store.select(this.roots())
     this.paint()
-    if (ids.length) this.grab()
+    // after the paint, which drops anything not drawn (a header-strip field)
+    if (this.ids.length) this.grab()
   }
 
   /** Let go. Leaves the focus alone: whatever took it (a click) keeps it. */
@@ -224,8 +235,9 @@ export class BlockSel {
       }
     }
     const roots = this.roots()
+    const nodes = roots.length ? this.nodes() : new Map<string, HTMLElement>()
     for (const id of roots) {
-      const n = this.node(id)
+      const n = nodes.get(id)
       if (!n) continue
       n.classList.add('sp-bsel')
       n.setAttribute('aria-selected', 'true')
@@ -633,8 +645,9 @@ export class BlockSel {
       Object.assign(box.style, {
         left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`,
       })
-      const hits = this.order().filter((id) => {
-        const r = this.ownRect(id)
+      const nodes = this.nodes()
+      const hits = this.order(nodes).filter((id) => {
+        const r = this.ownRect(id, nodes.get(id))
         return !!r && r.right > left && r.left < right && r.bottom > top && r.top < bottom
       })
       const same = hits.length === this.ids.length && hits.every((id, i) => id === this.ids[i])
@@ -654,8 +667,7 @@ export class BlockSel {
    * node holds its children, so a band crossing only a child would otherwise
    * select the parent too; the text host is the line the block itself owns.
    */
-  private ownRect(id: string): DOMRect | null {
-    const n = this.node(id)
+  private ownRect(id: string, n: HTMLElement | null | undefined = this.node(id)): DOMRect | null {
     if (!n) return null
     const r = n.getBoundingClientRect()
     const host = n.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
