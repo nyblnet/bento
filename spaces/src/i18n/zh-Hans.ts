@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const zh_Hans: Catalog = {
+  "Open to the side": "在侧边打开",
+  "Keep only this page": "只保留此页面",
+  "Close this pane": "关闭此窗格",
+  "Resize the two pages": "调整两个页面的宽度",
+  "{key}-click": "{key}+点击",
+  "Open a page to the side": "在侧边打开页面",
+  "Split this page, or close the split": "拆分此页面，或关闭拆分",
+  "Move between the two pages": "在两个页面之间切换",
   "A card for an address you type": "为你输入的网址生成的卡片",
   "A card that opens a page": "打开某个页面的卡片",
   "A daily entry can be saved as a template too — its date is not saved with it.": "每日条目也可以保存为模板——它的日期不会一起保存。",

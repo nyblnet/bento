@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Open to the side": "横に開く",
+  "Keep only this page": "このページだけを表示",
+  "Close this pane": "このペインを閉じる",
+  "Resize the two pages": "2つのページの幅を調整",
+  "{key}-click": "{key}+クリック",
+  "Open a page to the side": "ページを横に開く",
+  "Split this page, or close the split": "このページを分割、または分割を閉じる",
+  "Move between the two pages": "2つのページ間を移動",
   "A card for an address you type": "入力したアドレスのカード",
   "A card that opens a page": "ページを開くカード",
   "A daily entry can be saved as a template too — its date is not saved with it.": "日次のページもテンプレートとして保存できます。その日付は保存されません。",

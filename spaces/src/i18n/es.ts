@@ -11,6 +11,14 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Open to the side": "Abrir al lado",
+  "Keep only this page": "Dejar solo esta página",
+  "Close this pane": "Cerrar este panel",
+  "Resize the two pages": "Cambiar el ancho de las dos páginas",
+  "{key}-click": "{key}+clic",
+  "Open a page to the side": "Abrir una página al lado",
+  "Split this page, or close the split": "Dividir esta página o cerrar la división",
+  "Move between the two pages": "Moverse entre las dos páginas",
   "A card for an address you type": "Una tarjeta para una dirección que escribas",
   "A card that opens a page": "Una tarjeta que abre una página",
   "A daily entry can be saved as a template too — its date is not saved with it.": "Una entrada diaria también puede guardarse como plantilla: su fecha no se guarda con ella.",

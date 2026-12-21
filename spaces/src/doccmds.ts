@@ -22,6 +22,8 @@
 
 import { setEncryptionPassword, isEncryptionActive, isBodySealed } from '../../kernel/src/save.ts'
 import { setTabTitle } from './tabtitle.ts'
+import { splitKey } from './splitstate.ts'
+import { lsDel } from '../../kernel/src/storage.ts'
 import { clearVersions, clearRecovery, listVersions, type Snapshot } from '../../kernel/src/autosave.ts'
 import type { Dialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n'
@@ -170,6 +172,9 @@ function openPassword(h: DocHost): void {
       setTabTitle(h.store.doc.title)
       await clearVersions(h.store.doc.docId)
       await clearRecovery(h.store.doc.docId)
+      // the reader's side-by-side layout too (page ids): from now on it lives
+      // in memory only, as on any sealed space (split.ts)
+      lsDel(splitKey(h.store.doc.docId))
       close()
       h.notice(t('Password set. Save to write the space encrypted.'))
     }

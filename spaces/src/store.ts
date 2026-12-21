@@ -210,6 +210,12 @@ export class Store {
   dirty = false
   /** Every mutation, even within a typing run or while already dirty. */
   revision = 0
+  /**
+   * True while undo or redo announces what it restored. Its 'page' event moves
+   * the view to where the edit was; with two pages side by side (split.ts)
+   * that is a pane to FOCUS, not a page to navigate the focused pane to.
+   */
+  restoring = false
 
   private undoStack: Entry[] = []
   private redoStack: Entry[] = []
@@ -430,9 +436,12 @@ export class Store {
     }
     this.pageId = entry.viewId
     this.reindex()
-    this.emit('doc')
-    this.emit('tree')
-    this.emit('page')
+    this.restoring = true
+    try {
+      this.emit('doc')
+      this.emit('tree')
+      this.emit('page')
+    } finally { this.restoring = false }
   }
 
   undo(): void {

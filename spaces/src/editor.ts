@@ -90,6 +90,7 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { SplitView, type SplitHost } from './split.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -242,6 +243,8 @@ export class Editor {
   private newPageMenu: Menu | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** two pages side by side (split.ts) — null until the constructor's end */
+  private split: SplitView | null = null
   private format!: FormatBar
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -330,6 +333,49 @@ export class Editor {
     this.store.on('dirty', () => this.syncDirty())
     window.addEventListener('popstate', () => this.fromHash())
     this.fromHash()
+    this.split = new SplitView(this.splitHost())
+  }
+
+  /**
+   * The split's handle on this editor (split.ts says why there is ONE editor
+   * for two panes): which `.sp-main` it drives, and painting a page into the
+   * pane it does not.
+   */
+  private splitHost(): SplitHost {
+    return {
+      store: this.store,
+      root: this.root,
+      surface: () => this.main,
+      drive: (main, pageId) => this.drive(main, pageId),
+      paint: () => this.paintPage(),
+      paintAside: (main, pageId) => {
+        const keep = {
+          main: this.main, page: this.store.pageId, root: this.pageRoot, fn: this.fnSig,
+          insp: this.inspOn, goal: this.goalX,
+        }
+        this.drive(main, pageId)
+        try { this.paintPage(true) } finally {
+          this.main = keep.main; this.store.pageId = keep.page; this.pageRoot = keep.root
+          this.fnSig = keep.fn; this.inspOn = keep.insp; this.goalX = keep.goal
+        }
+      },
+      paintTree: () => this.paintTree(),
+      closeDrawer: () => this.closeDrawer(),
+      busy: () => !!this.overlay || !!document.querySelector('[aria-modal="true"]'),
+      pageLabel: (p) => this.pageLabel(p),
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+
+  /** Point the editor at `main` showing `pageId`, without painting. */
+  private drive(main: HTMLElement, pageId: string): void {
+    this.main = main
+    this.store.pageId = pageId
+    this.pageRoot = main.querySelector<HTMLElement>(':scope > .sp-page')
+    const page = this.store.page
+    this.fnSig = page ? notesOnPage(this.store.doc, page).order.join('\u001F') : ''
+    this.inspOn = null
+    this.goalX = null
   }
 
   // ---- chrome -------------------------------------------------------------
@@ -635,9 +681,13 @@ export class Editor {
     // driven click produces — CLAUDE.md's testing note records the same wall in
     // slides, where synthetic pointer events never reach Gesto. Choosing the
     // one both a hand and a rig emit costs nothing.
+    //
+    // On the BODY and filtered to the driven surface, so the second pane of a
+    // split (split.ts) is heard as well; the split moves the surface first.
     for (const ev of ['focusin', 'mousedown'] as const) {
-      this.main.addEventListener(ev, (e: Event) => {
+      body.addEventListener(ev, (e: Event) => {
         const n = e.target as Node | null
+        if (!n || !this.main.contains(n)) return
         const host = (n instanceof HTMLElement ? n : n?.parentElement)
           ?.closest<HTMLElement>('[data-block-id]')
         this.inspOn = host?.dataset.blockId ?? null
@@ -678,6 +728,8 @@ export class Editor {
       const picked = collectDrop(e.dataTransfer)
       void picked.then((files) => this.importFiles(files))
     })
+    // a rebuilt chrome (a language change) gets the split back
+    this.split?.rebuilt()
   }
 
   /**
@@ -1306,7 +1358,8 @@ export class Editor {
     m.menu.addEventListener('mouseleave', end)
   }
 
-  private paintPage(): void {
+  /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
+  private paintPage(aside = false): void {
     const s = this.store
     const page = s.page
     const design = this.syncDesign()
@@ -1315,7 +1368,7 @@ export class Editor {
     this.fnSig = page ? notesOnPage(s.doc, page).order.join('\u001F') : ''
     // The bar holds a reference to the block host it is floating over, and this
     // is about to replace every one of them.
-    this.format?.close()
+    if (!aside) this.format?.close()
     this.main.innerHTML = ''
     if (!page) { this.main.append(el('p', 'sp-empty', t('This space has no pages.'))); return }
 
@@ -4182,6 +4235,9 @@ export class Editor {
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
         [M('shift', 'mod', 'I'), t('New issue')],
+        [t('{key}-click', { key: M('mod') }), t('Open a page to the side')],
+        [M('mod', '\\'), t('Split this page, or close the split')],
+        [`${M('alt', 'mod', '←')} / →`, t('Move between the two pages')],
       ]],
       [t('The workspace'), [
         ['[', t('Show or hide the page list')],
@@ -5036,6 +5092,7 @@ export class Editor {
         })
       } })
 
+      row(m, { icon: ICONS.split, label: t('Open to the side'), run: () => this.split?.openBeside(pageId) })
       row(m, { icon: ICONS.plus, label: t('New page inside'), run: () => this.newPage(pageId) })
       // Moved here from ⋯ (DECISIONS 2026-09-26): it acts on ONE page, and the
       // page's own menu is where slides keeps what acts on one slide. A
