@@ -45,7 +45,8 @@ export function answerStack(threads: Thread[]): StackItem[] {
 /** Answered: no message of the conversation still in the file (outside Trash
  *  and Spam) carries the Reply later flag. A conversation whose mail is all
  *  gone counts as answered: there is nothing left to answer. */
-export function isAnswered(doc: MailDoc, item: Pick<StackItem, 'ids'>): boolean {
+export function isAnswered(doc: MailDoc, item: Pick<StackItem, 'ids'>, waiting?: Set<string>): boolean {
+  if (waiting) return !item.ids.some((id) => waiting.has(id));
   const ids = new Set(item.ids);
   for (const f of doc.folders) {
     if (isApart(f)) continue;
@@ -54,9 +55,20 @@ export function isAnswered(doc: MailDoc, item: Pick<StackItem, 'ids'>): boolean 
   return true;
 }
 
+/** The ids of every message still on Reply later (outside Trash and Spam):
+ *  one pass over the file, for asking isAnswered of a whole stack. */
+export function laterIds(doc: MailDoc): Set<string> {
+  const out = new Set<string>();
+  for (const f of doc.folders) {
+    if (isApart(f)) continue;
+    for (const m of f.messages) if (m.later) out.add(m.id);
+  }
+  return out;
+}
+
 /** How many of the stack are answered. */
-export const answeredCount = (doc: MailDoc, stack: Array<Pick<StackItem, 'ids'>>): number =>
-  stack.reduce((n, it) => n + (isAnswered(doc, it) ? 1 : 0), 0);
+export const answeredCount = (doc: MailDoc, stack: Array<Pick<StackItem, 'ids'>>, waiting = laterIds(doc)): number =>
+  stack.reduce((n, it) => n + (isAnswered(doc, it, waiting) ? 1 : 0), 0);
 
 /**
  * Answer and clear, for one commit: `raw` is kept as a draft and the

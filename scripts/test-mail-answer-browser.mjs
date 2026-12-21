@@ -142,6 +142,47 @@ try {
   ok(!(await p.locator('.ma').isVisible()), 'with the box emptied, Esc leaves')
   ok(await p.evaluate(() => window.__pwned === undefined), 'nothing in a message ran')
 
+  // ── ⌘Z where the focus lands after answering (the next, untouched box) is
+  // the file's Undo, as the toast says; the buttons under a box have keys
+  await load([
+    mail('p', 'Papa', NOW - 5 * HOUR, { later: NOW - 3 * HOUR }),
+    mail('q', 'Quebec', NOW - 4 * HOUR, { name: 'Quinn', from: 'quinn@example.org', later: NOW - 2 * HOUR }),
+    mail('r', 'Romeo', NOW - 3 * HOUR, { later: NOW - HOUR }),
+  ])
+  await p.locator('.mv-rows').focus()
+  await p.keyboard.press('Shift+L')
+  await p.keyboard.type('Yes.')
+  await p.keyboard.press('Control+Enter')
+  a = await active()
+  ok(a.i === 1 && a.cls.includes('ma-text') && (await drafts()).length === 1, `answered, the focus is in the next box (${JSON.stringify(a)})`)
+  await p.keyboard.press('Control+z')
+  ok((await drafts()).length === 0 && !!(await msg('p')).later, '⌘Z there takes the answer back (no Escape first)')
+  a = await active()
+  ok(a.i === 0 && a.cls.includes('ma-text'), `and the focus goes back to the box answered (${JSON.stringify(a)})`)
+  await p.keyboard.press('Tab')
+  await p.keyboard.press('Control+Shift+z')
+  ok((await drafts()).length === 1 && !(await msg('p')).later, '⇧⌘Z in an untouched box redoes it')
+  ok(/in Drafts/.test(await p.locator('.ma-item').nth(0).locator('.ma-done-text').textContent()), 'and the redone one says its reply is in Drafts')
+  await p.keyboard.press('Control+z')
+  await p.keyboard.type('x')
+  await p.keyboard.press('Control+z')
+  ok((await drafts()).length === 0 && !!(await msg('p')).later, 'a box typed in keeps its own ⌘Z (the file is not undone again)')
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('Delete')
+  await p.keyboard.press('Tab')
+  await p.keyboard.press('Escape')
+  ok((await active()).i === 1, 'Esc from the second box is on its conversation')
+  await p.keyboard.press('a')
+  ok(await p.locator('.ma-item').nth(1).locator('.ma-all').getAttribute('aria-pressed') === 'true', 'a on a conversation turns Reply all on')
+  await p.keyboard.press('a')
+  await p.keyboard.press('e')
+  ok(!(await msg('q')).later && (await drafts()).length === 0, 'e on a conversation clears it without replying')
+  ok(await progress() === '1 of 3 answered', `progress counts it (${await progress()})`)
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Escape')
+  ok(!(await p.locator('.ma').isVisible()), 'Esc leaves')
+
   // ── a hundred: the heads at once, the bodies as they come near
   const many = []
   for (let i = 0; i < 100; i++) many.push(mail(`m${i}`, `Item ${i}`, NOW - (200 - i) * HOUR, { later: NOW - (100 - i) * 60_000 }))

@@ -22,7 +22,7 @@ import { buildMessage, summarize } from '../mail/src/mime.ts';
 import type { Folder, MailDoc, StoredMessage } from '../mail/src/model.ts';
 import { emptyDoc } from '../mail/src/model.ts';
 import { buildThreads } from '../mail/src/thread.ts';
-import { answerStack, isAnswered, answeredCount, answerAndClear, replyBody } from '../mail/src/answer-core.ts';
+import { answerStack, isAnswered, answeredCount, answerAndClear, replyBody, laterIds } from '../mail/src/answer-core.ts';
 import { storeDraft, draftsFolder } from '../mail/src/drafts.ts';
 
 let checks = 0, failures = 0;
@@ -83,6 +83,10 @@ H('answered is read from the file');
   ok(trash.messages[0].later !== undefined && isAnswered(d, alpha), 'a flag left on a deleted message does not keep it waiting');
   ok(answeredCount(d, stack) === 1, 'one of three');
   ok(isAnswered(d, { ids: ['gone'] }), 'a conversation whose mail is gone has nothing left to answer');
+  const waiting = laterIds(d);
+  ok(stack.every((it) => isAnswered(d, it, waiting) === isAnswered(d, it)) && answeredCount(d, stack, waiting) === 1,
+    'one pass over the file (laterIds) answers the same as asking each conversation');
+  ok(![...waiting].some((id) => trash.messages.some((m) => m.id === id)), 'and leaves out what is in Trash');
 }
 
 H('Answer and clear');

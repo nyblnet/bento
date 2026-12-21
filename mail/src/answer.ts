@@ -26,7 +26,7 @@ import { buildMessage, summarize, type Address, type ParsedMessage } from './mim
 import { createReader, type ReaderEnv, type MessageAction, type Reader } from './mail-reader.ts';
 import { myAddress, askFrom, replyDraft, editDraft, openComposer, type Draft } from './mail-compose.ts';
 import { textButton, iconButton, icon, confirmDialog, count } from './mail-ui.ts';
-import { answerStack, isAnswered, answeredCount, answerAndClear, replyBody, type StackItem } from './answer-core.ts';
+import { answerStack, isAnswered, answeredCount, answerAndClear, replyBody, laterIds, type StackItem } from './answer-core.ts';
 
 export interface AnswerEnv {
   ctx: AppContext;
@@ -60,8 +60,10 @@ interface Row {
   doneText: HTMLElement;
   edit: HTMLButtonElement;
   reader: Reader | null;
-  /** the draft this screen saved for it, while it is in the file */
+  /** the draft this screen saved for it (shown while it is in the file) */
   draftId: string;
+  toggleAll(): void;
+  openDraft(): void;
 }
 
 const who = (a: Address): string => a.name || a.addr;
@@ -73,6 +75,8 @@ export function mountAnswer(env: AnswerEnv): Answer {
   let cur = 0;
   let back: HTMLElement | null = null;
   let io: IntersectionObserver | null = null;
+  /** set while a reply box's own ⌘Z runs the file's Undo */
+  let refocus = false;
 
   const screen = el('div', 'ma');
   screen.hidden = true;
@@ -155,11 +159,23 @@ export function mountAnswer(env: AnswerEnv): Answer {
     }, 'ma-edit');
     done.append(icon('check', 15), doneText, edit);
 
-    const r: Row = { item, box, body, text, to, all, reply, done, doneText, edit, reader: null, draftId: '' };
+    const r: Row = { item, box, body, text, to, all, reply, done, doneText, edit, reader: null, draftId: '', toggleAll: () => all.click(), openDraft: () => edit.click() };
     box.append(top, body, done, reply);
 
+    // A box nothing was typed in has no undo of its own: there ⌘Z and ⇧⌘Z
+    // are the file's, so the Undo the toast offers works where the focus
+    // lands after Answer and clear (the next box).
+    let typed = false;
+    text.addEventListener('input', () => { typed = true; });
     text.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); answer(r, true); return; }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && !typed) {
+        e.preventDefault();
+        refocus = !e.shiftKey;
+        if (e.shiftKey) store.redo(); else store.undo();
+        refocus = false;
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Tab') { e.preventDefault(); goBox(rows.indexOf(r) + (e.shiftKey ? -1 : 1)); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); focusItem(rows.indexOf(r)); }
@@ -194,14 +210,15 @@ export function mountAnswer(env: AnswerEnv): Answer {
   function paint() {
     const doc = store.doc;
     const n = rows.length;
-    const a = answeredCount(doc, rows.map((r) => r.item));
+    const waiting = laterIds(doc);
+    const a = answeredCount(doc, rows.map((r) => r.item), waiting);
     for (const r of rows) {
-      const yes = isAnswered(doc, r.item);
+      const yes = isAnswered(doc, r.item, waiting);
       r.box.dataset.answered = String(yes);
       r.reply.hidden = yes;
       r.done.hidden = !yes;
+      // the id is kept when Undo takes the draft away: Redo brings it back
       const draft = findMsg(r.draftId);
-      if (!draft) r.draftId = '';
       r.doneText.textContent = draft ? t('Answered. The reply is in Drafts.') : t('Off Reply later.');
       r.edit.hidden = !draft;
     }
@@ -322,7 +339,13 @@ export function mountAnswer(env: AnswerEnv): Answer {
   store.on((_doc, why) => {
     if (!isOpen() || why === 'saved') return;
     if (why === 'replace') { close(true); return; }
+    const was = rows.map((r) => r.box.dataset.answered === 'true');
     paint();
+    // ⌘Z in a box took an answer back: go to its box, where the reply still is
+    if (why === 'undo' && refocus) {
+      const i = rows.findIndex((r, j) => was[j] && r.box.dataset.answered === 'false');
+      if (i >= 0) focusBox(i);
+    }
   });
 
   function key(e: KeyboardEvent): boolean {
@@ -337,10 +360,18 @@ export function mountAnswer(env: AnswerEnv): Answer {
         if (onButton) return false;
         goBox(cur + (e.shiftKey ? -1 : e.target === rows[cur]?.box ? 0 : 1));
         return true;
-      case 'Enter': case 'r':
+      case 'Enter': case 'r': {
         if (onButton) return false;
-        focusBox(cur);
+        const r = rows[cur];
+        // an answered one: Enter opens the draft it left
+        if (r && r.reply.hidden && findMsg(r.draftId)) r.openDraft();
+        else focusBox(cur);
         return true;
+      }
+      // the buttons under a reply box, from the keyboard: Tab in a box goes
+      // to the next box, so these are keys on the conversation (Esc to it)
+      case 'a': { const r = rows[cur]; if (r && !r.reply.hidden) r.toggleAll(); return true; }
+      case 'e': { const r = rows[cur]; if (r) answer(r, false); return true; }
       case '?': ctx.commands.run('app.shortcuts'); return true;
     }
     return false;
@@ -355,6 +386,8 @@ export function mountAnswer(env: AnswerEnv): Answer {
       inMode('answer.next', () => t('Answer Reply later: next reply'), 'Tab', () => goBox(cur + 1)),
       inMode('answer.prev', () => t('Answer Reply later: previous reply'), '⇧Tab', () => goBox(cur - 1)),
       inMode('answer.save', () => t('Answer Reply later: answer and clear'), '⌘↵', () => { const r = rows[cur]; if (r) answer(r, true); }),
+      inMode('answer.clear', () => t('Answer Reply later: clear without replying'), 'e', () => { const r = rows[cur]; if (r) answer(r, false); }),
+      inMode('answer.all', () => t('Answer Reply later: reply to all or to the sender'), 'a', () => rows[cur]?.toggleAll()),
     ],
   };
 }
