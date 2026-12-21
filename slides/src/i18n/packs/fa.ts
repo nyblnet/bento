@@ -25,6 +25,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'فارسی'
 
 export const strings: Catalog = {
+  "Themes…": "پوسته‌ها…",
+  "Themes": "پوسته‌ها",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "همهٔ اسلایدها را در یک گام دوباره سبک‌دهی کنید: رنگ‌ها، قلم‌ها و نمودارها. رنگ‌هایی که خودتان انتخاب کرده‌اید همان‌طور می‌مانند. ⌘Z برمی‌گرداند.",
+  "Theme “{name}” applied — ⌘Z undoes": "پوستهٔ «{name}» اعمال شد — ⌘Z برمی‌گرداند",
   "View": "نما",
   "Current slide": "اسلاید فعلی",
   "Slide thumbnails": "تصاویر بندانگشتی اسلایدها",

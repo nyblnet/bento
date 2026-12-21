@@ -348,6 +348,20 @@ anim, charts, i18n, sync), shared by every app.
   then by `role` (title/subtitle/body/kicker — Role select in the element
   panel); layout supplies frame+typography, content rides along; layout-owned
   leftovers are dropped UNLESS they are text someone wrote; user extras stay.
+  Every built-in colour is a literal AND a theme ref (greys are `tx1 /a`, the
+  ink at an alpha — model.ts `GREY`); pass `paletteOf(doc)` as
+  `builtinLayouts(size, palette)`'s second argument to get the deck's colours
+  (the picker and Start from scratch do; compact.ts still passes none, and the
+  boot derive resolves them).
+- **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): eight built-in
+  themes; `applyTheme` restyles the deck in ONE commit — legacy layout literals
+  bound on their own ids, exact-match adoption of palette colours (role
+  ordered), theme fields, charts still on the old chart palette, heading/body
+  faces (role title/quote or ≥ 5.5% of the height is a heading), settle, then
+  a legibility rescue for text the restyle made unreadable (copies via
+  `over`). Polarity: a deck whose slides sit on `tx1` takes the pair swapped.
+  Deterministic (A → B → A is A); no format fields (docs/DECISIONS.md
+  2026-12-21). Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT

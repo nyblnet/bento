@@ -20,6 +20,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "Themes…": "Motywy…",
+  "Themes": "Motywy",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Zmień styl wszystkich slajdów w jednym kroku: kolory, czcionki i wykresy. Kolory wybrane przez Ciebie pozostają bez zmian. ⌘Z cofa.",
+  "Theme “{name}” applied — ⌘Z undoes": "Zastosowano motyw „{name}” — ⌘Z cofa",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

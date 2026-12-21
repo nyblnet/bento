@@ -18,6 +18,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Themes…": "Teman…",
+  "Themes": "Teman",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Ge alla bilder ny stil i ett steg: färger, typsnitt och diagram. Färger du själv har valt förblir som de är. ⌘Z ångrar.",
+  "Theme “{name}” applied — ⌘Z undoes": "Temat ”{name}” har tillämpats — ⌘Z ångrar",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

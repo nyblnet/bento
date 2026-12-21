@@ -26,6 +26,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Suomi'
 
 export const strings: Catalog = {
+  "Themes…": "Teemat…",
+  "Themes": "Teemat",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Muotoile kaikki diat uudelleen yhdellä kertaa: värit, fontit ja kaaviot. Itse valitsemasi värit pysyvät ennallaan. ⌘Z kumoaa.",
+  "Theme “{name}” applied — ⌘Z undoes": "Teema ”{name}” otettu käyttöön — ⌘Z kumoaa",
   "View": "Näkymä",
   "Current slide": "Nykyinen dia",
   "Slide thumbnails": "Diojen pikkukuvat",

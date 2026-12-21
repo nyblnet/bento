@@ -20,6 +20,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Themes…": "Temalar…",
+  "Themes": "Temalar",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Tüm slaytların stilini tek adımda değiştirin: renkler, yazı tipleri ve grafikler. Kendi seçtiğiniz renkler olduğu gibi kalır. ⌘Z geri alır.",
+  "Theme “{name}” applied — ⌘Z undoes": "“{name}” teması uygulandı — ⌘Z geri alır",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

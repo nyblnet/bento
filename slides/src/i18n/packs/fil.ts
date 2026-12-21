@@ -38,6 +38,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Themes…": "Mga tema…",
+  "Themes": "Mga tema",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Baguhin ang istilo ng bawat slide sa isang hakbang: mga kulay, font at chart. Mananatili ang mga kulay na ikaw mismo ang pumili. Ibinabalik ng ⌘Z.",
+  "Theme “{name}” applied — ⌘Z undoes": "Nailapat ang temang “{name}” — ibinabalik ng ⌘Z",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

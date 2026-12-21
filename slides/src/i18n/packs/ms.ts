@@ -22,6 +22,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Melayu'
 
 export const strings: Catalog = {
+  "Themes…": "Tema…",
+  "Themes": "Tema",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Gayakan semula setiap slaid dalam satu langkah: warna, fon dan carta. Warna yang anda pilih sendiri kekal seperti asal. ⌘Z membuat asal.",
+  "Theme “{name}” applied — ⌘Z undoes": "Tema “{name}” digunakan — ⌘Z membuat asal",
   "View": "Paparan",
   "Current slide": "Slaid semasa",
   "Slide thumbnails": "Lakaran kenit slaid",

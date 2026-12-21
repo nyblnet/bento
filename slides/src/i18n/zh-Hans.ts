@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Themes…": "主题…",
+  "Themes": "主题",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "一步重新设计所有幻灯片:颜色、字体和图表。你自己选的颜色保持不变。⌘Z 可撤销。",
+  "Theme “{name}” applied — ⌘Z undoes": "已应用主题“{name}” — ⌘Z 可撤销",
   "View": "视图",
   "Current slide": "当前幻灯片",
   "Slide thumbnails": "幻灯片缩略图",

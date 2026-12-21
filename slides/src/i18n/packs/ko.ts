@@ -13,6 +13,10 @@ import type { Catalog } from '../../i18n'
 export const label = '한국어'
 
 export const strings: Catalog = {
+  "Themes…": "테마…",
+  "Themes": "테마",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "모든 슬라이드의 스타일을 한 번에 바꿉니다: 색, 글꼴, 차트. 직접 고른 색은 그대로 유지됩니다. ⌘Z로 실행 취소합니다.",
+  "Theme “{name}” applied — ⌘Z undoes": "테마 “{name}” 적용됨 — ⌘Z로 실행 취소",
   "View": "보기",
   "Current slide": "현재 슬라이드",
   "Slide thumbnails": "슬라이드 미리보기 이미지",

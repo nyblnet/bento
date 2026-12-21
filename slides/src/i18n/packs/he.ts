@@ -22,6 +22,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'עברית'
 
 export const strings: Catalog = {
+  "Themes…": "ערכות נושא…",
+  "Themes": "ערכות נושא",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "עיצוב מחדש של כל השקופיות בצעד אחד: צבעים, גופנים ותרשימים. צבעים שבחרת בעצמך נשארים כפי שהם. ⌘Z מבטל.",
+  "Theme “{name}” applied — ⌘Z undoes": "ערכת הנושא „{name}” הוחלה — ⌘Z מבטל",
   "View": "תצוגה",
   "Current slide": "השקופית הנוכחית",
   "Slide thumbnails": "תמונות ממוזערות של שקופיות",

@@ -23,6 +23,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Themes…": "ธีม…",
+  "Themes": "ธีม",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "เปลี่ยนสไตล์ทุกสไลด์ในขั้นตอนเดียว: สี ฟอนต์ และแผนภูมิ สีที่คุณเลือกเองจะคงเดิม ⌘Z เลิกทำ",
+  "Theme “{name}” applied — ⌘Z undoes": "ใช้ธีม “{name}” แล้ว — ⌘Z เลิกทำ",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",

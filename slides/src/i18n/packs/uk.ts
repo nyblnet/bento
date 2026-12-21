@@ -29,6 +29,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Українська'
 
 export const strings: Catalog = {
+  "Themes…": "Теми…",
+  "Themes": "Теми",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Змінити стиль усіх слайдів за один крок: кольори, шрифти й діаграми. Кольори, які ви обрали самі, лишаються як є. ⌘Z скасовує.",
+  "Theme “{name}” applied — ⌘Z undoes": "Тему «{name}» застосовано — ⌘Z скасовує",
   "View": "Вигляд",
   "Current slide": "Поточний слайд",
   "Slide thumbnails": "Мініатюри слайдів",

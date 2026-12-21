@@ -1262,6 +1262,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 
 /* --- live viewer (read-only collaborator) -------------------------------- */
 .ed-reader .ed-insert { display: none; }        /* no add-content tools */
+.ed-reader .ed-theme-gallery-btn { display: none; } /* a panel built before reader mode began */
 .ed-reader .moveable-control-box { display: none !important; }  /* no resize/move handles */
 .ed-reader-banner {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 60;
@@ -1667,6 +1668,46 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   display: none;
 }
 .ed-layoutpick-item:hover .ed-layoutpick-del { display: block; }
+
+/* theme gallery (editor/themegallery.ts): the current slide in every theme,
+   a click restyles the deck. Tiles follow the page-size tiles' states. */
+.ed-themes-card { width: min(640px, 100%); }
+.ed-themes { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ed-themes-intro { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.ed-themes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px;
+}
+.ed-theme-tile {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  inline-size: 100%; min-width: 0; padding: 6px;
+  font: inherit; color: var(--ink); text-align: start;
+  background-color: var(--field); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.ed-theme-tile:hover { background-color: var(--chrome-2); border-color: var(--accent); }
+.ed-theme-tile:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.ed-theme-tile[aria-pressed='true'] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.ed-theme-thumb {
+  position: relative; overflow: hidden; align-self: center;
+  border-radius: 4px; box-shadow: 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.ed-theme-thumb > * { position: absolute; inset-block-start: 0; left: 0; }
+.ed-theme-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.ed-theme-name { font-size: 12px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-theme-swatches { display: flex; flex: none; }
+.ed-theme-swatches > span {
+  inline-size: 11px; block-size: 11px; border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+  margin-inline-start: -3px;
+}
+.ed-theme-swatches > span:first-child { margin-inline-start: 0; }
 
 /* slide-insertion gaps between sidebar thumbnails */
 .ed-insertgap {

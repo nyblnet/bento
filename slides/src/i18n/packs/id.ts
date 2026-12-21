@@ -19,6 +19,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Themes…": "Tema…",
+  "Themes": "Tema",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Ubah gaya semua slide dalam satu langkah: warna, font, dan diagram. Warna yang Anda pilih sendiri tetap seperti semula. ⌘Z membatalkan.",
+  "Theme “{name}” applied — ⌘Z undoes": "Tema “{name}” diterapkan — ⌘Z membatalkan",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

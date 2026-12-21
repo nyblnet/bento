@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Themes…": "主題…",
+  "Themes": "主題",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "一步重新設計所有投影片:顏色、字型和圖表。你自己選的顏色保持不變。⌘Z 可復原。",
+  "Theme “{name}” applied — ⌘Z undoes": "已套用主題「{name}」 — ⌘Z 可復原",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

@@ -18677,3 +18677,32 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — Slides themes are applied, not referenced; what a restyle may touch
+
+- **A theme is applied, not referenced.** The theme gallery (slides/src/themes.ts) writes a theme's values into
+  fields the format already has: `theme.background`/`color`/`accent`, `theme.palette` (spread, so `hlink`,
+  `folHlink` and unknown keys survive), the faces (`fontFamily`, `headingFamily`), `chartPalette`, `table`, and
+  `doc.fonts` entries naming the shell's own `builtin:` faces. There is no `theme.id` and no new field: a deck
+  owns its theme's values from then on, and an older shell reads ordinary literals. A built-in face entry that
+  nothing in the deck names any more is dropped (a name, no bytes, so nothing is lost); every other font entry
+  is kept.
+- **Adoption is exact and role-ordered.** A colour becomes a ref only if it is EXACTLY one of the deck's current
+  palette colours (RGB, alpha kept): a surface (background, fill, a table header) tries Background 1, Background
+  2, the accents, then the inks; ink tries the inks first. Any other colour is the author's and stays a literal.
+  Copies are left to follow their main; shadows are never adopted (depth, not brand: a light ink would light
+  them on a dark theme). html, chart options, table rows, links, notes, comments, tokens' colours, brand and
+  morph colours are never touched.
+- **Background 2 / Text 2 are the emphasis pair: dark Background 2, light Text 2.** Every built-in theme holds
+  to it (and the section layout, table headers and kickers rely on it); `scripts/test-slides-themes.ts` checks
+  the contrast rules.
+- **Polarity follows the deck's own binding.** A deck whose slides mostly sit on Text 1 (the starter deck) gets
+  the theme's Background 1/Text 1 pair the other way round, so a dark theme makes it dark and a light one light.
+- **Legibility is kept, not assumed.** Text that read at ≥ 3:1 on what it sits on (the topmost opaque shape
+  under its centre, else the slide) and would not after a restyle is rebound to the theme colour that reads
+  best there; a component copy that does so keeps that colour as an override (`over`).
+- **Built-in layout greys are `tx1 /a`.** The layouts' slate greys and card fill are the ink at an alpha
+  (pinned in model.ts beside `GREY`), so a built-in follows a dark theme. On white each lands within 16 RGB of
+  the grey it replaced. Callers pass `paletteOf(doc)` to `builtinLayouts` to get the deck's colours.
+- **Theme names are proper nouns** (Classic, Bento, Paper, Swiss, Mint, Midnight, Ember, Terminal) and are not
+  translated.

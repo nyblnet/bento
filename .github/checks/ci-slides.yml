@@ -593,6 +593,12 @@ jobs:
         # Save ▾ saves; the wordmark's File menu acts on the document; the app
         # cluster (shortcuts, help, preferences) is the app; About is about.
         run: node scripts/test-slides-menus-ia-browser.mjs
+      - name: The theme gallery in Chromium
+        if: ${{ !cancelled() }}
+        # File ▸ Themes…, ⌘K and the slide panel open eight live previews; a
+        # click restyles the canvas (measured), ⌘Z is one step; read-only
+        # offers none of it; 390px LTR and RTL do not scroll sideways.
+        run: node scripts/test-slides-themes-browser.mjs
       - name: Figma's paint sections in Chromium
         if: ${{ !cancelled() }}
         # ⠿ and + on Fill/Stroke/Shadow/Blur headers; 👁 hides a paint (kept), − removes it.

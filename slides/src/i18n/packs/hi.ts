@@ -29,6 +29,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'हिन्दी'
 
 export const strings: Catalog = {
+  "Themes…": "थीम…",
+  "Themes": "थीम",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "एक ही कदम में हर स्लाइड का रूप बदलें: रंग, फ़ॉन्ट और चार्ट। आपके खुद चुने रंग जैसे हैं वैसे ही रहते हैं। ⌘Z पूर्ववत करता है।",
+  "Theme “{name}” applied — ⌘Z undoes": "थीम “{name}” लागू की गई — ⌘Z पूर्ववत करता है",
   "View": "दृश्य",
   "Current slide": "वर्तमान स्लाइड",
   "Slide thumbnails": "स्लाइड थंबनेल",

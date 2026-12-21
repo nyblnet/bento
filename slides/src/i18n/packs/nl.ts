@@ -17,6 +17,10 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "Themes…": "Thema's…",
+  "Themes": "Thema's",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Geef alle dia's in één stap een nieuwe stijl: kleuren, lettertypen en grafieken. Kleuren die je zelf hebt gekozen blijven zoals ze zijn. ⌘Z maakt het ongedaan.",
+  "Theme “{name}” applied — ⌘Z undoes": "Thema ‘{name}’ toegepast — ⌘Z maakt het ongedaan",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

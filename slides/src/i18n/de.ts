@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Themes…": "Designs…",
+  "Themes": "Designs",
+  "Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.": "Alle Folien in einem Schritt neu gestalten: Farben, Schriften und Diagramme. Selbst gewählte Farben bleiben, wie sie sind. ⌘Z macht es rückgängig.",
+  "Theme “{name}” applied — ⌘Z undoes": "Design „{name}“ angewendet — ⌘Z macht es rückgängig",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",
