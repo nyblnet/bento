@@ -13,7 +13,9 @@
 // move too, a digit 1 to 8 chooses that one, Enter or Space the one focused.
 // Escape (or Ctrl/Cmd+Z), or a press anywhere else, cancels; the focus is
 // then the canvas's again. Every key pressed in it but Ctrl/Cmd+S (save)
-// stays in it: the canvas and the window never see a key meant for it.
+// stays in it: the canvas and the window never see a key meant for it. Cut
+// and paste do nothing while it is open (the drawing waits for the choice),
+// and Alt/Cmd/Ctrl+Left/Right are never the browser's Back.
 
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { kindOf } from './kinds.ts'
@@ -196,6 +198,10 @@ export class DropPicker {
     const n = this.buttons.length
     const go = (i: number): void => { e.preventDefault(); this.move(i, true) }
     if (k === 'Escape' || (mod && k.toLowerCase() === 'z')) { e.preventDefault(); this.done(() => this.o.cancel(true)); return }
+    // the window's cut and paste would edit the drawing under the open
+    // picker, and Alt/Cmd/Ctrl+Left/Right would be the browser's Back (the
+    // window's guard never sees a key stopped here)
+    if ((mod && /^[xv]$/i.test(k)) || ((mod || e.altKey) && (k === 'ArrowLeft' || k === 'ArrowRight'))) { e.preventDefault(); return }
     if (mod || e.altKey) return
     if (k === 'ArrowRight') go(this.at + 1)
     else if (k === 'ArrowLeft') go(this.at - 1)

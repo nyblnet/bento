@@ -18773,7 +18773,10 @@ Provisional (recommended). Follows the two quick-connect entries above.
   picker's: it stops their propagation, so a command registry's app-scope
   `1`/`2` (fit) and plain arrows (nudge) never see them. `Ctrl`/`Cmd`+S is let
   through (it still saves). A registry taking over the canvas's keys must not
-  take keys from a focused `.d-pick`.
+  take keys from a focused `.d-pick`. `Ctrl`/`Cmd`+X and +V are default-
+  prevented there, so the window's cut and paste never edit the drawing under
+  the open picker, and `Alt`/`Ctrl`/`Cmd`+Left/Right are default-prevented as
+  the window's guard does for the canvas (it never sees a key stopped there).
 
 Guarded by `scripts/test-draw-drop.ts` and section AN of
 `scripts/test-draw-editor-browser.mjs`.

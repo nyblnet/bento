@@ -93,8 +93,9 @@
 //      adds a decision there, of its own size, on the grid, glued from the
 //      arrow's side, selected with its label open, as one step one undo takes
 //      back. Escape, Ctrl+Z and a press elsewhere cancel with no change and
-//      the canvas focused; a plain press on an arrow still copies at once.
-//      A digit chooses; the choices come back first after a reload, kept in
+//      the canvas focused; with it open Ctrl+V and Ctrl+X leave the drawing
+//      alone and Alt/Ctrl+Left/Right are not the browser's Back; a plain
+//      press on an arrow still copies at once. A digit chooses; the choices come back first after a reload, kept in
 //      this browser and never in the drawing or its file. A kind this build
 //      does not know is offered as "this shape" and none of its name reaches
 //      the picker. At 390 px it stays on screen above the bottom bar with
@@ -170,7 +171,9 @@
 //      put the shape and the connector in two store changes; leave the ghost
 //      set in closeDrop; skip rememberKind in pickDrop; in droppicker.ts:
 //      do not clamp in place(); write the unknown kind into data-kind; do
-//      not stop the keys at the picker (an arrow key also nudges the source) -> AN goes red.
+//      not stop the keys at the picker (an arrow key also nudges the source);
+//      drop the cut/paste and Alt/Ctrl+Left/Right preventDefault line in
+//      DropPicker.onKey (a paste lands under the open picker) -> AN goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -2098,6 +2101,27 @@ try {
     await p.keyboard.press('Escape')
     ok(!k1.pick && copy?.x === 200 && copy.y === 0 && k1.depth === c0.depth + 1,
       `a plain press on an arrow still adds the same-kind copy at once, with no picker (${JSON.stringify([!!k1.pick, copy && [copy.x, copy.y]])})`)
+
+    // while it is open, cut and paste leave the drawing alone, and Alt+Left
+    // and Ctrl+Right are kept from the browser (its Back), as on the canvas
+    await put(p, [box('a', 0, 0), box('b', 0, 300)], ['b'])
+    await p.keyboard.press('Control+c')
+    await p.evaluate(() => { window.__keys = []; addEventListener('keydown', (e) => window.__keys.push(e), true) })
+    await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
+    await frames(p)
+    const v0 = await look(p)
+    await pullTo(p, dropAt)
+    await p.keyboard.press('Control+v')
+    await p.keyboard.press('Control+x')
+    await p.keyboard.press('Alt+ArrowLeft')
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    const v1 = await look(p)
+    const kept0 = await p.evaluate(() => window.__keys.filter((e) => e.key === 'ArrowLeft' || e.key === 'ArrowRight').map((e) => e.defaultPrevented))
+    await p.keyboard.press('Escape')
+    await frames(p)
+    ok(!!v1.pick && v1.n === v0.n && v1.depth === v0.depth && isDeepStrictEqual(kept0, [true, true]) && (await items(p)).length === 2,
+      `with it open, Ctrl+V and Ctrl+X add and take nothing, and Alt+Left and Ctrl+Right are not the browser's Back (${JSON.stringify([!!v1.pick, v1.n - v0.n, v1.depth - v0.depth, kept0])})`)
 
     // a digit chooses; the choices are remembered for this viewer, newest
     // first, across a reload, and never written into the drawing
