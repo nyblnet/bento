@@ -86,6 +86,8 @@
 .sp-pres-lone .sp-pres-body,
 .sp-pres-untitled .sp-pres-body { display: flex; flex-direction: column; justify-content: center; }
 .sp-pres-titleslide .sp-title { font-size: 2.9em; line-height: 1.08; margin: 0 0 .3em; }
+/* an untitled page: the app's word for it, muted as the editor's placeholder is */
+.sp-pres-titleslide .sp-title.sp-pres-notitle { color: var(--muted); }
 .sp-pres-titleslide .sp-cover { height: 196px; }
 .sp-pres-icon { font-size: 40px; line-height: 1; margin-bottom: 16px; color: var(--muted); }
 .sp-pres-icon svg { width: 40px; height: 40px; display: block; }

@@ -17,7 +17,7 @@
 //      an untitled slide; a heading's nested children travel with it; nothing
 //      inside a container (a toggle, a callout) breaks; the fields strip rides
 //      on the title slide; a slide of nothing is dropped and a lone heading is
-//      not. An empty page and a page with only a title are one slide.
+//      not; an empty heading breaks like a divider and is never a blank slide. An empty page and a page with only a title are one slide.
 //   2. IT IS THE DECK EXPORT'S SPLIT, not a copy of it: on every page of the
 //      starter space, the titled sections present opens are exactly the slide
 //      titles "Export page as slides…" writes, in order — so if todeck.ts's
@@ -89,6 +89,14 @@ console.log('\nthe split\n')
 }
 {
   n = 0
+  const blocks = [b('h1', ''), b('h2', '<b> </b>&nbsp;'), b('p', 'after two empty headings'), b('h2', '<img src="data:image/png;base64,AA" alt="">')]
+  const s = planSlides(page(blocks))
+  ok(shape(s) === 'T:Talk[] | S:[b3] | S:[b4]',
+    `an EMPTY heading breaks like a divider — not drawn, no stand-in title — so it never makes a blank slide; a heading holding only a picture is not empty (${shape(s)})`)
+  ok(s.every((x) => x.title !== 'Untitled'), 'no slide is titled with the deck export\'s English stand-in')
+}
+{
+  n = 0
   const h = b('h1', 'A')
   const tog = b('toggle', 'Details')
   const blocks = [h, tog, b('h2', 'Inside', { parent: tog.id }), b('p', 'folded', { parent: tog.id }), b('callout', 'note')]
@@ -125,7 +133,7 @@ console.log('\nthe split\n')
   n = 0
   const blocks = [b('h1', '<b>Bold</b> &amp; plain'), b('h2', '')]
   const s = planSlides(page(blocks))
-  ok(s[1].title === 'Bold & plain' && s[2].title === 'Untitled', `a section's title is its heading's words; an empty heading is "Untitled", as in the export (${s.map((x) => JSON.stringify(x.title)).join(', ')})`)
+  ok(s.length === 2 && s[1].title === 'Bold & plain', `a section's title is its heading's words; an empty heading at the end makes no blank slide (${s.map((x) => JSON.stringify(x.title)).join(', ')})`)
 }
 
 console.log('\nthe same split as "Export page as slides…"\n')

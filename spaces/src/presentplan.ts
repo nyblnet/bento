@@ -21,8 +21,10 @@
 //   · A heading with nothing under it is still a slide: in a talk that is a
 //     section header. The deck export, which packs text boxes, has nothing to
 //     put on one and skips it.
-//   · A slide of nothing — two dividers in a row, a trailing empty line — is
-//     dropped, because a blank slide in the middle of a talk reads as a fault.
+//   · A slide of nothing — two dividers in a row, a trailing empty line, a
+//     heading nobody typed into — is dropped, because a blank slide in the
+//     middle of a talk reads as a fault. (An empty heading still breaks, as a
+//     divider does; the export titles that slide 'Untitled', present does not.)
 //
 // THE FORMAT IS UNTOUCHED. Presenting writes nothing to the document: no field,
 // no block type, no setting. An older build opening a file that was presented
@@ -53,6 +55,21 @@ function blank(b: Block): boolean {
 }
 
 /**
+ * A heading with no words and nothing else in it — the empty heading a writer
+ * leaves after `# ` and never fills. It still BREAKS (the deck export breaks
+ * there too), but as a divider does: drawn, it would be a blank slide titled
+ * by nothing, and the deck export's stand-in title ('Untitled') is an English
+ * word nobody wrote. A heading holding only a picture or an equation is not
+ * empty.
+ */
+function noWords(b: Block): boolean {
+  return String(b.html ?? '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\u00a0|\s/g, '') === ''
+}
+function emptyHeading(b: Block): boolean {
+  return noWords(b) && !/<(img|svg|math)\b/i.test(String(b.html ?? ''))
+}
+
+/**
  * One page → its slides. Always at least one: the title slide, which is what a
  * page with no content (or only a title) presents as.
  *
@@ -79,8 +96,8 @@ export function planSlides(page: Page): PresentSlide[] {
     const brk = top.has(b.id) ? deckBreak(b) : null
     if (brk !== null) {
       close()
-      titled = b.type !== 'divider'
-      cur = { kind: 'section', title: brk, blocks: titled ? [b] : [] }
+      titled = b.type !== 'divider' && !emptyHeading(b)
+      cur = { kind: 'section', title: titled && !noWords(b) ? brk : '', blocks: titled ? [b] : [] }
       continue
     }
     if (!cur) { cur = { kind: 'section', title: '', blocks: [] }; titled = false }
