@@ -35,7 +35,11 @@ export interface PageSetupHost {
   back?: () => void
 }
 
-type Scaling = '' | 'custom' | 'fitSheet' | 'fitCols' | 'fitRows'
+/** `fitPages` is any other Excel "Fit to W pages wide by H tall" — one the
+ *  three presets cannot say. The dialog offers it only when the sheet already
+ *  has one, and keeps the sheet's own W and H, so OK on a dialog opened over
+ *  an imported "2 wide by 3 tall" never rewrites it to 1×1. */
+type Scaling = '' | 'custom' | 'fitSheet' | 'fitCols' | 'fitRows' | 'fitPages'
 
 const scalingOf = (ps: PageSetup): Scaling => {
   if (ps.fitWidth !== undefined || ps.fitHeight !== undefined) {
@@ -44,7 +48,7 @@ const scalingOf = (ps: PageSetup): Scaling => {
     if (fw === 1 && fh === 1) return 'fitSheet'
     if (fw === 1 && fh === 0) return 'fitCols'
     if (fw === 0 && fh === 1) return 'fitRows'
-    return 'fitSheet'
+    return 'fitPages'
   }
   return ps.scale !== undefined ? 'custom' : ''
 }
@@ -57,6 +61,10 @@ export interface SetupChoices {
   margins: '' | 'normal' | 'narrow' | 'wide'
   scaling: Scaling
   scale: number
+  /** the sheet's own fit-to-pages W and H (0 = automatic), carried for
+   *  `fitPages` */
+  fitWidth: number
+  fitHeight: number
   printArea: string
   titleRows: string
   gridlines: boolean
@@ -75,6 +83,8 @@ export function choicesOf(raw: unknown): SetupChoices {
     margins: ps.margins ?? '',
     scaling: scalingOf(ps),
     scale: ps.scale ?? 100,
+    fitWidth: ps.fitWidth ?? 0,
+    fitHeight: ps.fitHeight ?? 0,
     printArea: ps.printArea ?? '',
     titleRows: ps.titleRows ?? '',
     gridlines: ps.gridlines !== false,
@@ -90,6 +100,7 @@ export function choicesOf(raw: unknown): SetupChoices {
 export function applyChoices(prev: unknown, c: SetupChoices): Record<string, unknown> | undefined {
   const fit: Record<Exclude<Scaling, '' | 'custom'>, [number, number]> = {
     fitSheet: [1, 1], fitCols: [1, 0], fitRows: [0, 1],
+    fitPages: [c.fitWidth, c.fitHeight],
   }
   const f = c.scaling && c.scaling !== 'custom' ? fit[c.scaling] : undefined
   const area = parseArea(c.printArea)
@@ -216,6 +227,11 @@ export function openPageSetup(host: PageSetupHost): void {
     ['fitCols', t('Fit all columns on one page')],
     ['fitRows', t('Fit all rows on one page')],
     ['fitSheet', t('Fit sheet on one page')],
+    ...(c.scaling === 'fitPages'
+      ? [['fitPages', t('Fit to {w} page(s) wide by {h} tall', {
+          w: c.fitWidth || t('Auto'), h: c.fitHeight || t('Auto'),
+        })] as [string, string]]
+      : []),
     ['custom', t('Custom scale')],
   ], c.scaling, (v) => { c.scaling = v as Scaling; showScale() })
   scaling.dataset.pgs = 'scaling'

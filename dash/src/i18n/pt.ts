@@ -20,6 +20,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Fit to {w} page(s) wide by {h} tall": "Ajustar a {w} página(s) de largura por {h} de altura",
   "Page setup…": "Configurar página…",
   "This sheet has its own page setup; the choices it makes win over the ones above.": "Esta planilha tem sua própria configuração de página; as escolhas dela prevalecem sobre as de cima.",
   "“{ref}” is not a row range. Type one like 1:2.": "“{ref}” não é um intervalo de linhas. Digite um como 1:2.",

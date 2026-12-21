@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Fit to {w} page(s) wide by {h} tall": "調整為 {w} 頁寬、{h} 頁高",
   "Page setup…": "版面設定…",
   "This sheet has its own page setup; the choices it makes win over the ones above.": "此工作表有自己的版面設定；它設定的選項優先於上面的選項。",
   "“{ref}” is not a row range. Type one like 1:2.": "「{ref}」不是列範圍。請輸入類似 1:2 的內容。",

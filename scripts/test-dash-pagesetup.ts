@@ -285,6 +285,23 @@ console.log('the Page setup dialog’s choices…')
   ok(bad === undefined, 'a custom scale outside 10–400 is not written')
   const area = applyChoices(undefined, { ...c, printArea: 'b2:a1', titleRows: '$1:$1' })
   ok(JSON.stringify(area) === '{"printArea":"A1:B2","titleRows":"1:1"}', `typed ranges are normalised (${JSON.stringify(area)})`)
+
+  // An Excel "fit to 2 pages wide by 3 tall" the presets cannot say: OK with
+  // nothing changed — or with something ELSE changed — must keep it, not
+  // shrink it to 1×1 (the presets once swallowed it as "fit sheet").
+  const xl = PS.pageSetupFromXl({ fitToPage: true, pageSetup: { fitToWidth: '2', fitToHeight: '3' } })
+  const c23 = choicesOf(xl)
+  ok(c23.scaling === 'fitPages' && c23.fitWidth === 2 && c23.fitHeight === 3, `an imported 2×3 fit reads as its own choice (${c23.scaling} ${c23.fitWidth}×${c23.fitHeight})`)
+  ok(applyChoices(xl, c23) === undefined || JSON.stringify(applyChoices(xl, c23)) === JSON.stringify(xl),
+    `OK with nothing changed keeps 2×3 (${JSON.stringify(applyChoices(xl, c23))})`)
+  const other = applyChoices(xl, { ...c23, gridlines: false }) as Record<string, unknown>
+  ok(other.fitWidth === 2 && other.fitHeight === 3 && other.gridlines === false,
+    `changing something else keeps 2×3 (${JSON.stringify(other)})`)
+  const zeroH = choicesOf({ fitWidth: 2, fitHeight: 0 })
+  ok(zeroH.scaling === 'fitPages' && JSON.stringify(applyChoices({ fitWidth: 2, fitHeight: 0 }, zeroH)) === '{"fitWidth":2,"fitHeight":0}',
+    '2 wide by automatic tall round-trips')
+  const toCols = applyChoices(xl, { ...c23, scaling: 'fitCols' }) as Record<string, unknown>
+  ok(toCols.fitWidth === 1 && toCols.fitHeight === 0, 'choosing a preset still replaces it')
 }
 
 // --- 7. xlsx -----------------------------------------------------------------------

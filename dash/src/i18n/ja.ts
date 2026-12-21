@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Fit to {w} page(s) wide by {h} tall": "横 {w} × 縦 {h} ページに合わせる",
   "Page setup…": "ページ設定…",
   "This sheet has its own page setup; the choices it makes win over the ones above.": "このシートには独自のページ設定があり、そこで決めた項目は上の選択より優先されます。",
   "“{ref}” is not a row range. Type one like 1:2.": "「{ref}」は行範囲ではありません。1:2 のように入力してください。",
