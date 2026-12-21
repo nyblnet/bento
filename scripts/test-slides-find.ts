@@ -3,7 +3,7 @@
 // Copyright (c) 2026 The Bento authors
 // Find and replace across the deck (slides/src/findreplace.ts), DOM-free.
 //
-//   esbuild scripts/test-slides-find.ts --bundle --platform=node --format=esm --outfile=… && node …
+//   node scripts/test-slides-find.ts
 //
 // WHAT THIS PROVES.
 //   1. the query: literal by default (a dot is a dot), match case, whole
@@ -26,7 +26,8 @@
 //   7. a stale hit is refused, never applied to text that moved.
 
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import {
   FIELD_RE, compileQuery, expandReplacement, findAll, findInHtml, findInPlain, replaceAll, replaceHit, replaceInHtml, replaceInPlain,
   type FindOpts,
@@ -38,8 +39,7 @@ import type { BentoDoc } from '../slides/src/model.ts'
 let checks = 0
 let failures = 0
 const ok = (cond: boolean, msg: string) => { checks++; if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`) }
-// bundled into a temp folder to run, so the repo is the working directory
-const root = process.cwd()
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const LIT: FindOpts = { matchCase: false, wholeWord: false, regex: false }
 const re = (q: string, o: Partial<FindOpts> = {}) => compileQuery(q, { ...LIT, ...o }).re!
