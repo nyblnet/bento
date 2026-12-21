@@ -78,6 +78,10 @@
 //      path then skipped; a closed form with endings shows its closed message
 //      and no question or ending; and a form that closes while it is being
 //      answered shows the closed message at Submit, no ending, no code.
+//  18. Present results: entered by keyboard, a slide per question with its
+//      chart drawn large and measured, a code pasted while presenting moving
+//      the count on screen, Hide answers, Tab kept inside, Esc giving focus
+//      back, the filter applied with tests left out, and a phone held upright.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -2197,6 +2201,206 @@ try {
     await mo.close()
   } catch (e) {
     ok(false, `where the features meet ran to the end (${e.message.split('\n')[0]})`)
+  }
+
+  // ---- 18. Present results: one question per slide, live as codes come in
+  {
+    const { seal, encodeCode } = await import('../form/src/seal.ts')
+    const pc = await newContext()
+    const pr = await pc.newPage()
+    watch(pr, 'present')
+    pr.setDefaultTimeout(5000)
+    try {
+    await pr.goto(SHELL)
+    await pr.waitForFunction(() => !!window.bento?.doc?.collect?.priv, null, { timeout: 5000 })
+    const made = await pr.evaluate(() => {
+      const d = structuredClone(window.bento.doc)
+      d.title = 'Town hall'
+      d.pages = [{ id: 'p1', items: [
+        { id: 'pet', type: 'choice', label: 'Pet', options: [{ id: 'c', label: 'Cat' }, { id: 'd', label: 'Dog' }, { id: 'f', label: 'Fish' }] },
+        { id: 'nps', type: 'scale', label: 'Recommend', min: 0, max: 10 },
+        { id: 'rk', type: 'ranking', label: 'Order', options: [{ id: 'a', label: 'Tea' }, { id: 'b', label: 'Coffee' }] },
+        { id: 'why', type: 'paragraph', label: 'Why' },
+      ] }]
+      window.bento.loadDoc(d)
+      return { docId: d.docId, pub: d.collect.pub }
+    })
+    const sealOne = async (i, extra = {}) => encodeCode(await seal({ rid: `pr${i}`, at: new Date(2026, 11, 3, 9, i).getTime(), rev: 'r', ...extra, answers: {
+      pet: ['c', 'd', 'd', 'f'][i % 4], nps: [10, 9, 3, 8, 7, 6][i % 6], rk: i % 2 ? ['a', 'b'] : ['b', 'a'],
+      why: i === 0 ? '<img src=x onerror="window.__pwned=1">' : `Reason ${i} ${'long '.repeat(i === 1 ? 200 : 1)}`,
+    } }, { docId: made.docId, pub: made.pub }))
+    const codes = []
+    for (let i = 0; i < 8; i++) codes.push(await sealOne(i))
+    codes.push(await sealOne(8, { test: true }))
+    const got = await pr.evaluate((c) => window.bento.importResponses(c), codes)
+    await pr.locator('[data-tab="results"]').click()
+    const R = pr.locator('#fm-panel-results')
+    const P = pr.locator('[data-present]')
+    // mark the ninth a test through the table, as an owner would
+    await R.locator('.fm-res-tab', { hasText: 'Responses' }).click()
+    await R.locator('[data-k="test:pr8"]').check()
+    await R.locator('.fm-res-tab', { hasText: 'Summary' }).click()
+    ok(got.added === 9, `present: nine sealed responses imported, one marked a test (${JSON.stringify(got)})`)
+
+    // (a) entered by keyboard alone
+    await R.locator('[data-k="present"]').focus()
+    await pr.keyboard.press('Enter')
+    await P.waitFor()
+    const title = await pr.evaluate(() => {
+      const o = document.querySelector('[data-present]')
+      const b = o.getBoundingClientRect()
+      return { text: o.querySelector('.fm-pr-slide')?.innerText ?? '', n: o.querySelector('.fm-pr-big')?.dataset.n, dialog: o.getAttribute('role') === 'dialog' && o.getAttribute('aria-modal') === 'true',
+        covers: b.width >= innerWidth - 1 && b.height >= innerHeight - 1, focus: o.contains(document.activeElement), pos: o.querySelector('.fm-pr-pos')?.textContent }
+    })
+    ok(title.dialog && title.covers && title.focus && /Town hall/.test(title.text) && title.n === '8' && /only this file can read them/.test(title.text) && title.pos === '1 / 5',
+      `Enter on "Present results" opens a full-window presentation: the title, 8 responses (the test left out), the sealed line (${JSON.stringify(title)})`)
+
+    // (b) stepping through, measuring each slide's chart
+    const slide = () => pr.evaluate(() => {
+      const o = document.querySelector('[data-present]')
+      const box = (e) => { const r = e.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), l: Math.round(r.left), r: Math.round(r.right) } }
+      const bars = [...o.querySelectorAll('.fm-ch-bar')].map(box).filter((b) => b.h > 0)
+      const chart = o.querySelector('.fm-pr-chart svg')
+      return { pos: o.querySelector('.fm-pr-pos')?.textContent, head: o.querySelector('.fm-pr-h')?.textContent, count: o.querySelector('.fm-pr-count')?.dataset.n,
+        bars, chart: chart ? box(chart) : null, parts: [...o.querySelectorAll('.fm-ch-part')].filter((e) => box(e).w > 0).length,
+        cards: [...o.querySelectorAll('.fm-pr-card')].map((c) => ({ t: c.textContent, h: box(c).h })), ranks: o.querySelectorAll('.fm-pr-ranks li').length,
+        text: o.querySelector('.fm-pr-slide')?.innerText ?? '', vw: innerWidth, vh: innerHeight, over: document.documentElement.scrollWidth > innerWidth }
+    })
+    await pr.keyboard.press('ArrowRight')
+    const pet = await slide()
+    ok(pet.pos === '2 / 5' && pet.head === 'Pet' && pet.count === '8' && pet.bars.length === 3 && Math.max(...pet.bars.map((b) => b.h)) > 200 && pet.chart.w > pet.vw * 0.6,
+      `Right: "Pet", 8 answers, three columns drawn large (tallest ${Math.max(...pet.bars.map((b) => b.h))} px, chart ${pet.chart?.w} of ${pet.vw} px)`)
+    const dogs = pet.bars[1].h, cats = pet.bars[0].h
+    ok(Math.abs(dogs - 2 * cats) <= 2, `the columns are to scale: Dog (4) twice Cat (2) (${dogs} / ${cats} px)`)
+    await pr.keyboard.press(' ')
+    const nps = await slide()
+    ok(nps.pos === '3 / 5' && nps.head === 'Recommend' && nps.parts === 3 && /Net Promoter Score/.test(nps.text) && /Promoters \(9–10\)/.test(nps.text),
+      `Space: the 0..10 scale as its NPS, a three-part bar and the groups in words (${nps.parts} parts)`)
+    await pr.keyboard.press('PageDown')
+    const rank = await slide()
+    ok(rank.pos === '4 / 5' && rank.ranks === 2, `PageDown: the ranking, an average per option (${rank.ranks})`)
+    await pr.keyboard.press('End')
+    const wall = await slide()
+    const hostile = await pr.evaluate(() => ({ imgs: document.querySelectorAll('[data-present] img').length, pwned: window.__pwned ?? 0 }))
+    ok(wall.pos === '5 / 5' && wall.cards.length === 8 && wall.cards[wall.cards.length - 1].t.startsWith('<img src=x') && hostile.imgs === 0 && hostile.pwned === 0,
+      `End: the text answers as a wall, newest first, markup shown as text (${wall.cards.length} cards)`)
+    const long = wall.cards.find((c) => c.t.startsWith('Reason 1 '))
+    ok(!!long && long.t.length <= 180 && long.t.endsWith('…') && long.h < 260, `a long answer is clipped on its card (${long?.t.length} characters, ${long?.h} px)`)
+    await pr.keyboard.press('Home')
+    ok((await slide()).pos === '1 / 5', 'Home goes back to the title')
+    await pr.keyboard.press('ArrowRight')
+    await pr.keyboard.press('ArrowLeft')
+    const back = (await slide()).pos
+    await pr.keyboard.press('PageDown')
+    await pr.keyboard.press('PageUp')
+    ok(back === '1 / 5' && (await slide()).pos === '1 / 5', 'Left and PageUp go back')
+    await pr.evaluate(() => { document.querySelector('[data-present]').dir = 'rtl' })
+    await pr.keyboard.press('ArrowLeft')
+    const rtl = (await slide()).pos
+    await pr.evaluate(() => { document.querySelector('[data-present]').dir = 'ltr' })
+    ok(rtl === '2 / 5', `right to left, Left goes on (${rtl})`)
+
+    // (c) live: a code pasted while presenting moves the count on screen and the columns
+    const paste = (text) => pr.evaluate((t) => {
+      const dt = new DataTransfer()
+      dt.setData('text/plain', t)
+      ;(document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, text)
+    const pasted = await sealOne(9)
+    await paste(pasted)
+    await pr.waitForFunction(() => document.querySelector('[data-present] .fm-pr-count')?.dataset.n === '9', null, { timeout: 5000 }).catch(() => {})
+    const after = await slide()
+    const live = await pr.evaluate(() => ({ status: document.querySelector('[data-present] .fm-pr-status')?.textContent ?? '', bump: !!document.querySelector('[data-present] .fm-pr-bump'), n: Object.keys(window.bento.doc.responses).length, shown: document.querySelector('[data-present] .fm-pr-num')?.textContent }))
+    ok(after.count === '9' && live.shown === '9' && live.n === 10 && /Added 1\./.test(live.status) && live.bump && after.bars[1].h > dogs - 1 && after.pos === '2 / 5',
+      `a response code pasted while presenting: the count on screen goes 8 -> 9, imported once, "Added 1.", same slide (${JSON.stringify({ ...live, count: after.count, pos: after.pos })})`)
+    await paste(pasted)
+    await pr.waitForFunction(() => /already here/.test(document.querySelector('[data-present] .fm-pr-status')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    ok((await slide()).count === '9' && /1 already here/.test(await P.locator('.fm-pr-status').innerText()), 'the same code again counts once: "1 already here."')
+
+    // (d) Hide answers: the question and the count stay, the chart goes
+    await P.locator('[data-k="pr-hide"]').click()
+    const veiled = await slide()
+    const pressed = await P.locator('[data-k="pr-hide"]').getAttribute('aria-pressed')
+    await P.locator('[data-k="pr-hide"]').click()
+    ok(veiled.bars.length === 0 && veiled.count === '9' && /Answers are hidden/.test(veiled.text) && pressed === 'true' && (await slide()).bars.length === 3,
+      `"Hide answers" hides the chart and keeps the question and its count; pressed again they come back (${pressed})`)
+
+    // (e) Tab stays inside; Esc leaves and gives focus back to the button that opened it
+    const inside = []
+    for (let i = 0; i < 6; i++) { await pr.keyboard.press('Tab'); inside.push(await pr.evaluate(() => !!document.activeElement?.closest('[data-present]'))) }
+    ok(inside.every(Boolean), `Tab cycles inside the presentation (${inside})`)
+    await pr.keyboard.press('Escape')
+    const out = await pr.evaluate(() => ({ gone: !document.querySelector('[data-present]'), focus: document.activeElement?.dataset.k, fs: !!document.fullscreenElement, cls: document.documentElement.classList.contains('fm-presenting') }))
+    ok(out.gone && out.focus === 'present' && !out.fs && !out.cls, `Esc leaves and focus is back on "Present results" (${JSON.stringify(out)})`)
+
+    // (f) the Results filter applies, and test responses stay out even when Results includes them
+    const opened = async () => {
+      await R.locator('[data-k="present"]').click()
+      const n = await pr.evaluate(() => document.querySelector('[data-present] .fm-pr-big')?.dataset.n)
+      await pr.keyboard.press('Escape')
+      return n
+    }
+    await R.locator('.fm-res-check input').first().check()
+    const withTests = { showing: await R.locator('.fm-res-showing').innerText(), shown: await opened() }
+    await R.locator('.fm-res-filter select').first().selectOption({ label: 'Pet' })
+    await R.locator('.fm-res-filter select').nth(1).selectOption({ label: 'Dog' })
+    const dogOnly = await opened()
+    await R.locator('.fm-res-filter button', { hasText: 'Clear filter' }).click()
+    ok(/Showing 10 of 10/.test(withTests.showing) && withTests.shown === '9' && dogOnly === '5',
+      `the Results filter applies ("Pet is Dog": ${dogOnly}); with tests included on Results the room still sees ${withTests.shown}, not 10`)
+
+    // (g) a phone held upright: the slide and its controls fit, at touch size
+    await pr.setViewportSize({ width: 390, height: 844 })
+    await R.locator('[data-k="present"]').click()
+    await pr.keyboard.press('ArrowRight')
+    const phone = await pr.evaluate(() => {
+      const o = document.querySelector('[data-present]')
+      const wide = [...o.querySelectorAll('.fm-pr-slide, .fm-pr-slide *, .fm-pr-bar, .fm-pr-bar *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5).length
+      const small = [...o.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).length
+      const bars = [...o.querySelectorAll('.fm-ch-bar')].filter((e) => e.getBoundingClientRect().height > 0).length
+      const bar = o.querySelector('.fm-pr-bar').getBoundingClientRect()
+      return { wide, small, bars, barIn: bar.bottom <= innerHeight + 0.5 }
+    })
+    await pr.keyboard.press('Escape')
+    await pr.setViewportSize({ width: 1280, height: 900 })
+    ok(phone.wide === 0 && phone.small === 0 && phone.bars === 3 && phone.barIn, `at 390 x 844 the slide and its controls fit, every button at least 44 px (${JSON.stringify(phone)})`)
+
+    // (h) codes pasted in quick succession all count, contact details stay off
+    // the screen, and a new text answer comes in at the head of the wall
+    await pr.evaluate(() => {
+      const d = structuredClone(window.bento.doc)
+      d.pages[0].items.push({ id: 'em', type: 'email', label: 'Email' })
+      window.bento.loadDoc(d)
+    })
+    await R.locator('[data-k="present"]').click()
+    await pr.keyboard.press('End')
+    const before = Object.keys(await pr.evaluate(() => window.bento.doc.responses)).length
+    const quick = [await sealOne(20), await sealOne(21)]
+    // the extra answer: an email, sealed like any other
+    const mail = encodeCode(await seal({ rid: 'pr22', at: new Date(2026, 11, 3, 10, 0).getTime(), rev: 'r', answers: { em: 'someone@example.org', why: 'Freshest reason' } }, { docId: made.docId, pub: made.pub }))
+    await pr.evaluate((cs) => {
+      for (const t of cs) {
+        const dt = new DataTransfer()
+        dt.setData('text/plain', t)
+        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      }
+    }, [...quick, mail])
+    await pr.waitForFunction((n) => Object.keys(window.bento.doc.responses).length >= n + 3, before, { timeout: 8000 }).catch(() => {})
+    const burst = await pr.evaluate(() => ({ n: Object.keys(window.bento.doc.responses).length, count: document.querySelector('[data-present] .fm-pr-count')?.dataset.n,
+      text: document.querySelector('[data-present] .fm-pr-slide')?.innerText ?? '', head: document.querySelector('[data-present] .fm-pr-h')?.textContent }))
+    ok(burst.n === before + 3 && burst.head === 'Email' && burst.count === '1',
+      `three codes pasted back to back, faster than one can be opened, all count (${before} -> ${burst.n}, Email answered ${burst.count})`)
+    ok(!/someone@example\.org/.test(burst.text) && /not shown to the room/.test(burst.text),
+      `an email answer is counted on its slide and never shown to the room (${JSON.stringify(burst.text.slice(0, 160))})`)
+    await pr.keyboard.press('ArrowLeft')
+    const fresh = await pr.evaluate(() => [...document.querySelectorAll('[data-present] .fm-pr-card')].map((c) => c.textContent))
+    ok(fresh[0] === 'Freshest reason' && fresh.length === 12, `the wall leads with the newest answer (${JSON.stringify(fresh.slice(0, 2))}, ${fresh.length} cards)`)
+    await pr.keyboard.press('Escape')
+    ok(outside().length === 0 && sockets.length === 0, 'presenting made no request')
+    } catch (e) {
+      ok(false, `present: the rows stopped at a control that is not there (${String(e?.message ?? e).split('\n')[0]})`)
+    }
+    await pr.close()
   }
 
   // ---- and through all of it

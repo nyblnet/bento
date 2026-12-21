@@ -15,6 +15,28 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 bento/form has not been released yet.
 
+- **Present results to a room.** A "Present results" button on Results
+  opens a full-screen presentation (the Fullscreen API where the page may
+  use it, else a full-window overlay): a title slide with the form's name,
+  the number of responses and "Answers are sealed: only this file can read
+  them", then one slide per question with its label large, its count of
+  answers and its chart at presentation size (columns, the Net Promoter
+  Score, ranking bars, the grid as a heatmap), and for text questions a wall
+  of the newest twelve answers, each clipped and shown as text, a new one
+  coming in at the head as the oldest leaves. Email and phone answers are
+  contact details for the owner, not the room: their slide shows the count
+  and never the answers. Slides'
+  keys: Right / Space / PageDown on, Left / PageUp back (the arrows mirrored
+  right to left), Home / End, Esc leaves and hands focus back to the button;
+  Tab stays inside. "Hide answers" keeps the question and its count and
+  hides the chart until it is pressed again. Response codes pasted anywhere,
+  or files dropped, while presenting are imported through Results and the
+  slide on screen updates in place (codes pasted in quick succession are
+  taken one after another, none turned away), its count and columns growing with a
+  short transition that reduced motion turns off, so an organiser can
+  collect codes at an event and show the tally. The Results filter applies,
+  and test responses are always left out. Light and dark, high contrast and
+  forced colours, a 16:9 screen and a phone held upright.
 - **Results that read at a glance.** Every question gets a chart under its
   text bar list (which stays, so nothing is told by colour alone): a ring for
   choice, dropdown and yes / no, columns for checkboxes (most chosen first),

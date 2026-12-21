@@ -26,6 +26,7 @@ import { OPTION_TYPES, OTHER_ID, formRev, optionLabel, questions, responseList, 
 import { FILTER_TYPES, counted, filterResponses, perDay, summarize } from './results.ts'
 import { columns, donut, heatmap, slotClass, stacked } from './charts.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
+import { openPresent } from './present.ts'
 import { cleanAnswer, hasOther, otherText } from './logic.ts'
 import { ownerKeyLine } from './trust.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsFilter, ResultsOpts, Unmount } from './contract.ts'
@@ -131,7 +132,28 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
   const exportBtn = h('button', 'fm-btn', t('Export CSV'))
   exportBtn.type = 'button'
   exportBtn.addEventListener('click', () => o.exportCSV({ ...filter }))
-  bar.append(importBtn, pasteBtn, exportBtn, file)
+  // a room sees the summary one question at a time (present.ts)
+  const presentBtn = h('button', 'fm-btn', t('Present results'))
+  presentBtn.type = 'button'
+  presentBtn.dataset.k = 'present'
+  let closePresent: (() => void) | null = null
+  presentBtn.addEventListener('click', () => {
+    if (closePresent) return
+    closePresent = openPresent({
+      store,
+      filter: () => ({ ...filter }),
+      opener: presentBtn,
+      ingest: async (texts, files) => {
+        // an import of Results' own still running would turn this one away
+        while (busy && !dead) await new Promise((r) => setTimeout(r, 40))
+        if (files.length) await importFiles(files)
+        else await importTexts(texts)
+        return live.textContent ?? ''
+      },
+      onClose: () => { closePresent = null },
+    })
+  })
+  bar.append(importBtn, pasteBtn, exportBtn, presentBtn, file)
 
   const pasteBox = h('div', 'fm-res-paste')
   pasteBox.id = `${pfx}-paste`
@@ -993,6 +1015,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
 
   return () => {
     dead = true
+    closePresent?.()
     off()
     document.documentElement.classList.remove('fm-print-one')
     document.removeEventListener('paste', onPaste)
