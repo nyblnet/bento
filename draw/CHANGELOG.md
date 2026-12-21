@@ -27,7 +27,8 @@ will say so here.
   their stencil names (rectangles, ellipses, the flowchart and UML shapes,
   and more), with their words and their plain colours, lines and text size.
   Connectors stay glued to the shapes they were glued to, at the same
-  connection points. Groups are taken apart into their shapes. What could not
+  connection points. A stencil shape built as a group, such as a server,
+  comes in as that one shape; other groups are taken apart into their shapes. What could not
   be brought in is listed: pictures, data fields, links, layers, the file's
   theme, text fields such as dates, background pages and macros (which are
   never run). An older `.vsd` file must first be saved as `.vsdx` in Visio.

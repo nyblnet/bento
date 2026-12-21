@@ -71,7 +71,8 @@
 //      adds its pages in one undo step and leaves the open page alone: kinds,
 //      words, boxes in proportion and glued connectors, drawn. What was lost
 //      is listed as text (a hostile master name included); markup in it makes
-//      no element and runs nothing. A damaged file and an old binary .vsd are
+//      no element and runs nothing. Escape closes that list and the keyboard is
+//      on the canvas again. A damaged file and an old binary .vsd are
 //      refused in words and change nothing. Nothing is asked of the network.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
@@ -131,7 +132,7 @@
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //  AI. leave "Import from Visio…" out of main.ts's More menu; push the pages
 //      without store.changeDoc; write a lost line with innerHTML; drop the
-//      Connects pass in io/vsdx.ts -> AI goes red.
+//      Connects pass in io/vsdx.ts; drop lostDialog's onClose -> AI goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { flowchart, shape, vsdx } from './lib/draw-vsdx-fixture.mjs'
@@ -1844,8 +1845,12 @@ try {
       const r = await rectOf(p, got.take)
       ok(r && near(r.w / r.h, 2, 0.05), `a 1.5 × 0.75 in process is drawn twice as wide as it is tall (${r && (r.w / r.h).toFixed(3)})`)
       ok(/Visio/.test(got.title) && got.lost.some((x) => /picture/.test(x)) && got.lost.some((x) => /theme/.test(x)), `what was lost is listed, under the Visio title (${JSON.stringify([got.title, got.lost])})`)
-      await p.locator('.bkd-card button', { hasText: 'Done' }).click()
-      await p.evaluate(() => window.bento.canvas.root.focus())
+      // the list opens after the file is read, when the menu is gone: Escape
+      // closes it and leaves the keyboard on the canvas, not on the page body
+      await p.keyboard.press('Escape')
+      await p.waitForFunction(() => !document.querySelector('.bkd-card'), null, { timeout: 5000 })
+      await frames(p)
+      ok(await p.evaluate(() => document.activeElement === window.bento.canvas.root), `closing the list returns the keyboard to the canvas (${await p.evaluate(() => document.activeElement?.tagName)})`)
       await p.keyboard.press('ControlOrMeta+z')
       await frames(p)
       ok(isDeepStrictEqual(await pages(), before), 'one undo takes the whole import back')

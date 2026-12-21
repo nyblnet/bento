@@ -133,6 +133,29 @@ H('1. what a drawing becomes')
   eq(lostN(r, 'group'), 2, 'each group flattened is listed')
 }
 {
+  // a stencil shape that is a group of parts (Visio's server, class, actor)
+  // is that one shape: the kind of its master, with the words of its parts,
+  // and a connector glued to it holds; a group with no known master is still
+  // taken apart
+  const parts = (a: string, b: string) => shape({ id: a, pinX: 0.5, pinY: 0.5, w: 0.8, h: 0.8 }) + shape({ id: b, pinX: 0.5, pinY: 0.2, w: 0.6, h: 0.1 })
+  const r = await read(vsdx({
+    masters: [{ id: '2', nameU: 'Server', shapes: shape({ id: '5', type: 'Group', w: 1, h: 1, kids: parts('6', '7') }) }],
+    pages: [{
+      name: 'Net',
+      shapes: shape({ id: '1', master: '2', type: 'Group', pinX: 2, pinY: 9, w: 1, h: 1, text: 'Web', kids: parts('8', '9') })
+        + shape({ id: '2', master: '2', type: 'Group', pinX: 5, pinY: 9, w: 1, h: 1, kids: shape({ id: '10', masterShape: '6', pinX: 0.5, pinY: 0.5, w: 0.8, h: 0.8, text: 'db01' }) + shape({ id: '11', masterShape: '7', pinX: 0.5, pinY: 0.2, w: 0.6, h: 0.1 }) })
+        + line({ id: '3', bx: 2.5, by: 9, ex: 4.5, ey: 9 }),
+      connects: connect('3', 'BeginX', '1') + connect('3', 'EndX', '2'),
+    }],
+  }))
+  const got = shapes(r)
+  eq(got.map((s) => [s.kind, s.text ?? '']), [['server', 'Web'], ['server', 'db01']], 'a group from a known master is one shape of its kind, its words its own or its parts\'')
+  eq(box(got[0]), [144, 144, 96, 96], 'and has the group\'s box')
+  const e = edges(r)[0]
+  ok(e.from.el === got[0].id && e.to.el === got[1].id, 'a connector glued to such a group stays glued')
+  eq(lostN(r, 'group') + lostN(r, 'end'), 0, 'nothing is listed as taken apart or come loose')
+}
+{
   // connection points, sides, loose ends
   const pts = connections([[0.75, 0.75], [1.5, 0.375], [0.3, 0]])
   const r = await read(one(
@@ -198,14 +221,14 @@ H('1. what a drawing becomes')
     pages: [
       { name: 'Fore', shapes: shape({ id: '1', text: 'a', sections: '<Section N="Property"><Row N="Cost"><Cell N="Value" V="12"/></Row></Section><Section N="Hyperlink"><Row N="H"><Cell N="Address" V="https://example.test"/></Row></Section>', cells: { LayerMember: '0' } }), sheetXml: '<Section N="Layer"><Row IX="0"/></Section>' },
       { name: 'Back', background: true, shapes: shape({ id: '1', text: 'b' }) },
-      { name: 'Scaled', sheet: { DrawingScale: 100, PageScale: 1, PageHeight: 11 }, shapes: shape({ id: '1', pinX: 200, pinY: 900, w: 150, h: 75, text: 'scaled' }) },
+      { name: 'Scaled', sheet: { DrawingScale: 100, PageScale: 1, PageHeight: 1100 }, shapes: shape({ id: '1', pinX: 200, pinY: 900, w: 150, h: 75, text: 'scaled' }) },
     ],
     extra: [{ name: 'visio/vbaProject.bin', data: 'x' }],
   }))
   eq(r.pages.map((p) => p.name), ['Fore', 'Scaled'], 'a background page is not brought in')
   for (const code of ['data', 'link', 'layer', 'background', 'macro'] as const) ok(lostN(r, code) >= 1, `${code} is listed`)
   ok(!JSON.stringify(r.pages).includes('example.test'), 'a link\'s address is not in the drawing')
-  eq(box(byText(r, 'scaled', 1)), [120, 156, 144, 72], 'a drawing at 1:100 is read on its paper: 200 in at that scale is 2 in')
+  eq(box(byText(r, 'scaled', 1)), [120, 156, 144, 72], 'a drawing at 1:100 is read on its paper: 200 in at that scale is 2 in, and PageHeight is in drawing units as the pins are')
 }
 {
   // no page list: the page parts in order
@@ -285,6 +308,13 @@ eq(await refusal(good.subarray(0, good.length - 30)), 'damaged', 'a truncated ar
   let deep = shape({ id: '99', text: 'bottom' })
   for (let i = 0; i < 20; i++) deep = shape({ id: String(200 + i), type: 'Group', kids: deep })
   eq(await refusal(one(deep)), 'too-big', 'groups nested past the limit are refused')
+  {
+    // a page under the shape limit whose shapes carry many cells passes the
+    // XML reader's element limit first: that is a large file, not a damaged one
+    let page = ''
+    for (let i = 0; i < 20_000; i++) page += shape({ id: String(i + 1), pinX: i % 100, pinY: i / 100, text: 'n' })
+    eq(await refusal(one(page)), 'too-big', 'a page past the XML element limit is refused as too large, not as damaged')
+  }
   const pages = Array.from({ length: 201 }, (_, i) => ({ name: `p${i}`, shapes: shape({ id: '1', text: 'x' }) }))
   eq(await refusal(vsdx({ pages })), 'too-big', 'more than 200 pages are refused')
   const masters = Array.from({ length: 2001 }, (_, i) => ({ id: String(i + 1), nameU: 'M', shapes: '' }))

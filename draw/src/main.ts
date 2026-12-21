@@ -878,7 +878,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     )
     const done = el('button', 'd-btn d-primary', t('Done'))
     done.type = 'button'
-    const dlg = createDialog({ title, content: body, actions: [done] })
+    // it opens after the file is read, when the menu that asked is long gone:
+    // closing it returns to the canvas, not to nothing
+    const dlg = createDialog({ title, content: body, actions: [done], onClose: () => canvas.root.focus() })
     done.addEventListener('click', () => dlg.close())
     dlg.open()
   }

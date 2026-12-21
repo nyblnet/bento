@@ -18698,7 +18698,10 @@ and its mutant rig.
 - **Geometry:** 96 px to the inch, y flipped against the page height, Visio's
   counter-clockwise radians made clockwise degrees about the box centre;
   groups are flattened (children placed through the group's pin, local pin
-  and turn) and listed; a drawing scale is undone so a page reads on paper.
+  and turn) and listed, except a group dropped from a master the kind table
+  knows (a stencil's server or class is a group of parts), which is one shape
+  of that kind with its parts' words; a drawing scale is undone so a page
+  reads on paper (PageHeight, like the pins, is in drawing units).
 - **Kinds come from the master's NameU** (a fixed table, Visio's ".12"
   suffix dropped); an unknown one is a rectangle and listed by name, a shape
   with no master and an Ellipse row an ellipse, words with no outline text.

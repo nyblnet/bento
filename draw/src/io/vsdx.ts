@@ -30,7 +30,7 @@
 
 import { EDGE, kindOf } from '../kinds.ts'
 import { LIMIT, uid, type Dash, type Edge, type End, type Item, type Page, type Shape, type Side, type Tip } from '../model.ts'
-import { parseXml, XmlError, type XmlNode } from './xml.ts'
+import { parseXml, XmlError, XmlTooBig, type XmlNode } from './xml.ts'
 import { isZip, zipEntries, zipRead, ZipBudget, ZipError, type ZipEntry } from './zip.ts'
 
 export const MAX_FILE = 32 * 1024 * 1024
@@ -307,6 +307,15 @@ async function pageFrom(ctx: Ctx, doc: XmlNode, name: string, pageH: number, sca
         continue
       }
       const place = placeOf(s, up)
+      // a group dropped from a master this app has a kind for (a stencil's
+      // server, class or actor is a group of parts) is that one shape, with
+      // its words, and a connector glued to it stays glued
+      if (type === 'Group' && own && MASTERS.has(named.toLowerCase())) {
+        const sh = shapeFrom(ctx, s, kindFor(ctx, s, named), place, textOf(ctx, s) || (await wordsIn(ctx, kid(node, 'Shapes'), masterId, depth + 1)), toPx, scale)
+        items.push(sh)
+        if (id) { byId.set(id, sh); sheets.set(id, s) }
+        continue
+      }
       if (type === 'Group') {
         ctx.lost.add('group')
         const text = textOf(ctx, s)
@@ -344,6 +353,26 @@ async function pageFrom(ctx: Ctx, doc: XmlNode, name: string, pageH: number, sca
     e[k2] = end
   }
   return { id: ctx.mint('p'), name: name.trim().slice(0, 120) || 'Visio', shapes: items }
+}
+
+/** The words of a group's parts, one line each, for a group read as one
+ *  shape. Counted against the shape and nesting limits like any other. */
+async function wordsIn(ctx: Ctx, list: XmlNode | undefined, master: string | undefined, depth: number): Promise<string> {
+  const out: string[] = []
+  for (const node of kidsOf(list, 'Shape')) {
+    if (++ctx.shapes > MAX_SHAPES) throw new VsdxError('too-big')
+    const sub = node.attrs.get('MasterShape')
+    const own = node.attrs.get('Master')
+    const base = own ? await masterSheet(ctx, own, undefined) : sub && master ? await masterSheet(ctx, master, sub) : undefined
+    const text = textOf(ctx, sheetOf(node, base))
+    if (text) out.push(text)
+    if (kid(node, 'Shapes')) {
+      if (depth >= MAX_NESTING) throw new VsdxError('too-big')
+      const more = await wordsIn(ctx, kid(node, 'Shapes'), own ?? master, depth + 1)
+      if (more) out.push(more)
+    }
+  }
+  return out.join('\n').slice(0, MAX_LABEL)
 }
 
 /** Where on a shape a connector holds: a connection point, as fractions of
@@ -490,6 +519,8 @@ export async function readVsdx(bytes: Uint8Array, mint: Mint = uid): Promise<Vsd
   } catch (e) {
     if (e instanceof VsdxError) throw e
     if (e instanceof ZipError) throw new VsdxError(e.code === 'too-big' ? 'too-big' : e.code === 'not-zip' ? 'not-vsdx' : 'damaged')
+    // a part with more elements than the reader takes is large, not broken
+    if (e instanceof XmlTooBig) throw new VsdxError('too-big')
     if (e instanceof XmlError) throw new VsdxError('damaged')
     throw e
   }
@@ -541,7 +572,9 @@ async function read(bytes: Uint8Array, mint: Mint): Promise<VsdxImported> {
     const ds = numOf(cell(w.sheet, 'DrawingScale'), 1e-9, 1e9)
     const ps = numOf(cell(w.sheet, 'PageScale'), 1e-9, 1e9)
     const scale = ds && ps ? ds / ps : 1
-    const pageH = (numOf(cell(w.sheet, 'PageHeight'), 0, 1e5) ?? 11) * scale
+    // PageHeight is in drawing units, as the shapes' pins are (a letter page
+    // at 1:100 is 1,100 in high); only a missing one is the paper's 11 in
+    const pageH = numOf(cell(w.sheet, 'PageHeight'), 0) ?? 11 * scale
     const page = await pageFrom(ctx, doc, w.name, pageH, scale)
     pages.push(page)
     items += page.shapes.length
