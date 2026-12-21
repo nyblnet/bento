@@ -206,6 +206,10 @@ export const ICONS = {
   strokeWeight: svg('<path d="M4 6h16" stroke-width="1"/><path d="M4 12h16" stroke-width="2"/><path d="M4 18h16" stroke-width="3"/>'),
   viewTokens: svg('<circle cx="7.5" cy="7.5" r="3.5"/><circle cx="16.5" cy="16.5" r="3.5"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/>'),
   swap: svg('<path d="M7 7h13m-3-3 3 3-3 3"/><path d="M17 17H4m3-3-3 3 3 3"/>'),
+  /** Check accessibility: the accessibility figure */
+  a11y: svg('<circle cx="12" cy="4.5" r="1.8"/><path d="M5 8.5l7 1.5 7-1.5M12 10v4.5M9 21l3-6.5 3 6.5"/>'),
+  /** close a pane: a cross */
+  close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
 } as const
 
 export type IconName = keyof typeof ICONS

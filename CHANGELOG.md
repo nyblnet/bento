@@ -11,6 +11,22 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Check accessibility.** File ▸ Check accessibility (or ⌘K, "accessibility")
+  lists what stands between your deck and someone using a screen reader or
+  sitting at the back of the room: pictures, diagrams and charts with no alt
+  text, text that is too faint against what is behind it (measured where its
+  letters actually are), slides with no title or the same title as another,
+  very small text, slides read aloud in a different order than they are laid
+  out, empty text boxes, charts that tell series apart by colour alone,
+  endless motion, and clips that play on their own without controls. Click a
+  row to go to it. Most rows have a fix one click away — Add alt text, Mark
+  decorative, Use as title, Fix order (which never changes how the slide
+  looks), Delete, Add legend, Show controls — and each one is a single undo.
+  The list keeps up as you, or anyone editing with you, change the deck. Mark
+  decorative records that a picture needs no description; older versions of
+  Bento show such a deck exactly as before. While you edit, screen readers now
+  also hear which slide you are on and what you have selected.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing

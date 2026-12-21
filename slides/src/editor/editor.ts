@@ -24,6 +24,8 @@ import { goToMain, selectedComponent } from './inspector/component'
 import { activeMode, bindToken, modesOf } from '../tokens'
 import { derive, deriveMemory, type DeriveMemory } from '../derive'
 import { TokensPane } from './tokenspane'
+import { openA11yCheck } from './a11ycheck'
+import { wireAnnouncer } from './srannounce'
 import { SlideCanvas } from './canvas'
 import { PropsPanel } from './panels'
 import { fitTabNames, iconTab, ownsArrows, slidingPill, tabBarNeed } from './inspector/controls'
@@ -259,6 +261,7 @@ export class Editor {
     // an undo or redo leaves in place what it added if someone has changed it since
     store.on('kept', () => this.toast(t('Kept because someone else changed it')))
     this.tokensPane.mount(this.sideTokens)
+    wireAnnouncer(store, this.root)
     store.on('doc', () => this.tokensPane.refresh())
     store.on('current', () => this.tokensPane.refresh())
     store.on('doc', () => this.syncFonts())
@@ -1297,6 +1300,8 @@ export class Editor {
     item(ICONS.compress, t('Compress pictures in this deck…'),
       t('Re-encodes every photo already in the deck at up to 2560 px; screenshots and logos stay sharp. Undo restores them until you save.'),
       () => void this.compressDeckPictures(), 'compress-images')
+    // the pane explains itself; a tooltip here would say the same twice
+    item(ICONS.a11y, t('Check accessibility'), '', () => this.checkAccessibility(), 'a11y-check')
     sep()
     cap(t('Advanced'))
     item(ICONS.code, t('Copy document JSON'),
@@ -3936,6 +3941,7 @@ export class Editor {
       { id: 'import-pptx', label: 'Import PowerPoint…', scope: 'always', run: () => { window.open(IMPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
       { id: 'export-pptx', label: 'Export for PowerPoint…', scope: 'always', run: () => { window.open(EXPORT_PPTX_URL, '_blank', 'noopener,noreferrer') } },
       { id: 'compress-images', label: 'Compress pictures in this deck…', scope: 'always', when: writable, run: () => void this.compressDeckPictures() },
+      { id: 'a11y-check', label: 'Check accessibility', scope: 'always', when: canvasFree, run: () => this.checkAccessibility() },
       { id: 'copy-json', label: 'Copy document JSON', scope: 'always', run: () => void this.copyDocJson() },
       { id: 'copy-compact-json', label: 'Copy compact JSON (for agents)', scope: 'always', run: () => void this.copyDocJson(true) },
       { id: 'replace-json', label: 'Replace from JSON…', scope: 'always', when: writable, run: () => this.openReplaceJson() },
@@ -4975,6 +4981,18 @@ export class Editor {
       this.toast(t('{n} pictures compressed — {before} → {after}', { n: String(applied), before: fmtBytes(run.before), after: fmtBytes(run.after) }))
     })
     dlg.open()
+  }
+
+  /** File ▸ Check accessibility: the deck's findings, each with a jump and its fixes (a11ycheck.ts). Toggles. */
+  private checkAccessibility() {
+    openA11yCheck({
+      store: this.store,
+      root: this.root,
+      props: this.props,
+      openRight: () => { if (this.props.classList.contains('ed-collapsed')) this.togglePanel('right') },
+      deleteSelection: () => this.deleteSelection(),
+      toast: (m) => this.toast(m),
+    }, document.activeElement as HTMLElement | null)
   }
 
   toast(message: string, action?: { label: string; run: () => void }, kind?: string) {
