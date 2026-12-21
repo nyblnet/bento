@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Message copied. Now save this file too: it holds the key that opens the answers.": "Nachricht kopiert. Speichern Sie jetzt auch diese Datei: Sie enthält den Schlüssel, der die Antworten öffnet.",
   "Send": "Senden",
   "Send this form…": "Dieses Formular senden…",
   "Save the copy to send, and see how the answers come back": "Die Kopie zum Versenden speichern und sehen, wie die Antworten zurückkommen",

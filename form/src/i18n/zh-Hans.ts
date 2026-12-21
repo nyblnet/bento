@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Message copied. Now save this file too: it holds the key that opens the answers.": "消息已复制。请把此文件也保存一下：打开答案的密钥就在其中。",
   "Send": "发送",
   "Send this form…": "发送此表单…",
   "Save the copy to send, and see how the answers come back": "保存要发送的副本，并了解答案如何返回",

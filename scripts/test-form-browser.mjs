@@ -51,7 +51,9 @@
 //      name it showed), copies an invitation holding the title and the key
 //      fingerprint and nothing private, the copy shows the same key at its
 //      foot, a lint problem is listed with a way back to Build, and at
-//      390 x 844 it fits with 44 px targets.
+//      390 x 844 it fits with 44 px targets; a fresh form's sheet opens with
+//      focus on its first step, mirrors right to left, and a message copied
+//      before the key is saved says to save the owner file too.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1343,6 +1345,39 @@ try {
     ok(!!sendBox && sendBox.x >= 0 && sendBox.x + sendBox.width <= 390 && phone.left >= 0 && phone.right <= 390 && !phone.sideways && phone.small.length === 0,
       `at 390 x 844 Send is in the bar and the sheet fits with no sideways scroll, every button at least 44 px (${JSON.stringify({ sendBox, phone })})`)
     await mob.close()
+
+    // a fresh form on a phone, right to left, by keyboard: the sheet opens on
+    // its first step (not on a later button while the key is being read), the
+    // number sits at the start (right) of each step, and a message copied
+    // before the key is in a saved file says to save this file too
+    const rtl = await sc.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    rtl.setDefaultTimeout(5000)
+    await rtl.setViewportSize({ width: 390, height: 844 }) // a context's newPage takes no options
+    watch(rtl, 'owner (send, rtl)')
+    await rtl.goto(SHELL)
+    await rtl.waitForFunction(() => window.bento?.importResponses && window.bento.doc.collect?.pub)
+    await rtl.evaluate(() => { document.documentElement.dir = 'rtl'; window.__clip = null })
+    await rtl.locator('[data-send]').focus()
+    await rtl.keyboard.press('Enter')
+    await rtl.waitForSelector('[data-share]')
+    const opened = await rtl.evaluate(() => ({ focus: document.activeElement?.hasAttribute('data-share-save') ?? false, lint: document.querySelectorAll('[data-share-lint]').length }))
+    await rtl.waitForFunction(() => /-/.test(document.querySelector('[data-share-fingerprint]')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    const side = await rtl.evaluate(() => {
+      const h = document.querySelector('.fm-share-h')
+      const n = h.querySelector('.fm-share-n').getBoundingClientRect(), w = h.lastElementChild.getBoundingClientRect()
+      const sh = document.querySelector('[data-share]')
+      return { numberRight: n.left > w.right, page: document.documentElement.scrollWidth, sheet: [sh.scrollWidth, sh.clientWidth], sideways: document.documentElement.scrollWidth > 390 || sh.scrollWidth > sh.clientWidth + 1 }
+    })
+    if (process.env.FORM_SHOTS) await rtl.screenshot({ path: join(process.env.FORM_SHOTS, 'share-phone-rtl.png') })
+    await rtl.locator('[data-share-copy]').focus()
+    await rtl.keyboard.press('Enter')
+    await rtl.waitForFunction(() => window.__clip !== null, null, { timeout: 3000 }).catch(() => {})
+    const fresh = await rtl.evaluate(() => ({ said: document.querySelector('.fm-share-said')?.textContent ?? '', clip: window.__clip ?? '' }))
+    ok(opened.lint === 0 && opened.focus && side.numberRight && !side.sideways,
+      `a fresh form's sheet, opened by Enter, has focus on "Save form copy…", and right to left at 390 x 844 it mirrors with no sideways scroll (${JSON.stringify({ opened, side })})`)
+    ok(/Form key: [0-9a-f]{4}(-[0-9a-f]{4}){3}/.test(fresh.clip) && /Now save this file too/.test(fresh.said),
+      `a message copied while the key is in no saved file says to save this file too ("${fresh.said}")`)
+    await rtl.close()
     if (process.env.FORM_SHOTS) {
       const wide = await sc.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
       await wide.goto(pathToFileURL(ownerFile).href)

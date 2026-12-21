@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Message copied. Now save this file too: it holds the key that opens the answers.": "メッセージをコピーしました。このファイルも保存してください。回答を開く鍵はこのファイルにあります。",
   "Send": "送信",
   "Send this form…": "このフォームを送る…",
   "Save the copy to send, and see how the answers come back": "送るコピーを保存し、回答が戻ってくる流れを確認します",

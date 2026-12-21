@@ -13,7 +13,7 @@
 
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
-import { ITEM_TYPES, allItems, type FormDoc, type Item } from './model.ts'
+import { ITEM_TYPES, allItems, keyTravels, type FormDoc, type Item } from './model.ts'
 import { lint } from './logic.ts'
 import type { Lint } from './contract.ts'
 
@@ -148,14 +148,16 @@ export function openShareSheet(host: ShareHost): Dialog {
   const s1 = step(1, t('Save the form for respondents'))
   s1.append(h('p', '', t('The copy people fill in. It has the questions and the key that seals answers; it has no answers and nothing that opens them.')))
   const nameLine = h('p', 'fm-share-file')
-  nameLine.append(h('span', '', t('File name:')), ' ', h('code', '', host.copyName()))
+  const fileCode = h('code', '', host.copyName())
+  fileCode.dir = 'ltr'
+  nameLine.append(h('span', '', t('File name:')), ' ', fileCode)
   s1.append(nameLine)
   if (host.protectedOwner()) {
     const p = h('p', 'fm-share-note', t('This file has a password; the form copy never does. The people answering must be able to open it, and it holds nothing the password protects.'))
     p.dataset.sharePassword = ''
     s1.append(p)
   }
-  if (doc.quiz?.on && doc.quiz.feedback) {
+  if (keyTravels(doc)) {
     const p = h('p', 'fm-share-note', t('This quiz shows the right answers as people go, so the answer key travels in the copy. Anyone who has the file can find it.'))
     p.dataset.shareKeyTravels = ''
     s1.append(p)
@@ -194,6 +196,7 @@ export function openShareSheet(host: ShareHost): Dialog {
   const s5 = step(5, t('The form key'))
   const fp = h('code', 'fm-share-fp')
   fp.dataset.shareFingerprint = ''
+  fp.dir = 'ltr' // hex groups read left to right in a right-to-left sheet too
   s5.append(fp, h('p', '', t('Tell the people answering this key. Their copy shows it at the foot of the form, so they can check that the form really comes from you.')))
 
   const copyBtn = button(t('Copy message'))
@@ -205,32 +208,35 @@ export function openShareSheet(host: ShareHost): Dialog {
   close.onclick = () => d.close()
 
   // The key: minted here when there is none, as a save would (main.ts's
-  // ensureKey). Until it is known, nothing that needs it can run.
-  let finger = ''
-  const needKey = [saveForm, saveCol, copyBtn]
-  for (const b of needKey) b.disabled = true
+  // ensureKey). The buttons stay enabled while it is made, so the sheet opens
+  // with focus on its first step (a disabled Save would send the kernel's
+  // first-focusable to "Go to Results", scrolled past steps 1-3); a press that
+  // comes before the key waits for it.
   fp.textContent = '…'
-  void (async () => {
+  const needKey = [saveForm, saveCol, copyBtn]
+  const ready: Promise<string> = (async () => {
     const have = (await host.ensureKey()) || !!host.doc().collect?.pub
     const pub = host.doc().collect?.pub
-    finger = have && pub ? await host.fingerprint(pub) : ''
+    return have && pub ? host.fingerprint(pub) : ''
+  })().catch(() => '')
+  void ready.then((finger) => {
     if (!d.isOpen) return
-    if (!finger) {
-      fp.textContent = ''
-      said.textContent = t('This form has no key to seal answers with.')
-      return
-    }
     fp.textContent = finger
-    for (const b of needKey) b.disabled = false
-  })()
+    if (finger) return
+    said.textContent = t('This form has no key to seal answers with.')
+    const lost = needKey.includes(document.activeElement as HTMLButtonElement)
+    for (const b of needKey) b.disabled = true
+    if (lost) close.focus()
+  })
 
   const run = async (b: HTMLButtonElement, go: () => Promise<boolean>, done: () => string): Promise<void> => {
     b.disabled = true
     said.textContent = ''
     try {
+      if (!(await ready)) { said.textContent = t('This form has no key to seal answers with.'); return }
       if (await go()) said.textContent = done()
     } finally {
-      b.disabled = false
+      b.disabled = !(await ready)
     }
   }
   // the owner's own words for a copy that went out before the key was saved
@@ -245,12 +251,15 @@ export function openShareSheet(host: ShareHost): Dialog {
       : t('Collector saved. Open that file on the device people will use.'))
   }
   copyBtn.onclick = () => {
-    const text = invitation({ title: host.doc().title, fileName: host.copyName(), fingerprint: finger })
-    if (!navigator.clipboard) { said.textContent = t('The browser did not allow copying.'); return }
-    navigator.clipboard.writeText(text).then(
-      () => { host.keyShared(); said.textContent = t('Message copied. Paste it where you send the form.') },
-      () => { said.textContent = t('The browser did not allow copying.') },
-    )
+    void run(copyBtn, async () => {
+      const text = invitation({ title: host.doc().title, fileName: host.copyName(), fingerprint: await ready })
+      if (!navigator.clipboard) { said.textContent = t('The browser did not allow copying.'); return false }
+      try { await navigator.clipboard.writeText(text) } catch { said.textContent = t('The browser did not allow copying.'); return false }
+      host.keyShared()
+      return true
+    }, () => host.keyUnsaved()
+      ? t('Message copied. Now save this file too: it holds the key that opens the answers.')
+      : t('Message copied. Paste it where you send the form.'))
   }
 
   d.open()
