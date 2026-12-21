@@ -45,8 +45,8 @@
  */
 
 import {
-  builtinLayouts, uid, applyChartPalette, newDocId, FONT_STACK,
-  type BentoDoc, type Slide, type SlideElement, type TableStyle,
+  builtinLayouts, uid, applyChartPalette, newDocId, FONT_STACK, chartColorsFor,
+  type BentoDoc, type ChartElement, type TableElement, type Slide, type SlideElement, type TableStyle,
 } from './model.ts'
 import { expandDoc } from './compact.ts'
 import { resolveThemeRefs, resolveRef, paletteOf } from './palette.ts'
@@ -508,4 +508,38 @@ export function buildTemplate(id: TemplateId, size: Size = { width: 1280, height
   for (const s of doc.slides) s.id = uid('slide')
   doc.modified = new Date().toISOString()
   return doc
+}
+
+/**
+ * Re-ink inserted template slides for the deck they land in ("Add its
+ * slides"): series colours follow the deck's chart palette, and the literals
+ * a template bakes from its OWN ink — chart axis labels, axis lines, grid
+ * lines and legend text, table stripes and rules — are re-derived from the
+ * deck's ink at the same strengths, so a light template added to a dark deck
+ * keeps readable axes and visible rules. Mutates `slides`; run it inside the
+ * commit, after resolveThemeRefs.
+ */
+export function inkForDeck(slides: Slide[], doc: BentoDoc): void {
+  const ink = paletteOf(doc).tx1
+  const m = /^#([0-9a-f]{6})$/i.exec(ink ?? '')
+  const rgb = m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)).join(',') : null
+  const a = (alpha: number) => `rgba(${rgb},${alpha})`
+  const series = chartColorsFor(doc.theme)
+  for (const s of slides) for (const e of s.elements) {
+    if (e.type === 'chart') {
+      const o = (e as ChartElement).option as Record<string, any>
+      o.color = series.slice()
+      if (!rgb) continue
+      if (o.legend?.textStyle) o.legend.textStyle.color = a(0.62)
+      for (const ax of [o.xAxis, o.yAxis].flat()) {
+        if (!ax) continue
+        if (ax.axisLabel) ax.axisLabel.color = a(0.62)
+        if (ax.axisLine?.lineStyle) ax.axisLine.lineStyle.color = a(0.22)
+        if (ax.splitLine?.lineStyle) ax.splitLine.lineStyle.color = a(0.12)
+      }
+    } else if (e.type === 'table' && rgb) {
+      const st = (e as TableElement).style as Partial<TableStyle> | undefined
+      if (st) { st.zebra = a(0.05); st.borderColor = a(0.14) }
+    }
+  }
 }

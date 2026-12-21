@@ -176,7 +176,7 @@ try {
     ok(d1.theme === d0.theme, "the deck's own theme and palette are unchanged")
     ok(d1.boundInk.length > 0 && d1.boundInk.every((c) => c.toLowerCase() === d0.color.toLowerCase()), `the new text follows this deck's ink (${d0.color})`)
     ok(d1.bgs.length > 0 && d1.bgs.every((c) => c.toLowerCase() === d0.bg.toLowerCase()), "the new slides sit on this deck's background")
-    ok(d1.current === 2, `the editor shows the first added slide (${d1.current})`)
+    ok(d1.current === 2 + COUNTS.retro - 1, `the editor shows the last added slide, so a second Add follows the block (${d1.current})`)
     await p.evaluate(() => window.bento.undo()); await frame()
     const d2 = await p.evaluate(() => window.bento.doc.slides.map((s) => s.id))
     ok(JSON.stringify(d2) === JSON.stringify(d0.ids), 'one undo removes exactly those slides')
@@ -192,16 +192,55 @@ try {
       window.bento.loadDoc(JSON.stringify(d))
     })
     await frame()
+    const blocks = []
     for (const id of IDS) {
+      const was = await p.evaluate(() => window.bento.doc.slides.map((s) => s.id))
+      await openFromFile()
+      await p.click(`${gallery} [data-template="${id}"]`); await frame()
+      await p.click(`${gallery} [data-action="add"]`); await frame()
+      blocks.push(await p.evaluate((was) => window.bento.doc.slides.map((s) => s.id).filter((x) => !was.includes(x)), was))
+    }
+    const n = await p.evaluate(() => window.bento.doc.slides.length)
+    ok(n === 1 + IDS.reduce((a, id) => a + COUNTS[id], 0), `all six added to a 4:3 deck (${n} slides)`)
+    const order = await p.evaluate(() => window.bento.doc.slides.map((s) => s.id))
+    ok(JSON.stringify(order) === JSON.stringify(['one', ...blocks.flat()]), 'Add after Add: each template lands whole, after the one before (no block is split)')
+    const bad = await measured()
+    ok(bad.length === 0, `at 960x720 nothing overflows or leaves the canvas, measured${bad.length ? ': ' + bad.join(' | ') : ''}`)
+    if (shots) await (await p.$('.ed-stage-scale')).screenshot({ path: join(shots, 'fourthree.png') })
+  }
+
+  console.log('\n5b. Add its slides on a dark deck\n')
+  {
+    await p.evaluate(() => {
+      const d = window.bento.read()
+      d.size = { width: 1280, height: 720 }
+      d.theme = { ...d.theme, background: '#0B0F19', color: '#F4F4F5' }
+      if (d.theme.palette) { delete d.theme.palette.bg1; delete d.theme.palette.tx1 }
+      d.slides = [{ id: 'dark', background: '#0B0F19', transition: 'fade', notes: '', elements: [] }]
+      delete d.layouts
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await frame()
+    for (const id of ['pitch', 'status']) {
       await openFromFile()
       await p.click(`${gallery} [data-template="${id}"]`); await frame()
       await p.click(`${gallery} [data-action="add"]`); await frame()
     }
-    const n = await p.evaluate(() => window.bento.doc.slides.length)
-    ok(n === 1 + IDS.reduce((a, id) => a + COUNTS[id], 0), `all six added to a 4:3 deck (${n} slides)`)
-    const bad = await measured()
-    ok(bad.length === 0, `at 960x720 nothing overflows or leaves the canvas, measured${bad.length ? ': ' + bad.join(' | ') : ''}`)
-    if (shots) await (await p.$('.ed-stage-scale')).screenshot({ path: join(shots, 'fourthree.png') })
+    const ink = await p.evaluate(() => {
+      const els = window.bento.doc.slides.flatMap((s) => s.elements)
+      const charts = els.filter((e) => e.type === 'chart').map((e) => e.option)
+      const tables = els.filter((e) => e.type === 'table').map((e) => e.style)
+      return {
+        charts: charts.length, tables: tables.length,
+        axis: charts.flatMap((o) => [o.xAxis, o.yAxis].flat().filter(Boolean).flatMap((a) => [a.axisLabel?.color, a.splitLine?.lineStyle?.color, a.axisLine?.lineStyle?.color]).filter(Boolean)),
+        legends: charts.map((o) => o.legend?.textStyle?.color).filter(Boolean),
+        rules: tables.flatMap((st) => [st.zebra, st.borderColor]),
+      }
+    })
+    const light = (c) => /^rgba\(244,244,245,/.test(c)
+    ok(ink.charts > 0 && ink.axis.length > 0 && ink.axis.every(light), `chart axes and grid follow the dark deck's ink (${ink.charts} charts, ${[...new Set(ink.axis)].join(' ')})`)
+    ok(ink.legends.every(light), 'chart legends follow the dark deck\'s ink')
+    ok(ink.tables > 0 && ink.rules.every(light), `table stripes and rules follow the dark deck's ink (${ink.tables} tables)`)
   }
 
   console.log('\n6. from the layout picker\n')

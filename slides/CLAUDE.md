@@ -45,7 +45,9 @@ anim, charts, i18n, sync), shared by every app.
   its slot's height. Use template = `parseDocInputReport(…, { live })` +
   `replaceDoc` (identity, title, meta, present kept); Add its slides =
   `insertSlides` after the current unit, then refs re-derived on the new
-  slides only. Content stays English (DECISIONS 2026-12-21). Rigs:
+  slides only and the ink-baked chart axes/table rules re-inked
+  (`inkForDeck`); the LAST inserted slide becomes current, so a second Add
+  never splits the first block. Content stays English (DECISIONS 2026-12-21). Rigs:
   `test-slides-templates.ts` (gate, validate, fixed point, ids, fonts) and
   `-browser.mjs` (measured overflow on every template, undo, read-only).
 - `src/save.ts` — the self-save trick: clone the document at boot (`capturePristine`),

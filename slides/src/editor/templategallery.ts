@@ -40,12 +40,12 @@ import '../../../kernel/src/ui/dialog.css'
 import './templategallery.css'
 import { t } from '../i18n'
 import { renderThumbnail } from '../render'
-import { chartColorsFor, type BentoDoc, type ChartElement } from '../model'
+import type { BentoDoc } from '../model'
 import { resolveThemeRefs } from '../palette'
 import { parseDocInputReport } from '../compactload'
 import { insertSlides } from './clipboard'
 import { parentOf, unitOf } from './slidesel'
-import { TEMPLATE_IDS, buildTemplate, templateSlideCount, type TemplateId } from '../decktemplates'
+import { TEMPLATE_IDS, buildTemplate, inkForDeck, templateSlideCount, type TemplateId } from '../decktemplates'
 import type { Store } from '../store'
 
 /** A template's name in the reader's language. Literal t() calls, so the
@@ -222,12 +222,14 @@ export function openTemplateGallery(store: Store, opts: TemplateGalleryOpts): vo
       // the new slides' bound colours follow THIS deck's palette; nothing
       // else in the deck is touched
       resolveThemeRefs({ ...d, slides: inserted, layouts: [] } as BentoDoc)
-      const series = chartColorsFor(d.theme)
-      for (const s of inserted) for (const e of s.elements) if (e.type === 'chart') (e as ChartElement).option.color = series.slice()
+      inkForDeck(inserted, d)
       n = inserted.length
     }, 'slides')
     if (!n) return
-    store.goTo(at)
+    // land on the LAST inserted slide, so a second Add goes after this whole
+    // block rather than splitting it after its cover (PowerPoint's Reuse
+    // Slides does the same)
+    store.goTo(at + n - 1)
     dlg.close()
     opts.toast(t('Added {n} slides — ⌘Z undoes', { n }))
   }
