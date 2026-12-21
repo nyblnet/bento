@@ -26,7 +26,9 @@ if (!existsSync(shell)) {
   process.exit(1)
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+// Scrollbars SHOWN, as on Windows and Linux: headless hides them by default,
+// and a press on the page's own scrollbar is one of the things measured below.
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] })
 let failed = 0
 const check = async (name, fn) => {
   try { await fn(); console.log(`  ok  ${name}`) } catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.message.split('\n').join('\n       ')}`) }
@@ -192,6 +194,73 @@ await check('a drag from the margin draws a marquee and selects the blocks it cr
   // and a plain click in the margin lets go
   await page.mouse.click(x, g.bottom + 40)
   assert.deepEqual(await selected(), [])
+})
+
+await check('a press on the page\'s scrollbar is not a margin: the caret stays, nothing is selected', async () => {
+  await reset()
+  // a page long enough to scroll, so the scrollbar is there to be pressed
+  await page.evaluate(() => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc))
+    doc.pages[0].blocks = Array.from({ length: 60 }, (_, i) => ({ id: `L${i}`, type: 'p', html: `Line ${i}` }))
+    window.bento.loadDoc(JSON.stringify(doc))
+  })
+  await page.waitForSelector('[data-edit="L59"]')
+  await caretIn('L2')
+  const bar = await page.evaluate(() => {
+    const m = document.querySelector('.sp-main')
+    const r = m.getBoundingClientRect()
+    return { x: r.left + m.clientLeft + m.clientWidth, w: m.offsetWidth - m.clientWidth - m.clientLeft, top: r.top }
+  })
+  assert.ok(bar.w > 4, `the page has a scrollbar that takes room (${bar.w}px)`)
+  await page.mouse.click(bar.x + bar.w / 2, bar.top + 200)
+  assert.equal(await page.evaluate(() => document.activeElement?.closest?.('[data-edit]')?.dataset.edit), 'L2', 'the caret is still in its block')
+  assert.deepEqual(await selected(), [])
+})
+
+await check('a marquee held at the bottom edge keeps scrolling and selecting, drawn inside the page', async () => {
+  await reset()
+  await page.evaluate(() => {
+    const doc = JSON.parse(JSON.stringify(window.bento.doc))
+    doc.pages[0].blocks = Array.from({ length: 60 }, (_, i) => ({ id: `L${i}`, type: 'p', html: `Line ${i}` }))
+    window.bento.loadDoc(JSON.stringify(doc))
+  })
+  await page.waitForSelector('[data-edit="L59"]')
+  await page.evaluate(() => { document.querySelector('.sp-main').scrollTop = 0 })
+  const main = await page.evaluate(() => document.querySelector('.sp-main').getBoundingClientRect().toJSON())
+  const l1 = await page.evaluate(() => document.querySelector('[data-block-id="L1"]').getBoundingClientRect().toJSON())
+  const x = l1.left - 90
+  await page.mouse.move(x, l1.top + 4)
+  await page.mouse.down()
+  await page.mouse.move(x + 150, main.bottom - 6, { steps: 4 })
+  const first = (await selected()).length
+  const top0 = await page.evaluate(() => document.querySelector('.sp-main').scrollTop)
+  // the mouse does not move again: the page has to scroll by itself
+  await page.waitForFunction((t) => document.querySelector('.sp-main').scrollTop > t + 150, top0, { timeout: 3000 })
+  const later = (await selected()).length
+  assert.ok(later > first, `more blocks are selected as the page scrolls (${first} → ${later})`)
+  const band = await page.evaluate(() => document.querySelector('.sp-marquee').getBoundingClientRect().toJSON())
+  assert.ok(band.top >= main.top - 0.5, `the band is cut at the page's top edge, not laid over the top bar (${band.top} vs ${main.top})`)
+  // a move with no button held (the release happened outside the window)
+  // ends the drag: the band goes, the selection stays
+  await page.evaluate(([x, y]) => window.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: y, buttons: 0, bubbles: true })), [x + 100, main.top + 100])
+  assert.equal(await page.locator('.sp-marquee').count(), 0, 'a buttonless move ends the marquee')
+  const kept = (await selected()).length
+  await page.mouse.up()
+  await page.mouse.move(x + 120, main.top + 300, { steps: 3 })
+  assert.equal((await selected()).length, kept, 'and moving afterwards selects nothing new')
+})
+
+await check('⌘/ on a selection of one opens that block\'s own menu', async () => {
+  await reset()
+  await caretIn('e')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press(`${MOD}+/`)
+  const menu = page.locator('[role="menu"]:visible').last()
+  await menu.waitFor({ timeout: 2000 })
+  const text = await menu.textContent()
+  assert.match(text, /Move up/)
+  assert.doesNotMatch(text, /blocks selected/, 'one block: its own menu, not the group one')
+  await page.keyboard.press('Escape')
 })
 
 await check('⌘A selects the block\'s text, a second ⌘A every block', async () => {

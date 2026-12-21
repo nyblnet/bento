@@ -669,6 +669,7 @@ export class Editor {
       status: (msg) => this.status(msg),
       nudge: (id) => this.nudge(id),
       menuAt: (anchor, label, fill) => this.menuAt(anchor, label, fill),
+      blockMenu: (id, anchor) => this.openBlockMenu(id, anchor),
     })
 
     this.paintTree()

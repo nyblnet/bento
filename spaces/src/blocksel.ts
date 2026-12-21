@@ -73,6 +73,8 @@ export interface BlockSelHost {
   status(msg: string): void
   nudge(id: string): void
   menuAt(anchor: HTMLElement, label: string, fill: (m: Menu) => void): Menu
+  /** one block's own options menu (editor.openBlockMenu) — ⌘/ on a selection of one */
+  blockMenu(id: string, anchor: HTMLElement): void
 }
 
 const MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform)
@@ -294,7 +296,9 @@ export class BlockSel {
       const first = this.roots()[0]
       const grip = first ? this.node(first)?.querySelector<HTMLElement>(':scope > .sp-gutter > .sp-ghost[draggable]') : null
       const anchor = grip ?? (first ? this.node(first) : null)
-      if (anchor) return go(() => { this.menu(first!, anchor) })
+      // a selection of several gets the group's menu; a selection of one, that
+      // block's own — the editor's ⌘/ asks for a caret, and a selection has none
+      if (anchor) return go(() => { if (!this.menu(first!, anchor)) this.h.blockMenu(first!, anchor) })
     }
     // ⌘C / ⌘X go through to the browser so the copy event fires; make sure the
     // DOM selection is still the sink's (a click on a grip can move it)
@@ -576,6 +580,17 @@ export class BlockSel {
     if (e.button !== 0 || !this.h.editable() || this.h.overlayOpen()) return
     const target = e.target as HTMLElement | null
     if (!target) return
+    // A press on the page's SCROLLBAR is the page's own target too. It is not
+    // a margin: taking it as one blurred the caret (and cleared a selection)
+    // every time somebody grabbed the scrollbar on Windows or Linux, where the
+    // bar takes room. Outside the client box is the bar.
+    if (target === this.h.main) {
+      const m = this.h.main
+      const r = m.getBoundingClientRect()
+      const x = e.clientX - r.left - m.clientLeft
+      const y = e.clientY - r.top - m.clientTop
+      if (x < 0 || y < 0 || x >= m.clientWidth || y >= m.clientHeight) return
+    }
 
     if (e.shiftKey) {
       const to = this.blockAt(target)
@@ -624,7 +639,33 @@ export class BlockSel {
     const y0 = down.clientY + main.scrollTop
     let box: HTMLElement | null = null
 
+    let last: MouseEvent | null = null
+    let raf = 0
     const move = (e: MouseEvent) => {
+      // the button came up where no mouseup reached us (outside the window,
+      // a native dialog): the drag is over, not a band that follows the mouse
+      if (!(e.buttons & 1)) { up(); return }
+      last = e
+      update(e)
+      // held still near an edge, the page keeps scrolling under the band
+      if (!raf) raf = requestAnimationFrame(tick)
+    }
+    const edge = (y: number): number => {
+      const mr = main.getBoundingClientRect()
+      return y < mr.top + 28 ? -14 : y > mr.bottom - 28 ? 14 : 0
+    }
+    const tick = () => {
+      raf = 0
+      if (!last || !box) return
+      const dy = edge(last.clientY)
+      if (!dy) return
+      const before = main.scrollTop
+      main.scrollTop += dy
+      if (main.scrollTop === before) return // the end of the page: nothing left to scroll
+      update(last)
+      raf = requestAnimationFrame(tick)
+    }
+    const update = (e: MouseEvent) => {
       const y0now = y0 - main.scrollTop
       if (!box) {
         if (Math.hypot(e.clientX - x0, e.clientY - y0now) < DRAG_SLOP) return
@@ -634,16 +675,21 @@ export class BlockSel {
         box.setAttribute('aria-hidden', 'true')
         this.h.root.append(box)
       }
-      // near an edge, the page scrolls under the band
-      const mr = main.getBoundingClientRect()
-      if (e.clientY < mr.top + 28) main.scrollTop -= 14
-      else if (e.clientY > mr.bottom - 28) main.scrollTop += 14
       const top = Math.min(y0 - main.scrollTop, e.clientY)
       const bottom = Math.max(y0 - main.scrollTop, e.clientY)
       const left = Math.min(x0, e.clientX)
       const right = Math.max(x0, e.clientX)
+      // DRAWN inside the page's own box — a band whose start has scrolled away
+      // is cut at the page's edge, never laid over the top bar — while the hit
+      // test below uses the whole band, scrolled-away part included
+      const mr = main.getBoundingClientRect()
+      const vTop = Math.max(top, mr.top)
+      const vBottom = Math.min(bottom, mr.bottom)
+      const vLeft = Math.max(left, mr.left)
+      const vRight = Math.min(right, mr.right)
       Object.assign(box.style, {
-        left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`,
+        left: `${vLeft}px`, top: `${vTop}px`,
+        width: `${Math.max(0, vRight - vLeft)}px`, height: `${Math.max(0, vBottom - vTop)}px`,
       })
       const nodes = this.nodes()
       const hits = this.order(nodes).filter((id) => {
@@ -654,6 +700,9 @@ export class BlockSel {
       if (!same) this.set(hits)
     }
     const up = () => {
+      if (raf) cancelAnimationFrame(raf)
+      raf = 0
+      last = null
       window.removeEventListener('mousemove', move, true)
       window.removeEventListener('mouseup', up, true)
       box?.remove()
