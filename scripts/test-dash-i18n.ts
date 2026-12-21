@@ -238,7 +238,7 @@ const KEEP_ENGLISH = new Map<string, string>([
  */
 const SAME_AS_ENGLISH: Record<string, string[]> = {
   es: ['Total', 'Editor', 'General', 'Series'],
-  fr: ['Auto', 'Date', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type'],
+  fr: ['Auto', 'Date', 'Format', 'Orientation', 'Page &P', 'Portrait', 'Source', 'Surface', 'Total', 'Type'],
   // Japanese and Simplified-Chinese Excel name a new sheet "Sheet2" too, and a
   // name that matches the reader's own Excel is the whole point of the key.
   ja: ['OK', 'Sheet{n}'],

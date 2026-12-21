@@ -49,6 +49,7 @@ import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPi
 import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
+import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
@@ -1936,6 +1937,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         ? { id: s.id, computed: grid.computed }
         : { id: s.id }
     },
+    // Page setup (pagesetupui.ts) is reached from the Print dialog and goes
+    // back to it when it closes.
+    pageSetup: () => openPageSetup({
+      store,
+      sheetId: () => shownSheet()?.id ?? null,
+      selection: () => (grid.canvas ? grid.sel.bounds() : null),
+      back: () => openPrintDialog(printHost),
+    }),
   }
   app.querySelector('[data-act="print"]')!.addEventListener('click', () => openPrintDialog(printHost))
   // ⌘P, and the browser's own print with it: every route to a printer now

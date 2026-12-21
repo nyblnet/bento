@@ -79,6 +79,7 @@ import type {
   TableSheet,
 } from './model.ts'
 import { columnRule, describeRule, refBox } from './datavalid.ts'
+import { pageSetupFromXl, pageSetupToXl, type PageSetup } from './pagesetup.ts'
 
 // --- findings ---------------------------------------------------------------
 
@@ -1180,6 +1181,36 @@ const BARE_REF = /^\$?[A-Za-z]{1,3}\$?[1-9]\d*(?::\$?[A-Za-z]{1,3}\$?[1-9]\d*)?$
 const NUM_LITERAL = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/
 const STR_LITERAL = /^"(?:[^"]|"")*"$/
 
+/**
+ * A worksheet's print elements → `sheet.pageSetup` fields (pagesetup.ts holds
+ * the mapping; this is only the scan). Each element is looked for at most once
+ * and they sit at the END of the part, after `<sheetData>`, so the scan starts
+ * there rather than walking every cell a second time.
+ */
+function readPrintSetupXml(xml: string): PageSetup {
+  const at = xml.search(/<\/(?:[A-Za-z0-9_.-]+:)?sheetData\s*>/)
+  const tail = at >= 0 ? xml.slice(at) : ''
+  const head = at >= 0 ? xml.slice(0, Math.min(at, 4096)) : xml.slice(0, 4096)
+  const plain = (e: { a: Attrs } | undefined): Record<string, string> | undefined => {
+    if (!e) return undefined
+    const o: Record<string, string> = {}
+    for (const [k, v] of e.a) o[k.replace(/^.*:/, '')] = v
+    return o
+  }
+  const fitPr = element(head, 'pageSetUpPr')
+  const hf = element(tail, 'headerFooter')
+  const oh = hf ? element(hf.body, 'oddHeader') : undefined
+  const of = hf ? element(hf.body, 'oddFooter') : undefined
+  return pageSetupFromXl({
+    pageSetup: plain(element(tail, 'pageSetup')),
+    printOptions: plain(element(tail, 'printOptions')),
+    pageMargins: plain(element(tail, 'pageMargins')),
+    fitToPage: !!fitPr && /^(1|true)$/.test(attr(fitPr.a, 'fitToPage') ?? ''),
+    oddHeader: oh ? unescapeXml(oh.body) : undefined,
+    oddFooter: of ? unescapeXml(of.body) : undefined,
+  })
+}
+
 /** The workbook's `<definedNames>`, as far as dash can carry them. */
 function readDefinedNames(wbXml: string, findings: XlsxFinding[]): NameImport {
   const names: Record<string, DefinedName> = {}
@@ -1527,8 +1558,13 @@ export async function importXlsx(
         if (tx) tableXml.push(tx)
       }
     }
-    sheets.push(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts,
-      { liveNames, drops, tables: tableXml }))
+    const read = readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts,
+      { liveNames, drops, tables: tableXml })
+    // PAGE SETUP (pagesetup.ts): orientation, paper, scaling, margins, print
+    // options and the header/footer, only the fields the file states.
+    const setup = readPrintSetupXml(xml)
+    if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
+    sheets.push(read)
   }
   if (carryNames) shiftNamesForImport(nameImport.names, drops)
 
@@ -2607,13 +2643,19 @@ function writeSheet(
   // comes home flatter than it left and the total sorts into the data.
   const table = totalsXml ? tablePart(sheet, cols, rows, index, findings) : undefined
 
+  // PAGE SETUP, in schema order: `<sheetPr>` first of all, the print elements
+  // after the validations and before `<tableParts>`. Both are '' for a sheet
+  // with no setup, so such a sheet exports exactly as it always did.
+  const print = pageSetupToXl((sheet as unknown as Record<string, unknown>).pageSetup)
+
   return {
     xml: `${DECL}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+      (print.sheetPr ? `<sheetPr>${print.sheetPr}</sheetPr>` : '') +
       `<dimension ref="A1:${colToLetters(Math.max(0, cols.length - 1))}${Math.max(1, lastRow)}"/>` +
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${dv}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${dv}${print.tail}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     ...(table ? { table } : {}),
