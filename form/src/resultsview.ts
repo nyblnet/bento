@@ -895,6 +895,17 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       box.append(dt, dd)
       dl.append(box)
     })
+    // a calculation is a column of the table, so it is a line here too
+    const vals = varsList(doc).length ? varMemo(doc)(r) : {}
+    for (const v of varsList(doc)) {
+      const box = h('div', 'fm-res-answer')
+      const dt = h('dt', undefined, varHead(v))
+      dt.dir = 'auto'
+      const n = vals[v.id]
+      box.dataset.var = v.id
+      box.append(dt, h('dd', 'fm-res-num', typeof n === 'number' ? fmt(n) : ''))
+      dl.append(box)
+    }
     parts.push(dl)
 
     const locked = store.readOnly

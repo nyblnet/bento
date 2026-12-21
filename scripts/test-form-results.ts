@@ -433,6 +433,15 @@ H('calculations: a computed column per variable, and a stat block')
   ]), 'summarizeVars: mean, median, lowest and highest over the counted responses')
   ok(summarizeVars(form(items, [])).length === 0, 'a form without variables has no stat blocks')
   ok(!toCSV(form(items, [resp('a', 0, {})])).includes('Price'), 'and no computed column')
+  // where the filter (#1182) meets the computed columns (#1251)
+  const f = { q: 'size', v: 'l', tests: true }
+  const fcsv = toCSV(d, f).split('\r\n').filter(Boolean)
+  ok(fcsv.length === 3 && fcsv[0].endsWith(",Price,'=Count,u") && fcsv[1].startsWith('b,') && fcsv[1].endsWith(',28.75,0,0') && fcsv[2].startsWith('t,') && fcsv[2].endsWith(',25.5,99,0'),
+    `the filtered CSV keeps the computed columns, for the rows it keeps (${J(fcsv)})`)
+  const fsv = summarizeVars(d, { q: 'size', v: 'l' })
+  ok(fsv[0].n === 1 && fsv[0].mean === 28.75, 'the calculations summary counts only what the filter keeps')
+  const dash = JSON.stringify(toDashDoc(d, f))
+  ok(dash.includes('"Price"') && dash.includes('25.5') && dash.includes('28.75') && !dash.includes('16.25'), 'the bento/dash hand-off carries the computed columns under the same filter')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
