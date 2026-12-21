@@ -1404,6 +1404,7 @@ export class DashSync {
     if (node === DOC_NODE) {
       this.setReg(node, op.k, [op.l, op.a])
       writeDocKey(doc, op.k, op.v)
+      if (op.k.startsWith('names.')) this.foldNameCase(doc, op.k)
       res.changed = true
       return
     }
@@ -2566,10 +2567,38 @@ export class DashSync {
         if (node === DOC_NODE || node[0] === 's') res.structure = true
       }
     }
+    for (const key of Object.keys(rstate.regs?.[DOC_NODE] ?? {})) {
+      if (key.startsWith('names.')) this.foldNameCase(doc, key)
+    }
     this.reconcileParked(doc)
     if (res.structure) this.rematerialize(doc)
     this.snapRids(doc)
     return res
+  }
+
+  /**
+   * Defined names are case-insensitive (`sales` and `SALES` are ONE name), but
+   * their registers are keyed by spelling. Two people defining the two
+   * spellings at once would otherwise both keep theirs, the replicas would
+   * hold the keys in different orders, and the engine (last key wins) would
+   * compute different values from one converged document. So within a
+   * case-group the NEWEST register decides: its spelling stays (if it is a
+   * set) and every other spelling leaves the document. A function of the
+   * register state alone, so every replica folds to the same table.
+   */
+  private foldNameCase(doc: DashDoc, key: string): void {
+    const lower = key.slice('names.'.length).toLowerCase()
+    const regs = this.regs[DOC_NODE] ?? {}
+    let win: string | undefined
+    for (const k of Object.keys(regs)) {
+      if (!k.startsWith('names.') || k.slice('names.'.length).toLowerCase() !== lower) continue
+      if (win === undefined || regNewer(regs[k], regs[win])) win = k
+    }
+    const names = doc.names as Record<string, unknown> | undefined
+    if (win === undefined || !names) return
+    for (const n of Object.keys(names)) {
+      if (n.toLowerCase() === lower && `names.${n}` !== win) delete names[n]
+    }
   }
 
   /**

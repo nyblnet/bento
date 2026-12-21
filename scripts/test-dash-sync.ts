@@ -606,6 +606,20 @@ const cellAt = (r: Replica, col: string, rid: number): unknown => {
     'delete racing a redefinition of the same name converged')
 }
 {
+  // Names are case-insensitive; registers are per spelling. Concurrent `sales`
+  // and `SALES` must fold to ONE entry, the same on both replicas, or the
+  // engine (last key wins) computes different values from one document.
+  console.log('defined names: concurrent case-twins fold to one name…')
+  const [A, B] = pair()
+  const oa = A.commit([{ op: 'setDocProps', props: { names: { sales: { v: 1 } } } }])
+  const ob = B.commit([{ op: 'setDocProps', props: { names: { SALES: { v: 2 } } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'case-twin definitions converged')
+  ok(Object.keys(A.doc.names ?? {}).length === 1 && JSON.stringify(Object.keys(A.doc.names ?? {})) === JSON.stringify(Object.keys(B.doc.names ?? {})),
+    'one spelling survives, the same on both')
+}
+{
   console.log('same cell concurrently: one wins, both agree…')
   const [A, B] = pair()
   const oa = A.commit([{ op: 'setCells', sheet: 's1', col: 'amount', rids: [1], v: [111] }])
