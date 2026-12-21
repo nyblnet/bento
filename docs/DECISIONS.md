@@ -18816,3 +18816,31 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   outcome. They are not owner-only, so a personality quiz's weights are readable in the file it is
   answered in (as an instant-feedback quiz's key is).
 
+## 2026-12-21 — bento/form: signature and file answers (owner: bento/form)
+
+- **Two item types, additive at version 1.** `signature` and `file` join `ITEM_TYPES`. A file item may carry
+  `accept` (extensions like `.pdf` or MIME types like `image/png`, `image/*`; absent = any) and `maxSize` (bytes,
+  1..128 KiB; absent = 128 KiB). Older builds show either as a note, and keep the fields (unknown fields rule).
+- **A signature answer is a string.** Either SVG path data in a fixed 600 x 200 box using only `M` and `L` with
+  whole numbers (`M12 40L13 41…`, at most 16 KiB), or `typed:` followed by the name typed to sign (at most 200
+  characters). A path never starts with `t`. Readers parse it with a strict grammar (`form/src/attach.ts`
+  parseSigPath) and draw only what they rebuilt from the numbers; anything else is no answer.
+- **A file answer is grid-shaped on purpose.** `{ name: [64-char pieces], type: "<mime>", size: "<decimal>",
+  d0, d1, …: [64-char pieces of base64, at most 200 per key] }`. That is exactly the shape `readAnswer` already
+  keeps for a matrix answer (safe-id keys, strings of at most 64, lists of at most 200), so a response carrying a
+  file survives an import into an owner file opened by an OLDER build instead of being dropped (`{name, type,
+  size, data}` with one long base64 string would be). No envelope change: the largest file (128 KiB) leaves room
+  in one `MAX_RESPONSE_BYTES` (256 KiB) response, and validation refuses answers whose JSON would not fit
+  (`filesTooLarge`, on the last file answered).
+- **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
+  sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
+  strokes or bytes.
+- **What is checked is what is stored (review, same day).** A stored file name and a typed name hold no control
+  or bidirectional-control characters (`U+200E/F`, `U+202A-E`, `U+2066-9`): writers strip them, readers drop them
+  from what is shown and from download names, so `invoice\u202Efdp.exe` can never read as `invoiceexe.pdf`. A name
+  cut to 255 keeps its extension. `accept` only lists MIME types short enough to be stored (type and subtype of
+  at most 31 characters each, else a file is stored as `application/octet-stream`); a file pick is judged by the
+  name and type it will be stored under. A refused pick is said at once but is not a problem of the answer: an
+  optional file question left empty, or holding the earlier good file, still submits. Shown older-build
+  behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
+  byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.

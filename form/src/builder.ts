@@ -17,6 +17,7 @@
 //   5. CONDITIONS ARE DATA and may only name an EARLIER question.
 
 import { t } from './i18n.ts'
+import { MAX_FILE_BYTES, acceptList, parseAccept } from './attach.ts'
 import {
   HAS_OPTIONS, ITEM_TYPES, OPTION_TYPES, OTHER_ID, OTHER_TYPES, MAX_ITEMS, MAX_LABEL, MAX_OPTIONS, MAX_PAGES, MAX_TEXT_ANSWER, PATTERN_MAX,
   MAX_ENDINGS, MAX_JUMPS, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, allItems, newItem, uid,
@@ -98,6 +99,7 @@ function retype(item: Item, type: ItemType): void {
   if (type !== 'scale' && type !== 'rating') { delete item.minLabel; delete item.maxLabel }
   if (type !== 'text' && type !== 'paragraph') delete item.maxLength
   dropRules(item)
+  if (type !== 'file') { delete item.accept; delete item.maxSize }
   if (type === 'note') delete item.required
   if (!GRADED.includes(type)) { delete item.points; delete item.correct }
   // what an answer adds belongs to the kind of answer
@@ -196,6 +198,8 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
       case 'url': return t('Web address')
       case 'phone': return t('Phone')
       case 'consent': return t('Consent')
+      case 'signature': return t('Signature')
+      case 'file': return t('File upload')
       case 'note': return t('Text block')
       default: return t('Unknown type')
     }
@@ -1376,6 +1380,34 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
     return box
   }
 
+  /** A file question: the types it takes and its largest file. */
+  function fileEditor(item: Item): HTMLElement {
+    const box = h('div', 'fm-build-row')
+    const types = textInput(`${item.id}|accept`, acceptList(item).join(', '), (v) => edit(() => {
+      const list = parseAccept(v)
+      if (list.length) item.accept = list
+      else delete item.accept
+    }), 400)
+    types.placeholder = '.pdf, .jpg, image/*'
+    const kb = Math.floor(MAX_FILE_BYTES / 1024)
+    const max = numInput(`${item.id}|maxSize`, typeof item.maxSize === 'number' ? Math.ceil(item.maxSize / 1024) : undefined, (n) => edit(() => {
+      if (n === undefined || !Number.isInteger(n) || n < 1 || n > kb) delete item.maxSize
+      else item.maxSize = n * 1024
+    }))
+    max.min = '1'
+    max.max = String(kb)
+    max.step = '1'
+    max.inputMode = 'numeric'
+    max.placeholder = String(kb)
+    box.append(
+      field(t('Accepted file types (optional, comma separated)'), types),
+      field(t('Largest file, in KB (up to {n})', { n: kb }), max, 'fm-build-narrow'),
+    )
+    const wrap = h('div')
+    wrap.append(box, h('p', 'fm-build-hint', t('Files travel inside the sealed response, so keep them small: a signed page, a photo, a short PDF.')))
+    return wrap
+  }
+
   function card(page: Page, idx: number, order: Item[], upTo: number, lastOfAll: boolean, firstOfAll: boolean, full: boolean): HTMLElement {
     const item = page.items[idx]
     const id = item.id
@@ -1499,6 +1531,7 @@ export function mountBuilder(root: HTMLElement, o: BuilderOpts): Unmount {
 
     const rules = rulesEditor(item)
     if (rules) el.append(rules)
+    if (item.type === 'file') el.append(fileEditor(item))
 
     if (quiz && isQuestion(item) && GRADED.includes(item.type)) el.append(quizEditor(item))
     const adds = itemAdds(item)

@@ -30,6 +30,8 @@ import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
 import { trustLine } from './trust.ts'
 import { printSheet, receiptSheet } from './print.ts'
 import { closedScreen, previewClosedNotice, ruleHint, ruleMessage } from './fillrules.ts'
+import { acceptText, fileControl, signatureControl, sizeText } from './fillattach.ts'
+import { fileMax } from './attach.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -245,6 +247,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         if (item?.type === 'matrix') return t('Answer every row.')
         if (item?.type === 'ranking') return t('Put these in order, or tick "Keep this order".')
         if (item?.type === 'consent') return t('Tick the box to continue.')
+        if (item?.type === 'signature') return t('Sign in the box, or type your name.')
+        if (item?.type === 'file') return t('Choose a file to upload.')
         if (item?.type === 'choice' || item?.type === 'dropdown' || item?.type === 'scale' ||
             item?.type === 'yesno' || item?.type === 'rating') return t('Choose an option.')
         return t('This question needs an answer.')
@@ -264,6 +268,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       case 'badUrl': return t('Enter a web address that starts with http:// or https://.')
       case 'badPhone': return t('Enter a phone number: digits, spaces and + - ( ) only, with at least 6 digits.')
       case 'otherEmpty': return t('Say what your other answer is.')
+      case 'badSignature': return t('Sign again: draw in the box, or type your name.')
+      case 'badFile': return t('This file could not be read. Choose it again.')
+      case 'fileType': return item ? t('This type of file is not accepted. Choose one of: {types}.', { types: acceptText(item) }) : t('This type of file is not accepted.')
+      case 'fileTooLarge': return t('This file is too large. Choose a file of {size} or less.', { size: sizeText(item ? fileMax(item) : 0) })
+      case 'filesTooLarge': return t('Your files together are too large to send. Remove one, or choose smaller files.')
       default: return (item && ruleMessage(p.code, item)) || t('Check this answer.')
     }
   }
@@ -886,6 +895,21 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
         }
         invalid = [fs]
         focusEl = () => (inputs.find((i) => i.checked) ?? inputs[0] ?? fs).focus()
+        break
+      }
+      case 'signature':
+      case 'file': {
+        const fs = group('group')
+        const make = item.type === 'signature' ? signatureControl : fileControl
+        const ctl = make({
+          item, fs, base, label: labelOf(item), current: cur,
+          set: (v) => setAnswer(item.id, v),
+          // a refused pick is said at once and attaches nothing; what is
+          // attached (or nothing, for an optional question) is still the answer
+          refuse: (code) => nodes.get(item.id)?.setError(code ? message({ item: item.id, code }, item) : null),
+        })
+        invalid = [fs]
+        focusEl = () => ctl.focus()
         break
       }
       default: {

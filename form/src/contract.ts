@@ -84,6 +84,12 @@ export type ProblemCode =
    *  match `pattern` (an unusable pattern is never reported). number: not a
    *  whole number when `integer`. date: before `minDate` / after `maxDate`. */
   | 'tooFew' | 'tooMany' | 'tooShort' | 'noMatch' | 'notInteger' | 'tooEarly' | 'tooLate'
+  /** a signature that is neither a drawn path nor a typed name (attach.ts) */
+  | 'badSignature'
+  /** a file answer that is not one; a file of a type the question does not
+   *  accept; a file over the question's size; files that together do not
+   *  fit one sealed response (reported on the last file answered) */
+  | 'badFile' | 'fileType' | 'fileTooLarge' | 'filesTooLarge'
 export interface Problem { item: string; code: ProblemCode }
 
 export interface ItemScore { got: number; max: number; right: boolean }

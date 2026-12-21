@@ -55,6 +55,7 @@ export const VERSION = 1
 export const ITEM_TYPES = [
   'text', 'paragraph', 'choice', 'multi', 'dropdown', 'scale', 'number', 'date',
   'yesno', 'rating', 'ranking', 'matrix', 'time', 'email', 'url', 'phone', 'consent',
+  'signature', 'file',
   'note',
 ] as const
 export type ItemType = typeof ITEM_TYPES[number]
@@ -159,6 +160,12 @@ export interface Item {
   /** date: the earliest and latest date allowed, YYYY-MM-DD, inclusive. */
   minDate?: string
   maxDate?: string
+  /** file: the types accepted, extensions (".pdf") or MIME types
+   *  ("image/png", "image/*"). Absent or empty: any file. attach.ts reads it. */
+  accept?: string[]
+  /** file: the largest file taken, in bytes, 1..MAX_FILE_BYTES (attach.ts).
+   *  Absent: MAX_FILE_BYTES. */
+  maxSize?: number
   showIf?: ShowIf
   /** Quiz, OWNER-ONLY unless the quiz gives instant feedback: the points this
    *  item is worth and what counts as right (option ids; or accepted text,
@@ -241,6 +248,9 @@ export type MatrixAnswer = Record<string, string | string[]>
  *  and dropdown (an option id), yesno ('yes' | 'no'), consent ('yes'): string.
  *  number, scale and rating: number. multi: option ids. ranking: EVERY option
  *  id once, best first. matrix: MatrixAnswer.
+ *  signature: a string, drawn path data or a typed name (attach.ts rule 1).
+ *  file: a MatrixAnswer-shaped object, so an older build keeps it
+ *  (attach.ts rule 3).
  *
  *  An item with `other: true` may also hold OTHER_ID as (one of) its option
  *  ids, and then the answers carry the typed text under otherKey(item.id). */

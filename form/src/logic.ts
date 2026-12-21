@@ -33,6 +33,7 @@ import {
 import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, ShowIf, Var } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
 import { dateRange, minLengthOf, patternMatches, patternUnusable, pickRange } from './rules.ts'
+import { MAX_ANSWERS_BYTES, acceptsFile, answersBytes, fileMax, isSignature, readFile } from './attach.ts'
 
 // ───────────────────────────────────────────────────────────────── answers
 
@@ -156,6 +157,11 @@ export function cleanAnswer(item: Item, v: unknown): Answer | undefined {
       const kept = [...new Set(v.filter((x): x is string => typeof x === 'string' && ids.has(x)))]
       return kept.length ? kept : undefined
     }
+    case 'signature':
+      return isSignature(v) ? v : undefined
+    case 'file':
+      // exactly a file answer (attach.ts), passed on as it was read
+      return readFile(v) ? v as MatrixAnswer : undefined
     default:
       return undefined
   }
@@ -519,6 +525,14 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       const n = new Set(v).size
       return min !== null && n < min ? 'tooFew' : max !== null && n > max ? 'tooMany' : null
     }
+    case 'signature':
+      return isSignature(v) ? null : 'badSignature'
+    case 'file': {
+      const f = readFile(v)
+      if (!f) return 'badFile'
+      if (!acceptsFile(item, f.name, f.type)) return 'fileType'
+      return f.size > fileMax(item) ? 'fileTooLarge' : null
+    }
     default:
       return null
   }
@@ -550,8 +564,17 @@ export function validate(doc: FormDoc, answers: Answers): Problem[] {
       if (code) out.push({ item: item.id, code })
     }
   }
+  // Every file fits its question, but together they may not fit one sealed
+  // response: the last file answered is the one to take out.
+  if (answersBytes(cleanAnswers(doc, answers)) > MAX_ANSWERS_BYTES) {
+    const files = allShown(doc, ids).filter((i) => i.type === 'file' && readFile(own(given, i.id)))
+    const last = files[files.length - 1]
+    if (last && !out.some((p) => p.item === last.id)) out.push({ item: last.id, code: 'filesTooLarge' })
+  }
   return out
 }
+
+const allShown = (doc: FormDoc, ids: Set<string>): Item[] => doc.pages.flatMap((p) => p.items).filter((i) => ids.has(i.id))
 
 // ───────────────────────────────────────────────────────────────── scoring
 
@@ -562,7 +585,7 @@ const keyOf = (item: Item): string[] | null =>
 function isRight(item: Item, key: string[], a: Answer | undefined): boolean {
   if (a === undefined) return false
   // an order and a grid have no single right answer to compare with
-  if (item.type === 'ranking' || item.type === 'matrix' || isPlain(a)) return false
+  if (item.type === 'ranking' || item.type === 'matrix' || item.type === 'signature' || item.type === 'file' || isPlain(a)) return false
   if (Array.isArray(a)) {
     const want = new Set(key)
     return a.length === want.size && a.every((x) => want.has(x))

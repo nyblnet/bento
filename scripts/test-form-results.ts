@@ -20,6 +20,7 @@
 import { FORMAT, type FormDoc, type Item, type Response } from '../form/src/model.ts'
 import { counted, filterResponses, histogram, localDay, nps, perDay, summarize, summarizeVars, toCSV } from '../form/src/results.ts'
 import { toDashDoc } from '../form/src/dashdoc.ts'
+import { encodeFile } from '../form/src/attach.ts'
 import { OTHER_ID } from '../form/src/model.ts'
 
 let checks = 0, failures = 0
@@ -442,6 +443,26 @@ H('calculations: a computed column per variable, and a stat block')
   ok(fsv[0].n === 1 && fsv[0].mean === 28.75, 'the calculations summary counts only what the filter keeps')
   const dash = JSON.stringify(toDashDoc(d, f))
   ok(dash.includes('"Price"') && dash.includes('25.5') && dash.includes('28.75') && !dash.includes('16.25'), 'the bento/dash hand-off carries the computed columns under the same filter')
+}
+
+H('signature and file columns')
+{
+  const file = (name: string) => encodeFile({ name, type: 'text/plain', size: 3, data: 'YWJj' })
+  const d = form([
+    { id: 's', type: 'signature', label: 'Signed' },
+    { id: 'f', type: 'file', label: 'Upload' },
+  ], [
+    resp('r1', 0, { s: 'M1 1L5 5', f: file('=cmd|calc.txt') }),
+    resp('r2', 1, { s: 'typed:Ada', f: file('notes, final.txt') }),
+    resp('r3', 2, { s: 'M1 1"/><script>', f: { name: ['x'], type: 'a/b', size: '9', d0: ['YWJj'] } }),
+  ])
+  ok(toCSV(d) === 'response,submitted,revision,Signed,Upload\r\n'
+    + 'r1,2026-11-30T12:00:00Z,rev1,signed,\'=cmd|calc.txt\r\n'
+    + 'r2,2026-11-30T12:01:00Z,rev1,signed,"notes, final.txt"\r\n'
+    + 'r3,2026-11-30T12:02:00Z,rev1,,\r\n',
+  'CSV: "signed" or blank for a signature; the file\'s name, defused and quoted; a forged path or a broken file is blank')
+  const sum = summarize(d)
+  ok(sum[0].answered === 2 && sum[1].answered === 2 && !sum[0].texts && !sum[1].texts, 'the summary counts the valid ones and carries no stroke or byte as text')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

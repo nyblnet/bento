@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the signature pad and the file picker (fill mode), and how the
+   owner sees both (results). Same rules as views.css: palette variables only,
+   logical properties, 44px targets in fill mode, never colour alone. */
+
+/* ————— fill: signature ————— */
+.fm-sig-pad {
+  position: relative; width: 100%; max-width: 600px; aspect-ratio: 3 / 1;
+  border: 1px solid var(--muted); border-radius: 10px; background: var(--field);
+  touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair;
+  overflow: hidden;
+}
+.fm-fill-bad .fm-sig-pad { border-color: var(--bad); border-width: 2px; }
+.fm-sig-line {
+  position: absolute; inset-inline: 6%; inset-block-end: 22%;
+  border-block-end: 1px dashed var(--muted); pointer-events: none;
+}
+.fm-sig-line::before {
+  content: "\00d7"; position: absolute; inset-inline-start: -0.2em; inset-block-end: 2px;
+  color: var(--muted); font-size: 22px; line-height: 1;
+}
+.fm-sig-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.fm-sig-ink { fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.fm-sig-typed { fill: var(--ink); font-family: "Segoe Script", "Bradley Hand", "Snell Roundhand", cursive; font-style: italic; }
+.fm-sig-tools { display: flex; justify-content: flex-end; max-width: 600px; }
+.fm-sig-type { display: flex; flex-direction: column; gap: 4px; margin-block-start: 6px; max-width: 600px; }
+.fm-sig-name-label { color: var(--ink-2); font-size: 15px; }
+
+/* ————— fill: file ————— */
+.fm-fill-file { position: relative; display: flex; }
+/* the real input stays in the tab order and carries the name; the label is what is seen */
+.fm-fill-file-input {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.fm-fill .fm-fill-file-pick { min-height: 44px; padding: 8px 18px; font-size: 16px; border-color: var(--muted); }
+.fm-fill-file-input:focus-visible + .fm-fill-file-pick { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fm-fill-file-chip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px;
+  padding: 6px 6px; padding-inline-start: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.fm-fill-file-chip[hidden] { display: none; }
+.fm-fill-file-name { flex: 1 1 10em; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.fm-fill-file-size { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.fm-fill .fm-fill-file-remove { min-height: 44px; min-width: 44px; padding: 6px 14px; }
+
+/* ————— results ————— */
+.fm-res-sig {
+  position: relative; margin: 0; width: 150px; aspect-ratio: 3 / 1;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+}
+.fm-res-sig .fm-sig-ink { stroke-width: 4; }
+.fm-res-sigs, .fm-res-files { list-style: none; margin: 0; margin-block-start: 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.fm-res-sigs .fm-res-sig { width: 210px; }
+.fm-res-files { flex-direction: column; }
+.fm-res-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.fm-res-file-name { font-weight: 600; overflow-wrap: anywhere; }

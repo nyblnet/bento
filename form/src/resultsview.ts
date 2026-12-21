@@ -30,11 +30,14 @@ import { varsList } from './logic.ts'
 import { MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { openPresent } from './present.ts'
 import { cleanAnswer, hasOther, otherText } from './logic.ts'
+import { attachNode, attachSummary, attachText } from './resultsattach.ts'
 import { ownerKeyLine } from './trust.ts'
 import type { ImportReport, ItemSummary, OptionCount, ResultsFilter, ResultsOpts, Unmount } from './contract.ts'
 import { afterClosing } from './rules.ts'
 
 const TEXTS_SHOWN = 50
+/** signatures and files drawn in a question's summary */
+const SHOWN_ATTACH = 12
 /** A collector file holds thousands of responses and the shell around them;
  *  anything larger is not one, and reading it would only stall the page. */
 const MAX_FILE_BYTES = MAX_COLLECTOR_FILE_CHARS
@@ -62,6 +65,7 @@ export function answerText(item: Item, r: Response): string {
     }
     return OPTION_TYPES.includes(item.type) ? optionLabel(item, String(v)) : String(v)
   }
+  if (item.type === 'signature' || item.type === 'file') return attachText(item, r)
   if (item.type === 'yesno' || item.type === 'consent') return a === 'yes' ? t('Yes') : a === 'no' ? t('No') : ''
   if (item.type === 'ranking') {
     // an order that is not a full one is not an answer (logic.ts), so it is not shown as one
@@ -530,6 +534,7 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
     head.dir = 'auto'
     sec.append(head, h('p', 'fm-res-dim', t('{n} answered', { n: s.answered })))
     if (!s.answered) return sec
+    if (s.item.type === 'signature' || s.item.type === 'file') sec.append(...attachSummary(s.item, counted(store.doc), SHOWN_ATTACH))
 
     if (typeof s.mean === 'number') {
       const dl = h('dl', 'fm-res-stats')
@@ -738,7 +743,9 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       if (afterClosing(doc, r.at)) th.append(h('span', 'fm-res-late', t("After closing (by the respondent's clock, which may be wrong)")))
       tr.append(th)
       for (const q of qs) {
-        const td = h('td', undefined, answerText(q, r))
+        const art = attachNode(q, r)
+        const td = h('td', undefined, art ? undefined : answerText(q, r))
+        if (art) td.append(art)
         td.dir = 'auto'
         tr.append(td)
       }
