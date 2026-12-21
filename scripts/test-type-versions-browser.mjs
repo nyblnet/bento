@@ -21,10 +21,11 @@
 //   · a view-only copy can browse but is offered no Restore and no naming;
 //   · nothing of the drawer reaches the saved document.
 //
-// Mutation (run, judged by exit code): make history.ts restore() call
-// store.replace instead of store.restore → the identity row goes red; drop
-// `undoable: false` from nameCurrent → the "⌘Z does not remove the named
-// version" row goes red.
+// Mutations (run, judged by exit code): offer the row actions whatever
+// store.locked says (history.ts row(): `canWrite` → true) → the view-only row
+// goes red; restore with the CURRENT body instead of the version's → the
+// restore rows go red; build the redline the wrong way round (live → version)
+// → the "word added since" row goes red.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0, failures = 0
