@@ -72,7 +72,10 @@ jobs:
         # makes no request, has the right headings, decodes every picture and
         # resolves every internal link; the .docx tests clean in python's
         # zipfile with every XML part parsing. Light and dark: a block picture
-        # keeps the reader's theme, a page export's drawing is light.
+        # keeps the reader's theme, a page export's drawing is light. A
+        # gallery's generated covers sit under their letters in the SVG, a
+        # calendar's print-hidden arrows stay out, and in the HTML a board
+        # wider than the column keeps its size and scrolls, fitted on paper.
         run: node scripts/test-spaces-export-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the

@@ -140,7 +140,46 @@ function styleText(cs: CSSStyleDeclaration, def: Map<string, string>, parent: CS
 
 const PSEUDO_CONTENT = /^"((?:[^"\\]|\\.)*)"$/
 
-interface CopyCtx { defaults: Defaults; families: Set<string> }
+interface CopyCtx {
+  defaults: Defaults
+  families: Set<string>
+  /** true for an element paper does not carry (printHidden) */
+  hidden: (el: Element) => boolean
+}
+
+/**
+ * SVG elements that never cross into a picture: behaviour (script, an
+ * animation that can rewrite an attribute after the copy was checked) and a
+ * nested foreign document. Defence in depth — the renderer draws none of them
+ * today. (A link becomes a plain group: copySvg.)
+ */
+const SVG_DROP = /^(script|foreignObject|set|animate|animateMotion|animateTransform|discard|handler|iframe|video|audio)$/i
+
+/**
+ * WHAT PAPER DOES NOT CARRY, a picture does not either: the selectors the
+ * app's own stylesheets hide under `@media print` — a calendar's month arrows
+ * and its Today button, a chart's period picker, a canvas's grips. A picture
+ * is a print of the block, and a control in it would navigate nothing. Read
+ * from the CSSOM, so a rule added for print later is honoured here without a
+ * second list; the selectors are the app's own, never the document's.
+ */
+function printHidden(): (el: Element) => boolean {
+  const sels: string[] = []
+  const walk = (rules: CSSRuleList, print: boolean) => {
+    for (const r of Array.from(rules)) {
+      if (r instanceof CSSMediaRule) walk(r.cssRules, print || /\bprint\b/.test(r.media.mediaText))
+      else if (print && r instanceof CSSStyleRule && r.style.getPropertyValue('display') === 'none') sels.push(r.selectorText)
+    }
+  }
+  for (const sheet of Array.from(document.styleSheets)) {
+    try { walk(sheet.cssRules, false) } catch { /* a sheet the page may not read */ }
+  }
+  // each selector on its own: one a browser cannot parse must not void the rest
+  const ok = sels.filter((s) => { try { document.documentElement.matches(s); return true } catch { return false } })
+  if (!ok.length) return () => false
+  const all = ok.join(',')
+  return (el) => el.matches(all)
+}
 
 /** ::before / ::after as a span, when the pseudo-element draws something. */
 function pseudo(el: Element, which: '::before' | '::after', c: CopyCtx, parent: CSSStyleDeclaration): HTMLElement | null {
@@ -156,7 +195,8 @@ function pseudo(el: Element, which: '::before' | '::after', c: CopyCtx, parent: 
 
 /** An SVG subtree, rebuilt: kept attributes, computed paint as attributes. */
 function copySvg(src: SVGElement, c: CopyCtx): SVGElement {
-  const out = document.createElementNS(SVG_NS, src.localName) as SVGElement
+  // a link (a timeline's titles) is a group in a picture: its words, no target
+  const out = document.createElementNS(SVG_NS, src.localName === 'a' ? 'g' : src.localName) as SVGElement
   for (const a of Array.from(src.attributes)) {
     if (a.name === 'xmlns' || a.name.startsWith('xmlns:')) continue
     if (!svgAttrOk(a.name, a.value)) continue
@@ -173,7 +213,7 @@ function copySvg(src: SVGElement, c: CopyCtx): SVGElement {
   if (src.localName === 'text' || src.localName === 'tspan') c.families.add(cs.fontFamily)
   for (const n of Array.from(src.childNodes)) {
     if (n.nodeType === Node.TEXT_NODE) out.appendChild(document.createTextNode(n.nodeValue ?? ''))
-    else if (n instanceof SVGElement && n.localName !== 'script' && n.localName !== 'foreignObject') out.appendChild(copySvg(n, c))
+    else if (n instanceof SVGElement && !SVG_DROP.test(n.localName) && !c.hidden(n)) out.appendChild(copySvg(n, c))
   }
   return out
 }
@@ -181,17 +221,28 @@ function copySvg(src: SVGElement, c: CopyCtx): SVGElement {
 /** An HTML subtree, rebuilt with inline computed styles. */
 function copyHtml(src: Element, c: CopyCtx, parent: CSSStyleDeclaration | Map<string, string> | null): Node | null {
   if (src instanceof SVGSVGElement) {
+    if (c.hidden(src)) return null
     const svg = copySvg(src, c)
     const r = src.getBoundingClientRect()
     svg.setAttribute('width', String(r.width))
     svg.setAttribute('height', String(r.height))
     const cs = getComputedStyle(src)
-    svg.setAttribute('style', `display:${cs.display === 'inline' ? 'inline-block' : cs.display};vertical-align:${cs.verticalAlign};color:${cs.color};margin:${cs.margin}`)
+    // its PLACE as well as its box: a gallery card's generated cover is an
+    // absolutely positioned <svg> under the card's letter, and dropped into
+    // the flow it shoved the letter to the card's edge
+    let place = `display:${cs.display === 'inline' ? 'inline-block' : cs.display};vertical-align:${cs.verticalAlign};color:${cs.color};margin:${cs.margin}`
+    if (cs.position !== 'static') {
+      place += `;position:${cs.position};top:${cs.top};right:${cs.right};bottom:${cs.bottom};left:${cs.left}`
+      if (cs.zIndex !== 'auto') place += `;z-index:${cs.zIndex}`
+    }
+    if (cs.opacity !== '1') place += `;opacity:${cs.opacity}`
+    svg.setAttribute('style', place)
     return svg
   }
   if (!(src instanceof HTMLElement)) return null
   const tag = src.localName
   if (tag === 'script' || tag === 'style' || tag === 'template' || tag === 'iframe' || tag === 'object' || tag === 'embed') return null
+  if (c.hidden(src)) return null
   const cs = getComputedStyle(src)
   if (cs.display === 'none') return null
   // a player is a still in a picture
@@ -326,6 +377,7 @@ export async function drawBlocks(doc: SpacesDoc, pageId: string, ids: string[], 
   host.appendChild(art)
   document.body.appendChild(host)
   const defaults = new Defaults()
+  const hidden = printHidden()
   const root = document.documentElement
   const theme = root.dataset.theme
   const scheme = root.style.colorScheme
@@ -341,7 +393,7 @@ export async function drawBlocks(doc: SpacesDoc, pageId: string, ids: string[], 
       const el = host.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
       if (!el) continue
       const widened = unscroll(el, host)
-      const d = drawOne(el, doc, pageId, defaults, opts, widened)
+      const d = drawOne(el, doc, pageId, defaults, hidden, opts, widened)
       if (d) out.set(blockId, d)
     }
     return out
@@ -356,10 +408,10 @@ export async function drawBlocks(doc: SpacesDoc, pageId: string, ids: string[], 
   }
 }
 
-function drawOne(el: HTMLElement, doc: SpacesDoc, pageId: string, defaults: Defaults, opts: DrawOpts, widened = false): Drawing | null {
+function drawOne(el: HTMLElement, doc: SpacesDoc, pageId: string, defaults: Defaults, hidden: (el: Element) => boolean, opts: DrawOpts, widened = false): Drawing | null {
   {
     const ground = groundOf(el)
-    const c: CopyCtx = { defaults, families: new Set() }
+    const c: CopyCtx = { defaults, families: new Set(), hidden }
     const title = opts.title ? `<title>${escXml(opts.title)}</title>` : ''
 
     const sole = opts.vector !== false ? soleSvg(el) : null

@@ -77,6 +77,14 @@ function testDoc(base) {
         b('xg', 'view', { html: 'Plan', layout: 'gantt', source: { under: 'xt' } }),
       ],
     },
+    // a separate page, so the page exports above keep their own count of drawings
+    {
+      id: 'xp', title: 'Pictures test',
+      blocks: [
+        b('xy', 'view', { html: 'Shelf', layout: 'gallery', source: { under: 'xt' } }),
+        b('xc', 'view', { html: 'Dates', layout: 'calendar', source: { under: 'xt' } }),
+      ],
+    },
     issue('xt-a', 'Alpha task', 'todo', '2026-03-02', '2026-03-09'),
     issue('xt-b', 'Beta task', 'doing', '2026-03-05', '2026-03-20'),
     issue('xt-c', 'Gamma task', 'done', '2026-03-01', '2026-03-04'),
@@ -233,6 +241,43 @@ try {
       ok(gpx.w > 400 && gpx.differ > 200, `the timeline as PNG: ${gpx.w}×${gpx.h}, ${gpx.differ} sampled pixels drawn`)
     })
 
+    // ——— a gallery and a calendar as SVG, the copy measured where it lands ———
+    if (scheme === 'light') await section('a gallery and a calendar as SVG', async () => {
+      await page.locator('.sp-treelink', { hasText: 'Pictures test' }).first().click()
+      await page.locator('.sp-main [data-block-id="xy"] .sp-gcard').first().waitFor({ state: 'visible' })
+      await openBlockMenu(page, 'xy')
+      const gal = await download(page, async () => (await menuRow(page, 'Export as SVG', 'a gallery\'s ⋯')).click())
+      await openBlockMenu(page, 'xc')
+      const cal = await download(page, async () => (await menuRow(page, 'Export as SVG', 'a calendar\'s ⋯')).click())
+      const viewer = await context.newPage()
+      // a gallery card with no cover draws its own figure UNDER the page's
+      // letter: in the picture the figure must fill the card's picture slot and
+      // the letter sit at its centre, as on screen — read from the laid-out SVG
+      await viewer.goto(pathToFileURL(gal.file).href)
+      const cards = await viewer.evaluate(() => {
+        const out = []
+        for (const svg of document.querySelectorAll('foreignObject svg')) {
+          const shot = svg.parentElement
+          const s = shot.getBoundingClientRect(), g = svg.getBoundingClientRect()
+          const letter = [...shot.children].find((n) => n !== svg && /^\S{1,2}$/.test(n.textContent.trim()))
+          const l = letter?.getBoundingClientRect()
+          out.push({ fill: Math.abs(g.width - s.width) <= 2 && Math.abs(g.height - s.height) <= 2, centred: !!l && Math.abs((l.left + l.width / 2) - (s.left + s.width / 2)) <= 4 })
+        }
+        return out
+      })
+      ok(cards.length === 3 && cards.every((c) => c.fill && c.centred),
+        `a gallery's SVG: each generated cover fills its card's picture slot with the letter centred over it (${cards.map((c) => `${c.fill ? 'fills' : 'SHRUNK'}/${c.centred ? 'centred' : 'OFF-CENTRE'}`).join(', ')})`)
+      // what paper does not carry a picture does not: the month arrows and the
+      // Today button are print-hidden controls, and they stay out
+      await viewer.goto(pathToFileURL(cal.file).href)
+      const calText = await viewer.evaluate(() => document.querySelector('foreignObject')?.textContent ?? '')
+      ok(/2026/.test(calText) && !/[‹›]/.test(calText) && !/Today/.test(calText),
+        `a calendar's SVG keeps its month and drops the controls paper drops (arrows: ${/[‹›]/.test(calText) ? 'PRESENT' : 'none'}, Today button: ${/Today/.test(calText) ? 'PRESENT' : 'none'})`)
+      await viewer.close()
+      await page.locator('.sp-treelink', { hasText: 'Export test' }).first().click()
+      await page.locator('.sp-main [data-block-id="xv"] .sp-col').first().waitFor({ state: 'visible' })
+    })
+
     // ——— the page as HTML ———
     await section('the page as HTML', async () => {
       await saveMenuRow(page, 'Export page as HTML…')
@@ -277,6 +322,20 @@ try {
       const figBuf = Buffer.from(fig.slice(fig.indexOf(',') + 1), 'base64')
       const figPx = await pixels(page, figBuf, fig.slice(5, fig.indexOf(';')))
       ok(figPx.luma > 200 && figPx.differ > 100, `a page export draws its board in the light palette even in a ${scheme} app (ground luma ${Math.round(figPx.luma)})`)
+      // a drawing wider than the column keeps its own size on screen and
+      // scrolls, as the board does in the app; on paper it is fitted to the page
+      const fit = async () => reader.evaluate(() => {
+        const img = document.querySelector('[id] img.drawn, .fig img.drawn')
+        const fig = img.closest('.fig'), col = img.closest('article').getBoundingClientRect().width
+        return { shown: Math.round(img.getBoundingClientRect().width), own: +img.getAttribute('width'), col: Math.round(col), scrolls: fig.scrollWidth > fig.clientWidth + 1 }
+      })
+      const scr = await fit()
+      ok(scr.own > scr.col && Math.abs(scr.shown - scr.own) <= 1 && scr.scrolls,
+        `on screen the wide board is drawn at its own size and scrolls (${scr.shown}px of its ${scr.own}px in a ${scr.col}px column)`)
+      await reader.emulateMedia({ media: 'print' })
+      const prn = await fit()
+      ok(prn.shown <= prn.col + 1 && !prn.scrolls, `on paper it is fitted to the page (${prn.shown}px in ${prn.col}px)`)
+      await reader.emulateMedia({ media: 'screen' })
       if (SHOTS) {
         await reader.setViewportSize({ width: 1100, height: 1400 })
         await reader.screenshot({ path: join(SHOTS, `export-html-${scheme}.png`) })

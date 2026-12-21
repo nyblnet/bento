@@ -147,6 +147,10 @@ function fontFaces(doc: SpacesDoc, designs: Design[]): string {
   return out.join('\n')
 }
 
+// A DRAWING KEEPS ITS OWN SIZE ON SCREEN and scrolls sideways when it is wider
+// than the column, as the board does in the app: a six-lane board fitted into a
+// 1040px column had its card titles at seven pixels. On paper it is fitted to
+// the page, because paper does not scroll.
 const SHEET = `
 *{box-sizing:border-box}
 body{--paper:var(--l-paper);--ink:var(--l-ink);--muted:var(--l-muted);--rule:var(--l-rule);--soft:var(--l-soft);--accent:var(--l-accent);--accent-ink:var(--l-accent-ink);--mark:var(--l-mark);--tone-note:var(--l-tone-note);--tone-tip:var(--l-tone-tip);--tone-important:var(--l-tone-important);--tone-warning:var(--l-tone-warning);--tone-caution:var(--l-tone-caution);
@@ -207,8 +211,9 @@ th,td{border:1px solid var(--rule);padding:6px 10px;text-align:start;vertical-al
 th{background:var(--soft);font-family:var(--f-label);font-weight:600}
 .view>.caption,.figtitle{font:700 .95em/1.4 var(--f-label);margin:.9em 0 .4em;display:flex;gap:.5em;align-items:baseline}
 .view>.caption .count{font-weight:500;color:var(--muted);font-size:.9em}
-.fig{margin:1em 0;break-inside:avoid}
+.fig{margin:1em 0;break-inside:avoid;overflow-x:auto}
 .fig img,figure img{display:block;max-width:100%;height:auto;border-radius:calc(var(--radius) * .8)}
+.fig img.drawn{max-width:none}
 figure{margin:1em 0;break-inside:avoid}
 figcaption{font-size:.86em;color:var(--muted);margin-top:6px}
 .missing{display:block;padding:12px 14px;border:1px dashed var(--rule);border-radius:var(--radius);color:var(--muted);font-size:.9em}
@@ -234,6 +239,8 @@ body,.page{background:#fff}
 .foot{display:none}
 a{text-decoration-color:currentColor}
 pre,table,figure,.fig,.callout,.card{break-inside:avoid}
+.fig{overflow:visible}
+.fig img.drawn{max-width:100%}
 }`
 
 // ---- the writer ---------------------------------------------------------------
@@ -474,7 +481,11 @@ function figure(n: BlockNode, c: Ctx): string {
   if (drawn) {
     c.pictures++
     const alt = title || (b.type === 'chart' ? t('Chart') : b.type === 'canvas' ? t('Canvas') : t('Issues'))
-    return `<div class="fig"${id}>${picture(drawn, alt, undefined, 'drawn')}</div>`
+    // a drawing copied from the page's HTML (a board, a calendar) carries its
+    // own heading; a native SVG (a timeline, a workload, a chart) is the plot
+    // alone, so its name is written above it as the page shows it
+    const cap = drawn.mime === 'image/svg+xml' && title ? `<p class="figtitle">${escText(title)}</p>` : ''
+    return `<div class="fig"${id}>${cap}${picture(drawn, alt, undefined, 'drawn')}</div>`
   }
   if (b.type === 'view') {
     const v = viewTable(c.doc, b, t('Untitled'))
