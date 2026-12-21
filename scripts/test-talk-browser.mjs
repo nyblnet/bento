@@ -86,7 +86,9 @@
 //      moves for both, a multiple choice keeps several; their own vote is
 //      marked and each option's tip names who chose it. A hostile option is
 //      text. A view-only copy shows the results and cannot vote, and the
-//      Markdown export carries the results.
+//      Markdown export carries the results. A keyboard vote keeps the focus
+//      on its option, a thread's composer takes `/poll`, and a poll edited
+//      back to its question is still marked edited.
 //
 // Mutation for 18, applied by hand and judged by exit code: in
 // talk/src/docclass.ts drop 'votes' from DOC_MAPS → "two people voting at the
@@ -1739,6 +1741,30 @@ try {
     const md = await a.evaluate(() => window.bento.markdown())
     ok(md.includes('Poll: Lunch?\n\n- Pizza: 0 votes\n- Sushi: 1 vote\n- Tacos: 0 votes\n\n1 person voted') && md.includes('Poll (several choices): Which days?'),
       'Export as Markdown writes each poll with its results')
+
+    // the keyboard: a vote repaints the row, and the focus follows the option
+    await opt(a, days, 1).focus()
+    await a.keyboard.press('Space')
+    await a.waitForTimeout(100)
+    const foc = await a.evaluate(() => { const f = document.activeElement; return f && { opt: f.dataset.option, msg: f.closest('.tk-msg')?.dataset.id, mine: f.classList.contains('mine'), live: f.isConnected } })
+    ok(foc?.opt === '1' && foc.msg === days && foc.mine && await counts(a, days) === '1,1,1',
+      `voting from the keyboard leaves the focus on the option just pressed, in the repainted card (${JSON.stringify(foc)})`)
+    // the thread pane's composer takes the command too
+    const tRoot = await a.evaluate(() => { const r = window.bento.post('thread root 18'); window.bento.post('first reply 18', undefined, r); return r })
+    await a.click(`#tkList .tk-msg[data-id="${tRoot}"] .tk-thread-link`)
+    await a.waitForSelector('#tkThreadInput', { state: 'visible' })
+    await a.fill('#tkThreadInput', '/poll In the thread? | yes | no')
+    await a.press('#tkThreadInput', 'Enter')
+    await a.waitForSelector('#tkThreadList .tk-poll', { timeout: 4000 }).catch(() => {})
+    const tp = await a.evaluate(() => { const m = window.bento.doc.channels[0].messages.at(-1); return { re: m.re, q: m.poll?.q, n: m.poll?.options.length } }, tRoot)
+    ok(tp.re === tRoot && tp.q === 'In the thread?' && tp.n === 2 && await a.$$eval('#tkThreadList .tk-poll', (n) => n.length) === 1 && await a.inputValue('#tkThreadInput') === '',
+      `/poll in a thread's composer posts the poll as a reply in that thread, and the composer empties (${JSON.stringify(tp)})`)
+    // an edit back to the question still says the message was edited
+    const eq = await a.evaluate(() => window.bento.poll('Edit me?', ['a', 'b']))
+    await a.evaluate((id) => { window.bento.edit(id, 'changed'); window.bento.edit(id, 'Edit me?') }, eq)
+    await a.waitForTimeout(100)
+    const er = await a.$eval(`#tkList .tk-msg[data-id="${eq}"]`, (n) => ({ text: !!n.querySelector('.tk-text'), edited: !!n.querySelector('.tk-poll-head .tk-edited') }))
+    ok(!er.text && er.edited, `a poll edited back to its question shows the question once and still marks it edited (${JSON.stringify(er)})`)
     await ac.close(); await bc.close(); await vc.close()
   }
 } finally {

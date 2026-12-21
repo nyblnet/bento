@@ -64,6 +64,8 @@ export function pollCard(doc: TalkDoc, m: Message, ctx: CardContext): HTMLElemen
   const icon = el('span', 'tk-poll-icon')
   icon.innerHTML = ICON // a constant
   head.append(icon, el('span', 'tk-poll-kind', r.poll.multi ? t('Poll · choose any') : t('Poll · choose one')))
+  // an edit back to the question hides the row's text, and with it the mark
+  if (m.edited && textIsQuestion(m)) head.appendChild(el('span', 'tk-edited', t('(edited)')))
   card.appendChild(head)
   card.appendChild(el('div', 'tk-poll-q', r.poll.q))
 
@@ -84,7 +86,18 @@ export function pollCard(doc: TalkDoc, m: Message, ctx: CardContext): HTMLElemen
     const names = o.by.map(ctx.nameOf)
     b.title = names.length ? names.join(', ') : t('No votes yet')
     b.setAttribute('aria-label', t('{option}: {n} vote(s)', { option: o.text, n: o.by.length }) + (mine ? ' · ' + t('your vote') : ''))
-    b.onclick = () => ctx.vote(i)
+    b.onclick = () => {
+      // the vote repaints the row, so the button pressed is replaced: give the
+      // focus to its successor, or a keyboard voter is thrown to the page
+      const row = b.closest<HTMLElement>('.tk-msg')
+      const list = row?.parentElement
+      const kept = document.activeElement === b
+      ctx.vote(i)
+      if (!kept || b.isConnected || !row || !list) return
+      for (const r of list.querySelectorAll<HTMLElement>(':scope > .tk-msg')) {
+        if (r.dataset.id === row.dataset.id) r.querySelector<HTMLElement>(`.tk-poll-opt[data-option="${i}"]`)?.focus()
+      }
+    }
     card.appendChild(b)
   })
   card.appendChild(el('div', 'tk-poll-foot', r.voters === 1 ? t('1 person voted') : t('{n} people voted', { n: r.voters })))
