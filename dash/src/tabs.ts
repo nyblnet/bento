@@ -287,6 +287,39 @@ export function moveSheetPatches(doc: DashDoc, id: string, dest: number): Patch[
   return [{ op: 'reorderSheets', order }]
 }
 
+/**
+ * The sheets the strip shows, in document order: every sheet but a table
+ * placed on a grid (it is drawn inside its grid, docs/dash-unified.md),
+ * except the one on screen, whose tab shows while it is open.
+ */
+export function stripIds(doc: DashDoc, current: string | null | undefined): string[] {
+  return doc.sheets.filter((s) => s.id === current || isTab(doc, s)).map((s) => s.id)
+}
+
+/**
+ * A move made in the STRIP, as a move in `doc.sheets`.
+ *
+ * `gap` counts gaps between the tabs ON SCREEN (`shown`, from `stripIds`), and
+ * `doc.sheets` also holds the placed tables the strip leaves out — so a
+ * document index read off the strip lands the tab in the wrong place, or
+ * swaps it with a sheet nobody can see and the drag visibly does nothing. The
+ * sheet goes immediately before the shown tab it was dropped in front of (or
+ * after the last shown tab); hidden sheets keep their places. A move that
+ * leaves the strip's order unchanged writes nothing.
+ */
+export function stripMovePatches(doc: DashDoc, id: string, shown: readonly string[], gap: number): Patch[] {
+  const from = shown.indexOf(id)
+  if (from < 0) return []
+  const rest = shown.filter((x) => x !== id)
+  const k = Math.max(0, Math.min(dropIndex(from, gap), rest.length))
+  if (k === from) return []
+  const order = doc.sheets.map((s) => s.id).filter((x) => x !== id)
+  const at = k < rest.length ? order.indexOf(rest[k]) : order.indexOf(rest[rest.length - 1]) + 1
+  if (at < 0) return []
+  order.splice(at, 0, id)
+  return order.every((x, i) => x === doc.sheets[i]?.id) ? [] : [{ op: 'reorderSheets', order }]
+}
+
 /** Move one place left or right. What the context menu offers when there is no
  *  mouse to drag with — a touch screen has no drag gesture that does not fight
  *  the strip's own scrolling. */
@@ -793,10 +826,8 @@ export function mountTabs(host: TabsHost): Tabs {
     // A table PLACED on a grid is not a tab — it is drawn inside its grid
     // (docs/dash-unified.md). It stays reachable: the ☰ list opens it as its
     // own sheet, and while it is the sheet on screen its tab shows here.
-    for (const sheet of store.doc.sheets) {
-      if (sheet.id !== cur && !isTab(store.doc, sheet)) continue
-      strip.appendChild(tabEl(sheet, sheet.id === cur))
-    }
+    const byId = new Map(store.doc.sheets.map((s) => [s.id, s] as const))
+    for (const id of stripIds(store.doc, cur)) strip.appendChild(tabEl(byId.get(id)!, id === cur))
     scrollActiveIntoView()
   }
 
@@ -1061,8 +1092,13 @@ export function mountTabs(host: TabsHost): Tabs {
       // been rebuilt underneath it, so without this the click would land on
       // whatever node took the pressed tab's place.
       suppressClick = true
-      const from = store.doc.sheets.findIndex((s) => s.id === id)
-      commit(moveSheetPatches(store.doc, id, dropIndex(from, gapAt(e.clientX))))
+      // …but only THAT click. When the press and the release land on different
+      // nodes (the strip was rebuilt under the drag) no click comes at all, and
+      // a flag left standing swallowed the reader's next real click on a tab.
+      // The click, when there is one, is dispatched in this same task.
+      setTimeout(() => { suppressClick = false }, 0)
+      // counted in the STRIP, which leaves placed tables out (`stripMovePatches`)
+      commit(stripMovePatches(store.doc, id, stripIds(store.doc, showing()), gapAt(e.clientX)))
       // A DRAGGED TAB BECOMES THE OPEN ONE, which is what Excel and Sheets both
       // do (they select on the press that starts the drag). Without it you can
       // move a sheet you cannot see, and the strip has no reason to scroll the
@@ -1147,7 +1183,9 @@ export function mountTabs(host: TabsHost): Tabs {
       menuNote(menu, t('This workbook is open read-only, so its sheets cannot be changed.'))
       return
     }
-    const at = store.doc.sheets.findIndex((s) => s.id === sheet.id)
+    // Left and right as the STRIP reads them: a placed table has no tab to swap with.
+    const shown = stripIds(store.doc, showing())
+    const at = shown.indexOf(sheet.id)
     // NEVER DISABLED. Every sheet has a name and every sheet has a tab to draw
     // the rename box on, including the kinds the grid cannot open.
     menuItem(menu, t('Rename'), () => startRename(el, sheet))
@@ -1160,13 +1198,13 @@ export function mountTabs(host: TabsHost): Tabs {
     })
     sep(menu)
     menuItem(menu, t('Move left'), () => {
-      commit(nudgeSheetPatches(store.doc, sheet.id, -1))
+      commit(stripMovePatches(store.doc, sheet.id, shown, at - 1))
       refresh(true)
     }, at <= 0)
     menuItem(menu, t('Move right'), () => {
-      commit(nudgeSheetPatches(store.doc, sheet.id, 1))
+      commit(stripMovePatches(store.doc, sheet.id, shown, at + 2))
       refresh(true)
-    }, at < 0 || at >= store.doc.sheets.length - 1)
+    }, at < 0 || at >= shown.length - 1)
     sep(menu)
     menuItem(menu, t('Delete'), () => removeSheet(sheet))
   }
