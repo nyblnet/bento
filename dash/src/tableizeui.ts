@@ -76,9 +76,9 @@ export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, 
 }
 
 /**
- * Insert ▸ Table and ⌘T. Over cells that hold something: Format as table, with
- * Excel's header question. Over empty cells: a new empty table
- * (placedui.ts), as Excel makes one from an empty range.
+ * Insert ▸ Table and ⌘T. Over a block of two or more rows: Format as table,
+ * with Excel's header question. Over empty cells or a single row: a new empty
+ * table (placedui.ts), as Excel makes one from an empty range.
  */
 export function formatOrInsertTable(host: TableizeHost): void {
   const { store, grid, say } = host
@@ -90,9 +90,12 @@ export function formatOrInsertTable(host: TableizeHost): void {
   // Inside a table already: Excel refuses with the overlap sentence.
   if (placedHit(placedList(doc, cv.id), b.top, b.left)) { say(refusalText('overlap')); return }
   const box = tableBox(doc, cv, b)
-  if (!box) { insertTableFromSelection(store, grid, say); return }
   const v = viewOf(doc, cv)
-  const used = trimBox(v, box) ?? box
+  const used = box && trimBox(v, box)
+  // Nothing to make a table OF — empty cells, or one row, which has no data
+  // under a header — places a new empty table instead (placedui.ts), which
+  // asks before hiding a filled cell, as it always has.
+  if (!box || !used || used.bottom === used.top) { insertTableFromSelection(store, grid, say); return }
   let header = detectHeader(v, used).header
   const d = openDialog(t('Create table'))
   const go = () => {

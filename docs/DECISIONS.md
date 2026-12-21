@@ -18721,8 +18721,9 @@ placed-table rendering):
 - **A selection touching a placed table is refused** with Excel's sentence ("A table can’t overlap another
   table."), judged on the selection as made, before trimming.
 - **Names:** `newTableName` (Table1, Table2…), the same minter as Insert ▸ Table.
-- **⌘T / ctrl+T and ctrl+L** are `formatTable` in the key map; over empty cells the gesture falls through to
-  Insert ▸ Table's new empty table, as Excel makes one from an empty range.
+- **⌘T / ctrl+T and ctrl+L** are `formatTable` in the key map, and Insert ▸ Table is the same gesture. Over a block
+  of two or more rows it is Format as table; over empty cells or a single row it falls through to Insert ▸ Table's
+  new empty table (which asks before hiding a filled cell), as Excel makes one from an empty range.
 - **Convert to range** lives on the placed table's name tab (right-click / menu key), behind Excel's confirm, and
   writes the header row back (bold) with every formula naming the table rewritten.
 - **Known sync gap, not settled here:** a new or removed sheet (`setSheet`) reaches peers only as a whole-state

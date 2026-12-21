@@ -435,8 +435,9 @@ The version that came out of watching somebody use 0.2.0.
   included, every formula naming the table rewritten to the cells it meant,
   again in one undo step. A range touching another table is refused with
   Excel's message. A structured reference such as `Sales[Amount]` can now be
-  typed into a cell (it was refused as a stray bracket). In a browser tab ⌘T
-  stays the browser's; the toolbar's Table button does the same thing.
+  typed into a cell (it was refused as a stray bracket). Over empty cells or a
+  single row, Insert ▸ Table still places a new empty table. In a browser tab
+  ⌘T stays the browser's; the toolbar's Table button does the same thing.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 
