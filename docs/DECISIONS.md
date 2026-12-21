@@ -19710,3 +19710,24 @@ addition and two parts are choices a parallel branch could contradict.
   was made; the new selection is not announced over it.
 
 Guarded by section AL of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw integration (throwaway branch): how the in-flight branches compose
+
+Provisional, recorded on `claude/draw-integration` only so the branches can settle it.
+
+- **One key list.** Every feature's chord is a command in `commands.ts` (or a
+  command a feature module hands to `wireCommands({ extra })`): ink's P/M/X/
+  Shift+V, Auto-layout's Shift+L, Present's F5/Mod+Enter/Shift+F5, Find's
+  Mod+F, the minimap's Alt+Shift+M, the library's Alt+L/Alt+Shift+L, the dot
+  vote's Shift+D, the timer's Shift+T, keyboard connecting's Shift+C and I, the
+  comment's Shift+C. Keys that depend on a mode stay with their mode
+  (quick-connect's Mod/Alt+arrow, the mind map's Tab/Enter, the vote and
+  link modes' Enter/Escape), listed on the sheet as GESTURES where shown.
+- **Shift+C is chosen by two branches** (draw-comments, draw-keyboard-connect).
+  Here: with one connectable shape selected it connects; otherwise it starts a
+  comment. One of the two branches should take another key.
+- **`comments` syncs per comment id** (DOC_MAPS) and `library` as one content
+  value; test-draw-sync's frozen lists name both.
+- **`shapeMarkup`'s third argument** was given two meanings (images: the asset
+  lookup; workshop: options). Here a function is the lookup and an object the
+  options; the two branches should agree on one signature.

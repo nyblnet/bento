@@ -817,7 +817,9 @@ H('style presets: fill styles, the Sketch look, sizes');
         const xml = shapeMarkup(shape({ id: `k-${kind}`, kind, look: 'sketch', fillStyle, dash, w: 150, h: 90 }), estimate);
         const v = verdict(xml);
         const hand = paths(xml).filter((e) => e.attrs.fill === 'none' && e.attrs.stroke !== 'none').length;
-        if (v || (KINDS[kind].sw > 0 && hand < 2)) kindsBad ||= `${kind}/${fillStyle}/${dash}: ${v ?? `${hand} hand-drawn passes`}`;
+        // (integration) a freehand stroke (draw-ink) is its own line, drawn once
+        // with no outline to sketch; it is still checked for safety (v)
+        if (v || (KINDS[kind].sw > 0 && kind !== 'ink' && hand < 2)) kindsBad ||= `${kind}/${fillStyle}/${dash}: ${v ?? `${hand} hand-drawn passes`}`;
       }
     }
   }

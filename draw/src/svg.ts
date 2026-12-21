@@ -474,7 +474,11 @@ export function voteBadge(s: Shape, me?: string): string {
  * for hit testing is added: that is done from the model, not from the DOM.
  * `asset` resolves a picture's key (absent: pictures are drawn as frames).
  */
-export function shapeMarkup(s0: Shape, measure: Measure, asset?: AssetHref, opts: ShapeOpts = {}): string {
+export function shapeMarkup(s0: Shape, measure: Measure, assetOrOpts?: AssetHref | ShapeOpts, more: ShapeOpts = {}): string {
+  // (integration) draw-images added `asset` and draw-workshop `opts` as the
+  // same third argument: a function is the asset lookup, an object the opts
+  const asset = typeof assetOrOpts === 'function' ? assetOrOpts : undefined
+  const opts = typeof assetOrOpts === 'object' && assetOrOpts ? assetOrOpts : more
   const s = sane(s0)
   if (s.kind === 'image') return imageMarkup(s, asset, measure)
   const kind = kindOf(s.kind)

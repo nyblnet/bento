@@ -91,6 +91,10 @@ export const DRAWIO_KINDS: Readonly<Record<string, { style: string; back: string
   text: { style: 'text;', back: 'text' },
   // the title above the box, at its left, as the canvas draws it
   frame: { style: 'rounded=1;arcSize=6;absoluteArcSize=1;labelPosition=center;verticalLabelPosition=top;verticalAlign=bottom;', back: 'round' },
+  // (integration) kinds from draw-ink and draw-images: draw.io gets their box,
+  // named so this reader takes the kind back
+  ink: { style: 'rounded=0;fillColor=none;', back: 'rect' },
+  image: { style: 'rounded=0;', back: 'rect' },
 }
 
 /** How each tip is written, and what an end with none is called. */
