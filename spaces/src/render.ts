@@ -1845,6 +1845,9 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
             cell.className = 'sp-view-cell'
             cell.title = t('Change {field}', { field: f.label })
             cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
+            // an address is capped and may end in an ellipsis (styles.css), so
+            // its tooltip is the whole of it; the name stays the control's
+            if (isLinkType(f.vt) && typeof v === 'string' && v) cell.title = v
             fill(cell, f, v)
           }
           const open = isLinkType(f.vt) ? openMark(f, v) : null

@@ -18703,7 +18703,10 @@ and its mutant rig.
   into `doc.fields` as options would be a second copy of what `true` means.
 - **Links are an allowlist rebuilt at render.** A url opens only if it passes `externalHref` (http, https, mailto)
   and parses as a URL. An email becomes `mailto:` only after validation, and a phone becomes `tel:` plus its digits
-  only. A stored value is never trusted as an href: `javascript:` in any spelling is drawn as text. Entry (the
+  only. A stored value is never trusted as an href: `javascript:` in any spelling is drawn as text, and so is an
+  address holding whitespace, a control or an invisible formatting character (bidi overrides and isolates,
+  zero-width characters, the soft hyphen), because the link text is the value and those make it read as one
+  address while opening another. Entry (the
   picker, `setField`, `newIssue`) refuses a value of the wrong shape. Unlike an unknown select option, nothing a
   newer build wrote is at stake in an argument.
 - **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and

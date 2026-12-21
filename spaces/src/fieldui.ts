@@ -35,24 +35,72 @@ export function fieldTypeIcon(vt: FieldType | string | undefined): IconName {
  * A REAL checkbox for a field value.
  *
  * An `<input type="checkbox">` rather than a drawn one, so the platform's
- * own semantics (role, state, Space to toggle, forced-colours) come free. It is
- * DISABLED where nothing may change it — a reader, a printout, a locked space —
- * which is also what tells assistive tech it is a fact, not a control.
+ * own semantics (role, state, Space to toggle, forced-colours) come free.
  *
- * The click is NOT handled here. The editor owns the writer: it cancels the
- * native toggle and commits the new value through the store, so one click is
- * one commit and one undo step, and the box then repaints from the document.
+ * Where nothing may change it — a reader, a printout, a locked space — it is
+ * READ-ONLY rather than disabled: `aria-readonly`, and a click that does
+ * nothing. A disabled box is the platform's "not available", which Chromium
+ * draws washed out — a ticked box in the reading view read as a pale grey
+ * smudge beside the ink of every to-do on the same page. A fact should read
+ * at full strength.
+ *
+ * The click is NOT handled here when it is editable. The editor owns the
+ * writer: it cancels the native toggle and commits the new value through the
+ * store, so one click is one commit and one undo step, and the box then
+ * repaints from the document.
  */
 export function checkBox(f: FieldSpec, value: unknown, editable: boolean, cls: string): HTMLInputElement {
   const box = document.createElement('input')
   box.type = 'checkbox'
   box.className = `sp-fcheck ${cls}`
   box.checked = isChecked(value)
-  box.disabled = !editable
   const name = typeof f.label === 'string' && f.label ? f.label : String(f.key ?? '')
   box.setAttribute('aria-label', name)
-  if (editable) box.title = box.checked ? t('Uncheck {field}', { field: name }) : t('Check {field}', { field: name })
+  if (editable) {
+    box.title = box.checked ? t('Uncheck {field}', { field: name }) : t('Check {field}', { field: name })
+  } else {
+    box.classList.add('sp-fcheck-ro')
+    box.setAttribute('aria-readonly', 'true')
+    // the native toggle, from a click, a label's click or Space, is cancelled:
+    // what the box shows is what the document says, and nothing else
+    box.addEventListener('click', (e) => e.preventDefault())
+  }
   return box
+}
+
+/**
+ * Where a box is, in words that survive a repaint.
+ *
+ * Ticking a box repaints the page, so the element that had focus is gone the
+ * moment the value is written — and a keyboard user who pressed Space was
+ * left on <body>, where the next Space scrolls the page instead of unticking
+ * the box. The address is the same attributes the editor wires by (a cell's
+ * page and field, a card's prop block, a header field's block), inside the
+ * same view, so the focus lands on the SAME box after the paint, even when the
+ * card it sits on has just moved to the other column.
+ */
+function boxAddress(box: HTMLElement): string {
+  const q = (v: string) => `"${CSS.escape(v)}"`
+  const view = box.closest<HTMLElement>('.sp-view[data-block-id]')?.dataset.blockId
+  const scope = view ? `.sp-view[data-block-id=${q(view)}] ` : ''
+  const d = box.dataset
+  if (d.cellPage && d.cellField) {
+    return `${scope}input.sp-fcheck[data-cell-page=${q(d.cellPage)}][data-cell-field=${q(d.cellField)}]`
+  }
+  if (d.setField) return `${scope}input.sp-fcheck[data-set-field=${q(d.setField)}]`
+  const block = box.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+  if (d.editField !== undefined && block) return `[data-block-id=${q(block)}] input.sp-fcheck[data-edit-field]`
+  return ''
+}
+
+/**
+ * Run a box's write, and put the focus back on that box afterwards if it had
+ * it. `root` is where the repainted page lives.
+ */
+export function keepFocus(box: HTMLElement, root: ParentNode, write: () => void): void {
+  const sel = document.activeElement === box ? boxAddress(box) : ''
+  write()
+  if (sel) root.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true })
 }
 
 /**
@@ -63,7 +111,7 @@ export function checkBox(f: FieldSpec, value: unknown, editable: boolean, cls: s
  */
 export function checkChip(f: FieldSpec, value: unknown, editable: boolean, attrs: Record<string, string>): HTMLElement {
   const chip = document.createElement('label')
-  chip.className = 'sp-issue-chip sp-issue-check' + (editable ? ' sp-live' : '')
+  chip.className = 'sp-issue-chip sp-issue-check' + (editable ? ' sp-fcheck-live' : '')
   const box = checkBox(f, value, editable, '')
   for (const k of Object.keys(attrs)) box.dataset[k] = attrs[k]
   chip.append(box, document.createTextNode(typeof f.label === 'string' && f.label ? f.label : String(f.key ?? '')))

@@ -182,6 +182,65 @@ try {
       ok(Math.abs(await colX() - x0) < 2, 'and the card is back in Checked')
 
     })
+    // ---- 1d. the keyboard: Space ticks, and the focus STAYS on the box ------
+    // A toggle repaints the page. Before the fix the focus fell to <body>, so
+    // the second Space scrolled the page instead of unticking the box.
+    await step('1d. Space toggles, and the focus stays on the box', async () => {
+      const cellBox = 'input.sp-view-check[data-cell-page="i3"][data-cell-field="reviewed"]'
+      const before5 = await pagesJson(p)
+      await p.locator(cellBox).focus()
+      await p.keyboard.press('Space')
+      await p.waitForTimeout(150)
+      v = await valueOf(p, 'i3', 'reviewed')
+      ok(v?.value === true, `Space on the table's box ticks it (${JSON.stringify(v)})`)
+      ok(await p.evaluate((sel) => document.activeElement === document.querySelector(sel), cellBox),
+        'and the focus is on the SAME box after the repaint')
+      await p.keyboard.press('Space')
+      await p.waitForTimeout(150)
+      v = await valueOf(p, 'i3', 'reviewed')
+      ok(v?.value === false, `a second Space unticks it (${JSON.stringify(v)})`)
+      await undo(p); await undo(p)
+      ok(await pagesJson(p) === before5, 'two presses, two undo steps, back exactly')
+      const cardBox = '.sp-view[data-block-id="vb"] input.sp-fcheck[data-set-field="i1-reviewed"]'
+      await p.locator(cardBox).focus()
+      await p.keyboard.press('Space')
+      await p.waitForTimeout(150)
+      ok((await valueOf(p, 'i1', 'reviewed'))?.value === false, 'Space on a card\'s box unticks it')
+      ok(await p.evaluate((sel) => document.activeElement === document.querySelector(sel), cardBox),
+        'and the focus followed the card into the other column')
+      await undo(p)
+    })
+    // ---- 1e. a card's box is a CHIP like the others ---------------------------
+    await step('1e. a card\'s box is a chip like its neighbours', async () => {
+      const m = await p.evaluate(() => {
+        const card = document.querySelector('.sp-view[data-block-id="vb"] .sp-issue[data-issue="i1"]')
+        const box = card.querySelector('label.sp-issue-check')
+        // a plain chip of the card's own, set beside it for the measurement
+        // (this card's other values are not drawn as chips on a board)
+        const set = document.createElement('span')
+        set.className = 'sp-issue-chip'
+        set.textContent = 'Todo'
+        box.parentElement.append(set)
+        const cs = getComputedStyle(box)
+        const out = { fs: cs.fontSize, setFs: getComputedStyle(set).fontSize, h: box.getBoundingClientRect().height, setH: set.getBoundingClientRect().height }
+        set.remove()
+        return out
+      })
+      ok(m.fs === m.setFs, `the box's name is the card's chip type, not the bar's (${m.fs} vs ${m.setFs})`)
+      ok(Math.abs(m.h - m.setH) <= 2, `and the height of the chips beside it (${m.h} vs ${m.setH})`)
+    })
+    // ---- 1f. a long address does not squeeze the table ------------------------
+    await step('1f. a long address is capped in its cell', async () => {
+      const long = 'https://example.com/' + 'a-very-long-path-segment/'.repeat(8)
+      await p.evaluate((u) => window.bento.setField('i1', 'site', u), long)
+      await p.waitForTimeout(200)
+      const cell = p.locator('button[data-cell-page="i1"][data-cell-field="site"]')
+      const w = (await cell.boundingBox())?.width ?? 0
+      const fs = await cell.evaluate((n) => parseFloat(getComputedStyle(n).fontSize))
+      ok(w > 40 && w <= 15 * fs + 1, `the address cell stops at 15em and ends in an ellipsis (${Math.round(w)}px)`)
+      ok(await cell.getAttribute('title') === long, 'and its tooltip is the whole address')
+      await undo(p)
+    })
     // ---- 6. the filter form ---------------------------------------------------
     await step('6. the filter form', async () => {
       await clickCenter(p, '.sp-view[data-block-id="vt"] [data-view-filter]')
@@ -276,8 +335,15 @@ try {
       ok(await link.getAttribute('rel') === 'noopener noreferrer', 'with rel="noopener noreferrer"')
       ok(await p.locator('.sp-prop[data-field="mail"] a').getAttribute('href') === 'mailto:ana@example.com', 'an email opens as mailto:')
       ok(await p.locator('.sp-prop[data-field="tel"] a').getAttribute('href') === 'tel:+15550102000;ext=7', 'a phone dials as tel: digits, with its extension')
-      ok(await p.locator('.sp-prop[data-field="reviewed"] input[type=checkbox]').evaluate((n) => n.disabled && n.checked),
-        'and the box is a disabled, ticked checkbox')
+      // READ-ONLY, not disabled: a disabled box is drawn washed out, and a
+      // fact should read at full strength. Measured by what a click DOES.
+      const roBox = p.locator('.sp-prop[data-field="reviewed"] input[type=checkbox]')
+      ok(await roBox.evaluate((n) => n.checked && !n.disabled && n.getAttribute('aria-readonly') === 'true'),
+        'and the box is a ticked, READ-ONLY checkbox (aria-readonly, not the washed-out disabled one)')
+      const beforeRo = await pagesJson(p)
+      await clickCenter(p, '.sp-prop[data-field="reviewed"] input[type=checkbox]')
+      ok(await roBox.evaluate((n) => n.checked) && await pagesJson(p) === beforeRo,
+        'clicking it in the reading view changes nothing: still ticked, nothing written')
       if (SHOTS) await p.screenshot({ path: join(SHOTS, `reading-${theme}.png`), clip: { x: 0, y: 0, width: 1280, height: 360 } })
       await p.keyboard.press('Escape')
       await p.waitForTimeout(200)

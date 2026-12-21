@@ -56,7 +56,7 @@ const KNOWN_BLOCK_TYPES = SPECS.map((s) => s.type)
  *  like every other message here, never the reader's locale. */
 const SHAPE_RULE: Record<string, string> = {
   checkbox: 'A checkbox takes true or false.',
-  url: 'A url must be an http:, https: or mailto: address (a bare host like example.com gets https://).',
+  url: 'A url must be an http:, https: or mailto: address with no spaces or invisible characters (a bare host like example.com gets https://).',
   email: 'An email field takes an address like name@example.com.',
   phone: 'A phone field takes digits, spaces, + ( ) - . / and an extension.',
 }

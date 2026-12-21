@@ -70,6 +70,16 @@ const BARE_HOST = /^(localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a
 /** Any `scheme:` at the front — so a scheme we refuse is refused, not prefixed. */
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i
 
+/**
+ * Characters that change what an address LOOKS like without being seen:
+ * whitespace and controls, and the invisible formatting ones — the soft hyphen,
+ * zero-width spaces and joiners, the bidi marks, embeddings, overrides and
+ * isolates (U+202E turns `moc.elgoog//:sptth` into what it is not), the word
+ * joiner family and the BOM. The link text is the stored value, so a value
+ * holding any of these could read as one address and open another.
+ */
+const HIDDEN = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/
+
 const EMAIL = /^[^\s@<>()[\]\\,;:"'`]+@[^\s@<>()[\]\\,;:"'`]+\.[^\s@<>()[\]\\,;:"'`.]{2,}$/
 
 /** What a phone number may hold: digits and the punctuation people write them with. */
@@ -107,9 +117,9 @@ export function normalizeUrl(raw: unknown): string | null {
     if ((u.protocol === 'http:' || u.protocol === 'https:') && !u.hostname) return null
     if (u.protocol === 'mailto:' && !u.pathname) return null
   } catch { return null }
-  // no whitespace or control characters inside a stored address: they are how
-  // a link says one thing and goes somewhere else
-  if (/[\s\u0000-\u001f\u007f]/.test(out)) return null
+  // no whitespace, control or invisible characters inside a stored address:
+  // they are how a link says one thing and goes somewhere else
+  if (HIDDEN.test(out)) return null
   return out
 }
 
@@ -118,7 +128,7 @@ export function normalizeEmail(raw: unknown): string | null {
   let s = typeof raw === 'string' ? raw.trim() : ''
   if (/^mailto:/i.test(s)) s = s.slice(7)
   if (!s) return ''
-  return EMAIL.test(s) && s.length <= 254 ? s : null
+  return EMAIL.test(s) && !HIDDEN.test(s) && s.length <= 254 ? s : null
 }
 
 /**

@@ -443,7 +443,9 @@ document-level** — `doc.fields`, absent means the built-in seven.
 
 A url, email or phone is a LINK only if it is one: the href is rebuilt from the
 value at every render (`mailto:` for an email, `tel:` plus the digits for a
-phone), and anything else, `javascript:` included, shows as plain text. A build
+phone), and anything else, `javascript:` included, shows as plain text, as
+does an address holding spaces or invisible characters (a right-to-left
+override, a zero-width space), which could make it read as another. A build
 older than these types shows them as text and saves them back untouched.
 
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**

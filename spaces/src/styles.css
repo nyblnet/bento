@@ -2333,7 +2333,7 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
   width: 15px; height: 15px; margin: 0; flex: 0 0 auto;
   accent-color: var(--ink); cursor: pointer;
 }
-.sp-fcheck:disabled { cursor: default; opacity: 1; }
+.sp-fcheck.sp-fcheck-ro { cursor: default; }
 .sp-fcheck:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* the header strip's box sits where the value chip would, on its midline */
 .sp-prop-check { margin-inline: 2px; }
@@ -2341,8 +2341,11 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 .sp-view-check { vertical-align: -2px; }
 /* a card's box lifts above the stretched title link, like the status button */
 .sp-issue-check { position: relative; z-index: 1; gap: 6px; padding: 2px 7px 2px 5px; }
-.sp-issue-check.sp-live { cursor: pointer; }
-.sp-issue-check.sp-live:hover { background: var(--chrome-2); color: var(--ink); }
+/* `-live`, never the bare `.sp-live`: that is the collaboration button's class,
+   and it gave every card's box the bar button's 30px height, 13px type and
+   transparent ground, and would hide it in a sealed copy */
+.sp-issue-check.sp-fcheck-live { cursor: pointer; }
+.sp-issue-check.sp-fcheck-live:hover { background: var(--chrome-2); color: var(--ink); }
 .sp-issue-check .sp-fcheck { width: 13px; height: 13px; }
 .sp-page a.sp-prop-link, .sp-prop-link { cursor: pointer; overflow-wrap: anywhere; }
 .sp-page a.sp-view-link { overflow-wrap: anywhere; }
@@ -2357,7 +2360,14 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 .sp-fopen svg { width: 13px; height: 13px; }
 /* an address and its way out, on one line in a cell */
 .sp-view-addr { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; vertical-align: baseline; }
-.sp-view-addr .sp-view-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0; }
+.sp-view-addr .sp-view-cell {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0;
+  /* CAPPED: an unbroken address is its column's minimum width, and three of
+     them squeezed a seven-column table until titles broke a word a line and
+     dates broke at their hyphens. Past this it ends in an ellipsis, and the
+     whole address is in the cell's tooltip and behind its open mark. */
+  max-width: 15em;
+}
 /* what an address field would accept, under the box that refused it */
 .sp-fnote { font-size: 12px; line-height: 1.4; color: var(--c-red); padding: 6px 2px 0; max-width: 260px; }
 .sp-find[aria-invalid='true'] { border-color: var(--c-red); }

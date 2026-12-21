@@ -49,6 +49,7 @@ const {
 const { opsFor, fieldOpLabel, clausePasses, clauseSummary } = await import('../spaces/src/query.ts')
 const { validateDoc, planSetField, planNewIssue, issuesReport } = await import('../spaces/src/agent.ts')
 const { toMarkdown } = await import('../spaces/src/about.ts')
+const { workloadModel } = await import('../spaces/src/workload.ts')
 const { parseNote } = await import('../spaces/src/markdown.ts')
 const { pageToDeck } = await import('../spaces/src/todeck.ts')
 const { Store } = await import('../spaces/src/store.ts')
@@ -207,6 +208,33 @@ for (const bad of ['ana', 'ana@', '@example.com', 'ana@example', 'a b@example.co
 ok(hrefOf(F('mail'), 'ana@example.com') === 'mailto:ana@example.com', 'an address opens as mailto:')
 
 // ---------------------------------------------------------------------------
+section('an address that LOOKS like one place and opens another is refused')
+// ---------------------------------------------------------------------------
+// Invisible formatting characters: the link text is the stored value, so a
+// right-to-left override (U+202E) or a zero-width space would let a value read
+// as one address and open another. Refused at entry, and opens nothing from a
+// file.
+for (const raw of [
+  'https://example.com/\u202Emoc.elgoog',
+  'https://exa\u200Bmple.com',
+  'https://example.com/\u2066x\u2069',
+  'https://example.com/\u200Fpath',
+  'https://example.com/\u00ADpay',
+  'https://exam\uFEFFple.com',
+  'https://example.com/\u0085x',
+]) {
+  ok(normalizeUrl(raw) === null, `url refused: ${JSON.stringify(raw)}`)
+  ok(hrefOf(F('site'), raw) === '', `…and opens nothing from a file: ${JSON.stringify(raw)}`)
+}
+for (const raw of ['ana@exa\u202Emple.com', 'a\u200Bna@example.com', 'ana@example.com\u2066']) {
+  ok(normalizeEmail(raw) === null, `email refused: ${JSON.stringify(raw)}`)
+  ok(hrefOf(F('mail'), raw) === '', `…and opens nothing from a file: ${JSON.stringify(raw)}`)
+}
+ok(normalizeUrl('https://example.com/caf\u00e9') === 'https://example.com/caf\u00e9'
+  && normalizeUrl('https://\u4f8b\u3048.jp/') === 'https://\u4f8b\u3048.jp/',
+  'an address in another script is still an address (only INVISIBLE characters are refused)')
+
+// ---------------------------------------------------------------------------
 section('a phone number (permissive)')
 // ---------------------------------------------------------------------------
 for (const good of ['+49 30 1234 567', '(555) 010-2000', '555.010.2000', '+1-555-010-2000 ext 7', '030/1234567', '112', '0800 123 x 45']) {
@@ -313,6 +341,25 @@ section('a board grouped by a box')
   ok(valueOfColumn(F('reviewed'), 'true') === true && valueOfColumn(F('reviewed'), 'false') === false,
     'a card dropped in a column stores the BOOLEAN, never the string')
   ok(valueOfColumn(F('status'), 'done') === 'done', '…and a select still stores the option id')
+}
+
+// ---------------------------------------------------------------------------
+section('a workload bucketed by a box')
+// ---------------------------------------------------------------------------
+// A workload inherits `groupBy` from the board it was cycled from, so a box it
+// buckets by has the board's two columns: absent is unticked, never a third
+// "Unassigned" bar, and the string an older build left reads as its boolean.
+{
+  const doc = fixture()
+  ;(doc as { fields?: FieldSpec[] }).fields!.push({ key: 'pts', label: 'Points', vt: 'number' })
+  const pts = (id: string, n: number) =>
+    blocksOf(doc, id).unshift({ id: `${id}-pts`, type: 'prop', key: 'pts', value: n, html: `Points: ${n}` } as Block)
+  pts('i1', 3); pts('i2', 5); pts('i3', 2)
+  blocksOf(doc, 'i2').find((b) => (b as { key?: string }).key === 'reviewed')!.value = 'false'
+  const m = workloadModel(doc, rowsOf(doc), 'reviewed', 'Unassigned', (n: number) => `${n} more`)
+  const bars = m.bars.map((b) => `${b.id}:${b.label}:${b.total}`).sort().join(' ')
+  ok(bars === 'false:Unchecked:7 true:Checked:3',
+    `two bars, Checked and Unchecked, the absent box and the text "false" in Unchecked (${bars})`)
 }
 
 // ---------------------------------------------------------------------------

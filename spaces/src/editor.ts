@@ -36,7 +36,7 @@ import {
 } from './fields'
 import { bucketField } from './workload.ts'
 import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
-import { valueInput, typePicker } from './fieldui.ts'
+import { valueInput, typePicker, keepFocus } from './fieldui.ts'
 import { nextSpan } from './calendar.ts'
 import {
   clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel,
@@ -1779,7 +1779,8 @@ export class Editor {
   ): void {
     // A BOX HAS NO PICKER: the click is the whole gesture, and it writes the
     // opposite of what the box showed — one click, one commit, one undo step
-    if (f.vt === 'checkbox') { write(!isChecked(cur)); return }
+    // — and the focus stays on the box, so Space ticks and unticks it in turn
+    if (f.vt === 'checkbox') { keepFocus(anchor, this.main, () => write(!isChecked(cur))); return }
     if (f.vt === 'select' && f.options?.length) {
       const now = String(cur ?? '')
       const options = f.options
@@ -2157,8 +2158,9 @@ export class Editor {
       ?? (bars ? (bucketField(s.doc)?.key ?? '') : 'status'))
     const groupable = fieldsOf(s.doc).filter((f) =>
       f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text'))
-      // a box makes a board of two columns, Checked and Unchecked
-      || (!bars && f.vt === 'checkbox'))
+      // a box makes a board of two columns, and a workload of two bars:
+      // Checked and Unchecked
+      || f.vt === 'checkbox')
     // The DEFAULT for this shape is what absence already means, so choosing it
     // clears the key rather than writing it down — the rule filter, source and
     // sort all follow, and what keeps a view that was fiddled with and put back
