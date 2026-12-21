@@ -41,7 +41,7 @@ input.dx-ref:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  box-shadow: var(--shadow-pop);
 }
 .dx-nb-menu .dx-btn {
   width: 100%;
@@ -83,7 +83,7 @@ input.dx-ref:focus-visible { outline: 2px solid var(--accent-ink); outline-offse
 }
 .dx-nm-row { cursor: pointer; }
 .dx-nm-row:hover { background: var(--hover); }
-.dx-nm-row[data-selected="true"] { background: var(--sel, var(--hover)); }
+.dx-nm-row[data-selected="true"] { background: var(--sel); }
 .dx-nm-row td:nth-child(2) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .dx-nm-empty { color: var(--muted); text-align: center; }
-.dx-nm-err { color: var(--danger, #b42318); min-height: 1.2em; margin: 4px 0; font-size: 12px; }
+.dx-nm-err { color: var(--err-ink); min-height: 1.2em; margin: 4px 0; font-size: 12px; }
