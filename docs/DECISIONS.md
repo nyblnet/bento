@@ -18677,3 +18677,21 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/talk: a private conversation is another talk, born live (provisional, recommended; unreleased)
+
+*Start a private talk…* / *Message <name> privately…* makes a NEW talk rather than a private channel, because one
+talk is one membership: every holder of a talk's file or invite holds every channel's key, so a channel cannot be
+private from the rest of its talk without per-channel keys (a kernel and format change nobody has designed).
+
+- **It is built from `emptyDoc`, never projected from the open talk** (`talk/src/private.ts`): a fresh `docId`, fresh
+  credentials from the kernel's own `mintCollab`, the app's note, and the optional first message. Nothing of the open
+  talk (messages, channels, people, files, keys, unknown fields) is in it, and nothing about it is committed to the
+  open talk unless the person ticks the note, which is one plain sentence with no link, room or key.
+- **It is born live** (`collab.on: true`), unlike a fresh talk, which is saved dormant until *Start live session*:
+  its only purpose is the person it was made for, whose invite copy (minted from the private talk's own owner key
+  with `mintInvite`, built by the existing `inviteCopy`) joins on open.
+- **It is written plain** (`serializeFile`), whatever seals the open talk. The kernel holds one password per page and
+  has no way to encrypt a second document under another; a private talk under the open talk's password would hand
+  that password to the other person. Setting one is the private talk's own About.
+- No format change: both files are ordinary `bento/talk` v1 documents.

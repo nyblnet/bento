@@ -40,6 +40,7 @@ import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
 import { me, authorId } from './viewer.ts'
+import { wirePrivate } from './privateui.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -419,6 +420,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
   }
+
+  // A private talk is ANOTHER talk, made and written from here; this one is
+  // not touched (privateui.ts).
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

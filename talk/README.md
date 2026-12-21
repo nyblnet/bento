@@ -90,6 +90,23 @@ a password (below), light and dark themes, a phone layout, translations
   that opens the list, newest pin first. Pins are part of the talk, so everyone
   sees them. A channel holds 50 (checked by the copy that pins). Deleting a
   message removes its pin, and a fresh talk starts with none.
+- **Private talks.** *Start a private talk…* (under the channels), or a
+  person's name in a message or under Here now → *Message <name>
+  privately…*, makes a NEW talk, titled "Ana & Ben" (editable), with an
+  optional first message. One talk is one membership, so a private
+  conversation cannot be a channel: it is its own file, with its own `docId`,
+  its own room, read key and owner key, minted fresh. The dialog then saves
+  (1) the private talk and (2) an invite copy of it for the other person,
+  signed by the private talk's own owner key. Only people holding one of
+  those files can read it; the open talk's members cannot join.
+  - **Nothing about it goes into the open talk**, unless you tick *Post a note
+    in #channel*, which posts one plain sentence with no link and no key.
+  - **Nothing of the open talk goes into it**: it is built from an empty talk,
+    not copied from this one (`src/private.ts`).
+  - It is **born live** (`collab.on: true`): it exists to be shared, so it and
+    its invite copy join their own room when opened. A name is still a claim.
+  - It is saved **without a password**, also when the open talk has one (that
+    password is the open talk's). Set one from the private talk's own About.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
@@ -164,7 +181,8 @@ built from the packed table, so it cannot offer a different set.
 - **Who wrote what is a claim.** A message's author is whatever the sending copy
   says. Anyone who can write can edit or delete any message through the
   document. Do not use a talk with people you would not hand an editable file.
-- **Private channels, calls, notifications while closed.** Not yet.
+- **Private channels inside one talk, calls, notifications while closed.**
+  Not yet. A private conversation is a private talk (above): its own file.
 - **Long histories.** The whole conversation lives in the document, and the
   sync session compares the whole document on every change. Fine for thousands
   of messages; not yet measured beyond that.
@@ -233,6 +251,7 @@ node ../scripts/test-talk-model.ts          # load contract, actions, copies
 node ../scripts/test-talk-md.ts             # message text is data, never markup
 node ../scripts/test-talk-sync.ts           # the messenger on the sync engine
 node ../scripts/test-talk-export.ts         # the Markdown export, and what a peer cannot forge in it
+node ../scripts/test-talk-private.ts        # a private talk holds nothing of the open one, and its own keys
 node ../scripts/test-talk-boot-browser.mjs  # the built shell boots and saves (needs Playwright)
 node ../scripts/test-talk-browser.mjs       # the UI, and two people live through the relay code
 ```

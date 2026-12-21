@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* Private talks (privateui.ts): the sidebar entry, the popover on a person's
+   name, and the steps of the "ready" dialog. The suite's tokens only
+   (styles.css :root), so it follows the theme. */
+
+.tk-private-start {
+  display: block; width: calc(100% - 12px); margin: 2px 6px 6px; padding: 5px 8px;
+  border: 1px dashed var(--line); border-radius: 6px; background: none;
+  color: var(--muted); font-size: 13px; text-align: start; cursor: pointer;
+}
+.tk-private-start:hover { color: var(--ink); background: var(--hover); }
+.tk-private-start:focus-visible, .tk-pop-item:focus-visible, .tk-person[tabindex]:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 1px;
+}
+
+.tk-msg:not(.own) .tk-name, .tk-person[tabindex] { cursor: pointer; }
+.tk-msg:not(.own) .tk-name:hover { text-decoration: underline; }
+
+.tk-pop {
+  position: fixed; z-index: 70; max-width: min(320px, calc(100vw - 16px));
+  padding: 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.tk-pop-item {
+  display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px;
+  background: none; text-align: start; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tk-pop-item:hover { background: var(--hover); }
+
+.tk-private { max-width: 460px; }
+.tk-form label.tk-private-check { flex-direction: row; align-items: flex-start; gap: 8px; }
+.tk-private-check input { width: auto; flex: none; margin-top: 3px; }
+.tk-private-steps { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 8px; }
+.tk-private-steps li::marker { color: var(--muted); }
+.tk-private-steps li > * { vertical-align: middle; }
+.tk-private-done { margin-inline-start: 10px; color: var(--good); font-size: 13px; }

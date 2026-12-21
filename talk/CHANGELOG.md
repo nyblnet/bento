@@ -19,3 +19,8 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Private talks: *Start a private talk…* in the sidebar, or *Message <name>
+  privately…* on a person's name, makes a new talk with its own file and keys
+  and saves it and an invite copy for the other person. Nothing about it is
+  written into the open talk unless you ask for a note.

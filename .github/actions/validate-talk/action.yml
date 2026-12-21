@@ -73,3 +73,14 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk private talks
+      # "Start a private talk…" makes ANOTHER talk: a fresh docId and the fresh
+      # credentials it was minted with, a starter note and an optional first
+      # message, and an invite copy signed by its own owner key. Neither file
+      # holds anything of the open talk (messages, channels, people, files,
+      # keys, unknown fields), a hostile name is one bounded line of text in
+      # the title and a file name that cannot leave its folder, and both files
+      # load unrepaired.
+      shell: bento-step {0}
+      run: node scripts/test-talk-private.ts
