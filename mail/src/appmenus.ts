@@ -155,6 +155,15 @@ export function openPreferences(ctx: AppContext): void {
   rows.push(accounts);
   rows.push(undoSendPref());
 
+  const snips = el('div', 'm-pref');
+  snips.append(el('span', 'm-pref-k', t('Snippets and signatures')));
+  const manageSnips = el('button', 'm-btn m-pref-btn', t('Manage…'));
+  manageSnips.type = 'button';
+  manageSnips.title = t('Kept in this file, so they travel with the mailbox');
+  manageSnips.addEventListener('click', () => { ctx.commands.run('mail.snippets'); });
+  snips.append(manageSnips);
+  rows.push(snips);
+
   const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
   manage.addEventListener('click', () => { dlg.close(); ctx.commands.run('app.accounts'); });
 }
@@ -185,6 +194,7 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
       tip: t('Encrypt the saved file: it opens only with the password') },
     ...(isEncryptionActive() ? [{ label: t('Remove password'), icon: 'lock', run: run('file.remove-password') }] : []),
     { label: t('Accounts…'), icon: 'mail', run: run('app.accounts'), tip: t('Connect a JMAP mail account, sign in again, or sync') },
+    { label: t('Snippets and signatures…'), icon: 'edit', run: run('mail.snippets'), tip: t('Text to insert by typing ; and the signatures below what you write, kept in this file') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

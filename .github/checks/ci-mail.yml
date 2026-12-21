@@ -458,3 +458,29 @@ jobs:
         # conversation that keeps its width; a Trash-only sender still shown;
         # a sheet on a phone. No request.
         run: node scripts/test-mail-people-browser.mjs
+
+  mail-snippets-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Snippets and signatures, typed by hand in the composer
+        # The sheet from the File menu (add, delete, undo); ;thx and Enter in a
+        # new message inserts the snippet with the recipient's first name; the
+        # From address's signature is there once, switches without leaving two,
+        # and sits above the quote in a reply; the draft and the saved document
+        # hold them. A snippet that is markup stays text and requests nothing.
+        run: node scripts/test-mail-snippets-browser.mjs

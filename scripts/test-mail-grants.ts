@@ -103,6 +103,7 @@ H('every way out of the app is known');
     'mail-compose.ts: download(',          // a draft as .eml, through exportOut()
     'mail-reader.ts: download(',           // an attachment, through exportOut()
     'mail-import.ts: postMessage(',        // not a way out: a private channel, only to let the page draw
+    'snippets-ui.ts: execCommand',         // not a way out: 'insertText'/'delete' into the composer's own textarea (its undo history); never 'copy'
     'calview.ts: download(',               // .ics export, from what outgoing() returned
     'main.ts: saveFile(',                  // every save, from what outgoing() returned
     'main.ts: JSON.stringify(outgoing(',   // bento.serialize()
@@ -116,6 +117,12 @@ H('every way out of the app is known');
     for (const m of code.matchAll(WAYS)) found.add(`${file}: ${m[1].replace(/^JSON\.stringify\(outgoing\($/, 'JSON.stringify(outgoing(')}`);
   }
   eq([...found].sort(), [...KNOWN].sort(), 'exactly the known ways out, no more and no fewer');
+  // execCommand is known only as an edit of the app's own text field: never copy/cut (the clipboard is a way out)
+  const cmds: string[] = [];
+  for (const file of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+    for (const m of readFileSync(new URL(file, dir), 'utf8').matchAll(/execCommand\(\s*([^,)]*)/g)) cmds.push(m[1].trim());
+  }
+  ok(cmds.every((c) => c === "'insertText'" || c === "'delete'"), `execCommand only inserts or deletes in a text field (${JSON.stringify(cmds)})`);
 }
 
 // ───────────────────────────────────────────────────────────── memoryBackend

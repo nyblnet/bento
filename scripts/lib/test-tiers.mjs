@@ -95,6 +95,7 @@ export const ENTRIES = [
   { rig: 'test-mail-notes-browser.mjs', tier: 'full', why: 'one engine, a save downloaded and opened again, and typing pauses waited out; the rules are in test-mail-thread.ts and test-mail-model.ts (fast)' },
   { rig: 'test-mail-files-browser.mjs', tier: 'full', why: 'one engine driven by hand, including a 5,000-message mailbox read in slices and timed; the logic is in test-mail-files.ts (fast)' },
   { rig: 'test-mail-people-browser.mjs', tier: 'full', why: 'a second headless load of mail (about 6 s here, five pages at three window widths); the index and its ranking are in test-mail-people.ts (fast), and the quick check keeps one mail load' },
+  { rig: 'test-mail-snippets-browser.mjs', tier: 'full', why: 'the composer and the sheet driven by key presses, with a save to a download: a second mail browser load beside the boot rig, the quick check\'s one. The rules are in test-mail-snippets.ts (fast)' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },

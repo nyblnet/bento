@@ -131,3 +131,13 @@ runs:
       # messages built once and rebuilt from cache.
       shell: bento-step {0}
       run: node scripts/test-mail-people.ts
+
+    - name: Mail snippets and signatures rig
+      # What `;` finds in the composer, what a snippet's variables expand to
+      # (the first To recipient's name, the From, the date in a stated zone,
+      # {cursor}; an unknown one stays as typed, a value is never expanded
+      # again), which signature a From address gets, where it goes in a new
+      # message and a reply, and that switching never leaves two. The file's
+      # templates[] and signatures[] are repaired deterministically.
+      shell: bento-step {0}
+      run: node scripts/test-mail-snippets.ts

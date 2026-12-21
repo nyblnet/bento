@@ -19058,3 +19058,25 @@ on top of "server mail is a cache" above.
   person: written back into a To line it would read as other people.
 - **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
   (`ana@example.org`), so the two halves of a new file agree.
+
+## 2026-12-21 — bento/mail: snippets and signatures live in the file (unreleased)
+
+- **Shapes (format v1, additive).** `templates[]` holds snippets `{ id, name, shortcut?, subject?, body, to?, cc? }`,
+  `signatures[]` holds `{ id, name, body, from?, default? }`. Bodies are plain text (the composer is plain text).
+  `parseDoc` repairs rather than drops: an object entry keeps its text and unknown fields, a missing or duplicate
+  id is derived from position and name, a body that is not text reads as empty, and a second `default` for the
+  same address (case-insensitive) loses it. Every repair is reported. Rules stay a reserved list.
+- **Variables.** `{first_name} {last_name} {name} {email}` come from the first To recipient, `{my_name}
+  {my_email}` from the From, `{date} {weekday}` from the viewer's zone, and `{cursor}` places the caret. A
+  variable that is unknown, or has no value (a recipient with no display name), stays as typed so the writer sees
+  it; it is never replaced by an empty string. Values are inserted once, as text, never expanded again.
+- **Trigger.** `;` at the start of a word in the composer body opens the search (Superhuman's key). It is a
+  `shown: ';'` command (`compose.snippet`) for the sheet; it is not a global key.
+- **Signatures.** Chosen by From address (that address's default, else its first, else the any-address default,
+  else its first). Put after a `-- ` line: at the end of a new message, above the quoted text of a reply or
+  forward. Switching replaces the block this composer put in, only while it stands whole (nothing typed onto
+  it); one the writer changed is theirs and stays. An edited draft is matched against the file's signatures, so
+  the one it carries is the one a switch replaces. Inserting a snippet and swapping a signature go through the
+  text field's own edit history (`execCommand('insertText')`), so the field's ⌘Z takes them back; the store's
+  ⌘Z is for store commits, as before.
+  Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.

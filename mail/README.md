@@ -51,7 +51,8 @@ block like every Bento document.
 | `rules[]` | `{ id, match: { from?, query? }, action: { split?, label?, folder?, screen? } }`: how mail is sorted, kept in the file so it travels with it (`src/rules.ts`). A rule whose match has a condition this build does not know is kept and never applied |
 | `splits[]` | optional. The inbox splits the person made, `{ id, name }`; `people`, `news` and `receipts` are built in and not stored (their names on screen come from i18n) |
 | `screening` | optional. `{ on, since }`: screening new senders is off unless this says on; mail that entered the file before `since` is from senders already let in |
-| `templates[]`, `signatures[]` | reserved lists |
+| `templates[]` | snippets: `{ id, name, shortcut?, subject?, body, to?, cc? }`, plain text with variables (`{first_name}`, `{last_name}`, `{name}`, `{email}`, `{my_name}`, `{my_email}`, `{date}`, `{weekday}`, `{cursor}`); typed as `;shortcut` in the composer |
+| `signatures[]` | `{ id, name, body, from?, default? }`: `from` is the address it is for (absent: any), `default` the one chosen for that address (at most one each) |
 | `threads[]` | optional, absent until the first one: `{ key, note?, subject?, merge? }`, what a person added to a conversation (a private note, a subject of their own, keys of conversations merged into it). Keyed by Message-ID, never by a computed thread id (`src/annotations.ts`). Never changes a message |
 | `views[]` | saved searches, `{ id, name, query }`. Optional: a file that never saved one has no `views` key, and keeps none |
 
@@ -87,6 +88,10 @@ Three rules the format is built on:
   lazily in slices, never stored.
 - `src/saved-search.ts`, `src/saved-search-ui.ts`: saved searches
   (`doc.views`), shown under Searches in the sidebar with their unread count.
+- `src/snippets.ts`: the pure rules of snippets and signatures (search,
+  variables, which signature a From address gets and where it goes);
+  `src/snippets-ui.ts`: the `;` search in the composer, the signature menu, and
+  the "Snippets and signatures" sheet.
 - `src/i18n.ts`: the kernel's i18n engine with no catalogs yet; every interface
   string already goes through `t()`.
 - `src/accounts.ts`: the Accounts sheet (add a JMAP account by session

@@ -132,6 +132,36 @@ export interface ThreadNote {
  *  search text exactly as typed. Unknown fields ride along. */
 export interface SavedView { id: string; name: string; query: string; [k: string]: unknown }
 
+/**
+ * A snippet (Superhuman's word; Gmail says template): text inserted into a
+ * message by typing `;` and its name or shortcut in the composer. The body is
+ * plain text with variables (`{first_name}`, `{date}`, `{cursor}`; snippets.ts).
+ * `subject`, `to` and `cc` fill the composer's fields when those are empty.
+ */
+export interface Template {
+  id: string;
+  name: string;
+  shortcut?: string;
+  subject?: string;
+  body: string;
+  to?: string;
+  cc?: string;
+  [k: string]: unknown;
+}
+
+/**
+ * A signature, put below what you write. `from` is the address it belongs to
+ * (absent: any address); `default` marks the one chosen for that address.
+ */
+export interface Signature {
+  id: string;
+  name: string;
+  body: string;
+  from?: string;
+  default?: boolean;
+  [k: string]: unknown;
+}
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -148,8 +178,8 @@ export interface MailDoc {
   splits?: Split[];
   /** optional: absent means screening is off */
   screening?: ScreeningPref;
-  templates: unknown[];
-  signatures: unknown[];
+  templates: Template[];
+  signatures: Signature[];
   /** per-conversation annotations (annotations.ts); absent until the first one */
   threads?: ThreadNote[];
   /** saved searches. OPTIONAL: absent in a file that never saved one, and
@@ -732,6 +762,54 @@ function readSplits(raw: unknown, n: Notes): Split[] {
   return out;
 }
 
+/**
+ * Snippets and signatures. Plain text, so a wrong type is repaired, not
+ * dropped: an entry that is an object keeps its text and its unknown fields.
+ * A missing id is derived from the position and the name (deterministic), a
+ * name that is not text is read from the shortcut or as empty, a body that is
+ * not text is read as empty. Optional text fields of the wrong type are
+ * dropped. For signatures, a second `default` for the same address loses it.
+ */
+function readTexts<T extends Template | Signature>(raw: unknown, what: 'templates' | 'signatures', n: Notes): T[] {
+  const sig = what === 'signatures';
+  const KEYS = sig ? ['id', 'name', 'body', 'from', 'default'] : ['id', 'name', 'shortcut', 'subject', 'body', 'to', 'cc'];
+  const OPTIONAL = sig ? ['from'] : ['shortcut', 'subject', 'to', 'cc'];
+  const list = listOf(raw, what, n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const defaults = new Set<string>();
+  const out: T[] = [];
+  list.forEach((e, i) => {
+    const at = `${what}[${i}]`;
+    if (!isObj(e)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    const fixed: string[] = [];
+    const name = isStr(e.name) ? e.name : (!sig && isStr(e.shortcut) ? e.shortcut : '');
+    if (!isStr(e.name)) fixed.push('name was not text');
+    let id: string;
+    if (isId(e.id) && !seen.has(e.id)) id = e.id;
+    else {
+      id = derive(`${sig ? 's' : 't'}-${i}-${hash(name)}`, taken);
+      fixed.push(isId(e.id) ? `a duplicate id, derived ${id}` : `no id, derived ${id}`);
+    }
+    seen.add(id);
+    if (!isStr(e.body)) fixed.push('body was not text, read as empty');
+    const item: Record<string, unknown> = { ...unknownOf(e, KEYS, n), id, name, body: isStr(e.body) ? e.body : '' };
+    const bad: string[] = [];
+    for (const k of OPTIONAL) { if (isStr(e[k])) item[k] = e[k]; else if (e[k] !== undefined) bad.push(k); }
+    if (sig) {
+      if (typeof e.default === 'boolean') {
+        const key = (isStr(e.from) ? e.from : '').trim().toLowerCase();
+        if (e.default && defaults.has(key)) fixed.push('a second default for the same address, no longer the default');
+        else { item.default = e.default; if (e.default) defaults.add(key); }
+      } else if (e.default !== undefined) bad.push('default');
+    }
+    if (bad.length) fixed.push(`dropped ${bad.join(', ')} of the wrong type`);
+    if (fixed.length) n.repaired.push(`${at}: ${fixed.join('; ')}`);
+    out.push(item as T);
+  });
+  return out;
+}
+
 function readScreening(raw: unknown, n: Notes): ScreeningPref | undefined {
   if (!isObj(raw)) { n.repaired.push('screening was not an object: removed, screening is off'); return undefined; }
   const on = raw.on === true;
@@ -772,7 +850,7 @@ export function emptyDoc(): MailDoc {
  * exception is a missing docId, which is minted here, once.
  *
  * Unknown fields are PRESERVED, at the top level and on folders, messages,
- * labels, calendars and events: formats are additive. Accounts are the
+ * labels, calendars, events, snippets and signatures: formats are additive. Accounts are the
  * exception, an allowlist, because that is where a credential would be.
  */
 export function parseDoc(text: string): ParseResult {
@@ -818,8 +896,8 @@ export function parseDoc(text: string): ParseResult {
       labels: readLabels(json.labels, n),
       calendars: readCalendars(json.calendars, n),
       rules: readRules(json.rules, n),
-      templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
-      signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
+      templates: readTexts<Template>(json.templates, 'templates', n),
+      signatures: readTexts<Signature>(json.signatures, 'signatures', n),
     };
     // optional, additive: written only once used, so an older file reads unchanged
     if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
