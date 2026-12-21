@@ -14,6 +14,21 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Maths: equations, and formulas in a line.** Type `$$ ` on an empty line,
+  or pick **Equation** from `/` or the Code menu, and write TeX: the formula
+  draws above the source as you type. ⏎ moves on to the next line and ⇧⏎ adds a
+  line for a multi-line formula. Click a formula to edit it again; on paper, in
+  the reading view and in a sealed copy only the formula shows. In any line,
+  `$x^2$` becomes the formula the moment you type its closing `$`, and ⇧⌘E turns
+  selected words into one; click it to edit its TeX. "It costs $5 and $10"
+  stays prose. Typst (`typst:` first) and chemistry (`\ce{…}`) work too — the
+  same engine bento/slides uses, built into the file, with nothing fetched.
+  A formula with a mistake shows its source and says what is wrong instead of
+  vanishing. Markdown carries both ways: `$$…$$` blocks and `$…$`, as
+  Obsidian and GitHub write them, and a page sent to bento/slides keeps its
+  formulas. An older copy of the app shows an equation as its TeX source, and
+  saving there keeps it.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

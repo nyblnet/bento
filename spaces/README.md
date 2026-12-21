@@ -76,6 +76,8 @@ load contract and format additivity.
 | `src/templates.ts` | page templates — `doc.templates`, a collection and NOT flagged pages, and the one-time `{{date}}` expansion |
 | `src/templateui.ts` | the three surfaces for them: save this page, pick one from the ＋, and the manager |
 | `src/calc.ts` | magic notes — the evaluator behind a line ending in `=`. No eval, ever |
+| `src/mathtex.ts` | maths, pure: the `$…$` rule, the limits, and slides' engine's MathML read back against an allowlist |
+| `src/maths.ts` | maths, DOM: the `math` block, the inline chips (source as light text, formula in a shadow root), ⇧⌘E |
 | `src/render.ts` | model → DOM, shared by the editor, reading view and print |
 | `src/highlight.ts` | the code lexer — text → `{kind, a, b}` ranges, no DOM, no strings |
 | `src/markdown.ts` | markdown → blocks, the folder tree → the page tree, `[[wikilinks]]` → `#p/` links. Pure and DOM-free, so the import is tested in node |
