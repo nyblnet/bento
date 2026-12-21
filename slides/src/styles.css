@@ -1668,6 +1668,71 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 }
 .ed-layoutpick-item:hover .ed-layoutpick-del { display: block; }
 
+/* Insert ▸ Diagram — popover of live previews (editor/diagrampicker.ts).
+   Body-mounted and fixed: the topbar's z-index is a ceiling (hard-won #9).
+   Its max-height is set from the bar's bottom when it opens. */
+.ed-diagrampick {
+  position: fixed;
+  z-index: 200;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 16px));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
+  padding: 12px 14px 14px;
+  overflow: auto;
+}
+.ed-diagrampick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 10px;
+}
+.ed-diagrampick-title { font-size: 13px; font-weight: 700; }
+.ed-diagrampick-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ed-diagrampick-count input { width: 44px; text-align: center; }
+.ed-diagrampick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ed-diagrampick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 4px 6px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.ed-diagrampick-item:hover { border-color: var(--accent); }
+.ed-diagrampick-item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-color: var(--accent); }
+.ed-diagrampick-thumb { max-width: 100%; overflow: hidden; border-radius: 4px; line-height: 0; box-shadow: 0 0 0 1px var(--line); }
+.ed-diagrampick-thumb .bento-thumb-surface { max-width: 100%; }
+.ed-diagrampick-name {
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* slide-insertion gaps between sidebar thumbnails */
 .ed-insertgap {
   flex: none;

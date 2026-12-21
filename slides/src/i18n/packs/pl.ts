@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Polski'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Dodaj schemat…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Dodaj schemat — proces, cykl, oś czasu, piramidę, macierz, lejek, schemat organizacyjny lub diagram Venna, narysowany w kolorach prezentacji jako kształty, które można edytować i morfować",
+  "Items": "Elementy",
+  "Process": "Proces",
+  "Cycle": "Cykl",
+  "Timeline": "Oś czasu",
+  "Pyramid": "Piramida",
+  "2×2 matrix": "Macierz 2×2",
+  "Comparison columns": "Kolumny porównania",
+  "Funnel": "Lejek",
+  "Org chart": "Schemat organizacyjny",
+  "Venn diagram": "Diagram Venna",
   "View": "Widok",
   "Current slide": "Bieżący slajd",
   "Slide thumbnails": "Miniatury slajdów",

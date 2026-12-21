@@ -244,6 +244,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-theme.ts
 
+    - name: Insert diagram generator rig
+      # slides/src/diagrams.ts, DOM-free: all nine kinds at every count are one
+      # dg- group of ordinary shapes, text and connectors inside their box;
+      # ids hold across a count or kind change (so a duplicated slide morphs);
+      # every colour is its palette ref's literal and labels read at 3:1;
+      # derive after an insert is a fixed point; the paste gate keeps every
+      # member; labels are escaped; one undo step; read-only is inert.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-diagrams.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-diagrams.mjs"
+        node "$RUNNER_TEMP/test-slides-diagrams.mjs"
+
     - name: Built-in layout geometry rig
       # The built-ins are drawn against 1600x900 while the model default is
       # 1280x720, so they used to hang 200px off the right edge of a default

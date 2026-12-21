@@ -17,6 +17,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Nederlands'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Een diagram toevoegen…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Een diagram toevoegen — proces, cyclus, tijdlijn, piramide, matrix, trechter, organigram of Venn, getekend in de kleuren van de presentatie als vormen die je kunt bewerken en morphen",
+  "Items": "Items",
+  "Process": "Proces",
+  "Cycle": "Cyclus",
+  "Timeline": "Tijdlijn",
+  "Pyramid": "Piramide",
+  "2×2 matrix": "2×2-matrix",
+  "Comparison columns": "Vergelijkingskolommen",
+  "Funnel": "Trechter",
+  "Org chart": "Organigram",
+  "Venn diagram": "Venn-diagram",
   "View": "Weergave",
   "Current slide": "Huidige dia",
   "Slide thumbnails": "Diaminiaturen",

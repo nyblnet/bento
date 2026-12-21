@@ -75,6 +75,7 @@ import { align, distribute, flip } from './inspector/arrange'
 import type { NodeKind } from './beziereditor'
 import { withDescendants, flagged, frameChildren, isFrame, moveInFrame, colsOf } from '../layout'
 import { decoratePeer, vouchAgent as vouchPeopleAgent, vouchOpen } from './vouch'
+import { openDiagramPicker } from './diagrampicker'
 
 const i18nT = t
 
@@ -84,7 +85,7 @@ const i18nT = t
  *  the return gate, a context menu or an open topbar menu. (The ⌘K palette
  *  keeps its keys to itself — its field stops them — and must still list
  *  the commands, so it is not one of these.) */
-const MODAL = '.ed-about-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open]'
+const MODAL = '.ed-about-overlay, .ed-gate-overlay, .ed-ctxmenu, .ed-dropdown.open, dialog[open], .ed-diagrampick'
 
 const SAVE_NOTICE_KEY = 'bento-save-notice'
 
@@ -517,6 +518,7 @@ export class Editor {
       this.mediaDropdown(),
       tool('insert-table', ICONS.table, t('Table'), t('Add a table — edit cells inline; turn it into a live chart from the panel')),
       tool('insert-chart', ICONS.chart, t('Chart'), t('Add a chart — edit it visually or link it to a table so it updates live')),
+      tool('insert-diagram', ICONS.diagram, t('Diagram'), t('Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph')),
       tool('insert-code', ICONS.code, t('Code'), t('Add a code snippet')),
     )
     const commentB = tool('comment', ICONS.comment, t('Comment'), t('Comment — click an element or a spot on the slide'))
@@ -2296,6 +2298,19 @@ export class Editor {
 
   /** Layout popover. Serves three flows: the New-slide button, the
    *  insert-gaps (both insert at a position), and Apply-to-current-slide. */
+  /** Insert ▸ Diagram (diagrampicker.ts): under its button, or centred under
+   *  the bar when that is folded into the phone ＋ menu or ⌘K opened it. */
+  private openDiagrams() {
+    if (this.store.readOnly) return
+    for (const d of this.topbar?.querySelectorAll('.ed-dropdown.open') ?? []) d.classList.remove('open')
+    openDiagramPicker({
+      store: this.store,
+      anchor: this.topbar?.querySelector<HTMLElement>('[data-cmd="insert-diagram"]') ?? null,
+      beforeInsert: () => this.canvas.commitTextEdit(),
+      signal: this.buildScope.signal,
+    })
+  }
+
   private openLayoutPicker(
     anchor: HTMLElement,
     action: { kind: 'insert'; at: number } | { kind: 'apply' } = { kind: 'insert', at: this.store.currentIndex + 1 },
@@ -3912,6 +3927,7 @@ export class Editor {
       { id: 'insert-image', when: toolFree, label: 'Add an image', scope: 'canvas', run: () => this.pickImage() },
       { id: 'insert-table', when: toolFree, label: 'Add a table', scope: 'canvas', run: () => this.canvas.insert(this.newTable()) },
       { id: 'insert-chart', when: toolFree, label: 'Add a chart', scope: 'canvas', run: () => this.canvas.insert(defaultChart(applyChartPalette(CHART_PRESETS.bar(), this.store.doc.theme))) },
+      { id: 'insert-diagram', when: toolFree, label: 'Add a diagram…', scope: 'canvas', run: () => this.openDiagrams() },
       { id: 'insert-code', when: toolFree, label: 'Add a code snippet', scope: 'canvas', run: () => this.canvas.insert(defaultCode({ color: readableInk(this.store.slide.background) }), true) },
       { id: 'copy', label: 'Copy', keys: `${MOD}C`, scope: 'canvas', when: () => sel().length > 0, run: () => this.copySelection() },
       { id: 'delete', label: 'Delete', keys: '⌫', scope: 'canvas', when: () => writable() && sel().length > 0, run: () => this.deleteSelection() },

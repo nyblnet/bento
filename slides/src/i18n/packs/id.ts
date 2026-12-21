@@ -19,6 +19,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Bahasa Indonesia'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Tambahkan bagan…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Tambahkan bagan — proses, siklus, linimasa, piramida, matriks, corong, bagan organisasi, atau Venn, digambar dengan warna presentasi sebagai bentuk yang bisa Anda edit dan morph",
+  "Items": "Item",
+  "Process": "Proses",
+  "Cycle": "Siklus",
+  "Timeline": "Linimasa",
+  "Pyramid": "Piramida",
+  "2×2 matrix": "Matriks 2×2",
+  "Comparison columns": "Kolom perbandingan",
+  "Funnel": "Corong",
+  "Org chart": "Bagan organisasi",
+  "Venn diagram": "Diagram Venn",
   "View": "Tampilan",
   "Current slide": "Slide saat ini",
   "Slide thumbnails": "Thumbnail slide",

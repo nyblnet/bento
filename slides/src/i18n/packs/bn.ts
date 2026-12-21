@@ -32,6 +32,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'বাংলা'
 
 export const strings: Catalog = {
+  "Add a diagram…": "ডায়াগ্রাম যোগ করুন…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "ডায়াগ্রাম যোগ করুন — প্রক্রিয়া, চক্র, সময়রেখা, পিরামিড, ম্যাট্রিক্স, ফানেল, সাংগঠনিক চার্ট বা ভেন, প্রেজেন্টেশনের রঙে এমন আকার হিসেবে আঁকা যা আপনি সম্পাদনা ও মর্ফ করতে পারেন",
+  "Items": "আইটেম",
+  "Process": "প্রক্রিয়া",
+  "Cycle": "চক্র",
+  "Timeline": "সময়রেখা",
+  "Pyramid": "পিরামিড",
+  "2×2 matrix": "২×২ ম্যাট্রিক্স",
+  "Comparison columns": "তুলনামূলক কলাম",
+  "Funnel": "ফানেল",
+  "Org chart": "সাংগঠনিক চার্ট",
+  "Venn diagram": "ভেন ডায়াগ্রাম",
   "View": "দৃশ্য",
   "Current slide": "বর্তমান স্লাইড",
   "Slide thumbnails": "স্লাইডের থাম্বনেইল",

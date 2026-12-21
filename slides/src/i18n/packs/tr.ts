@@ -20,6 +20,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkçe'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Şema ekle…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Şema ekle — süreç, döngü, zaman çizelgesi, piramit, matris, huni, organizasyon şeması veya Venn; sununun renkleriyle, düzenleyip dönüştürebileceğiniz şekiller olarak çizilir",
+  "Items": "Öğeler",
+  "Process": "Süreç",
+  "Cycle": "Döngü",
+  "Timeline": "Zaman çizelgesi",
+  "Pyramid": "Piramit",
+  "2×2 matrix": "2×2 matris",
+  "Comparison columns": "Karşılaştırma sütunları",
+  "Funnel": "Huni",
+  "Org chart": "Organizasyon şeması",
+  "Venn diagram": "Venn şeması",
   "View": "Görünüm",
   "Current slide": "Geçerli slayt",
   "Slide thumbnails": "Slayt küçük resimleri",

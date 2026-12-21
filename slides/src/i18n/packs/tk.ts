@@ -45,6 +45,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Türkmen'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Shema goş…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Shema goş — proses, aýlaw, wagt çyzgysy, piramida, matrisa, çüýşe, gurama shemasy ýa-da Wenn, prezentasiýanyň reňklerinde üýtgedip we öwrüp bolýan şekiller hökmünde çekilýär",
+  "Items": "Elementler",
+  "Process": "Proses",
+  "Cycle": "Aýlaw",
+  "Timeline": "Wagt çyzgysy",
+  "Pyramid": "Piramida",
+  "2×2 matrix": "2×2 matrisa",
+  "Comparison columns": "Deňeşdirme sütünleri",
+  "Funnel": "Çüýşe",
+  "Org chart": "Gurama shemasy",
+  "Venn diagram": "Wenn diagrammasy",
   "View": "Görnüş",
   "Current slide": "Häzirki slaýd",
   "Slide thumbnails": "Slaýdlaryň kiçi suratlary",

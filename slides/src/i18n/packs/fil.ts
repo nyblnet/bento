@@ -38,6 +38,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Filipino'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Magdagdag ng diagram…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Magdagdag ng diagram — proseso, siklo, timeline, piramide, matrix, funnel, org chart o Venn, iginuhit sa mga kulay ng presentasyon bilang mga hugis na puwede mong i-edit at i-morph",
+  "Items": "Mga item",
+  "Process": "Proseso",
+  "Cycle": "Siklo",
+  "Timeline": "Timeline",
+  "Pyramid": "Piramide",
+  "2×2 matrix": "2×2 na matrix",
+  "Comparison columns": "Mga column ng paghahambing",
+  "Funnel": "Funnel",
+  "Org chart": "Org chart",
+  "Venn diagram": "Venn diagram",
   "View": "View",
   "Current slide": "Kasalukuyang slide",
   "Slide thumbnails": "Mga thumbnail ng slide",

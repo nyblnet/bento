@@ -588,6 +588,12 @@ jobs:
         if: ${{ !cancelled() }}
         # Layers and canvas drops put elements inside auto-layout frames, at a slot.
         run: node scripts/test-slides-frame-drop-browser.mjs
+      - name: Insert diagram in Chromium
+        if: ${{ !cancelled() }}
+        # The Diagram button and ⌘K open nine live previews; a click inserts
+        # one selected dg- group (measured on the canvas), ⌘Z is one step;
+        # read-only offers none of it; 390px LTR and RTL do not scroll sideways.
+        run: node scripts/test-slides-diagrams-browser.mjs
       - name: The top bar's map in Chromium
         if: ${{ !cancelled() }}
         # Save ▾ saves; the wordmark's File menu acts on the document; the app

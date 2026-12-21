@@ -420,6 +420,18 @@ anim, charts, i18n, sync), shared by every app.
   persisted per title in localStorage; Presenting/Interactivity/Layout
   default closed. Add new panel content under a section header and the
   accordion picks it up automatically.
+- `src/diagrams.ts` + `src/editor/diagrampicker.ts` — Insert ▸ Diagram (also
+  ⌘K "Add a diagram…"): nine SmartArt-style kinds generated as ORDINARY shapes,
+  text and connectors. **A diagram is a group, not a type**: every member shares
+  `groupId` = a `dg-…` base (model.uid) and a `groupName`; member ids are
+  `${base}-n{i}` node, `-t{i}` label, `-c{i}` connector, `-p{i}` extra panel,
+  `-axis`. Same base + one more item keeps every id, and n{i}/t{i} survive a
+  change of kind, so a duplicated slide regenerated morphs. Colours are palette
+  refs whose literal is exactly `resolveRef` (no alpha colours — Venn uses
+  element opacity), so derive() after an insert is a fixed point; connectors
+  are routed before return. One store.commit per insert. The picker is
+  body-mounted (hard-won #9/#10); previews use `dgprev-` ids (hard-won #3).
+  Rigs: `test-slides-diagrams.ts` (rules), `-browser.mjs` (the real flow).
 - `src/sync/` — **bento-sync live collaboration** (design: docs/collab-design.md).
   `crdt.ts` is the engine (pure data, runs in node too): element node
   identity is the COMPOSITE `slideId U+001F elementId` (elKey) — bare ids

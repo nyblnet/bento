@@ -21,6 +21,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Русский'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Добавить схему…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Добавить схему — процесс, цикл, временную шкалу, пирамиду, матрицу, воронку, оргструктуру или диаграмму Венна, нарисованную в цветах презентации фигурами, которые можно редактировать и трансформировать",
+  "Items": "Элементы",
+  "Process": "Процесс",
+  "Cycle": "Цикл",
+  "Timeline": "Временная шкала",
+  "Pyramid": "Пирамида",
+  "2×2 matrix": "Матрица 2×2",
+  "Comparison columns": "Столбцы сравнения",
+  "Funnel": "Воронка",
+  "Org chart": "Оргструктура",
+  "Venn diagram": "Диаграмма Венна",
   "View": "Вид",
   "Current slide": "Текущий слайд",
   "Slide thumbnails": "Миниатюры слайдов",

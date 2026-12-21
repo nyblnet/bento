@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Add a diagram…": "Grafik hinzufügen…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Grafik hinzufügen – Prozess, Zyklus, Zeitachse, Pyramide, Matrix, Trichter, Organigramm oder Venn, in den Farben der Präsentation als Formen, die Sie bearbeiten und morphen können",
+  "Items": "Elemente",
+  "Process": "Prozess",
+  "Cycle": "Zyklus",
+  "Timeline": "Zeitachse",
+  "Pyramid": "Pyramide",
+  "2×2 matrix": "2×2-Matrix",
+  "Comparison columns": "Vergleichsspalten",
+  "Funnel": "Trichter",
+  "Org chart": "Organigramm",
+  "Venn diagram": "Venn-Diagramm",
   "View": "Ansicht",
   "Current slide": "Aktuelle Folie",
   "Slide thumbnails": "Folienminiaturen",

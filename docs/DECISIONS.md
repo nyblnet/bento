@@ -18677,3 +18677,19 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — slides: a diagram is ordinary grouped elements with a fixed id scheme, not an element type
+
+- **Decision.** Insert ▸ Diagram (slides/src/diagrams.ts) emits plain `shape`, `text` and connector elements. No
+  new element type and no new document field: an older shell draws a diagram exactly, and every member is edited
+  as any other element.
+- **The id scheme is the contract.** `groupId` is a `dg-…` base from `uid('dg')`; members are
+  `${base}-n{i}` (node), `-t{i}` (label), `-c{i}` (connector), `-p{i}` (an extra per-item shape) and `-axis`.
+  The generators keep ids stable across a count change (n → n+1 keeps 0..n-1) and keep `n{i}`/`t{i}` across a
+  change of kind, which is what lets a duplicated, regenerated slide morph (morph pairs by `morphKey`).
+- **Colours are palette refs** whose literal is exactly `resolveRef(token, paletteOf(doc))`, with no alpha colours,
+  so derive() after an insert changes nothing and a theme or palette change restyles a diagram.
+- **The tension, named.** Anything else that generates diagrams (the outline-to-deck generator, the assistant, a
+  future `window.bento` scripting entry or a compact-form macro) uses diagrams.ts rather than inventing another
+  id scheme; two schemes would stop diagrams from different sources pairing in a morph. A copy made by ⌘D or
+  paste gets fresh ids and a `grp-` group, and is then a plain group, which is intended.

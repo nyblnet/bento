@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Add a diagram…": "ダイアグラムを追加…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "ダイアグラムを追加 — プロセス、循環、タイムライン、ピラミッド、マトリックス、じょうご、組織図、ベン図を、デッキの配色で編集やモーフができる図形として描きます",
+  "Items": "項目数",
+  "Process": "プロセス",
+  "Cycle": "循環",
+  "Timeline": "タイムライン",
+  "Pyramid": "ピラミッド",
+  "2×2 matrix": "2×2 マトリックス",
+  "Comparison columns": "比較の列",
+  "Funnel": "じょうご",
+  "Org chart": "組織図",
+  "Venn diagram": "ベン図",
   "View": "表示",
   "Current slide": "現在のスライド",
   "Slide thumbnails": "スライドのサムネイル",

@@ -11,6 +11,14 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **Insert a diagram.** The new Diagram button (and ⌘K, Add a diagram…) draws
+  a process, cycle, timeline, pyramid, 2×2 matrix, comparison columns, funnel,
+  org chart or Venn diagram in your deck's colours, with live previews and 2–8
+  items. It's made of ordinary shapes, text and connectors that you edit as
+  usual, it follows theme and palette changes, and it morphs: duplicate the
+  slide, add an item or change it, and present with Morph. ⌘Z removes it in
+  one step, and older versions of Bento show it exactly as drawn.
+
 ## [1.3.2] — 2026-12-10
 
 - **Security: update this file. This release fixes issues in live editing

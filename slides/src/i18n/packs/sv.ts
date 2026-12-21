@@ -18,6 +18,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'Svenska'
 
 export const strings: Catalog = {
+  "Add a diagram…": "Lägg till en grafik…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "Lägg till en grafik – process, cykel, tidslinje, pyramid, matris, tratt, organisationsschema eller Venn, ritad i presentationens färger som former du kan redigera och morfa",
+  "Items": "Objekt",
+  "Process": "Process",
+  "Cycle": "Cykel",
+  "Timeline": "Tidslinje",
+  "Pyramid": "Pyramid",
+  "2×2 matrix": "2×2-matris",
+  "Comparison columns": "Jämförelsekolumner",
+  "Funnel": "Tratt",
+  "Org chart": "Organisationsschema",
+  "Venn diagram": "Venndiagram",
   "View": "Visa",
   "Current slide": "Aktuell bild",
   "Slide thumbnails": "Bildminiatyrer",

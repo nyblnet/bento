@@ -4,6 +4,18 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Add a diagram…": "新增示意圖…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "新增示意圖——流程、循環、時間軸、金字塔、矩陣、漏斗、組織圖或文氏圖，以簡報的配色繪製為可編輯、可變形的圖形",
+  "Items": "項目數",
+  "Process": "流程",
+  "Cycle": "循環",
+  "Timeline": "時間軸",
+  "Pyramid": "金字塔",
+  "2×2 matrix": "2×2 矩陣",
+  "Comparison columns": "比較欄",
+  "Funnel": "漏斗",
+  "Org chart": "組織圖",
+  "Venn diagram": "文氏圖",
   "View": "檢視",
   "Current slide": "目前投影片",
   "Slide thumbnails": "投影片縮圖",

@@ -23,6 +23,18 @@ import type { Catalog } from '../../i18n'
 export const label = 'ไทย'
 
 export const strings: Catalog = {
+  "Add a diagram…": "เพิ่มไดอะแกรม…",
+  "Add a diagram — process, cycle, timeline, pyramid, matrix, funnel, org chart or Venn, drawn in the deck’s colours as shapes you can edit and morph": "เพิ่มไดอะแกรม — กระบวนการ วงจร ไทม์ไลน์ พีระมิด เมทริกซ์ กรวย แผนผังองค์กร หรือเวนน์ วาดด้วยสีของงานนำเสนอเป็นรูปร่างที่คุณแก้ไขและมอร์ฟได้",
+  "Items": "รายการ",
+  "Process": "กระบวนการ",
+  "Cycle": "วงจร",
+  "Timeline": "ไทม์ไลน์",
+  "Pyramid": "พีระมิด",
+  "2×2 matrix": "เมทริกซ์ 2×2",
+  "Comparison columns": "คอลัมน์เปรียบเทียบ",
+  "Funnel": "กรวย",
+  "Org chart": "แผนผังองค์กร",
+  "Venn diagram": "แผนภาพเวนน์",
   "View": "มุมมอง",
   "Current slide": "สไลด์ปัจจุบัน",
   "Slide thumbnails": "ภาพขนาดย่อของสไลด์",
