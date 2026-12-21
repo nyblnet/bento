@@ -43,7 +43,10 @@ const ok = (cond, msg) => {
 }
 class Stop extends Error {}
 const need = (cond, msg) => { if (!ok(cond, msg)) throw new Stop(msg) }
-const opened = (page) => page.waitForSelector('.sp-imp', { timeout: 15000 }).then(() => true, () => false)
+// 6 s: the fixture imports in well under one here, and a build WITHOUT the
+// feature must reach its FAIL rows inside red-on-base's limit (2 × the head's
+// time + 15 s), not time out silently waiting for a report that never comes
+const opened = (page) => page.waitForSelector('.sp-imp', { timeout: 6000 }).then(() => true, () => false)
 
 const walk = (d) => readdirSync(d).flatMap((n) => statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)])
 const notionRoot = join(FIX, 'notion')
