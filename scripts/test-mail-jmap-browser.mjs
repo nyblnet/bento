@@ -88,6 +88,9 @@ try {
   const p = await context.newPage()
   p.setDefaultTimeout(8000)
   p.on('pageerror', (e) => errors.push(e.message))
+  // Time flows as usual; the send rows jump it past the undo hold rather
+  // than wait it out (clock.fastForward fires the hold's timer).
+  await p.clock.install()
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc && document.querySelector('.mv-row'))
   const remote = (page = p) => page.evaluate(() => {
@@ -210,6 +213,7 @@ try {
   H('send: From without an account')
   const sends = () => ({ up: mock.requests.filter((r) => r.kind === 'upload').length, sub: methods().filter((m) => m === 'EmailSubmission/set').length })
   const before0 = sends()
+  const reqs0 = mock.requests.length
   const label0 = await p.evaluate(() => [window.bento.store.undoLabel, window.bento.store.rev].join('|'))
   await p.evaluate(() => localStorage.setItem('bento-mail-from', 'Me <me@elsewhere.test>'))
   await p.keyboard.press('c')
@@ -249,16 +253,18 @@ try {
   await p.keyboard.press('ControlOrMeta+z')
   await p.locator('.mv-compose').waitFor()
   ok(await p.locator('.mv-compose textarea').inputValue() === 'Second thoughts.', '⌘Z while the toast shows does the same')
-  await p.waitForTimeout(5600)
+  await p.clock.fastForward(5600)
+  await p.waitForTimeout(300)
   const after0 = sends()
-  ok(after0.up === before0.up && after0.sub === before0.sub, `past the hold, nothing was uploaded or submitted (${JSON.stringify(after0)})`)
+  ok(after0.up === before0.up && after0.sub === before0.sub && mock.requests.length === reqs0, `past the hold, nothing was requested at all (${JSON.stringify(after0)})`)
   ok(await p.evaluate(() => [window.bento.store.undoLabel, window.bento.store.rev].join('|')) === label0, 'and the document did not change')
 
   H('send: left to go, it goes once')
   const api0 = api().length
   await p.keyboard.press('ControlOrMeta+Enter')
   await p.locator('.m-sendbar').waitFor()
-  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor({ timeout: 12000 })
+  await p.clock.fastForward(5100)
+  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor()
   const after1 = sends()
   ok(after1.up === before0.up + 1 && after1.sub === before0.sub + 1, `exactly one upload and one EmailSubmission/set (${JSON.stringify(after1)})`)
   const subCall = api().slice(api0).map((r) => JSON.parse(r.body).methodCalls).flat().find((c) => c[0] === 'EmailSubmission/set')
@@ -279,15 +285,16 @@ try {
   const emails0 = S.emails.size
   await compose('cy@example.org', 'Refused one', 'This will bounce.')
   await p.keyboard.press('ControlOrMeta+Enter')
-  await p.locator('.m-alert:not([hidden])').waitFor({ timeout: 12000 })
+  await p.clock.fastForward(5100)
+  await p.locator('.m-alert:not([hidden])').waitFor()
   const alertText = await p.locator('.m-alert-text').textContent()
   ok(/Not sent/.test(alertText) && /Drafts/.test(alertText), `a status that stays on screen says it was not sent and is in Drafts (${alertText})`)
   const local = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.filter((m) => !m.acct && m.sum.subject === 'Refused one').length)
   ok(local === 1, 'the message is in the document\'s Drafts')
   ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Message not sent', 'as one named step')
   ok(S.emails.size === emails0 && S.submissions.length === 1, 'the server keeps no copy, and nothing was submitted')
-  await p.waitForTimeout(6000)
-  ok(S.submissions.length === 1 && sends().up === after1.up + 1, 'and it is never retried by itself')
+  await p.waitForTimeout(1500)
+  ok(S.submissions.length === 1 && sends().up === after1.up + 1 && await p.locator('.m-sendbar').isHidden(), 'and it is never retried by itself: nothing is held or sent again')
   await p.click('.m-alert-x')
 
   H('send: a draft sent is removed from Drafts')
@@ -296,7 +303,8 @@ try {
   await p.locator('.mv-row', { hasText: 'Refused one' }).click()
   await p.locator('.mv-compose .m-send-btn').waitFor()
   await p.locator('.mv-compose .m-send-btn').click()
-  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor({ timeout: 12000 })
+  await p.clock.fastForward(5100)
+  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor()
   ok(S.submissions.length === 2, 'Send from the button: submitted')
   ok(await p.evaluate(() => !window.bento.doc.folders.some((f) => f.messages.some((m) => !m.acct && m.sum.subject === 'Refused one'))), 'the local draft is gone')
   ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Send message', 'in one named step')
@@ -310,7 +318,6 @@ try {
   await p.waitForTimeout(300)
   ok(await p.locator('.mv-compose').count() === 1 && await p.locator('.m-sendbar').isHidden(), 'the composer stays open and nothing is held')
   ok(/message/.test(await p.locator('.m-alert-text').textContent()) && !(await p.locator('.m-alert-text').textContent()).includes(TOKEN), 'the alert names the place, never the token')
-  await p.waitForTimeout(5600)
   ok(sends().up === up2, 'and nothing was uploaded')
   await p.locator('.mv-compose .mv-dialog-cancel').click()
   await p.click('.m-alert-x')
@@ -346,13 +353,14 @@ try {
 
   H('send: closing the tab during the hold sends nothing')
   const gone0 = sends()
+  const reqs1 = mock.requests.length
   await compose('eve@example.org', 'Closed tab', 'Never goes.')
   await p.keyboard.press('ControlOrMeta+Enter')
   await p.locator('.m-sendbar').waitFor()
   await p.close()
-  await new Promise((r) => setTimeout(r, 6000))
+  await new Promise((r) => setTimeout(r, 1000))
   const gone1 = sends()
-  ok(gone1.up === gone0.up && gone1.sub === gone0.sub, `nothing was uploaded or submitted (${JSON.stringify(gone1)})`)
+  ok(gone1.up === gone0.up && gone1.sub === gone0.sub && mock.requests.length === reqs1, `nothing was requested (${JSON.stringify(gone1)})`)
 
   H('the saved file, opened again')
   const before = mock.requests.length

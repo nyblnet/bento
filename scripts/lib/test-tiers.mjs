@@ -80,7 +80,7 @@ export const ENTRIES = [
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
-  { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 2.5 s here: a JMAP account connected in the built shell against the local mock, and a saved file reopened without its token. It guards where a sign-in token may go, so the quick check runs it' },
+  { rig: 'test-mail-jmap-browser.mjs', tier: 'fast', why: 'one engine, about 8 s here: a JMAP account connected in the built shell against the local mock, a saved file reopened without its token, and Send with Undo send (the undo hold jumped with the page clock, not waited out). It guards where a sign-in token may go and that an undone message is never sent, so the quick check runs it' },
 
   // ---- platforms: what only a GitHub runner of another kind can run
   { job: /^home-desktop-/, tier: 'deep', why: 'needs Linux with WebKitGTK, TPM and keyring packages (apt), or Windows: the release Mac has neither, so the full check lists it NOT RUN' },
