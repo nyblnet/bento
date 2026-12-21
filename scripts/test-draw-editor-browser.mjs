@@ -1625,6 +1625,9 @@ try {
     }
     /** The quick arrows on screen, top, right, bottom, left, in viewport px. */
     const arrows = (q) => q.evaluate(() => [...document.querySelectorAll('.d-overlay .d-h-quick')].map((c) => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 } }))
+    /** arrow `i`, or a point off the canvas when there is none, so a build
+     *  without arrows fails the rows below instead of stopping the run */
+    const arrow = (list, i) => list[i] ?? { x: 2, y: 2, r: 0 }
     const state = (q) => q.evaluate(() => ({ depth: window.bento.store.undoDepth, sel: [...window.bento.store.selection], editing: document.activeElement?.classList.contains('d-edit') ?? false, live: document.querySelector('.d-sr')?.textContent ?? '' }))
     const fresh2 = (all, before) => all.filter((x) => !before.some((b) => b.id === x.id))
     const shapeOf = (list) => list.find((x) => x.kind !== 'edge')
@@ -1635,7 +1638,7 @@ try {
     await put(p, [box('a', 0, 0, { fill: '#FFE08A', sw: 3 })])
     const four = await arrows(p)
     const s0 = await state(p)
-    await p.mouse.move(four[1]?.x ?? 0, four[1]?.y ?? 0)
+    await p.mouse.move(arrow(four, 1).x, arrow(four, 1).y)
     await frames(p)
     const ghost = await p.evaluate(() => { const g = document.querySelector('.d-overlay .d-quick-ghost')?.getBoundingClientRect(); return g ? { x: g.x, y: g.y, w: g.width, h: g.height } : null })
     const want = await toClient(p, { x: 200, y: 0 })
@@ -1719,12 +1722,12 @@ try {
     await put(p, [box('a', 0, 0), box('b', 400, 0)])
     const pull = await arrows(p)
     const d0 = (await state(p)).depth
-    await drag(p, pull[1], await midOf(p, 'b'), 8)
+    await drag(p, arrow(pull, 1), await midOf(p, 'b'), 8)
     const onto = fresh2(await items(p), [{ id: 'a' }, { id: 'b' }])
     await p.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
     await frames(p)
     const pull2 = await arrows(p)
-    await drag(p, pull2[2], await toClient(p, { x: 61, y: 337 }), 8)
+    await drag(p, arrow(pull2, 2), await toClient(p, { x: 61, y: 337 }), 8)
     await frames(p)
     const all3 = await items(p)
     const dropped = fresh2(all3, [{ id: 'a' }, { id: 'b' }, ...onto])
@@ -1779,16 +1782,16 @@ try {
       await put(tp, [box('a', 0, 0)])
       const ar = await arrows(tp)
       // a mouse 18 px past the right arrow is on empty paper
-      await tp.mouse.click(ar[1].x + 18, ar[1].y)
+      await tp.mouse.click(arrow(ar, 1).x + 18, arrow(ar, 1).y)
       await frames(tp)
       const byMouse = (await items(tp)).length
       await tp.evaluate(() => { window.bento.select(['a']); window.bento.canvas.root.focus() })
       await frames(tp)
       const ar2 = await arrows(tp)
-      await tp.touchscreen.tap(ar2[1].x + 18, ar2[1].y)
+      await tp.touchscreen.tap(arrow(ar2, 1).x + 18, arrow(ar2, 1).y)
       await frames(tp)
       const tapped = fresh2(await items(tp), [{ id: 'a' }])
-      const r = { byMouse, radius: ar2[1].r, tapped: tapped.map((x) => x.kind), at: shapeOf(tapped) && [shapeOf(tapped).x, shapeOf(tapped).y], terr }
+      const r = { byMouse, radius: arrow(ar2, 1).r, tapped: tapped.map((x) => x.kind), at: shapeOf(tapped) && [shapeOf(tapped).x, shapeOf(tapped).y], terr }
       await tctx.close()
       return r
     })()
