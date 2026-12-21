@@ -6,14 +6,15 @@
 // for a few things while it draws: the subject to show, a mark for a row, the
 // note field at the top of the reader, the items of the More menu, and keys.
 //
-// KEYS (mail view): w writes a note (and leaves the field again), ⇧T renames
+// KEYS (mail view): w writes a note (Esc leaves the field), ⇧T renames
 // the conversation, ⇧M merges it into another. Unmerge is on the More menu of
 // a merged conversation. Every change is one named commit, so ⌘Z takes it back.
 //
 // THE NOTE FIELD is one element for the life of the view. A commit redraws the
 // reader, and a field rebuilt under the caret would lose what is being typed,
 // so while it has focus its text is left alone. It is saved after a pause in
-// typing and when it loses focus, never on every key.
+// typing and when it loses focus, never on every key, and never between a
+// press and its click (see afterPress).
 //
 // Message text is never markup here: every string goes in with textContent or
 // as an input's value.
@@ -104,31 +105,90 @@ export function createNotes(d: NotesDeps): Notes {
   let sitting: { id: string; rev: number; label: string } | null = null;
 
   const fit = () => { area.style.height = 'auto'; area.style.height = `${Math.min(area.scrollHeight + 2, 420)}px`; };
+
+  // A SAVE NEVER LANDS INSIDE A CLICK. A commit redraws the list and the
+  // reader, so a save between a press and its release would remove the element
+  // pressed, and the click (on another row, a folder, a button) would be lost.
+  // The field loses focus on the press itself, so a save it asks for then waits
+  // for the click to finish (or for a moment, when no click follows). What it
+  // saves is taken when it is asked for: by then the click may have opened
+  // another conversation.
+  let pressed = false;
+  let queued: Array<() => void> = [];
+  let flushTimer = 0;
+  const flush = () => {
+    clearTimeout(flushTimer);
+    const q = queued;
+    queued = [];
+    for (const f of q) f();
+  };
+  // A tap sends its mouse events (and moves the focus) after the pointer is
+  // up, so a mouse press counts as a press as well.
+  window.addEventListener('pointerdown', () => { pressed = true; }, true);
+  window.addEventListener('mousedown', () => { pressed = true; }, true);
+  const released = () => {
+    if (!pressed) return;
+    pressed = false;
+    clearTimeout(flushTimer);
+    if (queued.length) flushTimer = window.setTimeout(flush, 400);
+  };
+  window.addEventListener('pointerup', released, true);
+  window.addEventListener('pointercancel', released, true);
+  window.addEventListener('mouseup', released, true);
+  window.addEventListener('click', () => { if (queued.length && !pressed) setTimeout(flush, 0); });
+  const afterPress = (f: () => void) => { if (pressed || queued.length) queued.push(f); else f(); };
+
   function saveNote() {
     clearTimeout(timer);
+    timer = 0;
+    const snap = { msg: boundMsg, id: boundId, text: area.value.replace(/\s+$/, ''), sit: sitting };
+    afterPress(() => saveSnap(snap));
+  }
+  function saveSnap(snap: { msg: string; id: string; text: string; sit: typeof sitting }) {
     // Never from inside a redraw: a commit there would run the store's
-    // listeners again while they are drawing.
-    if (drawing) return;
-    const th = boundMsg ? d.index().of.get(boundMsg) : undefined;
+    // listeners again while they are drawing. Right after it, then.
+    if (drawing) { setTimeout(() => saveSnap(snap), 0); return; }
+    const th = snap.msg ? d.index().of.get(snap.msg) : undefined;
     if (!th) return;
-    const text = area.value.replace(/\s+$/, '');
+    const text = snap.text;
     if (text === of(th).note) return;
     // One sitting at the field is one undo step: a save in a typing pause is
     // replaced by the next one, unless anything else changed in between.
-    if (sitting && sitting.id === boundId && sitting.rev === store.rev && store.undoLabel === sitting.label) store.undo();
+    const sit = snap.sit;
+    if (sit && sit.id === snap.id && sit.rev === store.rev && store.undoLabel === sit.label) store.undo();
     const label = text ? t('Edit note') : t('Delete note');
-    store.commit((doc) => setNote(doc, d.index().of.get(boundMsg) ?? th, text), label);
-    sitting = { id: boundId, rev: store.rev, label };
+    store.commit((doc) => setNote(doc, d.index().of.get(snap.msg) ?? th, text), label);
+    // the next save of this sitting folds into this one, unless the sitting ended
+    const next = { id: snap.id, rev: store.rev, label };
+    if (sitting === sit) sitting = document.activeElement === area && boundId === snap.id ? next : null;
   }
   area.addEventListener('input', () => { fit(); clearTimeout(timer); timer = window.setTimeout(saveNote, SAVE_AFTER); });
   area.addEventListener('focus', () => { sitting = null; });
   area.addEventListener('blur', () => {
     saveNote();
-    sitting = null;
-    if (!area.value.trim() && wanted === boundId) { wanted = ''; box.hidden = true; }
+    const id = boundId;
+    const empty = !area.value.trim();
+    // the field asked for by w closes again when it is left empty; after the
+    // click, so nothing moves under the pointer
+    afterPress(() => {
+      if (wanted === id) wanted = '';
+      if (empty && boundId === id && document.activeElement !== area && !area.value.trim()) box.hidden = true;
+    });
   });
   area.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); area.blur(); }
+    // ⌘S saves the file: what was typed since the last pause goes in it
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') saveNote();
+  });
+  // Typing not yet saved when the page is left: save it, and ask, as for any
+  // unsaved change.
+  window.addEventListener('beforeunload', (e) => {
+    if (document.activeElement !== area || !timer) return;
+    const th = boundMsg ? d.index().of.get(boundMsg) : undefined;
+    if (!th || area.value.replace(/\s+$/, '') === of(th).note) return;
+    saveNote();
+    e.preventDefault();
+    e.returnValue = '';
   });
 
   function noteFor(th: Thread): void {
