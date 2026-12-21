@@ -33,7 +33,7 @@
 
 .tk-vouched { color: var(--good); font-size: 12px; font-weight: 700; cursor: help; }
 
-.tk-toast {
+.tk-presence-toast {
   position: fixed; left: 50%; bottom: 84px; z-index: 2000; /* above the composer */
   transform: translate(-50%, -8px); max-width: min(480px, calc(100vw - 32px));
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -41,6 +41,6 @@
   padding: 9px 16px; border-radius: 999px;
   opacity: 0; transition: all 0.25s ease; pointer-events: none;
 }
-.tk-toast.show { opacity: 1; transform: translate(-50%, 0); }
-@media (prefers-reduced-motion: reduce) { .tk-toast { transition: none; } }
-@media print { .tk-toast { display: none !important; } }
+.tk-presence-toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .tk-presence-toast { transition: none; } }
+@media print { .tk-presence-toast { display: none !important; } }
