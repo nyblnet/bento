@@ -86,6 +86,41 @@ eq(html(h('iframe', { src: 'https://evil.example/' }, 'x'), h('object', {}, 'o')
 eq(html(h('p', {}, 'a', comment('<script>alert(1)</script>'), 'b')), '<div>ab</div>', 'comments are dropped');
 eq(html(h('span', { style: 'x' }, 'span'), h('font', { color: 'red' }, 'font'), h('x-custom', {}, 'custom'), h('mark', {}, 'mark')), 'spanfontcustommark', 'span, font, custom and unknown elements are unwrapped');
 
+H('fuzz: the hostile shapes of test-mail-richtext-browser.mjs, as the parser leaves them');
+// What a browser's parser makes of each payload, built by hand: entities are
+// already decoded in an attribute's value, svg and math children carry their
+// own namespaces. The browser rig feeds the real parses, by paste and by drop.
+const MATHML = 'http://www.w3.org/1998/Math/MathML';
+const XLINK_JS = 'javascript:window.__fz=1';
+for (const href of ['javascript:window.__fz=1', 'JaVaScRiPt:window.__fz=1', ' \tjava\tscript:x', ' javascript:x', 'java\nscript:x', '\u0001javascript:x',
+  'javascript&#58;x', 'jav\tascript:x', 'vbscript:msgbox(1)', 'VBScript:msgbox(1)', 'data:text/html,<script>x</script>', 'data:text/html;base64,PHNjcmlwdD4=',
+  'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9eD4=', 'data:image/svg+xml,<svg onload=x>', '/rel', 'page']) {
+  const r = run(h('p', {}, h('b', {}, 'm'), h('a', { href, onclick: 'x' }, 'x')));
+  eq(toHtml(r.nodes), '<div><b>m</b>x</div>', `fuzz href ${JSON.stringify(href)}: the link goes, its text stays`);
+}
+const onAttrs = { onerror: 'x', onload: 'x', onclick: 'x', onmouseover: 'x', style: 'background:url(https://evil.example/x)', srcdoc: '<script>x</script>', background: 'https://evil.example/t' };
+eq(html(h('body', onAttrs, h('p', onAttrs, h('b', onAttrs, 'b'), ' ', h('a', { ...onAttrs, href: 'https://ok.example/' }, 'a')), h('ul', onAttrs, h('li', onAttrs, 'li')))),
+  '<div><b>b</b> <a href="https://ok.example/">a</a></div><ul><li>li</li></ul>', 'fuzz on* handlers, style=url(), srcdoc and background on allowed tags: all dropped, the tags kept');
+const styleUrl = mk('p', XHTML, { style: 'background:url(https://evil.example/p)' }, ['x'], { fontWeight: '', fontStyle: '', textDecorationLine: '', background: 'url(https://evil.example/p)' } as DomLike['style']);
+eq(html(styleUrl), '<div>x</div>', 'fuzz a parsed style declaration with url() is never read into the tree');
+eq(html(h('style', {}, '@import url(https://evil.example/i.css); p{background:url(https://evil.example/bg.png)}'), h('p', {}, 'x')), '<div>x</div>', 'fuzz <style> with @import and url() goes with its text');
+eq(html(h('base', { href: 'https://evil.example/' }), h('a', { href: '/rel' }, 'x'), ' ', h('a', { href: 'https://ok.example/' }, 'z')), 'x <a href="https://ok.example/">z</a>',
+  'fuzz <base href> is dropped and a relative link is not resolved against it');
+eq(html(mk('svg', SVGNS, { onload: 'x' }, [mk('script', SVGNS, {}, ['x']), mk('a', SVGNS, { 'xlink:href': XLINK_JS }, [mk('text', SVGNS, {}, ['x'])])]), h('p', {}, 'y')),
+  '<div>y</div>', 'fuzz <svg onload>, <svg><script> and <svg><a xlink:href=javascript:> go whole');
+const mglyph = mk('math', MATHML, {}, [mk('mtext', MATHML, {}, [h('table', {}, mk('mglyph', MATHML, {}, [mk('style', MATHML, {}, [h('img', { src: 'x', onerror: 'x' })])]))])]);
+eq(html(mglyph, h('p', {}, 'y')), '<div>y</div>', 'fuzz <math><mtext><table><mglyph><style><img> goes whole, its HTML table included');
+eq(html(h('noscript', {}, h('p', { title: '</noscript><img src=x onerror=x>' })), h('p', {}, 'y')), '<div>y</div>',
+  'fuzz mXSS <noscript><p title="</noscript><img…>">: noscript goes whole, the title is never read');
+eq(html(h('form', {}, mk('math', MATHML, {}, [mk('mtext', MATHML, {}, [h('form', {}, mk('mglyph', MATHML, {}, [mk('style', MATHML, {}, [])]))])])), h('img', { src: '', onerror: 'x' }), h('p', {}, 'y')),
+  '<div>y</div>', 'fuzz mXSS <form><math><mtext></form><form><mglyph><style></math><img>: form, math and img all dropped');
+eq(html(h('template', {}, h('img', { src: 'x', onerror: 'x' }), h('script', {}, 'x'), h('a', { href: 'javascript:x' }, 't')), h('p', {}, 'y')), '<div>y</div>', 'fuzz <template> goes with what it holds');
+const media = run(h('img', { src: 'https://evil.example/pixel' }), h('p', {}, 'y'));
+ok(toHtml(media.nodes) === '<div>y</div>' && media.droppedMedia === 1, 'fuzz <img src=https://evil.example/pixel> is dropped and counted');
+eq(html(h('iframe', { srcdoc: '<script>x</script>' }), h('object', { data: 'https://evil.example/o' }), h('embed', { src: 'https://evil.example/e' }),
+  h('link', { rel: 'stylesheet', href: 'https://evil.example/s.css' }), h('meta', { 'http-equiv': 'refresh', content: '0;url=https://evil.example/' }), h('p', {}, 'y')),
+  '<div>y</div>', 'fuzz <iframe srcdoc>, <object data>, <embed src>, <link rel=stylesheet>, <meta http-equiv=refresh> are dropped');
+
 H('mXSS-shaped strings stay text');
 const mx = ['</p><img src=x onerror=alert(1)>', '<svg><style><img src=x onerror=alert(1)></style></svg>', '<!--><script>alert(1)</script>-->',
   '"><script>alert(1)</script>', '<noscript><p title="</noscript><img src=x onerror=alert(1)>">', '&lt;script&gt;', '<math><mtext><table><mglyph><style><img src=x>'];

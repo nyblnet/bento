@@ -198,5 +198,7 @@ jobs:
       - name: Formatted mail by key, and a hostile paste that keeps only the allowlist and requests nothing
         # The built shell, real key presses: bold, a link, a list, a quote; a
         # paste by ⌘V and by event; the draft as multipart/alternative and
-        # back; Download .eml; plain text and back; a reply quoted as text.
+        # back; Download .eml; plain text and back; a reply quoted as text;
+        # the fuzz: 26 hostile shapes, each pasted and dropped, saved, and
+        # reopened as a stored draft, with nothing run or requested.
         run: node scripts/test-mail-richtext-browser.mjs

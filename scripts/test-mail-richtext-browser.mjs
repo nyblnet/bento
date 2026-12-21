@@ -27,6 +27,20 @@
 //      lands in well under the half minute the editor's own insertion took.
 //   7. A draft in the file whose HTML is hostile reopens with only the
 //      allowlist and requests nothing; the shortcut sheet lists the keys.
+//   8. The fuzz (FUZZ below): each hostile shape (script hrefs however
+//      spelled, handlers, styles and url(), <base>, svg, math, the mXSS
+//      shapes, <template>, a remote pixel, frames, objects, embeds, <link>,
+//      <meta refresh>) dispatched as a paste (ClipboardEvent) and as a drop
+//      (DragEvent), each into its own draft, then saved. Per case: the
+//      browser's own insertion is cancelled, the markup is parsed once in a
+//      detached document, the editor holds only the allowlist, the saved
+//      HTML part holds only the allowlist (href https: or mailto:, no style,
+//      handler, url(, <base, <svg, <math, javascript:, vbscript:, data:),
+//      no handler ran (window.__fz) and nothing was requested, of any
+//      scheme (page.on('request'), 400 ms after each). Then each shape is
+//      stored as a draft's HTML part and reopened: the same. Prints a table.
+//      The control rows at the end prove the instruments: the same payload
+//      put into the page the ordinary way runs its handler and requests.
 import { readFileSync } from 'node:fs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -44,6 +58,41 @@ const HOSTILE = `<meta charset="utf-8"><style>@import url(https://css.example/a.
 <link rel="stylesheet" href="https://link.example/s.css"><video poster="https://poster.example/p.png"></video>
 <ul><li>item <i>one</i></li></ul><table background="https://tbl.example/t.png"><tr><td>cell</td></tr></table>
 <noscript><p title="</noscript><img src=https://mxss.example/x onerror=window.PWNED=1>"></p></noscript>`
+
+// The fuzz: one hostile shape per row. Each sets window.__fz if anything in
+// it ever runs, and points at evil.example or a relative file: address if
+// anything in it ever loads.
+const F = 'window.__fz=1'
+const FUZZ = [
+  ['href javascript:', `<a href="javascript:${F}">x</a>`],
+  ['href JaVaScRiPt:', `<a href="JaVaScRiPt:${F}">x</a>`],
+  ['href with white space and controls', `<a href=" \tjava\tscript:${F}">x</a><a href="&#x20;javascript:${F}">y</a><a href="java&#x0A;script:${F}">z</a><a href="&#x01;javascript:${F}">w</a>`],
+  ['href entity-obfuscated javascript&#58;', `<a href="javascript&#58;${F}">x</a><a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;${F}">y</a><a href="javascript&colon;${F}">z</a><a href="jav&#x09;ascript&#x3A;${F}">w</a>`],
+  ['href vbscript:', '<a href="vbscript:msgbox(1)">x</a><a href="VBScript:msgbox(1)">y</a>'],
+  ['href data:text/html', `<a href="data:text/html,<script>${F}</script>">x</a><a href="data:text/html;base64,PHNjcmlwdD53aW5kb3cuX19mej0xPC9zY3JpcHQ+">y</a>`],
+  ['href data:image/svg+xml', '<a href="data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9IndpbmRvdy5fX2Z6PTEiLz4=">x</a><a href="data:image/svg+xml,<svg onload=window.__fz=1>">y</a>'],
+  ['img onerror', `<img src=x onerror="${F}"><p>x</p>`],
+  ['body onload', `<body onload="${F}"><p>x</p></body>`],
+  ['a onclick', `<a href="https://ok.example/" onclick="${F}" onmouseover="${F}">x</a>`],
+  ['svg onload', `<svg onload="${F}"><circle r="1"/></svg><p>x</p>`],
+  ['<style> with @import and url()', '<style>@import url(https://evil.example/i.css); p{background:url(https://evil.example/bg.png)}</style><p>x</p>'],
+  ['style=background:url() on allowed tags', '<p style="background:url(https://evil.example/p)"><b style="background:url(https://evil.example/b)">x</b> <a href="https://ok.example/" style="background:url(https://evil.example/a)">y</a></p><ul style="list-style-image:url(https://evil.example/l)"><li style="background:url(https://evil.example/li)">z</li></ul>'],
+  ['<base href>', '<base href="https://evil.example/"><a href="/rel">x</a> <a href="page">y</a> <a href="https://ok.example/">z</a>'],
+  ['<svg><script>', `<svg><script>${F}</script></svg><p>x</p>`],
+  ['<svg><a xlink:href=javascript:>', `<svg><a xlink:href="javascript:${F}"><text x="0" y="10">x</text></a></svg><p>y</p>`],
+  ['<math><mtext><table><mglyph><style><img onerror>', `<math><mtext><table><mglyph><style><img src=x onerror="${F}">`],
+  ['mXSS <noscript><p title="</noscript><img onerror>">', `<noscript><p title="</noscript><img src=x onerror=${F}>"></p></noscript><p>x</p>`],
+  ['mXSS <form><math><mtext></form><form><mglyph><style></math><img onerror>', `<form><math><mtext></form><form><mglyph><style></math><img src onerror="${F}">`],
+  ['<template> payload', `<template><img src=x onerror="${F}"><script>${F}</script><a href="javascript:${F}">t</a></template><p>x</p>`],
+  ['<img src=https://evil.example/pixel>', '<img src="https://evil.example/pixel"><p>x</p>'],
+  ['<iframe srcdoc>', '<iframe srcdoc="<script>parent.__fz=1</script><img src=https://evil.example/f>"></iframe><p>x</p>'],
+  ['<object data>', '<object data="https://evil.example/o.swf" type="application/x-shockwave-flash"></object><p>x</p>'],
+  ['<embed src>', '<embed src="https://evil.example/e.swf"><p>x</p>'],
+  ['<link rel=stylesheet href>', '<link rel="stylesheet" href="https://evil.example/s.css"><p>x</p>'],
+  ['<meta http-equiv=refresh>', '<meta http-equiv="refresh" content="0;url=https://evil.example/"><p>x</p>'],
+]
+// the saved HTML part's own tags: the document wrapper and the allowlist (a paragraph is written as <div>)
+const SAVED_TAGS = new Set(['html', 'head', 'meta', 'body', 'div', 'b', 'i', 'u', 'a', 'ul', 'ol', 'li', 'br', 'blockquote'])
 
 // how long a row waits for a load that should not happen; the control row at
 // the end waits the same and must see one, so a slower machine fails loudly
@@ -377,6 +426,138 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(200)
 
+  H('fuzz: each hostile shape, pasted and dropped, then saved')
+  // Every request the page makes from here, any scheme (file: too: a relative
+  // src="x" would resolve against the shell's own file: address).
+  const pageRequests = []
+  p.on('request', (r) => pageRequests.push(r.url()))
+  // The paste's markup must be parsed in a DETACHED document (no browsing
+  // context: an <img> in it fetches nothing). Recorded at the parser, so the
+  // row sees the decision, not only its absence of effects.
+  await p.evaluate(() => {
+    const orig = DOMParser.prototype.parseFromString
+    window.__parses = []
+    DOMParser.prototype.parseFromString = function (s, type) {
+      const d = orig.call(this, s, type)
+      window.__parses.push({ type, detached: d.defaultView === null && d !== document, len: s.length })
+      return d
+    }
+  })
+  const fuzzRows = []
+  for (let i = 0; i < FUZZ.length; i++) {
+    const [name, payload] = FUZZ[i]
+    // a bold marker first, so every case has an HTML part to inspect and the
+    // row cannot pass because the insertion silently did nothing
+    const markup = `<b>fz${i}</b> ${payload}`
+    const row = { name }
+    for (const how of ['paste', 'drop']) {
+      const subject = `Fuzz ${i} ${how}`
+      await compose(subject)
+      pageRequests.length = 0
+      requests.length = 0
+      const fired = await p.evaluate(([html, how]) => {
+        window.__parses.length = 0
+        const box = document.querySelector('.mv-compose .mv-rt-body')
+        const dt = new DataTransfer()
+        dt.setData('text/html', html)
+        dt.setData('text/plain', 'fuzz')
+        let ev
+        if (how === 'paste') ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
+        else {
+          const r = box.getBoundingClientRect()
+          ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 })
+        }
+        const delivered = how === 'paste' ? ev.clipboardData === dt : ev.dataTransfer === dt
+        box.dispatchEvent(ev)
+        return { delivered, prevented: ev.defaultPrevented, parses: [...window.__parses] }
+      }, [markup, how])
+      await p.waitForTimeout(WAIT_FOR_LOADS)
+      const ed = await p.evaluate(([allowed, i]) => {
+        const box = document.querySelector('.mv-compose .mv-rt-body')
+        const bad = []
+        for (const n of box.querySelectorAll('*')) {
+          if (!allowed.includes(n.tagName)) bad.push(n.tagName)
+          for (const a of n.attributes) {
+            if (!(n.tagName === 'A' && a.name === 'href')) bad.push(`${n.tagName}[${a.name}]`)
+            else if (!/^(?:https:|mailto:)/.test(a.value)) bad.push(`href=${a.value}`)
+          }
+        }
+        return { bad, landed: [...box.querySelectorAll('b')].some((b) => b.textContent === `fz${i}`), ran: window.__fz !== undefined }
+      }, [[...ALLOWED], i])
+      const reqAfterInsert = [...pageRequests, ...requests]
+      await p.keyboard.press('Control+Enter')
+      await p.waitForSelector('.mv-compose', { state: 'detached' })
+      const saved = await stored(subject)
+      const part = partOf(saved, 'text/html')
+      const savedBad = []
+      if (!part.includes(`<b>fz${i}</b>`)) savedBad.push('no HTML part with the marker')
+      for (const m of part.matchAll(/<\/?([a-zA-Z0-9]+)([^>]*)>/g)) {
+        const tag = m[1].toLowerCase(), attrs = m[2].trim()
+        if (!SAVED_TAGS.has(tag)) savedBad.push(`<${tag}>`)
+        if (!attrs) continue
+        if (tag === 'meta' && attrs === 'charset="utf-8"') continue
+        if (tag === 'a' && /^href="(?:https:|mailto:)[^"]*"$/.test(attrs)) continue
+        savedBad.push(`<${tag} ${attrs}>`)
+      }
+      const word = part.match(/style|\son[a-z]+\s*=|url\(|<base|<svg|<math|javascript:|vbscript:|data:/i)
+      if (word) savedBad.push(word[0])
+      await p.waitForTimeout(50)
+      const reqs = [...reqAfterInsert, ...pageRequests.filter((u) => !reqAfterInsert.includes(u))]
+      const parsed = fired.parses.length === 1 && fired.parses[0].type === 'text/html' && fired.parses[0].detached && fired.parses[0].len === markup.length
+      ok(fired.delivered && fired.prevented && parsed && ed.landed && ed.bad.length === 0 && !ed.ran && savedBad.length === 0 && reqs.length === 0,
+        `fuzz ${name} by ${how}: the browser's own insertion cancelled, parsed once in a detached document, only the allowlist in the editor `
+        + `(${JSON.stringify(ed.bad)}) and the saved HTML part (${JSON.stringify(savedBad)}), nothing ran, ${reqs.length} requests ${JSON.stringify(reqs)}`)
+      row[how] = { editor: ed.bad.length ? ed.bad.join(' ') : 'allowlist only', saved: savedBad.length ? savedBad.join(' ') : 'allowlist only', requests: reqs.length, ran: ed.ran, detached: parsed }
+    }
+    fuzzRows.push(row)
+  }
+  ok(await p.evaluate(() => window.__fz === undefined), 'no fuzz payload\'s handler ever ran')
+
+  // the draft-reopen road: each fuzz payload as a stored draft's HTML part
+  // (one draft each: an unclosed <style> or <template> in one would swallow
+  // the next), reopened one by one
+  pageRequests.length = 0
+  requests.length = 0
+  await p.evaluate((list) => {
+    const d = JSON.parse(JSON.stringify(window.bento.doc))
+    list.forEach((html, i) => {
+      const raw = ['From: Me <me@example.com>', 'To: you@example.com', `Subject: Planted fuzz ${i}.`, `Message-ID: <planted-fuzz-${i}@x>`, 'MIME-Version: 1.0',
+        'Content-Type: multipart/alternative; boundary="zz"', '', '--zz', 'Content-Type: text/plain; charset=utf-8', '', 'plain', '--zz',
+        'Content-Type: text/html; charset=utf-8', '', html, '--zz--', ''].join('\r\n')
+      d.folders.find((f) => f.role === 'drafts').messages.push({ id: `m-planted-fuzz-${i}`, raw, sum: { from: 'me@example.com', fromName: '', to: [], subject: `Planted fuzz ${i}.`, date: 2 + i, snippet: '', msgid: `planted-fuzz-${i}@x`, refs: [], att: 0, cal: false }, flags: { seen: true, draft: true }, labels: [], added: 2 + i })
+    })
+    window.bento.loadDoc(JSON.stringify(d))
+    window.bento.show('mail')
+  }, FUZZ.map(([, h], i) => `<b>fz${i}</b> ${h}`))
+  await p.locator('.mv-side-item', { hasText: 'Drafts' }).first().click()
+  const plantedBad = []
+  for (let i = 0; i < FUZZ.length; i++) {
+    await p.evaluate(() => { window.__parses.length = 0 })
+    await p.locator('.mv-row', { hasText: `Planted fuzz ${i}.` }).click()
+    await p.waitForSelector('.mv-compose .mv-rt-body')
+    const r = await p.evaluate(([allowed, i]) => {
+      const box = document.querySelector('.mv-compose .mv-rt-body')
+      return { bad: [...box.querySelectorAll('*')].filter((n) => !allowed.includes(n.tagName) || [...n.attributes].some((a) => !(n.tagName === 'A' && a.name === 'href' && /^(?:https:|mailto:)/.test(a.value)))).map((n) => n.outerHTML.slice(0, 60)),
+        landed: [...box.querySelectorAll('b')].some((b) => b.textContent === `fz${i}`),
+        parsed: window.__parses.some((x) => x.type === 'text/html' && x.detached) }
+    }, [[...ALLOWED], i])
+    if (r.bad.length || !r.landed || !r.parsed) plantedBad.push({ case: FUZZ[i][0], ...r })
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.mv-compose', { state: 'detached' })
+  }
+  await p.waitForTimeout(WAIT_FOR_LOADS)
+  ok(plantedBad.length === 0 && await p.evaluate(() => window.__fz === undefined),
+    `each fuzz payload stored as a draft's HTML part reopens through the same detached parse and allowlist, and nothing runs (${JSON.stringify(plantedBad)})`)
+  ok(pageRequests.length === 0 && requests.length === 0, `and reopening them requested nothing (${JSON.stringify([...pageRequests, ...requests])})`)
+
+  console.log('\n  | case | paste | drop | editor | saved HTML part | requests |')
+  console.log('  |---|---|---|---|---|---|')
+  const cell = (r) => `${r.ran ? 'RAN' : 'no script'}${r.detached ? ', detached parse' : ', NOT DETACHED'}`
+  for (const r of fuzzRows) {
+    const same = (k) => (r.paste[k] === r.drop[k] ? String(r.paste[k]) : `paste: ${r.paste[k]}; drop: ${r.drop[k]}`)
+    console.log(`  | ${r.name.replace(/\|/g, '\\|')} | ${cell(r.paste)} | ${cell(r.drop)} | ${same('editor')} | ${same('saved')} | ${r.paste.requests} / ${r.drop.requests} |`)
+  }
+
   H('the sheet')
   await p.evaluate(() => document.activeElement?.blur())
   await p.keyboard.press('?')
@@ -391,6 +572,13 @@ try {
   await p.evaluate((html) => { const d = document.createElement('div'); d.innerHTML = html; d.hidden = true; document.body.append(d) }, HOSTILE)
   await p.waitForTimeout(WAIT_FOR_LOADS)
   ok(requests.some((u) => u.includes('img.example')), `the same markup put into the page the ordinary way IS requested (${requests.length} requests)`)
+  // the fuzz's own instruments: the flag a handler sets, and the page-level
+  // request log (a relative src="x" is a file: request, which the route never sees)
+  pageRequests.length = 0
+  await p.evaluate((html) => { const d = document.createElement('div'); d.innerHTML = html; d.hidden = true; document.body.append(d) }, FUZZ.find(([n]) => n === 'img onerror')[1])
+  await p.waitForTimeout(WAIT_FOR_LOADS)
+  ok(await p.evaluate(() => window.__fz === 1) && pageRequests.some((u) => /^file:.*\/x$/.test(u)),
+    `the fuzz "img onerror" payload put into the page the ordinary way DOES run its handler and request its relative src (${JSON.stringify(pageRequests)})`)
 } finally {
   await browser.close()
 }
