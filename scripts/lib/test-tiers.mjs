@@ -79,6 +79,8 @@ export const ENTRIES = [
   { rig: 'test-mail-cache-browser.mjs', tier: 'full', why: 'two engines, a browser started twice on a disk profile, a 5 s wait for a clear another tab holds up, and 10,000 timed writes' },
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
+  { rig: 'test-mail-handover.ts', tier: 'fast', why: 'pure handover and print-text logic under node, well under a second' },
+  { rig: 'test-mail-handover-browser.mjs', tier: 'full', why: 'four pages and two saved files driven by hand; the quick check keeps one headless load for mail (test-mail-boot-browser.mjs), and the handover logic is in test-mail-handover.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
 
   // ---- platforms: what only a GitHub runner of another kind can run

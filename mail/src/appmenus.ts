@@ -158,6 +158,7 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
     { label: t('Import calendar (.ics)…'), icon: 'calendar', run: run('file.import-ics') },
     { label: t('Export all mail (.mbox)'), icon: 'download', run: run('file.export-mbox'), tip: t('Every message except Trash and Spam, as one file any mail program imports') },
     { label: t('Export calendars (.ics)'), icon: 'download', run: run('file.export-ics') },
+    { label: t('Save as new mailbox…'), icon: 'download', run: run('file.handover'), tip: t('The conversations the list shows (this folder, label or search) as a mailbox file of their own') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },
   ];
   openMenu(anchor, items);

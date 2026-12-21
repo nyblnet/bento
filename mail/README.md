@@ -77,6 +77,13 @@ Three rules the format is built on:
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
 
+- `src/handover.ts`: some conversations as a NEW mailbox (`handover()`): their
+  messages byte for byte, the labels they use, a fresh docId, no account but
+  the local one, calendars and rules/templates/signatures only when asked.
+  Pure, no DOM. `src/handover-ui.ts` is "Save as new mailbox…" (conversation
+  More menu, the list's save button, the File menu) and Print (⌘P), with
+  `src/print-text.ts` reading an HTML body as plain text for paper.
+
 ## Not yet on the platform checklist
 
 Stated rather than implied (`docs/PLATFORM.md` section 10): no autosave, no

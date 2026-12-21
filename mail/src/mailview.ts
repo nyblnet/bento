@@ -40,6 +40,7 @@ import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDra
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
+import { mountHandover } from './handover-ui.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -571,6 +572,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     const more = tool('more', t('More'), (b) => openMenu(b, [
       { label: t('Export .eml'), icon: 'download', tip: t('Save the message exactly as it was received'), run: () => actOnFocused('export') },
       { label: t('Show source'), icon: 'code', run: () => actOnFocused('source') },
+      ...handoverItems(),
     ]));
     const spacer = el('div', 'mv-tool-space');
     toolbar.replaceChildren(back, g1, g2, g3, spacer, more);
@@ -953,6 +955,23 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+
+  // Save as new mailbox and Print (handover-ui.ts)
+  const handoverUi = mountHandover(ctx, {
+    listed: () => rows, listName: () => (query ? queryText : listTitle.textContent ?? ''), searching: () => !!query,
+    opened: () => openedThread(), visible: () => !root.hidden,
+  });
+  function handoverItems(): MenuItem[] {
+    const th = target();
+    return th ? [
+      { label: t('Save as new mailbox…'), icon: 'download', tip: t('This conversation as a mailbox file of its own'),
+        run: () => handoverUi.open([th], th.items[0].msg.sum.subject || t('(no subject)')) },
+      { label: t('Print…'), icon: 'print', tip: t('Print conversation (⌘P)'), run: () => handoverUi.print(th) },
+    ] : [];
+  }
+  const saveList = iconButton('download', t('Save these conversations as a new mailbox…'), () => handoverUi.openListed());
+  saveList.classList.add('mh-save-list');
+  listHead.append(saveList);
 
   function exportMailbox() {
     const msgs = exportedFolders(store.doc).flatMap((f) => f.messages);
