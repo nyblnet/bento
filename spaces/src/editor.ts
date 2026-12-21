@@ -3280,7 +3280,8 @@ export class Editor {
         if (!b) return
         const t = tableOf(b)
         const clean = canonicalize(t.rows[r]?.[c] ?? '')
-        if (clean === t.rows[r]?.[c]) return
+        // a formula typed into the cell draws when the caret leaves it (maths.ts)
+        if (clean === t.rows[r]?.[c]) { settleInline(td); return }
         t.rows[r][c] = clean
         writeTable(b, t)
         td.innerHTML = clean

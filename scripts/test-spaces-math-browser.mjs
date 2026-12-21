@@ -46,6 +46,7 @@ const FIXTURE = {
     { id: 'b3', type: 'p', html: 'Let y = mx + b here' },
     { id: 'b4', type: 'math', html: '\\begin{aligned} a &amp;= b + c \\\\ &amp;&lt; d \\end{aligned}' },
     { id: 'b5', type: 'p', html: 'Last line' },
+    { id: 'bt', type: 'table', html: '', rows: [['area', '$\\pi r^2$'], ['price', '$5 and $10']], cols: [1, 1], colAlign: ['', ''], header: false },
   ] }],
 }
 
@@ -93,6 +94,10 @@ try {
       'one inline chip: its light text is the source, its drawing is in the shadow root', chips)
     ok(await page.evaluate(() => document.querySelector('[data-edit="b1"]').textContent.includes('costs $5 and $10.')),
       '"costs $5 and $10" stays prose')
+    const cell = await page.evaluate(() => [...document.querySelectorAll('[data-block-id="bt"] td')].map((td) => ({
+      chips: [...td.querySelectorAll('.sp-imath')].map((c) => c.getBoundingClientRect().width), text: td.textContent })))
+    ok(cell[1]?.chips.length === 1 && cell[1].chips[0] > 10 && cell[3]?.chips.length === 0 && cell[3].text === '$5 and $10',
+      'a table cell draws its formula, and its price stays prose', cell)
     const src2 = await box(page, '[data-block-id="b2"] .sp-math-edit')
     ok(!!src2 && src2.w <= 1 && src2.h <= 1, 'the source field is collapsed while the block does not have focus', src2)
     if (SHOTS) await page.screenshot({ path: join(SHOTS, `math-1-${scheme}.png`) })
@@ -109,7 +114,7 @@ try {
     await page.keyboard.press('Enter')
     await settle(page, 250)
     let bs = await blocks(page)
-    const fresh = bs[bs.length - 1]
+    const fresh = bs[bs.findIndex((b) => b.id === 'b5') + 1]
     ok(fresh.type === 'math' && fresh.html === '', 'Enter in the / menu makes an empty Equation', fresh)
     const edit = await box(page, `[data-block-id="${fresh.id}"] .sp-math-edit`)
     ok(!!edit && edit.h > 30 && edit.w > 200, 'its source field is open, with the focus in it', edit)
