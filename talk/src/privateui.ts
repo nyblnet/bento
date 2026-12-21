@@ -29,7 +29,7 @@ import { channelOf, post, type TalkDoc } from './model.ts'
 import { STARTER_AUTHOR } from './starter.ts'
 import type { Store } from './store.ts'
 import { authorId, authorName, me, setAuthorName } from './viewer.ts'
-import { oneLine, privateTitle, privateTalk, privateInvite, privateFileName, MAX_NAME, MAX_TITLE } from './private.ts'
+import { asText, oneLine, privateTitle, privateTalk, privateInvite, privateFileName, MAX_NAME, MAX_TITLE } from './private.ts'
 import './private.css'
 
 export interface PrivateHost {
@@ -220,7 +220,7 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
         creds: await mintCollab(),
         note: [
           who
-            ? t('This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.', { name: who })
+            ? t('This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.', { name: asText(who) })
             : t('This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.'),
           t('To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.'),
         ],
@@ -228,7 +228,8 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
         first: first.value,
       }, t('Private talk'))
       if (note?.checked && ch && !store.readOnly) {
-        const said = who ? t('I started a private talk with {name}.', { name: who }) : t('I started a private talk.')
+        // the name as words, never a link or a mark (private.ts asText)
+        const said = who ? t('I started a private talk with {name}.', { name: asText(who) }) : t('I started a private talk.')
         store.commit(() => { post(store.doc, ch.id, me(), said) })
       }
       d.close()

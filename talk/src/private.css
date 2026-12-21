@@ -37,3 +37,6 @@
 .tk-private-steps li::marker { color: var(--muted); }
 .tk-private-steps li > * { vertical-align: middle; }
 .tk-private-done { margin-inline-start: 10px; color: var(--good); font-size: 13px; }
+/* a long name in "Save an invite copy for <name>…" wraps inside the dialog */
+.tk-private-steps button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.tk-private p { overflow-wrap: anywhere; }

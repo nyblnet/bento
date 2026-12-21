@@ -101,6 +101,9 @@ a password (below), light and dark themes, a phone layout, translations
   those files can read it; the open talk's members cannot join.
   - **Nothing about it goes into the open talk**, unless you tick *Post a note
     in #channel*, which posts one plain sentence with no link and no key.
+    The other person's name in it (and in the private talk's starter note)
+    is escaped as words: a name that is a web address or holds `*marks*`
+    shows as typed, never as a link or formatting.
   - **Nothing of the open talk goes into it**: it is built from an empty talk,
     not copied from this one (`src/private.ts`).
   - It is **born live** (`collab.on: true`): it exists to be shared, so it and

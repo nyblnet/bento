@@ -20,9 +20,10 @@
 //   ADDITIVE         both files load in this build unrepaired and unchanged
 
 import { emptyDoc, GENERAL, post, toggleReact, addChannel, togglePin, parseDoc, type TalkDoc } from '../talk/src/model.ts'
-import { oneLine, privateTitle, privateTalk, privateInvite, privateFileName, MAX_NAME, MAX_TITLE } from '../talk/src/private.ts'
+import { asText, oneLine, privateTitle, privateTalk, privateInvite, privateFileName, MAX_NAME, MAX_TITLE } from '../talk/src/private.ts'
 import { STARTER_AUTHOR } from '../talk/src/starter.ts'
 import { isOwner, copyCanWrite } from '../talk/src/share.ts'
+import { parse, plain } from '../talk/src/md.ts'
 
 let failures = 0
 let checks = 0
@@ -102,6 +103,21 @@ const inv = privateInvite(priv, invite)
   const fn = privateFileName('../../etc/passwd <x>\\evil', 'invite')
   ok(!/[\/\\<>]|\.\./.test(fn) && fn.endsWith('-invite.bento.html'), `the file name cannot leave its folder (${fn})`)
   ok(privateFileName('😀😀') === 'Private_talk.bento.html', 'a title with no safe characters still names a file')
+}
+
+// ---- A NAME INSIDE A NOTE IS WORDS ---------------------------------------------------------
+// The starter note and the note in the open talk are message text, which md.ts
+// reads: a name someone chose must not turn into a link or a mark there.
+{
+  const flat = (text: string): string => JSON.stringify(parse(text))
+  for (const name of ['https://phish.example/x', 'HTTP://Phish.example', '*Ben* **Bo** ~~x~~ _y_ `z`', '- listed', '> quoted', '\\*x*']) {
+    for (const said of [`I started a private talk with ${asText(name)}.`, `${asText(name)} さんとのプライベートトークを始めました。`]) {
+      const tree = parse(said)
+      ok(tree.length === 1 && tree[0].t === 'p' && !/"t":"(link|b|i|s|code)"/.test(flat(said)) && plain(said, 999).replace(/\u2060/g, '').includes(name),
+        `a name in a note is plain words, shown as typed: ${JSON.stringify(said.slice(0, 48))}`)
+    }
+  }
+  ok(asText('Ben') === 'Ben', 'an ordinary name is unchanged')
 }
 
 // ---- ADDITIVE -------------------------------------------------------------------------------

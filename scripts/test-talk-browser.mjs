@@ -87,6 +87,12 @@
 //      is one plain sentence; the private talk and its invite copy go live
 //      in their own room and talk to each other.
 //
+//  19. a name inside the private talk's notes is words: a person whose name
+//      is a web address with marks in it is named in the note posted here and
+//      in the private talk's starter note as typed, with no link and no
+//      formatting (the note promises "no link"); a long unbroken name wraps
+//      inside the ready dialog.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -1755,6 +1761,55 @@ try {
       await bc.close()
     }
     await ac.close()
+  }
+
+  // ---- 19. a name inside the private talk's notes is words -----------------------------------------
+  {
+    const PHISH = 'https://phish.example/login/aaaaaaaaaaaaaaaa *Ben* _x_' // one unbroken run, 54 characters
+    const c19 = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c19.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c19.routeWebSocket(/.*/, (ws) => ws.close())
+    await c19.addInitScript(() => { delete window.showSaveFilePicker })
+    const a = await openIn(c19, '/fresh.html')
+    await named(a, 'Ana')
+    await a.evaluate((name) => {
+      const d = window.bento.read()
+      d.channels[0].messages.push({ id: 'm-phish19', by: 'u-phish19', name, at: Date.now(), text: 'hello' })
+      window.bento.loadDoc(d)
+    }, PHISH)
+    await a.waitForSelector('#tkList .tk-msg[data-id="m-phish19"] .tk-name')
+    await a.click('#tkList .tk-msg[data-id="m-phish19"] .tk-name')
+    const made = await a.locator('.tk-pop-item').click({ timeout: 2000 }).then(() => true, () => false)
+    let priv = '', fits = false
+    if (made) {
+      await a.waitForSelector('.bkd-card .tk-private')
+      await a.check('.bkd-card input[type=checkbox]')
+      await a.locator('.bkd-actions button', { hasText: 'Create private talk' }).click()
+      await a.waitForSelector('.bkd-card .tk-private-steps')
+      fits = await a.$eval('.bkd-card', (card) => {
+        const edge = card.getBoundingClientRect().right
+        return [...card.querySelectorAll('.tk-private-steps button')].every((b) => b.getBoundingClientRect().right <= edge)
+      })
+      priv = await downloadOf(a, () => a.locator('.tk-private-steps button').nth(0).click())
+      await a.locator('.bkd-actions button', { hasText: 'Done' }).click()
+      await a.waitForSelector('.bkd-card', { state: 'detached', timeout: 2000 }).catch(() => {})
+    }
+    ok(fits, 'a long unbroken name in "Save an invite copy for <name>…" stays inside the dialog')
+    const words = (pg, sel) => pg.$$eval(sel, (ns) => ns.map((n) => ({
+      text: n.textContent.replace(/\u2060/g, ''), marks: n.querySelectorAll('a, strong, em, b, i, s, code').length,
+    })))
+    const here = made ? (await words(a, '#tkList .tk-msg .tk-text')).at(-1) : { text: '', marks: -1 }
+    ok(here.text === `I started a private talk with ${PHISH}.` && here.marks === 0,
+      `the note posted here names them as typed, with no link and no formatting (${JSON.stringify(here)})`)
+    let starter = { text: '', marks: -1 }
+    if (priv) {
+      pages.set('/priv19.html', priv)
+      const p = await openIn(c19, '/priv19.html')
+      starter = (await words(p, '#tkList .tk-msg .tk-text'))[0] ?? starter
+    }
+    ok(starter.text.startsWith(`This is a private talk with ${PHISH}.`) && starter.marks === 0,
+      `the private talk's starter note, in the app's voice, names them as typed with no link either (${JSON.stringify(starter).slice(0, 120)})`)
+    await c19.close()
   }
 } finally {
   await browser.close()

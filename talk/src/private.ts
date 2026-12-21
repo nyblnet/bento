@@ -38,6 +38,19 @@ export function oneLine(s: unknown, max = MAX_NAME): string {
     .trim()
 }
 
+/** A name someone else chose, as words INSIDE a message the app or this reader
+ *  posts (the starter note, the note in the open talk). Message text goes
+ *  through md.ts, so a name like "https://phish.example" would become a link
+ *  and "*x*" emphasis — in a note that promises no link, under the app's or the
+ *  reader's own name. So: the marks md.ts honours a backslash on are escaped,
+ *  "://" gets an invisible word joiner (no bare link starts), and a leading
+ *  ">" or "-" (a quote or list where a translation puts {name} first) gets one
+ *  too. What shows is still exactly the name. */
+export function asText(name: string): string {
+  const s = name.replace(/[\\*_~`]/g, '\\$&').replace(/:\/\//g, ':\u2060//')
+  return /^[>-]/.test(s) ? '\u2060' + s : s
+}
+
 /** "Ana & Ben": both names when there are two, else the one there is, else
  *  `fallback` (the caller's translated "Private talk"). */
 export function privateTitle(mine: string, theirs: string, fallback: string): string {
