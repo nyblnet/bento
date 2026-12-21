@@ -18703,6 +18703,11 @@ Provisional (recommended).
   direction; when a neighbour is already joined that way, copies stack beside
   it across the direction instead. Nothing about it is stored: the file gets
   an ordinary shape and an ordinary connector, so no format change.
+- **A turned shape.** An arrow sits on the shape's own side and its copy goes
+  the way that side faces on the page, to the nearest quarter turn; the
+  connector leaves from the shape's own side that faces the copy (so
+  `Ctrl`+Right on a shape turned 90 degrees glues to its `top`). Under rule
+  set 1, which meets a turned shape as if upright, the sides are read upright.
 
 Guarded by `scripts/test-draw-quick.ts` and section S of
 `scripts/test-draw-editor-browser.mjs`.

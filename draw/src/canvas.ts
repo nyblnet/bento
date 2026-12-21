@@ -41,7 +41,7 @@ import { routerFor } from './scene.ts'
 import { Grid } from './spatial.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
-import { dropBox, linkedShapes, quickBox, quickConnect, quickable, sideOfKey, toward } from './quick.ts'
+import { dropBox, linkedShapes, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
 
 export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
 
@@ -726,7 +726,7 @@ export class Canvas {
       const q = this.quickHover
       const src = shapeOf(this.page, q.src)
       if (src && this.handles.some((h) => h.k === 'connect' && h.quick === q.src && h.side === q.side)) {
-        box = quickBox(src, q.side, this.shapesNear, linkedShapes(this.page, src.id))
+        box = quickBox(src, turnSide(q.side, this.quickRot(src)), this.shapesNear, linkedShapes(this.page, src.id))
       }
     }
     if (!box) return ''
@@ -741,16 +741,24 @@ export class Canvas {
    * cannot grow one.
    */
   quickAdd(side: Side, src: Item | null = this.single(), box: Box | null = null): boolean {
-    if (this.store.readOnly || !quickable(src)) return false
+    // not while a gesture is under way: its half-moved shapes would be
+    // recorded in this step
+    if (this.store.readOnly || this.drag || !quickable(src)) return false
     let made: string | null = null
     this.store.change(() => {
-      made = quickConnect(this.page, src, side, { shape: uid('s'), edge: uid('e') }, this.shapesNear, box ?? undefined).shape.id
+      made = quickConnect(this.page, src, side, { shape: uid('s'), edge: uid('e') }, this.shapesNear, box ?? undefined, this.quickRot(src)).shape.id
     })
     if (!made) return false
     this.store.select([made])
     this.reveal(made)
     this.editText(made)
     return true
+  }
+
+  /** The turn quick-connect reads a shape's sides by: none under rule set 1,
+   *  which meets a turned shape where it would be upright. */
+  private quickRot(s: Shape): number {
+    return this.store.doc.router < 2 ? 0 : (s.rot ?? 0)
   }
 
   /** Alt+arrow: select the shape joined to the selected one that lies nearest
@@ -1171,7 +1179,9 @@ export class Canvas {
         // copy there (quick.ts)
         const src = shapeOf(this.page, d.quick.src)
         const moved = Math.hypot(d.quick.p.x - r.a.x, d.quick.p.y - r.a.y) * this.cam.z >= 40
-        if (src) this.quickAdd(d.quick.side, src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
+        // the arrow is on the shape's own side: on a turned shape it points
+        // that side's way on the page
+        if (src) this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
         this.paintOverlay()
         return
       }

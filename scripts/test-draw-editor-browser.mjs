@@ -75,7 +75,9 @@
 //      walks the connections and says so, moving nothing. Pulled onto a shape
 //      an arrow only connects; onto empty paper it adds the copy there. A
 //      locked shape, a frame and a read-only drawing show no arrows; a finger
-//      reaches further than a mouse.
+//      reaches further than a mouse. On a shape turned a quarter the arrow
+//      drawn below adds the copy below, and Ctrl+arrow joins from the side
+//      that faces that way. Ctrl+arrow mid-drag adds and records nothing.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -135,8 +137,10 @@
 //   S. in canvas.ts: draw plain dots where quickable() holds; wrap the copy
 //      and its connector in two store changes; skip editText after quickAdd;
 //      drop the Alt+arrow binding; skip the quickable() test in quickAdd;
-//      give a finger the mouse's reach for them. In quick.ts: drop the
-//      sibling stacking or the isFree check -> S goes red.
+//      give a finger the mouse's reach for them; pass the handle's own side
+//      as the page direction (no turnSide); drop the `this.drag` test in
+//      quickAdd. In quick.ts: drop the sibling stacking or the isFree check,
+//      or glue from the page direction (no sideFacingDir) -> S goes red.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1738,6 +1742,47 @@ try {
       `pulled onto another shape, an arrow draws a connector to it and adds no shape (${JSON.stringify(onto)})`)
     ok(dropped.length === 2 && dc?.x === 0 && dc.y === 296 && de?.from.el === 'a' && de.from.side === 'bottom' && de.to.el === dc.id && de.to.side === 'top' && d1 === d0 + 2,
       `pulled onto empty paper, it adds a copy centred where it was let go, on the grid, joined, as one step (${JSON.stringify([dc && [dc.x, dc.y], de, d1 - d0])})`)
+
+    // a shape turned a quarter: the arrow drawn below it adds the copy below,
+    // joined from the shape's own side that faces down; Ctrl+Right joins from
+    // the side that faces right (its own top)
+    await put(p, [box('a', 0, 0, { rot: 90 })])
+    const turnedArrows = await arrows(p)
+    const lowest = turnedArrows.reduce((m, x) => (x.y > m.y ? x : m), arrow(turnedArrows, 0))
+    await p.mouse.move(lowest.x, lowest.y)
+    await frames(p)
+    await p.mouse.down(); await p.mouse.up()
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const tMade = fresh2(await items(p), [{ id: 'a' }])
+    const tc = shapeOf(tMade), te = edgeOf(tMade)
+    await put(p, [box('a', 0, 0, { rot: 90 })])
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    await p.keyboard.press('Escape')
+    const kMade = fresh2(await items(p), [{ id: 'a' }])
+    const kc = shapeOf(kMade), ke = edgeOf(kMade)
+    ok(turnedArrows.length === 4 && tc?.x === 0 && tc.y === 180 && te?.from.side === 'right' && te.to.side === 'top'
+      && kc?.x === 180 && kc.y === 0 && ke?.from.side === 'top' && ke.to.side === 'left',
+      `on a shape turned a quarter, the arrow drawn below adds the copy below, and Ctrl+Right joins from the side that faces right (${JSON.stringify([tc && [tc.x, tc.y], te?.from.side, kc && [kc.x, kc.y], ke?.from.side])})`)
+
+    // Ctrl+arrow in the middle of dragging a shape adds nothing and records
+    // nothing: the half-moved shape is not written into a quick step
+    await put(p, [box('a', 0, 0)])
+    const md0 = (await state(p)).depth
+    const am = await midOf(p, 'a')
+    await p.mouse.move(am.x, am.y); await p.mouse.down()
+    await p.mouse.move(am.x + 40, am.y + 40, { steps: 4 })
+    await p.keyboard.press('Control+ArrowRight')
+    await frames(p)
+    const midDrag = (await items(p)).length
+    await p.keyboard.press('Escape')
+    await p.mouse.up()
+    await frames(p)
+    const md1 = await state(p)
+    const back = await item(p, 'a')
+    ok(midDrag === 1 && (await items(p)).length === 1 && md1.depth === md0 && back?.x === 0 && back.y === 0,
+      `Ctrl+arrow while a shape is being dragged adds nothing, and Escape still puts the shape back unrecorded (${JSON.stringify([midDrag, md1.depth - md0, back && [back.x, back.y]])})`)
 
     // what may not grow a copy: a locked shape, a frame, a drawing that is read-only
     await put(p, [box('a', 0, 0, { locked: true }), { id: 'f', kind: 'frame', x: 300, y: 0, w: 300, h: 200 }])

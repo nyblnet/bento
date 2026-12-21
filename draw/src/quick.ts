@@ -51,6 +51,25 @@ export const STEP: Readonly<Record<Side, Pt>> = { top: { x: 0, y: -1 }, right: {
 export const sideOfKey = (key: string): Side | null =>
   key === 'ArrowUp' ? 'top' : key === 'ArrowRight' ? 'right' : key === 'ArrowDown' ? 'bottom' : key === 'ArrowLeft' ? 'left' : null
 
+/**
+ * The page direction a shape's own `side` faces once the shape is turned by
+ * `rot` degrees, to the nearest quarter turn (half a quarter turns forward).
+ * A turned shape's right arrow sits below it at 90 degrees, so its copy goes
+ * below, not to the right.
+ */
+export function turnSide(side: Side, rot = 0): Side {
+  const k = Math.round(rot / 90)
+  return SIDE_LIST[(((SIDE_LIST.indexOf(side) + k) % 4) + 4) % 4]
+}
+
+/** The shape's own side that faces page direction `dir` when it is turned by
+ *  `rot`: the inverse of turnSide, so a connector to a copy that way leaves
+ *  from the side that faces it. */
+export function sideFacingDir(dir: Side, rot = 0): Side {
+  const k = Math.round(rot / 90)
+  return SIDE_LIST[(((SIDE_LIST.indexOf(dir) - k) % 4) + 4) % 4]
+}
+
 /** Rule 1: may this item grow a quick connection? */
 export const quickable = (it: Item | null | undefined): it is Shape =>
   !!it && isShape(it) && it.kind !== 'frame' && it.kind !== 'text' && !it.locked
@@ -177,22 +196,26 @@ export function sideMid(s: Shape, side: Side): Pt {
 }
 
 /** An elbow connector (the default route, so it is not written) from `src`'s
- *  `side` to `dst`'s `toSide`, glued at both ends. */
-export function joinEdge(id: string, src: Shape, side: Side, dst: Shape, toSide: Side): Edge {
+ *  `side` to `dst`'s `toSide`, glued at both ends. `rot` is the turn the
+ *  source's sides are read by (0 under rule set 1). */
+export function joinEdge(id: string, src: Shape, side: Side, dst: Shape, toSide: Side, rot = src.rot ?? 0): Edge {
   const end = (s: Shape, sd: Side): End => ({ el: s.id, side: sd, ...sideMid(s, sd) })
-  return { id, kind: 'edge', from: end(src, side), to: end(dst, toSide) }
+  return { id, kind: 'edge', from: end({ ...src, rot }, side), to: end(dst, toSide) }
 }
 
 /**
  * The whole quick connection as one edit of `page`: a copy of `src` toward
- * `side` and a connector to it. `box` overrides where the copy goes (a drop).
+ * page direction `side` and a connector to it. `box` overrides where the copy goes (a drop).
  * Returns what was added; the caller wraps it in one store change.
  */
-export function quickConnect(page: Page, src: Shape, side: Side, ids: { shape: string; edge: string }, near: Near, box?: Box): { shape: Shape; edge: Edge } {
+export function quickConnect(page: Page, src: Shape, side: Side, ids: { shape: string; edge: string }, near: Near, box?: Box, rot = src.rot ?? 0): { shape: Shape; edge: Edge } {
   const b = box ?? quickBox(src, side, near, linkedShapes(page, src.id))
   const shape = cloneShape(src, b, ids.shape)
   const toSide = box ? facing(mid(shapeBounds(src)), mid(b)) : OPPOSITE[side]
-  const edge = joinEdge(ids.edge, src, side, shape, toSide)
+  // `side` is a page direction; on a turned shape the connector leaves from
+  // the shape's own side that faces it (`rot` is 0 under rule set 1, which
+  // meets a turned shape as if it were upright)
+  const edge = joinEdge(ids.edge, src, sideFacingDir(side, rot), shape, toSide, rot)
   page.shapes.push(shape, edge)
   return { shape, edge }
 }

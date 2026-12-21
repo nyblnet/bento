@@ -77,7 +77,8 @@ The first slice: one person, one file, diagrams and a whiteboard.
   goes beside the first. Pull an arrow onto a shape to connect to it, or onto
   empty paper to put the copy there. `Alt`+arrow walks to the shape joined in
   that direction. Frames, free text, locked shapes and read-only drawings
-  have no arrows; on a touch screen they are larger.
+  have no arrows; on a touch screen they are larger. On a turned shape each
+  arrow adds its copy the way it points, joined from the side that faces it.
 - **Pinch to zoom** on a touch screen. Two fingers also pan. Handles are
   easier to catch with a finger.
 - **Import from draw.io.** Opens `.drawio` and `.xml` files, and SVG and PNG

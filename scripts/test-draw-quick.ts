@@ -19,16 +19,22 @@
 //      facing sides and stores no route (an elbow).
 //   6. WALKING: Alt+arrow picks the joined shape straight ahead before a
 //      nearer one at an angle, never one behind, never an unjoined one.
+//   7. A TURNED SOURCE: an arrow on a turned shape's own side points that
+//      side's way on the page (to the nearest quarter turn), and the
+//      connector to a copy leaves from the side that faces it; under rule
+//      set 1 (rot passed as 0) the shape is read upright.
 //
 // Mutations, each judged by exit code: in quick.ts, drop the `QUICK_GAP` term
 // from quickBox's distance (2 red); let isFree count frames (3 red); try the
 // across offsets without `siblings` (3 red: an unrelated shape pushes the copy
 // sideways); copy `text` (2 red); write `route: 'elbow'` in joinEdge (5 red);
-// score `toward` by distance alone (6 red).
+// score `toward` by distance alone (6 red); glue quickConnect's connector
+// from the page direction instead of sideFacingDir (1 red); leave joinEdge's
+// `rot` at the shape's own turn under rule set 1 (1 red).
 
 import {
   QUICK_GAP, OPPOSITE, cloneShape, dropBox, facing, isFree, joinEdge, linkedShapes, quickBox, quickConnect, quickable,
-  scanNear, sideMid, sideOfKey, toward,
+  scanNear, sideFacingDir, sideMid, sideOfKey, toward, turnSide,
 } from '../draw/src/quick.ts';
 import { Store } from '../draw/src/store.ts';
 import { emptyDoc, isEdge, type Edge, type Item, type Page, type Shape, type Side } from '../draw/src/model.ts';
@@ -185,6 +191,27 @@ H('6. walking the connections');
   ok(toward(a, 'top', linked) === null, 'up: nothing, so nothing is chosen');
   const self = pageWith([a, { id: 'loop', kind: 'edge', from: { el: 'a' }, to: { el: 'a' } } as Edge]);
   ok(linkedShapes(self, 'a').length === 0, 'a connector from a shape to itself joins it to nothing');
+}
+
+// ────────────────────────────────────────────────────────────────── 7
+H('7. a turned source');
+{
+  ok(turnSide('right', 90) === 'bottom' && turnSide('top', 90) === 'right' && turnSide('left', -90) === 'bottom' && turnSide('right', 0) === 'right' && turnSide('right', 180) === 'left' && turnSide('top', 350) === 'top' && turnSide('top', 30) === 'top',
+    'turnSide: the page way a turned side faces, to the nearest quarter turn');
+  let inverse = true;
+  for (const rot of [0, 30, 45, 90, 135, 180, 270, -90, 359, 720]) for (const s of ['top', 'right', 'bottom', 'left'] as Side[]) if (sideFacingDir(turnSide(s, rot), rot) !== s) inverse = false;
+  ok(inverse, 'sideFacingDir undoes turnSide at every turn, so a pulled arrow glues to the side it was pulled from');
+  // turned a quarter: its own top faces right on the page
+  const a = rect('a', 0, 0, 120, 80, { rot: 90 });
+  const p = pageWith([a]);
+  const r = quickConnect(p, a, 'right', { shape: 'c', edge: 'ce' }, scanNear(p));
+  ok(at(r.shape) === '180,0' && r.edge.from.side === 'top' && r.edge.to.side === 'left' && J([r.edge.from.x, r.edge.from.y]) === J([100, 40]),
+    `a copy to the right of a shape turned a quarter is joined from its own top, which faces right (${J(r.edge.from)})`);
+  const a1 = rect('a', 0, 0, 120, 80, { rot: 90 });
+  const p1 = pageWith([a1]);
+  const r1 = quickConnect(p1, a1, 'right', { shape: 'c', edge: 'ce' }, scanNear(p1), undefined, 0);
+  ok(r1.edge.from.side === 'right' && J([r1.edge.from.x, r1.edge.from.y]) === J([120, 40]),
+    `under rule set 1 (read upright) it is joined from its right, and its end falls back to the upright right side (${J(r1.edge.from)})`);
 }
 
 console.log(`\ntest-draw-quick: ${checks - failures}/${checks} checks passed${failures ? `, ${failures} FAILED` : ''}`);
