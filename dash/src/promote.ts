@@ -124,6 +124,9 @@ export const describeBox = (b: CellBox): string => formatRange({
 const addr = (row: number, col: number): string =>
   formatRef({ row, col, absRow: false, absCol: false })
 
+/** The last address a1.ts can parse back: ZZZ9999999. `currentRegion`'s bound. */
+const LAST_CELL = parseRef('ZZZ9999999')!
+
 /**
  * A column id nothing else in the sheet has taken.
  *
@@ -233,33 +236,59 @@ export function trimBox(v: CanvasView, box: CellBox): CellBox | null {
  * unbounded frontier the spreadsheet kind rules past its data.
  */
 export function currentRegion(v: CanvasView, at: { row: number; col: number }): CellBox {
-  let maxRow = 0
-  let maxCol = 0
-  for (const k in v.cells) {
-    const p = parseRef(k)
-    if (!p) continue
-    if (p.row > maxRow) maxRow = p.row
-    if (p.col > maxCol) maxCol = p.col
+  // The bound is the address space, not a scan of the keys. A ring line past
+  // the last stored cell is blank by construction (nothing is stored there), so
+  // the growth stops at the data either way; what the old pass over every key
+  // (with a parse each: 0.4 to 0.8 s at 500k cells, on every selection change)
+  // still decided was only that a key a1.ts cannot parse back — `AAAA1`,
+  // `A10000000` — is never grown onto. The last parseable address says that,
+  // for every click inside it; a click outside it (no grid puts one there)
+  // keeps the old pass, so the answer is the old answer everywhere.
+  let maxRow = LAST_CELL.row
+  let maxCol = LAST_CELL.col
+  if (at.row > maxRow || at.col > maxCol) {
+    maxRow = 0
+    maxCol = 0
+    for (const k in v.cells) {
+      const p = parseRef(k)
+      if (!p) continue
+      if (p.row > maxRow) maxRow = p.row
+      if (p.col > maxCol) maxCol = p.col
+    }
   }
   const box: CellBox = { top: at.row, left: at.col, bottom: at.row, right: at.col }
   if (blank(shownAt(v, at.row, at.col))) return box
-  const rowHas = (r: number, from: number, to: number): boolean => {
-    for (let c = from; c <= to; c++) if (!blank(shownAt(v, r, c))) return true
+  // EACH SIDE REMEMBERS WHAT IT HAS ALREADY READ. The box only grows, so the
+  // stretch of a ring line proven blank stays blank until that side moves on
+  // to a new line; only the cells the box has grown past since are read.
+  // Rescanning the whole line on every step was quadratic: 20k rows in A
+  // beside a formatted, valueless column B read B 20k times over, about 30 s
+  // to open the sheet. Same answers (scripts/test-dash-region-equiv.ts holds
+  // it to the old scan on seeded random sheets), each cell read about once.
+  type Seen = { line: number; from: number; to: number }
+  const seen = (): Seen => ({ line: -1, from: 0, to: -1 })
+  const has = (s: Seen, line: number, from: number, to: number, at: (i: number) => unknown): boolean => {
+    if (s.line !== line) { s.line = line; s.from = from; s.to = from - 1 }
+    for (let i = from; i < s.from; i++) if (!blank(at(i))) return true
+    for (let i = Math.max(from, s.to + 1); i <= to; i++) if (!blank(at(i))) return true
+    s.from = from
+    s.to = to
     return false
   }
-  const colHas = (c: number, from: number, to: number): boolean => {
-    for (let r = from; r <= to; r++) if (!blank(shownAt(v, r, c))) return true
-    return false
-  }
+  const above = seen(), below = seen(), before = seen(), after = seen()
+  const rowHas = (s: Seen, r: number, from: number, to: number): boolean =>
+    has(s, r, from, to, (c) => shownAt(v, r, c))
+  const colHas = (s: Seen, c: number, from: number, to: number): boolean =>
+    has(s, c, from, to, (r) => shownAt(v, r, c))
   for (let grew = true; grew;) {
     grew = false
     // The ring is tested against the CURRENT box each time, so a block that
     // widens as it goes down (a header narrower than its body) is still one
     // block: growing down exposes new columns to the sideways test.
-    if (box.top > 0 && rowHas(box.top - 1, box.left, box.right)) { box.top--; grew = true }
-    if (box.bottom < maxRow && rowHas(box.bottom + 1, box.left, box.right)) { box.bottom++; grew = true }
-    if (box.left > 0 && colHas(box.left - 1, box.top, box.bottom)) { box.left--; grew = true }
-    if (box.right < maxCol && colHas(box.right + 1, box.top, box.bottom)) { box.right++; grew = true }
+    if (box.top > 0 && rowHas(above, box.top - 1, box.left, box.right)) { box.top--; grew = true }
+    if (box.bottom < maxRow && rowHas(below, box.bottom + 1, box.left, box.right)) { box.bottom++; grew = true }
+    if (box.left > 0 && colHas(before, box.left - 1, box.top, box.bottom)) { box.left--; grew = true }
+    if (box.right < maxCol && colHas(after, box.right + 1, box.top, box.bottom)) { box.right++; grew = true }
   }
   return box
 }
