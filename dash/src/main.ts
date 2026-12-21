@@ -107,14 +107,15 @@ import {
 import { planTableSplit, planCanvasSplit, type SplitSpec } from './tocolumns.ts'
 import { importDelimited } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
-import { appendKindItems } from './fieldkinds.ts'
+import { appendKindItems, gateKinds } from './fieldkinds.ts'
+import { computedColumns } from './links.ts'
 import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
-import { FUNCTIONS, dependencies, recalc, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
+import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
@@ -352,6 +353,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   dismissSplash()
 
   const store = new Store(doc)
+  gateKinds(store)   // FIRST beforePatch hook: kind columns take only their shape
   if (frozen) store.readOnly = true
   // A template mints a fresh docId on open; a read-only copy locks the store
   // (and with it the title field, which reads store.readOnly below).
@@ -1017,7 +1019,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // chart charts one sheet's formulas under another's column names.
       sheet.id === shownId
         ? (grid.computed as Map<string, unknown[]>)
-        : (recalc(sheet, store.doc.modified).values as Map<string, unknown[]>),
+        : (computedColumns(store.doc, sheet) as Map<string, unknown[]>),
       {
         // THE VIEW VECTOR — the same one the footer totals read in grid.ts. A
         // sort permutes it and every total is unchanged; a filter shortens it
@@ -1234,7 +1236,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     kindBtn.textContent = t(VIZ_KIND_LABEL[viz.kind])
     const scene = buildScene(sheet, viz, sheet.id === shownId
       ? (grid.computed as Map<string, unknown[]>)
-      : (recalc(sheet, store.doc.modified).values as Map<string, unknown[]>),
+      : (computedColumns(store.doc, sheet) as Map<string, unknown[]>),
       // THE VIEW VECTOR — the same one the footer totals and the 2D chart read.
       // Its absence is why this plot ignored the filter completely.
       store.order[sheet.id] ?? null)
@@ -1316,7 +1318,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const sourceComputed = (src: TableSheet): Map<string, unknown[]> =>
     src.id === grid.showingId()
       ? (grid.computed as Map<string, unknown[]>)
-      : (recalc(src, store.doc.modified).values as Map<string, unknown[]>)
+      : (computedColumns(store.doc, src) as Map<string, unknown[]>)
   const drawPivot = (): void => {
     const ps = pivotSheet()
     if (!ps) return

@@ -138,6 +138,12 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
   const formulaMemo = new Map<string, Map<string, Vec>>()
   const derivedMemo = new Map<string, Vec>()
   const visiting = new Set<string>()
+  const recalcing = new Set<string>()
+  // Bumped whenever a read is cut short by a cycle guard. A table's formula
+  // results computed while one was cut short may have read a placeholder null,
+  // so they are used once and not memoised — the next read recomputes them
+  // with whatever has since resolved.
+  let cut = 0
 
   const valuesOf = (table: TableSheet, colId: string): Vec | null => {
     const col = table.columns.find((c) => c.id === colId)
@@ -147,7 +153,7 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
       const k = `${table.id}\u001f${col.id}`
       const hit = derivedMemo.get(k)
       if (hit) return hit
-      if (visiting.has(k)) return null
+      if (visiting.has(k)) { cut++; return null }
       visiting.add(k)
       const v = derive(table, col)
       visiting.delete(k)
@@ -156,7 +162,21 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
     }
     if (col.formula) {
       let m = formulaMemo.get(table.id)
-      if (!m) { m = recalc(table, doc.modified).values as Map<string, Vec>; formulaMemo.set(table.id, m) }
+      if (!m) {
+        // A formula may read a link, lookup or rollup of its own table, so it
+        // is evaluated over the table WITH those columns filled in — the same
+        // view the grid evaluates (`materialize`).
+        if (recalcing.has(table.id)) { cut++; return null }
+        recalcing.add(table.id)
+        const before = cut
+        const filled = new Map<string, Vec>()
+        for (const c of table.columns) {
+          if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') filled.set(c.id, valuesOf(table, c.id) ?? Array(n).fill(null))
+        }
+        m = recalc(materialize(table, filled), doc.modified).values as Map<string, Vec>
+        recalcing.delete(table.id)
+        if (cut === before) formulaMemo.set(table.id, m)
+      }
       return m.get(col.id) ?? Array(n).fill(null)
     }
     return Array.from({ length: n }, (_, r) => readCell(table.data[col.id], r) as Cell)
@@ -204,6 +224,67 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
 }
 
 /**
+ * `t` with the given columns' stored data replaced by computed vectors — a
+ * read-only VIEW for the formula engine, never committed. Lookups and rollups
+ * store nothing and a link stores rids; a formula, a chart or a pivot reading
+ * one of them must see what the cell shows (Airtable: a formula over a link
+ * reads its records' names), not the storage underneath.
+ */
+export function materialize(t: TableSheet, vectors: Map<string, Vec>): TableSheet {
+  if (!vectors.size) return t
+  const data = { ...t.data }
+  for (const [id, v] of vectors) {
+    data[id] = { enc: 'raw', v: v.map((x) => (isErr(x) || x === undefined ? null : x)) as Array<number | string | boolean | null> }
+  }
+  return { ...t, data }
+}
+
+/**
+ * Every computed column of `t` — formula columns AND this layer's — as the
+ * grid shows them. For a consumer off the grid (a chart or pivot over a sheet
+ * that is not on screen) that would otherwise read the stored nulls.
+ */
+export function computedColumns(doc: DashDoc, t: TableSheet): Map<string, Vec> {
+  const kinds = t.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')
+  if (!kinds) return t.columns.some((c) => c.formula) ? recalc(t, doc.modified).values as Map<string, Vec> : new Map()
+  const { vectors } = derivedVectors(doc, t)
+  const m = t.columns.some((c) => c.formula)
+    ? new Map(recalc(materialize(t, vectors), doc.modified).values as Map<string, Vec>)
+    : new Map<string, Vec>()
+  for (const [k, v] of vectors) m.set(k, v)
+  return m
+}
+
+/**
+ * Text as linked rids — how a paste, the formula bar or a typed entry reaches
+ * a link column. Each comma-separated part is matched to a record of `target`
+ * by its primary field (case-insensitive), as the cell displays them, so a
+ * copied link cell ("Ada, Bo") pastes back as the same links. Parts that match
+ * no record are dropped: a link column holds rids or nothing, never stray text.
+ */
+export function ridsFromText(target: TableSheet, text: string, byLabel?: Map<string, number>): number[] {
+  const map = byLabel ?? labelIndex(target)
+  const out: number[] = []
+  for (const part of text.split(',')) {
+    const rid = map.get(part.trim().toLowerCase())
+    if (rid !== undefined && !out.includes(rid)) out.push(rid)
+  }
+  return out
+}
+
+/** A table's records by their primary field, lower-cased; the first wins. */
+export function labelIndex(target: TableSheet): Map<string, number> {
+  const map = new Map<string, number>()
+  const n = rowsOf(target)
+  for (let r = 0; r < n; r++) {
+    const rid = ridAt(target, r)
+    const name = rowLabel(target, rid).trim().toLowerCase()
+    if (name && !map.has(name)) map.set(name, rid)
+  }
+  return map
+}
+
+/**
  * The patches that make row `rid` of `t` link to exactly `next` through `col`.
  *
  * On an OWNER column that is one cell. On an INVERSE column it is the owner
@@ -211,26 +292,49 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
  * side of a link writes the same thing and the two can never disagree.
  */
 export function setLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid: number, next: number[]): Patch[] {
-  const want = ridsIn(next)
-  if (col.kind !== 'link') return []
+  return setManyLinkPatches(doc, t, col, [rid], [next])
+}
+
+/**
+ * `setLinkPatches` for several rows at once (a paste or a Delete over a
+ * range). On an inverse column the rows' owner edits are folded into ONE
+ * setCells, each owner cell computed from the previous rows' result, so two
+ * pasted rows touching the same owner record do not overwrite each other.
+ */
+export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rids: number[], nexts: unknown[]): Patch[] {
+  if (col.kind !== 'link' || !rids.length) return []
   if (!col.inverseOf) {
-    return [{ op: 'setCells', sheet: t.id, col: col.id, rids: [rid], v: [want.length ? want : null] }]
+    return [{ op: 'setCells', sheet: t.id, col: col.id, rids: [...rids], v: rids.map((_, i) => { const w = ridsIn(nexts[i]); return w.length ? w : null }) }]
   }
   const owner = tableOf(doc, col.inverseOf.table)
   const ownerCol = owner?.columns.find((c) => c.id === col.inverseOf!.col)
   if (!owner || !ownerCol) return []
-  const have = linkRids(doc, t, col)[rowOf(t, rid)] ?? []
-  const rids: number[] = []
-  const v: unknown[] = []
-  for (const ownerRid of new Set([...have, ...want])) {
-    const r = rowOf(owner, ownerRid)
-    if (r < 0) continue
-    const cur = ridsIn(readCell(owner.data[ownerCol.id], r))
-    const on = want.includes(ownerRid)
-    const nextCell = on ? (cur.includes(rid) ? cur : [...cur, rid]) : cur.filter((x) => x !== rid)
-    if (nextCell.length === cur.length && nextCell.every((x, i) => x === cur[i])) continue
-    rids.push(ownerRid)
-    v.push(nextCell.length ? nextCell : null)
+  const derived = linkRids(doc, t, col)
+  const original = new Map<number, number[]>()
+  const working = new Map<number, number[]>()
+  const cur = (orid: number): number[] => {
+    let c = working.get(orid)
+    if (!c) { c = ridsIn(readCell(owner.data[ownerCol.id], rowOf(owner, orid))); original.set(orid, c); working.set(orid, c) }
+    return c
   }
-  return rids.length ? [{ op: 'setCells', sheet: owner.id, col: ownerCol.id, rids, v }] : []
+  rids.forEach((rid, i) => {
+    const at = rowOf(t, rid)
+    if (at < 0) return
+    const want = ridsIn(nexts[i])
+    for (const ownerRid of new Set([...(derived[at] ?? []), ...want])) {
+      if (rowOf(owner, ownerRid) < 0) continue
+      const c = cur(ownerRid)
+      const on = want.includes(ownerRid)
+      working.set(ownerRid, on ? (c.includes(rid) ? c : [...c, rid]) : c.filter((x) => x !== rid))
+    }
+  })
+  const outRids: number[] = []
+  const v: unknown[] = []
+  for (const [orid, next] of working) {
+    const was = original.get(orid)!
+    if (next.length === was.length && next.every((x, i) => x === was[i])) continue
+    outRids.push(orid)
+    v.push(next.length ? next : null)
+  }
+  return outRids.length ? [{ op: 'setCells', sheet: owner.id, col: ownerCol.id, rids: outRids, v }] : []
 }

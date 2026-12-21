@@ -14,8 +14,9 @@
 
 import type { Column, ColumnKind, ColumnType, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { KIND_BASE } from './model.ts'
-import { readCell, type Patch } from './store.ts'
-import { linkRids, ridAt, ridsIn, rowLabel } from './links.ts'
+import { readCell, type Patch, type Store } from './store.ts'
+import type { Vec } from './formula.ts'
+import { derivedVectors, labelIndex, materialize, linkRids, linkTarget, ridAt, ridsFromText, ridsIn, rowLabel, rowOf, setManyLinkPatches } from './links.ts'
 
 /** The kinds the header menu offers, in menu order. `attachment` waits for its
  *  asset picker, so it is read and kept, never offered. */
@@ -288,3 +289,110 @@ export function ratingValue(v: unknown, max: number): number {
 export function ratingClick(current: number, i: number): number | null {
   return current === i ? null : i
 }
+
+// ---------------------------------------------------------------- the write gate
+
+/**
+ * Every cell write into a kind column, made the kind's shape — the one gate,
+ * installed as the store's FIRST `beforePatch` hook (main.ts), so a paste, a
+ * Delete, a fill, the formula bar, find-and-replace and paste-special all
+ * land the same way, and collaboration ships what was actually written.
+ *
+ *   link (owner)    text is matched to records by name (a copied link cell
+ *                   pastes back as the same links); rid lists are kept when
+ *                   their records exist; anything else becomes empty
+ *   link (mirror)   rewritten as the OWNER rows' edit, the only stored side
+ *   lookup/rollup   dropped: computed, stores nothing (a value written under
+ *                   one would be invisible, then resurface when the kind is
+ *                   cleared)
+ *   multi           text split into options
+ *   duration        text parsed as a duration (1:30:00, 90m…)
+ *   rating          a whole number within 1..max, else empty
+ *
+ * A list that changes a column's kind (kindPatches) is that change's own
+ * conversion and passes untouched. `onDropped` hears about refused writes.
+ */
+export function gateKindWrites(doc: DashDoc, patches: Patch[], onDropped?: (n: number) => void): Patch[] {
+  const rekinded = new Set<string>()
+  for (const p of patches) {
+    if (p.op === 'setColumn' && 'kind' in (p.patch as object)) rekinded.add(`${p.sheet}\u001f${p.col}`)
+    if (p.op === 'addColumn' || p.op === 'removeColumn') rekinded.add(`${p.sheet}\u001f${(p as { col?: string; column?: Column }).col ?? (p as { column?: Column }).column?.id}`)
+  }
+  let changed = false
+  let dropped = 0
+  const out: Patch[] = []
+  for (const p of patches) {
+    if (p.op !== 'setCells' || rekinded.has(`${p.sheet}\u001f${p.col}`)) { out.push(p); continue }
+    const t = tableOf(doc, p.sheet)
+    const col = t?.columns.find((c) => c.id === p.col)
+    if (!t || !col?.kind) { out.push(p); continue }
+    changed = true
+    const k = col.kind
+    if (isDerivedKind(k)) { dropped += p.rids.length; continue }
+    if (k === 'link') {
+      const target = linkTarget(doc, t, col)
+      if (!target) { dropped += p.rids.length; continue }
+      let index: Map<string, number> | undefined
+      const exists = (r: number): boolean => rowOf(target, r) >= 0
+      const nexts = p.v.map((v) => {
+        if (v == null || v === '') return []
+        if (typeof v === 'string') return ridsFromText(target, v, index ??= labelIndex(target))
+        return ridsIn(v).filter(exists)
+      })
+      out.push(...setManyLinkPatches(doc, t, col, p.rids, nexts))
+      continue
+    }
+    let v: unknown[] = p.v
+    if (k === 'multi') v = p.v.map((x) => { const o = optionsIn(x); return o.length ? o : null })
+    else if (k === 'duration') v = p.v.map((x) => (typeof x === 'string' ? parseDuration(x) ?? (x.trim() ? x : null) : x))
+    else if (k === 'rating') {
+      const max = typeof col.max === 'number' && col.max >= 1 && col.max <= 10 ? Math.round(col.max) : 5
+      v = p.v.map((x) => {
+        if (x == null || x === '') return null
+        const n = ratingValue(x, max)
+        return n >= 1 ? n : null
+      })
+    } else { out.push(p); continue }
+    out.push({ ...p, v })
+  }
+  if (dropped) onDropped?.(dropped)
+  return changed ? out : patches
+}
+
+// ---------------------------------------------------------------- memo
+
+/** What this layer computes for one table, at one document revision. */
+export interface Derived {
+  /** link (labels), lookup and rollup vectors, by column id */
+  vectors: Map<string, Vec>
+  /** the table with those columns filled in — what formula columns read */
+  view: TableSheet
+  /** every row's linked rids, per link column (owner or mirror) */
+  links: Map<string, number[][]>
+}
+
+/**
+ * MEMOISED BY DOCUMENT REVISION. A paint runs on every scroll, and deriving a
+ * mirror or a rollup walks the WHOLE linking table — measured at 60–120 ms a
+ * scroll on a 5k-row table linked from a 30k-row one. `store.revision`
+ * advances on every document change, local or remote, and on nothing else, so
+ * a scroll re-reads the answer and an edit recomputes it once.
+ */
+const derivedCache = new WeakMap<Store, Map<string, { rev: number; doc: DashDoc; sheet: TableSheet; d: Derived }>>()
+
+/** This layer's values for `s`, or null when `s` has no link, lookup or rollup. */
+export function derivedFor(store: Store, s: TableSheet): Derived | null {
+  if (!s.columns.some((c) => c.kind === 'link' || isDerivedKind(c.kind))) return null
+  let per = derivedCache.get(store)
+  if (!per) { per = new Map(); derivedCache.set(store, per) }
+  const hit = per.get(s.id)
+  if (hit && hit.rev === store.revision && hit.doc === store.doc && hit.sheet === s) return hit.d
+  const doc = store.doc
+  const { vectors } = derivedVectors(doc, s)
+  const links = new Map<string, number[][]>()
+  for (const c of s.columns) if (c.kind === 'link') links.set(c.id, linkRids(doc, s, c))
+  const d: Derived = { vectors, view: materialize(s, vectors), links }
+  per.set(s.id, { rev: store.revision, doc, sheet: s, d })
+  return d
+}
+

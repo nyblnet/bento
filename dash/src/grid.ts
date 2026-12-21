@@ -43,7 +43,7 @@ import {
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
 import { readEntryNumber } from './import.ts'
-import { withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
+import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -1436,15 +1436,17 @@ export class Grid {
     this.table.style.width = ''
     const s = this.sheet
     const all = rowCount(s)
+    // Links, lookups and rollups (fieldkinds.ts), memoised by revision; their
+    // values are filled into the table a formula column reads
+    const kinds = derivedFor(this.store, s)
     if (s.columns.some((c) => c.formula)) {
       // `now` is frozen from the document so TODAY() shows every reader the
       // same date rather than each reader's own
-      const r = recalc(s, this.store.doc.modified)
+      const r = recalc(kinds ? kinds.view : s, this.store.doc.modified)
       this.computed = r.values
       this.cycles = r.cycles
     } else if (this.computed.size) { this.computed = new Map(); this.cycles = [] }
-    // Links, lookups and rollups (fieldkinds.ts): derived like a formula column
-    this.computed = withDerived(this.store.doc, s, this.computed)
+    this.computed = withDerived(kinds, this.computed)
 
     // Per-cell formulas, over CANONICAL positions.
     //

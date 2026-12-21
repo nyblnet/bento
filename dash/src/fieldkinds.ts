@@ -23,13 +23,13 @@ import { t } from './i18n.ts'
 import type { Column, ColumnKind, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { applyPatch, readCell, type Patch, type Store } from './store.ts'
 import type { Vec } from './formula.ts'
-import { derivedVectors, linkRids, linkTarget, ridAt, rowOf, rowLabel, setLinkPatches } from './links.ts'
+import { linkRids, linkTarget, ridAt, rowOf, rowLabel, setLinkPatches } from './links.ts'
 import {
-  OFFERED_KINDS, ROLLUP_AGGS, isDerivedKind, kindPatches, optionSlot, optionsIn,
-  parseDuration, formatDuration, ratingClick, ratingValue, safeHref, type KindSettings,
+  OFFERED_KINDS, ROLLUP_AGGS, derivedFor, gateKindWrites, isDerivedKind, kindPatches, optionSlot, optionsIn,
+  parseDuration, formatDuration, ratingClick, ratingValue, safeHref, type Derived, type KindSettings,
 } from './kinds.ts'
 
-export { parseDuration, formatDuration }
+export { parseDuration, formatDuration, derivedFor }
 
 /** A kind's name as the menu and the header chip show it. Literal t() calls,
  *  so the i18n sweep sees every one. Null for a kind this build does not know. */
@@ -80,12 +80,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: stri
  * names, a lookup the values it reads, a rollup its fold. The same map the
  * formula columns use, so totals, find and copy read what the cell shows.
  */
-export function withDerived(doc: DashDoc, s: TableSheet, computed: Map<string, Vec>): Map<string, Vec> {
-  if (!s.columns.some((c) => c.kind === 'link' || isDerivedKind(c.kind))) return computed
-  const { vectors } = derivedVectors(doc, s)
-  if (!vectors.size) return computed
+export function withDerived(d: Derived | null, computed: Map<string, Vec>): Map<string, Vec> {
+  if (!d || !d.vectors.size) return computed
   const m = new Map(computed)
-  for (const [k, v] of vectors) m.set(k, v)
+  for (const [k, v] of d.vectors) m.set(k, v)
   return m
 }
 
@@ -147,7 +145,13 @@ export function appendKindItems(menu: HTMLElement, store: Store, colId: string, 
   const sheet = tables(store.doc).find((s) => s.columns.some((c) => c.id === colId))
   const col = sheet?.columns.find((c) => c.id === colId)
   if (!sheet || !col || col.formula) return
-  menu.append(el('div', 'dx-pop-sep'), el('div', 'dk-head', t('Field kind')))
+  // A kind column's base type belongs to its kind (KIND_BASE): picking
+  // "Number" under a link would turn its rid lists into decimals. So a kind
+  // column offers only kinds — "Plain field" first leaves the kind, then the
+  // base types are back.
+  if (col.kind) menu.querySelectorAll('button[data-t]').forEach((b) => b.remove())
+  else menu.append(el('div', 'dx-pop-sep'))
+  menu.append(el('div', 'dk-head', t('Field kind')))
   const choices: Array<ColumnKind | null> = [...OFFERED_KINDS, null]
   for (const k of choices) {
     const on = (col.kind ?? null) === k
@@ -396,6 +400,16 @@ const DECORATED = new Set(['link', 'multi', 'rating', 'url', 'email', 'phone'])
  * as stars, url/email/phone as links when `safeHref` allows. Runs after each
  * paint over the painted window only, so a 100k-row table costs ~40 rows.
  */
+/**
+ * Install the write gate (kinds.ts `gateKindWrites`) on a store. Call it
+ * right after the store is made, BEFORE collaboration hooks in, so a peer is
+ * sent the links that were written and not the text that was pasted.
+ */
+export function gateKinds(store: Store): void {
+  store.beforePatch((patches) => gateKindWrites(store.doc, patches, () =>
+    store.say(t('A lookup or rollup is computed from the linked records, so it cannot be typed over.'))))
+}
+
 export function decorateKinds(root: HTMLElement, store: Store, s: TableSheet): void {
   const cols = s.columns.filter((c) => typeof c.kind === 'string' && DECORATED.has(c.kind))
   if (!cols.length) return
@@ -403,7 +417,7 @@ export function decorateKinds(root: HTMLElement, store: Store, s: TableSheet): v
   for (const c of cols) {
     const cells = root.querySelectorAll<HTMLElement>(`.dg-row[data-rid] > .dg-cell[data-col="${CSS.escape(c.id)}"]`)
     if (!cells.length) continue
-    const links = c.kind === 'link' ? linkRids(doc, s, c) : null
+    const links = c.kind === 'link' ? (derivedFor(store, s)?.links.get(c.id) ?? linkRids(doc, s, c)) : null
     const target = c.kind === 'link' ? linkTarget(doc, s, c) : undefined
     cells.forEach((cell) => {
       const rid = Number((cell.parentElement as HTMLElement).dataset.rid)
