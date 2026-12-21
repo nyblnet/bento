@@ -50,6 +50,45 @@ export function countdown(seconds: number, show: (left: number) => void, done: (
   return { stop: () => { over = true; window.clearInterval(timer) } }
 }
 
+// ───────────────────────────────────────────────────────────── back to the start
+
+export interface AutoReturn {
+  /** the line to put on the confirmation: the countdown and "Start now" */
+  el: HTMLElement
+  /** true while the response is KEPT: the countdown runs (once, from the top);
+   *  false stops it and hides the line */
+  run(on: boolean): void
+}
+
+/** The countdown on a collector's confirmation, or null when the owner turned
+ *  it off (no seconds) or the host cannot go back to the start. */
+export function autoReturn(seconds: number | undefined, toStart: (() => void) | undefined): AutoReturn | null {
+  if (!seconds || seconds <= 0 || !toStart) return null
+  const el = h('div', 'fm-kiosk-back')
+  el.dataset.kioskBack = ''
+  el.hidden = true
+  const words = h('span', 'fm-fill-mode')
+  const now = h('button', 'fm-btn', t('Start now'))
+  now.type = 'button'
+  now.dataset.kioskNow = ''
+  el.append(words, now)
+  let tick: Countdown | null = null
+  const off = (): void => { tick?.stop(); tick = null }
+  now.addEventListener('click', () => { off(); toStart() })
+  return {
+    el,
+    run(on) {
+      el.hidden = !on
+      if (!on) { off(); return }
+      if (tick) return
+      tick = countdown(seconds, (n) => {
+        const s = t('Back to the start screen in {n} seconds.', { n })
+        if (words.textContent !== s) words.textContent = s
+      }, () => { tick = null; toStart() })
+    },
+  }
+}
+
 // ───────────────────────────────────────────────────────────── start screen
 
 export interface StartOpts {

@@ -23,7 +23,8 @@ bento/form has not been released yet.
   runs out the answers are dropped unsealed and the start screen comes back in
   the device's own language, scrolled to the top, with nothing typed left in
   the page or any storage. Once a response is kept, the confirmation counts
-  down 10 seconds and returns to the start by itself; a response that is not
+  down 10 seconds and returns to the start by itself ("Start now" goes at
+  once); a response that is not
   saved yet, or still being saved, holds it there. A "Full screen" button sits
   in the collector's bar where the browser offers one. Build's settings set
   both timings (`settings.kioskIdle` minutes, `settings.kioskReturn` seconds,

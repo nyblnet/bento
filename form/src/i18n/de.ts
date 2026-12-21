@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Start now": "Jetzt starten",
   "Start": "Starten",
   "The last response is not saved yet. The next person can start once it is.": "Die letzte Rückmeldung ist noch nicht gespeichert. Die nächste Person kann beginnen, sobald sie es ist.",
   "Responses collected on this device: {n}": "Auf diesem Gerät gesammelte Rückmeldungen: {n}",

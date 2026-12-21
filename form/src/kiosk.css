@@ -22,7 +22,13 @@
   background: var(--chrome-2); color: var(--ink-2); font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.fm-kiosk-back { font-variant-numeric: tabular-nums; }
+.fm-kiosk-back {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin-block-start: 16px; font-variant-numeric: tabular-nums;
+}
+.fm-kiosk-back[hidden] { display: none; }
+.fm-kiosk-back .fm-fill-mode { margin: 0; }
+.fm-kiosk-back .fm-btn { min-height: 44px; }
 
 .fm-kiosk-idle {
   position: fixed; inset: 0; z-index: 1000;

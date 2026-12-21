@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Start now": "Inizia ora",
   "Start": "Inizia",
   "The last response is not saved yet. The next person can start once it is.": "L'ultima risposta non è ancora salvata. La persona successiva potrà iniziare non appena lo sarà.",
   "Responses collected on this device: {n}": "Risposte raccolte su questo dispositivo: {n}",

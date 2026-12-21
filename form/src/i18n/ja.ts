@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Start now": "今すぐ開始",
   "Start": "開始",
   "The last response is not saved yet. The next person can start once it is.": "最後の回答はまだ保存されていません。保存されると次の人が開始できます。",
   "Responses collected on this device: {n}": "この端末で集めた回答: {n}",

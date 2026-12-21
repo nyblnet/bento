@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Start now": "立即開始",
   "Start": "開始",
   "The last response is not saved yet. The next person can start once it is.": "最後一份回覆尚未儲存。儲存後下一位才能開始。",
   "Responses collected on this device: {n}": "本裝置已收集的回覆：{n}",

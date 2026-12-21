@@ -994,20 +994,33 @@ try {
     // ---- 12. kiosk mode on a collector: start screen, idle warning, return to the start
     // a step that cannot go on fails here as a row, and the rig goes on
     try {
-      // the owner sets the timings in Build; out of bounds is brought within them
-      await owner.locator('[data-k="form|kioskIdle"]').fill('999', { timeout: 5000 })
-      const clamped = await owner.evaluate(() => window.bento.doc.settings?.kioskIdle)
-      await owner.locator('[data-k="form|kioskIdle"]').fill('2')
-      await owner.locator('[data-k="form|kioskReturn"]').fill('5')
-      const set = await owner.evaluate(() => ({ ...window.bento.doc.settings }))
-      const kHtml = await owner.evaluate(() => window.bento.serializeCollector())
+      // the owner sets the timings in Build; out of bounds is brought within them.
+      // Its own try: without the fields, the rows below still run (and say
+      // what a build without kiosk mode does), each on its own.
+      try {
+        await owner.locator('[data-k="form|kioskIdle"]').fill('999', { timeout: 5000 })
+        const clamped = await owner.evaluate(() => window.bento.doc.settings?.kioskIdle)
+        await owner.locator('[data-k="form|kioskIdle"]').fill('2')
+        await owner.locator('[data-k="form|kioskReturn"]').fill('5')
+        const set = await owner.evaluate(() => ({ ...window.bento.doc.settings }))
+        const bDoc = docOf(await owner.evaluate(() => window.bento.serializeCollector()))
+        ok(clamped === 120 && set.kioskIdle === 2 && set.kioskReturn === 5 && bDoc?.settings?.kioskIdle === 2 && bDoc?.settings?.kioskReturn === 5,
+          `Build sets the collector's idle minutes and return seconds, bounded, and the collector carries them (${JSON.stringify({ clamped, set: bDoc?.settings })})`)
+        await owner.locator('[data-k="form|kioskIdle"]').fill('')
+        await owner.locator('[data-k="form|kioskReturn"]').fill('')
+        ok(await owner.evaluate(() => !('kioskIdle' in (window.bento.doc.settings ?? {})) && !('kioskReturn' in (window.bento.doc.settings ?? {}))),
+          'emptied, the fields leave the defaults to the file (no key written)')
+      } catch (e) {
+        ok(false, `Build offers the collector's kiosk timings (${String(e.message ?? e).split('\n')[0]})`)
+      }
+      // the collector the rows below drive: 2 idle minutes, 5 seconds back
+      const kHtml = await owner.evaluate(() => {
+        const s = window.bento.doc.settings ?? {}
+        const was = { ...s }
+        window.bento.doc.settings = { ...s, kioskIdle: 2, kioskReturn: 5 }
+        try { return window.bento.serializeCollector() } finally { window.bento.doc.settings = was }
+      })
       const kDoc = docOf(kHtml)
-      ok(clamped === 120 && set.kioskIdle === 2 && set.kioskReturn === 5 && kDoc?.settings?.kioskIdle === 2 && kDoc?.settings?.kioskReturn === 5,
-        `Build sets the collector's idle minutes and return seconds, bounded, and the collector carries them (${JSON.stringify({ clamped, set: kDoc?.settings })})`)
-      await owner.locator('[data-k="form|kioskIdle"]').fill('')
-      await owner.locator('[data-k="form|kioskReturn"]').fill('')
-      ok(await owner.evaluate(() => !('kioskIdle' in (window.bento.doc.settings ?? {})) && !('kioskReturn' in (window.bento.doc.settings ?? {}))),
-        'emptied, the fields leave the defaults to the file (no key written)')
       const kPath = join(tmp, 'kiosk-collector.bento.html')
       writeFileSync(kPath, kHtml)
       const kUrl = pathToFileURL(kPath).href
@@ -1077,7 +1090,7 @@ try {
         await p.clock.runFor(10_000)
         await p.keyboard.press('Enter')
         const kept = await p.evaluate(() => ({ gone: !document.querySelector('[data-kiosk-idle]'), name: document.querySelector('[data-item="q-name"] input')?.value, inert: document.querySelector('.fm-fillpage')?.inert }))
-        ok(kept.gone && kept.name === SECRET && kept.inert === false, `"I'm still here" (Enter) keeps the answers and the form (${JSON.stringify(kept)})`)
+        ok(warned.up && kept.gone && kept.name === SECRET && kept.inert === false, `"I'm still here" (Enter) keeps the answers and the form (${JSON.stringify(kept)})`)
         await p.clock.runFor(2 * 60_000 + 31_000)
         await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
         const after = await p.evaluate(() => ({
@@ -1108,6 +1121,24 @@ try {
         await p.waitForSelector('[data-kiosk-start]', { timeout: 3000 }).catch(() => {})
         ok(/5 seconds/.test(says) && still && await onStart(p) && /: 1$/.test(await count(p)),
           `once kept, the confirmation counts down the owner's 5 seconds and goes back to the start, which counts 1 (${JSON.stringify({ says, still, count: await count(p) })})`)
+        await x.c.close()
+      }
+      {
+        // "Start now" skips the wait, by keyboard, and leaves the device as the start found it
+        const { x, p } = await kiosk({}, 'kiosk start now')
+        await pastStart(p)
+        await fill(p)
+        await send(p)
+        await p.waitForSelector('.fm-fill-done[data-phase="kept"]', { timeout: 5000 })
+        await p.locator('.fm-lang').selectOption('de')
+        await p.locator('[data-kiosk-now]').focus({ timeout: 3000 })
+        await p.keyboard.press('Enter')
+        const now = await p.evaluate(() => ({
+          start: !!document.querySelector('[data-kiosk-start]'), lang: document.documentElement.lang,
+          focus: document.activeElement?.hasAttribute('data-kiosk-go') ?? false,
+        }))
+        ok(now.start && now.lang === 'en' && now.focus && /: 1$/.test(await count(p)),
+          `"Start now" on the confirmation goes back to the start at once, in the device's language, Start focused (${JSON.stringify(now)})`)
         await x.c.close()
       }
       {

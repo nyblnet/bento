@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Start now": "立即开始",
   "Start": "开始",
   "The last response is not saved yet. The next person can start once it is.": "最后一份回复尚未保存。保存后下一位才能开始。",
   "Responses collected on this device: {n}": "本设备已收集的回复：{n}",

@@ -26,7 +26,7 @@ import {
 } from './model.ts'
 import { cleanAnswers, hasOther, ratingMax, scaleRange, validate, visibleIds } from './logic.ts'
 import type { FillOpts, Problem, Submitted, Unmount } from './contract.ts'
-import { countdown, type Countdown } from './kiosk.ts'
+import { autoReturn } from './kiosk.ts'
 
 const DRAFT_DELAY = 400
 /** The text beside "Other" is a few words, not an essay. */
@@ -1077,11 +1077,8 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
     box.append(says, checked, acts)
     // Kiosk: once the response is KEPT, and only while it stays kept, the
     // screen goes back to the start by itself. Not saved yet holds it here.
-    const back = h('p', 'fm-fill-mode fm-kiosk-back')
-    back.dataset.kioskBack = ''
-    back.hidden = true
-    box.append(back)
-    let auto: Countdown | null = null
+    const back = autoReturn(c.returnAfter, c.toStart)
+    if (back) box.append(back.el)
 
     const update = (): void => {
       const st = c.state()
@@ -1100,18 +1097,11 @@ export function mountFill(root: HTMLElement, o: FillOpts): Unmount {
       checked.hidden = !unsaved || !st.exported
       // a later response is not in a file somebody checked before it
       if (!st.exported) tick.checked = false
-      const going = st.phase === 'kept' && !!c.returnAfter && !!c.toStart
-      if (going && !auto) {
-        auto = countdown(c.returnAfter!, (n) => {
-          const words = t('Back to the start screen in {n} seconds.', { n })
-          if (back.textContent !== words) back.textContent = words
-        }, () => { auto = null; c.toStart!() })
-      } else if (!going && auto) { auto.stop(); auto = null }
-      back.hidden = !going
+      back?.run(st.phase === 'kept')
     }
     unwatch?.()
     const stopWatch = c.watch(update)
-    unwatch = () => { stopWatch(); auto?.stop(); auto = null }
+    unwatch = () => { stopWatch(); back?.run(false) }
     update()
     host.replaceChildren(box)
     head.focus()
