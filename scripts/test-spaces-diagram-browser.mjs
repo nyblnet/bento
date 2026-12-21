@@ -92,7 +92,11 @@ try {
   const row = await page.evaluate(() => [...document.querySelectorAll('.sp-pop .sp-result')].filter((r) => r.getBoundingClientRect().height > 0).map((r) => r.dataset.insert))
   ok(row[0] === 'diagram', `typing "diagram" in the / menu offers the diagram first (${row.join(',')})`)
   await page.keyboard.press('Enter')
-  await page.waitForSelector('.sp-main .sp-b-diagram svg.sp-dg-svg')
+  // a build without the block draws nothing: say so and stop, rather than
+  // waiting out Playwright's 30 s default for a selector that never comes
+  const drew = await page.waitForSelector('.sp-main .sp-b-diagram svg.sp-dg-svg', { timeout: 5000 }).then(() => true, () => false)
+  ok(drew, 'choosing it inserts a diagram block with a drawing')
+  if (!drew) throw new Error(`no diagram was drawn; nothing further to measure (${checks - failures}/${checks} checks passed)`)
   await page.waitForTimeout(100)
   let d = await drawing()
   const after1 = await blocks()
