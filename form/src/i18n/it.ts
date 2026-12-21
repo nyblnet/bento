@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Question mark": "Punto interrogativo",
+  "Command": "Tasto Comando",
+  "Shift": "Tasto Maiusc",
+  "Left arrow": "Freccia sinistra",
+  "Right arrow": "Freccia destra",
+  "Up arrow": "Freccia su",
+  "Down arrow": "Freccia giù",
   "Keyboard shortcuts": "Scorciatoie da tastiera",
   "Or press ? outside a text field": "Oppure premere ? fuori da un campo di testo",
   "Close": "Chiudi",

@@ -585,6 +585,9 @@ try {
     const rs = await owner.evaluate(() => [...document.querySelectorAll('[data-shortcuts] h3')].map((h) => h.textContent))
     ok(rs.includes('Results') && !rs.includes('Building'), `from the Results tab it lists the results' shortcuts (${JSON.stringify(rs)})`)
     await owner.keyboard.press('Escape')
+    // the item that opened it went away with its menu: focus must land on More, not the page
+    const back = await owner.evaluate(() => ({ more: document.activeElement === document.querySelector('.fm-right [aria-haspopup]'), at: document.activeElement?.tagName }))
+    ok(back.more, `closed after the menu opened it, focus is back on More, not lost to the page (${JSON.stringify(back)})`)
 
     // fill mode, which has no menu: "?" is the way in
     await fill.reload()
@@ -607,6 +610,33 @@ try {
     ok(noSheet === 0 && fs.groups.includes('Filling in') && !fs.groups.includes('Building') && /Submit/.test(fs.text) && !/Undo/.test(fs.text) && !fs.checked,
       `in a form copy "?" on a radio opens the fill-in shortcuts only, and ticks nothing (${JSON.stringify({ noSheet, groups: fs.groups, checked: fs.checked })})`)
     await fill.keyboard.press('Escape')
+
+    // a keycap is read out by name in the reader's language, not in English
+    const de = await open(await newContext({}, 'de'), copyUrl, 'shortcuts de')
+    await de.evaluate(() => document.activeElement?.blur())
+    await de.keyboard.press('Shift+Slash')
+    await de.waitForSelector('[data-shortcuts]')
+    const cdp = await de.context().newCDPSession(de)
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+    const spoken = nodes.filter((n) => !n.ignored && n.role?.value === 'image').map((n) => n.name?.value ?? '')
+    ok(spoken.includes('Fragezeichen') && spoken.includes('Pfeil nach oben') && !spoken.some((n) => /Question mark|^Up$|^Down$/.test(n)),
+      `in German the keycaps are read as "Fragezeichen", "Pfeil nach oben", never in English (${JSON.stringify(spoken.slice(0, 8))})`)
+    await de.close()
+
+    // right to left the rows mirror, but a chord reads as it is pressed: Ctrl (or ⌘) left of S, measured
+    const rtlSheet = await open(await newContext({}, 'ar'), copyUrl, 'shortcuts ar')
+    await rtlSheet.evaluate(() => document.activeElement?.blur())
+    await rtlSheet.keyboard.press('Shift+Slash')
+    await rtlSheet.waitForSelector('[data-shortcuts]')
+    const chord = await rtlSheet.evaluate(() => {
+      const c = [...document.querySelectorAll('[data-shortcuts] [data-keys]')].find((n) => n.querySelectorAll('kbd').length > 1)
+      const [a, b] = [...(c?.querySelectorAll('kbd') ?? [])].map((k) => k.getBoundingClientRect())
+      const row = c?.closest('.fm-keys-row'), name = row?.querySelector('.fm-keys-name')?.getBoundingClientRect()
+      return { keys: c?.dataset.keys, firstLeft: !!a && !!b && a.right <= b.left, nameRight: !!name && name.right > c.getBoundingClientRect().right, dir: getComputedStyle(row).direction }
+    })
+    ok(chord.dir === 'rtl' && chord.nameRight && chord.firstLeft,
+      `right to left the sheet mirrors (name at the right) but a chord stays in pressing order, "${chord.keys}" left to right (${JSON.stringify(chord)})`)
+    await rtlSheet.close()
   }
 
   // ---- 11. the controls: each audit above, shown a page that breaks its rule

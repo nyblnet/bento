@@ -26,8 +26,19 @@ const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navi
 /** Keycaps as this keyboard prints them. */
 const MOD = MAC ? '⌘' : 'Ctrl'
 const SHIFT = MAC ? '⇧' : 'Shift'
-/** What a screen reader says for a glyph. */
-const SPOKEN: Record<string, string> = { '⌘': 'Command', '⇧': 'Shift', '←': 'Left', '→': 'Right', '↑': 'Up', '↓': 'Down', '?': 'Question mark' }
+/** What a screen reader says for a glyph, in the reader's language (called at render, never at module scope). */
+function spoken(k: string): string {
+  switch (k) {
+    case '⌘': return t('Command')
+    case '⇧': return t('Shift')
+    case '←': return t('Left arrow')
+    case '→': return t('Right arrow')
+    case '↑': return t('Up arrow')
+    case '↓': return t('Down arrow')
+    case '?': return t('Question mark')
+    default: return k
+  }
+}
 
 interface Row { label: string; keys: string[][] }
 interface Group { title: string; rows: Row[] }
@@ -96,7 +107,7 @@ export function openShortcuts(mode: ShortcutMode): void {
         const c = h('span', 'fm-keys-chord')
         c.dataset.keys = chord.join(' ')
         // one name for the chord: "Control S", not "C-t-r-l S"
-        c.setAttribute('aria-label', chord.map((k) => SPOKEN[k] ?? k).join(' '))
+        c.setAttribute('aria-label', chord.map(spoken).join(' '))
         c.setAttribute('role', 'img')
         for (const k of chord) c.append(h('kbd', '', k))
         keys.append(c)

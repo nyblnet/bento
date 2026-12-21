@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Question mark": "疑問符",
+  "Command": "コマンドキー",
+  "Shift": "Shiftキー",
+  "Left arrow": "左矢印",
+  "Right arrow": "右矢印",
+  "Up arrow": "上矢印",
+  "Down arrow": "下矢印",
   "Keyboard shortcuts": "キーボードショートカット",
   "Or press ? outside a text field": "またはテキスト欄の外で ? を押します",
   "Close": "閉じる",

@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Question mark": "問號",
+  "Command": "Command 鍵",
+  "Shift": "Shift 鍵",
+  "Left arrow": "左箭頭",
+  "Right arrow": "右箭頭",
+  "Up arrow": "上箭頭",
+  "Down arrow": "下箭頭",
   "Keyboard shortcuts": "鍵盤快捷鍵",
   "Or press ? outside a text field": "或在文字欄位之外按 ?",
   "Close": "關閉",

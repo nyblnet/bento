@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Question mark": "Point d’interrogation",
+  "Command": "Touche Commande",
+  "Shift": "Touche Maj",
+  "Left arrow": "Flèche gauche",
+  "Right arrow": "Flèche droite",
+  "Up arrow": "Flèche haut",
+  "Down arrow": "Flèche bas",
   "Keyboard shortcuts": "Raccourcis clavier",
   "Or press ? outside a text field": "Ou appuyez sur ? hors d’un champ de texte",
   "Close": "Fermer",

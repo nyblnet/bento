@@ -1254,7 +1254,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     }
     for (const c of THEME_CHOICES) menu.item(labels[c], () => { setTheme(c) }, { selected: c === themeChoice() })
     menu.separator()
-    menu.item(t('Keyboard shortcuts'), () => openShortcuts(active ?? 'build'), { hint: t('Or press ? outside a text field') })
+    // the item is hidden with its menu: the sheet hands focus back to More, not to the page
+    menu.item(t('Keyboard shortcuts'), () => { menu.trigger.focus(); openShortcuts(active ?? 'build') }, { hint: t('Or press ? outside a text field') })
     menu.separator()
     // Each language is named in itself, so the row is readable to the person
     // who needs it; the heading says what the rows are.

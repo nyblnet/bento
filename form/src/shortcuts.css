@@ -21,7 +21,9 @@
 .fm-keys-list .fm-keys-row:last-child { border-block-end: 0; }
 .fm-keys-name { min-inline-size: 0; line-height: 1.35; }
 .fm-keys-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; flex: none; max-inline-size: 50%; }
-.fm-keys-chord { display: inline-flex; gap: 3px; }
+/* a chord is pressed as the keyboard prints it, Ctrl then S, in any script:
+   only the rows and the list of alternatives mirror, never the chord itself */
+.fm-keys-chord { display: inline-flex; gap: 3px; direction: ltr; unicode-bidi: isolate; }
 .fm-keys-or { font-size: 12px; color: var(--muted); padding-inline: 2px; }
 .fm-keys kbd {
   display: inline-block; min-inline-size: 22px; padding: 2px 6px; box-sizing: border-box;
