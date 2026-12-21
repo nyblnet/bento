@@ -26,7 +26,9 @@
 //      from the presence claim alone;
 //   5. a message row gets a ✓ only while someone verified is here under its
 //      author, and only for a message that arrived while they are: never on
-//      history, never when two people here claim one author and disagree;
+//      history, never when two people here claim one author and disagree,
+//      never when another session created it under that author id, never
+//      on an edited message;
 //   6. joined / left: nobody already here is announced on opening or when the
 //      link reopens, a real arrival is, a departure waits out the grace, a
 //      throttled tab's flap is silent, and no more than the cap is said in
@@ -42,6 +44,9 @@
 //     keyProven → the "a claimed role is not shown" row goes red;
 //   · talk/src/presence.ts LiveRows.isLive(): drop `!b.ids.has(msg.id)` → the
 //     "never on history" row goes red;
+//   · talk/src/presence.ts rowTick(): drop the `writer` checks → the "another
+//     session posted under her author id" and "creator unknown" rows go red;
+//     drop the `edited` check → the "edited message" row goes red;
 //   · talk/src/presence.ts Announcer.update(): drop the quiet branch → the
 //     "nobody already here is announced" row goes red.
 
@@ -178,22 +183,27 @@ console.log('\n5. the ✓ on a message row')
   const stateOf = (a: string) => (states.get(a) ?? { kind: 'unproven' }) as never
   live.arrived('a1', ['old'], 1000)
   const peers = [{ actor: 'a1', by: 'uAna' }]
-  ok(rowTick({ id: 'old', by: 'uAna', at: 2000 }, peers, stateOf, live) === null, 'never on history: a message already here when they arrived')
-  ok(rowTick({ id: 'back', by: 'uAna', at: 500 }, peers, stateOf, live) === null, 'nor on one that says it was written before they arrived')
-  const t1 = rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live)
+  ok(rowTick({ id: 'old', by: 'uAna', at: 2000 }, peers, stateOf, live, 'a1') === null, 'never on history: a message already here when they arrived')
+  ok(rowTick({ id: 'back', by: 'uAna', at: 500 }, peers, stateOf, live, 'a1') === null, 'nor on one that says it was written before they arrived')
+  const t1 = rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, 'a1')
   ok(t1?.name === 'ana@example.com' && t1.via === 'id.bento.page', 'a message that came while they are here carries the ✓ of their verified address')
-  ok(rowTick({ id: 'new', by: 'uBen', at: 2000 }, peers, stateOf, live) === null, 'another author\'s message does not')
+  ok(rowTick({ id: 'new', by: 'uBen', at: 2000 }, peers, stateOf, live, 'a1') === null, 'another author\'s message does not')
+  // `by` is a claim anyone who can write can make: the ✓ needs the message to
+  // have been created by the verified session itself (the sync engine's birth)
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, 'mallory') === null, 'a message another session posted under her author id while she is here: no ✓')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, undefined) === null, 'a message whose creator is unknown: no ✓')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000, edited: 2500 }, peers, stateOf, live, 'a1') === null, 'an edited message (anyone may have changed its text): no ✓')
   states.set('a1', { kind: 'unproven' })
-  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live) === null, 'an author whose identity is not verified now gets none')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, 'a1') === null, 'an author whose identity is not verified now gets none')
   states.set('a1', verified('ana@example.com'))
   states.set('a2', verified('mallory@example.com'))
   live.arrived('a2', [], 1000)
-  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, [...peers, { actor: 'a2', by: 'uAna' }], stateOf, live) === null, 'two people here claiming one author, verified as different people: no ✓ for either')
-  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, [...peers, { actor: 'a3', by: 'uAna' }], stateOf, live) === null, 'one verified and one not claiming the same author: no ✓')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, [...peers, { actor: 'a2', by: 'uAna' }], stateOf, live, 'a1') === null, 'two people here claiming one author, verified as different people: no ✓ for either')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, [...peers, { actor: 'a3', by: 'uAna' }], stateOf, live, 'a1') === null, 'one verified and one not claiming the same author: no ✓')
   live.left('a1')
-  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live) === null, 'gone, the ✓ goes with them')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, 'a1') === null, 'gone, the ✓ goes with them')
   live.arrived('a1', ['old', 'new'], 3000)
-  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live) === null, 'and back, what came before is history for the return')
+  ok(rowTick({ id: 'new', by: 'uAna', at: 2000 }, peers, stateOf, live, 'a1') === null, 'and back, what came before is history for the return')
 }
 
 console.log('\n6. joined and left')

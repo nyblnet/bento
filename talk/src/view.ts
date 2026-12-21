@@ -34,6 +34,7 @@ import {
   rememberedChannel, draft, setDraft, isMuted, setMuted,
 } from './viewer.ts'
 import { paintPeople, markAuthors } from './people.ts'
+import { claimedName } from './vouchstate.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -901,7 +902,9 @@ export class View {
     }
     if (!cont) {
       const meta = el('div', 'tk-meta')
-      meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
+      // tick marks removed (vouchstate.ts claimedName): a ✓ beside this name
+      // is people.ts's alone, never one a typed name draws
+      meta.appendChild(el('b', 'tk-name', claimedName(m.name) || t('Someone')))
       const tm = el('time', 'tk-time', clock(m.at))
       if (m.at) { tm.dateTime = new Date(m.at).toISOString(); tm.title = new Date(m.at).toLocaleString() }
       meta.appendChild(tm)

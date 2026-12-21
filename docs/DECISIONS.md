@@ -18691,8 +18691,12 @@ and its mutant rig.
   peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
   is the maintainer's ruling, and should come with talk in the pin's walk.
 - **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
-  one that was not in the talk when they arrived and does not claim an earlier time. Never on history; two people
-  here claiming one author with different (or missing) verification is no ✓.
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
 - **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
   file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
   not announced but are listed; at most three announcements in 20 s.

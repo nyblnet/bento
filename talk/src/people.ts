@@ -37,6 +37,8 @@ export interface PeopleSession extends PeerIdentities {
   peers(): Peer[]
   keyProven(actor: string, pub: string): boolean
   onPeers(fn: () => void): () => void
+  /** the sync engine: who created each node (`births[key] = [lamport, actor]`) */
+  state?: { births: Record<string, readonly [number, string]> }
 }
 
 export interface PeopleHost {
@@ -257,18 +259,24 @@ export function markAuthors(root: HTMLElement, doc: TalkDoc): void {
     for (const r of rows) r.querySelector(':scope .tk-meta > .tk-vouched')?.remove()
     return
   }
-  const byId = new Map<string, { id: string; by: string; at: number }>()
-  for (const c of doc.channels) for (const m of c.messages) byId.set(m.id, m)
+  const byId = new Map<string, { m: { id: string; by: string; at: number; edited?: unknown }; key: string }>()
+  for (const c of doc.channels) for (const m of c.messages) byId.set(m.id, { m, key: `${c.id}\u001f${m.id}` })
+  // who created a message: the actor of the op that inserted it (never `by`)
+  const births = s?.state?.births
+  const writerOf = (key: string): string | undefined => {
+    const b = births ? Object.prototype.hasOwnProperty.call(births, key) ? births[key] : undefined : undefined
+    return Array.isArray(b) && typeof b[1] === 'string' ? b[1] : undefined
+  }
   for (const r of rows) {
     const meta = r.querySelector<HTMLElement>(':scope .tk-meta')
     if (!meta) continue
     meta.querySelector(':scope > .tk-vouched')?.remove()
-    const m = byId.get(r.dataset.id!)
-    if (!m) continue
-    const tick = rowTick(m, peers, stateOf, liveRows)
+    const hit = byId.get(r.dataset.id!)
+    if (!hit) continue
+    const tick = rowTick(hit.m, peers, stateOf, liveRows, writerOf(hit.key))
     if (!tick) continue
     const mark = el('span', 'tk-vouched', '✓')
-    const tip = t('Someone verified as {name} by {via} is here now under this author, and this message came while they are. Who wrote a message is still a claim: earlier messages carry no mark.', { name: tick.name, via: tick.via })
+    const tip = t('Someone verified as {name} by {via} is here now under this author, and their copy sent this message while they are here. Who wrote a message is otherwise a claim: earlier and edited messages carry no mark.', { name: tick.name, via: tick.via })
     mark.title = tip
     mark.setAttribute('aria-label', tip)
     meta.querySelector(':scope > .tk-name')?.after(mark)

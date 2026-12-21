@@ -16,7 +16,7 @@ export const zhHans: Catalog = {
   "Only you": "只有你",
   "Only you. Start a live session to talk with others in real time.": "只有你。开始实时会话即可与他人实时交谈。",
   "Signed in with a passkey only, in a browser or on a new device. This kind of sign-in lasts up to a week.": "仅凭通行密钥在浏览器或新设备上登录。此类登录最长有效一周。",
-  "Someone verified as {name} by {via} is here now under this author, and this message came while they are. Who wrote a message is still a claim: earlier messages carry no mark.": "经 {via} 验证为 {name} 的人此刻以该作者身份在场，且这条消息是在其在场期间到达的。消息由谁所写仍只是声称：更早的消息不带此标记。",
+  "Someone verified as {name} by {via} is here now under this author, and their copy sent this message while they are here. Who wrote a message is otherwise a claim: earlier and edited messages carry no mark.": "经 {via} 验证为 {name} 的人此刻以该作者身份在场，且这条消息是其副本在其在场期间发送的。除此之外，消息由谁所写只是声称：更早的消息和编辑过的消息不带此标记。",
   "The app this file is open in didn’t pass on everything the identity service said, so nothing here is vouched for. Updating that app may fix it.": "打开此文件的应用没有完整转达身份服务的回答，因此这里不为任何人担保。更新该应用可能会解决此问题。",
   "The identity service didn’t answer. Try again in a minute.": "身份服务没有响应。请稍后再试。",
   "Their email address hasn’t been confirmed since {date}, so it may no longer reach them. The sign-in itself is verified.": "此人的电子邮件地址自 {date} 起未再确认，可能已无法联系到对方。登录本身已验证。",

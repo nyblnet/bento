@@ -142,13 +142,22 @@ export interface TickPeer { actor: string; by?: string }
  * write as `m.by`, whose identity is VERIFIED now, and the message to have
  * arrived while they are here. Two people here claiming the same author with
  * different verified names is no ✓ for either.
+ *
+ * `m.by` is only a claim: anyone who can write can post under any author id
+ * while the verified person happens to be here. So the ✓ also needs the
+ * message to have been CREATED by that very session (`writer`: the actor
+ * of the op that inserted it, from the sync engine's births), and to be
+ * unedited: an edit is a text change any writer can make, and nothing here
+ * says whose it was. Unknown writer, no ✓.
  */
 export function rowTick(
-  m: { id: string; by: string; at: number },
+  m: { id: string; by: string; at: number; edited?: unknown },
   peers: TickPeer[],
   stateOf: (actor: string) => VouchState,
   live: LiveRows,
+  writer: string | undefined,
 ): { name: string; via: string } | null {
+  if (!writer || m.edited !== undefined) return null
   let tick: { name: string; via: string } | null = null
   for (const p of peers) {
     if (!p.by || p.by !== m.by) continue
@@ -162,5 +171,7 @@ export function rowTick(
     if (!live.isLive(p.actor, m)) return null
     tick = { name: s.name, via: s.via }
   }
+  // the session that created it must be the verified one claiming this author
+  if (tick && !peers.some((p) => p.actor === writer && p.by === m.by)) return null
   return tick
 }

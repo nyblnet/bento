@@ -131,6 +131,12 @@
 //      Announcer.update without its quiet branch → the "the page that arrived
 //      announces nobody" row goes red.
 //
+//  19. a typed name never draws the ✓ beside an author: the name on a message
+//      row is shown without tick marks (vouchstate.ts claimedName), while
+//      the document keeps the name as typed.
+//      Mutation, by hand (2026-12-21): talk/src/view.ts row() back to
+//      `m.name` → the row goes red.
+//
 // Mutation for 14, same way: in talk/src/view.ts paintChannels, make the muted
 // branch show nothing (drop its mention badge) → "a mention still shows" goes
 // red.
@@ -1737,6 +1743,21 @@ try {
     ok(left.length === 2 && left[1] === `${shown} left`, `once it has lasted, "left" is said once (${JSON.stringify(left)})`)
     ok(/^Only you so far/.test(await none()), 'and the panel is back to only you')
     await ac.close(); await bc.close()
+  }
+  // ---- 19. a typed name never draws the ✓ beside an author ----------------------------------------
+  {
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+    await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
+    await c.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Mallory \u2713 \u2714\u2705 \u221a') })
+    const p = await openIn(c, '/fresh.html')
+    await p.evaluate(() => window.bento.post('a message under a name with ticks'))
+    await p.waitForFunction(() => [...document.querySelectorAll('#tkList .tk-text')].some((n) => n.textContent.includes('a message under a name with ticks')), null, { timeout: 5000 })
+    const names = await p.$$eval('#tkList .tk-meta > .tk-name', (ns) => ns.map((n) => n.textContent))
+    const stored = await p.evaluate(() => window.bento.doc.channels.flatMap((ch) => ch.messages).at(-1).name)
+    ok(names.length > 0 && names.every((n) => !/[\u2713\u2714\u2705\u221a]/u.test(n)) && names.includes('Mallory') && /\u2713/.test(stored),
+      `the author name on a message row loses its tick marks, so only people.ts's ✓ can sit beside it; the file keeps what was typed (${JSON.stringify(names)})`)
+    await c.close()
   }
 } finally {
   await browser.close()

@@ -108,8 +108,10 @@ a password (below), light and dark themes, a phone layout, translations
     check", never ✓. With an agent handed in, `src/vouch.ts` asks through the
     live session exactly as slides does.
   - **A ✓ beside an author's name on a message** would mean only that someone
-    verified is here now under that author and the message came while they
-    are. It is never drawn on history, because who wrote a message is a claim.
+    verified is here now under that author, their own copy created the
+    message while they are here, and it has not been edited. It is never
+    drawn on history, because who wrote a message is a claim. Author names on
+    message rows are shown without tick marks, so no name can draw that ✓.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
