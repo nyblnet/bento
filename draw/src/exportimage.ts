@@ -329,7 +329,9 @@ export function imageExport(ctx: {
     copyB.type = 'button'
     const go = el('button', 'd-btn d-primary', t('Export'))
     go.type = 'button'
-    const dlg = createDialog({ title: t('Export as PNG'), content: body, actions: [copyB, go] })
+    // closed (exported, copied or dismissed): back to the canvas, since the
+    // menu item that opened it is gone and the focus would fall to the page
+    const dlg = createDialog({ title: t('Export as PNG'), content: body, actions: [copyB, go], onClose: () => canvas.root.focus({ preventScroll: true }) })
     const busy = (on: boolean): void => { go.disabled = copyB.disabled = on }
     go.addEventListener('click', () => {
       busy(true)

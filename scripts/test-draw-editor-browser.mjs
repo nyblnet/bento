@@ -78,7 +78,8 @@
 //      smaller. A selection cleared while its picture is drawn does not
 //      change what the picture carries. The dialog exports the whole page
 //      unless "Selection (n items)" is picked, each time it opens; a PNG or
-//      SVG is named as a save names the file (Q3_plan_draft.png). No request.
+//      SVG is named as a save names the file (Q3_plan_draft.png). Closed, the
+//      dialog gives the focus back to the canvas. No request.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -138,7 +139,8 @@
 //   V. in exportimage.ts: skip pngWithScene in png(), draw the paper when
 //      asked for transparent, ignore `selectionOnly`, take the scene
 //      after the picture is drawn rather than before, start the dialog on the
-//      selection when there is one, or name the file from the bare title; in main.ts: drop the
+//      selection when there is one, name the file from the bare title, or
+//      drop the dialog's onClose focus; in main.ts: drop the
 //      drop or paste handling of picture files, or paste SVG text as notes
 //      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
 //      esc() -> V goes red (and test-draw-embed.ts).
@@ -2073,6 +2075,9 @@ try {
       const again = await exportDialog()
       ok(again[0]?.on && !again[1]?.on, `opened again, it is back on the whole page: the pick is not remembered (${JSON.stringify(again.map((r) => r.on))})`)
       await p.keyboard.press('Escape')
+      await frames(p)
+      const refocused = await p.evaluate(() => document.activeElement === window.bento.canvas.root)
+      ok(refocused, `the dialog, dismissed, gives the focus back to the canvas (${await p.evaluate(() => document.activeElement?.tagName)})`)
       await p.getByRole('button', { name: 'More', exact: true }).click()
       const [svgDl] = await Promise.all([p.waitForEvent('download'), p.locator('.bkm-item', { hasText: 'Export page as SVG' }).click()])
       ok(svgDl.suggestedFilename() === 'Q3_plan_draft.svg', `Export page as SVG names the file by the same rule (${svgDl.suggestedFilename()})`)
