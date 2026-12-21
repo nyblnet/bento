@@ -52,6 +52,7 @@ import { installPrint, openPrintDialog } from './print.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
+import { installNameBox } from './namebox.ts'
 import { savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
 import { t, i18nApi } from './i18n.ts'
@@ -447,7 +448,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<b aria-hidden="true">⋯</b></button>` +
     `<div class="dx-menu dx-more-menu"></div></div>` +
     `</header>` +
-    `<div class="dx-formula"><span class="dx-ref">A1</span>` +
+    // THE NAME BOX (namebox.ts): type B2:C4 or a name to go there; type a new
+    // name with a range selected to define it. ▾ lists names and the manager.
+    `<div class="dx-formula"><input class="dx-ref" value="A1" spellcheck="false" autocomplete="off" aria-label="${esc(t('Name Box'))}">` +
+    `<button class="dx-btn dx-nb-trig" type="button" title="${esc(t('Names'))}" aria-label="${esc(t('Names'))}" aria-haspopup="menu">▾</button>` +
     `<span class="dx-fx-mark">fx</span>` +
     `<input class="dx-fx-input" spellcheck="false" placeholder="${t('value or = formula')}">` +
     // THE BRIDGE, and it lives here rather than in the top bar for two reasons.
@@ -493,7 +497,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   titleEl.value = doc.title
   titleEl.disabled = store.readOnly
 
-  const refEl = app.querySelector<HTMLElement>('.dx-ref')!
+  const refEl = app.querySelector<HTMLInputElement>('.dx-ref')!
   const fxEl = app.querySelector<HTMLInputElement>('.dx-fx-input')!
   const sumEl = app.querySelector<HTMLElement>('.dx-status-sum')!
   const viewEl = app.querySelector<HTMLElement>('.dx-status-view')!
@@ -764,8 +768,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
 
   // --- the formula bar and the status bar, both driven by the selection
+  const nameBox = installNameBox(refEl, app.querySelector<HTMLButtonElement>('.dx-nb-trig')!, store, grid,
+    { notice: (m) => toast(m) })
   grid.onSelectionChange = (summary, ref, value) => {
-    refEl.textContent = ref
+    nameBox.show(ref)
     if (document.activeElement !== fxEl) fxEl.value = value
     sumEl.textContent = summary
     // The label names the RANGE, so it is wrong the moment the selection moves.

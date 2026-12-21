@@ -126,6 +126,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-names.ts
 
+    - name: bento/dash named ranges UX — Name Box, Name Manager, Create from selection
+      # Excel's naming rules (A1- and R1C1-shaped names refused, 255 chars,
+      # case-insensitive uniqueness), the Name Box grammar (go to a range, go
+      # to a name, define a new one), rename rewriting every formula that uses
+      # it, delete reading #NAME?, labels cleaned into names Excel's way, and
+      # names syncing per entry so two concurrent definitions both survive.
+      shell: bento-step {0}
+      run: node scripts/test-dash-namebox.ts
+
     - name: bento/dash array formulas and spill
       # A spilled cell is COMPUTED, not stored: it must never reach the file,
       # a collision must BLOCK with #SPILL! rather than overwrite, two spills

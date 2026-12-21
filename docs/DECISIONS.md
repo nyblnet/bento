@@ -18677,3 +18677,28 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/dash: defined names sync per entry; names the scanner or the CRDT cannot hold are refused
+
+- **Sync.** `setDocProps` writing `names` (or dropping it) is now emitted by `dash/src/sync/crdt.ts` as one
+  `names.<key>` register write per changed entry — the same per-entry registers `measures` already used, which
+  `writeDocKey`/`readDocKey` and `mergeSnapshot` already understood. Before, a names edit fell into the
+  "ship a whole snapshot" default and set no register, so a peer's snapshot merge did not take it. Every other
+  `setDocProps` key still ships as a snapshot. Rows: `scripts/test-dash-sync.ts` (defined names) and
+  `scripts/test-dash-namebox.ts` (sync section).
+- **Naming rules = Excel's ∩ what dash can read.** Excel accepts `\Rate`, `a?b` and non-ASCII letters; a1.ts's
+  scanner reads `[A-Za-z_][A-Za-z0-9_.]*`, so those are refused with an "unreachable" reason instead of being
+  saved and never consulted. Widening the scanner belongs to whoever owns formula semantics (a1.ts); when it
+  widens, `checkName` in `dash/src/names.ts` follows. `constructor`, `prototype` and `__proto__` are refused
+  because the CRDT refuses any op or snapshot carrying them as a key (`isUnsafeKey`).
+- **Reserved words are refused as ANY segment.** The CRDT's `isUnsafeKey` splits a key at every non-alphanumeric
+  character, so `Rate.constructor` is refused just like `constructor` (and would make every snapshot of the replica
+  holding it refused). `checkName` asks `isUnsafeKey` itself plus a case-insensitive segment test; `TRUE`/`FALSE`
+  are refused as in Excel.
+- **Case-twins fold by register.** Names are case-insensitive but `names.<key>` registers are per spelling; within a
+  case-group the newest register decides which spelling the document keeps (none, if it is a delete). A function of
+  register state alone, applied after every `names.*` set and snapshot merge (`foldNameCase`).
+- **A rename never changes a result.** Renaming to the spelling of a column of a dataset whose formulas use the name
+  is refused (`renameClash`), since the column would shadow the renamed name there.
+- **Scope stays the workbook** (model.ts DEFINED NAMES): the Name Manager shows Scope = Workbook and offers no
+  sheet scope.
