@@ -62,7 +62,8 @@ try {
   // ---- @tom ⏎ -----------------------------------------------------------------
   await page.keyboard.type('Ship it ')
   await page.keyboard.type('@')
-  await page.waitForSelector('.sp-atpop')
+  const opened = await page.waitForSelector('.sp-atpop', { timeout: 5000 }).then(() => true, () => false)
+  assert.ok(opened, 'typing @ opens the mention picker')
   await page.keyboard.type('tom')
   await page.waitForFunction(() => document.querySelector('.sp-atpop .sp-result.sp-sel strong')?.textContent === 'Tomorrow')
   await page.keyboard.press('Enter')
@@ -204,6 +205,8 @@ try {
   console.log('\nspaces @-mentions: picker, chips, storage, undo, journal, reminders — all in the built shell')
 } catch (e) {
   failed = true
+  // a row the check can read (scripts/lib/red-on-base.mjs), then the detail
+  console.log(`  FAIL  ${String(e?.message ?? e).split('\n')[0]}`)
   console.error(e)
 } finally {
   await browser.close()
