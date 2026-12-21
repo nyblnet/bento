@@ -49,6 +49,7 @@ import { startDisappearing } from './disappear.ts'
 import { importHistory } from './importui.ts'
 import { installPreview, previewSetting } from './preview.ts'
 import { attachPeople } from './people.ts'
+import { wirePrivate } from './privateui.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -451,6 +452,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
   // proven identity reads "couldn't check", never a ✓ (vouch.ts).
   attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: armed })
+
+  // A private talk is ANOTHER talk, made and written from here; this one is
+  // not touched (privateui.ts).
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

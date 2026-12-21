@@ -220,6 +220,20 @@
 //      archive and cannot change it; a clock a Date cannot hold lists as a
 //      count, never as "Invalid Date" or 1970.
 //
+//  38. a private talk is another talk: a name in a message and a person who
+//      is here offer "Message <name> privately…"; the files it writes have a
+//      docId and credentials of their own and nothing of the open talk, its
+//      title holds a markup name as text (escaped in <title>); the open talk
+//      is unchanged byte for byte unless a note is asked for, and that note
+//      is one plain sentence; the private talk and its invite copy go live
+//      in their own room and talk to each other.
+//
+//  39. a name inside the private talk's notes is words: a person whose name
+//      is a web address with marks in it is named in the note posted here and
+//      in the private talk's starter note as typed, with no link and no
+//      formatting (the note promises "no link"); a long unbroken name wraps
+//      inside the ready dialog.
+//
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
 // rows of 3 go red (an img and a script element appear).
@@ -4157,6 +4171,186 @@ try {
     ok(clockStats === '1 message', `a channel whose only clock is before 1970 is listed with its count and no date (${clockStats})`)
     await r18.close({ runBeforeUnload: false })
     await ac.close()
+  }
+
+  // ---- 38. a private talk is another talk ----------------------------------------------------------
+  {
+    const w18 = relayWorld()
+    const peer18 = async () => {
+      const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await c.addInitScript(() => { delete window.showSaveFilePicker })
+      await w18.attach(c)
+      return c
+    }
+    const HOSTILE = '<img src=x onerror="window.__pwned=18">Ben'
+    const ac = await peer18(), a = await openIn(ac, '/fresh.html')
+    await named(a, 'Ana Example')
+    // the open talk: live (so it has a room and keys of its own), a second
+    // channel, a message of Ana's and one from a person whose name is markup
+    await a.click('#tkLive')
+    await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+    await a.evaluate((name) => {
+      const d = window.bento.read()
+      d.channels.push({ id: 'c-warroom', name: 'war-room', topic: '', messages: [] })
+      d.channels[0].messages.push({ id: 'm-ben18', by: 'u-ben18', name, at: Date.now(), text: 'MAINSECRET from the open talk' })
+      window.bento.loadDoc(d)
+    }, HOSTILE)
+    await a.waitForSelector('#tkList .tk-msg[data-id="m-ben18"] .tk-name')
+    const mainId = await a.evaluate(() => window.bento.doc.docId)
+    const mainCollab = await a.evaluate(() => window.bento.doc.collab)
+    const snapshot = () => a.evaluate(() => ({ doc: JSON.stringify(window.bento.doc), save: document.querySelector('#tkSave').textContent }))
+    const before = await snapshot()
+
+    // a person's name in a message offers a private talk with them
+    await a.click('#tkList .tk-msg[data-id="m-ben18"] .tk-name')
+    await a.waitForSelector('.tk-pop .tk-pop-item', { timeout: 3000 }).catch(() => {})
+    const popped = await a.$eval('.tk-pop', (n) => ({ text: n.textContent, img: n.querySelectorAll('img').length })).catch(() => ({ text: '', img: 0 }))
+    ok(popped.text === `Message ${HOSTILE} privately…` && popped.img === 0, `a name in a message offers "Message <name> privately…", the name as text (${JSON.stringify(popped)})`)
+    // without the popover there is no private talk to make: the rest needs one
+    if (popped.text) {
+      await a.click('#tkList .tk-msg[data-id="m-ben18"] .tk-name')
+      await a.waitForSelector('.tk-pop', { state: 'detached', timeout: 2000 }).catch(() => {})
+      ok(!(await a.$('.tk-pop')), 'pressing the name again closes it')
+      const ownName = await a.evaluate(() => window.bento.post('my own line'))
+      await a.waitForSelector(`#tkList .tk-msg[data-id="${ownName}"] .tk-name`)
+      await a.click(`#tkList .tk-msg[data-id="${ownName}"] .tk-name`)
+      ok(!(await a.$('.tk-pop')), 'my own name offers nothing')
+      await a.evaluate((id) => window.bento.remove(id), ownName)
+      const base = await snapshot()
+
+      await a.click('#tkList .tk-msg[data-id="m-ben18"] .tk-name')
+      await a.locator('.tk-pop-item').click()
+      await a.waitForSelector('.bkd-card .tk-private')
+      const form = await a.$eval('.bkd-card', (card) => ({
+        inputs: [...card.querySelectorAll('input[type=text]')].map((i) => i.value),
+        img: card.querySelectorAll('img').length,
+        check: !!card.querySelector('input[type=checkbox]'),
+      }))
+      ok(form.inputs[0] === HOSTILE && form.inputs[1] === `Ana Example & ${HOSTILE}` && form.img === 0,
+        `the dialog names them and titles the talk "Ana Example & <name>", as text (${JSON.stringify(form)})`)
+      ok(form.check && !(await a.$eval('.bkd-card input[type=checkbox]', (n) => n.checked)), 'posting a note in this talk is offered, and off')
+      await a.fill('.bkd-card textarea', 'FIRSTPRIVATE just us')
+      await a.locator('.bkd-actions button', { hasText: 'Create private talk' }).click()
+      await a.waitForSelector('.bkd-card .tk-private-steps')
+      ok(await a.$eval('.bkd-card', (n) => n.querySelectorAll('img').length === 0 && n.textContent.includes(`Save an invite copy for <img`)), 'the next step names them as text too')
+      const priv = await downloadOf(a, () => a.locator('.tk-private-steps button').nth(0).click())
+      const inv = await downloadOf(a, () => a.locator('.tk-private-steps button').nth(1).click())
+      const pd = docOf(priv), id = docOf(inv)
+      ok(pd.format === 'bento/talk' && pd.docId !== mainId && id.docId === pd.docId,
+        `it writes a new talk with its own docId, and an invite copy of THAT talk (${pd.docId} / ${id.docId}, open talk ${mainId})`)
+      ok(!!pd.collab?.ownerPriv && pd.collab.room !== mainCollab.room && pd.collab.key !== mainCollab.key && pd.collab.owner !== mainCollab.owner && pd.collab.ownerPriv !== mainCollab.ownerPriv,
+        'with credentials of its own: not the open talk\'s room, read key or owner key')
+      ok(id.collab?.room === pd.collab.room && id.collab.key === pd.collab.key && !!id.collab.invite?.sig && !id.collab.ownerPriv && id.collab.on === true,
+        'the invite copy: the private room and key, a signed invite, no owner key, live on open')
+      const both = priv + inv
+      ok(!/MAINSECRET|war-room|u-ben18/.test(both) && !both.includes(mainCollab.key) && !both.includes(mainCollab.ownerPriv) && !both.includes(mainId),
+        'neither file holds a message, channel, person, key or the identity of the open talk')
+      ok(pd.channels.map((c) => c.name).join() === 'general' && pd.channels[0].messages.length === 3 && pd.channels[0].messages.at(-1).text === 'FIRSTPRIVATE just us' && pd.title === `Ana Example & ${HOSTILE}`,
+        `it holds #general, the app's note and the first message, under the title asked for (${pd.channels[0].messages.length} messages)`)
+      const titleTag = priv.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ''
+      ok(titleTag.includes('&lt;img') && !titleTag.includes('<img'), `the saved file's <title> holds the name escaped (${titleTag.slice(0, 60)})`)
+      await a.locator('.bkd-actions button', { hasText: 'Done' }).click()
+      await a.waitForSelector('.bkd-card', { state: 'detached', timeout: 2000 }).catch(() => {})
+      const after = await snapshot()
+      ok(after.doc === base.doc && after.save === base.save, 'and the open talk is unchanged, byte for byte, and not marked unsaved by it')
+      ok(await a.evaluate(() => window.__pwned === undefined), 'no name ran as markup anywhere')
+
+      // the sidebar entry, and the note: asked for, it is a plain message with nothing to follow
+      await a.click('#tkPrivate')
+      await a.waitForSelector('.bkd-card .tk-private')
+      await a.fill('.bkd-card input[type=text] >> nth=0', 'Cy')
+      await a.check('.bkd-card input[type=checkbox]')
+      await a.locator('.bkd-actions button', { hasText: 'Create private talk' }).click()
+      await a.waitForSelector('.bkd-card .tk-private-steps')
+      await a.locator('.bkd-actions button', { hasText: 'Done' }).click()
+      const warned = await a.$eval('.bkd-card .tk-gate-err', (n) => n.textContent).catch(() => '')
+      ok(/not been saved/.test(warned), `Done before saving it warns once (${warned})`)
+      await a.locator('.bkd-actions button', { hasText: 'Done' }).click()
+      await a.waitForSelector('.bkd-card', { state: 'detached', timeout: 2000 }).catch(() => {})
+      const noted = await a.evaluate(() => window.bento.doc.channels[0].messages.at(-1))
+      ok(noted.text === 'I started a private talk with Cy.' && noted.name === 'Ana Example' && !/[a-z]+:\/\/|room|key/i.test(noted.text),
+        `"Start a private talk…" in the sidebar, with the note ticked, posts only that sentence here (${JSON.stringify(noted.text)})`)
+
+      // the two files talk to each other, live, through the relay, and to nobody else
+      pages.set('/priv18.html', priv)
+      pages.set('/inv18.html', inv)
+      const p = await openIn(ac, '/priv18.html')
+      await p.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+      const bc = await peer18(), b = await openIn(bc, '/inv18.html')
+      await b.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
+      ok(await p.evaluate(() => window.bento.live()) === 'open' && await b.evaluate(() => window.bento.live()) === 'open',
+        `the private talk and its invite copy both go live when opened (refused ${JSON.stringify(w18.log.refused)})`)
+      ok(await p.evaluate(() => document.title.includes('Ana Example & <img')) && await p.evaluate(() => document.querySelectorAll('#tkTitle, .tk-bar img').length === 1),
+        'the private talk shows its title as text')
+      await named(b, 'Ben Example')
+      await send(b, 'PRIVATEHELLO from ben')
+      await p.waitForFunction(() => window.bento.doc.channels[0].messages.at(-1)?.text === 'PRIVATEHELLO from ben', null, { timeout: 8000 }).catch(() => {})
+      ok(await p.evaluate(() => window.bento.doc.channels[0].messages.at(-1)?.text) === 'PRIVATEHELLO from ben', 'what the invited person writes reaches the private talk')
+      await a.waitForTimeout(500)
+      ok(await a.evaluate(() => !JSON.stringify(window.bento.doc).includes('PRIVATEHELLO')), 'and never the open talk, live in its own room beside it')
+      const rooms = new Set(w18.log.sockets.map((s) => s.name))
+      ok(rooms.size === 2, `two rooms on the relay, one per talk (${rooms.size})`)
+      // who is here offers the same, from the keyboard
+      await p.waitForFunction(() => [...document.querySelectorAll('#tkPeople .tk-person-name')].some((n) => n.textContent === 'Ben Example'), null, { timeout: 8000 }).catch(() => {})
+      await p.focus('#tkPeople .tk-person[tabindex="0"]')
+      await p.keyboard.press('Enter')
+      await p.waitForSelector('.tk-pop .tk-pop-item', { timeout: 2000 }).catch(() => {})
+      ok(await p.$eval('.tk-pop', (n) => n.textContent).catch(() => '') === 'Message Ben Example privately…', 'a person in the list of who is here offers it, from the keyboard')
+      await p.keyboard.press('Escape')
+      ok(!(await p.$('.tk-pop')), 'and Esc closes it')
+      await bc.close()
+    }
+    await ac.close()
+  }
+
+  // ---- 39. a name inside the private talk's notes is words -----------------------------------------
+  {
+    const PHISH = 'https://phish.example/login/aaaaaaaaaaaaaaaa *Ben* _x_' // one unbroken run, 54 characters
+    const c19 = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+    await c19.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+    await c19.routeWebSocket(/.*/, (ws) => ws.close())
+    await c19.addInitScript(() => { delete window.showSaveFilePicker })
+    const a = await openIn(c19, '/fresh.html')
+    await named(a, 'Ana')
+    await a.evaluate((name) => {
+      const d = window.bento.read()
+      d.channels[0].messages.push({ id: 'm-phish19', by: 'u-phish19', name, at: Date.now(), text: 'hello' })
+      window.bento.loadDoc(d)
+    }, PHISH)
+    await a.waitForSelector('#tkList .tk-msg[data-id="m-phish19"] .tk-name')
+    await a.click('#tkList .tk-msg[data-id="m-phish19"] .tk-name')
+    const made = await a.locator('.tk-pop-item').click({ timeout: 2000 }).then(() => true, () => false)
+    let priv = '', fits = false
+    if (made) {
+      await a.waitForSelector('.bkd-card .tk-private')
+      await a.check('.bkd-card input[type=checkbox]')
+      await a.locator('.bkd-actions button', { hasText: 'Create private talk' }).click()
+      await a.waitForSelector('.bkd-card .tk-private-steps')
+      fits = await a.$eval('.bkd-card', (card) => {
+        const edge = card.getBoundingClientRect().right
+        return [...card.querySelectorAll('.tk-private-steps button')].every((b) => b.getBoundingClientRect().right <= edge)
+      })
+      priv = await downloadOf(a, () => a.locator('.tk-private-steps button').nth(0).click())
+      await a.locator('.bkd-actions button', { hasText: 'Done' }).click()
+      await a.waitForSelector('.bkd-card', { state: 'detached', timeout: 2000 }).catch(() => {})
+    }
+    ok(fits, 'a long unbroken name in "Save an invite copy for <name>…" stays inside the dialog')
+    const words = (pg, sel) => pg.$$eval(sel, (ns) => ns.map((n) => ({
+      text: n.textContent.replace(/\u2060/g, ''), marks: n.querySelectorAll('a, strong, em, b, i, s, code').length,
+    })))
+    const here = made ? (await words(a, '#tkList .tk-msg .tk-text')).at(-1) : { text: '', marks: -1 }
+    ok(here.text === `I started a private talk with ${PHISH}.` && here.marks === 0,
+      `the note posted here names them as typed, with no link and no formatting (${JSON.stringify(here)})`)
+    let starter = { text: '', marks: -1 }
+    if (priv) {
+      pages.set('/priv19.html', priv)
+      const p = await openIn(c19, '/priv19.html')
+      starter = (await words(p, '#tkList .tk-msg .tk-text'))[0] ?? starter
+    }
+    ok(starter.text.startsWith(`This is a private talk with ${PHISH}.`) && starter.marks === 0,
+      `the private talk's starter note, in the app's voice, names them as typed with no link either (${JSON.stringify(starter).slice(0, 120)})`)
+    await c19.close()
   }
 } finally {
   await browser.close()

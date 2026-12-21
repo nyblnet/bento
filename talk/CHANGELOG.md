@@ -115,3 +115,8 @@ below once a change is user-visible in a shipped file.
   and search still finds them. *Browse channels* lists every channel by last
   activity, archived ones marked, with a filter box. Files gain an optional
   `archived: { by, at }` on a channel; older builds show it as a normal channel.
+- Private talks: *Start a private talk…* in the sidebar, or *Message <name>
+  privately…* on a person's name, makes a new talk with its own file and keys
+  and saves it and an invite copy for the other person. Nothing about it is
+  written into the open talk unless you ask for a note, and a name in that
+  note is shown as words, never as a link or formatting.
