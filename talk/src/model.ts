@@ -431,7 +431,7 @@ export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
     const pin = readPin(pins[message.id])
     if (pin) out.push({ message, ...pin })
   }
-  return out.sort((a, b) => timeOf(b.at) - timeOf(a.at) || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
+  return out.sort((a, b) => newestFirst(a.at, b.at) || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
 }
 
 /** Pins of messages that were DELETED are removed. They are already not listed
@@ -812,6 +812,16 @@ export const MAX_TIME = 8.64e15
 export const timeOf = (at: unknown): number =>
   typeof at === 'number' && Number.isFinite(at) && Math.abs(at) <= MAX_TIME ? at : 0
 
+/** A sort comparator over two peer-supplied times, the newest first. An
+ *  unknown time (timeOf's 0) is the oldest of all, older than any real time
+ *  before 1970 too; two unknown ones are equal. */
+export function newestFirst(a: unknown, b: unknown): number {
+  const x = timeOf(a)
+  const y = timeOf(b)
+  if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1)
+  return y - x
+}
+
 export interface SearchHit { channel: Channel; message: Message }
 
 /** Every message whose text or author contains every word of `query`. Runs
@@ -828,7 +838,7 @@ export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
     }
   }
   // an unknown time sorts as the oldest
-  out.sort((a, b) => timeOf(b.message.at) - timeOf(a.message.at))
+  out.sort((a, b) => newestFirst(a.message.at, b.message.at))
   return out.slice(0, limit)
 }
 

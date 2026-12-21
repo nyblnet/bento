@@ -34,8 +34,8 @@
 //             for byte.
 //   TIMES     every time in a talk is a peer's number: one a Date cannot hold
 //             (1e300, -1e300, past ±8.64e15) is "unknown" to whatever orders
-//             or shows it (timeOf), orders as the oldest in search and pins,
-//             and is kept in the file exactly as written.
+//             or shows it (timeOf), orders as the oldest in search and pins
+//             (older than a real time before 1970 too: newestFirst), and is kept in the file exactly as written.
 //
 // Mutant for TIMES (by hand, 2026-12-21, judged by exit code): in
 // talk/src/model.ts timeOf, drop the `Math.abs(at) <= MAX_TIME` test → the
@@ -587,6 +587,13 @@ console.log('bento/talk — the format\n')
   ok(hits[0] === 'real' && hits.length === 4, `search lists a real time first and the unknown ones after it (${hits})`)
   const pins = pinsOf(r.doc, GENERAL).map((p) => p.message.id)
   ok(pins.join() === 'real,far,neg', `pins list a real time first; unknown ones after it, in id order as equals (${pins})`)
+  // unknown is older than every real time, one before 1970 included
+  r.doc.channels[0].messages.push({ id: 'old', by: 'u', name: 'Cy', at: -1e12, text: 'old needle' })
+  r.doc.pins!.old = { by: 'u', at: -1e12 }
+  const hits2 = search(r.doc, 'needle').map((h) => h.message.id)
+  ok(hits2.slice(0, 2).join() === 'real,old' && hits2.length === 5, `search puts a time before 1970 above every unknown one (${hits2})`)
+  const pins2 = pinsOf(r.doc, GENERAL).map((p) => p.message.id)
+  ok(pins2.join() === 'real,old,far,neg', `and so does the pin list (${pins2})`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
