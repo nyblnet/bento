@@ -70,6 +70,7 @@
 // `Object.hasOwn`, never a bare `in` or a truthiness test.
 
 import type { SpacesDoc, Page, SpaceIndex } from './model.ts'
+import { scanDates } from './atmention.ts'
 
 // ---------------------------------------------------------------------------
 // names
@@ -316,13 +317,21 @@ export function scanRuns(html: string): { text: string; runs: Run[] } {
    */
   const pushText = (chunk: string, at: number) => {
     if (!ADDRESSY.test(chunk)) { pushPlain(chunk, at); return }
-    let last = 0
+    // Masked like an address: an @-mention's date token (atmention.ts). It is
+    // the journal entry's title spelled inside a token, and "linking" it would
+    // split `@2026-12-24` into `@` + a link — and the date, and any reminder
+    // on it, would stop being one.
+    const masks: Array<[number, number]> = []
     BARE_URL_RE.lastIndex = 0
-    for (const m of chunk.matchAll(BARE_URL_RE)) {
-      const i = m.index ?? 0
-      pushPlain(chunk.slice(last, i), at + last)
+    for (const m of chunk.matchAll(BARE_URL_RE)) masks.push([m.index ?? 0, (m.index ?? 0) + m[0].length])
+    for (const h of scanDates(chunk)) masks.push([h.at, h.at + h.len])
+    masks.sort((a, b) => a[0] - b[0])
+    let last = 0
+    for (const [i, end] of masks) {
+      if (end <= last) continue
+      pushPlain(chunk.slice(last, Math.max(last, i)), at + last)
       text += SEP
-      last = i + m[0].length
+      last = Math.max(last, end)
     }
     pushPlain(chunk.slice(last), at + last)
   }
