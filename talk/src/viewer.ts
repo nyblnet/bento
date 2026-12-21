@@ -37,7 +37,7 @@ export function setAuthorName(name: string): void { lsSet(NAME_KEY, name.trim().
 
 export const me = (): Author => ({ by: authorId(), name: authorName() || 'Guest' })
 
-interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true> }
+interface Marks { read: Record<string, string>; channel?: string; drafts?: Record<string, string>; muted?: Record<string, true>; notify?: true }
 
 const key = (docId: string): string => `bento-talk-view-${docId}`
 const load = (docId: string): Marks => {
@@ -116,4 +116,20 @@ export function setMuted(docId: string, channelId: string, on: boolean): void {
   else delete muted[channelId]
   m.muted = muted
   save(docId, m)
+}
+
+/** Has this reader asked for desktop notifications (a mention of them, a
+ *  reply to them, while the tab is hidden) from this talk? Off until they
+ *  turn it on, in this browser only, and never in the file. */
+export const notifyOn = (docId: string): boolean => load(docId).notify === true
+export function setNotify(docId: string, on: boolean): void {
+  const m = load(docId)
+  if (on) m.notify = true
+  else delete m.notify
+  save(docId, m)
+}
+
+/** Everything in every channel is read (Shift+Esc). */
+export function markAllRead(doc: TalkDoc): void {
+  for (const c of doc.channels) markRead(doc, c.id)
 }

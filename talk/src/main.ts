@@ -25,6 +25,7 @@ import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, min
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
+import { notifyRow } from './attentionui.ts'
 import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
@@ -583,6 +584,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     langRow.append(lang)
     body.append(langRow)
+    // desktop notifications: the reader's, like the theme (attentionui.ts)
+    body.append(notifyRow(store.doc.docId))
 
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')

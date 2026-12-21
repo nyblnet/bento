@@ -55,3 +55,8 @@ below once a change is user-visible in a shipped file.
   channels with something unread. The search box, which ⌘K used to focus, is
   ⌘⇧F (Ctrl+Shift+F) and a row of the switcher. The open switcher follows
   what peers write; in a message being edited, Alt+↑/↓ stay the editor's.
+- Attention: an unread mark or mention count in the tab title and the app
+  badge, opt-in desktop notifications for mentions and replies while the tab
+  is hidden, a "N new messages" bar with *Jump to first unread*, *Jump to
+  present*, and Shift+Esc to mark everything read. Reader-local; a
+  password-protected talk stays neutral.

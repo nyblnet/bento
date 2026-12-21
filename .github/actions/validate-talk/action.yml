@@ -99,3 +99,12 @@ runs:
       # messages that come out of the entries as the exact text that went in.
       shell: bento-step {0}
       run: node scripts/test-talk-palette.ts
+    - name: Talk attention signals
+      # What asks for the reader's attention, decided without a browser: the
+      # tab title's count (Slack's "(N) " for mentions, "* " for other unread,
+      # neutral while the talk is sealed), the app badge, which arrival is a
+      # mention of or a reply to the reader, and a notification's words as
+      # plain text (a sealed talk's say only "New mention"). The switches are
+      # the reader's, by docId, never in the talk.
+      shell: bento-step {0}
+      run: node scripts/test-talk-attention.ts
