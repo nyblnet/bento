@@ -10,7 +10,8 @@
 //   1. THE PNG CHUNK. CRC-32 as PNG defines it; the iTXt chunk sits before
 //      IEND (pHYs before the first IDAT) with a correct CRC; an independent
 //      inflate (node's zlib) reads the same text; exporting an export keeps
-//      one chunk; plain iTXt and tEXt are read too.
+//      one chunk; plain iTXt and tEXt are read too; a text chunk whose
+//      keyword runs past 79 bytes is passed over, not spread into a call.
 //   2. DAMAGE AND BOMBS. A wrong CRC, a cut file or a bad flag is damaged,
 //      never half-read; a chunk that inflates past the budget is refused
 //      while it inflates.
@@ -23,9 +24,13 @@
 //      refused whole; ids are repaired; no docId travels.
 //   5. PIXEL BUDGET. A picture is never larger than MAX_SIDE or MAX_PIXELS,
 //      and is exactly the size asked for when it fits.
+//   6. THE DIALOG'S STYLES STAY IN IT. Every selector in exportimage.css is
+//      under .d-xp, so a class another draw control also uses (the Format
+//      panel's .d-seg, say) is never restyled by it.
 //
 // Node 22+; no DOM.
 
+import { readFileSync } from 'node:fs'
 import { deflateSync, inflateSync } from 'node:zlib'
 import {
   MAX_ITEMS, MAX_PIXELS, MAX_SCENE, MAX_SIDE, SCENE_KEY, asciiJson, chunk, crc32, gluedEdges, isPng, itxt, looksSvg,
@@ -109,6 +114,18 @@ H('1. the PNG chunk')
   const t3 = await pictureScene(other)
   ok('why' in t3 && t3.why === 'none', 'another keyword is not ours: a picture with no drawing')
   ok(pngWith(enc('not a png'), []) === null && !isPng(enc('GIF89a')), 'a file that is not a PNG is not written into')
+  // a text chunk whose "keyword" runs a megabyte before its nul, ahead of ours:
+  // never read as a keyword, and ours is still found
+  const junk = new Uint8Array(2 * 1024 * 1024).fill(0x41)
+  junk[junk.length - 1] = 0
+  const ihdrEnd = 8 + 12 + pngChunks(plainOut)![0].size
+  const withJunk = Uint8Array.from([...plainOut.subarray(0, ihdrEnd), ...chunk('tEXt', junk), ...plainOut.subarray(ihdrEnd)])
+  let afterJunk: Awaited<ReturnType<typeof pictureScene>> | string
+  try { afterJunk = await pictureScene(withJunk) } catch (e) { afterJunk = String(e) }
+  let rewritten: string
+  try { rewritten = pngChunks(pngWith(withJunk, [{ type: 'iTXt', data: itxt(SCENE_KEY, enc('{}'), false) }])!)!.map((c) => c.type).join(' ') } catch (e) { rewritten = String(e) }
+  ok(typeof afterJunk === 'object' && 'json' in afterJunk && afterJunk.json === json && rewritten === 'IHDR tEXt IDAT iTXt IEND',
+    `a megabyte-long text keyword before ours is passed over, read and rewritten alike (${typeof afterJunk === 'string' ? afterJunk : 'read'}; ${rewritten.slice(0, 60)})`)
 }
 
 H('2. damage and bombs')
@@ -208,6 +225,15 @@ H('5. pixel budget')
       `${w} × ${h} at ${s}x stays inside the budget (${p.width} × ${p.height} at ${p.scale.toFixed(3)}x)`)
   }
   ok(pixelSize(9000, 9000, 3).scale < 1, 'a picture too large is made smaller, and says so by its scale')
+}
+
+{
+  // 6. every selector of the dialog's stylesheet is scoped to the dialog
+  const css = readFileSync(new URL('../draw/src/exportimage.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@[^{]*\{/g, '')
+  const selectors: string[] = []
+  for (const m of css.matchAll(/([^{}@;]+)\{/g)) for (const sel of m[1].split(',')) if (sel.trim()) selectors.push(sel.trim())
+  const loose = selectors.filter((sel) => !/^\.d-xp(?:-[a-z]+)*(?![\w-])/.test(sel))
+  ok(selectors.length > 5 && loose.length === 0, `every rule of exportimage.css is under .d-xp, so none restyles another control (${selectors.length} selectors; loose: ${JSON.stringify(loose)})`)
 }
 
 console.log(`\ntest-draw-embed: ${checks - failures}/${checks} checks passed`)

@@ -179,7 +179,7 @@ export function pngWith(png: Uint8Array, add: Array<{ type: string; data: Uint8A
   if (!chunks) return null
   const keyOf = (type: string, data: Uint8Array): string => {
     if (type !== 'iTXt' && type !== 'tEXt' && type !== 'zTXt') return type
-    const nul = data.indexOf(0)
+    const nul = data.subarray(0, 80).indexOf(0)
     return `${type}:${String.fromCharCode(...data.subarray(0, nul < 0 ? Math.min(80, data.length) : nul))}`
   }
   const replaced = new Set(add.map((a) => keyOf(a.type, a.data)))
@@ -208,7 +208,9 @@ export function pngText(png: Uint8Array, keyword = SCENE_KEY): { bytes: Uint8Arr
   if (!chunks) return isPng(png) ? 'damaged' : null
   for (const c of chunks) {
     if (c.type !== 'iTXt' && c.type !== 'tEXt') continue
-    const nul = c.data.indexOf(0)
+    // a keyword is 1 to 79 bytes: a longer run is not one, and is never
+    // spread into an argument list (a megabyte of it would throw)
+    const nul = c.data.subarray(0, 80).indexOf(0)
     if (nul < 1 || String.fromCharCode(...c.data.subarray(0, nul)) !== keyword) continue
     if (!c.crcOk) return 'damaged'
     if (c.type === 'tEXt') return { bytes: c.data.subarray(nul + 1), compressed: false }

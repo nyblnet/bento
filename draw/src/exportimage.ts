@@ -155,6 +155,9 @@ export function imageExport(ctx: {
     const clear = opts.transparent ?? c.transparent
     const only = !!opts.selectionOnly && store.selection.size > 0
     const plain = canvas.exportSvg(only, clear ? null : canvas.paper())
+    // what the picture shows, taken now: the selection, the page or the
+    // drawing may change while it is drawn, and it must carry what it shows
+    const carried = (opts.embed ?? c.embed) ? scene(only) : null
     const box = boxOf(plain)
     let { width, height, scale } = pixelSize(box.w, box.h, asked)
     let blob: Blob | null = null
@@ -164,8 +167,8 @@ export function imageExport(ctx: {
       blob = await raster(await decode(sized(plain, width, height)), width, height)
     }
     if (!blob) throw new Error('bento/draw: this browser could not make the picture')
-    if (opts.embed ?? c.embed) {
-      const bytes = await pngWithScene(new Uint8Array(await blob.arrayBuffer()), scene(only), scale)
+    if (carried !== null) {
+      const bytes = await pngWithScene(new Uint8Array(await blob.arrayBuffer()), carried, scale)
       if (bytes) blob = new Blob([bytes as BlobPart], { type: 'image/png' })
     }
     return { blob, width, height, scale, asked }
@@ -240,7 +243,7 @@ export function imageExport(ctx: {
     const seg = <T>(label: string, opts: Array<[T, string]>, now: () => T, set: (v: T) => void): HTMLElement => {
       const row = el('div', 'd-xp-row')
       const name = el('span', 'd-xp-label', label)
-      const group = el('div', 'd-seg')
+      const group = el('div', 'd-xp-seg')
       group.setAttribute('role', 'group')
       group.setAttribute('aria-label', label)
       const buttons: Array<[HTMLButtonElement, T]> = []
@@ -256,7 +259,7 @@ export function imageExport(ctx: {
       return row
     }
     const check = (label: string, hint: string, now: () => boolean, set: (v: boolean) => void, off = false): HTMLElement => {
-      const row = el('label', 'd-check')
+      const row = el('label', 'd-xp-check')
       const box = el('input')
       box.type = 'checkbox'
       box.disabled = off

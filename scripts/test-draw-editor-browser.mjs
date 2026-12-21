@@ -75,7 +75,8 @@
 //      picture with no drawing, or a cut one, is said so and changes nothing.
 //      The dialog's choices stay in the browser. A hostile drawing's picture
 //      and SVG make no element; a drawing too wide for a canvas is made
-//      smaller. No request.
+//      smaller. A selection cleared while its picture is drawn does not
+//      change what the picture carries. No request.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -133,7 +134,8 @@
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //   V. in exportimage.ts: skip pngWithScene in png(), draw the paper when
-//      asked for transparent, or ignore `selectionOnly`; in main.ts: drop the
+//      asked for transparent, ignore `selectionOnly`, or take the scene
+//      after the picture is drawn rather than before; in main.ts: drop the
 //      drop or paste handling of picture files, or paste SVG text as notes
 //      -> V goes red. In io/embed.ts: write the JSON into <metadata> without
 //      esc() -> V goes red (and test-draw-embed.ts).
@@ -1936,6 +1938,20 @@ try {
       const ps = await asPng({ scale: 3, transparent: false, selectionOnly: true })
       const vs = await look(ps.toString('base64'))
       ok(vs.w === Math.round(sbox.w * 3) && vs.h === Math.round(sbox.h * 3) && vs.w < v2.w * 1.5, `a 3x PNG of the selection is the selection's size times three (${vs.w} × ${vs.h} for ${sbox.w} × ${sbox.h})`)
+      // the selection changes while the picture is being drawn: it still
+      // carries what it shows, not what is selected when it is done
+      const raced = await p.evaluate(async (pair) => {
+        const B = window.bento
+        B.select(pair)
+        const made = B.exportPng({ scale: 1, selectionOnly: true })
+        B.select([])
+        const got = await B.addPicture(await made)
+        if (got) B.store.undo()
+        B.select(pair)
+        return got
+      }, pair)
+      await frames(p)
+      ok(raced?.items === 3 && raced?.glued === 1, `a picture of the selection carries the selection even when it is cleared while the picture is drawn (${JSON.stringify(raced)})`)
       // dropped on the window this time
       const dropped = await p.evaluate(async (b64) => {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
@@ -2007,7 +2023,7 @@ try {
       await toastGone()
       await p.getByRole('button', { name: 'More', exact: true }).click()
       await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
-      await p.locator('.bkd-card .d-seg button', { hasText: '3×' }).click()
+      await p.locator('.bkd-card .d-xp-seg button', { hasText: '3×' }).click()
       await p.locator('.bkd-card label', { hasText: 'Transparent background' }).click()
       const said = await p.locator('.bkd-card .d-xp-size').textContent()
       const only = await p.locator('.bkd-card label', { hasText: 'Only the selection' }).locator('input').isDisabled()
@@ -2020,7 +2036,7 @@ try {
       ok(kept.ls?.scale === 3 && kept.ls?.transparent === true && !kept.inDoc, `the choice is kept in this browser, not in the drawing (${JSON.stringify(kept)})`)
       await p.getByRole('button', { name: 'More', exact: true }).click()
       await p.locator('.bkm-item', { hasText: 'Export PNG…' }).click()
-      const pressed = await p.locator('.bkd-card .d-seg button[aria-pressed="true"]').textContent()
+      const pressed = await p.locator('.bkd-card .d-xp-seg button[aria-pressed="true"]').textContent()
       ok(pressed === '3×', `opened again, the dialog is on the last choice (${pressed})`)
       await p.keyboard.press('Escape')
 
