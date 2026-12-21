@@ -132,8 +132,8 @@
 //      announces nobody" row goes red.
 //
 //  19. a typed name never draws the ✓ beside an author: the name on a message
-//      row is shown without tick marks (vouchstate.ts claimedName), while
-//      the document keeps the name as typed.
+//      row, and on this person's own People row, is shown without tick marks
+//      (vouchstate.ts claimedName), while the document keeps it as typed.
 //      Mutation, by hand (2026-12-21): talk/src/view.ts row() back to
 //      `m.name` → the row goes red.
 //
@@ -1757,6 +1757,8 @@ try {
     const stored = await p.evaluate(() => window.bento.doc.channels.flatMap((ch) => ch.messages).at(-1).name)
     ok(names.length > 0 && names.every((n) => !/[\u2713\u2714\u2705\u221a]/u.test(n)) && names.includes('Mallory') && /\u2713/.test(stored),
       `the author name on a message row loses its tick marks, so only people.ts's ✓ can sit beside it; the file keeps what was typed (${JSON.stringify(names)})`)
+    const self = await p.$eval('#tkPeople .tk-person-self .tk-person-name', (n) => n.textContent).catch(() => '')
+    ok(self === 'Mallory (you)', `so does this person's own row in the People panel (${JSON.stringify(self)})`)
     await c.close()
   }
 } finally {

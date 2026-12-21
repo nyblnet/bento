@@ -167,7 +167,8 @@ function stateOf(actor: string): VouchState {
 export function paintPeople(ul: HTMLElement, doc: TalkDoc): void {
   noteLive()
   const self = el('li', 'tk-person tk-person-self')
-  const myName = authorName() || t('Guest')
+  // shown as every other name is: no tick, no bidi override reversing "(you)"
+  const myName = claimedName(authorName()) || t('Guest')
   const av = el('span', 'tk-avatar', initial(myName))
   av.style.background = `hsl(${hue(authorId())} 45% 46%)`
   av.setAttribute('aria-hidden', 'true')
