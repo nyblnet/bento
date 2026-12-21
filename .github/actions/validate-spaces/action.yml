@@ -357,3 +357,15 @@ runs:
       # DOM parser and runs in Chromium (ci-spaces.yml).
       shell: bento-step {0}
       run: node scripts/test-spaces-paste.ts
+
+    - name: Spaces Word, OpenDocument and web-page import
+      # What a .docx or .odt MEANS (spaces/src/docread.ts), on packages the
+      # rig writes itself: headings by style NAME through localised ids, lists
+      # nested from numbering.xml, run marks, links only to http(s)/mailto,
+      # tables, pictures as placeholders and web pictures as links, page
+      # breaks, footnotes and comments. And the package bounds
+      # (spaces/src/docpkg.ts): ratio and lying-size bombs, entry and size
+      # ceilings, traversal and duplicate part names, a DOCTYPE entity bomb.
+      # The tree → blocks half needs a DOM and runs in Chromium (ci-spaces.yml).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-word-import.ts

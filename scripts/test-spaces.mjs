@@ -81,6 +81,9 @@ const RIGS = [
   // what a clipboard becomes: Markdown, plain text, the bento flavour, the
   // splice and the cut, in node; the html corpus runs in the browser rig below
   { name: 'paste',   file: 'scripts/test-spaces-paste.ts' },
+  // Word, OpenDocument and zipped web pages read into the paste mapping's
+  // html tree, on packages built in the rig, hostile ones included
+  { name: 'word-import', file: 'scripts/test-spaces-word-import.ts' },
   { name: 'size',    file: 'scripts/test-spaces-size.mjs' },
   // Revision tracking has no timezone dependency; the browser rig needs the
   // built spaces shell and Playwright/Chrome (the CI browser job provides both).
@@ -96,6 +99,8 @@ const RIGS = [
   { name: 'sealed-browser', file: 'scripts/test-spaces-sealed-browser.mjs' },
   // the html corpus on Chromium's parser, and paste/copy/cut in the built shell
   { name: 'paste-browser', file: 'scripts/test-spaces-paste-browser.mjs' },
+  // .docx, .odt, .html and a Google Docs zip dropped on the built shell
+  { name: 'word-import-browser', file: 'scripts/test-spaces-word-import-browser.mjs' },
   // drives the BUILT shell in Chrome; self-skips outside CI without one
   { name: 'chrome',  file: 'scripts/test-spaces-chrome.ts' },
 ]
