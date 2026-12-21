@@ -29,7 +29,16 @@
 //     say sign in again, nothing is requested; signing in brings the mail back;
 //   - Remove takes the mail out of view and the descriptor out of the file;
 //   - the sheet from the bar by keyboard keeps focus through a repaint, shows
-//     the host a token goes to, and the bar's status fits at phone width.
+//     the host a token goes to, and the bar's status fits at phone width;
+//   - Send (DECISIONS 2026-12-21, "sending is send-now"): with no account, or
+//     a From no account sends as, the composer has no Send and says why;
+//     with one, ⌘Enter closes the composer and holds the message: z or ⌘Z
+//     within the hold reopens it intact and NOTHING is requested; left to go,
+//     exactly one upload and one EmailSubmission/set, the token only in
+//     Authorization, and a sync shows it in Sent; a server refusal puts it in
+//     Drafts with a status; a draft sent is removed in one named step; a
+//     message holding the token is never sent; closing the tab during the
+//     hold sends nothing.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -86,6 +95,16 @@ try {
     for (const f of window.bento.doc.folders) for (const m of f.messages) if (m.acct) (out[f.role || f.name] ??= []).push(m.sum.subject)
     return out
   })
+
+  H('send: no account, no Send')
+  await p.evaluate(() => { localStorage.setItem('bento-mail-from', 'Me <me@mock.test>'); localStorage.setItem('bento-mail-undo-send', '5') })
+  await p.keyboard.press('c')
+  await p.locator('.mv-compose').waitFor()
+  ok(await p.locator('.mv-compose .m-send-btn').count() === 0 && /no account to send from/.test(await p.locator('.mv-compose-note').textContent()),
+    'with no account the composer has no Send, and says there is no account to send from')
+  ok(await p.locator('.mv-compose .mv-dialog-foot .mv-primary').textContent() === 'Save draft', 'Save draft stays the main action')
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-compose').waitFor({ state: 'detached' })
 
   H('add an account')
   ok(await p.locator('.m-sync').isHidden(), 'with no account the bar shows no sync status')
@@ -188,6 +207,126 @@ try {
   await p.locator('.mv-row', { hasText: 'Fresh news' }).waitFor()
   ok(true, 'and in the list')
 
+  H('send: From without an account')
+  const sends = () => ({ up: mock.requests.filter((r) => r.kind === 'upload').length, sub: methods().filter((m) => m === 'EmailSubmission/set').length })
+  const before0 = sends()
+  const label0 = await p.evaluate(() => [window.bento.store.undoLabel, window.bento.store.rev].join('|'))
+  await p.evaluate(() => localStorage.setItem('bento-mail-from', 'Me <me@elsewhere.test>'))
+  await p.keyboard.press('c')
+  await p.locator('.mv-compose').waitFor()
+  ok(await p.locator('.mv-compose .m-send-btn').count() === 0, 'a From address no account sends as: no Send button')
+  const why = await p.locator('.mv-compose-note').textContent()
+  ok(/None of the connected accounts sends from me@elsewhere\.test/.test(why) && /draft/.test(why), `and the composer says why, and what it can do instead (${why})`)
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-compose').waitFor({ state: 'detached' })
+
+  H('send: Undo within the hold sends nothing')
+  await p.evaluate(() => localStorage.setItem('bento-mail-from', 'Me <me@mock.test>'))
+  const compose = async (toAddr, subj, body) => {
+    await p.keyboard.press('c')
+    await p.locator('.mv-compose .m-send-btn').waitFor()
+    await p.keyboard.type(toAddr)
+    await p.keyboard.press('Tab'); await p.keyboard.press('Tab')
+    await p.keyboard.type(subj)
+    await p.keyboard.press('Tab')
+    await p.keyboard.type(body)
+  }
+  await compose('bo@example.org', 'Undo me', 'Second thoughts.')
+  ok(/Sends through Work/.test(await p.locator('.mv-compose-note').textContent()), 'the From address belongs to the account: Send is there, and the note names the account')
+  await p.keyboard.press('ControlOrMeta+Enter')
+  ok(await p.locator('.mv-compose').count() === 0, '⌘Enter closes the composer at once')
+  ok(await p.locator('.m-sendbar').isVisible() && /Sending/.test(await p.locator('.m-sendbar').textContent()), `the toast says it is sending, with Undo (${await p.locator('.m-sendbar').textContent()})`)
+  ok(await p.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented }), 'leaving now asks first')
+  await p.waitForTimeout(600)
+  await p.keyboard.press('z')
+  await p.locator('.mv-compose').waitFor()
+  const back = await p.evaluate(() => [...document.querySelectorAll('.mv-compose input, .mv-compose textarea')].map((i) => i.value))
+  ok(back.includes('bo@example.org') && back.includes('Undo me') && back.includes('Second thoughts.'), `z reopens the composer with everything as it was (${JSON.stringify(back)})`)
+  ok(await p.locator('.m-sendbar').isHidden(), 'and the toast goes')
+  // again, and take it back with ⌘Z this time
+  await p.keyboard.press('ControlOrMeta+Enter')
+  await p.locator('.m-sendbar').waitFor()
+  await p.keyboard.press('ControlOrMeta+z')
+  await p.locator('.mv-compose').waitFor()
+  ok(await p.locator('.mv-compose textarea').inputValue() === 'Second thoughts.', '⌘Z while the toast shows does the same')
+  await p.waitForTimeout(5600)
+  const after0 = sends()
+  ok(after0.up === before0.up && after0.sub === before0.sub, `past the hold, nothing was uploaded or submitted (${JSON.stringify(after0)})`)
+  ok(await p.evaluate(() => [window.bento.store.undoLabel, window.bento.store.rev].join('|')) === label0, 'and the document did not change')
+
+  H('send: left to go, it goes once')
+  const api0 = api().length
+  await p.keyboard.press('ControlOrMeta+Enter')
+  await p.locator('.m-sendbar').waitFor()
+  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor({ timeout: 12000 })
+  const after1 = sends()
+  ok(after1.up === before0.up + 1 && after1.sub === before0.sub + 1, `exactly one upload and one EmailSubmission/set (${JSON.stringify(after1)})`)
+  const subCall = api().slice(api0).map((r) => JSON.parse(r.body).methodCalls).flat().find((c) => c[0] === 'EmailSubmission/set')
+  const upd = subCall && Object.values(subCall[1].onSuccessUpdateEmail ?? {})[0]
+  ok(upd && upd['keywords/$draft'] === null && Object.entries(upd).some(([k, v]) => k.startsWith('mailboxIds/') && v === true), `the submission moves it to Sent and clears $draft (${JSON.stringify(upd)})`)
+  const sentReqs = mock.requests.filter((r) => r.method !== 'OPTIONS')
+  ok(sentReqs.every((r) => r.headers.authorization === `Bearer ${TOKEN}`) && mock.requests.every((r) => !r.url.includes(TOKEN) && !(r.body ?? '').includes(TOKEN)), 'the token went only in Authorization')
+  const blob = [...S.blobs.values()].at(-1).bytes.toString('latin1')
+  ok(/Subject: Undo me/.test(blob) && /To: bo@example\.org/.test(blob) && /From: Me <me@mock\.test>/.test(blob) && !blob.includes(TOKEN), 'what was uploaded is the message as written, and no token')
+  ok(S.submissions.length === 1, 'the server has one submission')
+  await p.waitForFunction(() => window.bento.doc.folders.find((f) => f.role === 'sent')?.messages.some((m) => m.acct && m.sum.subject === 'Undo me'))
+  ok(true, 'a sync shows it in Sent')
+  ok(await p.evaluate(() => [window.bento.store.undoLabel, window.bento.store.rev].join('|')) === label0, 'a new message sent leaves no step in the document')
+
+  H('send: a server refusal comes back to Drafts')
+  const ident = S.identities.get('I1')
+  S.identities.delete('I1')
+  const emails0 = S.emails.size
+  await compose('cy@example.org', 'Refused one', 'This will bounce.')
+  await p.keyboard.press('ControlOrMeta+Enter')
+  await p.locator('.m-alert:not([hidden])').waitFor({ timeout: 12000 })
+  const alertText = await p.locator('.m-alert-text').textContent()
+  ok(/Not sent/.test(alertText) && /Drafts/.test(alertText), `a status that stays on screen says it was not sent and is in Drafts (${alertText})`)
+  const local = await p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.filter((m) => !m.acct && m.sum.subject === 'Refused one').length)
+  ok(local === 1, 'the message is in the document\'s Drafts')
+  ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Message not sent', 'as one named step')
+  ok(S.emails.size === emails0 && S.submissions.length === 1, 'the server keeps no copy, and nothing was submitted')
+  await p.waitForTimeout(6000)
+  ok(S.submissions.length === 1 && sends().up === after1.up + 1, 'and it is never retried by itself')
+  await p.click('.m-alert-x')
+
+  H('send: a draft sent is removed from Drafts')
+  S.identities.set('I1', ident)
+  await p.locator('.mv-side-item', { hasText: 'Drafts' }).first().click()
+  await p.locator('.mv-row', { hasText: 'Refused one' }).click()
+  await p.locator('.mv-compose .m-send-btn').waitFor()
+  await p.locator('.mv-compose .m-send-btn').click()
+  await p.locator('.m-toast', { hasText: 'Message sent' }).waitFor({ timeout: 12000 })
+  ok(S.submissions.length === 2, 'Send from the button: submitted')
+  ok(await p.evaluate(() => !window.bento.doc.folders.some((f) => f.messages.some((m) => !m.acct && m.sum.subject === 'Refused one'))), 'the local draft is gone')
+  ok(await p.evaluate(() => window.bento.store.undoLabel) === 'Send message', 'in one named step')
+  await p.waitForFunction(() => window.bento.doc.folders.find((f) => f.role === 'sent')?.messages.some((m) => m.acct && m.sum.subject === 'Refused one'))
+  ok(true, 'and it is in Sent')
+
+  H('send: a message holding the token is never sent')
+  const up2 = sends().up
+  await compose('dee@example.org', 'Leaky', `the key is ${TOKEN}`)
+  await p.keyboard.press('ControlOrMeta+Enter')
+  await p.waitForTimeout(300)
+  ok(await p.locator('.mv-compose').count() === 1 && await p.locator('.m-sendbar').isHidden(), 'the composer stays open and nothing is held')
+  ok(/message/.test(await p.locator('.m-alert-text').textContent()) && !(await p.locator('.m-alert-text').textContent()).includes(TOKEN), 'the alert names the place, never the token')
+  await p.waitForTimeout(5600)
+  ok(sends().up === up2, 'and nothing was uploaded')
+  await p.locator('.mv-compose .mv-dialog-cancel').click()
+  await p.click('.m-alert-x')
+
+  H('send: the hold is a preference, and every key is listed')
+  await p.keyboard.press('ControlOrMeta+,')
+  ok(await p.locator('.m-pref-undo').inputValue() === '5', 'Preferences shows the undo window chosen')
+  await p.locator('.m-pref-undo').selectOption('20')
+  ok(await p.evaluate(() => localStorage.getItem('bento-mail-undo-send')) === '20', 'and keeps a new one on this device')
+  await p.evaluate(() => localStorage.setItem('bento-mail-undo-send', '5'))
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('?')
+  const sheet = await p.locator('.mv-dialog').last().textContent()
+  ok(/Undo send/.test(sheet) && /Send, in the composer/.test(sheet), 'the shortcut sheet lists z (Undo send) and ⌘↵ (Send)')
+  await p.keyboard.press('Escape')
+
   H('the sheet by keyboard, and the bar on a phone')
   await p.locator('.m-sync').focus()
   await p.keyboard.press('Enter')
@@ -204,6 +343,16 @@ try {
     .map((b) => b.getBoundingClientRect().right).filter((r) => r > innerWidth + 0.5).length)
   ok(overflow === 0 && await p.locator('.m-sync').isVisible(), `at phone width the status fits in the bar and pushes nothing off screen (${overflow} past the edge)`)
   await p.setViewportSize({ width: 1280, height: 900 })
+
+  H('send: closing the tab during the hold sends nothing')
+  const gone0 = sends()
+  await compose('eve@example.org', 'Closed tab', 'Never goes.')
+  await p.keyboard.press('ControlOrMeta+Enter')
+  await p.locator('.m-sendbar').waitFor()
+  await p.close()
+  await new Promise((r) => setTimeout(r, 6000))
+  const gone1 = sends()
+  ok(gone1.up === gone0.up && gone1.sub === gone0.sub, `nothing was uploaded or submitted (${JSON.stringify(gone1)})`)
 
   H('the saved file, opened again')
   const before = mock.requests.length

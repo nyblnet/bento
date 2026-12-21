@@ -18714,3 +18714,42 @@ Settled with the first read-only JMAP sync (`mail/src/sync.ts`, `remote.ts`,
   document and account, never in the file.
 - Guarded by `scripts/test-mail-jmap-browser.mjs` (fast) and the projection
   rows of `scripts/test-mail-model.ts`.
+
+## 2026-12-21 — bento/mail: sending is send-now, with an undo held in memory (provisional, recommended; unreleased)
+
+Settled with the first Send (`mail/src/send.ts`, `sync.ts`, `mail-compose.ts`),
+on top of "server mail is a cache" above.
+
+- **Send now only, and still no outbox.** The cache cannot promise to keep
+  unsent mail (2026-11-30: a password clears it), so nothing is queued to go
+  later. A Send either reaches the server in this tab or comes back to the
+  person.
+- **Undo send holds the message in memory, before any request.** For N
+  seconds (5, 10, 20 or 30; 10 unless the viewer chose otherwise, a viewer
+  preference in localStorage, never in the file) the built message exists
+  only in this page. Nothing is uploaded until the hold ends, so Undo (the
+  toast's button, `z`, or ⌘Z while it shows) reopens the composer with
+  everything as it was and the server never heard of it. Not FUTURERELEASE:
+  a server-side hold needs the server to offer it and leaves a copy there.
+- **Closing the tab during the hold does not send.** The leave warning says
+  so. A draft the message was opened from stays in Drafts (it is removed only
+  after the server accepts the message); a message never saved as a draft is
+  lost with the tab, as any unsaved composer is.
+- **A failure comes back to Drafts with a status, never a silent retry.** The
+  message is put in the document's Drafts (one named step) and a message that
+  stays on screen says why. When it is not known whether the server accepted
+  it (jmap.ts' `maybeSent`), the status says to check Sent before sending
+  again.
+- **Send appears only when it can work.** The From address must belong to a
+  JMAP account this device is signed in to, whose session offers submission
+  and has an Identity for that address (exact, or a `*@domain` identity).
+  Otherwise the composer keeps Save draft and Download .eml and says why.
+- **The bytes are checked like every way out.** The source is built by the
+  composer, passed through `outgoing()` (with its decoded parts, as a `.eml`
+  download is), and what it returns is what is uploaded. The upload, an
+  Email/import into the account's Drafts mailbox, then EmailSubmission/set
+  whose onSuccessUpdateEmail moves it to Sent and clears `$draft` (jmap.ts
+  `send()`); Email/import rather than Email/set create because the message
+  already exists as bytes. A sync then shows it in Sent, and the local draft,
+  if any, is removed in one named step.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the send rows).

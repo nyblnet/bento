@@ -78,6 +78,9 @@ Three rules the format is built on:
   status. `src/sync.ts`: read-only JMAP sync into the mail cache.
   `src/remote.ts`: shows synced mail in the open document's folders and keeps
   it out of every file (DECISIONS 2026-12-21).
+- `src/send.ts`: Send through a JMAP account, with Undo send: the message
+  waits in memory, never on the server, for the undo window; a failure goes
+  back to Drafts (DECISIONS 2026-12-21, "sending is send-now").
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
