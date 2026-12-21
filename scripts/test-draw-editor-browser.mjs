@@ -72,11 +72,18 @@
 //      labels are text (markup stays characters and runs nothing); what it
 //      could not carry is listed; text that only starts like Mermaid is still
 //      a note per line; the dialog refuses another kind of diagram and changes
-//      nothing. Shift+L tidies a messy selection into layers with nothing
-//      overlapping on screen, leaves a locked shape where it was, and is one
-//      undo step; so is the menu's left-to-right tidy. Pressed again it moves
-//      nothing and adds no step; pressed mid-drag it puts the drag back first,
-//      so the rest of the drag carries nothing off and it all undoes at once.
+//      nothing. Shift+L (Auto-layout) lays a messy selection out in layers with
+//      nothing overlapping on screen, leaves a locked shape where it was, and
+//      is one undo step; so is the menu's left-to-right layout. Pressed again
+//      it moves nothing and adds no step; pressed mid-drag it puts the drag
+//      back first, so the rest of the drag carries nothing off and it all
+//      undoes at once. It is in the More menu with its key, and described as
+//      a command (id 'auto-layout', title, keys, run). With nothing selected a
+//      flow laid out neatly by hand in a U is left be (no step, said in the
+//      toast); a messy chain of 6 snakes into two lines of 3 with the turn's
+//      connector facing down, a note joined to nothing stays put, and the
+//      result is brought into view: zoomed out when it does not fit, panned to
+//      at the same zoom when it does, never zoomed in.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -133,12 +140,15 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
-//   W. in main.ts, paste without the looksLikeMermaid branch; in arrange.ts,
+//   W. in main.ts, paste without the looksLikeMermaid branch; in autolayout.ts,
 //      push each imported item in its own store.change, or place it at the
 //      middle of the view without freeSpot, or drop stopPropagation from the Shift+L
-//      listener, or apply a tidy outside store.change -> W goes red. In
-//      arrange.ts tidy(), drop canvas.cancelDrag(), or in tidy.ts set SETTLE
-//      to 0 -> W goes red (carried off by the drag; moved on a second press).
+//      listener, or apply a layout outside store.change -> W goes red. In
+//      autolayout.ts autoLayout(), drop canvas.cancelDrag(), or in tidy.ts set
+//      SETTLE to 0 -> W goes red (carried off by the drag; moved on a second
+//      press). In tidy.ts, drop the `neat` skip, or make arrangeGroup never
+//      snake; in autolayout.ts, drop the fit, or fit with the default zoom cap
+//      -> W goes red (the U moved; one row of 6; out of view; zoomed in).
 //      (The layout's corner, the 'auto' re-check and an end's unknown keys
 //      are held by test-draw-layout.ts section 7.)
 import { execFileSync } from 'node:child_process'
@@ -1810,8 +1820,8 @@ try {
     await ctx.close()
   }
 
-  // ─────────────────────────────────────────────── W. mermaid and tidy up
-  if (section('W. mermaid and tidy up')) {
+  // ─────────────────────────────────────────────── W. mermaid and auto-layout
+  if (section('W. mermaid and auto-layout')) {
     const { ctx, p, requests, errors } = await fresh()
     const snap = () => p.evaluate(() => JSON.parse(JSON.stringify(window.bento.store.page.shapes)))
     const paste = (text) => p.evaluate((text) => {
@@ -1906,7 +1916,7 @@ try {
     await undo()
     ok(isDeepStrictEqual(await snap(), before), 'and that is one undo step as well')
 
-    // Tidy up: a messy selection, by keyboard
+    // Auto-layout: a messy selection, by keyboard
     const mess = await p.evaluate(() => {
       const b = window.bento
       b.store.changeDoc(() => { b.store.page.shapes = [] })
@@ -1946,7 +1956,7 @@ try {
     ok(isDeepStrictEqual(await snap(), beforeTidy), 'one undo puts every shape back')
     // and from the menu, left to right
     await p.getByRole('button', { name: 'More', exact: true }).click()
-    await p.locator('.bkm-item', { hasText: 'Tidy up, left to right' }).click()
+    await p.locator('.bkm-item', { hasText: 'Auto-layout, left to right' }).click()
     await frames(p)
     await p.evaluate(() => window.bento.fit())
     await frames(p)
@@ -2001,6 +2011,82 @@ try {
     ok(!isDeepStrictEqual(once, loopBefore) && shifted.length === 0 && steps2 === steps1, `pressed again, Shift+L moves nothing and adds no undo step (moved ${JSON.stringify(shifted)}; steps ${steps1} → ${steps2})`)
     await undo()
     ok(isDeepStrictEqual(await snap(), loopBefore), 'and one undo puts every shape back')
+
+    // ── Auto-layout, the fix pass. It can be found: a More item with its key,
+    // and a command a registry can list as it is
+    const cmd = await p.evaluate(() => { const c = window.bento.autoLayoutCommand; return { id: c.id, group: c.group, keys: c.keys, title: c.title(), when: c.when(), run: typeof c.run } })
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    const listedItem = await p.locator('.bkm-item', { hasText: 'Auto-layout (Shift+L)' }).count()
+    await p.keyboard.press('Escape')
+    ok(cmd.id === 'auto-layout' && cmd.group === 'arrange' && isDeepStrictEqual(cmd.keys, ['Shift+L']) && cmd.title === 'Auto-layout' && cmd.when && cmd.run === 'function' && listedItem === 1,
+      `Auto-layout is in the More menu with its key, and described as a command: id, title, keys, run (${JSON.stringify(cmd)}; ${listedItem} menu item)`)
+    const toastText = () => p.evaluate(() => document.querySelector('.d-toast')?.textContent ?? '')
+    // a flow laid out by hand in a U, with nothing selected, is left be
+    await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[0, 0], [240, 0], [480, 0], [480, 200], [240, 200], [0, 200]].map(([x, y], i) => b.add('process', x + 75, y + 36, `u${i}`))
+      for (let i = 0; i < 5; i++) b.connect(ids[i], ids[i + 1])
+      b.select([])
+      b.fit()
+      b.canvas.root.focus()
+    })
+    await frames(p)
+    const uBefore = await snap()
+    const uSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const uSaid = await toastText()
+    ok(isDeepStrictEqual(await snap(), uBefore) && await p.evaluate(() => window.bento.store.undoStack.length) === uSteps && /Already in order/.test(uSaid),
+      `with nothing selected, a flow laid out neatly by hand in a U (3 + 3) is left as it is, no undo step, and the toast says so (${uSaid})`)
+    // a long messy chain snakes into lines, in sight; a loose note stays put
+    const ch = await p.evaluate(() => {
+      const b = window.bento
+      b.store.changeDoc(() => { b.store.page.shapes = [] })
+      const ids = [[100, 100], [700, 500], [150, 900], [1300, 200], [600, 1200], [1600, 1000]].map(([x, y], i) => b.add('process', x, y, `c${i}`))
+      for (let i = 0; i < 5; i++) b.connect(ids[i], ids[i + 1])
+      const loose = b.add('sticky', 2400, 100, 'loose')
+      b.select([])
+      // zoomed in, looking at a corner the result will not fit in
+      b.canvas.setCamera({ x: 300, y: 300, z: 2.5 })
+      b.canvas.root.focus()
+      return { ids, loose }
+    })
+    await frames(p)
+    const chBefore = await snap()
+    const z0 = await p.evaluate(() => window.bento.canvas.cam.z)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const chSaid = await toastText()
+    const cr = []
+    for (const id of ch.ids) cr.push(await rectOf(p, id))
+    const view = await p.evaluate(() => { const r = window.bento.canvas.root.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, z: window.bento.canvas.cam.z } })
+    ok(cr.every(Boolean) && cr.every((r) => r.x >= view.x && r.y >= view.y && r.x + r.w <= view.x + view.w && r.y + r.h <= view.y + view.h) && view.z < z0,
+      `the laid-out chain is brought into view, zoomed out to fit (zoom ${z0} → ${view.z.toFixed(2)}; ${cr.filter(Boolean).length} drawn)`)
+    if (!cr.every(Boolean)) throw new Error('W: a laid-out shape has no node, so it is out of view')
+    const top = (r) => r.y, cx = (r) => r.x + r.w / 2
+    ok(near(top(cr[0]), top(cr[1])) && near(top(cr[1]), top(cr[2])) && near(top(cr[3]), top(cr[4])) && near(top(cr[4]), top(cr[5])) && top(cr[3]) > top(cr[0]) + cr[0].h
+      && cx(cr[0]) < cx(cr[1]) && cx(cr[1]) < cx(cr[2]) && cx(cr[5]) < cx(cr[4]) && cx(cr[4]) < cx(cr[3]) && near(cx(cr[2]), cx(cr[3])) && near(cx(cr[0]), cx(cr[5])),
+      `a chain of 6 snakes into two lines of 3, the second running back under the first, not one row of 6 (tops ${cr.map((r) => top(r).toFixed(0)).join(',')}; centres ${cr.map((r) => cx(r).toFixed(0)).join(',')})`)
+    const chAfter = await snap()
+    const turn = chAfter.find((x) => x.kind === 'edge' && x.from.el === ch.ids[2] && x.to.el === ch.ids[3])
+    const looseNow = chAfter.find((x) => x.id === ch.loose), looseWas = chBefore.find((x) => x.id === ch.loose)
+    ok(turn?.from.side === 'bottom' && turn?.to.side === 'top' && looseNow.x === looseWas.x && looseNow.y === looseWas.y && /Laid out 6 shapes/.test(chSaid),
+      `the connector at the turn runs bottom to top, the loose note joined to nothing stays where it was, and the toast counts 6 (${JSON.stringify(turn?.from.side)}→${JSON.stringify(turn?.to.side)}; ${chSaid})`)
+    const chSteps = await p.evaluate(() => window.bento.store.undoStack.length)
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    ok(isDeepStrictEqual(await snap(), chAfter) && await p.evaluate(() => window.bento.store.undoStack.length) === chSteps, 'pressed again, the snake stays as it is')
+    // far off at a small zoom: panned to, never zoomed in
+    await undo()
+    await p.evaluate(() => { window.bento.canvas.setCamera({ x: 6000, y: 6000, z: 0.5 }); window.bento.canvas.root.focus() })
+    await p.keyboard.press('Shift+L')
+    await frames(p)
+    const far = []
+    for (const id of ch.ids) far.push(await rectOf(p, id))
+    const fz = await p.evaluate(() => window.bento.canvas.cam.z)
+    ok(fz === 0.5 && far.every((r) => r && r.x >= view.x && r.y >= view.y && r.x + r.w <= view.x + view.w && r.y + r.h <= view.y + view.h),
+      `laid out while the view is elsewhere, the result is panned to at the same zoom, not zoomed in on (zoom ${fz})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
   }

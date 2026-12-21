@@ -2,11 +2,13 @@
 // Copyright (c) 2026 The Bento authors
 //
 // The chrome for two commands that place shapes for you: importing a Mermaid
-// flowchart (io/mermaid.ts) and "Tidy up" (tidy.ts). Both are one undo step,
-// and both work offline, inside the file.
+// flowchart (io/mermaid.ts) and "Auto-layout" (tidy.ts, layout.ts). Both are
+// one undo step, and both work offline, inside the file.
 //
 // Wired from main.ts: the More menu, a paste that looks like Mermaid, Shift+L
-// on the canvas, and `window.bento.importMermaid` / `bento.tidy`.
+// on the canvas, and `window.bento.importMermaid` / `bento.autoLayout`.
+// `autoLayoutCommand` describes Auto-layout the way a command registry wants
+// it (id, words, keys, run), so one can list it without knowing this file.
 
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n.ts'
@@ -17,14 +19,41 @@ import { applyTidy, freeSpot, planTidy } from './tidy.ts'
 import { isShape, shapeBounds } from './model.ts'
 import type { Dir } from './layout.ts'
 
-export interface Arrange {
+export interface AutoLayout {
   /** Add a Mermaid flowchart to the open page, on empty paper in view, as one undo
    *  step. What came in, or null when the text was refused (said in a toast). */
   importMermaid(text: string): { nodes: number; links: number; frames: number; lost: MermaidLost[] } | null
   /** The "Import Mermaid…" dialog. */
   mermaidDialog(): void
-  /** Lay out the selection, or the whole page: how many shapes were placed. */
-  tidy(dir?: Dir | 'auto'): number
+  /** Lay out the selection, or what is not in order on the page: how many
+   *  shapes moved. */
+  autoLayout(dir?: Dir | 'auto'): number
+}
+
+/** Auto-layout as a command: what a registry (a palette, a shortcut sheet, a
+ *  context menu) needs to offer it. The key is handled here, on the canvas,
+ *  until one takes it over. */
+export interface AutoLayoutCommand {
+  id: 'auto-layout'
+  group: 'arrange'
+  /** English, for searching in English whatever the language */
+  en: string
+  title: () => string
+  keys: string[]
+  when: () => boolean
+  run: () => void
+}
+
+export function autoLayoutCommand(o: { store: Store; layout: AutoLayout }): AutoLayoutCommand {
+  return {
+    id: 'auto-layout',
+    group: 'arrange',
+    en: 'Auto-layout',
+    title: () => t('Auto-layout'),
+    keys: ['Shift+L'],
+    when: () => !o.store.readOnly,
+    run: () => { o.layout.autoLayout('auto') },
+  }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] {
@@ -34,7 +63,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
   return n
 }
 
-export function wireArrange(o: { store: Store; canvas: Canvas; toast: (msg: string) => void }): Arrange {
+export function wireAutoLayout(o: { store: Store; canvas: Canvas; toast: (msg: string) => void }): AutoLayout {
   const { store, canvas, toast } = o
 
   function refused(e: unknown): string {
@@ -96,7 +125,7 @@ export function wireArrange(o: { store: Store; canvas: Canvas; toast: (msg: stri
     dlg.open()
   }
 
-  function importMermaid(text: string): ReturnType<Arrange['importMermaid']> {
+  function importMermaid(text: string): ReturnType<AutoLayout['importMermaid']> {
     if (store.readOnly) return null
     canvas.cancelDrag()
     let got: MermaidImport
@@ -137,32 +166,45 @@ export function wireArrange(o: { store: Store; canvas: Canvas; toast: (msg: stri
     ta.focus()
   }
 
-  function tidy(dir: Dir | 'auto' = 'auto'): number {
+  function autoLayout(dir: Dir | 'auto' = 'auto'): number {
     if (store.readOnly) return 0
     // a drag in progress is put back first: it holds where its shapes were,
-    // and would carry them off again, or put them back over the tidy on Escape
+    // and would carry them off again, or put them back over the layout on Escape
     canvas.cancelDrag()
     const page = store.page
+    const pageWide = !store.selection.size
     const plan = planTidy(page, store.selection, dir)
-    if (!plan.moves.length) { toast(t('Nothing to tidy up: select some shapes, or use it on a page that has some.')); return 0 }
-    let n = 0
-    store.change(() => { n = applyTidy(page, plan) })
-    toast(t('Tidied up {n} shapes', { n: String(n) }))
+    if (!plan.groups) { toast(t('Nothing to lay out: Auto-layout arranges shapes joined by connectors.')); return 0 }
+    // only groups that change are in the plan
+    const n = plan.moves.length
+    if (!n) {
+      toast(pageWide ? t('Already in order: nothing moved. Select a diagram to lay it out anyway.') : t('Already in order: nothing moved.'))
+      return 0
+    }
+    store.change(() => { applyTidy(page, plan) })
+    toast(t('Laid out {n} shapes', { n: String(n) }))
+    // and in sight: what moved, panned to, and zoomed out to if it is larger
+    // than the view (never in)
+    const moved = new Set([...plan.moves.map((m) => m.id), ...plan.grow.map((g) => g.id)])
+    const b = canvas.contentBounds(moved)
+    const v = canvas.viewBox()
+    if (b && (b.x < v.x || b.y < v.y || b.x + b.w > v.x + v.w || b.y + b.h > v.y + v.h)) canvas.fit(b, canvas.cam.z)
     return n
   }
 
   // Shift+L on the canvas: before the canvas's own keys, where Shift+L would
-  // otherwise also pick the connector tool (as plain L does)
+  // otherwise also pick the connector tool (as plain L does). The L of layout;
+  // a slip from L costs one undo, and the toast says what moved.
   canvas.root.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'l' || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return
     const tg = e.target as HTMLElement | null
     if (tg && (tg.tagName === 'TEXTAREA' || tg.tagName === 'INPUT' || tg.isContentEditable)) return
     e.preventDefault()
     e.stopPropagation()
-    tidy('auto')
+    autoLayout('auto')
   }, true)
 
-  return { importMermaid, mermaidDialog, tidy }
+  return { importMermaid, mermaidDialog, autoLayout }
 }
 
 function lostText(l: MermaidLost): string {

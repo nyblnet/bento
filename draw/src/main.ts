@@ -37,7 +37,7 @@ import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 import { looksLikeMermaid } from './io/mermaid.ts'
-import { wireArrange } from './arrange.ts'
+import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -387,11 +387,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
       more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
       more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
-      more.item(t('Import Mermaid…'), () => arrange.mermaidDialog(), { off: store.readOnly, hint: t('Adds a flowchart to this page') })
+      more.item(t('Import Mermaid…'), () => layout.mermaidDialog(), { off: store.readOnly, hint: t('Adds a flowchart to this page') })
       more.separator()
-      more.item(t('Tidy up (Shift+L)'), () => arrange.tidy('auto'), { off: store.readOnly, hint: t('Lays out the selection, or the whole page') })
-      more.item(t('Tidy up, top to bottom'), () => arrange.tidy('TB'), { off: store.readOnly })
-      more.item(t('Tidy up, left to right'), () => arrange.tidy('LR'), { off: store.readOnly })
+      more.item(t('Auto-layout (Shift+L)'), () => layoutCmd.run(), { off: !layoutCmd.when(), hint: t('Lays out the selection, or what on this page is not in order') })
+      more.item(t('Auto-layout, top to bottom'), () => layout.autoLayout('TB'), { off: store.readOnly })
+      more.item(t('Auto-layout, left to right'), () => layout.autoLayout('LR'), { off: store.readOnly })
       more.separator()
       // only for a drawing that still has older rules: it keeps them until asked
       if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
@@ -462,7 +462,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   toastEl.setAttribute('role', 'status')
   toastEl.hidden = true
   stage.append(toastEl)
-  const arrange = wireArrange({ store, canvas, toast: (m) => toast(m) })
+  const layout = wireAutoLayout({ store, canvas, toast: (m) => toast(m) })
+  const layoutCmd = autoLayoutCommand({ store, layout })
   function toast(msg: string): void {
     toastEl.textContent = msg
     toastEl.hidden = false
@@ -1050,7 +1051,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (!text) return
     e.preventDefault()
     // a Mermaid flowchart is drawn, not pasted as one note per line
-    if (looksLikeMermaid(text)) arrange.importMermaid(text)
+    if (looksLikeMermaid(text)) layout.importMermaid(text)
     else canvas.pasteText(text)
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
@@ -1078,9 +1079,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
     /** add a Mermaid flowchart to the open page: what came in, or null if refused */
-    importMermaid: (text: string) => arrange.importMermaid(text),
-    /** lay out the selection, or the page ('auto', 'TB', 'BT', 'LR', 'RL'); how many shapes moved */
-    tidy: (dir: Dir | 'auto' = 'auto') => arrange.tidy(dir),
+    importMermaid: (text: string) => layout.importMermaid(text),
+    /** Auto-layout the selection, or what is not in order on the page ('auto', 'TB', 'BT', 'LR', 'RL'); how many shapes it placed */
+    autoLayout: (dir: Dir | 'auto' = 'auto') => layout.autoLayout(dir),
+    /** Auto-layout as a command a registry can list: id, title, keys, run */
+    autoLayoutCommand: layoutCmd,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

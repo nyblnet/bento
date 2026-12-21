@@ -95,10 +95,11 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-mermaid.ts
 
-    - name: Draw layout and Tidy up rig
-      # The layered layout behind Tidy up and the Mermaid import: golden
-      # corners, the same answer for shuffled input, no overlaps, and a tidy
-      # that moves only what it should. If this goes red, Tidy up can stack
+    - name: Draw layout and Auto-layout rig
+      # The layered layout behind Auto-layout and the Mermaid import: golden
+      # corners, the same answer for shuffled input, no overlaps, long chains
+      # snaking, and a layout that moves only what it should (a flow already
+      # in order and loose shapes stay). If this goes red, Auto-layout can stack
       # shapes on each other, move frames, or lay one drawing out two ways.
       shell: bento-step {0}
       run: node scripts/test-draw-layout.ts

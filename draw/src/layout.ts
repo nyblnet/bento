@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The Bento authors
 //
 // A layered (Sugiyama-style) layout for directed graphs: boxes in, top-left
-// corners out. What "Tidy up" and the Mermaid import place shapes with.
+// corners out. What "Auto-layout" and the Mermaid import place shapes with.
 //
 //   1. Cycles are broken by a depth-first walk; an edge back onto the walk is
 //      laid out reversed (and drawn as it is: only the layout turns it).
@@ -24,7 +24,7 @@
 // order the arrays came in, on time, or on Map iteration of anything not
 // sorted first. Nodes are taken in code-unit order of their ids, so a caller
 // that wants another tie-break order names its ids to say it (the Mermaid
-// import numbers them in declaration order; Tidy up, by where they stand).
+// import numbers them in declaration order; Auto-layout, by where they stand).
 // All coordinates are whole numbers; the arithmetic is + - * / and Math.round
 // on them, and the one square root is IEEE-exact. No trig, no random.
 //
@@ -153,7 +153,7 @@ export function layered(nodesIn: readonly LNode[], edgesIn: readonly LEdge[], op
   }
 
   // The boxes start at (0, 0) and the size is theirs: a long edge's lane may
-  // lie outside them, and must not push them off the corner (a tidy keeps the
+  // lie outside them, and must not push them off the corner (a layout keeps the
   // corner of what it placed, and would creep sideways each time otherwise).
   let c0 = Infinity, d0 = Infinity, c1 = 0, d1 = 0
   for (let i = 0; i < N; i++) {

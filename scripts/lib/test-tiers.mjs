@@ -69,7 +69,7 @@ export const ENTRIES = [
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
   { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
   { rig: 'test-draw-mermaid.ts', tier: 'fast', why: 'pure node, about 3 s here with its hostile-text rows (each bounded at 3 s): the Mermaid importer is an untrusted-input surface, so every change to it runs this' },
-  { rig: 'test-draw-layout.ts', tier: 'fast', why: 'pure node, under 1 s: the layout and Tidy up, determinism and no overlaps' },
+  { rig: 'test-draw-layout.ts', tier: 'fast', why: 'pure node, under 1 s: the layout and Auto-layout, determinism, no overlaps, and what it leaves be' },
   { rig: 'test-draw-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for draw: boots the built shell, saves and reopens (about 3 s)' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },

@@ -18678,10 +18678,10 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
-## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Tidy up" (provisional, recommended; unreleased)
+## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Auto-layout" (provisional, recommended; unreleased)
 
 - **Layout is an edit, never derived.** `draw/src/layout.ts` places shapes once,
-  when asked (Tidy up, a Mermaid import), and the result is stored as ordinary
+  when asked (Auto-layout, a Mermaid import), and the result is stored as ordinary
   `x`/`y`. Nothing in the format names a layout, so a better layout later
   changes no saved drawing; the router rule (connector paths derived and
   frozen per rule set) does not apply to it.
@@ -18690,9 +18690,9 @@ and its mutant rig.
   taken in code-unit order of their ids, ties are broken by id, the sweeps
   and rounds are fixed counts, coordinates are whole pixels, and there is no
   trig and no random. A caller names its ids to choose the tie-break order:
-  the Mermaid import numbers them in declaration order, Tidy up by where the
+  the Mermaid import numbers them in declaration order, Auto-layout by where the
   shapes stand. `scripts/test-draw-layout.ts` holds it with shuffled inputs.
-- **Tidy up moves shapes, never frames or locked shapes.** A shape is tidied
+- **Auto-layout moves shapes, never frames or locked shapes.** A shape is tidied
   with the others in the smallest frame its centre is in, so it never leaves
   its frame; that frame grows right and down, and never moves or shrinks. A
   group keeps its top-left corner unless something that stays (a frame, a
@@ -18723,17 +18723,17 @@ and its mutant rig.
 Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
 section W of `scripts/test-draw-editor-browser.mjs`.
 
-## 2026-12-21 — bento/draw: a second "Tidy up" moves nothing (provisional; unreleased)
+## 2026-12-21 — bento/draw: a second "Auto-layout" moves nothing (provisional; unreleased)
 
 Settles a property the entry above left open, found by its adversarial review:
-- **Tidy up is idempotent.** Pressing it again on what it just tidied moves no
+- **Auto-layout is idempotent.** Pressing it again on what it just tidied moves no
   shape and records no undo step. Before, the tie-break order it read from the
   page was the one the previous tidy wrote, so a second press reshuffled about
   one in ten of a random sample of small drawings without loops and four in
   ten with one, and a press could creep right by the width of a long edge's
   lane.
 - **How:** a layout's boxes start at (0, 0) and its size is theirs (lanes may
-  lie outside); Tidy up orders its ids along the flow, then across it (rows
+  lie outside); Auto-layout orders its ids along the flow, then across it (rows
   within a pixel are one row); it reruns the layout on its own result until a
   result comes round again (at most 6 reruns, for groups of up to 400 shapes:
   counts, never time) and takes the least of that cycle by its text, so a tidy
@@ -18744,4 +18744,43 @@ Settles a property the entry above left open, found by its adversarial review:
   only `side` and `at` are replaced.
 
 Guarded by `scripts/test-draw-layout.ts` section 7 and section W of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: "Tidy up" is "Auto-layout", and it leaves what is in order be (provisional; unreleased)
+
+A fix pass on the two entries above, from a first-ten-minutes audit of the
+draw integration build:
+- **The name is "Auto-layout"** (menu, toast, `bento.autoLayout`, the command
+  id `auto-layout`), so it is not mistaken for the arrange branch's grid
+  command ("Arrange in a grid", PR #1225). Its chrome is
+  `draw/src/autolayout.ts`; `draw/src/arrange.ts` is #1225's. The plan stays
+  in `tidy.ts` (the mind map imports `freeSpot` from there).
+- **The key stays `Shift+L`.** It collides with nothing on main or in the
+  command registry branch (#1224 gives `L` to the connector tool and
+  `Mod+Shift+L` to lock). That `Shift+L` sits next to `L` was called
+  fumble-prone; the cost of a slip is one undo, the toast says what moved,
+  and with nothing selected a page in order does not move at all (below).
+  `autoLayoutCommand` (`{ id: 'auto-layout', group: 'arrange', en, title,
+  keys: ['Shift+L'], when, run }`, also `window.bento.autoLayoutCommand`) is
+  the shape #1224's registry takes; once it lands the canvas listener moves
+  there.
+- **What moves.** Only shapes joined by connectors: each connected group
+  (within one frame) is laid out on its own at its own top-left corner, and a
+  shape joined to nothing never moves (a grid of loose shapes is #1225's
+  job). With nothing selected, a group already in order is skipped: one a
+  layout would leave where it is, or one neat by hand (no two of its shapes
+  overlap, and every connector among them runs centre to centre within 8 px
+  across or down). Asked for a direction, every group is laid out that way;
+  a selection is always laid out.
+- **Long chains snake.** A group that is one chain (one shape per layer) of
+  more than 5 shapes is laid out in lines as even as the count allows (6 is
+  3 + 3), every other line running back, the turn's connector pinned
+  bottom-to-top (right-to-left in a column). The count is fixed, never the
+  window's size, so a drawing lays out the same on every screen.
+- **In view.** If what moved is not wholly in view afterwards, the camera
+  fits it, never zooming in past where it was.
+- No golden corner changed: the layered layout is as it was; the new goldens
+  are the snake's (`scripts/test-draw-layout.ts` section 8).
+
+Guarded by `scripts/test-draw-layout.ts` sections 7 and 8 and section W of
 `scripts/test-draw-editor-browser.mjs`.

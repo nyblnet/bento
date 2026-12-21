@@ -83,14 +83,18 @@ The first slice: one person, one file, diagrams and a whiteboard.
   network and no AI. "Import Mermaid…" in the menu does the same from a box.
   Labels stay plain text, and a list says what was left out, such as styles,
   clicks and lines it could not read.
-- **Tidy up.** `Shift+L`, or "Tidy up" in the menu, lays the selection (or
-  the whole page) out in layers that follow its connectors: top to bottom or
-  left to right, whichever way most of them already run, or the way you
-  choose in the menu. Nothing overlaps, the selection keeps its top-left
-  corner, frames and locked shapes stay where they are, and a frame grows to
-  hold what was tidied inside it. One undo puts it all back. Pressed again
-  it leaves a tidied drawing where it is, and pressed in the middle of a drag
-  it puts the drag back first.
+- **Auto-layout.** `Shift+L`, or "Auto-layout" in the menu, lays out shapes
+  joined by connectors, in layers that follow them: top to bottom or left to
+  right, whichever way most of them already run, or the way you choose in the
+  menu. With shapes selected it lays out those; with nothing selected, each
+  diagram on the page that is not already in order, at its own corner, and a
+  flow you laid out neatly by hand is left exactly as it is. A long chain of
+  steps snakes into short lines instead of one row running off the screen,
+  and the result is brought into view (zooming out if it must, never in).
+  Nothing overlaps, shapes joined to nothing, frames and locked shapes stay
+  where they are, and a frame grows to hold what was laid out inside it. One
+  undo puts it all back. Pressed again it moves nothing, and pressed in the
+  middle of a drag it puts the drag back first.
 - **A picture in file managers.** A saved file carries a still of its first
   page, which thumbnails and preview panes can show. It is at most about
   64 KB: a large drawing is shown without its words, or as its title. A

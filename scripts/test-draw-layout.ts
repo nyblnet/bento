@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// bento/draw: the layered layout and "Tidy up".  node scripts/test-draw-layout.ts
+// bento/draw: the layered layout and "Auto-layout".  node scripts/test-draw-layout.ts
 //
 // A layout that changes with the order shapes happen to be stored in would
 // tidy the same drawing two ways on two machines, and one that overlaps boxes
@@ -13,21 +13,28 @@
 //      edge points down its layers (and across them on the page).
 //   4. TOTAL. Nothing, nonsense sizes, repeated ids, loops and edges to
 //      nowhere give an answer, never a throw.
-//   5. TIDY UP. Only the selection (and what its frames hold) moves; frames
+//   5. AUTO-LAYOUT. Only the selection (and what its frames hold) moves; frames
 //      and locked shapes never do; a frame grows to keep its shapes; a group
 //      keeps its corner unless something that stays is in the way; connectors
 //      lose their waypoints and face each other; one plan, applied, is exact.
-//   7. A SECOND TIDY MOVES NOTHING. The boxes of a layout start at (0, 0) even
+//   7. A SECOND PRESS MOVES NOTHING. The boxes of a layout start at (0, 0) even
 //      when a long edge's lane runs outside them (else each tidy crept
 //      sideways by that lane); a tidy of a tidied drawing, any way and 'auto',
 //      with or without cycles, leaves every shape where it is; a connector's
-//      end keeps the keys this build does not know.
+//      end keeps the keys this build does not know. Long chains included.
+//   8. WHAT IS IN ORDER IS LEFT BE (the fix pass). A chain of more than
+//      MAX_RUN snakes into even lines (golden corners and faces), a chain of
+//      MAX_RUN or fewer and anything branching do not; with nothing selected a
+//      flow neat by hand (a U of 3 + 3) does not move, a shape joined to
+//      nothing never moves, and two messy diagrams are each laid out at their
+//      own corner, clear of each other; asked for a direction, the U is laid
+//      out anyway.
 //
 // The 500-node timing is printed, never asserted. Node 22+; no DOM.
 
 import { isotonic, layered, type Dir, type LEdge, type LNode } from '../draw/src/layout.ts'
-import { applyTidy, dominantDir, freeSpot, planTidy } from '../draw/src/tidy.ts'
-import { isEdge, isShape, type Edge, type Page, type Shape } from '../draw/src/model.ts'
+import { applyTidy, arrangeGroup, dominantDir, freeSpot, MAX_RUN, neat, planTidy, snake } from '../draw/src/tidy.ts'
+import { isEdge, isShape, type Box, type Edge, type Page, type Shape } from '../draw/src/model.ts'
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -296,7 +303,26 @@ H('7. a second tidy moves nothing')
       if (JSON.stringify(pg.shapes) !== once) crept.push(`${dir}/${9000 + k}`)
     }
   }
-  ok(crept.length === 0, `a tidy of a tidied drawing moves nothing, in ${tried} drawings, every way and auto (moved: ${crept.join(' ') || 'none'})`)
+  // long chains, which snake, and rings, which snake from where they are broken
+  for (const dir of ['auto', 'TB', 'BT', 'LR', 'RL'] as Array<Dir | 'auto'>) {
+    for (let k = 0; k < 12; k++) {
+      const r = rng(9500 + k)
+      const n = 6 + (k % 8)
+      const shapes: Array<Shape | Edge> = []
+      // ids out of chain order (37 is prime to 101), so the order is the layout's to find
+      const q = (i: number): string => `q${String((i * 37) % 101).padStart(3, '0')}`
+      for (let i = 0; i < n; i++) shapes.push({ id: q(i), kind: 'process', x: Math.round(r() * 1400), y: Math.round(r() * 1400), w: 90 + (i % 3) * 30, h: 50 + (i % 2) * 22 })
+      for (let i = 0; i + 1 < n; i++) shapes.push({ id: `l${i}`, kind: 'edge', from: { el: q(i), x: 0, y: 0 }, to: { el: q(i + 1), x: 0, y: 0 } })
+      if (k % 2) shapes.push({ id: 'ring', kind: 'edge', from: { el: q(n - 1), x: 0, y: 0 }, to: { el: q(0), x: 0, y: 0 } })
+      const pg: Page = { id: 'p', name: 'P', shapes }
+      applyTidy(pg, planTidy(pg, null, dir))
+      const once = JSON.stringify(pg.shapes)
+      applyTidy(pg, planTidy(pg, null, dir))
+      tried++
+      if (JSON.stringify(pg.shapes) !== once) crept.push(`${dir}/chain${9500 + k}`)
+    }
+  }
+  ok(crept.length === 0, `a tidy of a tidied drawing moves nothing, in ${tried} drawings (long chains and rings among them), every way and auto (moved: ${crept.join(' ') || 'none'})`)
 
   const kept: Page = {
     id: 'p', name: 'P', shapes: [
@@ -308,6 +334,89 @@ H('7. a second tidy moves nothing')
   const ke = kept.shapes.find(isEdge)!
   ok((ke.from as Record<string, unknown>).later === 7 && ke.from.at === undefined && ke.from.side === 'bottom' && ke.to.side === 'top',
     `a tidied connector keeps the keys this build does not know on its ends, and loses only where it was fixed (${JSON.stringify(ke)})`)
+}
+
+H('8. what is in order is left be; long chains snake')
+{
+  const box = (id: string, w = 100, h = 40): LNode => ({ id, w, h })
+  const chainOf = (n: number): { nodes: LNode[]; edges: LEdge[] } => {
+    const nodes = Array.from({ length: n }, (_, i) => box(`n${i}`))
+    return { nodes, edges: nodes.slice(1).map((x, i) => ({ from: nodes[i].id, to: x.id })) }
+  }
+  const opts = (dir: Dir) => ({ dir, gap: 32, rankGap: 80, compGap: 64 })
+  const six = chainOf(6)
+  const lr = arrangeGroup(six.nodes, six.edges, opts('LR'))
+  eq(flat(lr.pos), [['n0', 0, 0], ['n1', 180, 0], ['n2', 360, 0], ['n3', 360, 120], ['n4', 180, 120], ['n5', 0, 120]],
+    'a chain of 6, left to right, snakes into 3 + 3: the second line runs back under the first')
+  eq([lr.w, lr.h], [460, 160], 'and its bounds are exact')
+  eq([lr.face('n0', 'n1'), lr.face('n2', 'n3'), lr.face('n3', 'n4'), lr.face('n0', 'n2')], [['right', 'left'], ['bottom', 'top'], ['left', 'right'], null],
+    'its connectors face along each line, down round the turn, and a skip rides the outline')
+  const tb = arrangeGroup(six.nodes, six.edges, opts('TB'))
+  eq(flat(tb.pos), [['n0', 0, 0], ['n1', 0, 120], ['n2', 0, 240], ['n3', 180, 240], ['n4', 180, 120], ['n5', 180, 0]], 'top to bottom it snakes in columns, the second running back up')
+  eq([tb.face('n1', 'n2'), tb.face('n2', 'n3'), tb.face('n4', 'n5')], [['bottom', 'top'], ['right', 'left'], ['top', 'bottom']], 'with the turn to the right')
+  const rl = arrangeGroup(six.nodes, six.edges, opts('RL'))
+  eq(flat(rl.pos), [['n0', 360, 0], ['n1', 180, 0], ['n2', 0, 0], ['n3', 0, 120], ['n4', 180, 120], ['n5', 360, 120]], 'right to left, mirrored')
+  const lines = (n: number): number[] => {
+    const c = chainOf(n)
+    const L = arrangeGroup(c.nodes, c.edges, opts('LR'))
+    const ys = new Map<number, number>()
+    for (const p of L.pos.values()) ys.set(p.y, (ys.get(p.y) ?? 0) + 1)
+    return [...ys].sort((a, b) => a[0] - b[0]).map((x) => x[1])
+  }
+  eq([lines(5), lines(6), lines(7), lines(10), lines(11), lines(16)], [[5], [3, 3], [4, 3], [5, 5], [4, 4, 3], [4, 4, 4, 4]],
+    `up to ${MAX_RUN} in a line; past it, lines as even as the count allows`)
+  const fork = { nodes: [...six.nodes, box('x')], edges: [...six.edges, { from: 'n0', to: 'x' }] }
+  const fl = arrangeGroup(fork.nodes, fork.edges, opts('LR'))
+  ok(new Set([...fl.pos.values()].map((p) => p.y)).size > 1 && fl.pos.get('n1')!.x === fl.pos.get('x')!.x, 'a group that branches is not a chain: the layered layout, a layer across')
+  const sn = snake([box('b', 60, 20), box('a', 100, 40), box('c', 80, 60)], new Map([['a', 0], ['b', 1], ['c', 2]]), 'LR', 10, 2)
+  eq(flat(sn.pos), [['a', 0, 0], ['b', 120, 10], ['c', 110, 50]], 'cells are as wide as their column and as deep as their line, each shape centred in its cell')
+
+  // the page, with nothing selected
+  const P = (id: string, x: number, y: number, extra: Partial<Shape> = {}): Shape => ({ id, kind: 'process', x, y, w: 150, h: 72, ...extra })
+  const E = (id: string, a: string, b: string): Edge => ({ id, kind: 'edge', from: { el: a, x: 0, y: 0 }, to: { el: b, x: 0, y: 0 } })
+  const u = (): Page => ({
+    id: 'p', name: 'P', shapes: [
+      P('u0', 0, 0), P('u1', 240, 0), P('u2', 480, 0), P('u3', 480, 200), P('u4', 240, 200), P('u5', 4, 203),
+      E('a', 'u0', 'u1'), E('b', 'u1', 'u2'), E('c', 'u2', 'u3'), E('d', 'u3', 'u4'), E('e', 'u4', 'u5'),
+      P('alone', 900, 900),
+    ],
+  })
+  const uShapes = u().shapes.filter(isShape).filter((s) => s.id !== 'alone')
+  ok(neat(uShapes, u().shapes.filter(isEdge)), 'a U of 3 + 3, its connectors straight across and down (within a few pixels), is neat')
+  const uPlan = planTidy(u(), null, 'auto')
+  ok(uPlan.moves.length === 0 && uPlan.edges.length === 0 && uPlan.groups === 1, `with nothing selected, a flow neat by hand is left as it is: not even a connector changes (${uPlan.moves.length} moves, ${uPlan.edges.length} connectors)`)
+  const forced = planTidy(u(), null, 'TB')
+  ok(forced.moves.length === 6 && !forced.moves.some((m) => m.id === 'alone'), 'asked for a direction, it is laid out anyway, and the loose shape still does not move')
+  const sel = u()
+  const picked = planTidy(sel, new Set(['u0', 'u1', 'u2', 'u3', 'u4', 'u5']), 'auto')
+  applyTidy(sel, picked)
+  const U = (id: string): Shape => sel.shapes.find((x) => x.id === id) as Shape
+  ok(picked.moves.length === 6 && U('u0').y === U('u2').y && U('u3').y === U('u5').y && U('u3').x === U('u2').x && U('u5').x === U('u0').x && U('u1').x - U('u0').x === 230,
+    `selected, it is the user's to lay out: a snake of 3 + 3 left to right, at the layout's spacing (u1 at ${U('u1').x - U('u0').x} past u0)`)
+  const crossed = u()
+  ;(crossed.shapes.find((s) => s.id === 'u3') as Shape).x = 300 // over u4, and its connectors slanted
+  ok(!neat(crossed.shapes.filter(isShape).filter((s) => s.id !== 'alone'), crossed.shapes.filter(isEdge)) && planTidy(crossed, null, 'auto').moves.length === 6,
+    'a shape moved over another is not neat, and the whole flow is laid out')
+  // two messy diagrams far apart, and loose shapes: each diagram keeps its corner
+  const two: Page = {
+    id: 'p', name: 'P', shapes: [
+      P('a1', 100, 120), P('a2', 400, 50), P('a3', 160, 460), E('ea1', 'a1', 'a2'), E('ea2', 'a1', 'a3'), E('ea3', 'a2', 'a3'),
+      P('b1', 3000, 3010), P('b2', 3300, 2900), P('b3', 3010, 3400), E('eb1', 'b1', 'b2'), E('eb2', 'b2', 'b3'), E('eb3', 'b1', 'b3'),
+      P('loose', 1500, 1500), P('note', 120, 300, { kind: 'sticky', w: 40, h: 40 }),
+    ],
+  }
+  const was = new Map(two.shapes.filter(isShape).map((s) => [s.id, { x: s.x, y: s.y }]))
+  applyTidy(two, planTidy(two, null, 'auto'))
+  const S = (id: string): Shape => two.shapes.find((s) => s.id === id) as Shape
+  const cornerOf = (ids: string[]): [number, number] => [Math.min(...ids.map((i) => S(i).x)), Math.min(...ids.map((i) => S(i).y))]
+  ok(S('loose').x === 1500 && S('loose').y === 1500 && S('note').x === 120 && S('note').y === 300, 'shapes joined to nothing stay where they are')
+  const ca = cornerOf(['a1', 'a2', 'a3']), cb = cornerOf(['b1', 'b2', 'b3'])
+  ok(ca[0] === 100 && ca[1] >= 50 && cb[0] === 3000 && cb[1] === 2900, `each diagram is laid out at its own corner, not packed with the other (${ca} and ${cb})`)
+  const bx = (s: Shape): Box => ({ x: s.x, y: s.y, w: s.w, h: s.h })
+  const all = two.shapes.filter(isShape)
+  const over: string[] = []
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const p = bx(all[i]), q = bx(all[j]); if (p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h) over.push(`${all[i].id}/${all[j].id}`) }
+  ok(over.length === 0 && [...was].some(([id, w]) => S(id).x !== w.x || S(id).y !== w.y), `and lands clear of everything that stays, the note in its way included (${over.join(', ') || 'no overlaps'})`)
 }
 
 H('timing (printed, not asserted)')
