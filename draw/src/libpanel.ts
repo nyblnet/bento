@@ -96,6 +96,11 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
   let dragging: { scope: Scope; key: string } | null = null
   /** svg markup → its data: URL, so a repaint does not draw every tile again */
   let thumbs = new Map<string, string>()
+  /** a tile's own relabelling, so a rename need not rebuild the grid (and
+   *  take the keyboard away from the field the reader is in) */
+  const relabel = new WeakMap<HTMLElement, (name: string) => void>()
+  /** set while a rename writes, so the 'doc' it announces does not repaint */
+  let quiet = false
 
   const lib = (s: Scope): Library | undefined => (s === 'doc' ? store.doc.library : mine)
   const routerOf = (s: Scope): number => (s === 'doc' ? store.doc.router : MINE_ROUTER)
@@ -199,6 +204,10 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
     const all = entriesOf(lib(scope))
     const shown = all.filter(([, e]) => entryMatches(e, query))
     const used = new Set<string>()
+    // what had the keyboard in the grid gets it back in the new grid
+    const had = document.activeElement instanceof HTMLElement && grid.contains(document.activeElement) ? document.activeElement : null
+    const hadKey = had?.closest<HTMLElement>('.d-lib-tile')?.dataset.key
+    const hadCls = had ? ['d-lib-pic', 'd-lib-name'].find((c) => had.classList.contains(c)) : undefined
     grid.replaceChildren()
     for (const [key, e] of shown) {
       const url = thumbUrl(e, scope)
@@ -213,6 +222,11 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
         : t('Nothing in your library yet. Select shapes, then choose Add selection.')
     empty.hidden = !empty.textContent
     undoBar.hidden = !undo
+    if (had && !grid.contains(document.activeElement)) {
+      const tileNow = hadKey ? grid.querySelector<HTMLElement>(`[data-key="${CSS.escape(hadKey)}"]`) : null
+      const n = (tileNow && hadCls ? tileNow.querySelector<HTMLElement>(`.${hadCls}:not([disabled])`) : null) ?? grid.querySelector<HTMLElement>('.d-lib-pic:not([disabled])') ?? find
+      n.focus({ preventScroll: true })
+    }
     if (fresh) {
       const n = grid.querySelector<HTMLElement>(`[data-key="${CSS.escape(fresh)}"]`)
       n?.scrollIntoView({ block: 'nearest' })
@@ -229,8 +243,12 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
     if (key === fresh) box.classList.add('new')
     const pic = el('button', 'd-lib-pic')
     pic.type = 'button'
-    pic.setAttribute('aria-label', t('Insert "{name}"', { name }))
-    pic.title = ro ? name : `${name}\n${t('Click to insert, or drag onto the canvas')}`
+    const labels: Array<(name: string) => void> = []
+    labels.push((n) => {
+      pic.setAttribute('aria-label', t('Insert "{name}"', { name: n }))
+      pic.title = ro ? n : `${n}\n${t('Click to insert, or drag onto the canvas')}`
+    })
+    relabel.set(box, (n) => { for (const f of labels) f(n) })
     pic.disabled = ro
     const img = el('img')
     img.alt = ''
@@ -256,10 +274,13 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
     input.maxLength = 200
     input.setAttribute('aria-label', t('Item name'))
     input.readOnly = !editable
+    // Enter and Escape leave the field for the tile's picture (the canvas on
+    // a reading copy), never for nowhere: a blur alone drops the keyboard
+    const leave = (): void => { if (pic.disabled) canvas.root.focus({ preventScroll: true }); else pic.focus() }
     input.addEventListener('keydown', (ev) => {
       ev.stopPropagation()
-      if (ev.key === 'Enter') input.blur()
-      if (ev.key === 'Escape') { input.value = e.name; input.blur() }
+      if (ev.key === 'Enter') { ev.preventDefault(); rename(s, key, input.value); leave() }
+      if (ev.key === 'Escape') { ev.preventDefault(); input.value = lib(s)?.[key]?.name ?? e.name; leave() }
     })
     input.addEventListener('change', () => { rename(s, key, input.value) })
     box.append(pic, input)
@@ -272,7 +293,7 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
         mv.innerHTML = other === 'mine' ? ICON_TO_MINE : ICON_TO_DOC
         const said = other === 'mine' ? t('Move to My library') : t('Move to this drawing')
         mv.title = said
-        mv.setAttribute('aria-label', `${said}: ${name}`)
+        labels.push((n) => mv.setAttribute('aria-label', `${said}: ${n}`))
         mv.addEventListener('click', () => { move(s, key); focusGrid() })
         acts.append(mv)
       }
@@ -280,11 +301,12 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
       del.type = 'button'
       del.innerHTML = ICON_TRASH
       del.title = t('Delete')
-      del.setAttribute('aria-label', t('Delete "{name}"', { name }))
+      labels.push((n) => del.setAttribute('aria-label', t('Delete "{name}"', { name: n })))
       del.addEventListener('click', () => { remove(s, key, true); focusGrid() })
       acts.append(del)
       box.append(acts)
     }
+    for (const f of labels) f(name)
     return box
   }
 
@@ -385,17 +407,35 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
   function rename(s: Scope, key: string, name: string): boolean {
     const e = lib(s)?.[key]
     const v = cleanName(name)
-    if (!e || v === e.name) { if (!panel.hidden) paint(); return false }
+    if (!e) { if (!panel.hidden) paint(); return false }
+    if (v === e.name) {
+      // nothing to keep; show the name as kept (spaces trimmed), in place
+      const field = s === scope ? grid.querySelector<HTMLInputElement>(`[data-key="${CSS.escape(key)}"] .d-lib-name`) : null
+      if (field && field.value !== v) field.value = v
+      return false
+    }
     const next: LibEntry = { ...e, name: v }
     let ok: boolean
-    if (s === 'doc') ok = store.changeMeta(() => { store.doc.library = { ...(store.doc.library ?? {}), [key]: next } })
-    else {
-      const all = { ...mine, [key]: next }
-      ok = writeMine(storage, all)
-      if (ok) mine = all
-      else toast(t('This browser would not keep it: its storage is full or turned off.'))
-    }
-    if (!panel.hidden) paint()
+    quiet = true
+    try {
+      if (s === 'doc') ok = store.changeMeta(() => { store.doc.library = { ...(store.doc.library ?? {}), [key]: next } })
+      else {
+        const all = { ...mine, [key]: next }
+        ok = writeMine(storage, all)
+        if (ok) mine = all
+        else toast(t('This browser would not keep it: its storage is full or turned off.'))
+      }
+    } finally { quiet = false }
+    if (panel.hidden) return ok
+    // the shelf on show holds this tile: relabel it where it is, so the field
+    // the reader is leaving (by Tab, Enter or a click) keeps its place
+    const box = s === scope ? grid.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : null
+    const f = box && relabel.get(box)
+    if (ok && f) {
+      f(nameOf(next))
+      const field = box.querySelector<HTMLInputElement>('.d-lib-name')
+      if (field && field.value !== v) field.value = v
+    } else paint()
     return ok
   }
 
@@ -553,6 +593,7 @@ export function mountLibrary(o: LibraryOpts): LibraryUI {
   let shown = store.doc.library
   store.on('doc', () => {
     if (panel.hidden) return
+    if (quiet) { shown = store.doc.library; return }
     if (store.doc.library !== shown || store.lastChange.full) { shown = store.doc.library; paint() }
   })
   store.on('view', () => { if (!panel.hidden) bAdd.disabled = !store.selection.size || (scope === 'doc' && store.readOnly) })

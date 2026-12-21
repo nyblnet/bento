@@ -77,7 +77,8 @@
 //      library is in the saved file and comes back with it; one action moves
 //      an item to My library, which survives a reload and is never in a file.
 //      Alt+L opens it on its search, Escape gives the canvas back, a deleted
-//      item can be taken back. A hostile library in a file is cleaned, drawn
+//      item can be taken back, and a rename (by Tab or Enter) keeps the
+//      keyboard in the tile. A hostile library in a file is cleaned, drawn
 //      as text and asks for nothing. At 390 px it is a sheet with 44 px
 //      targets, and a tap inserts and gets out of the way.
 //
@@ -138,7 +139,9 @@
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
 //   AJ. in libpanel.ts: insert without store.change (push and announce) ->
 //      AJ goes red (no undo step); drop the preventDefault from the canvas's
-//      dragover -> AJ goes red (nothing is dropped). On origin/main (no
+//      dragover -> AJ goes red (nothing is dropped); repaint the grid on a
+//      rename, or blur the name on Enter -> AJ goes red (the keyboard is
+//      dropped). On origin/main (no
 //      library) its first row is red and the rest is not run.
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -1965,6 +1968,23 @@ try {
     await p.click('.d-lib-undo .d-btn')
     await frames(p)
     ok(gone.length === 0 && (await lib('mine')).length === 1, 'a deleted item can be taken back from the panel')
+
+    // a rename keeps the keyboard: Tab goes on to the tile's next control and
+    // Enter to its picture, never to nowhere (a repaint took the field away)
+    await p.click('.d-lib-tile .d-lib-name')
+    await p.keyboard.press('End')
+    await p.keyboard.type(' 2')
+    await p.keyboard.press('Tab')
+    await frames(p)
+    const tabbed = await p.evaluate(() => { const a = document.activeElement; return { inTile: !!a?.closest('.d-lib-tile'), name: a?.classList.contains('d-lib-name'), kept: window.bento.library.entries('mine')[0][1].name } })
+    await p.click('.d-lib-tile .d-lib-name')
+    await p.keyboard.press('End')
+    await p.keyboard.type('3')
+    await p.keyboard.press('Enter')
+    await frames(p)
+    const entered = await p.evaluate(() => ({ pic: document.activeElement?.classList.contains('d-lib-pic'), kept: window.bento.library.entries('mine')[0][1].name }))
+    ok(tabbed.inTile && !tabbed.name && tabbed.kept === `${HOSTILE} 2`, `a rename is kept and Tab goes on to the tile's next control (${JSON.stringify(tabbed)})`)
+    ok(entered.pic && entered.kept === `${HOSTILE} 23`, `Enter keeps a rename and leaves the keyboard on the tile's picture (${JSON.stringify(entered)})`)
 
     // a hostile library in a file: cleaned, drawn as text, no element, no request
     const evil = JSON.parse(await p.evaluate(() => window.bento.serialize()))
