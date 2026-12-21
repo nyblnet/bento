@@ -43,9 +43,25 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true })
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
+  await run()
+} catch (e) {
+  // A wait that never resolves is a FAILED ROW, not a crash: on a build
+  // without the palette the first ⇧⌘P times out here, and that must read as
+  // red (scripts/lib/red-on-base.mjs), not as "proves nothing".
+  ok(false, `stopped: ${String(e?.message ?? e).split('\n')[0]}`)
+} finally {
+  await browser.close()
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+if (failures) process.exit(1)
+
+async function run() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1 })
   await context.route(/^https?:/, (r) => r.abort())
   const page = await context.newPage()
+  // every wait is on a state the palette reaches in well under a second
+  page.setDefaultTimeout(5000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => d.dismiss())
@@ -290,9 +306,4 @@ try {
 
   ok(errors.length === 0, `no runtime errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
   await context.close()
-} finally {
-  await browser.close()
 }
-
-console.log(`\n${checks - failures}/${checks} checks passed`)
-if (failures) process.exit(1)
