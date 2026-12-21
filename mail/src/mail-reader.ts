@@ -52,6 +52,8 @@ export interface ReaderEnv {
   folderName(f: Folder): string;
   /** the folder being looked at, '' when it is a label or a search */
   currentFolderId(): string;
+  /** open only the newest message, unread or not (Answer Reply later) */
+  newestOnly?: boolean;
 }
 
 export interface Reader {
@@ -411,7 +413,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
         expanded.clear();
         plain.clear();
         // open what has not been read, and always the newest
-        for (const it of next) if (!it.msg.flags.seen && !it.msg.flags.draft) expanded.add(it.msg.id);
+        if (!env.newestOnly) for (const it of next) if (!it.msg.flags.seen && !it.msg.flags.draft) expanded.add(it.msg.id);
         if (next.length) expanded.add(next[next.length - 1].msg.id);
         focusedId = next.length ? next[next.length - 1].msg.id : '';
       } else {

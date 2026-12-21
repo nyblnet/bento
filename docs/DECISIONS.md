@@ -18701,3 +18701,22 @@ and its mutant rig.
   no undo restores a snooze whose time has passed. Clearing the "back" marker on open uses it too.
 - **Keys.** `h` snooze, `b` remind me if no reply, `l` Reply later (on and off). Search `is:snoozed` (snoozed or
   waiting on a reply) and `is:later`.
+
+## 2026-12-21 — bento/mail: Answer Reply later answers by draft, in one step with the flag (unreleased)
+
+- **What it is.** `Shift+L` (or Answer all at the top of the Reply later list) opens one screen with every
+  Reply later conversation, in the order they were set aside, the newest message of each (shown by the
+  ordinary reader, history folded) above a reply box. It is a snapshot taken on opening: a conversation
+  answered there stays on the screen, marked, so the progress line counts up. Answered is read from the
+  file (no live message keeps `later`), never remembered, so Undo reopens it.
+- **Answer and clear is one commit.** The reply is kept as a draft through `drafts.ts`, the composer's own
+  path, and `later` is cleared on every message of the conversation in the same `Store.commit`: one ⌘Z takes
+  back both. No new field in the file. With a send path present, sending would replace the draft; until
+  then it is a draft. "Clear without replying" clears the flag only.
+- **Keys.** Inside the screen, Tab/⇧Tab move between reply boxes, j/k between conversations when no box has
+  focus, ⌘↵ answers, Esc in a box goes to its conversation and Esc again leaves (asking first when a reply
+  written there is unsaved). The mail view reports itself busy while the screen is open, so list keys
+  (e, #, s...) cannot act on the hidden list.
+- **Rendering.** Message bodies go only through `createReader` (sanitizer and sealed frame), drawn lazily
+  as each conversation nears the view, so a stack of a hundred opens at once.
+

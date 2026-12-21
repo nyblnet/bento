@@ -35,13 +35,14 @@ import { parseQuery, matches, bodyText, type Query } from './search.ts';
 import {
   icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
-import { createReader, showSource, type MessageAction } from './mail-reader.ts';
+import { createReader, showSource, type MessageAction, type ReaderEnv } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
 import { readMailFiles } from './mail-import.ts';
 import { buildMbox, exportedFolders } from './mail-export.ts';
 import type { Command } from './commands.ts';
 import { inboxRows, snoozedRows, laterRows, onMove } from './snooze.ts';
 import { mountSnooze, snoozeMarks, sideIcon } from './mail-snooze.ts';
+import { mountAnswer, answerButton } from './answer.ts';
 
 export { registerMessageCard } from './mail-reader.ts';
 export type { MessageCard } from './mail-reader.ts';
@@ -194,7 +195,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   toFolders.classList.add('mv-narrow-only');
   const listTitle = el('h2', 'mv-list-title');
   const listCount = el('span', 'mv-list-count');
-  listHead.append(toFolders, listTitle, listCount);
+  // Answer Reply later (answer.ts): shown at the top of the Reply later list
+  const answerOpen = answerButton(() => answering.open());
+  listHead.append(toFolders, listTitle, listCount, answerOpen);
   const rowsBox = el('div', 'mv-rows');
   rowsBox.setAttribute('role', 'listbox');
   rowsBox.tabIndex = -1;
@@ -208,7 +211,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const replyBar = el('div', 'mv-replybar');
   readPane.append(toolbar, scroller, emptyRead);
 
-  const reader = createReader({
+  const readerEnv: Omit<ReaderEnv, 'act'> = {
     ctx, parse,
     fromCount: (a) => senderIndex().count.get(a) ?? 0,
     nameTwin: (name, addr) => {
@@ -218,11 +221,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       return '';
     },
     me: () => myAddress()?.addr ?? '',
-    act: (what, item) => messageAction(what, item),
     mailto: (href) => openComposer(ctx, mailtoDraft(href)),
     folderName,
     currentFolderId: () => currentFolder()?.id ?? '',
-  }, scroller);
+  };
+  const reader = createReader({ ...readerEnv, act: (what, item) => messageAction(what, item) }, scroller);
   scroller.append(readHead, reader.root, replyBar);
 
   // ───────────────────────────────────────────────────────────── sidebar
@@ -497,6 +500,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     else if (sel.kind === 'snoozed') listTitle.textContent = t('Snoozed');
     else if (sel.kind === 'later') listTitle.textContent = t('Reply later');
     else listTitle.textContent = f ? folderName(f) : t('Mail');
+    answerOpen.hidden = !!query || sel.kind !== 'later' || !rows.length;
     listCount.textContent = rows.length === 1 ? t('1 conversation') : t('{n} conversations', { n: count(rows.length) });
     rowsBox.replaceChildren();
     if (!rows.length) {
@@ -957,6 +961,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
 
   // Snooze, Remind me and Reply later (mail-snooze.ts): what is due comes back now and on a timer.
   const snoozing = mountSnooze({ ctx, index: () => index, target, me: () => myAddress()?.addr ?? '', leave: (th) => { if (currentFolder()?.role === 'inbox') stepPast(th); } });
+  const answering = mountAnswer({ ctx, host: view, threads: () => index.threads, parse, reader: readerEnv, act: (what, item) => messageAction(what, item) });
   buildToolbar();
   refresh();
   snoozing.check();
@@ -979,6 +984,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     mail('mail.reply-all', 'write', () => t('Reply all'), ['a'], () => actOnFocused('replyAll')),
     mail('mail.forward', 'write', () => t('Forward'), ['f'], () => actOnFocused('forward')),
     ...snoozing.commands,
+    ...answering.commands,
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
@@ -1000,11 +1006,13 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       tz = ctx.viewerTz();
       renderList(true);
     },
+    busy: () => answering.isOpen(),
     key(e) {
       if (overlayOpen()) {
         if (e.key === 'Escape') return closeTop();
         return false;
       }
+      if (answering.isOpen()) return answering.key(e);
       switch (e.key) {
         // the arrow keys scroll an open conversation; j and k always move
         case 'ArrowDown': if (openMsg) return false; moveCursor(1); return true;

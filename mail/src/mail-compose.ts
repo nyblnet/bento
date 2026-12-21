@@ -15,8 +15,8 @@
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
-import type { Folder, StoredMessage } from './model.ts';
-import { uid } from './model.ts';
+import type { StoredMessage } from './model.ts';
+import { storeDraft } from './drafts.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
@@ -184,17 +184,6 @@ export function mailtoDraft(href: string): Draft {
 
 // ─────────────────────────────────────────────────────────── the composer
 
-function draftsFolder(folders: Folder[]): Folder {
-  let f = folders.find((x) => x.role === 'drafts');
-  if (!f) {
-    let id = 'f-drafts';
-    while (folders.some((x) => x.id === id)) id = uid('f');
-    f = { id, name: 'Drafts', role: 'drafts', messages: [] };
-    folders.push(f);
-  }
-  return f;
-}
-
 export function openComposer(ctx: AppContext, init: Draft): void {
   const me = myAddress();
   if (!me) { askFrom(() => openComposer(ctx, init)); return; }
@@ -254,19 +243,7 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   const saveDraft = () => {
     const raw = source();
     const sum = summarize(raw);
-    ctx.store.commit((doc) => {
-      if (init.draftId) {
-        for (const f of doc.folders) {
-          const m = f.messages.find((x) => x.id === init.draftId);
-          if (m) { m.raw = raw; m.sum = sum; m.added = Date.now(); return; }
-        }
-      }
-      const taken = new Set<string>();
-      for (const f of doc.folders) for (const m of f.messages) taken.add(m.id);
-      let id = uid('m');
-      while (taken.has(id)) id = uid('m');
-      draftsFolder(doc.folders).messages.push({ id, raw, sum, flags: { seen: true, draft: true }, labels: [], added: Date.now() });
-    }, t('Save draft'));
+    ctx.store.commit((doc) => { storeDraft(doc, raw, sum, Date.now(), init.draftId); }, t('Save draft'));
     ctx.toast(t('Saved to Drafts'));
   };
 

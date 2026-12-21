@@ -78,6 +78,9 @@ Three rules the format is built on:
   time parser ("tomorrow 9am", "in 3 days", "dec 24") in the viewer's zone, the
   presets, and when a conversation comes back. Pure. `src/mail-snooze.ts` is its
   picker, markers and keys (`h`, `b`, `l`).
+- `src/answer.ts`: Answer Reply later (`Shift+L`), every Reply later conversation
+  on one screen with a reply box each; its rules are in `src/answer-core.ts`
+  (pure), and a draft from it or the composer is kept by `src/drafts.ts`.
 - `src/main.ts`: boot order (configure, capture the pristine shell, theme, read,
   parse), save wiring, and the `window.bento` scripting surface
   (`doc`, `store`, `save()`, `serialize()`, `loadDoc(json)`, `i18n`).
