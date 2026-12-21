@@ -18,7 +18,9 @@
 //     is on write none;
 //   · a crash (an edit, then the tab closed without saving) offers the edit
 //     back on reopen, and Restore puts it back; Discard deletes the copy;
-//   · Remove password saves the file plain again;
+//   · Remove password saves the file plain again; until a save of it
+//     succeeds the file is still encrypted, so still no plaintext copy;
+//   · a recovery write IndexedDB never answers does not stop the copies;
 //   · a file that is not readable is still refused, and an identity-sealed
 //     envelope is refused rather than asked a password it cannot have.
 // Every request outside the rig's own server is aborted and counted.
@@ -214,11 +216,21 @@ try {
 
   // ── removing it
   H('File ▸ Remove password')
+  // The first try's save is cancelled (a file picker the person closes), so
+  // the file on disk is still encrypted: it is still a protected mailbox.
+  await p.evaluate(() => { window.showSaveFilePicker = async () => { throw new DOMException('The user aborted a request.', 'AbortError') } })
   await fileMenu(p)
   await p.click('.mv-menu-item:has-text("Remove password")')
   await p.click('.mv-dialog button:has-text("Remove password")')
+  await p.waitForFunction(() => !document.querySelector('.m-alert').hidden)
+  await rename(p, `${TITLE} removal unsaved`)
+  await p.waitForTimeout(2600)
+  ok(p.downloads.length === 0 && (await recoveryFor(p, docId)).length === 0,
+    'a removal whose save was cancelled leaves the file encrypted, and an edit still writes no plaintext copy')
+  await p.evaluate(() => { delete window.showSaveFilePicker })
+  await p.keyboard.press('ControlOrMeta+s')
   const open2 = await saved(p, 1)
-  ok(block(open2).includes(`${TITLE} round trip`) && !block(open2).includes('bento/enc'), 'it saves the file plain again')
+  ok(block(open2).includes(`${TITLE} removal unsaved`) && !block(open2).includes('bento/enc'), 'saving then writes the file plain')
   await rename(p, 'Unprotected again')
   await p.waitForTimeout(2600)
   ok((await recoveryFor(p, docId)).length === 1, 'and recovery copies are written again')
@@ -253,6 +265,36 @@ try {
     const alertText = await q.locator('.m-alert-text').textContent()
     ok(/not set/.test(alertText) && !alertText.includes(PASS), `the password is not set, and it says why (${JSON.stringify(alertText)})`)
     ok(q.downloads.length === 0 && (await fileMenu(q)).includes('Set password…'), 'nothing is saved, and nothing claims the mailbox is protected')
+    await q.close({ runBeforeUnload: false })
+  }
+
+  // ── a write IndexedDB never answers (what Chromium does with a value over
+  // its ~130 MB limit: the transaction aborts and the request fires nothing)
+  H('a recovery write that never answers')
+  {
+    const q = await context.newPage()
+    q.setDefaultTimeout(8000)
+    q.on('pageerror', (e) => errors.push(`hung: ${e.message}`))
+    await q.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put
+      let first = true
+      IDBObjectStore.prototype.put = function (...a) {
+        if (this.name !== 'recovery' || !first) return put.apply(this, a)
+        first = false
+        this.transaction.abort()
+        return {}                     // a request whose handlers never run
+      }
+    })
+    await q.goto(BASE + '/plain.html')
+    await q.waitForFunction(() => window.bento?.doc && document.querySelector('.m-bar'))
+    await q.keyboard.press('Escape')
+    await rename(q, 'After a write that never answered')
+    let landed = false
+    for (let i = 0; i < 40 && !landed; i++) {
+      await q.waitForTimeout(500)
+      landed = (await recoveryFor(q, docId)).some((r) => r.includes('After a write that never answered'))
+    }
+    ok(landed, 'the copy is made again rather than waited on for the rest of the session')
     await q.close({ runBeforeUnload: false })
   }
 

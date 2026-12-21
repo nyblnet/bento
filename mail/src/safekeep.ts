@@ -13,13 +13,16 @@
 // sealDocument, DECISIONS 2026-11-30); a clear that fails is reported and the
 // password is not set.
 //
-// RECOVERY. After edits, debounced, ONE copy of the document goes to the
+// RECOVERY. After edits, debounced and paced by what the last copy cost
+// (recoverygate.ts copyDelay: a large mailbox is not frozen every few
+// messages), ONE copy of the document goes to the
 // kernel's per-app IndexedDB store (autosave.ts putRecovery) under its docId,
 // made from what outgoing() returns, like every other way out: a copy that
 // would carry a sign-in token is not written. On open, a copy that differs
 // from the file is offered in a banner (Restore / Discard), through the gate
 // in recoverygate.ts. A protected document keeps NO plaintext copy: nothing is
-// written while the body is sealed, and opening or protecting one deletes the
+// written while the body is sealed, nor after Remove password until the plain
+// file has been saved, and opening or protecting one deletes the
 // copies an earlier, unprotected session left. There is no version timeline:
 // a mailbox can be hundreds of megabytes, and twenty of them in the browser
 // would cost more than they give before there is a screen to browse them.
@@ -34,7 +37,7 @@ import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, recov
 import { parseDoc, type MailDoc } from './model.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { sealDocument, unsealDocument } from './cache.ts';
-import { gateRecovery } from './recoverygate.ts';
+import { gateRecovery, copyDelay } from './recoverygate.ts';
 import { el } from './chrome.ts';
 import { openDialog, confirmDialog } from './mail-ui.ts';
 import { t } from './i18n.ts';
@@ -102,8 +105,6 @@ export interface Safekeeping {
   saved(result: string, current: boolean): void;
 }
 
-const AUTOSAVE_MS = 2000;
-
 /**
  * Wire recovery and the password commands into a running app. `save` writes
  * the file and resolves with the kernel's result ('saved', 'cancelled', …).
@@ -111,27 +112,48 @@ const AUTOSAVE_MS = 2000;
 export function mountSafekeeping(ctx: AppContext, save: () => Promise<string>): Safekeeping {
   const { store, chrome } = ctx;
   let pending = false;
+  // The password was removed, but the file on disk is still encrypted until a
+  // save of it succeeds: until then it is still a protected document, so no
+  // plaintext copy is written, and the cache's marker stays.
+  let removing = false;
 
   // ── recovery copies
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing = false, again = false;
+  // What the last copy cost and when it ended, to pace the next (copyDelay).
+  let lastCost = 0, lastEnd = 0;
   const putCopy = async (): Promise<void> => {
     if (writing) { again = true; return; }
     // Sealed: no plaintext copy, ever (the kernel refuses too, as a backstop).
-    if (isBodySealed() || !store.dirty) return;
+    if (isBodySealed() || removing || !store.dirty) return;
+    const start = performance.now();
     let copy: MailDoc;
     try { copy = outgoing('doc', store.doc); }
     catch (e) { if (e instanceof HeldTokenError) return; throw e; }
     writing = true;
-    try { await putRecovery(copy); } finally { writing = false; }
-    if (again) { again = false; void putCopy(); }
+    let stored = false, syncCost = 0;
+    try {
+      const put = putRecovery(copy);         // serializes before it returns
+      syncCost = performance.now() - start;
+      // A write IndexedDB refuses at commit (Chromium's ~130 MB value limit)
+      // can leave the kernel's promise unanswered: give up waiting rather than
+      // stop making copies for the rest of the session.
+      let wait: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<false>((r) => { wait = setTimeout(() => r(false), Math.max(5000, 10 * syncCost)); });
+      try { stored = await Promise.race([put, late]); } finally { clearTimeout(wait); }
+    } catch { /* best effort: tried again below or on the next edit */ } finally { writing = false; }
+    lastEnd = performance.now();
+    // Pace by what the page paid: the whole write when it landed, only the
+    // part that held the page when it did not (time spent waiting is free).
+    lastCost = stored ? lastEnd - start : syncCost;
+    if (again || !stored) { again = false; schedule(); }
   };
-  store.on((_doc, why) => {
-    if (why === 'saved') return;
+  const schedule = () => {
     clearTimeout(timer);
-    if (isBodySealed()) return;
-    timer = setTimeout(() => { void putCopy(); }, AUTOSAVE_MS);
-  });
+    if (isBodySealed() || removing) return;
+    timer = setTimeout(() => { void putCopy(); }, copyDelay(lastCost, performance.now() - lastEnd));
+  };
+  store.on((_doc, why) => { if (why !== 'saved') schedule(); });
   void pruneOld();
   void offerRecovery(ctx);
 
@@ -155,6 +177,7 @@ export function mountSafekeeping(ctx: AppContext, save: () => Promise<string>): 
       return;
     }
     clearTimeout(timer);
+    removing = false;
     setEncryptionPassword(pass);
     await purgeCopies(docId);
     pending = true;
@@ -165,7 +188,8 @@ export function mountSafekeeping(ctx: AppContext, save: () => Promise<string>): 
   const removePassword = () => void (async () => {
     setEncryptionPassword(null);
     pending = true;
-    try { await unsealDocument(store.doc.docId); } catch { /* the marker only keeps the cache in memory: safe to leave */ }
+    removing = true;            // until the plain file is saved (saved(), below)
+    clearTimeout(timer);
     await writeSealed(t('Password removed. The saved file is no longer encrypted.'));
   })();
 
@@ -186,7 +210,15 @@ export function mountSafekeeping(ctx: AppContext, save: () => Promise<string>): 
   return {
     pending: () => pending,
     saved(result, current) {
-      if (result === 'saved' || result === 'saved-as' || result === 'downloaded') pending = false;
+      if (result === 'saved' || result === 'saved-as' || result === 'downloaded') {
+        pending = false;
+        if (removing && !isEncryptionActive()) {
+          // the file is plain now: the cache may keep this mailbox again
+          removing = false;
+          void unsealDocument(store.doc.docId).catch(() => { /* the marker only keeps the cache in memory: safe to leave */ });
+          if (store.dirty) schedule();
+        }
+      }
       // Only when the file holds what is on screen: otherwise the copy is the
       // one place the newer edit lives.
       if ((result === 'saved' || result === 'saved-as') && current) void clearRecovery(store.doc.docId);

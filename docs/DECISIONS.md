@@ -18697,5 +18697,14 @@ and its mutant rig.
 - **Identity-sealed envelopes (`kdf: 'hkdf-kdoc'`) are refused**, not asked a
   password: mail has no identity unlock, and a gate that can never open would
   read as a wrong password.
+- **Copies are paced by their cost** (`recoverygate.ts copyDelay`): never
+  sooner than 2 s after an edit nor than twenty times the last copy's cost
+  after it, so copies take at most 5% of the time. Reading a message marks it
+  read, which is an edit: a 180 MB mailbox paused about a second every few
+  messages. A write the kernel never answers (Chromium aborts values over about
+  130 MB without firing the request's handlers) is given up on after
+  max(5 s, 10 x its cost) instead of stopping copies for the session.
+- **Remove password is not unprotected until the plain file is saved.** Until
+  then no plaintext copy is written and the cache's sealed marker stays.
 - Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
   `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.

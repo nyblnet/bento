@@ -101,10 +101,13 @@ catalogs, and no starter content beyond the empty mailbox.
 - **Crash recovery** (`src/safekeep.ts`): after edits, one copy of the
   mailbox is kept in this browser's IndexedDB under its docId, made by
   `outgoing()` like any save. Reopening the file offers it back (Restore /
-  Discard) once it passes `src/recoverygate.ts`. A password-protected mailbox
-  keeps no copy: protecting or opening one deletes what an earlier session
-  left. No version timeline: twenty copies of a large mailbox cost more than
-  they give.
+  Discard) once it passes `src/recoverygate.ts`. Copies are paced by what the
+  last one cost (at most a twentieth of the time), so a large mailbox is not
+  frozen every few messages. Chromium stores no value over about 130 MB, so a
+  mailbox larger than that has no copy. A password-protected mailbox keeps no
+  copy: protecting or opening one deletes what an earlier session left, and
+  after Remove password none is written until the plain file is saved. No
+  version timeline: twenty copies of a large mailbox cost more than they give.
 - **Password** (File ▸ Set password…): the saved file's block is a `bento/enc`
   envelope, opened behind a password gate. Turning it on waits for the mail
   cache's clear and reports one that fails instead of setting it. The password

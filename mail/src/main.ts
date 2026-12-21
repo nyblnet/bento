@@ -53,7 +53,7 @@ if (envelope && envelope.kdf === undefined) {
   });
 } else if (envelope) {
   // sealed to a person's identity (a key, not a password): nothing here opens it
-  refuse('this mailbox is sealed to a person, and bento/mail cannot open a sealed document yet', 'sealed');
+  refuse(t('This mailbox is sealed to a person’s key, not a password, and bento/mail cannot open it yet.'), 'sealed');
 } else {
   const parsed = parseDoc(embedded);
   if (parsed.ok) {
@@ -79,9 +79,9 @@ function refuse(detail: string, err: string): never {
     if (style) node.style.cssText = style;
     card.append(node);
   };
-  line('h1', 'This file could not be opened', 'font-size:20px');
+  line('h1', t('This file could not be opened'), 'font-size:20px');
   line('p', detail);
-  line('p', 'Nothing has been changed. Close this tab rather than saving over it.', 'color:#8d95a3');
+  line('p', t('Nothing has been changed. Close this tab rather than saving over it.'), 'color:#8d95a3');
   document.body.replaceChildren(card);
   // A neutral title: a file this refuses may be sealed, so the title is the
   // app's name whatever the shell says.

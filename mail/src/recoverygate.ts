@@ -18,6 +18,12 @@
 //     never the copy's;
 //   · a copy that reads as exactly the open document is not offered at all.
 //
+// And how often a copy is made (copyDelay): a copy is the whole mailbox, run
+// through outgoing() and written, so on a large one it costs the page a
+// noticeable pause. Copies are paced so making them takes at most a twentieth
+// of the time: never sooner than AUTOSAVE_MS after the last edit, and never
+// sooner than twenty times the last copy's cost after that copy ended.
+//
 // Pure: no DOM, so the rig runs it under node.
 
 import { parseDoc, forFile, type MailDoc } from './model.ts';
@@ -27,6 +33,21 @@ import { keepLiveIdentity } from '../../kernel/src/docfields.ts';
  *  any mailbox a file can carry comfortably, but bounded: a foreign entry must
  *  not make opening a mailbox parse a gigabyte. */
 export const MAX_RECOVERY_CHARS = 256 * 1024 * 1024;
+
+/** The quiet time after the last edit before a copy is made. */
+export const AUTOSAVE_MS = 2000;
+/** Making copies may take at most 1 / COPY_DUTY of the time. */
+export const COPY_DUTY = 20;
+
+/**
+ * How long to wait, from now, before making the next copy. `costMs` is what
+ * the last copy took (0 before the first), `sinceMs` how long ago it ended.
+ */
+export function copyDelay(costMs: number, sinceMs: number): number {
+  const cost = Number.isFinite(costMs) && costMs > 0 ? costMs : 0;
+  const since = Number.isFinite(sinceMs) && sinceMs > 0 ? sinceMs : 0;
+  return Math.max(AUTOSAVE_MS, cost * COPY_DUTY - since);
+}
 
 export type RecoveryRefusal = 'size' | 'read' | 'other' | 'same';
 export type GatedRecovery = { ok: true; doc: MailDoc } | { ok: false; why: RecoveryRefusal };
