@@ -18757,3 +18757,34 @@ Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
   marked TRANSP:OPAQUE. Working hours 09:00 to 17:00, Monday to Friday, as wall times in the viewer's zone;
   today counts only while some of it is ahead; slots under 30 minutes are not offered. The result is plain
   text inserted into the message body; nothing about the calendar is attached or sent elsewhere.
+
+## 2026-12-21 — bento/mail: crash recovery and the password envelope (provisional, recommended; unreleased)
+
+- **Recovery is one copy, no timeline.** mail keeps the kernel's single
+  recovery snapshot per docId (autosave.ts putRecovery, 2 s after the last
+  edit) and no version history: a mailbox can be hundreds of megabytes, and
+  twenty copies in IndexedDB with no screen to browse them cost more than they
+  give. A version timeline needs its own design (size-capped, or a delta).
+- **The copy is a way out.** It is made from what `outgoing('doc', …)`
+  returns, like a save; a copy that would carry a held token is not written.
+  On open it passes `mail/src/recoverygate.ts` (bounded, parseDoc, this docId,
+  identity from the open file) and is offered only when it differs.
+- **Sealed means no plaintext beside the file.** While a password is held no
+  copy is written or offered, and protecting or opening a protected mailbox
+  deletes this docId's copies and versions. Turning a password on awaits
+  `cache.sealDocument()` first; if that rejects the password is NOT set and
+  the person is told (DECISIONS 2026-11-30).
+- **Identity-sealed envelopes (`kdf: 'hkdf-kdoc'`) are refused**, not asked a
+  password: mail has no identity unlock, and a gate that can never open would
+  read as a wrong password.
+- **Copies are paced by their cost** (`recoverygate.ts copyDelay`): never
+  sooner than 2 s after an edit nor than twenty times the last copy's cost
+  after it, so copies take at most 5% of the time. Reading a message marks it
+  read, which is an edit: a 180 MB mailbox paused about a second every few
+  messages. A write the kernel never answers (Chromium aborts values over about
+  130 MB without firing the request's handlers) is given up on after
+  max(5 s, 10 x its cost) instead of stopping copies for the session.
+- **Remove password is not unprotected until the plain file is saved.** Until
+  then no plaintext copy is written and the cache's sealed marker stays.
+- Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
+  `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.

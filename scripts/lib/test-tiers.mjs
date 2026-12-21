@@ -80,6 +80,7 @@ export const ENTRIES = [
   { rig: 'test-mail-outgoing-browser.mjs', tier: 'full', why: 'two engines; every way out of mail driven by hand. The exact check itself is in test-mail-grants.ts (fast)' },
   { rig: 'test-mail-invite-browser.mjs', tier: 'full', why: 'two engines; the card clicked by hand. The rules are in test-mail-invite.ts (fast)' },
   { rig: 'test-mail-quickadd.ts', tier: 'fast', why: 'pure node rows, well under a second: the quick-add parser and the availability slots, reached by any change to them' },
+  { rig: 'test-mail-save-browser.mjs', tier: 'full', why: 'the built shell reopened a dozen times with a 2.6 s wait for each autosave and a 600k-round PBKDF2 per seal and unlock, and a 5 s wait on a write that never answers: about 32 s here. The recovery gate itself is in test-mail-model.ts (fast)' },
   { rig: 'test-mail-sanitize-browser.mjs', tier: 'full', why: 'about 17 s here: one page per attack, more than a hundred, so a load cannot be hidden by the next' },
   { rig: 'test-mail-trackers.ts', tier: 'fast', why: 'pure node, well under a second: which images are trackers and how List-Unsubscribe is read, the rules every reader row rests on' },
 

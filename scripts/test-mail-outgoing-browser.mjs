@@ -14,8 +14,9 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
-//   yet; scripts/test-mail-grants.ts fails when a new way out appears.
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment; and the crash-recovery copy in
+//   IndexedDB. A password save is a save (the same path). There is no clipboard
+//   copy yet; scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
 // unsaved, and the place is named and the token is not. Also: JSON escapes and
@@ -256,6 +257,30 @@ try {
     return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.m-alert')
   })
   ok(onTop, 'and the message is really on top of the open draft, not behind it')
+  await p.close()
+
+  H('the crash-recovery copy')
+  p = await start(false)
+  await hold(p)
+  const copies = () => p.evaluate(() => new Promise((resolve) => {
+    const rq = indexedDB.open('bento-mail-autosave')
+    rq.onerror = () => resolve([])
+    rq.onsuccess = () => {
+      const db = rq.result
+      if (!db.objectStoreNames.contains('recovery')) { db.close(); resolve([]); return }
+      const g = db.transaction('recovery', 'readonly').objectStore('recovery').getAll()
+      g.onsuccess = () => { db.close(); resolve(g.result.filter((r) => r.docId === window.bento.doc.docId).map((r) => r.json)) }
+      g.onerror = () => { db.close(); resolve([]) }
+    }
+  }))
+  await plant(p, 'title')
+  await p.waitForTimeout(2600)
+  const heldCopies = await copies()
+  ok(heldCopies.length === 0 && await p.evaluate(() => window.bento.store.dirty), 'an edit that put a held token in the document writes no recovery copy')
+  await p.evaluate(() => window.bento.store.commit((d) => { d.title = 'Clean copy' }))
+  await p.waitForTimeout(2600)
+  const clean = await copies()
+  ok(clean.length === 1 && clean[0].includes('Clean copy') && !PIECES.some((x) => clean[0].includes(x)), 'control: with the token taken out, the next edit writes one, without it')
   await p.close()
 
   H('ordinary mail is never stopped')
