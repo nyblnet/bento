@@ -367,15 +367,17 @@ export function mountResults(root: HTMLElement, o: ResultsOpts): Unmount {
       out.push(h('p', 'fm-res-dim', t('Every response here is marked as a test, so there is nothing to summarise.')))
       return out
     }
+    // each response graded once, for the average and the right rates alike
+    const graded = doc.quiz?.on ? rs.map(scoreOf) : []
     if (doc.quiz?.on) {
-      const scores = rs.map(scoreOf).filter((x): x is { got: number; max: number } => !!x)
+      const scores = graded.filter((x): x is { got: number; max: number } => !!x)
       if (scores.length) {
         const got = scores.reduce((a, x) => a + x.got, 0) / scores.length
         const max = scores.reduce((a, x) => Math.max(a, x.max), 0)
         out.push(h('p', 'fm-res-score', t('Average score: {got} of {max}', { got: fmt(got), max: fmt(max) })))
       }
     }
-    const rates = doc.quiz?.on ? rightRates(rs.map(scoreOf)) : undefined
+    const rates = doc.quiz?.on ? rightRates(graded) : undefined
     const missed = rates ? mostMissed(doc, rates) : null
     if (missed) out.push(missed)
     for (const s of summarize(doc)) out.push(summarySection(s, rates))

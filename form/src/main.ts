@@ -886,7 +886,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       const s = scoreAnswers(store.doc, r.answers)
       if (!s) return
       const at = Number.isFinite(r.at) ? new Date(r.at) : null
-      const stamp = at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}` : r.rid.slice(-6)
+      const stamp = at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}${String(at.getSeconds()).padStart(2, '0')}` : r.rid.slice(-6)
       downloadFile(scoreReportHtml(store.doc, r, s), `${fileBase(store.doc.title)} score report ${stamp}.html`)
     },
   }

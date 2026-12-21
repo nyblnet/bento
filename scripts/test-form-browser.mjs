@@ -1273,13 +1273,35 @@ try {
     ok(practice.sum.right === 'false' && practice.sum.mark === '\u2717' && practice.sum.word === 'Wrong' && practice.sum.given === '5'
       && practice.sum.want === '4' && practice.sum.fb === 'Count again.',
     `a wrong answer: a mark and the word "Wrong", the answer given, the right answer, and the wrong-answer feedback (${JSON.stringify(practice.sum)})`)
-    ok(practice.markup === 0 && practice.pwned === null && practice.wide <= 390,
+    ok(practice.items === 2 && practice.markup === 0 && practice.pwned === null && practice.wide <= 390,
       `markup in the feedback is inert text, and the review fits a 390px phone (${JSON.stringify({ markup: practice.markup, pwned: practice.pwned, wide: practice.wide })})`)
     if (process.env.FORM_SHOTS && practice.items) {
       await phone.locator('[data-quiz-review]').scrollIntoViewIfNeeded()
       await phone.screenshot({ path: join(process.env.FORM_SHOTS, 'quizfeedback-practice-phone.png'), fullPage: true })
     }
     await phone.close()
+
+    // a practice collector: one screen, many people. The score may show; the
+    // question by question review (answers, right answers) never stays on it.
+    const pcolFile = join(tmp, 'quiz-practice-collector.bento.html')
+    writeFileSync(pcolFile, await qo.evaluate(() => window.bento.serializeCollector()))
+    const pcol = await qctx.newPage()
+    watch(pcol, 'quiz practice collector')
+    await pcol.goto(pathToFileURL(pcolFile).href)
+    await pcol.waitForFunction(() => window.bento?.mode === 'collector')
+    await pcol.locator('[data-item="qz-name"] input').fill('Kiosk-Person')
+    await pcol.locator('[data-item="qz-cap"] label', { hasText: 'Lyon' }).click()
+    await pcol.locator('[data-item="qz-sum"] input').fill('4')
+    await pcol.locator('[data-fill] button[type="submit"]').click()
+    await pcol.waitForSelector('[data-next-person]', { timeout: 5000 }).catch(() => {})
+    const kiosk = await pcol.evaluate(() => ({
+      done: !!document.querySelector('[data-next-person]'),
+      review: document.querySelectorAll('[data-quiz-review], .fm-quiz-item').length,
+      leak: ['Paris is the capital', 'Kiosk-Person', 'Lyon'].filter((s) => document.querySelector('.fm-fill-done')?.textContent.includes(s)),
+    }))
+    ok(kiosk.done && kiosk.review === 0 && kiosk.leak.length === 0,
+      `a practice quiz's collector shows no question by question review for the next person to read (${JSON.stringify(kiosk)})`)
+    await pcol.close()
 
     // graded: neither the key nor the feedback leaves; two people answer
     await qo.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.quiz.feedback = false; return window.bento.loadDoc(d) })
