@@ -30,11 +30,7 @@
 //      and in sequence when they would not fit.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  LAYOUT, COLUMN, MAX_COLUMNS, MIN_SHARE, shares, writeShares, widthPct, dragGap, insertLayout, columnsFromBlock,
-  layoutSpot, sideAim, canSideDrop, sideDrop, moveNear, canMoveNear, dissolve, addColumn, fillColumn, evenOut,
-  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd,
-} from '../spaces/src/columns.ts'
+import { pathToFileURL } from 'node:url'
 import { SPEC, MENU_SPECS, mdLayout } from '../spaces/src/blocks.ts'
 import { insertItems, unplacedTypes } from '../spaces/src/inserts.ts'
 import { canOutdent, indentTarget } from '../spaces/src/nesting.ts'
@@ -45,6 +41,7 @@ import { Store } from '../spaces/src/store.ts'
 import { parseDoc, effectiveParents, defaultTheme, type Block, type Page, type SpacesDoc } from '../spaces/src/model.ts'
 import { SyncEngine } from '../kernel/src/sync/crdt.ts'
 import { SPACES_SHAPE } from '../spaces/src/sync/crdt.ts'
+import type * as Columns from '../spaces/src/columns.ts'
 
 // the runner runs every rig from the repository root (bundled rigs live in a
 // temporary directory, so import.meta.url would point there)
@@ -90,11 +87,6 @@ function wellFormed(blocks: Block[]): string | null {
   return null
 }
 
-// the instrument first: a checker that cannot fail proves nothing
-ok(!!wellFormed([p('a', { id: 'q' }), p('b', { parent: 'q' }), p('c'), p('d', { parent: 'q' })]), 'wellFormed flags a child that is not inside its parent\'s span')
-ok(!!wellFormed([b(COLUMN, { id: 'lonely' })]) && !!wellFormed([b(LAYOUT, { id: 'o' }), b(COLUMN, { id: 'oc', parent: 'o' }), b(LAYOUT, { parent: 'oc' })]),
-  'wellFormed flags a column outside a layout, and a layout inside a column')
-
 // ---------------------------------------------------------------------------
 console.log('\nthe registry: two container types, one of them never offered alone')
 {
@@ -104,13 +96,27 @@ console.log('\nthe registry: two container types, one of them never offered alon
   ok(!unplacedTypes().length, 'every listed type is placed in an insert family', unplacedTypes())
   const keys = insertItems().filter((i) => i.type === 'columns').map((i) => i.key)
   ok(keys.join() === 'columns:2,columns:3,columns:4', '/ and the bar offer 2, 3 and 4 columns', keys)
-  ok(countFromKey('columns:3') === 3 && countFromKey('columns:9') === MAX_COLUMNS && countFromKey('columns') === 2,
-    'the count is read back from the key, and clamped to 2…5')
 }
+
+// columns.ts is loaded at RUN time, from the checkout, after the registry rows
+// above have printed: so a build without the feature reports those rows red
+// instead of failing to bundle with nothing printed.
+const {
+  LAYOUT, COLUMN, MAX_COLUMNS, MIN_SHARE, shares, writeShares, widthPct, dragGap, insertLayout, columnsFromBlock,
+  layoutSpot, sideAim, canSideDrop, sideDrop, moveNear, canMoveNear, dissolve, addColumn, fillColumn, evenOut,
+  removeLayout, removeColumn, backspaceAt, columnsOf, countFromKey, spanEnd,
+} = await import(pathToFileURL(join(root, 'spaces/src/columns.ts')).href) as typeof Columns
+
+// the instrument first: a checker that cannot fail proves nothing
+ok(!!wellFormed([p('a', { id: 'q' }), p('b', { parent: 'q' }), p('c'), p('d', { parent: 'q' })]), 'wellFormed flags a child that is not inside its parent\'s span')
+ok(!!wellFormed([b(COLUMN, { id: 'lonely' })]) && !!wellFormed([b(LAYOUT, { id: 'o' }), b(COLUMN, { id: 'oc', parent: 'o' }), b(LAYOUT, { parent: 'oc' })]),
+  'wellFormed flags a column outside a layout, and a layout inside a column')
 
 // ---------------------------------------------------------------------------
 console.log('\nmaking a layout')
 {
+  ok(countFromKey('columns:3') === 3 && countFromKey('columns:9') === MAX_COLUMNS && countFromKey('columns') === 2,
+    'the count the / menu asks for is read back from its key, and clamped to 2…5')
   const blocks = [p('a'), p('b')]
   const built = insertLayout(blocks, 3, 1, undefined)
   ok(columnsOf(blocks, built.layout).length === 3 && built.firsts.length === 3, 'insertLayout: three columns, each with a first line to type in')
