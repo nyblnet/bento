@@ -28,6 +28,7 @@ import {
   togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { labelVoice, wireVoice } from './voice.ts'
 import type { Store } from './store.ts'
 import {
   me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
@@ -478,6 +479,7 @@ export class View {
       clip.title = t('Attach files (up to {max} each)', { max: sizeText(MAX_FILE_BYTES) })
       clip.setAttribute('aria-label', t('Attach files'))
     }
+    labelVoice()
   }
 
   // ───────────────────────────────────────────────────────────── attaching
@@ -499,6 +501,13 @@ export class View {
     clip.onclick = () => pick.click()
     pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files) }
     form.prepend(clip, pick)
+    // the microphone: a recording is sent as a file of this composer (voice.ts)
+    wireVoice(form, {
+      attach: async (file) => { const n = this.pend.get(input)?.length ?? 0; await this.addFiles(input, [file]); return (this.pend.get(input)?.length ?? 0) > n },
+      send: () => form.requestSubmit(),
+      say: (text) => this.status(text),
+      canWrite: () => !this.store.readOnly,
+    })
     // a pasted picture is attached; pasted TEXT stays text, even when the
     // clipboard also holds a picture of it (a spreadsheet's cells do)
     input.addEventListener('paste', (e) => {

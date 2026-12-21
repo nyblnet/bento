@@ -19,3 +19,9 @@ from every earlier version, and unknown fields are preserved. Versions follow
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.
+
+- Voice messages: a microphone button in each composer records up to five
+  minutes (clock and level meter; the button again sends, Esc or × discards)
+  and sends the recording as an ordinary file. Audio files whose first bytes
+  are webm, ogg, m4a, mp3 or wav get an inline player (play/pause, scrubber,
+  duration, 1×/1.5×/2×); video and SVG stay download-only. No format change.

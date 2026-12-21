@@ -13,6 +13,11 @@
 //     URL made of our own bytes under the type we sniffed. An SVG is a
 //     document that can carry script and reach out to the network, so it is
 //     offered as a file like any other;
+//   · AUDIO is played (webm, ogg, m4a, mp3, wav, by their first bytes:
+//     audioType in audio.ts), in an <audio> element from a blob: URL typed
+//     audio/* the same way. An <audio> element only decodes sound; the URL is
+//     never navigated to, framed or linked (audio.ts says why that is safe).
+//     Video stays a download;
 //   · everything else is a row with ONE action, Download. The download is a
 //     blob of type application/octet-stream behind an <a download>: the tab
 //     never navigates to the bytes, no window is opened on them, and a browser
@@ -28,6 +33,8 @@
 // Names and titles are a peer's text: textContent, like everything in talk.
 
 import { t } from './i18n.ts'
+import { audioType } from './audio.ts'
+import { dropPlayer, voicePlayer } from './voice.ts'
 import { embeddedDocBlock } from '../../kernel/src/save.ts'
 import {
   assetBytes, assetKey, bytesToAsset, cleanMime, fileRefusal, safeFileName, shownFileName,
@@ -123,17 +130,19 @@ export function download(name: string, bytes: Uint8Array): void {
 // One decode and one blob: URL per pool entry, for as long as the entry holds
 // the same bytes. `uri` is the pool's own string, so a peer that rewrites a
 // key gets a new decode, never the old picture.
-interface Held { uri: unknown; bytes: Uint8Array | null; image: string | null; url: string; info?: { name: string; is: BentoInfo | null } }
+interface Held { uri: unknown; bytes: Uint8Array | null; image: string | null; audio: string | null; url: string; info?: { name: string; is: BentoInfo | null } }
 const held = new Map<string, Held>()
 
 function hold(doc: TalkDoc, key: string): Held {
   const uri = doc.assets && Object.hasOwn(doc.assets, key) ? doc.assets[key] : undefined
   let h = held.get(key)
   if (h && h.uri === uri) return h
-  if (h?.url) URL.revokeObjectURL(h.url)
+  if (h?.url) { dropPlayer(h.url); URL.revokeObjectURL(h.url) }
   const bytes = assetBytes(doc, key)
   const image = bytes ? imageType(bytes) : null
-  h = { uri, bytes, image, url: bytes && image ? URL.createObjectURL(new Blob([bytes as BlobPart], { type: image })) : '' }
+  const audio = bytes && !image ? audioType(bytes) : null
+  const type = image ?? audio
+  h = { uri, bytes, image, audio, url: bytes && type ? URL.createObjectURL(new Blob([bytes as BlobPart], { type })) : '' }
   held.set(key, h)
   return h
 }
@@ -142,7 +151,7 @@ function hold(doc: TalkDoc, key: string): Held {
 export function sweepFiles(doc: TalkDoc): void {
   for (const [key, h] of held) {
     if (doc.assets && Object.hasOwn(doc.assets, key) && doc.assets[key] === h.uri) continue
-    if (h.url) URL.revokeObjectURL(h.url)
+    if (h.url) { dropPlayer(h.url); URL.revokeObjectURL(h.url) }
     held.delete(key)
   }
 }
@@ -167,6 +176,10 @@ export function fileList(doc: TalkDoc, files: FileRef[], zoom: (url: string, nam
       continue
     }
     const save = (): void => download(f.name, bytes)
+    if (h.url && h.audio) {
+      box.appendChild(voicePlayer(h.url, name, sizeText(bytes.length), save))
+      continue
+    }
     if (h.url) {
       const b = el('button', 'tk-thumb')
       b.type = 'button'

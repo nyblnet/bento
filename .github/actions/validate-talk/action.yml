@@ -73,3 +73,13 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk voice messages
+      # What is PLAYED is decided from a file's first bytes: each audio magic
+      # (webm by its EBML DocType, OGG, M4A brands, MP3, WAV) is accepted, and
+      # HTML, SVG, script, video-shaped MP4 and truncated headers are not,
+      # whatever the file is called (3,000 seeded buffers never throw). Plus
+      # the recorder's type order, the name a recording is sent as, and the
+      # player's clock and speeds.
+      shell: bento-step {0}
+      run: node scripts/test-talk-voice.ts
