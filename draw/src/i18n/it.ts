@@ -411,5 +411,4 @@ export const it: Catalog = {
   "Drag to resize; double-click to reset": "Trascina per ridimensionare; doppio clic per ripristinare",
   "Add a connected copy that way": "Aggiungi una copia collegata in quella direzione",
   "Go to the connected shape that way": "Vai alla forma collegata in quella direzione",
-  "Duplicate (⌘D)": "Duplica (⌘D)",
 }

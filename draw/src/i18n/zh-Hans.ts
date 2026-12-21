@@ -411,5 +411,4 @@ export const zhHans: Catalog = {
   "Drag to resize; double-click to reset": "拖动调整大小；双击恢复",
   "Add a connected copy that way": "向该方向添加相连的副本",
   "Go to the connected shape that way": "转到该方向相连的形状",
-  "Duplicate (⌘D)": "创建副本 (⌘D)",
 }

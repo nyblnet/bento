@@ -112,7 +112,6 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Drag without the grid": ["グリッドを使わずにドラッグ","不对齐网格拖动","不對齊格線拖曳","Arrastrar sin la cuadrícula","Glisser sans la grille","Ohne Raster ziehen","Trascina senza la griglia","Arrastar sem a grade"],
   "Drawing canvas": ["図面のキャンバス","绘图画布","繪圖畫布","Lienzo de dibujo","Zone de dessin","Zeichenfläche","Area di disegno","Área de desenho"],
   "Duplicate": ["複製","创建副本","建立副本","Duplicar","Dupliquer","Duplizieren","Duplica","Duplicar"],
-  "Duplicate (⌘D)": ["複製 (⌘D)","创建副本 (⌘D)","建立副本 (⌘D)","Duplicar (⌘D)","Dupliquer (⌘D)","Duplizieren (⌘D)","Duplica (⌘D)","Duplicar (⌘D)"],
   "Edit": ["編集","编辑","編輯","Edición","Édition","Bearbeiten","Modifica","Editar"],
   "Edit text": ["テキストを編集","编辑文字","編輯文字","Editar el texto","Modifier le texte","Text bearbeiten","Modifica il testo","Editar o texto"],
   "Edited": ["編集済み","已编辑","已編輯","Editado","Modifié","Bearbeitet","Modificato","Editado"],

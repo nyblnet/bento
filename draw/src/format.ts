@@ -24,6 +24,7 @@ import { isEdge, isShape, type Item, type RouteKind, type Shape, type Tip } from
 import { STICKY_COLORS, kindOf, lookOf } from './kinds.ts'
 import { msg } from './msg.ts'
 import { t } from './i18n.ts'
+import { withKey } from './commands.ts'
 import type { Store } from './store.ts'
 import type { Canvas } from './canvas.ts'
 
@@ -378,7 +379,7 @@ export function createFormat(deps: FormatDeps): Format {
     bar.append(
       tool(icons.front, t('Bring to front (])'), () => canvas.restackSelection('front')),
       tool(icons.back, t('Send to back ([)'), () => canvas.restackSelection('back')),
-      tool(icons.copy, t('Duplicate (⌘D)'), () => canvas.duplicateSelection()),
+      tool(icons.copy, withKey(t('Duplicate'), 'Mod+D'), () => canvas.duplicateSelection()),
       tool(icons.trash, t('Delete'), () => { canvas.deleteSelection(); canvas.root.focus() }),
     )
     a.append(bar)
