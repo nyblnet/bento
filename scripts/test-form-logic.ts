@@ -15,7 +15,7 @@
 //      it is removed.
 
 import { FORMAT, MAX_TEXT_ANSWER, OTHER_ID, type Answers, type FormDoc, type Item, type Page } from '../form/src/model.ts'
-import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone } from '../form/src/logic.ts'
+import { visibleIds, cleanAnswers, validate, score, lint, ratingMax, otherText, isTime, isEmail, isWebUrl, isPhone, pathOf, endingFor } from '../form/src/logic.ts'
 
 let checks = 0, failures = 0
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -456,6 +456,133 @@ H('new types: lint')
     { ...GRID, id: 'e' }, { ...RANK, id: 'f' },
     { id: 'h', type: 'yesno', label: 'x' }, { id: 'i', type: 'consent', label: '' },
   ])) === 'a:fewOptions b:fewOptions c:noRows d:fewOptions d:noRows i:noLabel', 'fewOptions for a ranking or a grid with under two options; noRows for a grid with none; noLabel for a consent with no statement')
+}
+
+H('branching: the path follows jumps and next, forward only')
+{
+  const YN = { id: 'own', type: 'yesno', label: 'Own a pet?' } as Item
+  const pages = (): Page[] => [
+    { id: 'p1', items: [YN], jumps: [{ if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'p3' }] },
+    { id: 'p2', items: [{ id: 'petName', type: 'text', label: 'Name', required: true }] },
+    { id: 'p3', items: [{ id: 'email', type: 'email', label: 'Email' }] },
+  ]
+  const d = form(pages())
+  ok(J(pathOf(d, {})) === '["p1","p2","p3"]', 'no jump holds: every page in order')
+  ok(J(pathOf(d, { own: 'yes' })) === '["p1","p2","p3"]', 'a jump whose condition fails falls through to the next page')
+  ok(J(pathOf(d, { own: 'no' })) === '["p1","p3"]', 'answering No jumps past page 2')
+  ok(!visibleIds(d, { own: 'no' }).has('p2') && !visibleIds(d, { own: 'no' }).has('petName'), 'a page off the path and its questions are hidden')
+  ok(J(cleanAnswers(d, { own: 'no', petName: 'Rex', email: 'a@b.co' })) === '{"own":"no","email":"a@b.co"}', 'an answer on a skipped page is dropped')
+  ok(codes(d, { own: 'no' }) === '', 'a required question on a skipped page does not block submit')
+  ok(codes(d, { own: 'yes' }) === 'petName:required', '…but blocks when its page is on the path')
+
+  const sub = form(pages().map((p) => (p.id === 'p1' ? { ...p, jumps: [{ if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'submit' }] } : p)))
+  ok(J(pathOf(sub, { own: 'no' })) === '["p1"]', "a jump to 'submit' ends the path")
+  const nx = form(pages().map((p) => (p.id === 'p1' ? { ...p, jumps: undefined, next: 'p3' } : p)))
+  ok(J(pathOf(nx, {})) === '["p1","p3"]', 'next sends every respondent to its page')
+  const nxs = form(pages().map((p) => (p.id === 'p2' ? { ...p, next: 'submit' } : p)))
+  ok(J(pathOf(nxs, { own: 'yes' })) === '["p1","p2"]', "next: 'submit' ends after its page")
+  const both = form(pages().map((p) => (p.id === 'p1' ? { ...p, next: 'p2' } : p)))
+  ok(J(pathOf(both, { own: 'no' })) === '["p1","p3"]' && J(pathOf(both, { own: 'yes' })) === '["p1","p2","p3"]', 'a matching jump wins over next')
+
+  const first = form([
+    { id: 'p1', items: [YN], jumps: [
+      { if: { all: [{ q: 'own', op: 'answered' }] }, to: 'p4' },
+      { if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'p3' },
+    ] },
+    { id: 'p2', items: [{ id: 'a', type: 'text', label: 'a' }] },
+    { id: 'p3', items: [{ id: 'b', type: 'text', label: 'b' }] },
+    { id: 'p4', items: [{ id: 'c', type: 'text', label: 'c' }] },
+  ])
+  ok(J(pathOf(first, { own: 'no' })) === '["p1","p4"]', 'the first jump that holds wins')
+
+  const bad = (to: string) => form([
+    { id: 'p1', items: [{ id: 'x', type: 'text', label: 'x' }] },
+    { id: 'p2', items: [YN], jumps: [{ if: {}, to }, { if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'p4' }], next: to },
+    { id: 'p3', items: [{ id: 'y', type: 'text', label: 'y' }] },
+    { id: 'p4', items: [{ id: 'z', type: 'text', label: 'z' }] },
+  ])
+  for (const [to, why] of [['p2', 'itself'], ['p1', 'an earlier page'], ['gone', 'a missing page']]) {
+    ok(J(pathOf(bad(to), { own: 'no' })) === '["p1","p2","p4"]' && J(pathOf(bad(to), { own: 'yes' })) === '["p1","p2","p3","p4"]',
+      `a jump and a next to ${why} are ignored and fall through: no loop`)
+  }
+
+  const gated = form([
+    { id: 'p1', items: [YN], jumps: [{ if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'p2' }] },
+    { id: 'p2', items: [{ id: 'a', type: 'text', label: 'a' }], showIf: { all: [{ q: 'own', op: 'is', v: 'yes' }] } },
+    { id: 'p3', items: [{ id: 'b', type: 'text', label: 'b' }] },
+  ])
+  ok(J(pathOf(gated, { own: 'no' })) === '["p1","p3"]', 'a destination whose own condition fails passes on to the next shown page')
+
+  const later = form([
+    { id: 'p1', items: [{ id: 'x', type: 'text', label: 'x' }], jumps: [{ if: { all: [{ q: 'late', op: 'empty' }] }, to: 'p3' }] },
+    { id: 'p2', items: [{ id: 'late', type: 'text', label: 'late' }] },
+    { id: 'p3', items: [] },
+  ])
+  ok(J(pathOf(later, { late: 'filled' })) === '["p1","p3"]', 'a jump condition on a later question reads it as unanswered')
+
+  const junk = form([
+    { id: 'p1', items: [YN], jumps: [null, 'p3', { to: 'p3' }, { if: 'yes', to: 'p3' }, { if: {}, to: 7 }] as never, next: 42 as never },
+    { id: 'p2', items: [] },
+  ])
+  ok(J(pathOf(junk, { own: 'no' })) === '["p1","p2"]', 'malformed jumps and next are ignored, never thrown on')
+  const quiz = form(pages().map((p) => (p.id === 'p2' ? { ...p, items: [{ id: 'petName', type: 'text', label: 'Name', correct: ['rex'] }] } : p)), { quiz: { on: true } })
+  ok(score(quiz, { own: 'no', petName: 'rex' })!.max === 0, 'a question on a skipped page is not scored')
+}
+
+H('branching: endings')
+{
+  const d = form([{ id: 'p1', items: [{ id: 'own', type: 'yesno', label: 'Own?' }] }, { id: 'p2', items: [{ id: 'n', type: 'number', label: 'n' }] }], {
+    endings: [
+      { id: 'e1', title: 'No pets', text: 'Thanks anyway', showIf: { all: [{ q: 'own', op: 'is', v: 'no' }] } },
+      { id: 'e2', text: 'Many', showIf: { all: [{ q: 'n', op: 'gt', v: 3 }] } },
+      { id: 'e3', text: 'Default' },
+    ],
+  })
+  ok(endingFor(d, { own: 'no' })?.id === 'e1', 'the first ending whose condition holds')
+  ok(endingFor(d, { own: 'yes', n: 5 })?.id === 'e2', 'a later ending when an earlier one does not hold')
+  ok(endingFor(d, { own: 'yes', n: 1 })?.id === 'e3', 'an ending with no condition always matches')
+  const none = form(d.pages, { endings: [{ id: 'e1', text: 'x', showIf: { all: [{ q: 'own', op: 'is', v: 'no' }] } }] })
+  ok(endingFor(none, { own: 'yes' }) === undefined && endingFor(form(d.pages), {}) === undefined, 'no ending matches: undefined (the confirmation message)')
+  const skipped = form([
+    { id: 'p1', items: [{ id: 'own', type: 'yesno', label: 'Own?' }], jumps: [{ if: { all: [{ q: 'own', op: 'is', v: 'no' }] }, to: 'submit' }] },
+    { id: 'p2', items: [{ id: 'n', type: 'number', label: 'n' }] },
+  ], { endings: [{ id: 'big', text: 'x', showIf: { all: [{ q: 'n', op: 'gt', v: 3 }] } }, { id: 'rest', text: 'y' }] })
+  ok(endingFor(skipped, { own: 'no', n: 9 })?.id === 'rest', 'an ending reads only answers on the path')
+  ok(endingFor(form(d.pages, { endings: 'nope' }), {}) === undefined && endingFor(form(d.pages, { endings: [null, { id: 'k' }, { id: 'ok', text: '' }] }), {})?.id === 'ok',
+    'malformed endings are skipped')
+}
+
+H('branching: lint')
+{
+  const tags = (d: FormDoc) => lint(d).map((l) => `${l.item ?? '-'}:${l.code}`).join(' ')
+  const q = (id: string): Item => ({ id, type: 'text', label: id })
+  ok(tags(form([
+    { id: 'p1', items: [q('a')], jumps: [{ if: { all: [{ q: 'a', op: 'answered' }] }, to: 'p3' }] },
+    { id: 'p2', items: [q('b')] },
+    { id: 'p3', items: [q('c')] },
+  ])) === '', 'a valid jump raises nothing')
+  ok(tags(form([
+    { id: 'p1', items: [q('a')], next: 'gone' },
+    { id: 'p2', items: [q('b')], jumps: [{ if: { all: [{ q: 'a', op: 'answered' }] }, to: 'p1' }] },
+  ])) === 'p1:flowMissing p2:flowBack', 'next to a missing page; a jump to an earlier page')
+  ok(tags(form([
+    { id: 'p1', items: [q('a')], jumps: [{ if: { all: [{ q: 'b', op: 'answered' }] }, to: 'p2' }, { if: { all: [{ q: 'zz', op: 'answered' }] }, to: 'p2' }] },
+    { id: 'p2', items: [q('b')] },
+  ])) === 'p1:flowCondLater p1:flowCondMissing', 'a jump condition on a question after the page, and on a missing one')
+  ok(tags(form([
+    { id: 'p1', items: [q('a')], next: 'p3' },
+    { id: 'p2', items: [q('b')] },
+    { id: 'p3', items: [q('c')] },
+  ])) === 'p2:pageUnreachable', 'a page every path skips is unreachable')
+  ok(tags(form([
+    { id: 'p1', items: [q('a')], next: 'p3' },
+    { id: 'p2', items: [q('b')] },
+    { id: 'p3', items: [q('c')], showIf: { all: [{ q: 'a', op: 'answered' }] } },
+    { id: 'p4', items: [q('d')] },
+  ])) === 'p2:pageUnreachable', 'a destination with a condition may pass on to the page after it (reachable)')
+  ok(tags(form([{ id: 'p1', items: [q('a')] }], {
+    endings: [{ id: 'e1', text: 'x', showIf: { all: [{ q: 'gone', op: 'answered' }] } }, { id: 'e2', text: 'y', showIf: { all: [{ q: 'a', op: 'answered' }] } }],
+  })) === 'e1:endingCondMissing', 'an ending condition on a missing question')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)

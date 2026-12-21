@@ -18677,3 +18677,30 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/form: branching (jumps, next) and endings are additive fields
+
+Owner: bento/form. Unreleased.
+
+- **Format (additive, version stays 1).** `Page.jumps?: Array<{ if: ShowIf, to: string }>`,
+  `Page.next?: string` and `FormDoc.endings?: Array<{ id, title?, text, showIf? }>` (at most
+  `MAX_JUMPS` = 50 per page and `MAX_ENDINGS` = 20). `to` and `next` are a page id or the reserved
+  `'submit'`, which always means Submit (a page that happens to carry that id is not renamed; it just
+  cannot be jumped to). An older build keeps all three as unknown fields; it ignores them when filling.
+- **The path only moves forward.** After a page, its jumps in order (the first whose `if` holds), then
+  `next`, then the next page. A destination that is not a LATER page (itself, earlier, missing) is
+  ignored and falls through to the next rule, so no loop can exist. A destination whose own `showIf`
+  fails passes on to the next shown page. Pages off the path are hidden exactly like a page whose
+  condition fails: their answers are dropped by `cleanAnswers`, not validated, not scored
+  (`form/src/logic.ts` `pathOf`, `endingFor`).
+- **parseDoc.** A `next` or `to` that is not `'submit'` or a safe id, a jump that is not an object with
+  an object `if`, `jumps` or `endings` that are not lists, and entries beyond the bounds are dropped and
+  reported. An ending's missing/duplicate id is renumbered by position (`end<n>`); a non-string text
+  becomes `''`; a bad title or `showIf` is dropped. A dangling or backward target is DATA, not damage:
+  kept, warned about by lint, ignored by logic.
+- **Revision.** `jumps` and `next` live on the pages, so they are inside `revisionText` (they decide
+  which questions a response could answer). `endings` are NOT: rewording what the respondent reads
+  after Submit must not mark every collected response as answering an earlier version.
+- **Copies.** Jumps, next and endings travel in the form and collector copies (respondents need them);
+  nothing about them is owner-only.
+

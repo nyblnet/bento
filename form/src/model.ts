@@ -140,10 +140,38 @@ export interface Item {
   [extra: string]: unknown
 }
 
+/** A logic jump: when `if` holds after the respondent finishes the page,
+ *  go to `to` (a LATER page's id, or 'submit'). Anything else is ignored. */
+export interface Jump {
+  if: ShowIf
+  to: string
+}
+
 export interface Page {
   id: string
   title?: string
   items: Item[]
+  showIf?: ShowIf
+  /** Branching: evaluated in order once the page is done; the first whose
+   *  `if` holds wins. A target that is not a later page is ignored. */
+  jumps?: Jump[]
+  /** Where to go when no jump matches: a later page id or 'submit'. Absent
+   *  (or not a later page) = the next page in order. */
+  next?: string
+  [extra: string]: unknown
+}
+
+/** The `to` / `next` value that ends the form. It always means Submit: a
+ *  page that happens to carry this id (none made here does) cannot be the
+ *  target of a jump, and is not renamed, so no existing file changes. */
+export const SUBMIT = 'submit'
+
+/** An ending: after Submit the first whose `showIf` holds replaces the
+ *  confirmation message. Absent `showIf` = always matches. */
+export interface Ending {
+  id: string
+  title?: string
+  text: string
   showIf?: ShowIf
   [extra: string]: unknown
 }
@@ -225,6 +253,8 @@ export interface FormDoc {
   readonly?: boolean
   template?: boolean
   policy?: string
+  /** Endings (respondent-visible; NOT in revisionText). */
+  endings?: Ending[]
   [extra: string]: unknown
 }
 
@@ -238,6 +268,9 @@ export const MAX_ITEMS = 500
 export const MAX_OPTIONS = 200
 export const MAX_LABEL = 2000
 export const MAX_TEXT_ANSWER = 20_000
+/** Jump rules one page may hold, and endings one form may hold. */
+export const MAX_JUMPS = 50
+export const MAX_ENDINGS = 20
 /** A sealed envelope's plaintext, before padding. An import refuses more. */
 export const MAX_RESPONSE_BYTES = 256 * 1024
 /** What one collector file holds: this many envelopes and this much JSON. */
@@ -399,6 +432,7 @@ export function parseDoc(text: string): ParseResult {
     })
   })
   if (count > MAX_ITEMS) return { ok: false, err: 'shape', detail: 'The form inside this file has too many questions to open.' }
+  readFlow(doc, repaired, claim)
 
   if (doc.responses !== undefined && !isObj(doc.responses)) { delete doc.responses; repaired.push('responses') }
   if (doc.collect !== undefined && (!isObj(doc.collect) || typeof doc.collect.pub !== 'string')) {
@@ -429,6 +463,43 @@ export function parseDoc(text: string): ParseResult {
     if (doc.collects !== undefined) { delete doc.collects; repaired.push('collects') }
   }
   return frozen ? { ok: true, doc, repaired, frozen } : { ok: true, doc, repaired }
+}
+
+/** A jump's or `next`'s destination as a value: 'submit' or a safe id.
+ *  Whether it names a LATER page is logic.ts's question, not the shape's. */
+const isTarget = (v: unknown): v is string => v === SUBMIT || isSafeId(v)
+
+/**
+ * Branching and endings, read like the rest: a destination that is not a
+ * destination, a jump that is not a jump, an ending that is not an ending is
+ * dropped (or, where the rest of it is usable, repaired) and reported. A
+ * target naming a page that is not there or not later is KEPT: it is a
+ * dangling reference the builder warns about (lint), and logic ignores it.
+ */
+function readFlow(doc: FormDoc, repaired: string[], claim: (want: unknown, fallback: string) => string): void {
+  doc.pages.forEach((page, pi) => {
+    const where = `page ${pi + 1}`
+    if (page.next !== undefined && !isTarget(page.next)) { delete page.next; repaired.push(`${where}: next`) }
+    if (page.jumps === undefined) return
+    if (!Array.isArray(page.jumps)) { delete page.jumps; repaired.push(`${where}: jumps`); return }
+    const was = page.jumps.length
+    page.jumps = (page.jumps as unknown[]).filter((j): j is Jump => isObj(j) && isObj(j.if) && isTarget(j.to)).slice(0, MAX_JUMPS)
+    if (page.jumps.length !== was) repaired.push(`${where}: jumps: ${was - page.jumps.length} dropped`)
+  })
+  if (doc.endings === undefined) return
+  if (!Array.isArray(doc.endings)) { delete doc.endings; repaired.push('endings'); return }
+  const was = doc.endings.length
+  const kept = (doc.endings as unknown[]).filter(isObj).slice(0, MAX_ENDINGS) as unknown as Ending[]
+  if (kept.length !== was) repaired.push(`endings: ${was - kept.length} dropped`)
+  kept.forEach((e, ei) => {
+    const where = `ending ${ei + 1}`
+    const id = claim(e.id, `end${ei + 1}`)
+    if (id !== e.id) { e.id = id; repaired.push(`${where}: id`) }
+    if (typeof e.text !== 'string') { e.text = ''; repaired.push(`${where}: text`) }
+    if (e.title !== undefined && typeof e.title !== 'string') { delete e.title; repaired.push(`${where}: title`) }
+    if (e.showIf !== undefined && !isObj(e.showIf)) { delete e.showIf; repaired.push(`${where}: showIf`) }
+  })
+  doc.endings = kept
 }
 
 // ───────────────────────────────────────────────────────────────── copies
@@ -507,7 +578,10 @@ const canonical = (v: unknown): string => {
 
 /** What the revision covers: the questions as BOTH copies hold them. The
  *  answer key is left out even when it travels, so turning feedback on or off
- *  does not orphan responses. */
+ *  does not orphan responses. Branching (`jumps`, `next`) lives on the pages
+ *  and so is covered: it decides which questions a response could answer.
+ *  `endings` are not: they are what the respondent reads after Submit, and
+ *  rewording one must not mark every response as from an earlier version. */
 export function revisionText(doc: FormDoc): string {
   const pages = doc.pages.map((p) => ({
     ...p,

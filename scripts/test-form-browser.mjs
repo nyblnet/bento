@@ -46,6 +46,10 @@
 //      nothing; and the moment the lock and the wait's timer meet, a permission
 //      prompt, a closed window and a browser with no locks.
 //  10. (with --collector) the language picker is off while a response is being sealed.
+//  12. branching and endings: the builder's rule, shortcut and ending editors
+//      driven by keyboard; a form copy answered at 390px where No jumps past
+//      page 2 (whose required question then blocks nothing), Back walks the
+//      path back, and the matching ending shows as text, kept across a redraw.
 //   8. the interface follows the READER's language and the file never learns
 //      it: German chrome and German errors with `bento-lang` set to de, a
 //      typed answer kept when the language is changed in the form copy's
@@ -1195,6 +1199,142 @@ try {
   ok(deSave.lang === 'de' && typeof deCopy.html === 'string' && tags(deCopy.html) === shellTags && !/\sdir=/.test(tags(deCopy.html))
     && langKeys.length === 0,
   `a form copy saved from a German window carries no lang or dir change and no locale (window lang "${deSave.lang}"; saved ${tags(deCopy.html)}; shell ${shellTags}; language keys in the document ${JSON.stringify(langKeys)})`)
+
+  // ---- 12. branching and endings: built by keyboard, answered along the path
+  {
+    const bo = await context.newPage()
+    watch(bo, 'branching owner')
+    await bo.goto(SHELL)
+    await bo.waitForFunction(() => window.bento?.doc)
+    await bo.waitForFunction(() => !!window.bento.doc.collect?.priv, null, { timeout: 5000 }).catch(() => {})
+    const loaded = await bo.evaluate(() => window.bento.loadDoc({
+      format: 'bento/form', version: 1, docId: '00000000-0000-4000-8000-0000000b4a4c', title: 'Pets',
+      collect: { ...window.bento.doc.collect },
+      pages: [
+        { id: 'b1', title: 'You', items: [{ id: 'b-own', type: 'yesno', label: 'Do you have a pet?', required: true }] },
+        { id: 'b2', title: 'Your pet', items: [{ id: 'b-name', type: 'text', label: 'Pet name', required: true }] },
+        { id: 'b3', title: 'Contact', items: [{ id: 'b-mail', type: 'email', label: 'Email' }] },
+      ],
+    }))
+    ok(loaded === true, 'loadDoc takes a three-page form')
+    const jumpsOf = (pi) => bo.evaluate((i) => JSON.stringify(window.bento.doc.pages[i].jumps ?? null), pi)
+    const focusedKey = () => bo.evaluate(() => document.activeElement?.dataset.k ?? '')
+    const k = (key) => bo.locator(`[data-k="${key}"]`)
+
+    // the shortcut on the yes/no question, by keyboard: one rule per answer
+    ok(await k('b-name|branch').count() === 0 && await k('b3|jump:add').count() === 0,
+      'a text question offers no answer shortcut, and the last page has no "After this page" editor')
+    await k('b-own|branch').focus()
+    await bo.keyboard.press('Enter')
+    ok(await jumpsOf(0) === JSON.stringify([
+      { if: { all: [{ q: 'b-own', op: 'is', v: 'yes' }] }, to: 'b2' },
+      { if: { all: [{ q: 'b-own', op: 'is', v: 'no' }] }, to: 'b2' },
+    ]) && await focusedKey() === 'b1|jump:0:to' && await k('b-own|branch').count() === 0,
+    `"Go to a page based on the answer" makes a rule per answer, focus on the first destination, and gives way to the rules (${await jumpsOf(0)}, focus ${await focusedKey()})`)
+    // the second rule (No) goes to page 3: arrow keys on its destination
+    await k('b1|jump:1:to').focus()
+    await bo.keyboard.press('ArrowDown')
+    ok(JSON.parse(await jumpsOf(0))[1]?.to === 'b3', `ArrowDown on a destination picks the next later page (${await jumpsOf(0)})`)
+    // the first rule (Yes -> page 2) is what happens anyway: remove it by keyboard
+    await k('b1|jump:0:del').focus()
+    await bo.keyboard.press('Enter')
+    ok(await jumpsOf(0) === JSON.stringify([{ if: { all: [{ q: 'b-own', op: 'is', v: 'no' }] }, to: 'b3' }]),
+      `Remove takes the rule out and leaves the other (${await jumpsOf(0)})`)
+    const rule = await bo.locator('[data-after="b1"] [role="group"]').first().evaluate((el) =>
+      [...el.querySelectorAll('select')].map((s) => s.options[s.selectedIndex]?.textContent).join(' | '))
+    ok(rule === '1. Do you have a pet? | is | No | Page 3: Contact', `the rule reads as it works (${rule})`)
+    // a rule from scratch on page 2, by keyboard
+    await k('b2|jump:add').focus()
+    await bo.keyboard.press('Enter')
+    ok(JSON.parse(await jumpsOf(1))?.length === 1 && await focusedKey() === 'b2|jump:0:q',
+      `Add rule adds one and focuses its question (${await jumpsOf(1)}, focus ${await focusedKey()})`)
+    await k('b2|jump:0:del').focus()
+    await bo.keyboard.press('Enter')
+    ok(await jumpsOf(1) === 'null' && await focusedKey() === 'b2|jump:add', 'removing the only rule leaves no jumps and focus on Add rule')
+    const flow = await bo.locator('.fm-flow-map').innerText().catch(() => '')
+    ok(/If Do you have a pet\? is No: Page 3: Contact/.test(flow) && /Otherwise: Page 2: Your pet/.test(flow),
+      `the flow overview says where each page goes (${JSON.stringify(flow)})`)
+
+    // an ending, by keyboard: title, text, and "show when" the answer is No
+    await k('form|ending:add').focus()
+    await bo.keyboard.press('Enter')
+    const eid = await bo.evaluate(() => window.bento.doc.endings?.[0]?.id ?? '')
+    ok(!!eid && await focusedKey() === `${eid}|label`, 'Add ending adds one and focuses its title')
+    await bo.keyboard.type('No pet, no problem')
+    await bo.keyboard.press('Tab')
+    await bo.keyboard.type('Thanks <b>anyway</b>!')
+    await k(`${eid}|cond:add`).focus()
+    await bo.keyboard.press('Enter')
+    ok(await focusedKey() === `${eid}|cond:0:q`, 'its condition starts on a question, focused')
+    await bo.keyboard.press('Home')
+    await k(`${eid}|cond:0:op`).focus()
+    await bo.keyboard.press('Home')
+    await k(`${eid}|cond:0:v`).focus()
+    await bo.keyboard.press('ArrowDown')
+    await bo.keyboard.press('ArrowDown')
+    const ending = await bo.evaluate(() => JSON.stringify(window.bento.doc.endings))
+    ok(ending === JSON.stringify([{ id: eid, text: 'Thanks <b>anyway</b>!', title: 'No pet, no problem', showIf: { all: [{ q: 'b-own', op: 'is', v: 'no' }] } }]),
+      `the ending holds its title, text and condition (${ending})`)
+    await k('form|ending:add').focus()
+    await bo.keyboard.press('Enter')
+    await bo.keyboard.type('Thanks, pet people')
+    ok(await bo.locator('.fm-build-lint').isHidden(), 'nothing to fix')
+
+    const file = join(tmp, 'pets-form.bento.html')
+    writeFileSync(file, await bo.evaluate(() => window.bento.serializeCopy()))
+    const copyDoc = await bo.evaluate(() => window.bento.respondentCopy())
+    ok(copyDoc.pages[0].jumps?.[0]?.to === 'b3' && copyDoc.endings?.length === 2, 'the form copy carries the jump and both endings')
+
+    // answered on a phone, along the path
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    phone.on('request', (r) => requests.push(r.url()))
+    await phone.route(/^https?:/, (r) => r.abort())
+    contexts.push(phone)
+    const fp = await phone.newPage()
+    watch(fp, 'branching form')
+    await fp.goto(pathToFileURL(file).href)
+    await fp.waitForFunction(() => window.bento?.doc)
+    const where = () => fp.evaluate(() => ({
+      heading: document.querySelector('.fm-fill-page')?.textContent ?? '',
+      progress: document.querySelector('.fm-fill-progress')?.textContent ?? '',
+      items: [...document.querySelectorAll('[data-fill] [data-item]')].map((e) => e.dataset.item).join(),
+    }))
+    ok(JSON.stringify(await where()) === JSON.stringify({ heading: 'You', progress: 'Page 1 of 3', items: 'b-own' }), 'page 1 of 3 to start')
+    await fp.locator('[data-item="b-own"] label', { hasText: 'Yes' }).click()
+    await fp.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    ok((await where()).items === 'b-name', 'Yes: Next goes to page 2')
+    await fp.locator('[data-fill] button', { hasText: /^Back$/ }).click()
+    await fp.locator('[data-item="b-own"] label', { hasText: 'No' }).click()
+    ok((await where()).progress === 'Page 1 of 2', 'answering No takes page 2 out of the count')
+    await fp.locator('[data-fill] button', { hasText: /^Next$/ }).click()
+    ok(JSON.stringify(await where()) === JSON.stringify({ heading: 'Contact', progress: 'Page 2 of 2', items: 'b-mail' }),
+      `No: Next jumps past page 2 to page 3 (${JSON.stringify(await where())})`)
+    await fp.locator('[data-fill] button', { hasText: /^Back$/ }).click()
+    ok((await where()).items === 'b-own' && await fp.locator('[data-item="b-own"] input[type="radio"]').nth(1).isChecked(), 'Back returns to page 1, the answer kept')
+    // by keyboard from here: focus Next, Enter, then submit
+    await fp.locator('[data-fill] button', { hasText: /^Next$/ }).focus()
+    await fp.keyboard.press('Enter')
+    ok((await where()).items === 'b-mail', 'Next by keyboard follows the jump too')
+    ok(await fp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll at 390px')
+    await fp.locator('[data-fill] button[type="submit"]').click()
+    await fp.waitForSelector('[data-response-code]', { state: 'attached', timeout: 5000 }).catch(() => {})
+    const done = await fp.evaluate(() => ({
+      title: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent,
+      text: document.querySelector('[data-ending]')?.textContent,
+      tags: document.querySelectorAll('.fm-fill-done b').length,
+      code: document.querySelector('[data-response-code]')?.value ?? '',
+    }))
+    ok(done.code !== '' && done.title === 'No pet, no problem' && done.text === 'Thanks <b>anyway</b>!' && done.tags === 0,
+      `the required question on the skipped page does not block Submit, and the matching ending shows, as text (${JSON.stringify({ ...done, code: !!done.code })})`)
+    // a redraw in another language keeps the ending
+    await fp.locator('select.fm-lang').selectOption('de')
+    await fp.waitForFunction(() => /Noch ein Schritt/.test(document.querySelector('.fm-fill-done')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
+    const kept = await fp.evaluate(() => ({ text: document.querySelector('[data-ending]')?.textContent, title: document.querySelector('.fm-fill-done .fm-fill-title')?.textContent, de: /Noch ein Schritt/.test(document.body.textContent ?? '') }))
+    ok(kept.de && kept.text === 'Thanks <b>anyway</b>!' && kept.title === 'No pet, no problem', `a change of language after Submit shows the same ending (${JSON.stringify(kept)})`)
+    const got = await bo.evaluate((c) => window.bento.importResponses([c]), done.code)
+    const csv = (await bo.evaluate(() => window.bento.toCSV())).split(/\r?\n/).filter(Boolean)
+    ok(got.added === 1 && csv.length === 2 && /,no,|,FALSE,/.test(csv[1]) && !/Rex/.test(csv[1]), `the owner file imports it (${csv[1]})`)
+  }
 
   // ---- and through all of it
   ok(errors.length === 0, `no page or console error in any window (${JSON.stringify(errors)})`)

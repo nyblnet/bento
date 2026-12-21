@@ -22,7 +22,7 @@
 import {
   FORMAT, ITEM_TYPES, MAX_OPTIONS, MAX_TEXT_ANSWER, OTHER_ID, VERSION, newItem, otherKey, isSafeId,
   MAX_SEALED, MAX_SEALED_BYTES, absorbSealed, holdsSealed, appendSealed, collectorCopy, duplicateAsNew, isOwnerFile, readSealed, sealedFull, sealingId,
-  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList,
+  parseDoc, respondentCopy, formRev, readAnswer, readResponse, acceptResponse, responseList, MAX_ENDINGS, MAX_JUMPS,
   type FormDoc, type Response,
 } from '../form/src/model.ts'
 import { starterDoc } from '../form/src/starter.ts'
@@ -475,6 +475,62 @@ H('a collector file handed back is read as text')
   const ver = (version: unknown) => { const x = readCollectorFile(page(block(esc({ ...c, version }))), real.docId); return x.ok && x.newer }
   ok(ver(VERSION) === false && ver(VERSION + 1) === true && ver(undefined) === true, 'a newer version, or none, is marked as not to be written over')
   ok(readCollectorFile(page(block(esc({ ...c, docId: 'anything-at-all' }))), real.docId).ok, 'the file\'s own docId is not what ties it to the form')
+}
+
+H('branching and endings: kept, repaired, reported, carried, revised')
+{
+  const JUMP = { if: { all: [{ q: 'q1', op: 'answered' }] }, to: 'p2', why: 'newer-key' }
+  const flow = (over: Record<string, unknown> = {}) => owner({
+    pages: [{ ...pages()[0], jumps: [JUMP], next: 'submit' }, pages()[1]],
+    endings: [{ id: 'e1', title: 'Thanks', text: 'Bye', showIf: { all: [{ q: 'q1', op: 'answered' }] }, mood: 'warm' }],
+    ...over,
+  })
+  const good = parseDoc(J(flow()))
+  ok(good.ok && good.repaired.length === 0, 'valid jumps, next and endings need no repair')
+  ok(good.ok && J(good.doc.pages[0].jumps) === J([JUMP]) && good.doc.pages[0].next === 'submit', 'valid jumps and next are kept, unknown keys too')
+  ok(good.ok && good.doc.endings?.[0].mood === 'warm' && good.doc.endings[0].title === 'Thanks', 'an ending keeps its fields and unknown keys')
+  const dangling = parseDoc(J(owner({ pages: [{ ...pages()[0], next: 'p9', jumps: [{ if: {}, to: 'p1' }] }, pages()[1]] })))
+  ok(dangling.ok && dangling.repaired.length === 0 && dangling.doc.pages[0].next === 'p9' && dangling.doc.pages[0].jumps?.length === 1,
+    'a dangling or backward target is data, not damage: kept (lint warns, logic ignores it)')
+
+  const bad = parseDoc(J(owner({
+    pages: [
+      { ...pages()[0], next: 'bad id!', jumps: [JUMP, null, { to: 'p2' }, { if: 'x', to: 'p2' }, { if: {}, to: 5 }, { if: {}, to: 'submit' }] },
+      { ...pages()[1], jumps: 'nope', next: 3 },
+    ],
+    endings: [{ id: 'e1', text: 5, title: 9, showIf: 'x' }, 'junk', { id: 'e1', text: 'dup' }, { text: 'no id' }],
+  })))
+  ok(bad.ok, 'malformed branching never refuses the file')
+  if (bad.ok) {
+    const d = bad.doc
+    ok(J(d.pages[0].jumps) === J([JUMP, { if: {}, to: 'submit' }]), 'jumps that are not jumps are dropped, the rest kept in order')
+    ok(d.pages[0].next === undefined && d.pages[1].next === undefined && d.pages[1].jumps === undefined, 'a next that is not a destination, and jumps that are not a list, are dropped')
+    ok(J(d.endings?.map((e) => [e.id, e.text, e.title ?? null, e.showIf ?? null])) === J([['e1', '', null, null], ['end2', 'dup', null, null], ['end3', 'no id', null, null]]),
+      'endings: junk dropped, a duplicate or missing id renumbered by position, a bad text, title or condition repaired')
+    ok(J(bad.repaired) === J(['page 1: next', 'page 1: jumps: 4 dropped', 'page 2: next', 'page 2: jumps', 'endings: 1 dropped',
+      'ending 1: text', 'ending 1: title', 'ending 1: showIf', 'ending 2: id', 'ending 3: id']), `every repair is reported (${bad.repaired.join(', ')})`)
+    const again = parseDoc(J(owner({ pages: [{ ...pages()[0], next: 'bad id!', jumps: [JUMP, null] }, pages()[1]], endings: [{ text: 'x' }] })))
+    const twice = parseDoc(J(owner({ pages: [{ ...pages()[0], next: 'bad id!', jumps: [JUMP, null] }, pages()[1]], endings: [{ text: 'x' }] })))
+    ok(again.ok && twice.ok && J(again.doc) === J(twice.doc), 'repairs are deterministic')
+  }
+  const notList = parseDoc(J(owner({ endings: { id: 'e1', text: 'x' } })))
+  ok(notList.ok && notList.doc.endings === undefined && notList.repaired.includes('endings'), 'endings that are not a list are dropped and reported')
+  const many = parseDoc(J(owner({
+    pages: [{ ...pages()[0], jumps: Array.from({ length: MAX_JUMPS + 5 }, () => JUMP) }, pages()[1]],
+    endings: Array.from({ length: MAX_ENDINGS + 3 }, (_, i) => ({ id: `e${i}`, text: 't' })),
+  })))
+  ok(many.ok && many.doc.pages[0].jumps?.length === MAX_JUMPS && many.doc.endings?.length === MAX_ENDINGS &&
+    many.repaired.includes('page 1: jumps: 5 dropped') && many.repaired.includes('endings: 3 dropped'), 'jumps and endings are bounded, and the cut is reported')
+
+  const copy = respondentCopy(flow())!
+  ok(J(copy.pages[0].jumps) === J([JUMP]) && copy.pages[0].next === 'submit' && J(copy.endings) === J(flow().endings), 'the form copy carries the jumps, next and endings')
+  ok(J(collectorCopy(flow())!.endings) === J(flow().endings), 'and so does a collector copy')
+
+  const rev = await formRev(owner())
+  ok(await formRev(flow({ pages: pages() })) === rev, 'endings are NOT part of the revision: rewording an ending orphans no response')
+  ok(await formRev(owner({ pages: [{ ...pages()[0], jumps: [JUMP] }, pages()[1]] })) !== rev, 'a jump is part of it')
+  ok(await formRev(owner({ pages: [{ ...pages()[0], next: 'submit' }, pages()[1]] })) !== rev, 'a next is part of it')
+  ok(await formRev(respondentCopy(flow())!) === await formRev(flow()), 'owner file and form copy agree with branching and endings')
 }
 
 console.log(`\n${checks - failures} passed${failures ? `, ${failures} FAILED` : ''}`)
