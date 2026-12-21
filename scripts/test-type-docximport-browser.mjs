@@ -134,9 +134,15 @@ try {
     target.dispatchEvent(ev)
     return ev.defaultPrevented
   }, { name, type, b64 })
-  const prevented = await drop('notes.txt', 'text/plain', Buffer.from('hello').toString('base64'))
+  // A file type no feature takes: this row asserts only what is the Word
+  // import's (no dialog, no replace) — other features (Markdown) may take
+  // their own drops, and that is not this rig's business.
+  const titleBefore = await pg.evaluate(() => window.bento.doc.title + '\n' + window.bento.doc.body.map((b) => b.text).join('\n'))
+  await drop('data.xyz', 'application/octet-stream', Buffer.from('hello').toString('base64'))
   await pg.waitForTimeout(300)
-  ok(prevented === false && await pg.locator('.t-docx').count() === 0, `a dropped .txt is not taken by the Word import (${prevented})`)
+  ok(await pg.locator('.t-docx').count() === 0 &&
+     await pg.evaluate(() => window.bento.doc.title + '\n' + window.bento.doc.body.map((b) => b.text).join('\n')) === titleBefore,
+     'a dropped non-.docx file is not taken by the Word import: no report, document unchanged')
   const took = await drop('Counter.docx', '', bytes.toString('base64'))   // empty MIME, as an OS may report
   await pg.waitForSelector('.t-docx', { timeout: 5000 })
   ok(took === true && await pg.evaluate(() => window.bento.doc.title) === 'Master Services Agreement', `a dropped .docx with an empty MIME type is allowed over and opens (${took})`)
