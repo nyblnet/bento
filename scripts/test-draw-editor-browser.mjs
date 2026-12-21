@@ -2728,6 +2728,30 @@ try {
       const menuOpen = () => p.evaluate(() => document.querySelectorAll('.d-ctx').length)
       const sel = () => p.evaluate(() => [...window.bento.store.selection])
       const cam = () => p.evaluate(() => ({ ...window.bento.canvas.cam }))
+      // Empty paper nearest `want`: the point itself when it is still paper.
+      // Integration (draw-format-panel, draw-find-minimap): the Format panel
+      // now takes the window's end edge and the minimap its lower corner, so
+      // the fixed points this section was written with can land on them.
+      const paperAt = (want) => p.evaluate((want) => {
+        const c = window.bento.canvas, root = c.root, r = root.getBoundingClientRect()
+        const shapes = window.bento.store.page.shapes.filter((s) => 'w' in s)
+        const free = (x, y) => {
+          if (x < r.left + 40 || x > r.right - 40 || y < r.top + 40 || y > r.bottom - 40) return false
+          for (const [dx, dy] of [[0, 0], [-140, -70], [-20, -10]]) {
+            const e = document.elementFromPoint(x + dx, y + dy)
+            if (!e || !root.contains(e) || e.closest('.d-item')) return false
+          }
+          const q = c.toPage(x, y), pad = 48 / c.cam.z
+          return !shapes.some((s) => q.x > s.x - pad && q.x < s.x + s.w + pad && q.y > s.y - pad && q.y < s.y + s.h + pad)
+        }
+        if (free(want.x, want.y)) return want
+        let best = null, bd = Infinity
+        for (let y = r.top + 40; y <= r.bottom - 40; y += 10) for (let x = r.left + 40; x <= r.right - 40; x += 10) {
+          const d = Math.hypot(x - want.x, y - want.y)
+          if (d < bd && free(x, y)) { best = { x, y }; bd = d }
+        }
+        return best ?? want
+      }, want)
       const clickRow = async (cmd) => {
         const r = await p.evaluate((cmd) => { const b = document.querySelector(`.d-ctx [data-cmd="${cmd}"]`); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 } }, cmd)
         if (!r) return false
@@ -2755,16 +2779,17 @@ try {
 
       // a right-drag pans and opens nothing
       const c0 = await cam()
-      await p.mouse.move(1200, 760)
+      const rd = await paperAt({ x: 1200, y: 760 })
+      await p.mouse.move(rd.x, rd.y)
       await p.mouse.down({ button: 'right' })
-      for (let i = 1; i <= 6; i++) await p.mouse.move(1200 - i * 20, 760 - i * 10)
+      for (let i = 1; i <= 6; i++) await p.mouse.move(rd.x - i * 20, rd.y - i * 10)
       await p.mouse.up({ button: 'right' })
       await frames(p)
       const c1 = await cam()
       ok(c1.x > c0.x + 50 && await menuOpen() === 0, `a right-drag pans the canvas and opens no menu (${c0.x} → ${c1.x})`)
 
       // on empty paper: the paper's menu, and Add here puts a shape where it was opened
-      const spot = { x: 1180, y: 720 }
+      const spot = await paperAt({ x: 1180, y: 720 })
       const page = await p.evaluate((s) => window.bento.canvas.toPage(s.x, s.y), spot)
       await p.mouse.click(spot.x, spot.y, { button: 'right' })
       await frames(p)
@@ -2904,7 +2929,7 @@ try {
       // the tool letters
       await p.keyboard.press('Escape')
       await p.keyboard.press('r')
-      const at = { x: 1150, y: 780 }
+      const at = await paperAt({ x: 1150, y: 780 })
       const where = await p.evaluate((s) => window.bento.canvas.toPage(s.x, s.y), at)
       await p.mouse.click(at.x, at.y)
       await frames(p)
@@ -4651,7 +4676,10 @@ try {
     await frames(p)
     await p.waitForTimeout(300)
     const scan = await p.evaluate(() => {
-      const all = [...document.querySelectorAll('.d-world *')]
+      // Integration (draw-collab-ui): the world also holds the presence layer,
+      // an empty div for other people's selections; it draws nothing from
+      // the file (section Xb holds it to that), so the scan is of the drawing
+      const all = [...document.querySelectorAll('.d-world *')].filter((n) => !n.closest('.d-peers'))
       return {
         nodes: document.querySelectorAll('.d-world .d-item').length,
         images: all.filter((n) => n.localName === 'image').length,
@@ -5175,7 +5203,11 @@ try {
       ok(pill.includes('Following Ana Example'), `and says so (${pill})`)
       await ana.evaluate(() => window.bento.canvas.setCamera({ x: 3400, y: 2400, z: 1 }))
       await ana.mouse.move(at.x, at.y)
-      const tracked = await until(ben, () => { const v = window.bento.canvas.viewBox(); return Math.abs(v.x + v.w / 2 - (3400 + 640)) < 120 })
+      // her view's middle, measured: 3400 plus half her canvas, which is no
+      // longer the whole window (integration: draw-format-panel's panel takes
+      // the end edge), so 3400 + 640 would hold only for a 1280 px canvas
+      const herMid = (await view(ana)).cx
+      const tracked = await until(ben, (mid) => { const v = window.bento.canvas.viewBox(); return Math.abs(v.x + v.w / 2 - mid) < 120 }, herMid)
       ok(tracked, 'when she moves her view, the follower\'s view goes with her')
       const bb = await ben.evaluate(() => window.bento.canvas.root.getBoundingClientRect())
       await ben.mouse.move(bb.x + 40, bb.y + 200)
@@ -5558,6 +5590,11 @@ try {
     await p.evaluate(() => { window.bento.add('rect', 400, 1000, 'undo me') })
     await p.evaluate(() => { window.bento.select(['s1']); window.bento.canvas.setCamera({ x: -123.5, y: 45.25, z: 0.83 }) })
     await frames(p)
+    // Integration (draw-sync): every write (bento.file() below) first writes
+    // the drawing's `collab` capability disarmed (live.ts beforeWrite). It is
+    // the copy's own capability, never content (docclass.ts), so the drawing
+    // is compared without it
+    const content = (j) => { const d = JSON.parse(j); delete d.collab; return JSON.stringify(d) }
     const before = await p.evaluate(() => ({ json: window.bento.serialize(), depth: window.bento.store.undoDepth, cam: { ...window.bento.canvas.cam }, page: window.bento.store.pageId, sel: [...window.bento.store.selection] }))
 
     await p.locator('.d-canvas').focus()
@@ -5650,7 +5687,7 @@ try {
     ok(near(dot2.x, dot.x, 0.5) && near(dot2.y, dot.y, 0.5), 'the dot stays where the pointer is while the board moves under it')
     const file = await p.evaluate(() => window.bento.file())
     const json = await p.evaluate(() => window.bento.serialize())
-    ok(json === before.json && !/dp-|laser/i.test(blockOf(file) ?? 'missing'), 'the laser and the talk are not in the drawing or the saved file')
+    ok(content(json) === content(before.json) && !/dp-|laser/i.test(blockOf(file) ?? 'missing'), 'the laser and the talk are not in the drawing or the saved file')
 
     await p.keyboard.press('Escape')
     await frames(p)
@@ -5662,7 +5699,7 @@ try {
     ok(after.on === null && !after.layer && after.bar > 0, 'Escape ends the talk and brings the chrome back')
     ok(isDeepStrictEqual(after.cam, before.cam) && after.page === before.page && isDeepStrictEqual(after.sel, before.sel),
       `and puts back the camera, page and selection exactly (${JSON.stringify([after.cam, after.page, after.sel])})`)
-    ok(after.focus && after.json === before.json && after.depth === before.depth, 'focus is on the canvas again, the drawing and its undo as they were')
+    ok(after.focus && content(after.json) === content(before.json) && after.depth === before.depth, 'focus is on the canvas again, the drawing and its undo as they were')
 
     // a page with no frames is one step, the whole page; pages cross by a cut
     await p.keyboard.press('End')
