@@ -159,6 +159,31 @@ type Node =
   /** An already-evaluated value, for a built-in handed to MAP as `SUM`. */
   | { k: 'val'; v: Cell | Vec }
 
+/**
+ * The functions that may be given an EMPTY argument — `SEQUENCE(3,,5)`,
+ * `TEXTSPLIT(A1,,";")`, `TAKE(A1:C9,,-1)`.
+ *
+ * Excel has TWO readings of an empty argument, and which one applies depends on
+ * the function. The dynamic-array functions read it as NOT GIVEN, so it takes
+ * the default: `SEQUENCE(3,,5)` has one column. The older functions read it as
+ * a blank — 0, "" or FALSE — which is NOT their default: `LEFT("abc",)` is ""
+ * (0 characters, where the default is 1), `MID("abc",,2)` is #VALUE! (start 0),
+ * `IFERROR(1/0,)` is 0, `INDEX(A1:C3,2,)` is the whole of row 2. dash's older
+ * functions read `a[i] ?? default`, so handing them an empty argument computed
+ * the default — a quiet wrong answer where Excel gives another.
+ *
+ * So an empty argument is ACCEPTED only here, where dash reads it exactly as
+ * Excel does (`given`, and IF's own rule that an empty branch is 0); anywhere
+ * else entry refuses it (`syntaxProblem`), an import keeps Excel's value
+ * (`emptyArgumentTo`), and evaluation is #VALUE! rather than a wrong number.
+ * A function joins this list when it reads its empty arguments as Excel does
+ * and the rig (test-dash-lambda.ts) holds it to that.
+ */
+export const EMPTY_ARG_OK: ReadonlySet<string> = new Set([
+  'IF', 'SEQUENCE', 'SORT', 'UNIQUE', 'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER',
+  'TAKE', 'DROP', 'EXPAND', 'TOCOL', 'TOROW', 'WRAPROWS', 'WRAPCOLS',
+])
+
 const PREC: Record<string, number> = {
   '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1,
   '&': 2, '+': 3, '-': 3, '*': 4, '/': 4, '^': 5,
@@ -286,7 +311,7 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
     if (tk.t === 'num' || tk.t === 'str') p++
     else if (tk.t === 'id') {
       p++
-      if (isP('(')) { p++; args() }
+      if (isP('(')) { p++; args(EMPTY_ARG_OK.has(String(tk.v).toUpperCase())) }
     } else if (tk.t === 'punc' && tk.v === '(') {
       p++
       expression()
@@ -294,17 +319,20 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
       else if (p >= toks.length) fail('unclosed')
       else fail('unexpected')
       // `(LAMBDA(x, x+1))(2)` — a group may be called like a function
-      while (isP('(')) { p++; args() }
+      while (isP('(')) { p++; args(true) }
     } else fail('unexpected')
     while (isOp('%')) p++
   }
   // An argument list after its `(`. An EMPTY argument is Excel's missing one
-  // (`SEQUENCE(3,,5)`), accepted as Excel accepts it; a list straight after a
+  // (`SEQUENCE(3,,5)`), accepted where dash reads it as Excel does
+  // (`EMPTY_ARG_OK`) and refused everywhere else; a list straight after a
   // closing `)` is a call ON that value — `LAMBDA(x, x+1)(2)`.
-  function args(): void {
+  function args(empties: boolean): void {
     if (isP(')')) { p++ } else {
       for (;;) {
-        if (!isP(',') && !isP(')')) {
+        if (isP(',') || isP(')')) {
+          if (!empties) fail('unexpected')
+        } else {
           if (p >= toks.length) fail('unclosed')
           expression()
         }
@@ -314,7 +342,7 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
         fail('unexpected')
       }
     }
-    while (isP('(')) { p++; args() }
+    while (isP('(')) { p++; args(true) }
   }
   function expression(): void {
     operand()
@@ -334,6 +362,35 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
   }
 }
 
+/**
+ * The first function in `src` given an empty argument it may not take
+ * (`EMPTY_ARG_OK`), or null. The .xlsx import asks, so `VLOOKUP(A1,B:C,2,)`
+ * keeps the value Excel computed rather than going live as #VALUE!.
+ */
+export function emptyArgumentTo(src: string): string | null {
+  // Read off the TOKENS, not the tree: a cell formula's `A2:B3` is not this
+  // grammar's until cellformula.ts binds it, and the tree of an unbound one
+  // stops at the `:`. A bracket's owner is the word before it (or none, for a
+  // group or a call ON a value, `LAMBDA(x,x)(1,)`, which may take empties).
+  const toks = lex(src, () => {})
+  const owners: Array<string | null> = []
+  for (let i = 0; i < toks.length; i++) {
+    const tk = toks[i]
+    if (tk.t !== 'punc') continue
+    const prev = toks[i - 1]
+    if (tk.v === '(') {
+      owners.push(prev?.t === 'id' ? String(prev.v).toUpperCase() : null)
+      continue
+    }
+    if (tk.v !== ',' && tk.v !== ')') continue
+    const owner = owners[owners.length - 1]
+    const emptyHere = prev?.t === 'punc' && (prev.v === ',' || (prev.v === '(' && tk.v === ','))
+    if (emptyHere && owner && !EMPTY_ARG_OK.has(owner)) return owner
+    if (tk.v === ')') owners.pop()
+  }
+  return null
+}
+
 /** Column names an expression depends on — the edges of the recalc graph. */
 export function dependencies(src: string): string[] {
   const out = new Set<string>()
@@ -343,14 +400,25 @@ export function dependencies(src: string): string[] {
     else if (n.k === 'bin') { walk(n.l, bound); walk(n.r, bound) }
     else if (n.k === 'neg') walk(n.e, bound)
     else if (n.k === 'invoke') { walk(n.fn, bound); n.args.forEach((a) => walk(a, bound)) }
-    else if (n.k === 'call' && (n.name === 'LET' || n.name === 'LAMBDA')) {
+    else if (n.k === 'call' && n.name === 'LAMBDA') {
       const inner = new Set(bound)
       n.args.forEach((a, i) => {
-        const last = i === n.args.length - 1
-        const isName = a.k === 'ref' && !last && (n.name === 'LAMBDA' || i % 2 === 0)
-        if (isName) inner.add((a as { name: string }).name.toLowerCase())
+        if (a.k === 'ref' && i < n.args.length - 1) inner.add(a.name.toLowerCase())
         else walk(a, inner)
       })
+    } else if (n.k === 'call' && n.name === 'LET') {
+      // In letScope's order: a name's VALUE is read before the name binds, so
+      // `LET(price, price*2, price)` reads the COLUMN price — an edge the
+      // recalc graph must have, or the column computes after the formula.
+      const inner = new Set(bound)
+      const last = n.args.length - 1
+      for (let i = 0; i < last; i += 2) {
+        const a = n.args[i]
+        if (i + 1 < last) walk(n.args[i + 1], inner)
+        if (a.k === 'ref') inner.add(a.name.toLowerCase())
+        else walk(a, inner)
+      }
+      if (last >= 0) walk(n.args[last], inner)
     } else if (n.k === 'call') n.args.forEach((a) => walk(a, bound))
   }
   walk(parse(src), new Set())
@@ -2458,6 +2526,10 @@ function helper(name: string, node: Node & { k: 'call' }, ctx: EvalCtx): Cell | 
 
 function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   const name = node.name
+  // An empty argument where dash would read it differently from Excel — see EMPTY_ARG_OK.
+  if (!EMPTY_ARG_OK.has(name) && node.args.some((a) => a.k === 'missing')) {
+    return ERR.value(`dash does not read an empty argument to ${name} yet`)
+  }
 
   // A LET name holding a LAMBDA is called by name — `LET(f, LAMBDA(x, x*2), f(4))`.
   const own = ctx.scope?.get(name.toLowerCase())
