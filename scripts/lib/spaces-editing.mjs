@@ -57,6 +57,13 @@ export const FIXTURE = {
         blocks: [{ id: `${id}s`, type: 'prop', key: 'status', value: status, html: `Status: ${status}` }],
       })),
     { id: 'p-table', title: 'Table view', blocks: [{ id: 'vt', type: 'view', layout: 'table', groupBy: 'status', html: 'Issues' }] },
+    // a merged document's leftover: `parent` names a block that sits LATER,
+    // so the renderer (model.ts effectiveParents) draws the item top-level
+    { id: 'p-stale', title: 'Stale parent', blocks: [
+      { id: 'st0', type: 'bullet', html: 'first' },
+      { id: 'st1', type: 'bullet', html: '', parent: 'st2' },
+      { id: 'st2', type: 'bullet', html: 'later' },
+    ] },
     { id: 'p-tree-a', title: 'Tree Alpha', blocks: [{ id: 'ta', type: 'p', html: 'a' }] },
     { id: 'p-tree-b', title: 'Tree Bravo', blocks: [{ id: 'tb', type: 'p', html: 'b' }] },
   ],

@@ -3802,7 +3802,11 @@ export class Editor {
       // instead made another empty item, so the only way out was ⌫ or the
       // block menu (scripts/test-spaces-editing-browser.mjs).
       if (SPEC.get(b.type)?.list && !(cur.host.textContent ?? '').trim()) {
-        if (SPEC.get(s.block(b.parent ?? '')?.type ?? '')?.list) this.indent(cur.id, false)
+        // by the EFFECTIVE parent, as indent() outdents: on a merged document
+        // `parent` can name a block that is absent or later, and indent()
+        // would refuse that with "not nested" and leave ⏎ doing nothing
+        const owner = s.page ? effectiveParents(s.page).get(cur.id) : undefined
+        if (SPEC.get(s.block(owner ?? '')?.type ?? '')?.list) this.indent(cur.id, false)
         else this.setType(cur.id, 'p')
         return
       }

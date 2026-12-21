@@ -31,7 +31,7 @@
 import { readFileSync } from 'node:fs'
 import { boot, done, ok } from './lib/spaces-editing.mjs'
 
-const { p, browser, errors, fresh, model, until, types, htmlOf, focusEnd, MOD } = await boot()
+const { p, browser, errors, fresh, open, model, until, types, htmlOf, focusEnd, MOD } = await boot()
 const caretIn = (id) => until((x) => window.caretBlock() === x, id)
 
 // ── typing, and a typing run is ONE undo step ─────────────────────────────────
@@ -246,6 +246,15 @@ console.log('\nEnter and Backspace\n')
     }, n.ids)
     ok(Math.abs(indent[0] - indent[1]) < 1, `  and is drawn at its parent's indent (${indent.map(Math.round).join(' vs ')})`)
   } else ok(false, '  (its caret and indent: not checked, the item was not outdented)')
+
+  // the item's EFFECTIVE parent decides, not whatever `parent` names: here it
+  // names a bullet drawn below it, the item is drawn top-level, and ⏎ must take
+  // it out of the list rather than refuse an outdent with "not nested"
+  await open('p-stale')
+  await focusEnd('st1')
+  await p.keyboard.press('Enter')
+  ok(await until(() => window.typeOf('st1') === 'p'),
+    `⏎ on an empty item whose stored parent sits below it (a merge's leftover) leaves the list (got ${(await types(['st1']))[0]})`)
 
   // to-dos too: an empty to-do + ⏎ is a paragraph
   const td = await fresh('Todos', [{ type: 'todo', html: 'task', done: false }, { type: 'todo', html: '', done: false }])
