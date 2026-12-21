@@ -13,8 +13,8 @@
 //      back (the model returns to exactly what it was).
 //   2. Import into an EMPTY document replaces the body and takes the title from
 //      the file's first heading; it never touches the docId.
-//   3. A .md file DROPPED on the page imports; a non-Markdown file drop is
-//      refused quietly instead of navigating away from the document.
+//   3. A .md or .txt file DROPPED on the page imports (the picker's list); any
+//      other file's drop is not consumed, so other handlers still get it.
 //   4. Export as Markdown (.md)… downloads a .md named after the title, whose
 //      text is the document (heading, the bold run, the footnote).
 //   5. Copy as Markdown puts the same text on the clipboard.
@@ -152,7 +152,20 @@ try {
     const drop = target.dispatchEvent(new DragEvent('drop', opts))
     return { overPrevented: !over, dropPrevented: !drop, n: window.bento.doc.body.length }
   })
-  ok(refused.overPrevented && refused.dropPrevented && refused.n === n0, 'a dropped non-Markdown file is not imported and does not navigate away')
+  ok(refused.overPrevented && !refused.dropPrevented && refused.n === n0,
+    'a dropped non-Markdown file is not imported and is left to other handlers (its drop is not consumed)')
+  const n1 = (await body(p)).length
+  await p.evaluate(() => {
+    const target = document.querySelector('#paper p[data-kind=para]')
+    const dt = new DataTransfer()
+    dt.items.add(new File(['# From a txt\n\nPlain words.\n'], 'notes.txt', { type: 'text/plain' }))
+    const opts = { bubbles: true, cancelable: true, dataTransfer: dt }
+    target.dispatchEvent(new DragEvent('dragover', opts))
+    target.dispatchEvent(new DragEvent('drop', opts))
+  })
+  await p.waitForFunction((n) => window.bento.doc.body.length > n, n1)
+  ok((await body(p)).some(b => b.text === 'From a txt'), 'a dropped .txt imports, as the picker accepts it')
+  await undo(p)
 
   // ── 2. into an empty document
   await p.evaluate(() => {

@@ -137,6 +137,7 @@ export function parseInline(src: string, opts: { hasNote?: (label: string) => bo
   }
   const runPtr = new Map<number, number>();
 
+  const destBudget: Budget = { left: 8 * src.length + 65536 };
   const FOOT = /\[\^([^\]\s]{1,80})\]/y;
   const CITE = /\[(-?)@([^\];,\s]+)((?:;\s*-?@[^\];,\s]+)*)(?:,\s*([^\]]{1,200}))?\]/y;
   const ENT = /&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|amp|lt|gt|quot|apos|nbsp);/y;
@@ -153,7 +154,10 @@ export function parseInline(src: string, opts: { hasNote?: (label: string) => bo
   while (n > i && (src[n - 1] === ' ' || src[n - 1] === '\t') && !escaped[n - 1]) n--;
   /** a hard break: raw spaces either side of it are not text */
   function hardBreak(): void {
-    buf = buf.replace(/[ \t]+$/, '');
+    // by hand: `/[ \t]+$/` retries from every space of a long run, and is
+    // quadratic on "a", 200k spaces, "b"
+    let e = buf.length; while (e > 0 && (buf[e - 1] === ' ' || buf[e - 1] === '\t')) e--;
+    buf = buf.slice(0, e);
     breakNodes.push(push(''));
     while (src[i] === ' ' || src[i] === '\t' || src[i] === '\n') i++;
   }
@@ -281,7 +285,7 @@ export function parseInline(src: string, opts: { hasNote?: (label: string) => bo
     if (c === ']') {
       const br = brackets.pop();
       if (!br) { buf += c; i++; continue; }
-      const dest = src[i + 1] === '(' ? readDest(src, i + 2) : null;
+      const dest = src[i + 1] === '(' ? readDest(src, i + 2, destBudget) : null;
       if (!br.active || !dest) { buf += c; i++; continue; }
       processEmph(br.dBottom - 1);
       const closeNode = push('');
@@ -387,17 +391,41 @@ export function parseInline(src: string, opts: { hasNote?: (label: string) => bo
   return { text, marks: normalize(marks, text.length), notes, cites, breaks: breakNodes.map(k => start[k]) };
 }
 
+/**
+ * Longest link destination or title read. Every `](` starts a scan, so an
+ * unbounded one is quadratic on "[a](" repeated; a link longer than this is
+ * not something a person wrote (and data: links are refused anyway).
+ */
+const MAX_DEST = 4096;
+/**
+ * A WORK BUDGET for destination scans, shared by one parseInline call. The
+ * per-scan cap alone still leaves "[a](" repeated at 50k × 4096 steps; with
+ * the budget, a block costs at most a small multiple of its own length, and a
+ * hostile one simply stops being read as links once it is spent.
+ */
+interface Budget { left: number }
+
+/** indexOf, but not past `limit` characters, charged to the budget */
+const findWithin = (src: string, ch: string, from: number, limit: number, b: Budget): number => {
+  const end = Math.min(src.length, from + limit, from + Math.max(0, b.left));
+  for (let k = from; k < end; k++) if (src[k] === ch) { b.left -= k - from + 1; return k; }
+  b.left -= end - from + 1;
+  return -1;
+};
+
 /** `(dest "title")` after a `]` — the destination, and where the `)` ends. */
-function readDest(src: string, i: number): { href: string; end: number } | null {
+function readDest(src: string, i: number, budget: Budget): { href: string; end: number } | null {
+  if (budget.left <= 0) return null;
   while (src[i] === ' ' || src[i] === '\t') i++;
   let href = '';
   if (src[i] === '<') {
-    const j = src.indexOf('>', i + 1);
+    const j = findWithin(src, '>', i + 1, MAX_DEST, budget);
     if (j < 0 || src.slice(i + 1, j).includes('\n')) return null;
     href = src.slice(i + 1, j); i = j + 1;
   } else {
     let depth = 0; const s = i;
-    while (i < src.length && i - s < 8 * 1024 * 1024) {
+    while (i < src.length) {
+      if (i - s >= MAX_DEST || --budget.left < 0) return null;
       const c = src[i];
       if (c === '\\' && i + 1 < src.length) { i += 2; continue; }
       if (WS.test(c)) break;
@@ -410,7 +438,7 @@ function readDest(src: string, i: number): { href: string; end: number } | null 
   while (src[i] === ' ' || src[i] === '\t') i++;
   const q = src[i];
   if (q === '"' || q === "'") {
-    const j = src.indexOf(q, i + 1);
+    const j = findWithin(src, q, i + 1, MAX_DEST, budget);
     if (j < 0) return null;
     i = j + 1;
     while (src[i] === ' ' || src[i] === '\t') i++;
@@ -720,26 +748,67 @@ export interface MarkdownImport {
 
 interface Raw { kind: BlockKind; src: string; level?: number; cells?: string[][]; image?: { src: string; alt: string } }
 
+// LINEAR ONLY. Every pattern here is either anchored with a single greedy run
+// before a fixed character, or replaced by a hand-written test below: two
+// optional whitespace runs side by side, or a lazy `.*?` before an optional
+// tail, backtrack quadratically on a long line of spaces (an ATX heading of
+// 32 KB took 2 s). The rig times each shape at ~200 KB.
 const RE = {
   blank: /^[ \t]*$/,
-  atx: /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/,
-  hr: /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/,
   fence: /^ {0,3}(`{3,}|~{3,})(.*)$/,
   quote: /^ {0,3}> ?(.*)$/,
   item: /^([ \t]*)([-+*]|\d{1,9}[.)])(?:[ \t]+(.*)|[ \t]*$)/,
   setext1: /^ {0,3}=+[ \t]*$/,
   setext2: /^ {0,3}-+[ \t]*$/,
   footdef: /^ {0,3}\[\^([^\]\s]{1,80})\]:[ \t]?(.*)$/,
-  delim: /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/,
   image: /^!\[((?:[^\]\\]|\\.)*)\]\((<[^>\n]*>|[^\s()]+)(?:[ \t]+"[^"\n]*")?\)$/,
   mathOpen: /^ {0,3}\$\$(.*)$/,
   toc: /^ {0,3}\[TOC\][ \t]*$/i,
 };
 
+const isSp = (c: string | undefined): boolean => c === ' ' || c === '\t';
+
+/** An ATX heading: its level and text, without the optional closing `#`s. */
+function atx(line: string): { level: number; text: string } | null {
+  let i = 0; while (i < 3 && line[i] === ' ') i++;
+  let j = i; while (line[j] === '#') j++;
+  const level = j - i;
+  if (level < 1 || level > 6 || (j < line.length && !isSp(line[j]))) return null;
+  let e = line.length; while (e > j && isSp(line[e - 1])) e--;
+  // a closing sequence is a run of `#` with whitespace before it (or nothing)
+  let k = e; while (k > j && line[k - 1] === '#') k--;
+  if (k < e && (k === j || isSp(line[k - 1]))) { e = k; while (e > j && isSp(line[e - 1])) e--; }
+  let s = j; while (s < e && isSp(line[s])) s++;
+  return { level, text: line.slice(s, e) };
+}
+
+/** A thematic break: three or more of one of - * _, with only spaces between. */
+function isHr(line: string): boolean {
+  let i = 0; while (i < 3 && line[i] === ' ') i++;
+  const ch = line[i];
+  if (ch !== '-' && ch !== '*' && ch !== '_') return false;
+  let count = 0;
+  for (; i < line.length; i++) {
+    if (line[i] === ch) count++;
+    else if (!isSp(line[i])) return false;
+  }
+  return count >= 3;
+}
+
+/** A GFM table delimiter row: cells of `:?-+:?` between pipes. */
+function isDelimRow(line: string): boolean {
+  let s = line.trim();
+  if (!s.includes('-')) return false;
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|')) s = s.slice(0, -1);
+  if (!s.trim()) return false;
+  return s.split('|').every(c => /^:?-+:?$/.test(c.trim()));
+}
+
 const indentOf = (s: string): number => { let n = 0; for (const c of s) { if (c === ' ') n++; else if (c === '\t') n += 4 - (n % 4); else break; } return n; };
 
 function interrupts(line: string): boolean {
-  if (RE.atx.test(line) || RE.hr.test(line) || RE.fence.test(line) || RE.quote.test(line) || RE.mathOpen.test(line)) return true;
+  if (atx(line) || isHr(line) || RE.fence.test(line) || RE.quote.test(line) || RE.mathOpen.test(line)) return true;
   const m = RE.item.exec(line);
   return !!m && indentOf(m[1]) < 4 && m[3] !== undefined && (/^[-+*]$/.test(m[2]) || /^1[.)]$/.test(m[2]));
 }
@@ -778,7 +847,7 @@ function blocks(lines: string[], defs: Map<string, string>, depth = 0): Raw[] {
     const ind = indentOf(line);
     // a non-list block at the margin ends a list
     const itemM = RE.item.exec(line);
-    const isItem = !!itemM && !RE.hr.test(line) && (indentOf(itemM[1]) < 4 || listStack.length > 0);
+    const isItem = !!itemM && !isHr(line) && (indentOf(itemM[1]) < 4 || listStack.length > 0);
     if (!isItem && ind < 2) listStack.length = 0;
 
     let m: RegExpExecArray | null;
@@ -818,12 +887,12 @@ function blocks(lines: string[], defs: Map<string, string>, depth = 0): Raw[] {
       if (!defs.has(m[1])) defs.set(m[1], parts.join(' '));
       continue;
     }
-    if (!isItem && (m = RE.atx.exec(line))) {
-      const lv = m[1].length;
-      out.push({ kind: lv === 1 ? 'h1' : lv === 2 ? 'h2' : 'h3', src: m[2] ?? '' });
+    const h = isItem ? null : atx(line);
+    if (h) {
+      out.push({ kind: h.level === 1 ? 'h1' : h.level === 2 ? 'h2' : 'h3', src: h.text });
       i++; continue;
     }
-    if (!isItem && RE.hr.test(line)) { i++; continue; }
+    if (!isItem && isHr(line)) { i++; continue; }
     if (!isItem && RE.quote.test(line)) {
       const inner: string[] = [];
       while (i < n && !RE.blank.test(lines[i])) {
@@ -867,7 +936,7 @@ function blocks(lines: string[], defs: Map<string, string>, depth = 0): Raw[] {
       continue;
     }
     // table: a row with a pipe, then a delimiter row
-    if (line.includes('|') && i + 1 < n && RE.delim.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+    if (line.includes('|') && i + 1 < n && isDelimRow(lines[i + 1])) {
       const head = splitRow(line);
       const cols = Math.max(1, Math.min(MAX_TABLE_COLS, head.length));
       const rows: string[][] = [head];
@@ -884,7 +953,7 @@ function blocks(lines: string[], defs: Map<string, string>, depth = 0): Raw[] {
       if (RE.setext1.test(lines[i])) { kind = 'h1'; i++; break; }
       if (RE.setext2.test(lines[i])) { kind = 'h2'; i++; break; }
       if (interrupts(lines[i])) break;
-      if (lines[i].includes('|') && i + 1 < n && RE.delim.test(lines[i + 1]) && lines[i + 1].includes('-')) break;
+      if (lines[i].includes('|') && i + 1 < n && isDelimRow(lines[i + 1])) break;
       para.push(lines[i++]);
     }
     const one = para.length === 1 ? para[0].trim() : '';

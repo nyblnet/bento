@@ -20,6 +20,8 @@ import { t } from './i18n.ts';
 
 const ACCEPT = '.md,.markdown,.mdown,.mkd,.txt,text/markdown,text/plain';
 const IS_MD = /\.(md|markdown|mdown|mkd)$/i;
+/** What a drop takes: the picker's own list, so the two never disagree. */
+const IS_TAKEN = /\.(md|markdown|mdown|mkd|txt)$/i;
 /** Past this a "Markdown file" is not prose somebody wrote. */
 const MAX_BYTES = 16 * 1024 * 1024;
 
@@ -120,23 +122,23 @@ registerMenuItem({
   run: ctx => { void copyMd(ctx); },
 });
 
-// A .md file dropped on the page imports at the drop point's paragraph. Only
-// files NAMED as Markdown are taken; anything else — an image, a text drag —
+// A .md (or .txt) file dropped on the page imports at the drop point's paragraph. Only
+// files NAMED as the picker accepts are taken; anything else — an image, a text drag —
 // goes on to whoever handles it, exactly as before this existed.
 registerReady(ctx => {
   const host = ctx.editor.host;
-  // A FILE dragged over the page must not fall through to the browser, whose
-  // default is to navigate to it — throwing away the open document. Text and
-  // HTML drags are not touched.
+  // A file dragged over the page has to be allowed (dragover prevented) for
+  // its drop to reach us at all. Text and HTML drags are not touched.
   host.addEventListener('dragover', e => {
     if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
   }, true);
   host.addEventListener('drop', e => {
     const files = [...(e.dataTransfer?.files ?? [])];
-    if (!files.length) return;
+    // only a file named as text we take is ours; anything else is left to the
+    // other drop handlers and the browser, untouched
+    const md = files.find(f => IS_TAKEN.test(f.name));
+    if (!md) return;
     e.preventDefault();
-    const md = files.find(f => IS_MD.test(f.name));
-    if (!md) return;                       // not ours: other handlers still run
     e.stopImmediatePropagation();
     if (ctx.store.locked) return;
     // put the caret where the file landed, so the import follows that paragraph

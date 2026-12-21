@@ -169,6 +169,41 @@ timed('1,000-deep quote', '>'.repeat(1000) + ' x', 3000);
 const huge = timed('a 400-row, 30-column table', ['|' + ' h |'.repeat(30), '|' + ' --- |'.repeat(30), ...Array.from({ length: 400 }, () => '|' + ' c |'.repeat(30))].join('\n'), 3000);
 ok(huge.body.every(b => b.cell?.cols === 20), 'a table wider than MAX_TABLE_COLS is clamped');
 
+// every regex shape that can backtrack, at ~200 KB, under 200 ms each (each is
+// a few ms when linear; the ATX heading regex this replaced took 2 s at 32 KB)
+console.log('linear on long lines (~200 KB)');
+const N = 100_000, sp = ' '.repeat(N);
+const SHAPES: Array<[string, string]> = [
+  ['ATX heading: spaces, #, spaces, x', '# a' + sp + '#' + sp + 'x'],
+  ['ATX heading: #, then 200k #', '#' + ' ' + '#'.repeat(2 * N) + 'x'],
+  ['table delimiter row: spaces around a pipe', 'a|b\n' + sp + '|' + sp + '-x'],
+  ['table delimiter row: 100k cells', 'a|b\n' + '|-'.repeat(N) + '|x'],
+  ['thematic break: - - - … x', '- '.repeat(N) + 'x'],
+  ['thematic break: ---, spaces, x', '---' + sp + sp + 'x'],
+  ['setext underline: ===, spaces, x', 'para\n' + '='.repeat(N) + sp + 'x'],
+  ['list marker after 200k spaces', sp + sp + 'x'],
+  ['unclosed fence of 200k backticks', '```' + '`'.repeat(2 * N)],
+  ['image: ![ then 200k chars', '![' + 'a'.repeat(2 * N)],
+  ['image: dest then unclosed title', '![a](' + 'b'.repeat(N) + ' "' + 'c'.repeat(N)],
+  ['footnote definition of 200k spaces', '[^a]:' + sp + sp + 'x'],
+  ['$$ then spaces then x', '$$' + sp + sp + 'x'],
+  ['link destination "[a](" repeated', '[a]('.repeat(N / 2)],
+  ['link destination "[a](<" repeated', '[a](<'.repeat(N / 2.5)],
+  ['link title "[a](x \"" repeated', '[a](x "'.repeat(N / 3.5)],
+  ['hard break after 200k spaces (backslash)', 'a' + sp + sp + 'b\\\nc'],
+  ['hard break after 200k spaces (<br>)', 'a' + sp + sp + 'b<br>c'],
+  ['citation chains "[@a;" repeated', '[@a;'.repeat(N / 2)],
+  ['entities "&#" repeated', '&#'.repeat(N)],
+  ['quote markers "> " repeated', '> '.repeat(N)],
+];
+for (const [name, src] of SHAPES) {
+  const t0 = performance.now();
+  const r = fromMarkdown(src, { mint });
+  toMarkdown(docOf(r.body, r.footnotes));
+  const ms = performance.now() - t0;
+  ok(ms < 200, `${name}: ${ms.toFixed(0)} ms`);
+}
+
 // ── 4. coordinator constraints
 console.log('constraints');
 const hb = one('line one  \nline two\\\nline three<br>line four\nsoft');
