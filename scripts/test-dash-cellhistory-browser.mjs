@@ -10,6 +10,9 @@
 //      The panel's "Show edit history" opens the dialog: Now is the fourth
 //      value and the three before it are listed newest first, each "recorded"
 //      at a time. The writer is "you, in this tab". ⌘⌥⇧H opens the same dialog.
+//      Then E21 is typed 0.5, 50%, $300.50, 2026-03-04 the same way: Now and
+//      every listed value read exactly as the formula bar read at the time,
+//      and 50% after 0.5 — the same stored number — is its own step.
 //   2. A second tab on the same file (the BroadcastChannel session) writes a
 //      cell; the first tab's Cell history names that tab's presence name, not
 //      "you". CONTROL: the first tab's own cell still says "you".
@@ -67,8 +70,8 @@ try {
   }
   const values = ['first draft', 'second draft', 'third draft', 'final']
   let before = Math.max(0, await versionCount(page))
-  for (const v of values) {
-    await typeAt(20, 3, v)                         // D21
+  const keepVersion = async (row, col, v) => {
+    await typeAt(row, col, v)
     await page.clock.fastForward('00:03')          // the 2.5 s autosave debounce fires
     await page.waitForFunction(async (n) => {
       const c = await new Promise((res) => {
@@ -90,6 +93,7 @@ try {
     before = now
     await page.clock.fastForward('02:05')          // past the two-minute version throttle
   }
+  for (const v of values) await keepVersion(20, 3, v)   // D21
   ok(await page.evaluate(() => window.bento.doc.sheets.find((s) => s.name === 'Scratch').cells.D21?.v) === 'final',
     'D21 holds the last value typed')
 
@@ -142,6 +146,37 @@ try {
   }))
   ok(blank.n === 0 && blank.by === null && blank.says,
     `CONTROL: an untouched cell lists nothing and names nobody (${JSON.stringify(blank)})`)
+  await page.keyboard.press('Escape')
+
+  // ---- 1b. entries whose FORMAT is part of what was typed (review finding:
+  // history showed 50% as 0.5 and a typed date as '2026-03-04)
+  console.log('\nentries shown as typed, format and all')
+  // what the formula bar showed for E21 after each entry — the yardstick
+  const barAt = async () => {
+    await cellAt(page, 20, 4).click()
+    await page.waitForTimeout(150)
+    return page.evaluate(() => document.querySelector('.dx-fx-input')?.value ?? null)
+  }
+  const bars = []
+  for (const v of ['0.5', '50%', '$300.50', '2026-03-04']) {
+    await keepVersion(20, 4, v)                    // E21
+    bars.push(await barAt())
+  }
+  console.log(`  formula bar after each entry: ${JSON.stringify(bars)}`)
+  const bar = bars[bars.length - 1]
+  await page.locator('.dx-hist-open').click()
+  await page.waitForSelector('.dx-hist .dx-hist-item', { timeout: 5000 }).catch(() => {})
+  const typedDlg = await page.evaluate(() => ({
+    now: document.querySelector('.dx-hist-now')?.textContent,
+    items: [...document.querySelectorAll('.dx-hist-item .dx-hist-v')].map((e) => e.textContent),
+  }))
+  console.log(`  dialog: ${JSON.stringify(typedDlg)}; formula bar: ${JSON.stringify(bar)}`)
+  ok(typedDlg.now === '2026-03-04', `Now is the date as typed, no apostrophe ("${typedDlg.now}")`)
+  ok(bar === typedDlg.now, `…and agrees with the formula bar (${JSON.stringify(bar)})`)
+  ok(JSON.stringify(typedDlg.items.slice(0, 3)) === JSON.stringify(bars.slice(0, 3).reverse()),
+    `every earlier value reads as the formula bar read then, newest first: ${JSON.stringify(typedDlg.items)}`)
+  ok(typedDlg.items[1] === '50%' && typedDlg.items[2] === '0.5',
+    '50% is shown as 50%, and 50% after 0.5 (the same stored number) is its own step')
   await page.keyboard.press('Escape')
 
   // ---- 2. a second tab writes; the first names it
@@ -209,10 +244,11 @@ try {
   const has = (row, col) => marks.cells.some((c) => c.row === row && c.col === col)
   ok(has(20, 3), 'D21 (changed since the oldest version) is marked')
   ok(has(22, 3), 'D23 (written after it, by the other tab) is marked')
+  ok(has(20, 4), 'E21 (typed after the oldest version) is marked')
   ok(!has(30, 8) && !has(19, 3), 'CONTROL: untouched cells are not marked')
   ok(marks.cells.every((c) => c.w > 10 && c.h > 10 && c.ring && c.ring !== 'none'),
     'every marked cell is on screen with the ring painted')
-  ok(/^2 cell\(s\) changed since /.test(marks.chip ?? ''), `the chip counts them ("${marks.chip}")`)
+  ok(/^3 cell\(s\) changed since /.test(marks.chip ?? ''), `the chip counts them ("${marks.chip}")`)
   await page.locator('.dx-changes-chip button').click()
   await page.waitForTimeout(200)
   ok(await page.locator('.dg-changed').count() === 0 && await page.locator('.dx-changes-chip').count() === 0,

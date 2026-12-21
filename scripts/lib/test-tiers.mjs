@@ -136,7 +136,7 @@ export const ENTRIES = [
   // every built shell per change; this rig runs in the sweep a release requires.
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
   { rig: 'test-dash-cellhistory.ts', tier: 'fast', why: 'dash cell history and Show changes decisions in node, no browser (under 1 s): the timeline diff, the register-to-presence mapping on the real CRDT, and the change marks' },
-  { rig: 'test-dash-cellhistory-browser.mjs', tier: 'full', why: 'drives a browser (6 s alone, 16 s inside check.mjs): four forced autosave versions, two tabs on one file, Version history and the grid marks; its decisions are fast rows in test-dash-cellhistory.ts' },
+  { rig: 'test-dash-cellhistory-browser.mjs', tier: 'full', why: 'drives a browser (8 s alone): eight forced autosave versions (four text, four entries whose format is part of what was typed), two tabs on one file, Version history and the grid marks; its decisions are fast rows in test-dash-cellhistory.ts' },
 ]
 
 /**
