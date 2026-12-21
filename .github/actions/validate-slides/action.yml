@@ -426,10 +426,11 @@ runs:
       # builds at 16:9 and 4:3 into a document the gate keeps whole, with no
       # validate() finding, a palette fixed point, fresh ids, tpl-* layouts
       # and built-in fonts only; the gallery never writes innerHTML and
-      # applies through the gate with the live deck.
+      # applies through the gate with the live deck. A bundle that cannot
+      # resolve the module it tests is a red row, not a bare crash.
       shell: bento-step {0}
       run: |
-        slides/node_modules/.bin/esbuild scripts/test-slides-templates.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-templates.mjs"
+        slides/node_modules/.bin/esbuild scripts/test-slides-templates.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-templates.mjs" || { echo "  FAIL  the rig bundles: slides/src/decktemplates.ts and everything it tests resolve"; exit 1; }
         node "$RUNNER_TEMP/test-slides-templates.mjs"
 
     - name: Compact layouts and roles rig
