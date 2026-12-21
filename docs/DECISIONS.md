@@ -19007,3 +19007,71 @@ another agent could contradict:
   with the frame. A group whose frame would have to grow so that any other
   shape's frame changes is held where it is (`TidyPlan.held`), and the toast
   says why. No format change.
+
+## 2026-12-21 — bento/draw: mind maps, and what Tab and Enter mean on a topic (provisional; unreleased)
+
+Stacked on the Mermaid/Auto-layout entries above (it reuses `draw/src/layout.ts`).
+- **A topic is a shape marked `mind: true`** (one flat key, model.ts rule 2).
+  Its branches are the connectors glued at both ends to two topics, parent →
+  child. The root, the tree, its direction (where the root's children stand;
+  right when it has none) and every position are read from the page, never
+  stored: no `parent`, no `order`, no `collapsed`. An older build keeps the
+  key and draws the topic as its kind (a rounded rectangle). Copy, paste and
+  duplicate carry the key. The new-topic look (kind, colours, sizes) is
+  chrome, not format: it may change; nothing reads it back.
+- **Keys are decided by the marker, never by the shape of the graph.** On a
+  topic: Tab adds a child, Enter a sibling (on the root, a child), Shift+Tab
+  selects the parent, Shift+Enter (and F2, double-click) edits the label;
+  while a topic's label is being typed, Tab and Enter commit it and then do
+  the same, Shift+Enter is a new line. On every other shape Tab walks the
+  shapes and Enter edits the label, exactly as before; "has an outgoing
+  connector tree" was rejected as the switch because it would take Tab from
+  every flowchart. **A Tab walk passes through a map**: a topic that a walk
+  selected takes Tab as "next" until something else selects it, so the
+  keyboard is never trapped; Shift+Tab on a root walks back. An input
+  method's Enter (`isComposing`) is never taken.
+- **Entry points (to move into the command registry of claude/draw-commands
+  as entries, not keys):** More menu "New mind map" and "Add a child topic"
+  (which turns any one shape into a root), the "+" past a selected topic, and
+  `window.bento.mindmap.{newMap, addChild, addSibling}`. Keys claimed: Tab,
+  Shift+Tab, Enter, Shift+Enter, **on a topic only**; no letter or Alt key
+  (Alt+arrows are quick-connect's walk). When the registry lands, its
+  `edit-label` (Enter) must yield to this on a topic, as its Tab walk does.
+- **Layout is an edit** (as Auto-layout): `tree` in layout.ts, a tidy tree
+  (Reingold–Tilford without the spreading pass), depth columns, siblings by
+  where they stand across the flow then id, parents centred on first and last
+  child, whole pixels, input order never matters. After each add, the map is
+  laid out again with its root fixed, only when it is a tree (one root, one
+  parent each) and no topic in it is locked; otherwise only the new topic is
+  placed, on free paper past its parent. Branches are then pinned to the
+  facing sides and lose their waypoints. Frames are not consulted (a map may
+  grow out of one). The add, its branch and the layout are one undo step; a
+  committed label, the topic fitting its words (up to 320 px wide) and the
+  layout that causes are one more (the canvas calls `onLabel` inside that
+  change).
+- **Delete is unchanged:** it removes the selected topic only; its children
+  become roots of their own maps, their branches keeping a free end.
+
+Guarded by `scripts/test-draw-mindmap.ts` and section AF of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: mind maps, three rules settled by the adversarial review
+
+Settles three properties the entry above left open:
+
+- **A label that keeps its topic's size moves nothing.** The map is laid out
+  again after a label is committed only when fitting the topic to its words
+  changed its width or height. Retyping a word does not put back a map the
+  user arranged by hand. Adding a topic still lays the map out (above).
+- **A turned topic is laid out by the box it is drawn in** (`shapeBounds`),
+  and the "+" stands just past that box, so a topic rotated on its side does
+  not reach into its siblings. Branch ends are still pinned to the facing
+  sides of the shape's own frame.
+- **A new topic inherits only a kind this build draws, and never free
+  text.** The canvas removes an empty free-text shape when its label closes,
+  and a new topic's label is empty, so a `text` child would vanish and leave
+  its branch hanging. A kind from a newer build may need keys a new topic
+  does not have. In both cases the child is a rounded rectangle.
+
+Guarded by `scripts/test-draw-mindmap.ts` section 5 and section AF of
+`scripts/test-draw-editor-browser.mjs`.

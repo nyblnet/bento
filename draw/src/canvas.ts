@@ -57,6 +57,9 @@ export interface CanvasHooks {
   /** a key the canvas's own state does not decide: the commands' (commands.ts).
    *  True when it was taken. */
   onKey?(e: KeyboardEvent): boolean
+  /** a label was committed: called inside that change, so what it does to
+   *  the page (a mind-map topic fitting its words) is the same undo step */
+  onLabel?(id: string): void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -1411,6 +1414,7 @@ export class Canvas {
           const l = labelLayout(it, this.measure)
           it.h = Math.max(it.h, Math.ceil(l.lines.length * l.lineHeight + 8))
         }
+        this.hooks.onLabel?.(it.id)
       })
     }
     // free text nobody typed into is not left behind as an invisible box

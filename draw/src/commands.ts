@@ -449,6 +449,7 @@ export function drawCommands(env: Env): Command[] {
 export const GESTURES: Array<{ group: Group; en: string; keys?: string[]; words?: string[] }> = [
   { group: 'edit', en: msg('Move the selection (Shift: 1 px at a time)'), keys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] },
   { group: 'edit', en: msg('Walk the shapes in reading order'), keys: ['Tab', 'Shift+Tab'] },
+  { group: 'edit', en: msg('On a mind-map topic: add a child topic, or a sibling'), keys: ['Tab', 'Enter'] },
   { group: 'connector', en: msg('Add a connected copy that way'), keys: ['Mod+ArrowLeft', 'Mod+ArrowRight', 'Mod+ArrowUp', 'Mod+ArrowDown'] },
   { group: 'connector', en: msg('Go to the connected shape that way'), keys: ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+ArrowUp', 'Alt+ArrowDown'] },
   { group: 'edit', en: msg('Put back what a drag started, drop the tool, then the selection'), keys: ['Escape'] },

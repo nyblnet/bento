@@ -128,6 +128,12 @@ export const ja: Catalog = {
   "That is not a PNG or SVG picture. Nothing was changed.": "PNG または SVG の画像ではありません。何も変更されていません。",
   "The drawing in that picture is damaged and could not be read. Nothing was changed.": "この画像の図は破損していて読み込めませんでした。何も変更されていません。",
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "レイアウトしませんでした。フレームを、その中にない図形の上まで広げる必要があります。フレームを大きくしてから、もう一度お試しください。",
+  "New mind map": "新しいマインドマップ",
+  "Add a child topic": "子トピックを追加",
+  "Add a child topic (Tab)": "子トピックを追加 (Tab)",
+  "Central topic": "中心トピック",
+  "Tab adds a child topic, Enter a sibling": "Tab で子トピック、Enter で兄弟トピックを追加",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab で子トピック、Enter で兄弟トピックを追加し、Shift+Tab で親に移動します。",
   "Auto-layout": "自動レイアウト",
   "Auto-layout (Shift+L)": "自動レイアウト (Shift+L)",
   "Auto-layout, left to right": "自動レイアウト（左から右）",
@@ -411,4 +417,5 @@ export const ja: Catalog = {
   "Drag to resize; double-click to reset": "ドラッグでサイズ変更、ダブルクリックで元に戻す",
   "Add a connected copy that way": "その方向に接続したコピーを追加",
   "Go to the connected shape that way": "その方向の接続先の図形へ移動",
+  "On a mind-map topic: add a child topic, or a sibling": "マインドマップのトピック上で: 子トピックまたは兄弟トピックを追加",
 }

@@ -128,6 +128,12 @@ export const de: Catalog = {
   "That is not a PNG or SVG picture. Nothing was changed.": "Das ist kein PNG- oder SVG-Bild. Es wurde nichts geändert.",
   "The drawing in that picture is damaged and could not be read. Nothing was changed.": "Die Zeichnung in diesem Bild ist beschädigt und konnte nicht gelesen werden. Es wurde nichts geändert.",
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "Nicht angeordnet: Der Rahmen müsste über Formen wachsen, die nicht zu ihm gehören. Vergrößern Sie den Rahmen und versuchen Sie es erneut.",
+  "New mind map": "Neue Mindmap",
+  "Add a child topic": "Unterthema hinzufügen",
+  "Add a child topic (Tab)": "Unterthema hinzufügen (Tab)",
+  "Central topic": "Zentrales Thema",
+  "Tab adds a child topic, Enter a sibling": "Tab fügt ein Unterthema hinzu, Eingabe ein Nachbarthema",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab fügt ein Unterthema hinzu, Eingabe ein Nachbarthema, Umschalt+Tab geht zum übergeordneten Thema.",
   "Auto-layout": "Automatisches Layout",
   "Auto-layout (Shift+L)": "Automatisches Layout (Shift+L)",
   "Auto-layout, left to right": "Automatisches Layout, von links nach rechts",
@@ -411,4 +417,5 @@ export const de: Catalog = {
   "Drag to resize; double-click to reset": "Zum Ändern der Größe ziehen; Doppelklick setzt zurück",
   "Add a connected copy that way": "Eine verbundene Kopie in diese Richtung",
   "Go to the connected shape that way": "Zur verbundenen Form in diese Richtung",
+  "On a mind-map topic: add a child topic, or a sibling": "Auf einem Mindmap-Thema: ein Unterthema oder ein Nachbarthema hinzufügen",
 }

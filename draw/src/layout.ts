@@ -400,3 +400,171 @@ export function isotonic(vals: readonly number[], wts: readonly number[]): numbe
   }
   return out
 }
+
+// ───────────────────────────────────────────────────────────────── tree
+//
+// A TIDY TREE, for mind maps: one root, its children in the next column, and
+// so on, each parent centred on its children. Reingold–Tilford, the "lite"
+// way: a subtree is placed against its elder siblings by their contours, one
+// (top, bottom) pair per depth, and the gap is kept at every depth; there is
+// no second pass that spreads small subtrees out between big ones.
+//
+//   - Depth is a column: every node of one depth starts at the same place
+//     along the flow, past the deepest node of the column before plus
+//     `rankGap`. Columns never share a pixel, so two nodes can only meet
+//     within one column, and the contours keep those `gap` apart.
+//   - Sibling order: by `at` (a number the caller chooses; a mind map passes
+//     where the topic stands across the flow), then by id. The input order
+//     of nodes and edges never matters.
+//   - What is a tree: from the root, each edge `from → to` in that order
+//     (children sorted as above, breadth first); a node reached twice keeps
+//     the first parent. Nodes the root does not reach are left out.
+//
+// Same DETERMINISM as `layered`: whole numbers, + - * and a floor of a
+// halving, nothing from time or Map order. Coordinates are relative to the
+// root, whose top-left corner is (0, 0); a node may stand above or left of it.
+
+export interface TNode extends LNode {
+  /** sibling order, smaller first; ties by id. Absent or not finite: 0 */
+  at?: number
+}
+
+export interface TreeOpts {
+  /** the way the tree grows from its root; default 'LR' */
+  dir?: Dir
+  /** between neighbours in one column, px */
+  gap?: number
+  /** between columns, px */
+  rankGap?: number
+}
+
+export interface TreeLayout {
+  /** each placed node's top-left corner, the root's at (0, 0) */
+  pos: Map<string, { x: number; y: number }>
+  /** depth from the root, 0 for the root */
+  depth: Map<string, number>
+  /** each placed node's parent (the root has none) */
+  parent: Map<string, string>
+  /** the box everything placed covers, in the same coordinates */
+  box: { x: number; y: number; w: number; h: number }
+}
+
+/** A contour: per depth, the least and greatest cross coordinate a subtree
+ *  covers. Stored deepest first (a parent's level is pushed on the end), and
+ *  every value is `top[i] + s`, so moving a whole subtree is one addition. */
+interface Contour { top: number[]; bot: number[]; s: number }
+
+export function tree(root: string, nodesIn: readonly TNode[], edgesIn: readonly LEdge[], opts: TreeOpts = {}): TreeLayout {
+  const dir: Dir = opts.dir === 'RL' || opts.dir === 'TB' || opts.dir === 'BT' ? opts.dir : 'LR'
+  const horiz = dir === 'LR' || dir === 'RL'
+  const gap = int(opts.gap, 16)
+  const rankGap = int(opts.rankGap, 56)
+
+  const byId = new Map<string, { w: number; h: number; at: number }>()
+  for (const n of nodesIn) {
+    if (!n || typeof n.id !== 'string') continue
+    const had = byId.get(n.id)
+    const w = size(n.w), h = size(n.h)
+    const at = typeof n.at === 'number' && Number.isFinite(n.at) ? n.at : 0
+    // a repeated id is one node, as big as its largest, at its least `at`
+    byId.set(n.id, had ? { w: Math.max(had.w, w), h: Math.max(had.h, h), at: Math.min(had.at, at) } : { w, h, at })
+  }
+  const empty: TreeLayout = { pos: new Map(), depth: new Map(), parent: new Map(), box: { x: 0, y: 0, w: 0, h: 0 } }
+  if (!byId.has(root)) return empty
+  const cross = (id: string): number => (horiz ? byId.get(id)!.h : byId.get(id)!.w)
+  const deep = (id: string): number => (horiz ? byId.get(id)!.w : byId.get(id)!.h)
+  const order = (a: string, b: string): number => byId.get(a)!.at - byId.get(b)!.at || cmpStr(a, b)
+
+  const out = new Map<string, Set<string>>()
+  for (const e of edgesIn) {
+    if (!e || !byId.has(e.from) || !byId.has(e.to) || e.from === e.to) continue
+    let s = out.get(e.from)
+    if (!s) out.set(e.from, (s = new Set()))
+    s.add(e.to)
+  }
+  // breadth first from the root: who is whose child, and in what order
+  const kids = new Map<string, string[]>()
+  const depth = new Map<string, number>([[root, 0]])
+  const parent = new Map<string, string>()
+  const bfs = [root]
+  for (let i = 0; i < bfs.length; i++) {
+    const v = bfs[i]
+    const mine: string[] = []
+    for (const c of [...(out.get(v) ?? [])].sort(order)) {
+      if (depth.has(c)) continue
+      depth.set(c, depth.get(v)! + 1)
+      parent.set(c, v)
+      mine.push(c)
+      bfs.push(c)
+    }
+    kids.set(v, mine)
+  }
+
+  // columns: where each depth starts along the flow
+  const deepest: number[] = []
+  for (const v of bfs) { const d = depth.get(v)!; deepest[d] = Math.max(deepest[d] ?? 0, deep(v)) }
+  const col: number[] = [0]
+  for (let d = 1; d < deepest.length; d++) col[d] = col[d - 1] + deepest[d - 1] + rankGap
+
+  // across: children before parents (reverse breadth-first order is one)
+  const off = new Map<string, number>() // a node's top, relative to its parent's top
+  const contour = new Map<string, Contour>()
+  for (let i = bfs.length - 1; i >= 0; i--) {
+    const v = bfs[i]
+    const cs = kids.get(v)!
+    const hv = cross(v)
+    if (!cs.length) { contour.set(v, { top: [0], bot: [hv], s: 0 }); continue }
+    let acc: Contour | null = null
+    const at: number[] = []
+    for (const c of cs) {
+      const k = contour.get(c)!
+      contour.delete(c)
+      if (!acc) { acc = k; at.push(0); continue }
+      // the least shift that keeps `gap` at every depth both reach
+      const n = Math.min(acc.top.length, k.top.length)
+      let o = -Infinity
+      for (let j = 1; j <= n; j++) {
+        o = Math.max(o, acc.bot[acc.bot.length - j] + acc.s + gap - (k.top[k.top.length - j] + k.s))
+      }
+      at.push(o)
+      k.s += o
+      // fold the shorter contour into the longer, so a long chain is not copied
+      const [base, add]: [Contour, Contour] = k.top.length > acc.top.length ? [k, acc] : [acc, k]
+      for (let j = 1; j <= add.top.length; j++) {
+        const bi = base.top.length - j, ai = add.top.length - j
+        base.top[bi] = Math.min(base.top[bi] + base.s, add.top[ai] + add.s) - base.s
+        base.bot[bi] = Math.max(base.bot[bi] + base.s, add.bot[ai] + add.s) - base.s
+      }
+      acc = base
+    }
+    // the parent's middle on the middle of its first and last child
+    const f = cs[0], l = cs[cs.length - 1]
+    const sum4 = (at[0] * 2 + cross(f)) + (at[at.length - 1] * 2 + cross(l))
+    const top = Math.floor((sum4 - 2 * hv + 2) / 4) // to the nearest pixel, a half up
+    cs.forEach((c, j) => off.set(c, at[j] - top))
+    acc!.s -= top
+    acc!.top.push(-acc!.s)
+    acc!.bot.push(hv - acc!.s)
+    contour.set(v, acc!)
+  }
+
+  // absolute, root first
+  const across = new Map<string, number>([[root, 0]])
+  for (const v of bfs) if (v !== root) across.set(v, across.get(parent.get(v)!)! + off.get(v)!)
+  const pos = new Map<string, { x: number; y: number }>()
+  const rw = byId.get(root)!.w, rh = byId.get(root)!.h
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (const v of [...bfs].sort(cmpStr)) {
+    const d = depth.get(v)!, { w, h } = byId.get(v)!
+    const a = across.get(v)!
+    const p = dir === 'LR' ? { x: col[d], y: a }
+      : dir === 'RL' ? { x: rw - col[d] - w, y: a }
+        : dir === 'TB' ? { x: a, y: col[d] }
+          : { x: a, y: rh - col[d] - h }
+    pos.set(v, p)
+    x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x + w); y1 = Math.max(y1, p.y + h)
+  }
+  const sortedDepth = new Map([...depth].sort((a, b) => cmpStr(a[0], b[0])))
+  const sortedParent = new Map([...parent].sort((a, b) => cmpStr(a[0], b[0])))
+  return { pos, depth: sortedDepth, parent: sortedParent, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } }
+}

@@ -76,6 +76,10 @@ follows. In short:
 - Nothing about the viewer is in the file: pan, zoom, the open page and the
   grid toggle belong to the reader.
 - A frame's members are computed from positions, never stored.
+- A mind-map topic is a shape with `mind: true`; its branches are the
+  connectors between two topics, parent to child. Which topic is the root, the
+  tree and its direction are read from those, never stored. An older build
+  keeps the key and draws the topic as the shape it is.
 - Keys this build does not know are kept through load and save. A kind it
   does not know is drawn as a rectangle and saved back unchanged.
 - New kinds are added to `src/kinds.ts` without a new document version. An
@@ -140,10 +144,12 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
 | `src/starter.ts` | The welcome drawing a fresh file opens with. |
-| `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions): boxes in, corners out. Pure, deterministic, integer. |
+| `src/layout.ts` | A layered layout for directed graphs (cycles broken, layers, crossings reduced, positions), and a tidy tree for mind maps: boxes in, corners out. Pure, deterministic, integer. |
 | `src/tidy.ts` | "Auto-layout": which shapes move (connected groups not already in order), where they go (long chains snake into lines), and what happens to their connectors, as a plan applied in one edit. |
 | `src/io/mermaid.ts` | Reads a Mermaid flowchart into laid-out items and a list of what was lost. |
 | `src/autolayout.ts` | The chrome for the Mermaid import and Auto-layout: the dialogs, the paste, `Shift+L`, bringing the result into view, and Auto-layout as a command a registry can list. |
+| `src/mindmap.ts` | Mind maps: what a topic and a branch are, adding a child or a sibling, fitting a topic to its label, and laying a map out with `tree`. Pure. |
+| `src/mindmap-ui.ts` | The keys (Tab, Enter, Shift+Tab on a topic), the "+" past a selected topic, and the commands behind "New mind map". |
 | `src/i18n.ts` | Facade over the kernel's i18n engine. No catalogs yet. |
 | `src/styles.css` | The chrome and canvas styles. |
 
@@ -160,6 +166,7 @@ node scripts/test-draw-store.ts     # the store and change-based undo
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-mermaid.ts   # reading Mermaid flowcharts, hostile text included
 node scripts/test-draw-layout.ts    # the layout and Auto-layout: golden corners, determinism, no overlaps, what is left be
+node scripts/test-draw-mindmap.ts   # the tree layout and mind-map edits: golden corners, determinism, no overlaps
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
 node scripts/test-draw-quick.ts     # where a quick-connect copy goes, and that it is one step
@@ -259,6 +266,7 @@ script or a test harness can tell at once what state the file is in:
 | `importMermaid(text)` | Add a Mermaid flowchart to the open page, laid out on empty paper in view, as one undo step. Returns `{ nodes, links, frames, lost }`, or `null` if the text was refused. |
 | `autoLayout(dir = 'auto')` | Auto-layout the selection, or with nothing selected the connected groups on the page that are not already in order: `'auto'`, `'TB'`, `'BT'`, `'LR'` or `'RL'` (a direction lays out every group). Returns how many shapes it placed. |
 | `autoLayoutCommand` | Auto-layout as a command: `{ id: 'auto-layout', group, en, title(), keys, when(), run() }`. |
+| `mindmap.newMap()`, `mindmap.addChild(id)`, `mindmap.addSibling(id)` | A new root topic in view, or a child of (a sibling after) a shape, laid out, selected and open for typing, as one undo step. Returns the new topic's id, or `null`. |
 | `describe()` | The drawing as text: each shape and what it connects to. |
 | `exportSvg(selectionOnly = false)` | The current page, or the selection, as a standalone SVG document (a string). |
 | `add(kind, x, y, text?, extra?)` | Add a shape centred on a page point. Returns its id. |

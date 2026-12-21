@@ -46,6 +46,7 @@ import { looksSvg } from './io/embed.ts'
 import { looksLikeMermaid } from './io/mermaid.ts'
 import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
+import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -236,10 +237,13 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let giving = false
 
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let mind: MindUi | null = null
   const canvas = new Canvas(store, stage, {
+    onLabel: (id) => mind?.onLabel(id),
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
     onCamera: (cam) => {
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      mind?.sync()
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
@@ -422,6 +426,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
     { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
     { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
+    { section: 'insert', label: () => t('New mind map'), run: () => mind?.newMap(), off: ro, hint: () => t('Tab adds a child topic, Enter a sibling') },
+    { section: 'insert', label: () => t('Add a child topic'), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, off: () => !mind?.canAddChild(), hint: () => t('Tab adds a child topic, Enter a sibling') },
     { section: 'insert', label: () => t('Import Mermaid…'), run: () => layout.mermaidDialog(), off: ro, hint: () => t('Adds a flowchart to this page') },
     { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
     { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
@@ -503,6 +509,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   stage.append(toastEl)
   const layout = wireAutoLayout({ store, canvas, toast: (m) => toast(m) })
   const layoutCmd = autoLayoutCommand({ store, layout })
+  mind = wireMindMap({ store, canvas, toast: (m) => toast(m) })
   function toast(msg: string): void {
     toastEl.textContent = msg
     toastEl.hidden = false
@@ -1064,7 +1071,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const commands = wireCommands({
     store, canvas,
     // commands that live with their feature, listed with the rest (keys, palette, sheet)
-    extra: [layoutCmd],
+    extra: [
+      layoutCmd,
+      // mind maps (mindmap-ui.ts): Tab and Enter on a topic stay that module's
+      // keys (they work inside the label being typed too), so these have none
+      { id: 'mind-new', group: 'edit', en: msg('New mind map'), title: () => t('New mind map'), when: () => !store.readOnly, run: () => { mind?.newMap() } },
+      {
+        id: 'mind-child', group: 'edit', en: msg('Add a child topic'), title: () => t('Add a child topic'),
+        when: () => !store.readOnly && !!mind?.canAddChild(), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) },
+      },
+    ],
     save: (picker) => void save(picker),
     exportSvg, exportPng: () => images.dialog(), importDrawio: pickDrawio, newPage, renamePage: renameDialog,
     toggleOutline: () => bOutline.click(),
@@ -1168,6 +1184,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     autoLayout: (dir: Dir | 'auto' = 'auto') => layout.autoLayout(dir),
     /** Auto-layout as a command a registry can list: id, title, keys, run */
     autoLayoutCommand: layoutCmd,
+    /** mind maps: a new root in view, or a child / sibling topic of a shape; the new topic's id */
+    mindmap: {
+      newMap: () => mind!.newMap(),
+      addChild: (id: string) => mind!.addChild(id),
+      addSibling: (id: string) => mind!.addSibling(id),
+    },
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */

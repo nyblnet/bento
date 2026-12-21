@@ -128,6 +128,12 @@ export const zhHant: Catalog = {
   "That is not a PNG or SVG picture. Nothing was changed.": "這不是 PNG 或 SVG 圖片。未做任何變更。",
   "The drawing in that picture is damaged and could not be read. Nothing was changed.": "該圖片中的繪圖已損壞，無法讀取。未做任何變更。",
   "Not laid out: its frame would have to grow over shapes that are not in it. Make the frame larger, then try again.": "未佈局：其框架需要擴展到不屬於它的形狀上。請先放大框架，然後再試一次。",
+  "New mind map": "新增心智圖",
+  "Add a child topic": "新增子主題",
+  "Add a child topic (Tab)": "新增子主題 (Tab)",
+  "Central topic": "中心主題",
+  "Tab adds a child topic, Enter a sibling": "Tab 新增子主題，Enter 新增同層主題",
+  "Tab adds a child topic, Enter a sibling, Shift+Tab goes to the parent.": "Tab 新增子主題，Enter 新增同層主題，Shift+Tab 回到上層主題。",
   "Auto-layout": "自動版面配置",
   "Auto-layout (Shift+L)": "自動版面配置 (Shift+L)",
   "Auto-layout, left to right": "自動版面配置，從左到右",
@@ -411,4 +417,5 @@ export const zhHant: Catalog = {
   "Drag to resize; double-click to reset": "拖曳調整大小；按兩下還原",
   "Add a connected copy that way": "向該方向新增相連的副本",
   "Go to the connected shape that way": "移至該方向相連的圖形",
+  "On a mind-map topic: add a child topic, or a sibling": "在心智圖主題上：新增子主題或同層主題",
 }
