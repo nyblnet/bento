@@ -15,6 +15,10 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Turn off smart quotes and dashes": "Desativar aspas e travessões tipográficos",
+  "Turn on smart quotes and dashes": "Ativar aspas e travessões tipográficos",
+  "Smart quotes and dashes on": "Aspas e travessões tipográficos ativados",
+  "Smart quotes and dashes off": "Aspas e travessões tipográficos desativados",
   " (downloads a copy)": " (baixa uma cópia)",
   "(empty paragraph)": "(parágrafo vazio)",
   "(no heading)": "(sem cabeçalho)",

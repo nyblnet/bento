@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Turn off smart quotes and dashes": "スマート引用符とダッシュをオフにする",
+  "Turn on smart quotes and dashes": "スマート引用符とダッシュをオンにする",
+  "Smart quotes and dashes on": "スマート引用符とダッシュ: オン",
+  "Smart quotes and dashes off": "スマート引用符とダッシュ: オフ",
   " (downloads a copy)": "（コピーをダウンロード）",
   "(empty paragraph)": "（空の段落）",
   "(no heading)": "（見出しなし）",

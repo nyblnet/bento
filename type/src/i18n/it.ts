@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Turn off smart quotes and dashes": "Disattiva virgolette e trattini tipografici",
+  "Turn on smart quotes and dashes": "Attiva virgolette e trattini tipografici",
+  "Smart quotes and dashes on": "Virgolette e trattini tipografici attivati",
+  "Smart quotes and dashes off": "Virgolette e trattini tipografici disattivati",
   " (downloads a copy)": " (scarica una copia)",
   "(empty paragraph)": "(paragrafo vuoto)",
   "(no heading)": "(nessun titolo)",

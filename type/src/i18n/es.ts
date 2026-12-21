@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Turn off smart quotes and dashes": "Desactivar comillas y rayas tipográficas",
+  "Turn on smart quotes and dashes": "Activar comillas y rayas tipográficas",
+  "Smart quotes and dashes on": "Comillas y rayas tipográficas activadas",
+  "Smart quotes and dashes off": "Comillas y rayas tipográficas desactivadas",
   " (downloads a copy)": " (descarga una copia)",
   "(empty paragraph)": "(párrafo vacío)",
   "(no heading)": "(sin encabezado)",

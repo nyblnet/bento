@@ -18,6 +18,7 @@ import './image.ts';   // pictures — insert, embed, atomic pagination
 import './embed.ts';   // embedded Bento artifacts — a Dash chart, a Slides deck
 import './blockgrip.ts';  // the margin handle that reorders a block, and ⌥⇧↑/↓
 import './seltoolbar.ts';  // the formatting bar that appears over a selection
+import './smartype.ts';   // smart quotes, dashes and the ellipsis as you type
 import './find.ts';    // find and replace — panel, ⌘F, replace all
 // captions, automatic figure/table numbering and cross-references
 import './xref.ts';

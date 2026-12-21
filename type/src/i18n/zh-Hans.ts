@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Turn off smart quotes and dashes": "关闭智能引号和破折号",
+  "Turn on smart quotes and dashes": "打开智能引号和破折号",
+  "Smart quotes and dashes on": "智能引号和破折号已打开",
+  "Smart quotes and dashes off": "智能引号和破折号已关闭",
   " (downloads a copy)": "（下载副本）",
   "(empty paragraph)": "（空段落）",
   "(no heading)": "（无标题）",

@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "Turn off smart quotes and dashes": "Désactiver les guillemets et tirets typographiques",
+  "Turn on smart quotes and dashes": "Activer les guillemets et tirets typographiques",
+  "Smart quotes and dashes on": "Guillemets et tirets typographiques activés",
+  "Smart quotes and dashes off": "Guillemets et tirets typographiques désactivés",
   " (downloads a copy)": " (télécharge une copie)",
   "(empty paragraph)": "(paragraphe vide)",
   "(no heading)": "(pas de titre)",

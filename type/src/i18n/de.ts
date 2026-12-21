@@ -4,6 +4,10 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Turn off smart quotes and dashes": "Typografische Anführungszeichen und Striche ausschalten",
+  "Turn on smart quotes and dashes": "Typografische Anführungszeichen und Striche einschalten",
+  "Smart quotes and dashes on": "Typografische Anführungszeichen und Striche an",
+  "Smart quotes and dashes off": "Typografische Anführungszeichen und Striche aus",
   " (downloads a copy)": " (lädt eine Kopie herunter)",
   "(empty paragraph)": "(leerer Absatz)",
   "(no heading)": "(keine Überschrift)",
