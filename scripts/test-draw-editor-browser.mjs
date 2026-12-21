@@ -138,9 +138,9 @@
 //      in two store.change calls (two undo steps); leave out `this.hush`
 //      (the selection's words replace "Connected A to B"); let a key the
 //      mode does not know fall through (Delete removes the source); select
-//      the new connector instead of where it went; in keylink.ts: sort
-//      stepTarget by distance alone, ignoring direction; drop fromPhrase from
-//      the outline in main.ts -> AL goes red.
+//      the new connector instead of where it went; stop ending the mode on
+//      focusout; hide fromPhrase from the outline in main.ts -> AL goes red.
+//      (keylink.ts's ordering rules are held by scripts/test-draw-keylink.ts.)
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1836,6 +1836,14 @@ try {
     await frames(p)
     await p.evaluate(() => { window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }); window.bento.canvas.root.focus() })
     await frames(p)
+    // every sentence written into the live region, in order: "once per action"
+    // is a count of writes, not the text left at the end
+    await p.evaluate(() => {
+      window.__said = []
+      new MutationObserver((rs) => { for (const r of rs) for (const n of r.addedNodes) window.__said.push(n.textContent) })
+        .observe(document.querySelector('.d-sr[aria-live]'), { childList: true, subtree: true, characterData: true })
+    })
+    const heard = () => p.evaluate(() => window.__said.splice(0))
     const state = () => p.evaluate(() => {
       const edges = window.bento.store.page.shapes.filter((x) => x.kind === 'edge')
       const chip = document.querySelector('.d-link-chip')
@@ -1856,10 +1864,13 @@ try {
 
     await key('Tab') // reading order: the frame first, then Alpha
     await key('Tab')
+    await heard()
     let s = await state()
     ok(isDeepStrictEqual(s.sel, ['a']), `Tab, Tab selects Alpha (${JSON.stringify(s.sel)})`)
     const depth0 = s.depth
     await key('Shift+C')
+    const saidStart = await heard()
+    ok(saidStart.length === 1, `Shift+C writes the live region once (${JSON.stringify(saidStart)})`)
     s = await state()
     ok(s.live === `Connecting from Alpha. ${HELP} Connect to Beta, Process`, `Shift+C says where it starts, how to go on, and the nearest shape (${JSON.stringify(s.live)})`)
     const beta = await rectOf(p, 'b')
@@ -1882,7 +1893,10 @@ try {
     await key('Delete')
     s = await state()
     ok(s.ids.includes('a') && s.live === HELP, `Delete in the mode deletes nothing and says which keys work (${JSON.stringify(s.live)})`)
+    await heard()
     await key('Enter')
+    const saidEnter = await heard()
+    ok(isDeepStrictEqual(saidEnter, ['Connected Alpha to Beta']), `Enter writes "Connected Alpha to Beta" and nothing else: the new selection is not announced over it (${JSON.stringify(saidEnter)})`)
     s = await state()
     const ab = s.edges[0]
     ok(s.edges.length === 1 && ab.from.el === 'a' && ab.to.el === 'b' && ab.route === undefined && Number.isFinite(ab.from.x) && Number.isFinite(ab.to.y),
@@ -1923,7 +1937,10 @@ try {
     // Escape: nothing made, nothing moved, the selection kept
     const before = s
     await key('Shift+C')
+    await heard()
     await key('Escape')
+    const saidEsc = await heard()
+    ok(isDeepStrictEqual(saidEsc, ['Connecting cancelled']), `Escape writes one sentence (${JSON.stringify(saidEsc)})`)
     s = await state()
     ok(s.live === 'Connecting cancelled' && s.edges.length === 3 && s.depth === before.depth && isDeepStrictEqual(s.sel, ['d']) && !s.chip && s.cands === 0 && !s.to && s.focus,
       `Escape cancels cleanly: said once, no connector, same selection, no cursor, focus kept (${JSON.stringify([s.live, s.edges.length, s.sel, s.chip])})`)
@@ -1961,8 +1978,15 @@ try {
     s = await state()
     ok(s.live === 'Select one shape to connect from' && !s.to, `free text cannot start a connector, and says so (${JSON.stringify(s.live)})`)
 
-    // the outline, opened by keyboard, says both ways
+    // focus leaving the canvas ends the mode; the outline, opened by keyboard, says both ways
+    await p.evaluate(() => window.bento.select(['b']))
+    await frames(p)
+    await key('Shift+C')
+    const inMode = await state()
     await p.locator('button[aria-label^="Outline"]').focus()
+    await frames(p)
+    s = await state()
+    ok(!!inMode.to && !s.to && !s.chip && s.edges.length === inMode.edges.length, `moving focus off the canvas ends the mode and takes the cursor away (${JSON.stringify([!!inMode.to, s.to, s.chip])})`)
     await p.keyboard.press('Enter')
     await p.waitForFunction(() => document.querySelectorAll('.d-outline .d-row').length > 0, null, { timeout: 3000 }).catch(() => {})
     const rows = await p.evaluate(() => [...document.querySelectorAll('.d-outline .d-row')].map((r) => r.textContent))

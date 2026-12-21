@@ -63,7 +63,7 @@ H('the Tab order');
   ok(J(ids(linkTargets(tie, 'a'))) === J(['m', 'q', 'z']), `equal distances fall to id order (${J(ids(linkTargets(tie, 'a')))})`);
   ok(linkTargets(pg, 'nope').length === 0 && linkTargets(pg, 'x1').length === 0, `no targets from something that is not a shape`);
   // a hair of float noise does not beat the id
-  const noisy = page([A, box('y', 200.0000001, 0), box('k', -200, 0)]);
+  const noisy = page([A, box('y', 199.9999999, 0), box('k', -200, 0)]);
   ok(J(ids(linkTargets(noisy, 'a'))) === J(['k', 'y']), `distances compare at a thousandth of a pixel (${J(ids(linkTargets(noisy, 'a')))})`);
 }
 

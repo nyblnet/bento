@@ -18677,3 +18677,25 @@ and its mutant rig.
 - **Rows stay.** A rig's planted bad inputs (a scanner fed a bad file, a checker fed a broken implementation, a
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
+
+## 2026-12-21 — bento/draw: keys for connecting by keyboard (Shift+C, I)
+
+- **Shift+C starts "connect from here"; I says the selection's connections.**
+  Both were free on main and in the command list of `claude/draw-commands`
+  (#1224), where C, A and L are the connector tool and Shift on a letter is a
+  different chord. In the mode, Tab/Shift+Tab, the arrows, Enter, Shift+Enter
+  and Escape belong to the mode; Ctrl, Cmd or Alt with any key ends it and
+  runs as usual (undo, save); any other key is swallowed, so Delete cannot
+  remove the shape being connected from. Alt+arrow and Ctrl/Cmd+arrow
+  (quick-connect, #1193) stay theirs.
+- **The order is a pure function of the page** (`draw/src/keylink.ts`, held
+  by `scripts/test-draw-keylink.ts`): shapes not yet joined, then joined, then
+  frames; nearest middle; ties by id. Arrows take the nearest middle that way,
+  a step across costing twice a step along. Free text is never a target,
+  matching the pointer. No format change: the connector is the same glued
+  elbow edge a pointer makes.
+- **Enter selects the shape connected to, not the new connector**, so a chain
+  is built with Shift+C, Enter, Shift+C, Enter. The announcement says what
+  was made; the new selection is not announced over it.
+
+Guarded by section AL of `scripts/test-draw-editor-browser.mjs`.
