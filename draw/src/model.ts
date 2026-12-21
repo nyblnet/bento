@@ -40,6 +40,8 @@
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save, on the document, a page and an item.
 
+import type { BlobRef, CollabCreds } from '../../kernel/src/sync/crdt.ts'
+
 export const FORMAT = 'bento/draw'
 export const VERSION = 1
 /** The newest routing rules this build can draw (router.ts, router2.ts). */
@@ -145,6 +147,12 @@ export interface DrawDoc {
   router: number
   pages: Page[]
   assets?: Record<string, string>
+  /** assets too large to ride in a sync message, by reference (kernel blobs) */
+  blobs?: Record<string, BlobRef>
+  /** Live collaboration: the room, its key and this copy's capability. The
+   *  file IS the capability; it is the open file's own and never content
+   *  (docclass.ts). Dormant until the person starts sharing. */
+  collab?: CollabCreds
   /** A reading copy: opens locked. */
   readonly?: boolean
   template?: boolean

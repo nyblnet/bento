@@ -35,6 +35,7 @@ import { Canvas, type Tool } from './canvas.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { wireLive } from './live.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
@@ -746,6 +747,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
+    live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -1002,7 +1004,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) void applyUpdate(found, store.doc) })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1046,6 +1048,17 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // itself has no server-side copy to fall back on.
   addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault(); e.returnValue = '' } })
 
+  // ── somebody else's change (sync/session.ts): the chrome follows the drawing
+  // without calling it this person's edit
+  const live = wireLive(store)
+  store.on('remote', () => {
+    if (document.activeElement !== title) title.value = store.doc.title
+    paintStatus()
+    paintProps()
+    queueOutline()
+    if (store.lastChange.full || store.lastChange.pages) paintPages()
+  })
+
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
       [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
@@ -1062,7 +1075,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(store.doc),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => serializeAuto(store.doc),
+    file: () => { live.beforeWrite(); return serializeAuto(store.doc) },
+    /** the live-collaboration session, or null for a copy that may send nothing */
+    get sync() { return live.session },
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,

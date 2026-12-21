@@ -78,6 +78,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-store.ts
 
+    - name: Draw sync rig
+      # Live collaboration's binding: the frozen shape names, random
+      # concurrent edits in random delivery orders converging, and the
+      # store's remote path. If this goes red, two people drawing together
+      # can end with different drawings, lose each other's typing, or undo
+      # each other's work.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-draw-sync.ts
+
     - name: Draw draw.io import rig
       # An imported file is untrusted: only known kinds, checked colours,
       # bounded numbers and plain text may reach an item, what could not be

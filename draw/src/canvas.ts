@@ -203,6 +203,7 @@ export class Canvas {
 
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
+    store.on('remote', () => this.onRemote())
     this.rebuild()
     this.relabel()
   }
@@ -382,6 +383,39 @@ export class Canvas {
       this.page.shapes.forEach((it, i) => this.z.set(it.id, i))
       for (const [id, n] of this.nodes) n.style.zIndex = String(this.z.get(id) ?? 0)
     }
+    this.paintOverlay()
+  }
+
+  /** Somebody else changed the drawing (store.ts 'remote'): redraw what moved,
+   *  and let go of a gesture whose item they deleted. A gesture on what still
+   *  exists runs on; it commits as this person's change on release. */
+  private onRemote(): void {
+    const c = this.store.lastChange
+    const d = this.drag
+    const on = (id: string): boolean => !!itemOf(this.page, id)
+    if (d && ((d.k === 'resize' || d.k === 'rotate' || d.k === 'way') && !on(d.id) || (d.k === 'connect' && !d.fresh && !on(d.edge.id)))) {
+      this.drag = null
+      this.ghost = null
+      this.target = null
+      this.setCursor()
+    }
+    // A move puts its items back where they started on every frame and moves
+    // them from there: what somebody else changed on them meanwhile goes into
+    // that starting point, or the next frame would undo it.
+    if (d?.k === 'move' && c.keys) {
+      for (const [id, json] of [...d.orig]) {
+        const it = itemOf(this.page, id)
+        if (!it) { d.orig.delete(id); continue }
+        const ks = c.keys.get(id)
+        if (!ks?.size) continue
+        const o = JSON.parse(json) as Record<string, unknown>
+        const now = it as Record<string, unknown>
+        for (const k of ks) { if (k in now) o[k] = now[k]; else delete o[k] }
+        d.orig.set(id, JSON.stringify(o))
+      }
+    }
+    if (c.full || this.store.pageId !== this.pageShown) { this.rebuild(); return }
+    if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
   }
 

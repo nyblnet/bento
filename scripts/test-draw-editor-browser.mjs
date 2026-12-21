@@ -67,6 +67,16 @@
 //      the line while it is dragged, never the document. Turned shapes have
 //      their dots. A newer build's drawing cannot get in by Replace from JSON,
 //      bento.loadDoc or a kept copy, and opens read-only.
+//   X. LIVE COLLABORATION, the binding. Dormant: the starter, a saved drawing,
+//      a template and a reading copy never dial the relay, a never-shared
+//      drawing is written disarmed, and a sealed reading copy has no session.
+//      Two tabs of the same built file (BroadcastChannel, no relay): a drag
+//      in one is drawn in the other (measured on screen) without becoming an
+//      edit there; a drag running while the other tab recolours its shape
+//      keeps both, and undo there takes back only the drag; a shape deleted
+//      in one tab ends a text edit and a selection on it in the other, and
+//      does not come back; a page deleted under a reader moves them to the
+//      page now in its place; the two tabs end identical.
 //
 // BENTO_BROWSER=webkit runs sections J, N, O and P in WebKit, and DRAW_SECTIONS=JL only
 // those sections, by hand. Both say what they did not run.
@@ -123,6 +133,8 @@
 //   P. in canvas.ts: do not wake the lines near a moved shape, pass router 1,
 //      or leave the dots upright; in store.ts: skip frozenBy in replaceDoc or
 //      in the constructor; in autosave.ts: ignore its answer -> P goes red.
+//   X. in canvas.ts onRemote, skip folding a remote change into a running
+//      move's starting point -> X goes red (the colour is lost).
 import { execFileSync } from 'node:child_process'
 import { GOLDEN } from './lib/draw-golden.mjs'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -1024,7 +1036,10 @@ try {
   // ─────────────────────────────────────────────────────────── K. languages
   if (section('K. languages')) {
     const { ctx, p, requests, errors } = await fresh()
-    const doc = () => p.evaluate(() => JSON.stringify(window.bento.doc))
+    // the drawing, without the live-collaboration capability the session
+    // keeps beside it (docclass.ts): a save writes it disarmed, and that is
+    // not an edit of the drawing
+    const doc = () => p.evaluate(() => JSON.stringify({ ...window.bento.doc, collab: undefined }))
     const names = () => p.evaluate(() => ({
       undo: document.querySelector('.d-bar .d-btn[title*="⌘Z"]')?.title, save: document.querySelector('.d-bar .d-primary').textContent,
       shapes: document.querySelector('.bkm-trigger .bkm-label').textContent, canvas: window.bento.canvas.root.getAttribute('aria-label'),
@@ -1754,7 +1769,7 @@ try {
     writeFileSync(file0, own)
     const k = await fresh(pathToFileURL(file0).href)
     await k.p.evaluate(() => { window.bento.store.changeDoc(() => { window.bento.doc.title = 'Kept title' }) })
-    const record = async (q, set) => q.evaluate(async ([id, set]) => {
+    const record = async (q, set, docId) => q.evaluate(async ([id, set]) => {
       for (const { name } of await indexedDB.databases()) {
         const db = await new Promise((r, j) => { const o = indexedDB.open(name); o.onsuccess = () => r(o.result); o.onerror = () => j(o.error) })
         try {
@@ -1768,9 +1783,18 @@ try {
         } finally { db.close() }
       }
       return null
-    }, [await q.evaluate(() => window.bento.doc.docId), set])
+    }, [docId ?? await q.evaluate(() => window.bento.doc.docId), set])
     let wrote = null
     for (let i = 0; i < 40 && wrote === null; i++) { await k.p.waitForTimeout(200); wrote = await record(k.p) }
+    // The tab that made the copy is closed first, as a person closes it: two
+    // open tabs of one file are live with each other (section X), so the
+    // reopened tab would simply receive the edit and have nothing to offer.
+    // The copy is read and changed from a tab on another drawing.
+    const kid = await k.p.evaluate(() => window.bento.doc.docId)
+    const helper = await k.ctx.newPage()
+    await helper.goto(SHELL_URL)
+    await helper.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+    await k.p.close({ runBeforeUnload: false })
     const offered = async () => {
       const q = await k.ctx.newPage()
       await q.goto(pathToFileURL(file0).href)
@@ -1783,12 +1807,115 @@ try {
       return [shown, ...t, there]
     }
     const ours = await offered()
-    const changed = await record(k.p, 3)
+    const changed = await record(helper, 3, kid)
     const theirs = await offered()
     ok(wrote === 2 && ours[0] && ours[1] === 'Kept title' && changed === 3 && !theirs[0] && theirs[1] !== 'Kept title' && theirs[2] === 2 && theirs[3] === 3,
       `a kept copy of ours is offered and restores; a newer build's is not offered, and not thrown away by opening the file (${JSON.stringify([wrote, ours, changed, theirs])})`)
     ok([...requests, ...o.requests, ...l.requests, ...k.requests].length === 0 && [...errors, ...o.errors, ...l.errors, ...k.errors].length === 0, `no request and no page error (${JSON.stringify([errors, o.errors, l.errors, k.errors])})`)
     await k.ctx.close()
+    await ctx.close()
+  }
+  // ─────────────────────────────────────── X. live: dormant, and two tabs
+  if (section('X. live collaboration')) {
+    // dormant: the starter, a saved drawing, a template and a reading copy
+    // never dial out, and a never-shared drawing is written disarmed
+    const { ctx, p, requests, errors } = await fresh()
+    const hasSession = await p.evaluate(() => !!window.bento.sync)
+    await p.waitForFunction(() => !!window.bento.doc.collab, null, { timeout: 5000 }).catch(() => {})
+    const saved = await p.evaluate(() => window.bento.file())
+    const block = JSON.parse(blockOf(saved) ?? 'null')
+    ok(hasSession, 'the starter has a session (two tabs of one file keep in step)')
+    ok(block?.collab?.on === false && !block.collab.sync, `a never-shared drawing is written disarmed (collab ${JSON.stringify(block?.collab && { on: block.collab.on, sync: !!block.collab.sync })})`)
+    const fileX = join(dir, 'live.bento.html')
+    writeFileSync(fileX, saved)
+    const tmpl = join(dir, 'template.bento.html')
+    writeFileSync(tmpl, saved.replace(blockOf(saved), () => `\n${JSON.stringify({ ...block, template: true }).replace(/</g, '\\u003c')}\n`))
+    const reading = join(dir, 'reading.bento.html')
+    const { collab: _c, ...plain } = block
+    writeFileSync(reading, saved.replace(blockOf(saved), () => `\n${JSON.stringify({ ...plain, readonly: true }).replace(/</g, '\\u003c')}\n`))
+    const t = await fresh(pathToFileURL(tmpl).href)
+    const r = await fresh(pathToFileURL(reading).href)
+    ok(await r.p.evaluate(() => window.bento.sync === null && window.bento.store.readOnly), 'a sealed reading copy has no session at all')
+
+    // two tabs of the SAME file, one browser: what one draws, the other sees
+    const a = await ctx.newPage(), b = await ctx.newPage()
+    for (const q of [a, b]) {
+      q.on('pageerror', (e) => errors.push(e.message))
+      await q.goto(pathToFileURL(fileX).href)
+      await q.waitForFunction(() => window.bento?.doc, null, { timeout: 15000 })
+      await q.evaluate(() => { window.__docs = 0; window.bento.store.on('doc', () => { window.__docs++ }) })
+    }
+    await frames(a); await frames(b)
+    const vis = await b.evaluate(() => document.visibilityState)
+    const seen = (q, fn, arg) => q.waitForFunction(fn, arg, { timeout: 5000 }).then(() => true, () => false)
+    const r0 = await rectOf(b, 'orders')
+    const o = await midOf(a, 'orders')
+    await drag(a, o, { x: o.x + 80, y: o.y + 40 })
+    const moved = await item(a, 'orders')
+    const crossed = await seen(b, (x) => window.bento.store.page.shapes.find((s) => s.id === 'orders')?.x === x, moved.x)
+    await frames(b)
+    const r1 = await rectOf(b, 'orders')
+    const zb = await b.evaluate(() => window.bento.canvas.cam.z)
+    ok(crossed && moved.x > 368, `a drag in one tab reaches the other (x ${moved.x}; tab ${vis})`)
+    ok(!!r0 && !!r1 && near(r1.x - r0.x, (moved.x - 368) * zb, 2) && near(r1.y - r0.y, (moved.y - 112) * zb, 2),
+      `and is drawn there, measured on screen (${JSON.stringify(r0)} → ${JSON.stringify(r1)})`)
+    const bState = await b.evaluate(() => ({ depth: window.bento.store.undoDepth, docs: window.__docs, dirty: window.bento.store.dirty }))
+    ok(bState.depth === 0 && bState.docs === 0 && bState.dirty, `it is not the other tab's edit: no undo step, no 'doc' event, but unsaved (${JSON.stringify(bState)})`)
+
+    // a gesture running in one tab when the other changes the same shape
+    const st = await midOf(b, 'start')
+    await b.mouse.move(st.x, st.y)
+    await b.mouse.down()
+    for (let i = 1; i <= 4; i++) await b.mouse.move(st.x + i * 15, st.y + i * 5)
+    await a.evaluate(() => { const s = window.bento.store; s.change(() => { s.page.shapes.find((x) => x.id === 'start').fill = '#123456' }) })
+    const recoloured = await seen(b, () => window.bento.store.page.shapes.find((x) => x.id === 'start')?.fill === '#123456')
+    for (let i = 5; i <= 6; i++) await b.mouse.move(st.x + i * 15, st.y + i * 5)
+    await b.mouse.up()
+    await frames(b)
+    const bStart = await item(b, 'start')
+    const aCaught = await seen(a, (x) => window.bento.store.page.shapes.find((s) => s.id === 'start')?.x === x, bStart.x)
+    const aStart = await item(a, 'start')
+    ok(recoloured && bStart.fill === '#123456' && bStart.x > 96 && aCaught && aStart.fill === '#123456',
+      `a drag running while the other tab recolours the shape: both land, in both tabs (${JSON.stringify([bStart.x, bStart.fill, aStart.x, aStart.fill])})`)
+    await b.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z')
+    await frames(b)
+    const undone = await item(b, 'start')
+    ok(undone.x === 96 && undone.fill === '#123456', `undo there takes back the drag and keeps the colour (${undone.x}, ${undone.fill})`)
+
+    // something deleted under a selection and under a text edit
+    await b.evaluate(() => window.bento.select(['done', 'pay']))
+    await frames(b)
+    const rcpt = await midOf(b, 'receipt')
+    await b.mouse.dblclick(rcpt.x, rcpt.y)
+    await frames(b)
+    const editing = await b.evaluate(() => !!document.querySelector('.d-edit'))
+    await b.keyboard.type('half typed')
+    await a.evaluate(() => { const s = window.bento.store; s.change(() => { s.page.shapes = s.page.shapes.filter((x) => x.id !== 'receipt' && x.id !== 'done') }) })
+    const goneB = await seen(b, () => !window.bento.store.page.shapes.some((x) => x.id === 'receipt'))
+    await frames(b)
+    const after = await b.evaluate(() => ({ sel: [...window.bento.store.selection], edit: !!document.querySelector('.d-edit'), node: !!document.querySelector('.d-world .d-item[data-id="receipt"]') }))
+    ok(editing && goneB && !after.edit && !after.node, `a shape deleted in one tab ends a text edit on it in the other, and leaves the screen (${JSON.stringify(after)})`)
+    await b.keyboard.press('Escape')
+    await frames(b)
+    const back = await b.evaluate(() => window.bento.store.page.shapes.some((x) => x.id === 'receipt' || x.id === 'done'))
+    ok(!back && after.sel.length === 0, 'nothing selected is left that does not exist, and nothing comes back')
+
+    // a page deleted under the reader
+    await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-x', name: 'Second', shapes: [{ id: 'q', kind: 'rect', x: 0, y: 0, w: 80, h: 40 }] }) }) })
+    await seen(b, () => window.bento.doc.pages.length === 2)
+    await b.evaluate(() => window.bento.store.openPage('p-x'))
+    await frames(b)
+    await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages = s.doc.pages.filter((p) => p.id !== 'p-x') }) })
+    const moved2 = await seen(b, () => window.bento.store.pageId !== 'p-x')
+    await frames(b)
+    const there = await b.evaluate(() => ({ page: window.bento.store.pageId, first: window.bento.doc.pages[0].id, nodes: document.querySelectorAll('.d-world .d-item').length }))
+    ok(moved2 && there.page === there.first && there.nodes > 5, `a page deleted in one tab moves the other tab's reader to the page now in its place (${JSON.stringify(there)})`)
+    const same = await Promise.all([a, b].map((q) => q.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); delete d.modified; delete d.collab; return JSON.stringify(d.pages) })))
+    ok(same[0] === same[1], 'the two tabs hold the same drawing')
+    ok([...requests, ...t.requests, ...r.requests].length === 0, `the relay was never dialled: no request from any tab, the template or the reading copy (${JSON.stringify([requests, t.requests, r.requests])})`)
+    ok([...errors, ...t.errors, ...r.errors].length === 0, `no page error (${JSON.stringify([errors, t.errors, r.errors])})`)
+    await t.ctx.close()
+    await r.ctx.close()
     await ctx.close()
   }
 } finally {

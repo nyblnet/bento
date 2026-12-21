@@ -37,6 +37,17 @@ The first slice: one person, one file, diagrams and a whiteboard.
   the two ends, a style (straight, elbow or curve) and optional waypoints;
   the routing rules draw the line, the same on every machine, and the drawing
   records which rule set draws it.
+- **Two tabs of one drawing keep in step, and the merge for live
+  collaboration is in.** Open the same file twice and what is drawn in one
+  tab appears in the other, through the browser alone. Underneath is the
+  suite's shared sync engine, bound to the drawing: a move and a recolour of
+  one shape both land, two people typing in one label keep both, z-order,
+  pages and connectors merge, and a connector to a shape somebody else
+  deleted falls back to the point it was drawn to. Somebody else's change is
+  never one of your undo steps, and undo takes back only what you did. A
+  drawing never contacts a server unless the person sharing it says so: a
+  drawing that has never been shared is saved that way. Sharing it with
+  others comes next.
 - **Large drawings stay light.** Only what is on screen is in the page, and
   hit testing, the marquee and snapping read the model through a spatial
   index, so a drawing of thousands of shapes costs what the visible part

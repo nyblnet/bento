@@ -23,9 +23,11 @@ nothing is published.
 
 What this slice does not have yet, stated plainly:
 
-- **No live collaboration.** The model is shaped for the shared sync engine
-  (flat properties, one item array per page), but no session is wired up. A
-  drawing is edited by one person at a time.
+- **No way yet to share a drawing live with someone else.** The binding to
+  the shared sync engine is in (`src/sync/`, `src/docclass.ts`, the store's
+  remote path): two tabs of one file on one machine keep in step through the
+  browser alone. Starting a session through the relay has no button yet, and
+  a drawing that has never been shared never contacts one.
 - **One importer, draw.io's, and no exporter to it.** Labels become plain
   text; pictures, links, data fields, gradients and hidden layers are left
   out; a shape this app does not have becomes a rectangle. The app lists all
@@ -130,7 +132,10 @@ save makes permanent. A file made by a newer build (a higher `version` or
 | `src/scene.ts` | Routes a page once, outside the canvas (the still, a paste). |
 | `src/spatial.ts` | A uniform-grid spatial index: which items are near this box, without scanning every item. |
 | `src/svg.ts` | Items to SVG markup. The one renderer, for the canvas and the SVG export, and where escaping is enforced. |
-| `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. |
+| `src/store.ts` | The open drawing: its events, the selection, and undo that stores changes instead of whole documents. Somebody else's change arrives through `markRemote`/`settleRemote` and the `'remote'` event, and never becomes an undo step. |
+| `src/docclass.ts` | How each top-level field is copied and synced: content, identity, mode or capability. |
+| `src/sync/` | The suite's sync engine and session, bound to the drawing (`pages` / `shapes` / `text`, frozen), and what the session asks of a drawing. |
+| `src/live.ts` | The session wired to the open drawing, dormant until the drawing is shared. |
 | `src/canvas.ts` | The unbounded canvas seen through a camera, and every gesture on it. Only what is on screen is in the DOM. |
 | `src/main.ts` | Boot order, the password gate, the chrome around the canvas, save, and `window.bento`. |
 | `src/autosave.ts` | The copy the browser keeps between saves, and the gate a restored copy passes through. |
@@ -148,6 +153,7 @@ node scripts/test-draw-router.ts    # connector routing, with a 2,000-case seede
 node scripts/test-draw-spatial.ts   # the spatial index against a full scan
 node scripts/test-draw-svg.ts       # the SVG writer and its escaping
 node scripts/test-draw-store.ts     # the store and change-based undo
+node scripts/test-draw-sync.ts      # the sync binding: frozen names, seeded convergence, the remote path
 node scripts/test-draw-drawio.ts    # reading draw.io files, hostile ones included
 node scripts/test-draw-preview.ts   # the still of the first page in a saved file
 node scripts/test-draw-i18n.ts      # every interface string, in every language
@@ -251,6 +257,7 @@ script or a test harness can tell at once what state the file is in:
 | `select(ids)` | Select the items with these ids. |
 | `fit()` | Zoom to show the whole page. |
 | `stats()` | `{ items, mounted, zoom }` for the current page: how many items it has and how many are in the DOM. |
+| `sync` | The live-collaboration session, or `null` for a copy that may send nothing. Internal, and likely to change. |
 | `updates.version` | The app version baked into this build. |
 | `i18n` | The kernel's i18n API. |
 
