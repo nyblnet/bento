@@ -43,6 +43,7 @@ import { designSection } from './designpanel'
 import { designFrontMatter, type DesignPreview } from './designs.ts'
 import { esc, textOf } from './sanitize'
 import { htmlToMd } from './marks.ts'
+import { mentionsForMd } from './atmention.ts'
 import { definitionLines } from './footnotes.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
@@ -579,7 +580,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
-    inline: htmlToMd,
+    inline: (html: string) => htmlToMd(mentionsForMd(html)),
     // a canvas's cards are the blocks it owns, in order — by the one parent
     // rule (model.ts effectiveParents), the same one the canvas renders by
     cardsOf: (b: Block) => {
@@ -657,7 +658,9 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       const layout = mdLayout(page.blocks)
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
-        const text = htmlToMd(b.html ?? '')
+        // a date mention leaves as `[[2026-12-24]]`, Obsidian's daily note
+        // (atmention.ts mentionsForMd); a person's `@Name` is already Markdown
+        const text = htmlToMd(mentionsForMd(b.html ?? ''))
         // From the block registry, so a new type exports correctly the moment
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.

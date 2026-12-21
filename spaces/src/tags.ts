@@ -344,6 +344,10 @@ export const matchTags = (index: TagIndex, q: string): TagEntry[] =>
 /** Class on a rendered chip. Also the marker `readInline` strips. */
 export const TAG_CLASS = 'sp-tag'
 
+/** Every chip `readInline` takes back out: a tag, and an @-mention (atmentionui.ts
+ *  AT_CLASS, spelled here because that module imports this one). */
+const INLINE_CHIPS = `.${TAG_CLASS},.sp-at`
+
 /**
  * Elements a chip is never drawn inside — the DOM half of the two exclusions
  * `tagText` makes structurally.
@@ -439,9 +443,12 @@ export function redecorateTags(host: HTMLElement): void {
  * must cost one `querySelector`.
  */
 export function readInline(host: HTMLElement): string {
-  if (!host.querySelector('.' + TAG_CLASS)) return host.innerHTML
+  if (!host.querySelector(INLINE_CHIPS)) return host.innerHTML
   const copy = host.cloneNode(true) as HTMLElement
-  for (const chip of [...copy.querySelectorAll('.' + TAG_CLASS)]) {
+  // An @-mention chip's light DOM IS its token (atmentionui.ts) — its label
+  // lives in a shadow root, which a clone never carries — so unwrapping it
+  // leaves exactly the `@2026-12-24` that is stored.
+  for (const chip of [...copy.querySelectorAll(INLINE_CHIPS)]) {
     while (chip.firstChild) chip.parentNode!.insertBefore(chip.firstChild, chip)
     chip.remove()
   }

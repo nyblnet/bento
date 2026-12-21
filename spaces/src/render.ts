@@ -13,6 +13,7 @@ import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, table
 import { proceduralCoverSvg, proceduralCoverFor } from './procedural'
 import { sanitizeInline, inertBody, esc } from './sanitize'
 import { decorateTags } from './tags.ts'
+import { decorateAt } from './atmentionui.ts'
 import { tokenize } from './highlight'
 import { t, locale } from './i18n'
 import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback } from './blocks'
@@ -724,6 +725,7 @@ function renderTable(b: Block, opts: RenderOpts): HTMLElement {
       td.innerHTML = opts.editable || !opts.footnotes
         ? cleanCell
         : markRefs(cleanCell, opts.footnotes, opts.footnoteScope ?? '')
+      decorateAt(td, opts)
       decorateTags(td)
       tr.appendChild(td)
     })
@@ -901,6 +903,9 @@ function inlineHost(b: Block, opts: RenderOpts): HTMLElement {
   // wiped (the September integration bug). Chips skip <a>, so a footnote
   // marker is never decorated, and tags.ts readInline strips chips back out
   // of whatever an editable host commits.
+  // @-mention chips (atmentionui.ts): drawn the same way and taken back out by
+  // the same readInline; before tags, so a chip's token is one text node.
+  decorateAt(inner, opts)
   decorateTags(inner)
   if (!b.html) inner.dataset.empty = '1'
   return inner

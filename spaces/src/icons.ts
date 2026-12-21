@@ -121,6 +121,9 @@ export const ICONS = {
   // readily as for video; a film reel and a speaker would be two menu entries
   // for one entry's worth of block.
   play: svg('<rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="M10.5 9.2 15 12l-4.5 2.8z" fill="currentColor"/>'),
+  // @-mentions (atmentionui.ts): a date, and a date that rings
+  calendar: svg('<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><line x1="16" y1="2.5" x2="16" y2="6.5"/><line x1="8" y1="2.5" x2="8" y2="6.5"/><line x1="3" y1="10" x2="21" y2="10"/>'),
+  bell: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
 } as const
 
 export type IconName = keyof typeof ICONS

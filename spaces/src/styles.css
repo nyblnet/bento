@@ -3186,3 +3186,75 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-dsg-cols input[type='color'] { width: 44px; }
 @media (max-width: 720px) { .sp-dsg-panel { top: auto; height: 62vh; inset-inline: 8px; width: auto; } }
 @media print { .sp-dsg-panel { display: none !important; } }
+
+/* ————— @-MENTIONS (atmentionui.ts) —————
+   A mention chip is a span whose LIGHT DOM is the stored token and whose label
+   is drawn in a shadow root, so everything here styles the HOST: the tint,
+   the corner, the cursor. Unlike the #tag chip it is an atom
+   (contenteditable=false): "Tomorrow" is not text anyone can type into. */
+.sp-at {
+  border-radius: 5px; padding: 0 .3em; cursor: pointer; white-space: nowrap;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.sp-at:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.sp-at-date { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sp-at-date:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.sp-at-date.sp-at-today { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.sp-at-date.sp-at-past { color: var(--muted); background: var(--chrome-2); }
+.sp-at-date.sp-at-past.sp-at-remind:not(.sp-at-rang) { color: var(--accent-ink); }
+.sp-at-person { color: var(--ink); background: var(--chrome-2); border-radius: 999px; padding: 0 .45em 0 .15em; }
+.sp-at-person:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+@media print { .sp-at { background: none !important; padding: 0; color: inherit; } }
+
+/* the @ picker: the / menu's combobox, a little wider for a date's long form */
+.sp-atpop { width: 300px; }
+.sp-atnote { margin: 8px 6px 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.sp-atpop .sp-result-ico .sp-dot, .sp-atperson-head .sp-dot { width: 18px; height: 18px; font-size: 10px; }
+
+/* who a person chip names: where they are mentioned, what is theirs */
+.sp-atperson { width: 260px; }
+.sp-atperson-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px; font-size: 14px; }
+.sp-atperson-cap {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 10px 10px 0;
+}
+.sp-atperson .sp-results { margin-top: 4px; }
+
+/* a reminder that rang: the notice's level, held until it is dismissed */
+.sp-remind {
+  position: fixed; z-index: var(--z-toast);
+  inset-inline-end: 18px; bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px));
+  width: min(360px, calc(100vw - 32px));
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px;
+  background: var(--pop-bg); color: var(--ink); border: 1px solid var(--pop-line);
+  border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  animation: sp-remind-in .25s ease;
+}
+@keyframes sp-remind-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .sp-remind { animation: none; } }
+.sp-remind-ico { color: var(--accent-ink); display: flex; padding-top: 2px; }
+.sp-remind-body { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; }
+.sp-remind-body strong { font-size: 13px; }
+.sp-remind-what { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sp-remind-when { color: var(--muted); font-size: 12px; }
+.sp-remind .sp-btn { flex: 0 0 auto; }
+.sp-remind-x { padding: 4px; color: var(--muted); }
+
+/* Upcoming: the dialog, and the card on today's journal entry */
+.sp-upcoming-cap {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin: 12px 4px 0;
+}
+.sp-upcoming-cap:first-child { margin-top: 0; }
+.sp-upcoming-list { margin-top: 4px; }
+.sp-upcoming-notify { margin: 8px 6px 0; }
+.sp-upcoming-card {
+  margin: 6px 0 18px; padding: 8px 8px 6px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--chrome);
+}
+.sp-upcoming-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 8px; }
+.sp-upcoming-title {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+.sp-upcoming-card .sp-results { margin-top: 2px; }
+@media print { .sp-upcoming-card { display: none; } }

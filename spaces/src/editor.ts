@@ -14,6 +14,7 @@ import {
   parseDoc, uid,
 } from './model'
 import { CommentsUi, commentBadge } from './comments.ts'
+import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
@@ -242,6 +243,8 @@ export class Editor {
   private newPageMenu: Menu | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** @-mentions of dates, people and pages, and reminders (atmentionui.ts) */
+  private at: AtMentions
   private format!: FormatBar
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
@@ -286,7 +289,12 @@ export class Editor {
       // else.
       this.inspClosed = localStorage.getItem('bento-sp-insp-closed') !== '0'
     } catch { /* storage throws on a locked-down origin; the defaults are fine */ }
+    // BEFORE build(): the first paint draws mention chips, and needs to know
+    // who the space's people are.
+    this.at = new AtMentions(this.atHost)
     this.build()
+    this.at.install(this.main)
+    this.at.startReminders()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
     this.comments = new CommentsUi({
@@ -1193,6 +1201,33 @@ export class Editor {
    * needs, and nothing else. Rebuilt on every read so `page` is never a stale
    * reference to a page that has since been deleted.
    */
+  /** What the @-mention module may do, and nothing else (atmentionui.ts). */
+  private get atHost(): AtHost {
+    const s = this.store
+    return {
+      store: s,
+      readOnly: () => s.readOnly || this.reading,
+      float: (pop, anchor, onEscape) => this.float(pop, anchor, { sheet: false, onEscape }),
+      closeOverlay: () => this.closeOverlay(),
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
+      openJournal: (iso) => this.openJournal(iso),
+      goTo: (pageId, blockId) => {
+        if (s.pageId !== pageId) s.goToPage(pageId)
+        if (!blockId) return
+        afterPaint(() => {
+          const node = this.main.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
+          node?.scrollIntoView({ block: 'center' })
+          node?.classList.add('sp-hit')
+          setTimeout(() => node?.classList.remove('sp-hit'), 1400)
+        })
+      },
+      notice: (msg) => this.notice(msg),
+      peers: () => (this.collab?.peers() ?? []).map((p) => ({ name: p.name, color: p.color })),
+      me: () => { try { return localStorage.getItem('bento-author') || '' } catch { return '' } },
+    }
+  }
+
   private get templateHost(): TemplateHost {
     const s = this.store
     return {
@@ -1391,6 +1426,10 @@ export class Editor {
       // is untouched by any of it, so a renamed entry is still that day's.
       const h = inner.querySelector<HTMLElement>('[data-page-title]')
       if (h && page.title === iso) h.textContent = journalLabel(iso, locale())
+      // what mentions this day, and on today's entry what is coming
+      // (atmentionui.ts) — chrome outside every editable host, never the model
+      const card = this.at.journalCard(iso, page.id)
+      if (card && h) h.after(card)
     }
 
     if (trail.length) {
@@ -3812,6 +3851,12 @@ export class Editor {
     }
     if (e.key === '[' && cur.host.textContent?.endsWith('[')) {
       setTimeout(() => this.openPagePicker(cur.id, cur.host), 0)
+      return
+    }
+    // `@` — a date, a person or a page (atmentionui.ts). Asked BEFORE the
+    // character lands; the picker opens a turn later, once it has.
+    if (e.key === '@' && !mod && this.at.wantsPicker(b.type)) {
+      setTimeout(() => this.at.openPicker(cur.id, cur.host), 0)
       return
     }
     const mark = markKey(e, mod)
@@ -6470,6 +6515,7 @@ export class Editor {
   private pageRows(m: Menu): void {
     row(m, { icon: ICONS.page, label: t('New page'), kbd: keys('alt', 'mod', 'N'), run: () => this.newPage() })
     row(m, { icon: ICONS.book, label: t("Today's journal"), kbd: keys('shift', 'mod', 'J'), run: () => this.openJournal() })
+    row(m, { icon: ICONS.bell, label: t('Upcoming…'), desc: t('Dates and reminders in this space'), run: () => this.at.openUpcoming() })
     row(m, { icon: ICONS.board, label: t('New issue'), kbd: keys('shift', 'mod', 'I'), run: () => this.newIssue() })
     row(m, { icon: ICONS.copy, label: t('Templates…'), run: () => openTemplates(this.templateHost) })
   }
