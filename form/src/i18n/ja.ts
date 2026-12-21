@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Switch between Summary, Responses and Individual, on their tabs": "タブで「集計」「回答」「個別」を切り替える",
+  "In Individual: the previous or next response (not while typing in a field)": "「個別」で前または次の回答へ（入力欄で入力中を除く）",
+  "Presenting results": "結果の発表中",
+  "Next slide": "次のスライド",
+  "Previous slide": "前のスライド",
+  "First or last slide": "最初または最後のスライド",
+  "Stop presenting": "発表を終了",
   "Contact details are not shown to the room.": "連絡先は会場には表示されません。",
   "Present results": "結果を発表",
   "Hide answers": "回答を隠す",
@@ -236,7 +243,6 @@ export const ja: Catalog = {
   "In a one-line answer: the next page, or Submit on the last one": "1行の回答欄で：次のページへ、最後のページでは送信",
   "Move an item in a ranking: on its Move up or Move down button": "順位付けの項目を動かす：その「上へ移動」「下へ移動」ボタンで",
   "Go to a question named in the list of problems": "問題の一覧にある質問へ移動する",
-  "Switch between Summary and Responses, on their tabs": "タブで「集計」と「回答」を切り替える",
   "Scroll the responses table, once it has focus": "回答の表にフォーカスがあるとき、表をスクロールする",
   "(a later question)": "（後ろにある質問）",
   "(a missing question)": "（存在しない質問）",

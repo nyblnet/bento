@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Switch between Summary, Responses and Individual, on their tabs": "在标签上切换“汇总”“回复”和“单份”",
+  "In Individual: the previous or next response (not while typing in a field)": "在“单份”中：上一份或下一份回复（在字段中输入时除外）",
+  "Presenting results": "演示结果时",
+  "Next slide": "下一张幻灯片",
+  "Previous slide": "上一张幻灯片",
+  "First or last slide": "第一张或最后一张幻灯片",
+  "Stop presenting": "停止演示",
   "Contact details are not shown to the room.": "联系方式不会向现场展示。",
   "Present results": "演示结果",
   "Hide answers": "隐藏答案",
@@ -236,7 +243,6 @@ export const zhHans: Catalog = {
   "In a one-line answer: the next page, or Submit on the last one": "在单行答案中：转到下一页，在最后一页则提交",
   "Move an item in a ranking: on its Move up or Move down button": "移动排序中的项目：在它的“上移”或“下移”按钮上",
   "Go to a question named in the list of problems": "转到问题列表中列出的题目",
-  "Switch between Summary and Responses, on their tabs": "在标签上切换“汇总”和“回复”",
   "Scroll the responses table, once it has focus": "回复表格获得焦点后，滚动该表格",
   "(a later question)": "（后面的问题）",
   "(a missing question)": "（已不存在的问题）",

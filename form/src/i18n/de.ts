@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Switch between Summary, Responses and Individual, on their tabs": "Auf ihren Tabs zwischen Zusammenfassung, Rückmeldungen und Einzeln wechseln",
+  "In Individual: the previous or next response (not while typing in a field)": "In Einzeln: die vorige oder nächste Rückmeldung (nicht beim Tippen in einem Feld)",
+  "Presenting results": "Beim Präsentieren der Ergebnisse",
+  "Next slide": "Nächste Folie",
+  "Previous slide": "Vorige Folie",
+  "First or last slide": "Erste oder letzte Folie",
+  "Stop presenting": "Präsentation beenden",
   "Contact details are not shown to the room.": "Kontaktdaten werden dem Publikum nicht gezeigt.",
   "Present results": "Ergebnisse präsentieren",
   "Hide answers": "Antworten ausblenden",
@@ -236,7 +243,6 @@ export const de: Catalog = {
   "In a one-line answer: the next page, or Submit on the last one": "In einer einzeiligen Antwort: die nächste Seite, auf der letzten Absenden",
   "Move an item in a ranking: on its Move up or Move down button": "Einen Eintrag einer Rangfolge verschieben: auf seiner Schaltfläche „Nach oben“ oder „Nach unten“",
   "Go to a question named in the list of problems": "Zu einer Frage aus der Liste der Probleme springen",
-  "Switch between Summary and Responses, on their tabs": "Auf ihren Tabs zwischen Zusammenfassung und Rückmeldungen wechseln",
   "Scroll the responses table, once it has focus": "Die Tabelle der Rückmeldungen blättern, sobald sie den Fokus hat",
   "(a later question)": "(eine spätere Frage)",
   "(a missing question)": "(eine fehlende Frage)",

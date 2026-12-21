@@ -70,8 +70,16 @@ function groups(mode: ShortcutMode): Group[] {
   }
   if (mode === 'results') {
     out.push({ title: t('Results'), rows: [
-      { label: t('Switch between Summary and Responses, on their tabs'), keys: [['←'], ['→'], ['Home'], ['End']] },
+      { label: t('Switch between Summary, Responses and Individual, on their tabs'), keys: [['←'], ['→'], ['Home'], ['End']] },
       { label: t('Scroll the responses table, once it has focus'), keys: [['←'], ['→'], ['↑'], ['↓']] },
+      { label: t('In Individual: the previous or next response (not while typing in a field)'), keys: [['←'], ['→']] },
+    ] })
+    // present.ts: its keys, while the presentation is on screen
+    out.push({ title: t('Presenting results'), rows: [
+      { label: t('Next slide'), keys: [['→'], ['Space'], ['PageDown']] },
+      { label: t('Previous slide'), keys: [['←'], ['PageUp']] },
+      { label: t('First or last slide'), keys: [['Home'], ['End']] },
+      { label: t('Stop presenting'), keys: [['Esc']] },
     ] })
   }
   return out
@@ -142,7 +150,7 @@ export function installShortcutKey(mode: () => ShortcutMode): void {
     if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return
     if (takesTyping(e.target)) return
     // another dialog is open: the key is not ours to take
-    if (document.querySelector('.bkd-overlay')) return
+    if (document.querySelector('.bkd-overlay, [data-present]')) return
     if ([...document.querySelectorAll<HTMLElement>('[role="menu"]')].some((m) => m.getClientRects().length > 0)) return
     e.preventDefault()
     openShortcuts(mode())

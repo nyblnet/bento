@@ -11,6 +11,13 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "Switch between Summary, Responses and Individual, on their tabs": "Passare tra Riepilogo, Risposte e Singola, sulle loro schede",
+  "In Individual: the previous or next response (not while typing in a field)": "In Singola: la risposta precedente o successiva (non mentre si scrive in un campo)",
+  "Presenting results": "Durante la presentazione dei risultati",
+  "Next slide": "Diapositiva successiva",
+  "Previous slide": "Diapositiva precedente",
+  "First or last slide": "Prima o ultima diapositiva",
+  "Stop presenting": "Interrompi la presentazione",
   "Contact details are not shown to the room.": "I recapiti non vengono mostrati al pubblico.",
   "Present results": "Presenta i risultati",
   "Hide answers": "Nascondi le risposte",
@@ -236,7 +243,6 @@ export const it: Catalog = {
   "In a one-line answer: the next page, or Submit on the last one": "In una risposta su una riga: la pagina successiva, o Invia nell’ultima",
   "Move an item in a ranking: on its Move up or Move down button": "Spostare un elemento di una classifica: sul suo pulsante Sposta su o Sposta giù",
   "Go to a question named in the list of problems": "Andare a una domanda dell’elenco dei problemi",
-  "Switch between Summary and Responses, on their tabs": "Passare tra Riepilogo e Risposte, sulle loro schede",
   "Scroll the responses table, once it has focus": "Scorrere la tabella delle risposte, quando ha il focus",
   "(a later question)": "(una domanda successiva)",
   "(a missing question)": "(una domanda mancante)",
