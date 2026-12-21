@@ -87,7 +87,8 @@
 //      message copies `#m=<id>`; the file opened with it, or a hash changed in
 //      an open file, goes to the message; any other hash moves nothing. A
 //      reminder fires at its time (Playwright's clock) and not before, once,
-//      and one that came due while the file was closed shows when it opens.
+//      and one that came due while the file was closed shows when it opens,
+//      its author's name as written even when it looks like a placeholder.
 //
 // Mutation, run and judged by exit code: in talk/src/view.ts renderInline,
 // insert a text part with insertAdjacentHTML instead of a text node → both
@@ -136,7 +137,10 @@
 // the docId → "another talk opened in this browser has nothing saved" and
 // "kept by docId" go red; schedule() never sets its timer → "the reminder fires as a banner
 // after 20 minutes" goes red, while the missed one at the next open still
-// passes (that one is the opening check's).
+// passes (that one is the opening check's); later.ts idFromHash without its
+// `$` anchor → "a hash that is not exactly #m=<id> moves nothing" goes red;
+// saved.ts fire() through t(key, vars) instead of fillOnce → "a name that
+// looks like a placeholder stays as written" goes red.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -1658,7 +1662,8 @@ try {
     try {
       const a = await openAt('/fresh.html')
       await a.click('#tkMe')
-      await a.fill('.bkd-card input', '<img src=x onerror="window.__pwned=18">Ana')
+      // a name that looks like a placeholder, too: the reminder line must not read it as one
+      await a.fill('.bkd-card input', '<img src=x onerror="window.__pwned=18">Ana {text}')
       await a.press('.bkd-card input', 'Enter')
       const notes = await a.evaluate(() => window.bento.addChannel('notes'))
       const hostile = '<img src=x onerror="window.__pwned=18"> <b>bold?</b> keep this'
@@ -1725,11 +1730,14 @@ try {
       ok(await b.evaluate(() => window.bento.channel) === 'c-general' && await b.evaluate((id) => window.__flashed.includes(id), general),
         'a link followed in an open file (hashchange) goes there too')
       await b.evaluate((id) => window.bento.open(id), notes)
-      for (const bad of ['#m=%3Cimg%3E', '#m=' + kept + '/../x', '#m=' + 'x'.repeat(65), '#mm=' + general]) {
+      await b.evaluate(() => { window.__flashed = [] })
+      // each names a real message in ANOTHER channel, so a looser reading would move
+      for (const bad of ['#m=%3Cimg%3E', '#m=' + general + '/../x', '#m=' + general + '&x=1', '#m=' + general + '%20', '#m=' + 'x'.repeat(65), '#mm=' + general, '#M=' + general]) {
         await b.evaluate((h) => { location.hash = h }, bad)
         await b.waitForTimeout(50)
       }
-      ok(await b.evaluate(() => window.bento.channel) === notes, 'a hash that is not exactly #m=<id> moves nothing')
+      ok(await b.evaluate(() => window.bento.channel) === notes && await b.evaluate(() => window.__flashed.length === 0),
+        'a hash that is not exactly #m=<id> moves nothing, even one that starts with a real id')
       await b.evaluate(() => { location.hash = '#m=mNotInThisTalk1' })
       await b.waitForFunction(() => /not in this talk/.test(document.querySelector('#tkStatus').textContent), null, { timeout: 3000 }).catch(() => {})
       ok(await b.evaluate(() => window.bento.channel) === notes && /not in this talk/.test(await b.$eval('#tkStatus', (n) => n.textContent)),
@@ -1761,6 +1769,7 @@ try {
       ok(await a.evaluate(() => window.bento.channel) === notes && await a.evaluate(onScreen, kept) && await a.$('.tk-reminder') === null,
         'Show takes the reader to the message, and the banner goes')
       await c.clock.fastForward('30:00')
+      await a.waitForTimeout(100)
       ok(await a.$('.tk-reminder') === null, 'a reminder fires once')
       // the hostile message: its reminder is text in the banner, and one due
       // while the file was closed shows when it is next opened
@@ -1774,6 +1783,8 @@ try {
       const missed = await r.$$eval('.tk-reminder', (ns) => ns.map((n) => ({ id: n.dataset.id, text: n.querySelector('span').textContent, img: n.querySelectorAll('img').length })))
       ok(missed.length === 1 && missed[0].id === nasty && missed[0].text.includes('<img src=x') && missed[0].img === 0 && await r.evaluate(() => window.__pwned === undefined),
         `a reminder that came due while the file was closed shows when it opens, as text (${JSON.stringify(missed)})`)
+      ok(missed.length === 1 && missed[0].text.includes('Ana {text} in #notes') && missed[0].text.split('keep this').length === 2,
+        `and a name that looks like a placeholder stays as written, not the message's words (${JSON.stringify(missed[0]?.text)})`)
     } catch (e) {
       ok(false, `18 ran to its end (stopped at: ${String(e?.message ?? e).split('\n')[0]})`)
     } finally {

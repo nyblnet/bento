@@ -148,7 +148,7 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Save for later": ["あとで見る","稍后再看","稍後再看","Guardar para más tarde","Enregistrer pour plus tard","Für später speichern","Salva per dopo","Salvar para depois"],
   "Save this talk to its file (⌘S)": ["このトークをファイルに保存 (⌘S)","将此对话保存到其文件 (⌘S)","將此對話儲存到其檔案 (⌘S)","Guardar esta conversación en su archivo (⌘S)","Enregistrer cette discussion dans son fichier (⌘S)","Diese Unterhaltung in ihrer Datei speichern (⌘S)","Salva questa conversazione nel suo file (⌘S)","Salvar esta conversa no arquivo dela (⌘S)"],
   "Saved": ["保存しました","已保存","已儲存","Guardado","Enregistré","Gespeichert","Salvato","Salvo"],
-  "Saved for later": ["あとで見る","稍后再看","稍後再看","Guardado para más tarde","Enregistré pour plus tard","Für später gespeichert","Salvato per dopo","Salvo para depois"],
+  "Saved for later": ["あとで見るに保存済み","稍后再看","稍後再看","Guardado para más tarde","Enregistré pour plus tard","Für später gespeichert","Salvato per dopo","Salvo para depois"],
   "Saved for later. Only you can see what you save.": ["あとで見るために保存しました。保存したものはあなたにしか見えません。","已保存以便稍后再看。只有你能看到你保存的内容。","已儲存以便稍後再看。只有你能看到你儲存的內容。","Guardado para más tarde. Solo tú ves lo que guardas.","Enregistré pour plus tard. Vous seul voyez ce que vous enregistrez.","Für später gespeichert. Nur du siehst, was du speicherst.","Salvato per dopo. Solo tu vedi ciò che salvi.","Salvo para depois. Só você vê o que salva."],
   "Saved items": ["保存済み","已保存项目","已儲存項目","Elementos guardados","Éléments enregistrés","Gespeicherte Elemente","Elementi salvati","Itens salvos"],
   "Saved items: {n}": ["保存済み: {n}","已保存项目：{n}","已儲存項目：{n}","Elementos guardados: {n}","Éléments enregistrés : {n}","Gespeicherte Elemente: {n}","Elementi salvati: {n}","Itens salvos: {n}"],

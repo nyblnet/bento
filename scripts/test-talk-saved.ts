@@ -19,15 +19,18 @@
 //             was closed is due at once), earliest first, and the next one.
 //   LINKS     `#m=<id>` is read strictly: anything else in a hash names nothing,
 //             and an id a link cannot carry is not offered one.
+//   WORDS     a reminder's line is filled in one pass: a peer's name or a
+//             channel name that looks like a placeholder stays as written.
 //
 // Mutant (by hand, 2026-12-21, judged by exit code): in later.ts cleanSaved,
 // assign into `{}` instead of `Object.create(null)` → the "__proto__" row goes
 // red; in idFromHash, drop the `$` anchor → the LINKS rows for trailing junk
-// go red.
+// go red; fillOnce replacing one name after another (as t() does) → the
+// WORDS rows go red.
 
 import {
   linkable, linkFor, idFromHash, cleanSaved, savedJson, isSaved, toggleSaved, unsave, setReminder,
-  clearReminder, reminderOf, dueReminders, nextReminder, savedList, remindAt, MAX_SAVED, REMIND_CHOICES,
+  clearReminder, reminderOf, dueReminders, nextReminder, savedList, remindAt, fillOnce, MAX_SAVED, REMIND_CHOICES,
 } from '../talk/src/later.ts'
 
 let failures = 0
@@ -112,6 +115,14 @@ ok(linkFor('m<1>') === null && linkFor('a b') === null && linkFor('') === null &
 ok(idFromHash('#m=mab12cd34ef56gh') === 'mab12cd34ef56gh' && idFromHash('#m=m-starter-1') === 'm-starter-1', 'a link names its message')
 for (const bad of ['', '#', '#m=', 'm=mab', '#m=mab&x=1', '#m=mab/../x', '#m=%3Cimg%3E', '#m=<img>', '#M=mab', '#mm=mab', '#m=mab ', ' #m=mab', '#m=' + 'x'.repeat(65), '#m=mab\n', '#m=__proto__x?'])
   ok(idFromHash(bad) === null, `the hash ${JSON.stringify(bad)} names nothing`)
+
+// ---- WORDS ----------------------------------------------------------------------
+const line = 'Reminder: {name} in #{channel}: “{text}”'
+ok(fillOnce(line, { name: 'Ana', channel: 'notes', text: 'hi' }) === 'Reminder: Ana in #notes: “hi”', 'a reminder line is filled in')
+ok(fillOnce(line, { name: 'Ana {text}', channel: '{name}', text: 'secret {channel}' }) === 'Reminder: Ana {text} in #{name}: “secret {channel}”',
+  'a name, a channel or words that look like a placeholder stay as they were written')
+ok(fillOnce('{a} {b} {c}', { a: '$&', b: '$1' }) === '$& $1 {c}', 'a value is never a replacement pattern, and a missing one is left alone')
+ok(fillOnce('{__proto__}{toString}', {}) === '{__proto__}{toString}', 'no inherited name is a value')
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

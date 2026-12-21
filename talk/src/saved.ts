@@ -23,7 +23,7 @@ import type { Store } from './store.ts'
 import type { View } from './view.ts'
 import {
   cleanSaved, savedJson, isSaved, toggleSaved, unsave, setReminder, clearReminder, reminderOf,
-  dueReminders, nextReminder, savedList, remindAt, linkFor, idFromHash, REMIND_CHOICES,
+  dueReminders, nextReminder, savedList, remindAt, linkFor, idFromHash, fillOnce, REMIND_CHOICES,
   type SavedMap, type RemindChoice,
 } from './later.ts'
 
@@ -217,11 +217,15 @@ export class Saved {
 
     const outside = (e: Event): void => { if (!wrap.contains(e.target as Node)) close() }
     const key = (e: KeyboardEvent): void => {
+      // focus has gone elsewhere (Tab, the composer): the keys are the page's
+      if (!wrap.contains(document.activeElement)) { close(); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); trigger.focus(); return }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       const rows = [...menu.querySelectorAll<HTMLElement>('.bkm-item')]
       const at = rows.indexOf(document.activeElement as HTMLElement)
+      // the menu's arrows, not the message list's (it may move between rows)
       e.preventDefault()
+      e.stopPropagation()
       rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus()
     }
     const close = (): void => {
@@ -286,7 +290,8 @@ export class Saved {
       () => {
         const hit = findMessage(this.store.doc, id)
         if (!hit) return t('Reminder: a message that was deleted')
-        return t('Reminder: {name} in #{channel}: “{text}”', {
+        // three values from other people: filled in one pass (later.ts)
+        return fillOnce(t('Reminder: {name} in #{channel}: “{text}”'), {
           name: hit.message.name || t('Someone'), channel: hit.channel.name, text: gist(hit.message, 120),
         })
       },

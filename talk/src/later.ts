@@ -13,6 +13,14 @@
 // hand edit or a damaged profile may have written it. `cleanSaved` keeps only
 // well-formed entries and never lets an id reach an object's prototype.
 
+/** Put `vars` into a translated template in ONE pass, so a value is never
+ *  read as a placeholder: a peer named "{text}" stays "{text}", rather than
+ *  becoming the message's words, which the kernel's t(), replacing one name
+ *  after another, would do when two or more values come from other people. */
+export function fillOnce(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (all, k: string) => (Object.hasOwn(vars, k) ? vars[k] : all))
+}
+
 /** The ids a `#m=` link may carry. Minted ids are `m` and 14 base-36 digits,
  *  the starter's are `m-starter-N`; a message with any other id (an older or
  *  hand-made file) is not offered a link. Nothing else in a hash is read. */

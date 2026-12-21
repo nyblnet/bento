@@ -27,7 +27,7 @@ export const ja: Catalog = {
   "Remove from saved": "保存済みから削除",
   "Removed from saved": "保存済みから削除しました",
   "Save for later": "あとで見る",
-  "Saved for later": "あとで見る",
+  "Saved for later": "あとで見るに保存済み",
   "Saved for later. Only you can see what you save.": "あとで見るために保存しました。保存したものはあなたにしか見えません。",
   "Saved items": "保存済み",
   "Saved items: {n}": "保存済み: {n}",
