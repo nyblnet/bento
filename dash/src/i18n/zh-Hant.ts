@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "This workbook is already live.": "此活頁簿已在即時協作中。",
+  "Command palette": "命令面板",
+  "Command palette — search every action by name": "命令面板 — 依名稱搜尋任何動作",
+  "New dataset": "新增資料集",
+  "New spreadsheet": "新增試算表",
+  "Next sheet": "下一個工作表",
+  "No columns are frozen.": "沒有凍結的欄。",
+  "No matching command": "沒有相符的命令",
+  "Previous sheet": "上一個工作表",
+  "Select all": "全選",
+  "Type a command…": "輸入命令…",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

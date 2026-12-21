@@ -7,6 +7,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "This workbook is already live.": "Questa cartella di lavoro è già dal vivo.",
+  "Command palette": "Tavolozza dei comandi",
+  "Command palette — search every action by name": "Tavolozza dei comandi — cerca qualsiasi azione per nome",
+  "New dataset": "Nuovo set di dati",
+  "New spreadsheet": "Nuovo foglio di calcolo",
+  "Next sheet": "Foglio successivo",
+  "No columns are frozen.": "Nessuna colonna è bloccata.",
+  "No matching command": "Nessun comando corrispondente",
+  "Previous sheet": "Foglio precedente",
+  "Select all": "Seleziona tutto",
+  "Type a command…": "Digita un comando…",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",
